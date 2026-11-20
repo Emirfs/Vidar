@@ -1,9 +1,13 @@
+import type { AccountView } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { AccountDialog } from "./AccountDialog.tsx";
+import { AccountsPage } from "./AccountsPage.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import {
   AutopilotIcon,
   FolderIcon,
   InboxIcon,
+  KeyIcon,
   Mark,
   MenuIcon,
   OverviewIcon,
@@ -66,6 +70,8 @@ function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [rawOpen, setRawOpen] = useState(false);
   const [newRunFor, setNewRunFor] = useState<{ projectId?: string }>();
+  /** The account dialog: `{}` adds an account, `{ relogin }` logs in again to one. */
+  const [accountDialog, setAccountDialog] = useState<{ relogin?: AccountView }>();
 
   const nav = useMemo<Nav>(
     () => ({
@@ -75,6 +81,8 @@ function Shell() {
         setMenuOpen(false);
       },
       newRun: (projectId) => setNewRunFor({ projectId }),
+      addAccount: () => setAccountDialog({}),
+      reloginAccount: (account) => setAccountDialog({ relogin: account }),
     }),
     [view],
   );
@@ -109,6 +117,8 @@ function Shell() {
       { id: "go-overview", title: "Go to Overview", run: () => nav.go({ page: "overview" }) },
       { id: "go-runs", title: "Go to Runs", run: () => nav.go({ page: "runs" }) },
       { id: "go-projects", title: "Go to Projects", run: () => nav.go({ page: "projects" }) },
+      { id: "go-accounts", title: "Go to Accounts", run: () => nav.go({ page: "accounts" }) },
+      { id: "add-account", title: "Add account", run: () => setAccountDialog({}) },
     ];
     if (currentRun) {
       const pending = currentRun.pendingApprovals[0];
@@ -138,6 +148,14 @@ function Shell() {
         title: `New run in ${project.name}`,
         run: () => setNewRunFor({ projectId: project.id }),
       });
+    for (const account of workspace?.accounts ?? []) {
+      if (account.kind === "oauth")
+        list.push({
+          id: `relogin-${account.id}`,
+          title: `Log in again: ${account.label} (${account.provider})`,
+          run: () => setAccountDialog({ relogin: account }),
+        });
+    }
     for (const run of runs.slice(0, 20))
       list.push({
         id: `open-${run.id}`,
@@ -156,7 +174,7 @@ function Shell() {
   }, [nav, currentRun, rawOpen, workspace, runs, theme, setTheme, reconnect, request]);
 
   const navItem = (
-    page: "overview" | "runs" | "projects",
+    page: "overview" | "runs" | "projects" | "accounts",
     label: string,
     icon: ReactNode,
     badge?: number,
@@ -214,6 +232,7 @@ function Shell() {
           {navItem("overview", "Overview", <OverviewIcon />)}
           {navItem("runs", "Runs", <RunsIcon />, waitingCount)}
           {navItem("projects", "Projects", <FolderIcon />)}
+          {navItem("accounts", "Accounts", <KeyIcon />)}
           <div className="nav-group-label">Coming next</div>
           {LATER.map((item) => (
             <button type="button" className="nav-item" disabled key={item.label}>
@@ -236,6 +255,7 @@ function Shell() {
           {view.page === "overview" && <Overview />}
           {view.page === "runs" && <RunsPage />}
           {view.page === "projects" && <ProjectsPage />}
+          {view.page === "accounts" && <AccountsPage />}
           {view.page === "run" && (
             <RunView runId={view.runId} rawOpen={rawOpen} onToggleRaw={() => setRawOpen((open) => !open)} />
           )}
@@ -244,6 +264,18 @@ function Shell() {
         {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
         {newRunFor && (
           <NewRunDialog projectId={newRunFor.projectId} onClose={() => setNewRunFor(undefined)} />
+        )}
+        {accountDialog && (
+          <AccountDialog
+            relogin={
+              accountDialog.relogin && {
+                accountId: accountDialog.relogin.id,
+                provider: accountDialog.relogin.provider,
+                label: accountDialog.relogin.label,
+              }
+            }
+            onClose={() => setAccountDialog(undefined)}
+          />
         )}
       </div>
     </NavContext.Provider>

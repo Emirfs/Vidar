@@ -1,20 +1,9 @@
 import type { ServiceStatus } from "@cockpit/protocol";
-import { useEffect, useState } from "react";
 import { formatClock, formatDuration } from "./format.ts";
 import { useNav } from "./nav.tsx";
 import { RunRow } from "./RunsPage.tsx";
 import { type Connection, SERVICE_URL, useStore } from "./store.tsx";
-import { isLive, needsYou, StatusMark } from "./ui.tsx";
-
-/** Re-renders every `ms` so durations computed from timestamps stay current without asking the service. */
-function useNow(ms: number) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), ms);
-    return () => window.clearInterval(timer);
-  }, [ms]);
-  return now;
-}
+import { isLive, needsYou, StatusMark, useNow } from "./ui.tsx";
 
 function connectionLine(connection: Connection, now: number): string {
   switch (connection.state) {

@@ -1,6 +1,18 @@
-import { FINAL_STATUSES, type Project, type RunStatus, type RunSummary } from "@cockpit/protocol";
-import { useCallback, useState } from "react";
+import {
+  type EngineId,
+  FINAL_STATUSES,
+  type Project,
+  type RunStatus,
+  type RunSummary,
+} from "@cockpit/protocol";
+import { useCallback, useEffect, useState } from "react";
 import type { Ack } from "./store.tsx";
+
+export const ENGINE_LABEL: Record<EngineId, string> = {
+  cockpit: "cockpit",
+  claude: "Claude Code",
+  omp: "omp",
+};
 
 export const STATUS_LABEL: Record<RunStatus, string> = {
   starting: "Starting",
@@ -77,4 +89,14 @@ export function useAction<Args extends unknown[]>(
     [run, onOk],
   );
   return { busy, error, trigger, clear: () => setError(undefined) };
+}
+
+/** Re-renders every `ms` so durations computed from timestamps stay current without asking the service. */
+export function useNow(ms: number): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), ms);
+    return () => window.clearInterval(timer);
+  }, [ms]);
+  return now;
 }

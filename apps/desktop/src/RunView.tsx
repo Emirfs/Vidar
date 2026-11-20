@@ -3,7 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import { useNav } from "./nav.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { useStore } from "./store.tsx";
-import { formatCost, formatTokens, isLive, projectName, StatusPill, useAction } from "./ui.tsx";
+import {
+  ENGINE_LABEL,
+  formatCost,
+  formatTokens,
+  isLive,
+  projectName,
+  StatusMark,
+  StatusPill,
+  useAction,
+  useNow,
+} from "./ui.tsx";
 
 type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;
 
@@ -69,6 +79,8 @@ function Timeline({ run, events }: { run: RunSummary; events: readonly StoredRun
     if (event.kind === "tool_result") results.set(event.callId, event);
     if (event.kind === "approval_resolved") resolutions.set(event.approvalId, event);
   }
+  // The first model event names what the run uses; later ones are switches (fallback, account limit).
+  const firstModelSeq = events.find((e) => e.event.kind === "model")?.seq;
 
   return (
     <ol className="timeline">
@@ -102,7 +114,7 @@ function Timeline({ run, events }: { run: RunSummary; events: readonly StoredRun
           case "model":
             return event.reason ? (
               <li key={seq} className="timeline-note">
-                Switched to {event.model}: {event.reason}
+                {seq === firstModelSeq ? "Using" : "Switched to"} {event.model} · {event.reason}
               </li>
             ) : null;
           case "status":
@@ -210,6 +222,35 @@ function RawDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
   );
 }
 
+/**
+ * Shows that a busy run is alive and how long it has been since its last event, so a slow model
+ * (a local one on the CPU can take minutes) does not look like a hang.
+ */
+function WorkingLine({
+  since,
+  rawOpen,
+  onOpenRaw,
+}: {
+  since: string;
+  rawOpen: boolean;
+  onOpenRaw: () => void;
+}) {
+  const now = useNow(1000);
+  const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
+  const elapsed = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  return (
+    <p className="working-line" aria-live="off">
+      <StatusMark status="working" />
+      Working · {elapsed} since the last step
+      {!rawOpen && (
+        <button type="button" className="link-button" onClick={onOpenRaw}>
+          Watch it write
+        </button>
+      )}
+    </p>
+  );
+}
+
 export function RunView({
   runId,
   rawOpen,
@@ -258,8 +299,7 @@ export function RunView({
             </button>
             <h1 className="run-h1">{run.title}</h1>
             <p className="title-line">
-              {projectName(workspace?.projects ?? [], run.projectId)} ·{" "}
-              {run.engine === "claude" ? "Claude Code" : "omp"}
+              {projectName(workspace?.projects ?? [], run.projectId)} · {ENGINE_LABEL[run.engine]}
               {run.model ? ` · ${run.model}` : ""} · {formatTokens(run.inputTokens + run.outputTokens)} tokens
               · {formatCost(run)}
             </p>
@@ -292,6 +332,13 @@ export function RunView({
           </p>
         )}
         {runEvents ? <Timeline run={run} events={runEvents} /> : <p className="muted">Loading the run…</p>}
+        {(run.status === "working" || run.status === "starting") && runEvents && (
+          <WorkingLine
+            since={runEvents.at(-1)?.at ?? run.updatedAt}
+            rawOpen={rawOpen}
+            onOpenRaw={onToggleRaw}
+          />
+        )}
         <div ref={bottom} />
         {isLive(run) && <Composer run={run} />}
       </div>
