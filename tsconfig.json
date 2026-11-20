@@ -1,4 +1,9 @@
 {
   "files": [],
-  "references": [{ "path": "packages/protocol" }, { "path": "apps/service" }, { "path": "apps/desktop" }]
+  "references": [
+    { "path": "packages/protocol" },
+    { "path": "packages/engines" },
+    { "path": "apps/service" },
+    { "path": "apps/desktop" }
+  ]
 }
