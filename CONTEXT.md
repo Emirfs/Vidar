@@ -1,0 +1,47 @@
+# CONTEXT.md
+
+Status: ACTIVE
+
+## Role
+cockpit (codename) is a personal AI workspace. One always-on local service runs coding agents,
+automations and messaging gateways, keeps the token ledger, and serves a desktop app, a phone PWA and
+chat bots. v1 has a single user. The data model still carries workspace and owner fields, so team use
+can be added later without rewriting the schema.
+
+## Stack
+- TypeScript everywhere. The service runs on Bun and keeps its state in SQLite (`bun:sqlite`).
+- Desktop: a Tauri shell around a React UI. The same UI is built as a PWA for the phone.
+- The service and its clients talk over WebSocket. Message types live in `packages/protocol`.
+- Engines (agents) connect through structured protocols, not terminals: Claude Code through the Claude Agent SDK, omp through its RPC mode, plus the project's own harness.
+
+## Layout
+Each folder is created in the phase that first needs it (see `docs/roadmap.md`).
+
+| Path | Role | Must change together with |
+|---|---|---|
+| `apps/service` | Bun service: engines, runs, ledger, autopilots, gateways | `packages/protocol` |
+| `apps/desktop` | Tauri + React UI, also built as the PWA | `packages/protocol` |
+| `packages/protocol` | WebSocket message types; single source of truth | the service and every client |
+| `packages/engines` | Engine adapters that normalize every engine to one run-event model | `packages/protocol` when the event model changes |
+| `packages/harness` | The project's own agent loop, exposed as an engine | `packages/engines` |
+| `packages/ledger` | Token ledger, budgets, fallback chains | `packages/engines` (usage events) |
+| `packages/gateways` | Telegram and WhatsApp gateways | — |
+| `docs/product.md` | Vision, principles, scope, sources | `docs/roadmap.md` when scope changes |
+| `docs/roadmap.md` | Phases, exit criteria, current task list | — |
+| `docs/adr/` | Hard-to-reverse decisions | — |
+| `docs/learn/` | Plain-language notes on how each component works | the component it explains |
+| `GLOSSARY.md` | Domain terms | — |
+
+## Contracts
+- **Service ↔ clients:** WebSocket messages, defined only in `packages/protocol`.
+- **Engine → service:** every engine adapter emits the same run events (message, tool call, approval request, usage, status) defined in `packages/engines`.
+- **Usage:** every token count reaches `packages/ledger` as a usage event tagged with model, engine, project, task and day. Usage from engines run outside cockpit is imported by reading those engines' own session logs.
+
+## Commands
+None yet. F0 adds `bun install`, `bun run dev` and `bun test`.
+
+## Caveats
+- **Claude Agent SDK billing:** signed in with a Claude plan, the SDK draws from the subscription limits. An `ANTHROPIC_API_KEY` environment variable switches billing to the API. Anthropic announced a change to this once and then paused it, so re-check before depending on it. Source: Claude Help Center, "Use the Claude Agent SDK with your Claude plan".
+- **WhatsApp through Baileys** is unofficial and can get the number banned; use a secondary number. The Cloud API path is official but needs a Meta Business account and a public webhook.
+- **Multica code must not be copied** (ADR 0004).
+- **Windows PTY:** Bun implements `Bun.Terminal` through ConPTY (oven-sh/bun#29522). It is only used for the raw drawer.
