@@ -1,0 +1,12 @@
+{
+  "name": "@cockpit/service",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "bun src/main.ts"
+  },
+  "dependencies": {
+    "@cockpit/protocol": "workspace:*"
+  }
+}
