@@ -1,20 +1,36 @@
 import type { EngineId } from "@cockpit/protocol";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
+/** The last model the user ran cockpit's engine with, offered first next time. */
+const LAST_MODEL_KEY = "cockpit.lastModel";
+
 /** Start a run: pick a project and an engine, write the prompt. Ctrl+Enter starts it. */
 export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClose: () => void }) {
-  const { workspace, request } = useStore();
-  const { go } = useNav();
+  const { workspace, models, request } = useStore();
+  const { go, addAccount } = useNav();
   const projects = workspace?.projects ?? [];
   const engines = workspace?.engines ?? [];
+  const accounts = workspace?.accounts ?? [];
   const [project, setProject] = useState(projectId ?? projects[0]?.id ?? "");
-  const [engine, setEngine] = useState<EngineId>(engines.find((e) => e.ok)?.id ?? "claude");
-  const [model, setModel] = useState("");
+  const [engine, setEngine] = useState<EngineId>(
+    models.length > 0 ? "cockpit" : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude"),
+  );
+  const [model, setModel] = useState(() => {
+    const last = localStorage.getItem(LAST_MODEL_KEY);
+    return last && models.some((m) => m.ref === last) ? last : "";
+  });
+  const [accountId, setAccountId] = useState("");
   const [prompt, setPrompt] = useState("");
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  const modelListId = useId();
+
+  const cockpit = engine === "cockpit";
+  const chosenModel = models.find((m) => m.ref === model.trim());
+  const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
+  const rotation = workspace?.providers.find((p) => p.id === chosenModel?.provider)?.rotation;
 
   const start = useAction(
     () =>
@@ -24,8 +40,10 @@ export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClo
         engine,
         prompt: prompt.trim(),
         model: model.trim() || undefined,
+        accountId: cockpit && accountId ? accountId : undefined,
       }),
     (ack) => {
+      if (cockpit) localStorage.setItem(LAST_MODEL_KEY, model.trim());
       onClose();
       if (ack.createdId) go({ page: "run", runId: ack.createdId });
     },
@@ -38,7 +56,9 @@ export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClo
   }, []);
 
   const selectedEngine = engines.find((e) => e.id === engine);
-  const canStart = Boolean(project && prompt.trim() && selectedEngine?.ok && !start.busy);
+  const canStart = Boolean(
+    project && prompt.trim() && selectedEngine?.ok && !start.busy && (!cockpit || chosenModel),
+  );
   const submit = () => {
     if (canStart) void start.trigger();
   };
@@ -114,7 +134,11 @@ export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClo
                       value={e.id}
                       checked={engine === e.id}
                       disabled={!e.ok}
-                      onChange={() => setEngine(e.id)}
+                      onChange={() => {
+                        setEngine(e.id);
+                        setModel("");
+                        setAccountId("");
+                      }}
                     />
                     {e.label}
                   </label>
@@ -127,18 +151,83 @@ export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClo
               )}
             </fieldset>
 
-            <label className="field">
-              <span className="field-label">Model</span>
-              <input
-                value={model}
-                placeholder={
-                  engine === "claude"
-                    ? "Default (e.g. sonnet, opus, haiku)"
-                    : "Default (omp's configured model)"
-                }
-                onChange={(event) => setModel(event.target.value)}
-              />
-            </label>
+            {cockpit ? (
+              models.length === 0 ? (
+                <div className="empty">
+                  <strong>No model accounts yet.</strong>
+                  <span className="muted">
+                    cockpit's own agent needs an API key, a subscription login or a local server.
+                  </span>
+                  <div>
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => {
+                        onClose();
+                        addAccount();
+                      }}
+                    >
+                      Add account
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="field-row">
+                  <label className="field">
+                    <span className="field-label">Model</span>
+                    <input
+                      value={model}
+                      list={modelListId}
+                      placeholder="Type to search, e.g. anthropic/claude"
+                      onChange={(event) => {
+                        setModel(event.target.value);
+                        setAccountId("");
+                      }}
+                    />
+                    <datalist id={modelListId}>
+                      {models.map((m) => (
+                        <option key={m.ref} value={m.ref}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </datalist>
+                    {model.trim() && !chosenModel && (
+                      <span className="inline-error">Pick a model from the list.</span>
+                    )}
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Account</span>
+                    <select
+                      value={accountId}
+                      disabled={!chosenModel}
+                      onChange={(event) => setAccountId(event.target.value)}
+                    >
+                      <option value="">
+                        Automatic ({rotation === "spread" ? "spread evenly" : "next one on limit"})
+                      </option>
+                      {modelAccounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )
+            ) : (
+              <label className="field">
+                <span className="field-label">Model</span>
+                <input
+                  value={model}
+                  placeholder={
+                    engine === "claude"
+                      ? "Default (e.g. sonnet, opus, haiku)"
+                      : "Default (omp's configured model)"
+                  }
+                  onChange={(event) => setModel(event.target.value)}
+                />
+              </label>
+            )}
 
             <label className="field">
               <span className="field-label">Prompt</span>

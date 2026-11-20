@@ -2,6 +2,8 @@ import {
   type Ack,
   type ClientRequest,
   DEFAULT_SERVICE_PORT,
+  type LoginEvent,
+  type ModelView,
   PROTOCOL_VERSION,
   parseFrame,
   ServiceMessage,
@@ -31,10 +33,19 @@ export interface ServiceStore {
   /** Loaded runs only (see `openRun`), ordered by seq. */
   events: ReadonlyMap<string, readonly StoredRunEvent[]>;
   raw: ReadonlyMap<string, readonly string[]>;
+  /** Models the cockpit engine can use, from the accounts that are set up. */
+  models: readonly ModelView[];
+  /** Login flows this window started, by login id. */
+  logins: ReadonlyMap<string, LoginState>;
   request(request: Request): Promise<Ack>;
   /** Loads a run's history once and keeps it current from then on. */
   openRun(runId: string): void;
   reconnect(): void;
+}
+
+export interface LoginState {
+  events: readonly LoginEvent[];
+  done?: { ok: boolean; error?: string; accountId?: string };
 }
 
 export const SERVICE_URL: string =
@@ -65,6 +76,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [workspace, setWorkspace] = useState<WorkspaceState>();
   const [events, setEvents] = useState<ReadonlyMap<string, readonly StoredRunEvent[]>>(new Map());
   const [raw, setRaw] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
+  const [models, setModels] = useState<readonly ModelView[]>([]);
+  const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
   const [generation, setGeneration] = useState(0);
 
   const socket = useRef<WebSocket | undefined>(undefined);
@@ -141,6 +154,26 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
               setConnection({ state: "incompatible", reason: message.message });
             }
             break;
+          case "models":
+            setModels(message.models);
+            break;
+          case "login_event":
+            // Events can arrive before the ack that tells the dialog its login id, so keep them by id.
+            setLogins((map) => {
+              const current = map.get(message.loginId) ?? { events: [] };
+              return new Map(map).set(message.loginId, {
+                ...current,
+                events: [...current.events, message.event],
+              });
+            });
+            break;
+          case "login_done":
+            setLogins((map) => {
+              const current = map.get(message.loginId) ?? { events: [] };
+              const { ok, error, accountId } = message;
+              return new Map(map).set(message.loginId, { ...current, done: { ok, error, accountId } });
+            });
+            break;
           case "pong":
             break;
         }
@@ -188,7 +221,9 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const reconnect = useCallback(() => setGeneration((value) => value + 1), []);
 
   return (
-    <Context.Provider value={{ connection, workspace, events, raw, request, openRun, reconnect }}>
+    <Context.Provider
+      value={{ connection, workspace, events, raw, models, logins, request, openRun, reconnect }}
+    >
       {children}
     </Context.Provider>
   );

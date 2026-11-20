@@ -2,6 +2,7 @@ import type { PendingApproval, RunSummary } from "@cockpit/protocol";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import {
+  ENGINE_LABEL,
   formatCost,
   formatTokens,
   isLive,
@@ -57,8 +58,7 @@ export function RunRow({ run }: { run: RunSummary }) {
         <span className="run-row-text">
           <span className="run-title">{run.title}</span>
           <span className="run-meta">
-            {projectName(workspace?.projects ?? [], run.projectId)} ·{" "}
-            {run.engine === "claude" ? "Claude Code" : "omp"}
+            {projectName(workspace?.projects ?? [], run.projectId)} · {ENGINE_LABEL[run.engine]}
             {run.model ? ` · ${run.model}` : ""} · {formatTokens(run.inputTokens + run.outputTokens)} tokens ·{" "}
             {formatCost(run)}
           </span>

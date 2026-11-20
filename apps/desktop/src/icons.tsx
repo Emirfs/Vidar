@@ -67,6 +67,13 @@ export const FolderIcon = () => (
   </Icon>
 );
 
+export const KeyIcon = () => (
+  <Icon>
+    <circle cx="5.5" cy="10.5" r="3" />
+    <path d="M7.6 8.4L13.5 2.5M11.5 4.5l1.5 1.5M10 6l1.2 1.2" />
+  </Icon>
+);
+
 /**
  * The cockpit mark: a gauge dial with its needle — the product's one drawn object.
  * The needle takes the signal hue; the dial is ink.

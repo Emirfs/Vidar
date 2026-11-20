@@ -1131,6 +1131,142 @@ h1 {
   cursor: not-allowed;
 }
 
+.field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.dialog-form {
+  display: grid;
+  gap: 16px;
+}
+
+/* Accounts */
+
+.account-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.account-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.account-row + .account-row {
+  border-top: 1px solid var(--rule);
+}
+
+.account-order {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-align: right;
+}
+
+.account-text {
+  display: grid;
+  min-width: 0;
+}
+
+.account-label {
+  font-weight: 500;
+}
+
+.account-meta {
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-status {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.account-status[data-tone="warning"] {
+  color: var(--warning);
+  font-weight: 500;
+}
+
+.account-status[data-tone="negative"] {
+  color: var(--negative);
+  font-weight: 500;
+}
+
+.account-error {
+  grid-column: 2 / -1;
+}
+
+.rotation {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rotation legend {
+  float: left;
+  margin-right: 10px;
+}
+
+/* Login flow */
+
+.login-flow {
+  display: grid;
+  gap: 16px;
+}
+
+.login-step {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+
+.device-code {
+  font: 600 24px / 1.2 var(--font-mono);
+  letter-spacing: 0.08em;
+}
+
+.login-notes {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.login-result {
+  margin: 0;
+  font-weight: 500;
+}
+
+@media (max-width: 860px) {
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+  .account-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+  .account-row .row-actions {
+    grid-column: 2 / -1;
+  }
+}
+
 /* Projects */
 
 .project-row {
@@ -1244,4 +1380,17 @@ h1 {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+.working-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.working-line .link-button {
+  margin: 0 0 0 4px;
 }

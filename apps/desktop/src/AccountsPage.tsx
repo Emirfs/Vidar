@@ -1,0 +1,201 @@
+import type { AccountView, ProviderView, RotationMode } from "@cockpit/protocol";
+import { useNav } from "./nav.tsx";
+import { useStore } from "./store.tsx";
+import { useAction } from "./ui.tsx";
+
+const KIND_LABEL: Record<AccountView["kind"], string> = {
+  api_key: "API key",
+  oauth: "Subscription",
+  local: "Local",
+};
+
+function accountStatus(
+  account: AccountView,
+  now = Date.now(),
+): { text: string; tone?: "warning" | "negative" } {
+  if (account.needsLogin) return { text: "Needs login", tone: "negative" };
+  if (account.limitedUntil && Date.parse(account.limitedUntil) > now) {
+    const until = new Date(account.limitedUntil).toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return { text: `Limited until ${until}`, tone: "warning" };
+  }
+  return { text: "Ready" };
+}
+
+function AccountRow({ account, index, count }: { account: AccountView; index: number; count: number }) {
+  const { request } = useStore();
+  const { reloginAccount } = useNav();
+  const move = useAction((position: number) =>
+    request({ type: "account_move", accountId: account.id, position }),
+  );
+  const remove = useAction(() => request({ type: "account_remove", accountId: account.id }));
+  const status = accountStatus(account);
+  return (
+    <li className="account-row">
+      <span className="account-order num">{index + 1}</span>
+      <div className="account-text">
+        <span className="account-label">{account.label}</span>
+        <span className="muted account-meta">
+          {KIND_LABEL[account.kind]}
+          {account.baseUrl ? ` · ${account.baseUrl}` : ""}
+        </span>
+      </div>
+      <span className="account-status" data-tone={status.tone}>
+        {status.text}
+      </span>
+      <div className="row-actions">
+        {count > 1 && (
+          <>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              aria-label={`Move ${account.label} up`}
+              disabled={index === 0 || move.busy}
+              onClick={() => move.trigger(index - 1)}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              aria-label={`Move ${account.label} down`}
+              disabled={index === count - 1 || move.busy}
+              onClick={() => move.trigger(index + 1)}
+            >
+              ↓
+            </button>
+          </>
+        )}
+        {account.kind === "oauth" && (
+          <button
+            type="button"
+            className={
+              account.needsLogin
+                ? "button button-primary button-small"
+                : "button button-secondary button-small"
+            }
+            onClick={() => reloginAccount(account)}
+          >
+            Log in again
+          </button>
+        )}
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={remove.busy}
+          onClick={() => remove.trigger()}
+        >
+          Remove
+        </button>
+      </div>
+      {(move.error || remove.error) && (
+        <span className="inline-error account-error" role="alert">
+          {move.error ?? remove.error}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function ProviderPanel({ provider, accounts }: { provider: ProviderView; accounts: AccountView[] }) {
+  const { request } = useStore();
+  const rotation = useAction((mode: RotationMode) =>
+    request({ type: "rotation_set", provider: provider.id, mode }),
+  );
+  return (
+    <section className="panel" aria-labelledby={`provider-${provider.id}`}>
+      <div className="panel-head">
+        <h2 className="panel-title" id={`provider-${provider.id}`}>
+          {provider.name}
+        </h2>
+        {accounts.length > 1 && (
+          <fieldset className="rotation">
+            <legend className="field-label">When an account hits its limit</legend>
+            <div className="segmented">
+              {(
+                [
+                  ["failover", "Use the next one"],
+                  ["spread", "Spread evenly"],
+                ] as const
+              ).map(([mode, text]) => (
+                <label key={mode} className="segment">
+                  <input
+                    type="radio"
+                    name={`rotation-${provider.id}`}
+                    checked={provider.rotation === mode}
+                    disabled={rotation.busy}
+                    onChange={() => rotation.trigger(mode)}
+                  />
+                  {text}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+      </div>
+      <ul className="account-list">
+        {accounts.map((account, index) => (
+          <AccountRow key={account.id} account={account} index={index} count={accounts.length} />
+        ))}
+      </ul>
+      {accounts.length > 1 && (
+        <p className="field-hint">
+          {provider.rotation === "failover"
+            ? "Runs use the first ready account; when it hits a limit they move to the next one."
+            : "Runs take turns across ready accounts, so limits fill evenly."}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function AccountsPage() {
+  const { workspace } = useStore();
+  const { addAccount } = useNav();
+  const accounts = workspace?.accounts ?? [];
+  const providers = (workspace?.providers ?? []).filter((p) => accounts.some((a) => a.provider === p.id));
+
+  return (
+    <div className="canvas-inner">
+      <div className="title-row">
+        <div>
+          <h1>Accounts</h1>
+          <p className="title-line">
+            {accounts.length === 0
+              ? "Connect a model provider to run cockpit's own agent."
+              : `${accounts.length} account${accounts.length === 1 ? "" : "s"} across ${providers.length} provider${providers.length === 1 ? "" : "s"}.`}
+          </p>
+        </div>
+        <button type="button" className="button button-primary" onClick={() => addAccount()}>
+          Add account
+        </button>
+      </div>
+      {accounts.length === 0 ? (
+        <section className="panel">
+          <div className="empty">
+            <strong>No accounts yet.</strong>
+            <span className="muted">
+              Add an API key, log in with a subscription (Claude, ChatGPT, Copilot), or connect a local model
+              server such as Ollama. You can add several accounts for the same provider.
+            </span>
+            <div>
+              <button type="button" className="button button-primary" onClick={() => addAccount()}>
+                Add account
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : (
+        providers.map((provider) => (
+          <ProviderPanel
+            key={provider.id}
+            provider={provider}
+            accounts={accounts.filter((a) => a.provider === provider.id).sort((a, b) => a.order - b.order)}
+          />
+        ))
+      )}
+    </div>
+  );
+}
