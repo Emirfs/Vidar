@@ -1,2 +1,14 @@
 # cockpit
-Personal AI cockpit: one place to run agents, workflows, chats and token budgets (codename)
+
+> Codename. The final name is chosen before the repository goes public.
+
+A personal AI workspace: one always-on local service that runs coding agents, automations and chat
+gateways and tracks token spend. You reach it from a desktop app, a phone (PWA) and Telegram or WhatsApp.
+
+**Status:** design done, F0 (foundation) in progress. No runnable code yet.
+
+## Read next
+- [Product](docs/product.md): vision, principles, scope
+- [Roadmap](docs/roadmap.md): phases and the current task list
+- [Decisions](docs/adr/): architecture decisions and why
+- [Glossary](GLOSSARY.md): the words this project uses
