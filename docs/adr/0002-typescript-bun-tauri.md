@@ -7,6 +7,7 @@ all TypeScript. Bun runs the service: it has SQLite, WebSocket and a ConPTY-back
 wraps the React UI with a small binary, and the same UI ships as a PWA.
 
 ## Considered Options
+
 - **Python:** the easiest way to port Hermes, but the UI would still be TypeScript, so two languages.
 - **Go or Rust service:** a strong runtime, but a second language, and most of the code we borrow is TypeScript.
 - **Flutter:** one UI codebase for desktop and phone, but a weak ecosystem for terminals and agent SDKs.

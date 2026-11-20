@@ -8,6 +8,7 @@ state is known exactly instead of being guessed. The terminal look was rejected 
 default view.
 
 ## Consequences
+
 - Interactive-only features of an engine's own TUI (slash commands, its menus) do not come for free. They are rebuilt in cockpit when needed.
 - A raw drawer still shows process output for debugging and for plain commands. It is opt-in.
 - An engine without a machine interface cannot be added until it has one, or until someone writes a log-reading adapter for it.
