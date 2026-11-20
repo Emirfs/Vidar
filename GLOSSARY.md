@@ -27,12 +27,16 @@ _Avoid_: notifications, feed
 ## Agents
 
 **Engine**:
-A pluggable agent implementation that executes runs: Claude Code, omp, or the project's own harness.
+A pluggable agent implementation that executes runs: Claude Code, omp, or cockpit's own engine (`cockpit`).
 _Avoid_: runtime, backend, agent (when the implementation is meant)
 
 **Run**:
 One execution of an engine on a prompt in a project, from start to finish. Its events and usage belong to it.
 _Avoid_: session, job, execution
+
+**Turn**:
+The part of a run from one user message until the agent hands control back (idle): any number of model calls and tool calls.
+_Avoid_: step, iteration
 
 **Approval**:
 A run's request for the user to allow an action before the run continues.
@@ -47,6 +51,18 @@ _Avoid_: terminal, console
 **Provider**:
 The company or service that serves a model: Anthropic, OpenAI, a local server.
 _Avoid_: vendor
+
+**Account**:
+One way to pay a provider: an API key, a subscription login, or a local server. A provider can have several; each has a name and a place in the provider's order.
+_Avoid_: credential, key, login (when the whole account is meant)
+
+**Rotation**:
+How a run picks among one provider's accounts: *failover* uses the first ready one and moves on when it is limited; *spread* takes turns.
+_Avoid_: load balancing, round robin (as the setting's name)
+
+**Limited**:
+An account that hit a provider's rate or usage limit; it is skipped until the time the provider (or cockpit's default) gives.
+_Avoid_: exhausted, blocked
 
 **Ledger**:
 The append-only record of token usage, by model, engine, project, task and day.
