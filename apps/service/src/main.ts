@@ -1,6 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { ENGINES } from "@cockpit/engines";
+import { createCockpitEngine } from "@cockpit/harness";
+import { createLlm, osSecretStore } from "@cockpit/llm";
 import { DEFAULT_SERVICE_PORT } from "@cockpit/protocol";
 import packageJson from "../package.json" with { type: "json" };
 import { openDatabase } from "./db.ts";
@@ -13,12 +15,14 @@ mkdirSync(dataDir, { recursive: true });
 
 const port = Number(process.env.COCKPIT_PORT ?? DEFAULT_SERVICE_PORT);
 const db = openDatabase(join(dataDir, "cockpit.db"));
+const llm = createLlm({ meta: db.accounts, secrets: osSecretStore() });
 const service = startService({
   port,
   db,
   version: packageJson.version,
-  engines: ENGINES,
+  engines: [createCockpitEngine(llm), ...ENGINES],
   projectRoots: projectRoots(),
+  llm,
 });
 console.log(
   `cockpit service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,

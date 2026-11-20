@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
 import {
   type EngineId,
   FINAL_STATUSES,
@@ -50,6 +51,23 @@ const MIGRATIONS: readonly string[] = [
      event TEXT NOT NULL,
      PRIMARY KEY (run_id, seq)
    ) WITHOUT ROWID;`,
+  // 3: model-provider accounts (metadata only; secrets live in the OS credential store) and per-provider settings.
+  `CREATE TABLE accounts (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     provider TEXT NOT NULL,
+     label TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     position INTEGER NOT NULL,
+     base_url TEXT,
+     created_at TEXT NOT NULL,
+     limited_until TEXT,
+     needs_login INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE TABLE provider_settings (
+     provider TEXT PRIMARY KEY,
+     rotation TEXT NOT NULL
+   );`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -117,6 +135,8 @@ export interface ServiceDatabase {
    * processes died with it. Returns the ids it changed.
    */
   interruptLiveRuns(at: string): string[];
+  /** Account metadata for packages/llm; never holds secrets. */
+  readonly accounts: AccountMetaStore;
   close(): void;
 }
 
@@ -171,6 +191,63 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const setStatus = db.query("UPDATE runs SET status = $status, updated_at = $at WHERE id = $id");
 
+  interface AccountRecord {
+    id: string;
+    provider: string;
+    label: string;
+    kind: Account["kind"];
+    position: number;
+    base_url: string | null;
+    created_at: string;
+    limited_until: string | null;
+    needs_login: number;
+  }
+  const listAccounts = db.query<AccountRecord, []>("SELECT * FROM accounts ORDER BY provider, position");
+  const upsertAccount = db.query(
+    `INSERT INTO accounts (id, workspace_id, provider, label, kind, position, base_url, created_at, limited_until, needs_login)
+     VALUES ($id, $workspace, $provider, $label, $kind, $position, $baseUrl, $createdAt, $limitedUntil, $needsLogin)
+     ON CONFLICT(id) DO UPDATE SET label = $label, position = $position, base_url = $baseUrl,
+       limited_until = $limitedUntil, needs_login = $needsLogin`,
+  );
+  const deleteAccount = db.query("DELETE FROM accounts WHERE id = $id");
+  const getRotation = db.query<{ rotation: RotationMode }, [string]>(
+    "SELECT rotation FROM provider_settings WHERE provider = ?",
+  );
+  const setRotation = db.query(
+    `INSERT INTO provider_settings (provider, rotation) VALUES ($provider, $rotation)
+     ON CONFLICT(provider) DO UPDATE SET rotation = $rotation`,
+  );
+  const accounts: AccountMetaStore = {
+    list: () =>
+      listAccounts.all().map((a) => ({
+        id: a.id,
+        provider: a.provider,
+        label: a.label,
+        kind: a.kind,
+        order: a.position,
+        baseUrl: a.base_url ?? undefined,
+        createdAt: a.created_at,
+        limitedUntil: a.limited_until ?? undefined,
+        needsLogin: a.needs_login === 1 || undefined,
+      })),
+    upsert: (a) =>
+      upsertAccount.run({
+        id: a.id,
+        workspace: PERSONAL_WORKSPACE,
+        provider: a.provider,
+        label: a.label,
+        kind: a.kind,
+        position: a.order,
+        baseUrl: a.baseUrl ?? null,
+        createdAt: a.createdAt,
+        limitedUntil: a.limitedUntil ?? null,
+        needsLogin: a.needsLogin ? 1 : 0,
+      }),
+    remove: (id) => deleteAccount.run({ id }),
+    rotation: (provider) => getRotation.get(provider)?.rotation ?? "failover",
+    setRotation: (provider, rotation) => setRotation.run({ provider, rotation }),
+  };
+
   const runParams = (run: RunRow) => ({
     ...run,
     model: run.model ?? null,
@@ -216,6 +293,7 @@ export function openDatabase(path: string): ServiceDatabase {
         }
         return ids;
       })(),
+    accounts,
     close: () => db.close(),
   };
 }

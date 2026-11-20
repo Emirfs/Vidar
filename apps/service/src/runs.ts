@@ -46,7 +46,13 @@ export class RunManager {
     this.#engines = new Map(engines.map((engine) => [engine.id, engine]));
   }
 
-  start(params: { projectId: string; engine: EngineId; prompt: string; model?: string }): string {
+  start(params: {
+    projectId: string;
+    engine: EngineId;
+    prompt: string;
+    model?: string;
+    accountId?: string;
+  }): string {
     const project = this.db.listProjects().find((p) => p.id === params.projectId);
     if (!project) throw new RequestError("That project no longer exists.");
     const engine = this.#engines.get(params.engine);
@@ -74,7 +80,13 @@ export class RunManager {
 
     // The handle is assigned before any engine callback can run: adapters report asynchronously.
     live.handle = engine.start(
-      { runId: row.id, cwd: project.path, prompt: params.prompt, model: params.model },
+      {
+        runId: row.id,
+        cwd: project.path,
+        prompt: params.prompt,
+        model: params.model,
+        accountId: params.accountId,
+      },
       {
         emit: (event) => this.#record(live, event),
         raw: (line) => this.listener.raw(row.id, line),

@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Engine, RunSink } from "@cockpit/engines";
+import type { Account, Llm } from "@cockpit/llm";
 import { PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { type RunningService, startService } from "./server.ts";
@@ -55,6 +56,44 @@ function fakeEngine(): Engine {
   };
 }
 
+/**
+ * Accounts without a real provider. `login` asks for one code and creates an account from the
+ * answer, so the tests can drive a full login round trip through the WebSocket.
+ */
+function fakeLlm(): Llm {
+  const accounts: Account[] = [];
+  const unsupported = () => {
+    throw new Error("not used in these tests");
+  };
+  return {
+    providers: () => [{ id: "anthropic", name: "Anthropic", methods: ["api_key", "oauth"] }],
+    accounts: () => accounts,
+    models: async () => [],
+    addApiKey: unsupported,
+    addLocal: unsupported,
+    async login(params, interaction) {
+      interaction.notify({ type: "auth_url", url: "https://example.com/authorize" });
+      const code = await interaction.prompt({ type: "manual_code", message: "Paste the code" });
+      if (code !== "good") throw new Error("That code was rejected.");
+      const account: Account = {
+        id: `acc-${accounts.length + 1}`,
+        provider: params.provider,
+        label: params.label,
+        kind: "oauth",
+        order: accounts.length,
+        createdAt: new Date().toISOString(),
+      };
+      accounts.push(account);
+      return account;
+    },
+    remove: async () => {},
+    reorder: () => {},
+    setRotation: () => {},
+    rotation: () => "failover",
+    call: unsupported,
+  };
+}
+
 let dir: string;
 let db: ServiceDatabase;
 let service: RunningService;
@@ -62,7 +101,14 @@ let service: RunningService;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "cockpit-service-"));
   db = openDatabase(":memory:");
-  service = startService({ port: 0, db, version: "0.0.0-test", engines: [fakeEngine()], projectRoots: [] });
+  service = startService({
+    port: 0,
+    db,
+    version: "0.0.0-test",
+    engines: [fakeEngine()],
+    projectRoots: [],
+    llm: fakeLlm(),
+  });
 });
 
 afterEach(async () => {
@@ -122,7 +168,7 @@ test("hello is answered with welcome and the workspace state", async () => {
   client.send(hello);
   expect(await client.next("welcome")).toMatchObject({
     protocolVersion: PROTOCOL_VERSION,
-    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 2, workspaces: 1 } },
+    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 3, workspaces: 1 } },
   });
   expect((await client.next("state")).state).toMatchObject({ projects: [], runs: [] });
   client.close();
@@ -228,6 +274,45 @@ test("a run waits on its approval, finishes after it, and keeps its history", as
     "status",
   ]);
   expect(history.events[6]?.event).toEqual({ kind: "message", role: "assistant", text: `ok in ${dir}` });
+  client.close();
+});
+
+test("a provider login is relayed: the page link, a question, the answer, then the new account", async () => {
+  const client = await connect();
+  client.send(hello);
+  const ack = await client.request({ type: "account_login", provider: "anthropic", label: "Personal" });
+  const loginId = ack.createdId;
+  expect(ack.ok).toBe(true);
+
+  expect((await client.next("login_event", (m) => m.loginId === loginId)).event).toEqual({
+    kind: "auth_url",
+    url: "https://example.com/authorize",
+  });
+  const question = (await client.next("login_event", (m) => m.event.kind === "prompt")).event;
+  expect(question).toMatchObject({ kind: "prompt", input: "manual_code", message: "Paste the code" });
+  const promptId = question.kind === "prompt" ? question.promptId : "";
+
+  expect(await client.request({ type: "login_answer", loginId, promptId, value: "good" })).toMatchObject({
+    ok: true,
+  });
+  expect(await client.next("login_done")).toMatchObject({ loginId, ok: true, accountId: "acc-1" });
+  const state = await client.next("state", (s) => s.state.accounts.length === 1);
+  expect(state.state.accounts[0]).toMatchObject({ label: "Personal", kind: "oauth" });
+
+  expect(await client.request({ type: "login_answer", loginId, promptId, value: "late" })).toMatchObject({
+    ok: false,
+  });
+  client.close();
+});
+
+test("a login the user cancels ends with a cancelled result", async () => {
+  const client = await connect();
+  client.send(hello);
+  const loginId = (await client.request({ type: "account_login", provider: "anthropic", label: "x" }))
+    .createdId;
+  await client.next("login_event", (m) => m.event.kind === "prompt");
+  await client.request({ type: "login_cancel", loginId });
+  expect(await client.next("login_done")).toMatchObject({ loginId, ok: false, error: "Login cancelled." });
   client.close();
 });
 

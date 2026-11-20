@@ -1,4 +1,5 @@
 import type { Engine } from "@cockpit/engines";
+import type { Llm } from "@cockpit/llm";
 import {
   ClientMessage,
   type ClientRequest,
@@ -11,6 +12,7 @@ import {
   type WorkspaceState,
 } from "@cockpit/protocol";
 import type { Server, ServerWebSocket } from "bun";
+import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { RequestError, RunManager } from "./runs.ts";
@@ -23,6 +25,8 @@ export interface ServiceOptions {
   engines: readonly Engine[];
   /** Folders scanned for git repositories to suggest as projects. */
   projectRoots: readonly string[];
+  /** Accounts and model access for the cockpit engine. */
+  llm: Llm;
 }
 
 export interface RunningService {
@@ -35,6 +39,8 @@ interface Connection {
   greeted: boolean;
   /** Runs whose raw frames this client asked for. */
   rawRuns: Set<string>;
+  /** Logins this client started; cancelled when it disconnects. */
+  logins: Set<string>;
 }
 
 /** Topic every greeted client subscribes to: status, state and run events are published here. */
@@ -42,7 +48,14 @@ const CLIENTS_TOPIC = "clients";
 /** Close code for a client that speaks another protocol version (4000-4999 is reserved for applications). */
 const CLOSE_PROTOCOL_MISMATCH = 4001;
 
-export function startService({ port, db, version, engines, projectRoots }: ServiceOptions): RunningService {
+export function startService({
+  port,
+  db,
+  version,
+  engines,
+  projectRoots,
+  llm,
+}: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
   const sockets = new Set<ServerWebSocket<Connection>>();
@@ -71,7 +84,28 @@ export function startService({ port, db, version, engines, projectRoots }: Servi
       runs: runs.summaries(),
       engines: engineInfo,
       suggestions: repositories.filter((path) => !taken.has(pathKey(path))),
+      providers: providerViews(llm),
+      accounts: llm.accounts(),
     };
+  };
+  const logins = new LoginRelay(llm);
+
+  /** The model list depends on accounts; recomputed (local servers are queried) only when accounts change. */
+  let modelsCache: Promise<ServiceMessage> | undefined;
+  const modelsMessage = () => {
+    modelsCache ??= llm
+      .models()
+      .then((models): ServiceMessage => ({ type: "models", models }))
+      .catch((error: unknown): ServiceMessage => {
+        console.error("Listing models failed:", error);
+        return { type: "models", models: [] };
+      });
+    return modelsCache;
+  };
+  const accountsChanged = () => {
+    modelsCache = undefined;
+    publishState();
+    void modelsMessage().then(publish);
   };
 
   const send = (ws: ServerWebSocket<Connection>, message: ServiceMessage) => ws.send(JSON.stringify(message));
@@ -155,6 +189,48 @@ export function startService({ port, db, version, engines, projectRoots }: Servi
         if (request.on) ws.data.rawRuns.add(request.runId);
         else ws.data.rawRuns.delete(request.runId);
         return undefined;
+      case "account_add_key":
+        await llm.addApiKey(request);
+        accountsChanged();
+        return undefined;
+      case "account_add_local":
+        await llm.addLocal(request);
+        accountsChanged();
+        return undefined;
+      case "account_login": {
+        const loginId = logins.start(
+          request,
+          (id, event) => send(ws, { type: "login_event", loginId: id, event }),
+          (id, result) => {
+            ws.data.logins.delete(id);
+            send(ws, { type: "login_done", loginId: id, ...result });
+            if (result.ok) accountsChanged();
+          },
+        );
+        ws.data.logins.add(loginId);
+        return loginId;
+      }
+      case "login_answer":
+        logins.answer(request.loginId, request.promptId, request.value);
+        return undefined;
+      case "login_cancel":
+        logins.cancel(request.loginId);
+        return undefined;
+      case "account_remove":
+        await llm.remove(request.accountId);
+        accountsChanged();
+        return undefined;
+      case "account_move":
+        llm.reorder(request.accountId, request.position);
+        publishState();
+        return undefined;
+      case "rotation_set":
+        llm.setRotation(request.provider, request.mode);
+        publishState();
+        return undefined;
+      case "open_external":
+        openExternal(request.url);
+        return undefined;
     }
   };
 
@@ -163,7 +239,8 @@ export function startService({ port, db, version, engines, projectRoots }: Servi
     hostname: "127.0.0.1",
     port,
     fetch(request, server) {
-      if (server.upgrade(request, { data: { greeted: false, rawRuns: new Set() } })) return undefined;
+      if (server.upgrade(request, { data: { greeted: false, rawRuns: new Set(), logins: new Set() } }))
+        return undefined;
       return new Response("cockpit service: connect over WebSocket", { status: 426 });
     },
     websocket: {
@@ -189,6 +266,7 @@ export function startService({ port, db, version, engines, projectRoots }: Servi
           sockets.add(ws);
           send(ws, { type: "welcome", protocolVersion: PROTOCOL_VERSION, status: status() });
           send(ws, { type: "state", state: state() });
+          void modelsMessage().then((models) => send(ws, models));
           ws.subscribe(CLIENTS_TOPIC);
           publish({ type: "status", status: status() });
           return;
@@ -212,6 +290,7 @@ export function startService({ port, db, version, engines, projectRoots }: Servi
       },
       close(ws) {
         if (!ws.data.greeted) return;
+        for (const loginId of ws.data.logins) logins.cancel(loginId);
         greetedClients--;
         sockets.delete(ws);
         ws.unsubscribe(CLIENTS_TOPIC);
@@ -223,6 +302,7 @@ export function startService({ port, db, version, engines, projectRoots }: Servi
   return {
     port: server.port ?? port,
     stop: async () => {
+      logins.cancelAll();
       await runs.stopAll();
       await server.stop(true);
     },
