@@ -8,6 +8,7 @@ gateways and tracks token spend. You reach it from a desktop app, a phone (PWA) 
 **Status:** design done, F0 (foundation) in progress. No runnable code yet.
 
 ## Read next
+
 - [Product](docs/product.md): vision, principles, scope
 - [Roadmap](docs/roadmap.md): phases and the current task list
 - [Decisions](docs/adr/): architecture decisions and why
