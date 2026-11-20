@@ -44,4 +44,7 @@ None yet. F0 adds `bun install`, `bun run dev` and `bun test`.
 - **Claude Agent SDK billing:** signed in with a Claude plan, the SDK draws from the subscription limits. An `ANTHROPIC_API_KEY` environment variable switches billing to the API. Anthropic announced a change to this once and then paused it, so re-check before depending on it. Source: Claude Help Center, "Use the Claude Agent SDK with your Claude plan".
 - **WhatsApp through Baileys** is unofficial and can get the number banned; use a secondary number. The Cloud API path is official but needs a Meta Business account and a public webhook.
 - **Multica code must not be copied** (ADR 0004).
-- **Windows PTY:** Bun implements `Bun.Terminal` through ConPTY (oven-sh/bun#29522). It is only used for the raw drawer.
+- **Windows PTY:** `Bun.Terminal` runs through ConPTY (oven-sh/bun#29522); colors, Unicode and resize were verified in the F0 spike. It is used only for the raw drawer. Do not hard-code `pwsh`, because it may not be installed.
+- **omp falls back between providers by itself** and reports it with `retry_fallback_*` events. cockpit records the fallback and does not stack its own on top.
+- **Agent SDK cost under a subscription** (`total_cost_usd`) is an API-price estimate, not money spent. The ledger keeps estimated and billed spend apart, using `apiKeySource`.
+- Spike evidence: `docs/spikes/f0.md`.
