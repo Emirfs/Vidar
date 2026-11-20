@@ -1,0 +1,15 @@
+{
+  "name": "@cockpit/harness",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@cockpit/engines": "workspace:*",
+    "@cockpit/llm": "workspace:*",
+    "@cockpit/protocol": "workspace:*",
+    "@earendil-works/pi-ai": "1.6.0"
+  }
+}

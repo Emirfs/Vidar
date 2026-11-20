@@ -7,6 +7,8 @@ export interface RunStart {
   prompt: string;
   /** Engine-specific model name; the engine's default when omitted. */
   model?: string;
+  /** For engines that use cockpit's accounts: a specific account, or undefined for the provider's rotation. */
+  accountId?: string;
 }
 
 /** Where an adapter reports. The service persists and forwards everything sent here. */
