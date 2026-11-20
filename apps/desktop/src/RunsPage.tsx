@@ -1,0 +1,137 @@
+import type { PendingApproval, RunSummary } from "@cockpit/protocol";
+import { useNav } from "./nav.tsx";
+import { useStore } from "./store.tsx";
+import {
+  formatCost,
+  formatTokens,
+  isLive,
+  needsYou,
+  projectName,
+  STATUS_LABEL,
+  StatusMark,
+  timeAgo,
+  useAction,
+} from "./ui.tsx";
+
+/** Allow / Deny for one pending approval, answered in place without opening the run. */
+export function ApprovalButtons({ runId, approval }: { runId: string; approval: PendingApproval }) {
+  const { request } = useStore();
+  const answer = useAction((allow: boolean) =>
+    request({ type: "run_answer", runId, approvalId: approval.approvalId, allow }),
+  );
+  return (
+    <div className="approval-actions">
+      <button
+        type="button"
+        className="button button-primary button-small"
+        disabled={answer.busy}
+        onClick={() => answer.trigger(true)}
+      >
+        Allow
+      </button>
+      <button
+        type="button"
+        className="button button-secondary button-small"
+        disabled={answer.busy}
+        onClick={() => answer.trigger(false)}
+      >
+        Deny
+      </button>
+      {answer.error && (
+        <span className="inline-error" role="alert">
+          {answer.error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function RunRow({ run }: { run: RunSummary }) {
+  const { workspace } = useStore();
+  const { go } = useNav();
+  const approval = run.pendingApprovals[0];
+  return (
+    <li className="run-row">
+      <button type="button" className="run-row-main" onClick={() => go({ page: "run", runId: run.id })}>
+        <StatusMark status={run.status} />
+        <span className="run-row-text">
+          <span className="run-title">{run.title}</span>
+          <span className="run-meta">
+            {projectName(workspace?.projects ?? [], run.projectId)} ·{" "}
+            {run.engine === "claude" ? "Claude Code" : "omp"}
+            {run.model ? ` · ${run.model}` : ""} · {formatTokens(run.inputTokens + run.outputTokens)} tokens ·{" "}
+            {formatCost(run)}
+          </span>
+        </span>
+        <span className="run-row-side">
+          <span className="run-status-text" data-status={run.status}>
+            {STATUS_LABEL[run.status]}
+          </span>
+          <span className="muted">{timeAgo(run.updatedAt)}</span>
+        </span>
+      </button>
+      {approval && (
+        <div className="run-row-approval">
+          <span className="approval-line">
+            <strong>{approval.tool}</strong> <code>{approval.summary}</code>
+          </span>
+          <ApprovalButtons runId={run.id} approval={approval} />
+        </div>
+      )}
+    </li>
+  );
+}
+
+function Group({ title, runs, empty }: { title: string; runs: RunSummary[]; empty?: string }) {
+  if (runs.length === 0 && !empty) return null;
+  return (
+    <section className="panel" aria-label={title}>
+      <div className="panel-head">
+        <h2 className="panel-title">{title}</h2>
+        <span className="pill">{runs.length}</span>
+      </div>
+      {runs.length === 0 ? (
+        <p className="muted empty-line">{empty}</p>
+      ) : (
+        <ul className="run-list">
+          {runs.map((run) => (
+            <RunRow key={run.id} run={run} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function RunsPage() {
+  const { workspace } = useStore();
+  const { newRun } = useNav();
+  const runs = workspace?.runs ?? [];
+  const waiting = runs.filter(needsYou);
+  const working = runs.filter((r) => isLive(r) && !needsYou(r));
+  const finished = runs.filter((r) => !isLive(r));
+
+  return (
+    <div className="canvas-inner">
+      <div className="title-row">
+        <div>
+          <h1>Runs</h1>
+          <p className="title-line">
+            {waiting.length > 0
+              ? `${waiting.length} run${waiting.length === 1 ? "" : "s"} waiting for you, ${working.length} working.`
+              : working.length > 0
+                ? `${working.length} working, nothing waiting for you.`
+                : "Nothing is running."}
+          </p>
+        </div>
+        <button type="button" className="button button-primary" onClick={() => newRun()}>
+          New run
+          <kbd className="kbd-on-primary">Ctrl N</kbd>
+        </button>
+      </div>
+      <Group title="Waiting for you" runs={waiting} empty="No run is waiting for you." />
+      <Group title="Working" runs={working} />
+      <Group title="Finished" runs={finished} />
+    </div>
+  );
+}

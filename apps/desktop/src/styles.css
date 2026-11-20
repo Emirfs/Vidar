@@ -95,6 +95,22 @@ button {
   font: inherit;
   color: inherit;
 }
+textarea,
+input,
+select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
 
 :focus-visible {
   outline: 2px solid var(--signal);
@@ -546,6 +562,629 @@ h1 {
   }
   .button {
     transition: none;
+  }
+}
+
+/* Run status: the signal hue marks live work; amber marks a run blocked on you. */
+
+.status-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.status-mark[data-status="starting"],
+.status-mark[data-status="working"] {
+  background: var(--signal);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.status-mark[data-status="waiting"] {
+  background: var(--warning);
+}
+
+.status-mark[data-status="idle"] {
+  background: var(--text);
+}
+
+.status-mark[data-status="failed"] {
+  background: var(--negative);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.status-pill {
+  gap: 6px;
+}
+
+.status-pill[data-status="waiting"] {
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+}
+
+.status-pill[data-status="failed"] {
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+
+.run-status-text[data-status="waiting"] {
+  color: var(--warning);
+  font-weight: 500;
+}
+
+.run-status-text[data-status="idle"] {
+  font-weight: 500;
+}
+
+.run-status-text[data-status="failed"] {
+  color: var(--negative);
+}
+
+/* Sidebar additions */
+
+.new-run-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--control-height);
+  margin-bottom: 8px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.new-run-button:hover {
+  opacity: 0.88;
+}
+
+.new-run-button kbd,
+.kbd-on-primary {
+  background: rgb(127 127 127 / 0.25);
+  color: inherit;
+}
+
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* Buttons and inline feedback */
+
+.button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.button-small {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.link-button {
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.inline-error {
+  color: var(--negative);
+  font-size: 13px;
+}
+
+.empty-line {
+  margin: 0;
+}
+
+.title-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Run lists */
+
+.run-list,
+.compact-list,
+.project-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.run-row + .run-row {
+  border-top: 1px solid var(--rule);
+}
+
+.run-row-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.run-row-main:hover {
+  background: var(--raised);
+}
+
+.run-row-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+
+.run-title {
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.run-meta {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.run-row-side {
+  display: grid;
+  justify-items: end;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.run-row-approval {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 8px 12px 28px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--pill-warning-bg);
+}
+
+.approval-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--pill-warning-ink);
+}
+
+.approval-line code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.approval-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compact-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.compact-row:hover {
+  background: var(--raised);
+}
+
+.compact-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Run view */
+
+.run-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.run-layout.with-raw {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 40%);
+}
+
+.run-main {
+  max-width: 860px;
+  width: 100%;
+}
+
+.run-heading {
+  min-width: 0;
+}
+
+.run-heading .link-button {
+  margin: 0 0 8px;
+}
+
+.run-h1 {
+  overflow-wrap: anywhere;
+}
+
+.timeline {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.msg {
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.msg-user {
+  background: var(--raised);
+  border-color: transparent;
+}
+
+.msg-who {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.msg-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.tool {
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.tool summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.tool summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-name {
+  font-weight: 500;
+}
+
+.tool-input {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tool-state {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.tool-state[data-ok="false"] {
+  color: var(--negative);
+}
+
+.tool-output,
+.approval-summary {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 320px;
+  overflow: auto;
+  border-top: 1px solid var(--rule);
+  font: 12.5px / 1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.approval-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.approval-card[data-pending] {
+  background: var(--pill-warning-bg);
+  border-color: transparent;
+}
+
+.approval-head {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.approval-summary {
+  border-top: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--ground);
+}
+
+.timeline-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.timeline-error {
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+
+.composer {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.composer textarea {
+  border: 0;
+  padding: 4px;
+  outline: none;
+}
+
+.composer-actions,
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.composer-actions .inline-error,
+.dialog-actions .inline-error {
+  margin-right: auto;
+}
+
+.raw-drawer {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: calc(100vh - 80px);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.raw-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.raw-head button {
+  margin-left: auto;
+}
+
+.raw-head .muted {
+  font-size: var(--fs-small);
+}
+
+.raw-body {
+  overflow: auto;
+  padding: 8px 12px;
+  font: 11.5px / 1.5 var(--font-mono);
+}
+
+.raw-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 2px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* New run dialog */
+
+.dialog {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 28vh);
+  overflow: auto;
+  padding: 22px 24px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--float-shadow); /* taste-skill-ignore: the dialog floats over the page */
+  animation: palette-in 120ms ease-out;
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.field-label {
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--raised);
+  width: fit-content;
+}
+
+.segment {
+  position: relative;
+  padding: 6px 14px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.segment input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segment:has(input:checked) {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.segment:has(input:focus-visible) {
+  outline: 2px solid var(--signal);
+}
+
+.segment[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Projects */
+
+.project-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.project-row + .project-row {
+  border-top: 1px solid var(--rule);
+}
+
+.project-text {
+  display: grid;
+  min-width: 0;
+}
+
+.project-name {
+  font-weight: 500;
+}
+
+.project-path {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-error {
+  grid-column: 1 / -1;
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.add-project {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.add-project input {
+  flex: 1;
+  height: var(--control-height);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-mark,
+  .dialog {
+    animation: none;
   }
 }
 

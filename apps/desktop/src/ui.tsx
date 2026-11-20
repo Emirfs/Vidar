@@ -1,0 +1,80 @@
+import { FINAL_STATUSES, type Project, type RunStatus, type RunSummary } from "@cockpit/protocol";
+import { useCallback, useState } from "react";
+import type { Ack } from "./store.tsx";
+
+export const STATUS_LABEL: Record<RunStatus, string> = {
+  starting: "Starting",
+  working: "Working",
+  waiting: "Needs approval",
+  idle: "Your turn",
+  done: "Done",
+  failed: "Failed",
+  cancelled: "Stopped",
+  interrupted: "Interrupted",
+};
+
+/** A run needs the user when it is blocked on an approval or has finished its turn. */
+export const needsYou = (run: RunSummary) => run.status === "waiting" || run.status === "idle";
+export const isLive = (run: RunSummary) => !FINAL_STATUSES.includes(run.status);
+
+export function StatusMark({ status }: { status: RunStatus }) {
+  return <span className="status-mark" data-status={status} aria-hidden="true" />;
+}
+
+export function StatusPill({ status }: { status: RunStatus }) {
+  return (
+    <span className="pill status-pill" data-status={status}>
+      <StatusMark status={status} />
+      {STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+export function timeAgo(iso: string, now = Date.now()): string {
+  const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  if (seconds < 45) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+export function formatTokens(count: number): string {
+  if (count < 1_000) return String(count);
+  if (count < 1_000_000) return `${(count / 1_000).toFixed(count < 10_000 ? 1 : 0)}k`;
+  return `${(count / 1_000_000).toFixed(1)}M`;
+}
+
+export function formatCost(run: Pick<RunSummary, "costUsd" | "costIsEstimate">): string {
+  if (run.costUsd === 0) return "$0";
+  const value = run.costUsd < 0.01 ? "<$0.01" : `$${run.costUsd.toFixed(2)}`;
+  return run.costIsEstimate ? `≈${value}` : value;
+}
+
+export const projectName = (projects: readonly Project[], id: string) =>
+  projects.find((p) => p.id === id)?.name ?? "Removed project";
+
+/**
+ * Wraps a service request for a button: tracks the in-flight state and the error to show next to it.
+ * `onOk` runs with the ack when the service accepted the request.
+ */
+export function useAction<Args extends unknown[]>(
+  run: (...args: Args) => Promise<Ack>,
+  onOk?: (ack: Ack) => void,
+): { busy: boolean; error?: string; trigger: (...args: Args) => Promise<void>; clear: () => void } {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const trigger = useCallback(
+    async (...args: Args) => {
+      setBusy(true);
+      setError(undefined);
+      const ack = await run(...args);
+      setBusy(false);
+      if (ack.ok) onOk?.(ack);
+      else setError(ack.error ?? "The request failed.");
+    },
+    [run, onOk],
+  );
+  return { busy, error, trigger, clear: () => setError(undefined) };
+}

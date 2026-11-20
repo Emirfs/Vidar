@@ -1,0 +1,155 @@
+import type { Project } from "@cockpit/protocol";
+import { useState } from "react";
+import { useNav } from "./nav.tsx";
+import { useStore } from "./store.tsx";
+import { isLive, useAction } from "./ui.tsx";
+
+function ProjectRow({ project }: { project: Project }) {
+  const { workspace, request } = useStore();
+  const { newRun } = useNav();
+  const remove = useAction(() => request({ type: "project_remove", projectId: project.id }));
+  const live = (workspace?.runs ?? []).filter((r) => r.projectId === project.id && isLive(r)).length;
+  return (
+    <li className="project-row">
+      <div className="project-text">
+        <span className="project-name">{project.name}</span>
+        <span className="mono muted project-path">{project.path}</span>
+      </div>
+      <span className="muted">{live > 0 ? `${live} live` : ""}</span>
+      <div className="row-actions">
+        <button
+          type="button"
+          className="button button-primary button-small"
+          onClick={() => newRun(project.id)}
+        >
+          New run
+        </button>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={remove.busy}
+          onClick={() => remove.trigger()}
+        >
+          Remove
+        </button>
+      </div>
+      {remove.error && (
+        <span className="inline-error project-error" role="alert">
+          {remove.error}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function Suggestion({ path }: { path: string }) {
+  const { request } = useStore();
+  const add = useAction(() => request({ type: "project_add", path }));
+  return (
+    <li className="project-row">
+      <div className="project-text">
+        <span className="project-name">{path.split(/[\\/]/).pop()}</span>
+        <span className="mono muted project-path">{path}</span>
+      </div>
+      <span />
+      <div className="row-actions">
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={add.busy}
+          onClick={() => add.trigger()}
+        >
+          Add
+        </button>
+      </div>
+      {add.error && (
+        <span className="inline-error project-error" role="alert">
+          {add.error}
+        </span>
+      )}
+    </li>
+  );
+}
+
+export function ProjectsPage() {
+  const { workspace, request } = useStore();
+  const [path, setPath] = useState("");
+  const add = useAction(
+    () => request({ type: "project_add", path: path.trim() }),
+    () => setPath(""),
+  );
+  const projects = workspace?.projects ?? [];
+  const suggestions = workspace?.suggestions ?? [];
+
+  return (
+    <div className="canvas-inner">
+      <div className="title-row">
+        <div>
+          <h1>Projects</h1>
+          <p className="title-line">Folders runs can work in. Each run works inside one project.</p>
+        </div>
+      </div>
+
+      <section className="panel" aria-labelledby="projects-title">
+        <div className="panel-head">
+          <h2 className="panel-title" id="projects-title">
+            Your projects
+          </h2>
+          <span className="pill">{projects.length}</span>
+        </div>
+        {projects.length === 0 ? (
+          <p className="muted empty-line">
+            No projects yet. Add a folder below or pick one of the suggestions.
+          </p>
+        ) : (
+          <ul className="project-list">
+            {projects.map((p) => (
+              <ProjectRow key={p.id} project={p} />
+            ))}
+          </ul>
+        )}
+        <form
+          className="add-project"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (path.trim()) void add.trigger();
+          }}
+        >
+          <input
+            value={path}
+            placeholder="C:\\path\\to\\folder"
+            aria-label="Folder path"
+            onChange={(event) => {
+              setPath(event.target.value);
+              add.clear();
+            }}
+          />
+          <button type="submit" className="button button-primary" disabled={!path.trim() || add.busy}>
+            Add folder
+          </button>
+        </form>
+        {add.error && (
+          <p className="inline-error" role="alert">
+            {add.error}
+          </p>
+        )}
+      </section>
+
+      {suggestions.length > 0 && (
+        <section className="panel" aria-labelledby="suggestions-title">
+          <div className="panel-head">
+            <h2 className="panel-title" id="suggestions-title">
+              Git repositories found
+            </h2>
+            <span className="pill">{suggestions.length}</span>
+          </div>
+          <ul className="project-list">
+            {suggestions.map((s) => (
+              <Suggestion key={s} path={s} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
