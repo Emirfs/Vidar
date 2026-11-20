@@ -38,7 +38,7 @@ Each folder is created in the phase that first needs it (see `docs/roadmap.md`).
 ## Contracts
 
 - **Service ↔ clients:** WebSocket messages, defined only in `packages/protocol`.
-- **Engine → service:** every engine adapter emits the same run events (message, tool call, approval request, usage, status) defined in `packages/engines`.
+- **Engine → service:** every engine adapter implements `Engine` (`packages/engines/src/types.ts`) and emits `RunEvent`s (`packages/protocol/src/runs.ts`, sent over the wire unchanged). The service, not the adapter, records the user's prompts as `message` events.
 - **Usage:** every token count reaches `packages/ledger` as a usage event tagged with model, engine, project, task and day. Usage from engines run outside cockpit is imported by reading those engines' own session logs.
 
 ## Commands
@@ -53,6 +53,8 @@ Prerequisites: Bun, plus Rust (rustup) and the MSVC Build Tools for the desktop 
 | `bun run dev:desktop` | Runs the UI inside the Tauri window (starts Vite itself; do not also run `dev:web`) |
 | `bun run build:desktop` | Builds the desktop app |
 | `bun run check` | Type check, Biome lint/format check, tests |
+| `bun run service` | Runs the service without reload (`COCKPIT_PROJECT_ROOTS` sets the folders scanned for project suggestions; default `~/GitHub`) |
+| `bun run service:autostart install \| uninstall \| status` | Starts the service hidden at Windows sign-in via a VBScript in the user's Startup folder; logs to `service.log` in the data folder |
 
 ## Caveats
 
@@ -66,3 +68,7 @@ Prerequisites: Bun, plus Rust (rustup) and the MSVC Build Tools for the desktop 
 - **The service binds to `127.0.0.1` only and has no authentication.** Reaching it from the phone (F7+) needs auth first; do not change the bind address before that.
 - **The desktop CSP allows `connect-src ws://127.0.0.1:7420` only** (`apps/desktop/src-tauri/tauri.conf.json`). Changing the service port means changing the CSP too.
 - **Database migrations are append-only** (`apps/service/src/db.ts`); the schema version is SQLite's `user_version`. A database from a newer service is refused, never modified.
+- **omp asks for approvals only when its approval mode says so.** Its default is `yolo`; cockpit does not override it. Set `tools.approvalMode` in omp's user or project config to get approval cards for omp runs.
+- **The Claude Agent SDK runs its own bundled Claude Code** (`node_modules`), not the `claude` on PATH. Its version moves with the SDK package.
+- **Stopping the service stops every live run.** Engine processes end with it (stdin closes); on the next start those runs are marked `interrupted`.
+- **Project paths are canonical** (`realpathSync.native`): Windows 8.3 short names such as `EMIR~1.SAR` and different casing resolve to one project.
