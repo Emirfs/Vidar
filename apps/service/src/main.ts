@@ -1,21 +1,25 @@
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { ENGINES } from "@cockpit/engines";
 import { DEFAULT_SERVICE_PORT } from "@cockpit/protocol";
 import packageJson from "../package.json" with { type: "json" };
 import { openDatabase } from "./db.ts";
+import { dataDir as resolveDataDir } from "./paths.ts";
+import { projectRoots } from "./projects.ts";
 import { startService } from "./server.ts";
 
-const dataDir =
-  process.env.COCKPIT_DATA_DIR ??
-  (process.platform === "win32" && process.env.LOCALAPPDATA
-    ? join(process.env.LOCALAPPDATA, "cockpit")
-    : join(homedir(), ".local", "share", "cockpit"));
+const dataDir = resolveDataDir();
 mkdirSync(dataDir, { recursive: true });
 
 const port = Number(process.env.COCKPIT_PORT ?? DEFAULT_SERVICE_PORT);
 const db = openDatabase(join(dataDir, "cockpit.db"));
-const service = startService({ port, db, version: packageJson.version });
+const service = startService({
+  port,
+  db,
+  version: packageJson.version,
+  engines: ENGINES,
+  projectRoots: projectRoots(),
+});
 console.log(
   `cockpit service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,
 );

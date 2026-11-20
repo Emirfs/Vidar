@@ -8,6 +8,8 @@
   ],
   "scripts": {
     "dev:service": "bun --watch apps/service/src/main.ts",
+    "service": "bun apps/service/src/main.ts",
+    "service:autostart": "bun apps/service/src/autostart.ts",
     "dev:web": "bun run --cwd apps/desktop dev",
     "dev:desktop": "bun run --cwd apps/desktop tauri dev",
     "build:desktop": "bun run --cwd apps/desktop tauri build",

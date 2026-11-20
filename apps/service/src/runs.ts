@@ -1,0 +1,170 @@
+import type { Engine, RunHandle } from "@cockpit/engines";
+import {
+  type ApprovalDecision,
+  type EngineId,
+  FINAL_STATUSES,
+  type PendingApproval,
+  type RunEvent,
+  type RunSummary,
+  type StoredRunEvent,
+} from "@cockpit/protocol";
+import type { RunRow, ServiceDatabase } from "./db.ts";
+
+/** How many runs the workspace state lists: every live run plus the newest finished ones up to this count. */
+const LISTED_RUNS = 50;
+
+interface LiveRun {
+  row: RunRow;
+  handle: RunHandle;
+  seq: number;
+  pending: Map<string, PendingApproval>;
+}
+
+export interface RunListener {
+  event(runId: string, stored: StoredRunEvent): void;
+  raw(runId: string, line: string): void;
+  /** The run list (statuses, approvals, totals) changed. */
+  changed(): void;
+}
+
+/** Thrown for requests the user can fix; the message is shown next to the button that sent it. */
+export class RequestError extends Error {}
+
+/**
+ * Owns every live run: starts engines, persists each event before forwarding it, and keeps the
+ * summary (status, pending approvals, token totals) that the run list shows.
+ */
+export class RunManager {
+  readonly #live = new Map<string, LiveRun>();
+  readonly #engines: Map<EngineId, Engine>;
+
+  constructor(
+    private readonly db: ServiceDatabase,
+    engines: readonly Engine[],
+    private readonly listener: RunListener,
+  ) {
+    this.#engines = new Map(engines.map((engine) => [engine.id, engine]));
+  }
+
+  start(params: { projectId: string; engine: EngineId; prompt: string; model?: string }): string {
+    const project = this.db.listProjects().find((p) => p.id === params.projectId);
+    if (!project) throw new RequestError("That project no longer exists.");
+    const engine = this.#engines.get(params.engine);
+    if (!engine) throw new RequestError(`Engine ${params.engine} is not installed in this service.`);
+
+    const now = new Date().toISOString();
+    const row: RunRow = {
+      id: crypto.randomUUID(),
+      projectId: project.id,
+      engine: params.engine,
+      title: params.prompt.trim().split("\n")[0]?.slice(0, 120) || "Untitled run",
+      status: "starting",
+      model: params.model,
+      createdAt: now,
+      updatedAt: now,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      costIsEstimate: false,
+    };
+    this.db.insertRun(row);
+    const live: LiveRun = { row, handle: undefined as unknown as RunHandle, seq: 0, pending: new Map() };
+    this.#live.set(row.id, live);
+    this.#record(live, { kind: "message", role: "user", text: params.prompt });
+
+    // The handle is assigned before any engine callback can run: adapters report asynchronously.
+    live.handle = engine.start(
+      { runId: row.id, cwd: project.path, prompt: params.prompt, model: params.model },
+      {
+        emit: (event) => this.#record(live, event),
+        raw: (line) => this.listener.raw(row.id, line),
+      },
+    );
+    this.listener.changed();
+    return row.id;
+  }
+
+  send(runId: string, text: string): void {
+    const live = this.#require(runId);
+    if (live.row.status !== "idle") throw new RequestError("The run is still busy; wait until it is idle.");
+    this.#record(live, { kind: "message", role: "user", text });
+    live.handle.send(text);
+  }
+
+  answer(runId: string, approvalId: string, decision: ApprovalDecision): void {
+    const live = this.#require(runId);
+    if (!live.pending.has(approvalId)) throw new RequestError("This approval was already answered.");
+    live.handle.answer(approvalId, decision);
+  }
+
+  async stop(runId: string): Promise<void> {
+    await this.#require(runId).handle.stop();
+  }
+
+  async stopAll(): Promise<void> {
+    await Promise.allSettled([...this.#live.values()].map((live) => live.handle.stop()));
+  }
+
+  summaries(): RunSummary[] {
+    return this.db.listRuns(LISTED_RUNS).map((row) => {
+      const live = this.#live.get(row.id);
+      return {
+        ...(live?.row ?? row),
+        pendingApprovals: live ? [...live.pending.values()] : [],
+      };
+    });
+  }
+
+  #require(runId: string): LiveRun {
+    const live = this.#live.get(runId);
+    if (!live) throw new RequestError("This run has ended.");
+    return live;
+  }
+
+  #record(live: LiveRun, event: RunEvent): void {
+    const at = new Date().toISOString();
+    const stored: StoredRunEvent = { seq: ++live.seq, at, event };
+    const { row } = live;
+    this.db.appendEvent(row.id, stored);
+
+    let summaryChanged = false;
+    switch (event.kind) {
+      case "status":
+        row.status = event.status;
+        summaryChanged = true;
+        break;
+      case "approval":
+        live.pending.set(event.approvalId, {
+          approvalId: event.approvalId,
+          tool: event.tool,
+          summary: event.summary,
+        });
+        summaryChanged = true;
+        break;
+      case "approval_resolved":
+        summaryChanged = live.pending.delete(event.approvalId);
+        break;
+      case "usage":
+        row.inputTokens += event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens;
+        row.outputTokens += event.outputTokens;
+        row.costUsd += event.costUsd ?? 0;
+        row.costIsEstimate ||= event.costIsEstimate;
+        row.model = event.model;
+        summaryChanged = true;
+        break;
+      case "model":
+        row.model = event.model;
+        summaryChanged = true;
+        break;
+    }
+    row.updatedAt = at;
+    this.db.updateRun(row);
+    this.listener.event(row.id, stored);
+
+    if (FINAL_STATUSES.includes(row.status)) {
+      live.pending.clear();
+      this.#live.delete(row.id);
+    }
+    if (summaryChanged) this.listener.changed();
+  }
+}

@@ -6,5 +6,5 @@
     "resolveJsonModule": true
   },
   "include": ["src", "package.json"],
-  "references": [{ "path": "../../packages/protocol" }]
+  "references": [{ "path": "../../packages/protocol" }, { "path": "../../packages/engines" }]
 }
