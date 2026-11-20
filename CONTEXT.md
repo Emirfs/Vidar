@@ -14,7 +14,8 @@ can be added later without rewriting the schema.
 - TypeScript everywhere. The service runs on Bun and keeps its state in SQLite (`bun:sqlite`).
 - Desktop: a Tauri shell around a React UI. The same UI is built as a PWA for the phone.
 - The service and its clients talk over WebSocket. Message types live in `packages/protocol`.
-- Engines (agents) connect through structured protocols, not terminals: Claude Code through the Claude Agent SDK, omp through its RPC mode, plus the project's own harness.
+- Engines (agents) connect through structured protocols, not terminals: Claude Code through the Claude Agent SDK, omp through its RPC mode, plus cockpit's own engine (`packages/harness`).
+- Model calls of cockpit's own engine go through `packages/llm`, which wraps `@earendil-works/pi-ai` (ADR 0005) and adds accounts, OS-stored secrets and account rotation.
 
 ## Layout
 
@@ -26,7 +27,8 @@ Each folder is created in the phase that first needs it (see `docs/roadmap.md`).
 | `apps/desktop`      | Tauri + React UI, also built as the PWA                            | `packages/protocol`                              |
 | `packages/protocol` | WebSocket message types; single source of truth                    | the service and every client                     |
 | `packages/engines`  | Engine adapters that normalize every engine to one run-event model | `packages/protocol` when the event model changes |
-| `packages/harness`  | The project's own agent loop, exposed as an engine                 | `packages/engines`                               |
+| `packages/harness`  | cockpit's own agent loop and tools, exposed as the `cockpit` engine | `packages/engines`, `packages/llm`              |
+| `packages/llm`      | Accounts on any provider, secrets in the OS credential store, model list, `call()` with failover/spread rotation | the service's account messages in `packages/protocol` |
 | `packages/ledger`   | Token ledger, budgets, fallback chains                             | `packages/engines` (usage events)                |
 | `packages/gateways` | Telegram and WhatsApp gateways                                     | —                                                |
 | `docs/product.md`   | Vision, principles, scope, sources                                 | `docs/roadmap.md` when scope changes             |
@@ -40,6 +42,8 @@ Each folder is created in the phase that first needs it (see `docs/roadmap.md`).
 - **Service ↔ clients:** WebSocket messages, defined only in `packages/protocol`.
 - **Engine → service:** every engine adapter implements `Engine` (`packages/engines/src/types.ts`) and emits `RunEvent`s (`packages/protocol/src/runs.ts`, sent over the wire unchanged). The service, not the adapter, records the user's prompts as `message` events.
 - **Usage:** every token count reaches `packages/ledger` as a usage event tagged with model, engine, project, task and day. Usage from engines run outside cockpit is imported by reading those engines' own session logs.
+- **Model access:** only `packages/llm` (and `packages/harness`, for message types) imports pi-ai. Everything else uses the `Llm` interface in `packages/llm/src/types.ts`.
+- **Secrets:** API keys and OAuth tokens live in the OS credential store under service `cockpit`, one entry per account id. SQLite holds account metadata only.
 
 ## Commands
 

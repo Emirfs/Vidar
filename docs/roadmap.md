@@ -6,10 +6,10 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | **F0 Foundation**               | Monorepo, service, SQLite, WebSocket, UI shell, design system, spikes                                | The desktop UI connects to the service and shows live data; spike findings are recorded       |
 | F1 Runs                         | Claude Code and omp engine adapters, run view, approval cards, raw drawer, runs survive window close | Three runs in three projects in parallel; the one waiting for the user is visible at a glance |
-| F2 Ledger                       | Usage from cockpit runs and from external session logs, daily dashboard, alerts                      | Daily spend by engine, model and project matches the engines' own numbers                     |
-| F3 Telegram and autopilot timer | Telegram gateway: notifications and commands; scheduled jobs                                         | A "run waiting for you" message reaches the phone; a scheduled job fires                      |
-| **MVP**                         | **F0–F3**                                                                                            | **One full working day without opening the old terminal app**                                 |
-| F4 Own harness                  | LLM calls, tool calling, read/edit/bash tools, wait and fall back on budget                          | A real task is finished by the own harness                                                    |
+| F2 Own harness and accounts     | Accounts on any provider (API key, subscription login, local), several per provider with failover or spread rotation; the `cockpit` engine: own agent loop, read/write/edit/search/shell tools with approvals | A real task in a real project is finished by the `cockpit` engine; a limited account hands over to the next one without the run failing |
+| F3 Ledger                       | Usage from cockpit runs and from external session logs, daily dashboard, alerts, budgets that wait or fall back to another provider | Daily spend by engine, model, account and project matches the engines' own numbers           |
+| F4 Telegram and autopilot timer | Telegram gateway: notifications and commands; scheduled jobs                                         | A "run waiting for you" message reaches the phone; a scheduled job fires                      |
+| **MVP**                         | **F0–F4**                                                                                            | **One full working day without opening the old terminal app**                                 |
 | F5 Work                         | Tasks, inbox, board, autopilots, choosing the engine per task                                        | A task is assigned to an engine and its result lands in the inbox                             |
 | F6 WhatsApp and voice notes     | Baileys and Cloud API adapters (user's choice), speech-to-text, text-to-speech                       | —                                                                                             |
 | F7+                             | Realtime voice in the PWA, phone calls, team mode, second PC, final name                             | —                                                                                             |
@@ -53,6 +53,15 @@ answered from the list, from the run view and from the command palette.
 - ✓ Autostart at Windows sign-in: `bun run service:autostart install` (not installed by default).
 - ✓ Learn note: "How does a run work?".
 
-## Next: F2 Ledger
+## Current: F2 Own harness and accounts
 
-Task list to be planned before work starts.
+Moved ahead of the ledger: the own loop makes token counting exact and is where "wait" and "fall back" can really work.
+Provider layer decision: ADR 0005.
+
+1. `packages/llm`: accounts (API key, OAuth login, local server), secrets in the OS credential store, model list, `call()` with failover/spread rotation per provider and a switch when an account hits its limit.
+2. `packages/harness`: the agent loop and tools (read, list, search, write, edit, shell), approvals for anything that writes or runs, usage events, follow-ups and stop.
+3. Protocol and service: account management, login flows relayed to the UI, the `cockpit` engine with a model and account per run.
+4. UI: Settings › Accounts (add, log in, order, rotation, remove, status); model and account pickers in the new-run dialog; every action also in Ctrl+K.
+5. Learn notes: "What is an LLM call?", "What is tool calling?", "How does the agent loop work?", "How do OAuth logins work?".
+
+First-release providers: Anthropic, OpenAI, Google, OpenRouter, GitHub Copilot, DeepSeek, Kimi (Moonshot), local OpenAI-compatible servers.
