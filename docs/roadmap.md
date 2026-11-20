@@ -16,13 +16,13 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 
 ## Current: F0 Foundation
 
-### Spikes
+### Spikes (done; findings in `docs/spikes/f0.md`)
 Each spike ends with a short written finding (ADR or CONTEXT caveat), and its throwaway code is deleted.
 
-1. **Claude Agent SDK:** start a run signed in with the Claude plan; stream messages; answer one approval through `canUseTool`; read the usage numbers from the result.
-2. **omp RPC:** start `omp --mode rpc`; send a prompt; receive events; find out how approvals and usage are reported.
-3. **Bun.Terminal on Windows:** run `pwsh` through ConPTY; resize; check Unicode and colors. This is for the raw drawer only.
-4. **Tauri + Bun service:** the Tauri window loads the React UI and connects to the service over WebSocket, in dev and in a built app.
+1. ✓ **Claude Agent SDK:** start a run signed in with the Claude plan; stream messages; answer one approval through `canUseTool`; read the usage numbers from the result.
+2. ✓ **omp RPC:** start `omp --mode rpc`; send a prompt; receive events; find out how approvals and usage are reported.
+3. ✓ **Bun.Terminal on Windows:** run a shell through ConPTY; resize; check Unicode and colors. This is for the raw drawer only.
+4. ✓ **Tauri + Bun service:** a built Tauri app loads the React UI and connects to the service over WebSocket.
 
 ### Build
 5. Monorepo: Bun workspaces, strict TypeScript, one lint/format tool, one test command.
@@ -32,4 +32,4 @@ Each spike ends with a short written finding (ADR or CONTEXT caveat), and its th
 9. Design system: color, type and spacing tokens, light and dark themes, sidebar, command palette shell.
 
 ### Learn notes
-10. `docs/learn/`: "What is a service?", "How does WebSocket work?", "What is a PTY?" (written after spike 3).
+10. `docs/learn/`: "What is a service?", "How does WebSocket work?", ✓ "What is a PTY?".
