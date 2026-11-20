@@ -9,7 +9,7 @@ import { EngineId, RunEvent, RunStatus } from "./runs.ts";
 export * from "./runs.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -44,6 +44,8 @@ export const RunStart = request("run_start", {
   engine: EngineId,
   prompt: z.string().min(1),
   model: z.string().optional(),
+  /** cockpit engine only: a specific account, or omitted for the provider's rotation. */
+  accountId: z.string().optional(),
 });
 export const RunSend = request("run_send", { runId: z.string(), text: z.string().min(1) });
 export const RunAnswer = request("run_answer", {
@@ -58,6 +60,40 @@ export const RunOpen = request("run_open", { runId: z.string() });
 /** Turns the raw frame stream of one run on or off for this client. */
 export const RawWatch = request("raw_watch", { runId: z.string(), on: z.boolean() });
 
+export const RotationMode = z.enum(["failover", "spread"]);
+export type RotationMode = z.infer<typeof RotationMode>;
+
+export const AccountAddKey = request("account_add_key", {
+  provider: z.string(),
+  label: z.string().min(1),
+  key: z.string().min(1),
+});
+export const AccountAddLocal = request("account_add_local", { label: z.string().min(1), baseUrl: z.url() });
+/**
+ * Starts a provider login; the ack's `createdId` is the login id. Progress and questions arrive as
+ * `login_event`s for that id, and the end as `login_done`. With `accountId` it re-logs-in that account.
+ */
+export const AccountLogin = request("account_login", {
+  provider: z.string(),
+  label: z.string().min(1),
+  accountId: z.string().optional(),
+});
+export const LoginAnswer = request("login_answer", {
+  loginId: z.string(),
+  promptId: z.string(),
+  value: z.string(),
+});
+export const LoginCancel = request("login_cancel", { loginId: z.string() });
+export const AccountRemove = request("account_remove", { accountId: z.string() });
+/** Moves an account among its provider's accounts; position 0 is tried first. */
+export const AccountMove = request("account_move", {
+  accountId: z.string(),
+  position: z.number().int().min(0),
+});
+export const RotationSet = request("rotation_set", { provider: z.string(), mode: RotationMode });
+/** Opens an http(s) URL in the default browser on the service's machine (login pages). */
+export const OpenExternal = request("open_external", { url: z.url({ protocol: /^https?$/ }) });
+
 export const ClientMessage = z.discriminatedUnion("type", [
   HelloMessage,
   PingMessage,
@@ -69,6 +105,15 @@ export const ClientMessage = z.discriminatedUnion("type", [
   RunStop,
   RunOpen,
   RawWatch,
+  AccountAddKey,
+  AccountAddLocal,
+  AccountLogin,
+  LoginAnswer,
+  LoginCancel,
+  AccountRemove,
+  AccountMove,
+  RotationSet,
+  OpenExternal,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -160,6 +205,38 @@ export const EngineInfo = z.object({
 });
 export type EngineInfo = z.infer<typeof EngineInfo>;
 
+/** An account as clients see it: never the secret. Mirrors `Account` in packages/llm. */
+export const AccountView = z.object({
+  id: z.string(),
+  provider: z.string(),
+  label: z.string(),
+  kind: z.enum(["api_key", "oauth", "local"]),
+  order: z.number().int(),
+  baseUrl: z.string().optional(),
+  createdAt: z.string(),
+  limitedUntil: z.string().optional(),
+  needsLogin: z.boolean().optional(),
+});
+export type AccountView = z.infer<typeof AccountView>;
+
+export const ProviderView = z.object({
+  id: z.string(),
+  name: z.string(),
+  methods: z.array(z.enum(["api_key", "oauth", "local"])),
+  rotation: RotationMode,
+});
+export type ProviderView = z.infer<typeof ProviderView>;
+
+export const ModelView = z.object({
+  ref: z.string(),
+  provider: z.string(),
+  id: z.string(),
+  name: z.string(),
+  contextWindow: z.number().optional(),
+  reasoning: z.boolean().optional(),
+});
+export type ModelView = z.infer<typeof ModelView>;
+
 /** Everything the UI lists. Sent after `welcome` and again, whole, whenever any of it changes. */
 export const WorkspaceState = z.object({
   projects: z.array(Project),
@@ -168,6 +245,8 @@ export const WorkspaceState = z.object({
   engines: z.array(EngineInfo),
   /** Git repositories found under the project roots that are not projects yet. */
   suggestions: z.array(z.string()),
+  providers: z.array(ProviderView),
+  accounts: z.array(AccountView),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -193,6 +272,43 @@ export const RunHistoryMessage = z.object({
 
 export const RunRawMessage = z.object({ type: z.literal("run_raw"), runId: z.string(), line: z.string() });
 
+/** Models the cockpit engine can use; sent after `welcome` and whenever accounts change. Kept out of `state` for size. */
+export const ModelsMessage = z.object({ type: z.literal("models"), models: z.array(ModelView) });
+
+/** A step of a login flow, sent only to the client that started it. */
+export const LoginEventMessage = z.object({
+  type: z.literal("login_event"),
+  loginId: z.string(),
+  event: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("info"), message: z.string() }),
+    z.object({ kind: z.literal("progress"), message: z.string() }),
+    /** Open this page to log in. */
+    z.object({ kind: z.literal("auth_url"), url: z.string(), instructions: z.string().optional() }),
+    /** Enter this code at that page. */
+    z.object({ kind: z.literal("device_code"), userCode: z.string(), verificationUri: z.string() }),
+    /** The flow needs an answer: reply with `login_answer` and this `promptId`. */
+    z.object({
+      kind: z.literal("prompt"),
+      promptId: z.string(),
+      input: z.enum(["text", "secret", "select", "manual_code"]),
+      message: z.string(),
+      placeholder: z.string().optional(),
+      options: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+    }),
+    /** A prompt no longer needs an answer (e.g. the browser callback arrived first). */
+    z.object({ kind: z.literal("prompt_closed"), promptId: z.string() }),
+  ]),
+});
+export type LoginEvent = z.infer<typeof LoginEventMessage>["event"];
+
+export const LoginDoneMessage = z.object({
+  type: z.literal("login_done"),
+  loginId: z.string(),
+  ok: z.boolean(),
+  accountId: z.string().optional(),
+  error: z.string().optional(),
+});
+
 export const ServiceMessage = z.discriminatedUnion("type", [
   WelcomeMessage,
   StatusMessage,
@@ -203,6 +319,9 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   RunEventMessage,
   RunHistoryMessage,
   RunRawMessage,
+  ModelsMessage,
+  LoginEventMessage,
+  LoginDoneMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

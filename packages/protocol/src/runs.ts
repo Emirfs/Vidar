@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 
-export const EngineId = z.enum(["claude", "omp"]);
+export const EngineId = z.enum(["cockpit", "claude", "omp"]);
 export type EngineId = z.infer<typeof EngineId>;
 
 /**

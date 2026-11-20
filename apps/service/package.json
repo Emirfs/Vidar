@@ -8,6 +8,8 @@
   },
   "dependencies": {
     "@cockpit/engines": "workspace:*",
+    "@cockpit/harness": "workspace:*",
+    "@cockpit/llm": "workspace:*",
     "@cockpit/protocol": "workspace:*"
   }
 }
