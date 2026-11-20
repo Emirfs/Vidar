@@ -1,7 +1,10 @@
 import type { ServiceStatus } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import { formatClock, formatDuration } from "./format.ts";
-import { type Connection, SERVICE_URL } from "./useService.ts";
+import { useNav } from "./nav.tsx";
+import { RunRow } from "./RunsPage.tsx";
+import { type Connection, SERVICE_URL, useStore } from "./store.tsx";
+import { isLive, needsYou, StatusMark } from "./ui.tsx";
 
 /** Re-renders every `ms` so durations computed from timestamps stay current without asking the service. */
 function useNow(ms: number) {
@@ -35,8 +38,13 @@ const STATE_LABEL: Record<Connection["state"], string> = {
   incompatible: "Needs update",
 };
 
-export function Overview({ connection, onReconnect }: { connection: Connection; onReconnect: () => void }) {
+export function Overview() {
+  const { connection, reconnect: onReconnect, workspace } = useStore();
+  const { go, newRun } = useNav();
   const now = useNow(1000);
+  const runs = workspace?.runs ?? [];
+  const waiting = runs.filter(needsYou);
+  const working = runs.filter((r) => isLive(r) && !needsYou(r));
   const status: ServiceStatus | undefined =
     connection.state === "connected"
       ? connection.status
@@ -104,32 +112,65 @@ export function Overview({ connection, onReconnect }: { connection: Connection; 
       </section>
 
       <div className="grid">
-        <section className="panel span-8" aria-labelledby="runs-title">
+        <section className="panel span-8" aria-labelledby="waiting-title">
           <div className="panel-head">
-            <h2 className="panel-title" id="runs-title">
-              Runs
-            </h2>
-            <span className="pill">0 active</span>
-          </div>
-          <div className="empty">
-            <strong>No runs yet.</strong>
-            <span className="muted">
-              Claude Code and omp runs will show up here, with their approvals as cards you can answer.
-            </span>
-          </div>
-        </section>
-
-        <section className="panel span-4" aria-labelledby="inbox-title">
-          <div className="panel-head">
-            <h2 className="panel-title" id="inbox-title">
+            <h2 className="panel-title" id="waiting-title">
               Waiting for you
             </h2>
-            <span className="pill">0</span>
+            <span className="pill">{waiting.length}</span>
           </div>
-          <div className="empty">
-            <strong>Nothing is waiting.</strong>
-            <span className="muted">Approvals and finished runs land here.</span>
+          {waiting.length === 0 ? (
+            <div className="empty">
+              <strong>Nothing is waiting.</strong>
+              <span className="muted">Runs that need an approval or finished their turn show up here.</span>
+              <div>
+                <button type="button" className="button button-primary" onClick={() => newRun()}>
+                  New run
+                </button>
+              </div>
+            </div>
+          ) : (
+            <ul className="run-list">
+              {waiting.slice(0, 5).map((run) => (
+                <RunRow key={run.id} run={run} />
+              ))}
+            </ul>
+          )}
+          {waiting.length > 5 && (
+            <button type="button" className="link-button" onClick={() => go({ page: "runs" })}>
+              View all {waiting.length}
+            </button>
+          )}
+        </section>
+
+        <section className="panel span-4" aria-labelledby="working-title">
+          <div className="panel-head">
+            <h2 className="panel-title" id="working-title">
+              Working
+            </h2>
+            <span className="pill">{working.length}</span>
           </div>
+          {working.length === 0 ? (
+            <p className="muted empty-line">No run is busy right now.</p>
+          ) : (
+            <ul className="compact-list">
+              {working.slice(0, 6).map((run) => (
+                <li key={run.id}>
+                  <button
+                    type="button"
+                    className="compact-row"
+                    onClick={() => go({ page: "run", runId: run.id })}
+                  >
+                    <StatusMark status={run.status} />
+                    <span className="compact-title">{run.title}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button type="button" className="link-button" onClick={() => go({ page: "runs" })}>
+            All runs
+          </button>
         </section>
 
         <section className="panel span-6" aria-labelledby="spend-title">
