@@ -5,6 +5,7 @@ import {
   type AssistantMessageEventStream,
   type AuthContext,
   type CredentialStore,
+  calculateCost,
   createAssistantMessageEventStream,
   createModels,
   type MutableModels,
@@ -95,6 +96,19 @@ function errorMessage(provider: string, model: string, text: string, api = "unkn
     stopReason: "error",
     errorMessage: text,
     timestamp: Date.now(),
+  };
+}
+
+/** A call refused before any account was tried, e.g. by a budget: it ends at once with `text` as its error. */
+export function refusedCall(model: string, text: string): ModelCall {
+  const slash = model.indexOf("/");
+  const message = errorMessage(slash > 0 ? model.slice(0, slash) : "unknown", model.slice(slash + 1), text);
+  return {
+    events: (async function* (): AsyncGenerator<AssistantMessageEvent> {
+      yield { type: "error", reason: "error", error: message };
+    })(),
+    result: async () => message,
+    account: () => undefined,
   };
 }
 
@@ -296,7 +310,7 @@ export function createLlm(deps: LlmDeps): Llm {
       }
       candidates = [account];
     } else {
-      candidates = rotationOrder(provider, Date.now());
+      candidates = rotationOrder(provider, Date.now()).filter((a) => !request.skipAccounts?.has(a.id));
     }
     if (provider === LOCAL_PROVIDER) {
       const served = await Promise.all(
@@ -494,6 +508,20 @@ export function createLlm(deps: LlmDeps): Llm {
         out.push({ type: "error", reason: "error", error: errorMessage("unknown", request.model, text) });
       });
       return { events: out, result: () => out.result(), account: () => used };
+    },
+
+    price(provider, modelId, tokens) {
+      const model = catalog
+        .get(provider)
+        ?.provider.getModels()
+        .find((m) => m.id === modelId);
+      if (!model) return undefined;
+      const usage = {
+        ...tokens,
+        totalTokens: tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      };
+      return calculateCost(model, usage).total;
     },
   };
 }

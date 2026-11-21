@@ -14,6 +14,7 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("runs") }),
   z.object({ page: z.literal("projects") }),
   z.object({ page: z.literal("accounts") }),
+  z.object({ page: z.literal("spend") }),
 ]);
 export type PaneView = z.infer<typeof PaneView>;
 

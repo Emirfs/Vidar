@@ -10,10 +10,11 @@ import { EngineId, RunEvent, RunStatus } from "./runs.ts";
 
 export * from "./chats.ts";
 export * from "./layout.ts";
+export * from "./ledger.ts";
 export * from "./runs.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -125,6 +126,12 @@ export const ChatRename = request("chat_rename", { chatId: z.string(), title: z.
 export const ChatDelete = request("chat_delete", { chatId: z.string() });
 /** Replaces the workspace layout (tabs and panes); every window gets it back in `state`. */
 export const LayoutSet = request("layout_set", { layout: Layout });
+const LocalDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Asks for the ledger between two local days (inclusive); answered with `ledger_report` to this client. */
+export const LedgerQuery = request("ledger_query", { from: LocalDay, to: LocalDay });
+/** Adds a budget, or replaces the one with the same id. */
+export const BudgetSet = request("budget_set", { budget: Budget });
+export const BudgetRemove = request("budget_remove", { budgetId: z.string() });
 
 export const ClientMessage = z.discriminatedUnion("type", [
   HelloMessage,
@@ -153,6 +160,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatRename,
   ChatDelete,
   LayoutSet,
+  LedgerQuery,
+  BudgetSet,
+  BudgetRemove,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -297,6 +307,10 @@ export const WorkspaceState = z.object({
   chats: z.array(ChatSummary),
   /** Tabs and panes; absent until a window first saves one. */
   layout: Layout.optional(),
+  /** Every budget with today's spend. */
+  budgets: z.array(BudgetView),
+  /** Today's spend over every source, for the status bar. */
+  spendToday: z.object({ billedUsd: z.number().nonnegative(), estimatedUsd: z.number().nonnegative() }),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -350,6 +364,9 @@ export const ChatDeltaMessage = z.object({
 /** A chat was deleted; clients drop what they hold of it. */
 export const ChatDeletedMessage = z.object({ type: z.literal("chat_deleted"), chatId: z.string() });
 
+/** Answer to `ledger_query`. */
+export const LedgerReportMessage = z.object({ type: z.literal("ledger_report"), report: LedgerReport });
+
 /** A step of a login flow, sent only to the client that started it. */
 export const LoginEventMessage = z.object({
   type: z.literal("login_event"),
@@ -401,6 +418,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   ChatMessageMessage,
   ChatDeltaMessage,
   ChatDeletedMessage,
+  LedgerReportMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

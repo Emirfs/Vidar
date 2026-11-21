@@ -81,6 +81,8 @@ export interface CallRequest {
   sessionId: string;
   /** Called when the call moves to another account after a limit, before it retries. */
   onSwitch?: (from: Account, to: Account, reason: string) => void;
+  /** Accounts rotation must not pick for this call, e.g. ones over a budget. */
+  skipAccounts?: ReadonlySet<string>;
 }
 
 export interface ModelCall {
@@ -126,4 +128,10 @@ export interface Llm {
   setRotation(provider: string, mode: RotationMode): void;
   rotation(provider: string): RotationMode;
   call(request: CallRequest): ModelCall;
+  /** Catalog price of a call in dollars; undefined when the provider or model is unknown. */
+  price(
+    provider: string,
+    modelId: string,
+    tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h?: number },
+  ): number | undefined;
 }

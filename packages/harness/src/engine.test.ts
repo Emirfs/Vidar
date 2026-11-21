@@ -43,6 +43,7 @@ function fakeLlm(steps: Step[], account: () => Account = () => apiAccount) {
     reorder: unsupported,
     setRotation: unsupported,
     rotation: () => "failover",
+    price: () => undefined,
     call(request) {
       requests.push(request);
       const step = steps.shift();
