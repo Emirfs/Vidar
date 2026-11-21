@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Engine, RunSink } from "@cockpit/engines";
-import type { Account, AssistantMessage, Llm, ModelCall } from "@cockpit/llm";
+import type { Account, AssistantMessage, CallRequest, Llm, ModelCall } from "@cockpit/llm";
 import { type Layout, PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
+import { Ledger } from "./ledger.ts";
 import { type RunningService, startService } from "./server.ts";
 
 /**
@@ -91,7 +92,9 @@ function fakeLlm(): Llm {
     reorder: () => {},
     setRotation: () => {},
     rotation: () => "failover",
+    price: () => undefined,
     call(request): ModelCall {
+      calls.push(request);
       const last = request.context.messages.at(-1);
       const text = `echo: ${typeof last?.content === "string" ? last.content : ""} (${request.context.messages.length})`;
       const message: AssistantMessage = {
@@ -123,19 +126,34 @@ function fakeLlm(): Llm {
 let dir: string;
 let db: ServiceDatabase;
 let service: RunningService;
+let ledger: Ledger;
+/** Every call that reached the accounts, after the ledger's budget checks. */
+let calls: CallRequest[];
 
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-service-"));
-  db = openDatabase(":memory:");
-  service = startService({
+/** A service on the test database whose ledger reads logs from `dir/claude` and `dir/omp`. */
+function serve(): RunningService {
+  const accounts = fakeLlm();
+  ledger = new Ledger(db, accounts, [
+    { kind: "claude-code", root: join(dir, "claude") },
+    { kind: "omp", root: join(dir, "omp") },
+  ]);
+  return startService({
     port: 0,
     db,
     version: "0.0.0-test",
     engines: [fakeEngine()],
     projectRoots: [],
-    llm: fakeLlm(),
+    llm: ledger.meter(accounts),
     homeDir: dir,
+    ledger,
   });
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "cockpit-service-"));
+  db = openDatabase(":memory:");
+  calls = [];
+  service = serve();
 });
 
 afterEach(async () => {
@@ -200,7 +218,7 @@ test("hello is answered with welcome and the workspace state", async () => {
   client.send(hello);
   expect(await client.next("welcome")).toMatchObject({
     protocolVersion: PROTOCOL_VERSION,
-    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 6, workspaces: 1 } },
+    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 7, workspaces: 1 } },
   });
   expect((await client.next("state")).state).toMatchObject({ projects: [], runs: [] });
   client.close();
@@ -487,17 +505,113 @@ test("the tab and pane layout is shared with every window, kept across restarts,
 
   // The next service on the same database serves it to new windows.
   await service.stop();
-  service = startService({
-    port: 0,
-    db,
-    version: "0.0.0-test",
-    engines: [fakeEngine()],
-    projectRoots: [],
-    llm: fakeLlm(),
-    homeDir: dir,
-  });
+  service = serve();
   const later = await connect();
   later.send(hello);
   expect((await later.next("state")).state.layout).toEqual(layout);
   later.close();
+});
+
+test("chat calls are counted in the ledger, and full budgets block or fall back", async () => {
+  const client = await connect();
+  client.send(hello);
+  const today = new Date().toLocaleDateString("sv");
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "one" })).createdId;
+  await client.next("state", (s) => s.state.spendToday.billedUsd > 0);
+
+  client.send({ type: "ledger_query", id: "q", from: today, to: today });
+  const { report } = await client.next("ledger_report");
+  expect(report.rows).toEqual([
+    expect.objectContaining({
+      source: "chat",
+      provider: "fake",
+      model: "echo-1",
+      calls: 1,
+      inputTokens: 10,
+      billedUsd: 0.01,
+    }),
+  ]);
+  expect(report.days).toEqual([{ day: today, billedUsd: 0.01, estimatedUsd: 0, tokens: 15 }]);
+
+  // A budget of one cent for the provider is used up: the next call is refused before any account is tried.
+  const budget = { id: "b1", scope: { kind: "provider", provider: "fake" }, dailyUsd: 0.01, action: "block" };
+  expect(await client.request({ type: "budget_set", budget })).toMatchObject({ ok: true });
+  expect((await client.next("state", (s) => s.state.budgets.length === 1)).state.budgets[0]).toMatchObject({
+    spentUsd: 0.01,
+    state: "reached",
+  });
+  await client.request({ type: "chat_send", chatId, text: "two" });
+  expect((await client.next("chat_message", (m) => m.message.role === "error")).message.text).toContain(
+    "daily budget for fake is used up",
+  );
+
+  // As a fallback budget the call goes to the other model instead.
+  await client.request({
+    type: "budget_set",
+    budget: { ...budget, action: "fallback", fallbackModel: "other/echo-2" },
+  });
+  await client.request({ type: "chat_send", chatId, text: "three" });
+  await client.next(
+    "chat_message",
+    (m) => m.message.role === "assistant" && m.message.text.startsWith("echo: three"),
+  );
+  expect(calls.at(-1)?.model).toBe("other/echo-2");
+
+  expect(await client.request({ type: "budget_remove", budgetId: "b1" })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.budgets.length === 0);
+  client.close();
+});
+
+test("Claude Code and omp logs are read into the ledger once, however often they are read", async () => {
+  const claude = join(dir, "claude", "C--work");
+  const omp = join(dir, "omp", "--C--work--");
+  mkdirSync(claude, { recursive: true });
+  mkdirSync(omp, { recursive: true });
+  const at = new Date().toISOString();
+  const claudeCall = JSON.stringify({
+    type: "assistant",
+    timestamp: at,
+    cwd: "C:\\work",
+    requestId: "r1",
+    message: { id: "m1", model: "claude-x", usage: { input_tokens: 100, output_tokens: 20 } },
+  });
+  writeFileSync(join(claude, "s.jsonl"), `${claudeCall}\n${claudeCall}\n`);
+  writeFileSync(
+    join(omp, "s.jsonl"),
+    `${JSON.stringify({ type: "session", id: "s9", cwd: "C:\\work" })}\n${JSON.stringify({
+      type: "message",
+      id: "e1",
+      timestamp: at,
+      message: {
+        role: "assistant",
+        provider: "openai",
+        model: "gpt-x",
+        usage: { input: 7, output: 3, cost: { total: 0.25 } },
+      },
+    })}\n`,
+  );
+  await ledger.importLogs();
+  await ledger.importLogs();
+
+  const client = await connect();
+  client.send(hello);
+  const today = new Date().toLocaleDateString("sv");
+  client.send({ type: "ledger_query", id: "q", from: today, to: today });
+  const { report } = await client.next("ledger_report");
+  expect(
+    report.rows.map((r) => [
+      r.source,
+      r.model,
+      r.cwd,
+      r.calls,
+      r.inputTokens,
+      r.estimatedUsd,
+      r.unpricedCalls,
+    ]),
+  ).toEqual([
+    ["omp", "gpt-x", "C:\\work", 1, 7, 0.25, 0],
+    ["claude-code", "claude-x", "C:\\work", 1, 100, 0, 1],
+  ]);
+  expect(report.importedAt).toBeDefined();
+  client.close();
 });
