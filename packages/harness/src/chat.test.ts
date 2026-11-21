@@ -33,6 +33,7 @@ function fakeLlm(deltas: string[], result: AssistantMessage | "never") {
     reorder: unsupported,
     setRotation: unsupported,
     rotation: () => "failover",
+    price: () => undefined,
     call(request): ModelCall {
       requests.push(request);
       const partial = fauxAssistantMessage("");
