@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, join, resolve } from "node:path";
+import { basename, delimiter, join, resolve, sep } from "node:path";
 import type { Project } from "@cockpit/protocol";
 import { RequestError } from "./runs.ts";
 
@@ -44,11 +44,31 @@ export function findRepositories(roots: readonly string[], depth = 2): string[] 
 /** Comparison key for folder paths: Windows paths are case-insensitive, elsewhere two spellings are two folders. */
 export const pathKey = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
 
-export function newProject(path: string, existing: readonly Project[]): Project {
-  const given = resolve(path.trim());
+/**
+ * The canonical path of an existing folder; `~` stands for the home folder. The OS's own spelling
+ * resolves Windows 8.3 short names (EMIR~1.SAR) and symlinks, so one folder has one path.
+ */
+export function resolveFolder(path: string): string {
+  const trimmed = path.trim();
+  const given = resolve(/^~(?=$|[\\/])/.test(trimmed) ? homedir() + trimmed.slice(1) : trimmed);
   if (!existsSync(given) || !statSync(given).isDirectory()) throw new RequestError(`No folder at ${given}.`);
-  // The OS's own spelling: resolves Windows 8.3 short names (EMIR~1.SAR) and symlinks, so one folder is one project.
-  const full = realpathSync.native(given);
+  return realpathSync.native(given);
+}
+
+/** The project whose folder is `cwd` or holds it; the deepest one when projects are nested. */
+export function projectFor(cwd: string, projects: readonly Project[]): Project | undefined {
+  const key = pathKey(cwd);
+  let best: Project | undefined;
+  for (const project of projects) {
+    const root = pathKey(project.path);
+    const inside = key === root || key.startsWith(root.endsWith(sep) ? root : root + sep);
+    if (inside && (best === undefined || project.path.length > best.path.length)) best = project;
+  }
+  return best;
+}
+
+export function newProject(path: string, existing: readonly Project[]): Project {
+  const full = resolveFolder(path);
   if (existing.some((p) => pathKey(p.path) === pathKey(full)))
     throw new RequestError("This folder is already a project.");
   return { id: crypto.randomUUID(), name: basename(full), path: full, addedAt: new Date().toISOString() };

@@ -9,6 +9,7 @@ import {
   type StoredRunEvent,
 } from "@cockpit/protocol";
 import type { RunRow, ServiceDatabase } from "./db.ts";
+import { projectFor, resolveFolder } from "./projects.ts";
 
 /** How many runs the workspace state lists: every live run plus the newest finished ones up to this count. */
 const LISTED_RUNS = 50;
@@ -42,26 +43,33 @@ export class RunManager {
     private readonly db: ServiceDatabase,
     engines: readonly Engine[],
     private readonly listener: RunListener,
+    /** Where a run starts when neither a folder nor a project is given. */
+    private readonly homeDir: string,
   ) {
     this.#engines = new Map(engines.map((engine) => [engine.id, engine]));
   }
 
   start(params: {
-    projectId: string;
+    cwd?: string;
+    projectId?: string;
     engine: EngineId;
     prompt: string;
     model?: string;
     accountId?: string;
   }): string {
-    const project = this.db.listProjects().find((p) => p.id === params.projectId);
-    if (!project) throw new RequestError("That project no longer exists.");
     const engine = this.#engines.get(params.engine);
     if (!engine) throw new RequestError(`Engine ${params.engine} is not installed in this service.`);
+    let folder = params.cwd;
+    if (folder === undefined && params.projectId !== undefined) {
+      folder = this.db.listProjects().find((p) => p.id === params.projectId)?.path;
+      if (folder === undefined) throw new RequestError("That project no longer exists.");
+    }
+    const cwd = resolveFolder(folder ?? this.homeDir);
 
     const now = new Date().toISOString();
     const row: RunRow = {
       id: crypto.randomUUID(),
-      projectId: project.id,
+      cwd,
       engine: params.engine,
       title: params.prompt.trim().split("\n")[0]?.slice(0, 120) || "Untitled run",
       status: "starting",
@@ -82,7 +90,7 @@ export class RunManager {
     live.handle = engine.start(
       {
         runId: row.id,
-        cwd: project.path,
+        cwd,
         prompt: params.prompt,
         model: params.model,
         accountId: params.accountId,
@@ -118,10 +126,13 @@ export class RunManager {
   }
 
   summaries(): RunSummary[] {
+    const projects = this.db.listProjects();
     return this.db.listRuns(LISTED_RUNS).map((row) => {
       const live = this.#live.get(row.id);
+      const projectId = projectFor(row.cwd, projects)?.id;
       return {
         ...(live?.row ?? row),
+        ...(projectId === undefined ? {} : { projectId }),
         pendingApprovals: live ? [...live.pending.values()] : [],
       };
     });

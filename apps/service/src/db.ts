@@ -1,8 +1,10 @@
 import { Database } from "bun:sqlite";
 import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
 import {
+  ChatMessage,
   type EngineId,
   FINAL_STATUSES,
+  Layout,
   type Project,
   RunEvent,
   type RunStatus,
@@ -13,7 +15,7 @@ import {
  * Ordered schema migrations. Index + 1 is the schema version the migration produces.
  * Append only: never edit a migration that has shipped.
  */
-const MIGRATIONS: readonly string[] = [
+export const MIGRATIONS: readonly string[] = [
   // 1: workspaces. v1 has one user, but every later table hangs off a workspace so team use needs no rewrite.
   `CREATE TABLE workspaces (
      id TEXT PRIMARY KEY,
@@ -68,6 +70,66 @@ const MIGRATIONS: readonly string[] = [
      provider TEXT PRIMARY KEY,
      rotation TEXT NOT NULL
    );`,
+  // 4: chats: conversations without a project. `payload` keeps the provider's full assistant message for replay.
+  `CREATE TABLE chats (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     title TEXT NOT NULL,
+     model TEXT NOT NULL,
+     account_id TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     input_tokens INTEGER NOT NULL DEFAULT 0,
+     output_tokens INTEGER NOT NULL DEFAULT 0,
+     cost_usd REAL NOT NULL DEFAULT 0,
+     cost_is_estimate INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE INDEX chats_by_update ON chats(updated_at DESC);
+   CREATE TABLE chat_messages (
+     chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+     seq INTEGER NOT NULL,
+     at TEXT NOT NULL,
+     role TEXT NOT NULL,
+     text TEXT NOT NULL,
+     model TEXT,
+     payload TEXT,
+     PRIMARY KEY (chat_id, seq)
+   ) WITHOUT ROWID;`,
+  // 5: runs belong to a folder, not to a project. A project is a saved folder; a run's project is derived
+  // from its folder, so removing a project no longer deletes its runs. Rebuilt because SQLite cannot drop
+  // a NOT NULL foreign key column; foreign keys are off while migrations run (see openDatabase).
+  `CREATE TABLE runs_v5 (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     cwd TEXT NOT NULL,
+     engine TEXT NOT NULL,
+     title TEXT NOT NULL,
+     status TEXT NOT NULL,
+     model TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     input_tokens INTEGER NOT NULL DEFAULT 0,
+     output_tokens INTEGER NOT NULL DEFAULT 0,
+     cost_usd REAL NOT NULL DEFAULT 0,
+     cost_is_estimate INTEGER NOT NULL DEFAULT 0
+   );
+   INSERT INTO runs_v5 (id, workspace_id, cwd, engine, title, status, model, created_at, updated_at,
+       input_tokens, output_tokens, cost_usd, cost_is_estimate)
+     SELECT r.id, p.workspace_id, p.path, r.engine, r.title, r.status, r.model, r.created_at, r.updated_at,
+       r.input_tokens, r.output_tokens, r.cost_usd, r.cost_is_estimate
+     FROM runs r JOIN projects p ON p.id = r.project_id;
+   DROP TABLE runs;
+   ALTER TABLE runs_v5 RENAME TO runs;
+   CREATE INDEX runs_by_update ON runs(updated_at DESC);
+   CREATE INDEX runs_by_cwd ON runs(cwd, created_at DESC);`,
+  // 6: per-workspace UI state the service keeps for every window, e.g. the tab and pane layout (JSON).
+  `CREATE TABLE ui_state (
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     key TEXT NOT NULL,
+     value TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     PRIMARY KEY (workspace_id, key)
+   ) WITHOUT ROWID;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -75,7 +137,8 @@ export const PERSONAL_WORKSPACE = "personal";
 
 export interface RunRow {
   id: string;
-  projectId: string;
+  /** Canonical path of the folder the engine works in. */
+  cwd: string;
   engine: EngineId;
   title: string;
   status: RunStatus;
@@ -88,9 +151,27 @@ export interface RunRow {
   costIsEstimate: boolean;
 }
 
+export interface ChatRow {
+  id: string;
+  title: string;
+  model: string;
+  accountId?: string;
+  createdAt: string;
+  updatedAt: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+  costIsEstimate: boolean;
+}
+
+/** A stored chat message plus what only the service needs: the provider's message for replay. */
+export interface ChatMessageRow extends ChatMessage {
+  payload?: unknown;
+}
+
 interface RunRecord {
   id: string;
-  project_id: string;
+  cwd: string;
   engine: EngineId;
   title: string;
   status: RunStatus;
@@ -105,7 +186,7 @@ interface RunRecord {
 
 const toRunRow = (r: RunRecord): RunRow => ({
   id: r.id,
-  projectId: r.project_id,
+  cwd: r.cwd,
   engine: r.engine,
   title: r.title,
   status: r.status,
@@ -128,6 +209,8 @@ export interface ServiceDatabase {
   updateRun(run: RunRow): void;
   /** Newest first. */
   listRuns(limit: number): RunRow[];
+  /** Distinct run folders, newest run first. */
+  recentFolders(limit: number): string[];
   appendEvent(runId: string, stored: StoredRunEvent): void;
   listEvents(runId: string): StoredRunEvent[];
   /**
@@ -135,6 +218,19 @@ export interface ServiceDatabase {
    * processes died with it. Returns the ids it changed.
    */
   interruptLiveRuns(at: string): string[];
+  insertChat(chat: ChatRow): void;
+  /** Writes title, model, account, update time and totals. */
+  updateChat(chat: ChatRow): void;
+  getChat(id: string): ChatRow | undefined;
+  /** Newest message first. */
+  listChats(limit: number): ChatRow[];
+  /** Deletes the chat and its messages. */
+  deleteChat(id: string): void;
+  appendChatMessage(chatId: string, message: ChatMessageRow): void;
+  listChatMessages(chatId: string): ChatMessageRow[];
+  /** The saved tab and pane layout; undefined until one is saved or when the stored one no longer parses. */
+  getLayout(): Layout | undefined;
+  setLayout(layout: Layout): void;
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
   close(): void;
@@ -144,7 +240,6 @@ export interface ServiceDatabase {
 export function openDatabase(path: string): ServiceDatabase {
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA journal_mode = WAL");
-  db.run("PRAGMA foreign_keys = ON");
 
   const current = db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version ?? 0;
   if (current > MIGRATIONS.length) {
@@ -153,12 +248,19 @@ export function openDatabase(path: string): ServiceDatabase {
       `Database schema v${current} is newer than this service (v${MIGRATIONS.length}). Update cockpit.`,
     );
   }
+  // Foreign keys stay off while migrations run (SQLite cannot switch them inside a transaction), so a
+  // migration that rebuilds a table does not cascade-delete its children. Each migration must leave
+  // the references intact; `foreign_key_check` proves it before the version is written.
+  db.run("PRAGMA foreign_keys = OFF");
   for (let version = current; version < MIGRATIONS.length; version++) {
     db.transaction(() => {
       db.run(MIGRATIONS[version] as string);
+      const broken = db.query("PRAGMA foreign_key_check").all();
+      if (broken.length > 0) throw new Error(`Migration ${version + 1} broke ${broken.length} reference(s).`);
       db.run(`PRAGMA user_version = ${version + 1}`);
     })();
   }
+  db.run("PRAGMA foreign_keys = ON");
 
   const countWorkspaces = db.query<{ count: number }, []>("SELECT count(*) AS count FROM workspaces");
   const listProjects = db.query<{ id: string; name: string; path: string; added_at: string }, []>(
@@ -169,14 +271,17 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const deleteProject = db.query("DELETE FROM projects WHERE id = $id");
   const insertRun = db.query(
-    `INSERT INTO runs (id, project_id, engine, title, status, model, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $projectId, $engine, $title, $status, $model, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
+    `INSERT INTO runs (id, workspace_id, cwd, engine, title, status, model, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
+     VALUES ($id, $workspace, $cwd, $engine, $title, $status, $model, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
   );
   const updateRun = db.query(
     `UPDATE runs SET status = $status, model = $model, updated_at = $updatedAt, input_tokens = $inputTokens,
        output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate WHERE id = $id`,
   );
   const listRuns = db.query<RunRecord, [number]>("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?");
+  const recentFolders = db.query<{ cwd: string }, [number]>(
+    "SELECT cwd FROM runs GROUP BY cwd ORDER BY max(created_at) DESC LIMIT ?",
+  );
   const appendEvent = db.query(
     "INSERT INTO run_events (run_id, seq, at, event) VALUES ($runId, $seq, $at, $event)",
   );
@@ -190,6 +295,63 @@ export function openDatabase(path: string): ServiceDatabase {
     `SELECT id FROM runs WHERE status NOT IN (${FINAL_STATUSES.map((s) => `'${s}'`).join(", ")})`,
   );
   const setStatus = db.query("UPDATE runs SET status = $status, updated_at = $at WHERE id = $id");
+
+  interface ChatRecord {
+    id: string;
+    title: string;
+    model: string;
+    account_id: string | null;
+    created_at: string;
+    updated_at: string;
+    input_tokens: number;
+    output_tokens: number;
+    cost_usd: number;
+    cost_is_estimate: number;
+  }
+  const toChatRow = (c: ChatRecord): ChatRow => ({
+    id: c.id,
+    title: c.title,
+    model: c.model,
+    accountId: c.account_id ?? undefined,
+    createdAt: c.created_at,
+    updatedAt: c.updated_at,
+    inputTokens: c.input_tokens,
+    outputTokens: c.output_tokens,
+    costUsd: c.cost_usd,
+    costIsEstimate: c.cost_is_estimate === 1,
+  });
+  const chatParams = (chat: ChatRow) => ({
+    ...chat,
+    accountId: chat.accountId ?? null,
+    costIsEstimate: chat.costIsEstimate ? 1 : 0,
+  });
+  const insertChat = db.query(
+    `INSERT INTO chats (id, workspace_id, title, model, account_id, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
+     VALUES ($id, $workspace, $title, $model, $accountId, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
+  );
+  const updateChat = db.query(
+    `UPDATE chats SET title = $title, model = $model, account_id = $accountId, updated_at = $updatedAt,
+       input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate
+     WHERE id = $id`,
+  );
+  const getChat = db.query<ChatRecord, [string]>("SELECT * FROM chats WHERE id = ?");
+  const listChats = db.query<ChatRecord, [number]>("SELECT * FROM chats ORDER BY updated_at DESC LIMIT ?");
+  const deleteChat = db.query("DELETE FROM chats WHERE id = $id");
+  const appendChatMessage = db.query(
+    `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload)
+     VALUES ($chatId, $seq, $at, $role, $text, $model, $payload)`,
+  );
+  const getUi = db.query<{ value: string }, [string, string]>(
+    "SELECT value FROM ui_state WHERE workspace_id = ? AND key = ?",
+  );
+  const setUi = db.query(
+    `INSERT INTO ui_state (workspace_id, key, value, updated_at) VALUES ($workspace, $key, $value, $at)
+     ON CONFLICT(workspace_id, key) DO UPDATE SET value = $value, updated_at = $at`,
+  );
+  const listChatMessages = db.query<
+    { seq: number; at: string; role: string; text: string; model: string | null; payload: string | null },
+    [string]
+  >("SELECT seq, at, role, text, model, payload FROM chat_messages WHERE chat_id = ? ORDER BY seq");
 
   interface AccountRecord {
     id: string;
@@ -261,12 +423,13 @@ export function openDatabase(path: string): ServiceDatabase {
       listProjects.all().map((p) => ({ id: p.id, name: p.name, path: p.path, addedAt: p.added_at })),
     addProject: (p) => insertProject.run({ ...p, workspace: PERSONAL_WORKSPACE }),
     removeProject: (id) => deleteProject.run({ id }),
-    insertRun: (run) => insertRun.run(runParams(run)),
+    insertRun: (run) => insertRun.run({ ...runParams(run), workspace: PERSONAL_WORKSPACE }),
     updateRun: (run) => {
-      const { projectId: _p, engine: _e, title: _t, createdAt: _c, ...rest } = runParams(run);
+      const { cwd: _w, engine: _e, title: _t, createdAt: _c, ...rest } = runParams(run);
       updateRun.run(rest);
     },
     listRuns: (limit) => listRuns.all(limit).map(toRunRow),
+    recentFolders: (limit) => recentFolders.all(limit).map((r) => r.cwd),
     appendEvent: (runId, stored) =>
       appendEvent.run({ runId, seq: stored.seq, at: stored.at, event: JSON.stringify(stored.event) }),
     listEvents: (runId) =>
@@ -293,6 +456,52 @@ export function openDatabase(path: string): ServiceDatabase {
         }
         return ids;
       })(),
+    insertChat: (chat) => insertChat.run({ ...chatParams(chat), workspace: PERSONAL_WORKSPACE }),
+    updateChat: (chat) => {
+      const { createdAt: _c, ...rest } = chatParams(chat);
+      updateChat.run(rest);
+    },
+    getChat: (id) => {
+      const record = getChat.get(id);
+      return record ? toChatRow(record) : undefined;
+    },
+    listChats: (limit) => listChats.all(limit).map(toChatRow),
+    deleteChat: (id) => deleteChat.run({ id }),
+    appendChatMessage: (chatId, { payload, ...message }) =>
+      appendChatMessage.run({
+        chatId,
+        seq: message.seq,
+        at: message.at,
+        role: message.role,
+        text: message.text,
+        model: message.model ?? null,
+        payload: payload === undefined ? null : JSON.stringify(payload),
+      }),
+    listChatMessages: (chatId) =>
+      listChatMessages.all(chatId).flatMap((row): ChatMessageRow[] => {
+        const parsed = ChatMessage.safeParse({
+          seq: row.seq,
+          at: row.at,
+          role: row.role,
+          text: row.text,
+          ...(row.model === null ? {} : { model: row.model }),
+        });
+        if (!parsed.success) return [];
+        return [row.payload === null ? parsed.data : { ...parsed.data, payload: JSON.parse(row.payload) }];
+      }),
+    getLayout: () => {
+      const row = getUi.get(PERSONAL_WORKSPACE, "layout");
+      if (!row) return undefined;
+      const parsed = Layout.safeParse(JSON.parse(row.value));
+      return parsed.success ? parsed.data : undefined;
+    },
+    setLayout: (layout) =>
+      setUi.run({
+        workspace: PERSONAL_WORKSPACE,
+        key: "layout",
+        value: JSON.stringify(layout),
+        at: new Date().toISOString(),
+      }),
     accounts,
     close: () => db.close(),
   };

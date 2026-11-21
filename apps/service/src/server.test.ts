@@ -3,8 +3,8 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Engine, RunSink } from "@cockpit/engines";
-import type { Account, Llm } from "@cockpit/llm";
-import { PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
+import type { Account, AssistantMessage, Llm, ModelCall } from "@cockpit/llm";
+import { type Layout, PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { type RunningService, startService } from "./server.ts";
 
@@ -58,7 +58,8 @@ function fakeEngine(): Engine {
 
 /**
  * Accounts without a real provider. `login` asks for one code and creates an account from the
- * answer, so the tests can drive a full login round trip through the WebSocket.
+ * answer, so the tests can drive a full login round trip through the WebSocket. `call` answers
+ * every chat with "echo: <last user message> (<messages sent>)".
  */
 function fakeLlm(): Llm {
   const accounts: Account[] = [];
@@ -90,7 +91,32 @@ function fakeLlm(): Llm {
     reorder: () => {},
     setRotation: () => {},
     rotation: () => "failover",
-    call: unsupported,
+    call(request): ModelCall {
+      const last = request.context.messages.at(-1);
+      const text = `echo: ${typeof last?.content === "string" ? last.content : ""} (${request.context.messages.length})`;
+      const message: AssistantMessage = {
+        role: "assistant",
+        content: [{ type: "text", text }],
+        api: "openai-completions",
+        provider: "fake",
+        model: "echo-1",
+        usage: {
+          input: 10,
+          output: 5,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 15,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.01 },
+        },
+        stopReason: "stop",
+        timestamp: Date.now(),
+      };
+      return {
+        events: (async function* () {})(),
+        result: async () => message,
+        account: () => undefined,
+      };
+    },
   };
 }
 
@@ -108,6 +134,7 @@ beforeEach(() => {
     engines: [fakeEngine()],
     projectRoots: [],
     llm: fakeLlm(),
+    homeDir: dir,
   });
 });
 
@@ -143,7 +170,12 @@ async function connect() {
         const index = inbox.findIndex(
           (m) => m.type === type && where(m as Extract<ServiceMessage, { type: T }>),
         );
-        if (index >= 0) return inbox.splice(index, 1)[0] as Extract<ServiceMessage, { type: T }>;
+        if (index >= 0) {
+          const found = inbox[index] as Extract<ServiceMessage, { type: T }>;
+          // Earlier frames of this type are stale by now: a later wait must not match them.
+          for (let i = index; i >= 0; i--) if (inbox[i]?.type === type) inbox.splice(i, 1);
+          return found;
+        }
         const { promise, resolve } = Promise.withResolvers<void>();
         wake = resolve;
         await promise;
@@ -168,7 +200,7 @@ test("hello is answered with welcome and the workspace state", async () => {
   client.send(hello);
   expect(await client.next("welcome")).toMatchObject({
     protocolVersion: PROTOCOL_VERSION,
-    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 3, workspaces: 1 } },
+    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 6, workspaces: 1 } },
   });
   expect((await client.next("state")).state).toMatchObject({ projects: [], runs: [] });
   client.close();
@@ -319,11 +351,10 @@ test("a login the user cancels ends with a cancelled result", async () => {
 test("runs that were live when the service stopped come back as interrupted", () => {
   const path = join(dir, "cockpit.db");
   const first = openDatabase(path);
-  first.addProject({ id: "p", name: "p", path: dir, addedAt: new Date().toISOString() });
   const now = new Date().toISOString();
   first.insertRun({
     id: "r",
-    projectId: "p",
+    cwd: dir,
     engine: "claude",
     title: "t",
     status: "working",
@@ -341,4 +372,132 @@ test("runs that were live when the service stopped come back as interrupted", ()
   expect(reopened.listRuns(10)[0]?.status).toBe("interrupted");
   expect(reopened.listEvents("r").at(-1)?.event).toMatchObject({ kind: "status", status: "interrupted" });
   reopened.close();
+});
+
+test("a run starts without a project, in the home folder by default, and joins a project added later", async () => {
+  const client = await connect();
+  client.send(hello);
+  const home = realpathSync.native(dir);
+
+  expect(
+    await client.request({ type: "run_start", engine: "claude", prompt: "x", cwd: join(dir, "missing") }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("No folder") });
+
+  const runId = (await client.request({ type: "run_start", engine: "claude", prompt: "Anywhere" })).createdId;
+  const started = await client.next("state", (s) => s.state.runs[0]?.id === runId);
+  expect(started.state.runs[0]?.cwd).toBe(home);
+  expect(started.state.runs[0]?.projectId).toBeUndefined();
+  expect(started.state.homeDir).toBe(dir);
+  expect(started.state.recentFolders).toEqual([home]);
+
+  // The engine really worked in that folder.
+  await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true });
+  expect(
+    (await client.next("run_event", (e) => e.event.kind === "message" && e.event.role === "assistant")).event,
+  ).toEqual({ kind: "message", role: "assistant", text: `ok in ${home}` });
+
+  // A project is a saved folder: adding one groups runs already in it; removing it leaves them alone.
+  const projectId = (await client.request({ type: "project_add", path: dir })).createdId;
+  expect((await client.next("state", (s) => s.state.projects.length === 1)).state.runs[0]?.projectId).toBe(
+    projectId,
+  );
+  expect(await client.request({ type: "project_remove", projectId })).toMatchObject({ ok: true });
+  const after = await client.next("state", (s) => s.state.projects.length === 0);
+  expect(after.state.runs[0]).toMatchObject({ id: runId, cwd: home });
+  expect(after.state.runs[0]?.projectId).toBeUndefined();
+  client.close();
+});
+
+test("a chat answers, continues with its whole history, survives reopening, and can be renamed and deleted", async () => {
+  const client = await connect();
+  client.send(hello);
+  expect(await client.request({ type: "chat_create", model: "not a ref", text: "hi" })).toMatchObject({
+    ok: false,
+  });
+  const created = await client.request({ type: "chat_create", model: "fake/echo-1", text: "Hello\nmore" });
+  const chatId = created.createdId;
+  expect(created.ok).toBe(true);
+
+  expect((await client.next("chat_message", (m) => m.message.role === "assistant")).message).toMatchObject({
+    seq: 2,
+    text: "echo: Hello\nmore (1)",
+    model: "fake/echo-1",
+  });
+  const idle = await client.next("state", (s) => s.state.chats[0]?.status === "idle");
+  expect(idle.state.chats[0]).toMatchObject({ id: chatId, title: "Hello", inputTokens: 10, costUsd: 0.01 });
+
+  expect(await client.request({ type: "chat_send", chatId, text: "again" })).toMatchObject({ ok: true });
+  // The second call carried the first question, its answer and the new message.
+  expect((await client.next("chat_message", (m) => m.message.seq === 4)).message.text).toBe(
+    "echo: again (3)",
+  );
+
+  client.send({ type: "chat_open", chatId, id: "h" });
+  const history = await client.next("chat_history");
+  expect(history.messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+  expect(history.draft).toBeUndefined();
+  expect(history.messages[1]).not.toHaveProperty("payload");
+
+  expect(await client.request({ type: "chat_rename", chatId, title: "  Greeting  " })).toMatchObject({
+    ok: true,
+  });
+  await client.next("state", (s) => s.state.chats[0]?.title === "Greeting");
+
+  expect(await client.request({ type: "chat_delete", chatId })).toMatchObject({ ok: true });
+  expect(await client.next("chat_deleted")).toMatchObject({ chatId });
+  await client.next("state", (s) => s.state.chats.length === 0);
+  expect(await client.request({ type: "chat_send", chatId, text: "gone" })).toMatchObject({
+    ok: false,
+    error: "This chat no longer exists.",
+  });
+  client.close();
+});
+
+test("the tab and pane layout is shared with every window, kept across restarts, and refused when malformed", async () => {
+  const first = await connect();
+  first.send(hello);
+  const second = await connect();
+  second.send(hello);
+  expect((await first.next("state")).state.layout).toBeUndefined();
+
+  const layout: Layout = {
+    tabs: [
+      {
+        id: "t1",
+        focus: "p2",
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.4,
+          a: { kind: "pane", id: "p1", view: { page: "new" } },
+          b: { kind: "pane", id: "p2", view: { page: "runs" } },
+        },
+      },
+    ],
+  };
+  expect(await first.request({ type: "layout_set", layout })).toMatchObject({ ok: true });
+  expect((await second.next("state", (s) => s.state.layout !== undefined)).state.layout).toEqual(layout);
+
+  // A ratio outside 0.1–0.9 is rejected before it reaches the database.
+  const broken: unknown = JSON.parse(JSON.stringify(layout).replace('"ratio":0.4', '"ratio":2'));
+  first.send({ type: "layout_set", id: "bad", layout: broken });
+  expect(await first.next("error")).toMatchObject({ code: "bad_frame" });
+  first.close();
+  second.close();
+
+  // The next service on the same database serves it to new windows.
+  await service.stop();
+  service = startService({
+    port: 0,
+    db,
+    version: "0.0.0-test",
+    engines: [fakeEngine()],
+    projectRoots: [],
+    llm: fakeLlm(),
+    homeDir: dir,
+  });
+  const later = await connect();
+  later.send(hello);
+  expect((await later.next("state")).state.layout).toEqual(layout);
+  later.close();
 });
