@@ -2376,3 +2376,166 @@ h1 {
 .working-line .link-button {
   margin: 0 0 0 4px;
 }
+
+/* Spend: the ledger. Billed spend is ink; estimates are the lighter shade of the same bar. */
+
+.spend-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 140px;
+  margin-bottom: 12px;
+}
+
+.spend-day {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.spend-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  max-width: 28px;
+  border-radius: 3px;
+  background: var(--rule);
+  overflow: hidden;
+}
+
+.spend-billed {
+  display: block;
+  background: var(--text);
+}
+
+.spend-estimated {
+  display: block;
+  background: var(--muted);
+}
+
+.spend-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 2px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.legend-billed {
+  background: var(--text);
+}
+
+.legend-estimated {
+  background: var(--muted);
+}
+
+.ledger-table {
+  width: 100%;
+  margin-bottom: 12px;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-table th,
+.ledger-table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--rule);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ledger-table th:first-child,
+.ledger-table td:first-child {
+  max-width: 280px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.ledger-table th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.budget-list {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.budget-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.budget-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.budget-main .muted {
+  font-size: var(--fs-small);
+}
+
+.budget-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.budget-bar span {
+  display: block;
+  height: 100%;
+  background: var(--text);
+}
+
+.budget-row[data-state="warning"] .budget-bar span {
+  background: var(--warning);
+}
+
+.budget-row[data-state="reached"] .budget-bar span {
+  background: var(--negative);
+}
+
+.budget-row .inline-error {
+  grid-column: 1 / -1;
+}
+
+.budget-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.budget-form .field {
+  min-width: 150px;
+}
+
+.status-button[data-budget="warning"] {
+  color: var(--warning);
+}
+
+.status-button[data-budget="reached"] {
+  color: var(--negative);
+}

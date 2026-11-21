@@ -17,6 +17,7 @@ import {
   RunsIcon,
   SidebarIcon,
   SparkIcon,
+  SpendIcon,
   SplitDownIcon,
   SplitRightIcon,
   ZoomIcon,
@@ -29,6 +30,7 @@ import { Overview } from "./Overview.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
 import { RunsPage } from "./RunsPage.tsx";
 import { RunView } from "./RunView.tsx";
+import { money, SpendPage } from "./SpendPage.tsx";
 import { type Connection, useStore } from "./store.tsx";
 import { ENGINE_LABEL, formatCost, formatTokens, needsYou, runPlace, StatusMark } from "./ui.tsx";
 
@@ -72,6 +74,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Projects", icon: <FolderIcon /> };
     case "accounts":
       return { title: "Accounts", icon: <KeyIcon /> };
+    case "spend":
+      return { title: "Spend", icon: <SpendIcon /> };
   }
 }
 
@@ -125,6 +129,12 @@ function PaneBody({ view }: { view: PaneView }) {
       return (
         <div className="pane-scroll pane-page">
           <AccountsPage />
+        </div>
+      );
+    case "spend":
+      return (
+        <div className="pane-scroll pane-page">
+          <SpendPage />
         </div>
       );
   }
@@ -534,17 +544,26 @@ export function StatusBar({
   tabCount,
   paneCount,
   onOpenRuns,
+  onOpenSpend,
 }: {
   tabIndex: number;
   tabCount: number;
   paneCount: number;
   onOpenRuns: () => void;
+  onOpenSpend: () => void;
 }) {
   const { connection, workspace } = useStore();
   const runs = workspace?.runs ?? [];
   const waiting = runs.filter((r) => r.status === "waiting").length;
   const working = runs.filter((r) => r.status === "working" || r.status === "starting").length;
   const yourTurn = runs.filter(needsYou).length - waiting;
+  const budgets = workspace?.budgets ?? [];
+  const budgetState = budgets.some((b) => b.state === "reached")
+    ? "reached"
+    : budgets.some((b) => b.state === "warning")
+      ? "warning"
+      : undefined;
+  const spend = workspace?.spendToday;
   return (
     <footer className="statusbar">
       <span className="status-item">
@@ -561,6 +580,16 @@ export function StatusBar({
           </>
         )}
         {yourTurn > 0 && ` · ${yourTurn} your turn`}
+      </button>
+      <button
+        type="button"
+        className="status-item status-button"
+        data-budget={budgetState}
+        title="Today's spend: billed, and estimated at API prices"
+        onClick={onOpenSpend}
+      >
+        <SpendIcon /> {money(spend?.billedUsd ?? 0)} · ≈{money(spend?.estimatedUsd ?? 0)} today
+        {budgetState && ` · ${budgetState === "reached" ? "budget reached" : "budget over 80%"}`}
       </button>
       <span className="status-spacer" />
       <span className="status-item">

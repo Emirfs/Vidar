@@ -2,6 +2,7 @@ import type { ServiceStatus } from "@cockpit/protocol";
 import { formatClock, formatDuration } from "./format.ts";
 import { useNav } from "./nav.tsx";
 import { RunRow } from "./RunsPage.tsx";
+import { budgetScopeLabel, money } from "./SpendPage.tsx";
 import { type Connection, SERVICE_URL, useStore } from "./store.tsx";
 import { isLive, needsYou, StatusMark, useNow } from "./ui.tsx";
 
@@ -41,6 +42,7 @@ export function Overview() {
         ? connection.lastStatus
         : undefined;
   const live = connection.state === "connected";
+  const budgets = workspace?.budgets ?? [];
 
   return (
     <div className="canvas-inner">
@@ -169,13 +171,25 @@ export function Overview() {
             </h2>
           </div>
           <dl className="details">
-            <dt>Tokens</dt>
-            <dd className="muted">Not tracked yet</dd>
-            <dt>Estimated cost</dt>
-            <dd className="muted">—</dd>
+            <dt>Billed</dt>
+            <dd>{money(workspace?.spendToday.billedUsd ?? 0)}</dd>
+            <dt>Estimated</dt>
+            <dd>≈{money(workspace?.spendToday.estimatedUsd ?? 0)}</dd>
             <dt>Budgets</dt>
-            <dd className="muted">None set</dd>
+            <dd className={budgets.length === 0 ? "muted" : undefined}>
+              {budgets.length === 0
+                ? "None set"
+                : budgets
+                    .map(
+                      (b) =>
+                        `${budgetScopeLabel(b.budget, workspace)} ${Math.round((b.spentUsd / b.budget.dailyUsd) * 100)}%`,
+                    )
+                    .join(" · ")}
+            </dd>
           </dl>
+          <button type="button" className="link-button" onClick={() => go({ page: "spend" })}>
+            Open Spend
+          </button>
         </section>
 
         <section className="panel span-6" aria-labelledby="channels-title">

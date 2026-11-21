@@ -3,6 +3,7 @@ import {
   type ChatMessage,
   type ClientRequest,
   DEFAULT_SERVICE_PORT,
+  type LedgerReport,
   type LoginEvent,
   type ModelView,
   PROTOCOL_VERSION,
@@ -42,6 +43,8 @@ export interface ServiceStore {
   models: readonly ModelView[];
   /** Login flows this window started, by login id. */
   logins: ReadonlyMap<string, LoginState>;
+  /** The last ledger report this window asked for (`ledger_query`). */
+  ledger?: LedgerReport;
   request(request: Request): Promise<Ack>;
   /** Loads a run's history once and keeps it current from then on. */
   openRun(runId: string): void;
@@ -88,6 +91,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [raw, setRaw] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   const [models, setModels] = useState<readonly ModelView[]>([]);
   const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
+  const [ledger, setLedger] = useState<LedgerReport>();
   const [generation, setGeneration] = useState(0);
 
   const socket = useRef<WebSocket | undefined>(undefined);
@@ -228,6 +232,9 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
               return next;
             });
             break;
+          case "ledger_report":
+            setLedger(message.report);
+            break;
           case "pong":
             break;
         }
@@ -294,6 +301,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         raw,
         models,
         logins,
+        ledger,
         request,
         openRun,
         openChat,
