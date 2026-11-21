@@ -12,6 +12,7 @@ import {
   PlusIcon,
   RunsIcon,
   SidebarIcon,
+  SpendIcon,
   SunMoonIcon,
 } from "./icons.tsx";
 import { IconButton, Keys, keyLabel, matchesCombo } from "./keys.tsx";
@@ -133,9 +134,14 @@ export function App() {
   );
 }
 
-const PAGES: { page: "overview" | "runs" | "projects" | "accounts"; label: string; icon: ReactNode }[] = [
+const PAGES: {
+  page: "overview" | "runs" | "spend" | "projects" | "accounts";
+  label: string;
+  icon: ReactNode;
+}[] = [
   { page: "overview", label: "Overview", icon: <OverviewIcon /> },
   { page: "runs", label: "Runs", icon: <RunsIcon /> },
+  { page: "spend", label: "Spend", icon: <SpendIcon /> },
   { page: "projects", label: "Projects", icon: <FolderIcon /> },
   { page: "accounts", label: "Accounts", icon: <KeyIcon /> },
 ];
@@ -585,6 +591,7 @@ function Shell() {
             tabCount={layout.tabs.length}
             paneCount={panes.length}
             onOpenRuns={() => openView({ page: "runs" }, here)}
+            onOpenSpend={() => openView({ page: "spend" }, here)}
           />
         </main>
 
