@@ -53,18 +53,33 @@ answered from the list, from the run view and from the command palette.
 - ✓ Autostart at Windows sign-in: `bun run service:autostart install` (not installed by default).
 - ✓ Learn note: "How does a run work?".
 
-## Current: F2 Own harness and accounts
+## Built: F2 Own harness and accounts (exit demo pending)
+
+Every item below is built and tested. The exit criterion still has to be shown with a real account; at the
+user's request work moved on to F3 before that demonstration.
 
 Moved ahead of the ledger: the own loop makes token counting exact and is where "wait" and "fall back" can really work.
 Provider layer decision: ADR 0005.
 
-1. `packages/llm`: accounts (API key, OAuth login, local server), secrets in the OS credential store, model list, `call()` with failover/spread rotation per provider and a switch when an account hits its limit.
-2. `packages/harness`: the agent loop and tools (read, list, search, write, edit, shell), approvals for anything that writes or runs, usage events, follow-ups and stop.
-3. Protocol and service: account management, login flows relayed to the UI, the `cockpit` engine with a model and account per run.
-4. UI: Settings › Accounts (add, log in, order, rotation, remove, status); model and account pickers in the new-run dialog; every action also in Ctrl+K.
-5. Learn notes: "What is an LLM call?", "What is tool calling?", "How does the agent loop work?", "How do OAuth logins work?".
-6. Chats (added at the user's request): plain conversations with any model through the same accounts, without a project or tools; streamed answers, history list grouped by day, rename, delete, continue later with any model. Chats is the app's start page. Learn note: "How does a chat work?".
-7. Folder-first runs (added at the user's request, after herdr and Tern): a run needs no project. It starts in any folder, the last one used or home by default; projects are saved folders that group runs by path (ADR 0006). Chats and runs share one conversation list with herdr's "done until seen" dot. Agents start from the same composer as chats.
-8. Workspace shell (added at the user's request, after Tern and herdr): tabs and panes split right or down, resizable and zoomable, owned by the service so every window shows the same layout and it survives restarts (ADR 0007). Conversation rail on the left, status bar below, Tern-style icon buttons with tooltips that name their keys; every action is a shortcut, a palette entry and a mouse action (right-click menus, dragging a conversation onto a pane or the tab bar, double-click to zoom). The desktop app starts the service itself when it is not running. Learn note: "How do tabs and panes work?".
+1. ✓ `packages/llm`: accounts (API key, OAuth login, local server), secrets in the OS credential store, model list, `call()` with failover/spread rotation per provider and a switch when an account hits its limit.
+2. ✓ `packages/harness`: the agent loop and tools (read, list, search, write, edit, shell), approvals for anything that writes or runs, usage events, follow-ups and stop.
+3. ✓ Protocol and service: account management, login flows relayed to the UI, the `cockpit` engine with a model and account per run.
+4. ✓ UI: Settings › Accounts (add, log in, order, rotation, remove, status); model and account pickers in the new-run dialog; every action also in Ctrl+K.
+5. ✓ Learn notes: "What is an LLM call?", "What is tool calling?", "How does the agent loop work?", "How do OAuth logins work?".
+6. ✓ Chats (added at the user's request): plain conversations with any model through the same accounts, without a project or tools; streamed answers, history list grouped by day, rename, delete, continue later with any model. Chats is the app's start page. Learn note: "How does a chat work?".
+7. ✓ Folder-first runs (added at the user's request, after herdr and Tern): a run needs no project. It starts in any folder, the last one used or home by default; projects are saved folders that group runs by path (ADR 0006). Chats and runs share one conversation list with herdr's "done until seen" dot. Agents start from the same composer as chats.
+8. ✓ Workspace shell (added at the user's request, after Tern and herdr): tabs and panes split right or down, resizable and zoomable, owned by the service so every window shows the same layout and it survives restarts (ADR 0007). Conversation rail on the left, status bar below, Tern-style icon buttons with tooltips that name their keys; every action is a shortcut, a palette entry and a mouse action (right-click menus, dragging a conversation onto a pane or the tab bar, double-click to zoom). The desktop app starts the service itself when it is not running. Learn note: "How do tabs and panes work?".
 
 First-release providers: Anthropic, OpenAI, Google, OpenRouter, GitHub Copilot, DeepSeek, Kimi (Moonshot), local OpenAI-compatible servers.
+
+## Built: F3 Ledger (exit demo pending)
+
+Exit evidence so far: on the user's real logs the ledger counted 4202 omp calls (68.2M input, 2.6M output
+tokens, $106.65) and 1569 Claude Code calls (3164 input, 2.1M output tokens), equal to a separate count of the
+same logs. Still to show: cockpit's own runs and chats with a real account, by account and project.
+
+1. ✓ `packages/ledger`: one usage record; readers for Claude Code (`~/.claude/projects`) and omp (`~/.omp/agent/sessions`) session logs, read incrementally and deduplicated by message; budget arithmetic.
+2. ✓ Service: usage table; every model call of the `cockpit` engine and of chats is recorded as it finishes, with its account; Claude Code and omp usage, including runs cockpit started, comes from their own logs only, so nothing is counted twice (ADR 0008). Logs are re-read every minute.
+3. ✓ Budgets: a daily dollar limit for all spend, one provider or one account. At 80% an alert; at 100% the budget either only alerts, blocks further calls until midnight, or falls back to another model. Applies to calls cockpit makes; Claude Code and omp are only counted.
+4. ✓ UI: Spend page with today, the last 7, 30 or 90 days and a breakdown by engine, model, account and folder, billed and estimated spend kept apart; budget editor; today's spend and budget state in the status bar and on Overview; Spend in the sidebar and Ctrl+K.
+5. ✓ Learn note: "How does the ledger count?".
