@@ -4,7 +4,6 @@ import {
   ClientMessage,
   type ClientRequest,
   type EngineInfo,
-  FINAL_STATUSES,
   PROTOCOL_VERSION,
   parseFrame,
   type ServiceMessage,
@@ -13,6 +12,7 @@ import {
 } from "@cockpit/protocol";
 import type { Server, ServerWebSocket } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
+import { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { RequestError, RunManager } from "./runs.ts";
@@ -27,6 +27,8 @@ export interface ServiceOptions {
   projectRoots: readonly string[];
   /** Accounts and model access for the cockpit engine. */
   llm: Llm;
+  /** Where runs start when no folder is chosen: the user's home folder (a temp folder in tests). */
+  homeDir: string;
 }
 
 export interface RunningService {
@@ -43,6 +45,8 @@ interface Connection {
   logins: Set<string>;
 }
 
+/** How many recent run folders the state offers to the folder picker. */
+const RECENT_FOLDERS = 12;
 /** Topic every greeted client subscribes to: status, state and run events are published here. */
 const CLIENTS_TOPIC = "clients";
 /** Close code for a client that speaks another protocol version (4000-4999 is reserved for applications). */
@@ -55,6 +59,7 @@ export function startService({
   engines,
   projectRoots,
   llm,
+  homeDir,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
@@ -76,6 +81,8 @@ export function startService({
     gateways: [],
   });
 
+  /** Kept in memory: every state frame carries it, and only `layout_set` changes it. */
+  let layout = db.getLayout();
   const state = (): WorkspaceState => {
     const projects = db.listProjects();
     const taken = new Set(projects.map((p) => pathKey(p.path)));
@@ -84,8 +91,12 @@ export function startService({
       runs: runs.summaries(),
       engines: engineInfo,
       suggestions: repositories.filter((path) => !taken.has(pathKey(path))),
+      homeDir,
+      recentFolders: db.recentFolders(RECENT_FOLDERS),
       providers: providerViews(llm),
       accounts: llm.accounts(),
+      chats: chats.summaries(),
+      ...(layout === undefined ? {} : { layout }),
     };
   };
   const logins = new LoginRelay(llm);
@@ -122,11 +133,23 @@ export function startService({
     });
   };
 
-  const runs = new RunManager(db, engines, {
-    event: (runId, stored) => publish({ type: "run_event", runId, ...stored }),
-    raw: (runId, line) => {
-      for (const ws of sockets) if (ws.data.rawRuns.has(runId)) send(ws, { type: "run_raw", runId, line });
+  const runs = new RunManager(
+    db,
+    engines,
+    {
+      event: (runId, stored) => publish({ type: "run_event", runId, ...stored }),
+      raw: (runId, line) => {
+        for (const ws of sockets) if (ws.data.rawRuns.has(runId)) send(ws, { type: "run_raw", runId, line });
+      },
+      changed: publishState,
     },
+    homeDir,
+  );
+
+  const chats = new ChatManager(db, llm, {
+    message: (chatId, message) => publish({ type: "chat_message", chatId, message }),
+    delta: (chatId, text) => publish({ type: "chat_delta", chatId, text }),
+    deleted: (chatId) => publish({ type: "chat_deleted", chatId }),
     changed: publishState,
   });
 
@@ -160,17 +183,11 @@ export function startService({
         publishState();
         return project.id;
       }
-      case "project_remove": {
-        if (
-          runs
-            .summaries()
-            .some((r) => r.projectId === request.projectId && !FINAL_STATUSES.includes(r.status))
-        )
-          throw new RequestError("Stop this project's live runs first.");
+      case "project_remove":
+        // A project is a saved folder: removing it ungroups its runs and leaves them, and their folder, alone.
         db.removeProject(request.projectId);
         publishState();
         return undefined;
-      }
       case "run_start":
         return runs.start(request);
       case "run_send":
@@ -230,6 +247,28 @@ export function startService({
         return undefined;
       case "open_external":
         openExternal(request.url);
+        return undefined;
+      case "chat_create":
+        return chats.create(request);
+      case "chat_send":
+        chats.send(request);
+        return undefined;
+      case "chat_stop":
+        await chats.stop(request.chatId);
+        return undefined;
+      case "chat_open":
+        send(ws, { type: "chat_history", chatId: request.chatId, ...chats.open(request.chatId) });
+        return undefined;
+      case "chat_rename":
+        chats.rename(request.chatId, request.title);
+        return undefined;
+      case "chat_delete":
+        await chats.delete(request.chatId);
+        return undefined;
+      case "layout_set":
+        db.setLayout(request.layout);
+        layout = request.layout;
+        publishState();
         return undefined;
     }
   };
@@ -303,7 +342,7 @@ export function startService({
     port: server.port ?? port,
     stop: async () => {
       logins.cancelAll();
-      await runs.stopAll();
+      await Promise.all([runs.stopAll(), chats.stopAll()]);
       await server.stop(true);
     },
   };

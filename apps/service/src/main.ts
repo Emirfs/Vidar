@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { ENGINES } from "@cockpit/engines";
 import { createCockpitEngine } from "@cockpit/harness";
@@ -23,6 +24,7 @@ const service = startService({
   engines: [createCockpitEngine(llm), ...ENGINES],
   projectRoots: projectRoots(),
   llm,
+  homeDir: homedir(),
 });
 console.log(
   `cockpit service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,
