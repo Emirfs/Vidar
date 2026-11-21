@@ -89,12 +89,16 @@ An account that hit a provider's rate or usage limit; it is skipped until the ti
 _Avoid_: exhausted, blocked
 
 **Ledger**:
-The append-only record of token usage, by model, engine, project, task and day.
+One row per model call: when, which source (cockpit agent, chat, Claude Code, omp), provider, model, account, folder, tokens and cost.
 _Avoid_: usage log, stats
 
 **Budget**:
-A spending limit with a scope (day, project or engine) and an action to take when the limit is reached: alert, wait or fall back.
+A daily dollar limit for all spend, one provider or one account, and what happens when it is used up: only warn, block calls until midnight, or fall back to another model. Counts billed dollars only.
 _Avoid_: quota, limit, cap
+
+**Billed spend / estimated spend**:
+Billed: money actually charged (API-key calls). Estimated: what a call would cost at API prices: subscription calls and every cost read from another engine's logs. Always shown apart, never added up.
+_Avoid_: cost (alone, when it is unclear which)
 
 **Fallback chain**:
 The ordered list of models a run switches to when a budget or a provider limit stops its current model.

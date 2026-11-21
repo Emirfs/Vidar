@@ -4,6 +4,7 @@
     { "path": "packages/protocol" },
     { "path": "packages/engines" },
     { "path": "packages/llm" },
+    { "path": "packages/ledger" },
     { "path": "packages/harness" },
     { "path": "apps/service" },
     { "path": "apps/desktop" }

@@ -37,6 +37,7 @@
       "dependencies": {
         "@cockpit/engines": "workspace:*",
         "@cockpit/harness": "workspace:*",
+        "@cockpit/ledger": "workspace:*",
         "@cockpit/llm": "workspace:*",
         "@cockpit/protocol": "workspace:*",
       },
@@ -57,6 +58,13 @@
         "@cockpit/llm": "workspace:*",
         "@cockpit/protocol": "workspace:*",
         "@earendil-works/pi-ai": "1.6.0",
+      },
+    },
+    "packages/ledger": {
+      "name": "@cockpit/ledger",
+      "version": "0.1.0",
+      "dependencies": {
+        "@cockpit/protocol": "workspace:*",
       },
     },
     "packages/llm": {
@@ -162,6 +170,8 @@
     "@cockpit/engines": ["@cockpit/engines@workspace:packages/engines"],
 
     "@cockpit/harness": ["@cockpit/harness@workspace:packages/harness"],
+
+    "@cockpit/ledger": ["@cockpit/ledger@workspace:packages/ledger"],
 
     "@cockpit/llm": ["@cockpit/llm@workspace:packages/llm"],
 

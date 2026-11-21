@@ -29,7 +29,7 @@ Each folder is created in the phase that first needs it (see `docs/roadmap.md`).
 | `packages/engines`  | Engine adapters that normalize every engine to one run-event model | `packages/protocol` when the event model changes |
 | `packages/harness`  | cockpit's own agent loop and tools, exposed as the `cockpit` engine; `chatTurn` for chats | `packages/engines`, `packages/llm`              |
 | `packages/llm`      | Accounts on any provider, secrets in the OS credential store, model list, `call()` with failover/spread rotation | the service's account messages in `packages/protocol` |
-| `packages/ledger`   | Token ledger, budgets, fallback chains                             | `packages/engines` (usage events)                |
+| `packages/ledger`   | Usage records, Claude Code and omp log readers, budget arithmetic  | `packages/protocol`                              |
 | `packages/gateways` | Telegram and WhatsApp gateways                                     | —                                                |
 | `docs/product.md`   | Vision, principles, scope, sources                                 | `docs/roadmap.md` when scope changes             |
 | `docs/roadmap.md`   | Phases, exit criteria, current task list                           | —                                                |
@@ -41,7 +41,7 @@ Each folder is created in the phase that first needs it (see `docs/roadmap.md`).
 
 - **Service ↔ clients:** WebSocket messages, defined only in `packages/protocol`.
 - **Engine → service:** every engine adapter implements `Engine` (`packages/engines/src/types.ts`) and emits `RunEvent`s (`packages/protocol/src/runs.ts`, sent over the wire unchanged). The service, not the adapter, records the user's prompts as `message` events.
-- **Usage:** every token count reaches `packages/ledger` as a usage event tagged with model, engine, project, task and day. Usage from engines run outside cockpit is imported by reading those engines' own session logs.
+- **Usage:** every model call cockpit makes (its own agent and chats) is recorded by the service's `Ledger` (`apps/service/src/ledger.ts`) when it finishes, with model, account and folder; every engine and chat gets the metered `Llm` from `ledger.meter()`, never the bare one. Claude Code and omp usage, including runs cockpit started, is read only from their session logs (`~/.claude/projects`, `~/.omp/agent/sessions`) every minute, so nothing is counted twice (ADR 0008).
 - **Model access:** only `packages/llm` (and `packages/harness`, for message types) imports pi-ai. Everything else uses the `Llm` interface in `packages/llm/src/types.ts`.
 - **Secrets:** API keys and OAuth tokens live in the OS credential store under service `cockpit`, one entry per account id. SQLite holds account metadata only.
 - **Chats:** `ChatManager` (`apps/service/src/chats.ts`) stores messages in `chat_messages`; `chatTurn` (`packages/harness/src/chat.ts`) sends the whole history on every answer. The provider's full assistant message is kept in `payload` and replayed unchanged; clients never receive it. Streamed text (`chat_delta`) is not stored.
