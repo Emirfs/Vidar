@@ -8,7 +8,7 @@ import {
   formatCost,
   formatTokens,
   isLive,
-  projectName,
+  runPlace,
   StatusMark,
   StatusPill,
   useAction,
@@ -154,12 +154,15 @@ function Composer({ run }: { run: RunSummary }) {
         value={text}
         rows={2}
         placeholder={
-          ready ? "Reply to the agent (Ctrl+Enter to send)" : "You can reply when the agent finishes its turn"
+          ready
+            ? "Reply to the agent (Enter to send, Shift+Enter for a new line)"
+            : "You can reply when the agent finishes its turn"
         }
         aria-label="Reply"
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          // Same keys as a chat: Enter sends, Shift+Enter breaks the line.
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
             submit();
           }
@@ -294,12 +297,9 @@ export function RunView({
       <div className="canvas-inner run-main">
         <div className="title-row">
           <div className="run-heading">
-            <button type="button" className="link-button" onClick={() => go({ page: "runs" })}>
-              ← Runs
-            </button>
             <h1 className="run-h1">{run.title}</h1>
             <p className="title-line">
-              {projectName(workspace?.projects ?? [], run.projectId)} · {ENGINE_LABEL[run.engine]}
+              <span title={run.cwd}>{runPlace(run, workspace)}</span> · {ENGINE_LABEL[run.engine]}
               {run.model ? ` · ${run.model}` : ""} · {formatTokens(run.inputTokens + run.outputTokens)} tokens
               · {formatCost(run)}
             </p>

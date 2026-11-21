@@ -130,7 +130,7 @@ textarea {
   color: var(--muted);
 }
 
-/* Shell: open plane — the sidebar sits on the page ground, no top bar. */
+/* Shell: a rail of conversations on the left, the workspace (tabs, panes, status bar) beside it. */
 
 .shell {
   display: grid;
@@ -138,13 +138,24 @@ textarea {
   height: 100%;
 }
 
+.shell[data-sidebar="closed"] {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 16px 12px;
+  gap: 6px;
+  min-height: 0;
+  padding: 12px 10px;
   border-right: 1px solid var(--border);
-  overflow-y: auto;
+  overflow: hidden;
+}
+
+.shell[data-sidebar="closed"] .sidebar {
+  visibility: hidden;
+  padding: 0;
+  border: 0;
 }
 
 .product {
@@ -243,12 +254,7 @@ kbd {
   padding-top: 12px;
 }
 
-/* Canvas */
-
-.canvas {
-  overflow-y: auto;
-  padding: 32px 40px 48px;
-}
+/* Pages (Overview, Runs, Projects, Accounts) inside a pane. */
 
 .canvas-inner {
   max-width: 1120px;
@@ -1321,6 +1327,982 @@ h1 {
   .status-mark,
   .dialog {
     animation: none;
+  }
+}
+
+/* Conversation list in the sidebar: chats and runs, grouped by day. */
+
+.conversation-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.chat-search {
+  height: 30px;
+  padding: 0 10px;
+  border-color: var(--border);
+  background: var(--ground);
+  font-size: 13px;
+}
+
+.chat-groups {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+
+.chat-group .nav-group-label {
+  margin: 0;
+  padding: 12px 8px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.chat-list-empty {
+  padding: 8px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.chat-item {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  border-radius: var(--radius-control);
+}
+
+.chat-item:hover,
+.chat-item:focus-within {
+  background: var(--raised);
+}
+
+.chat-item[aria-current="page"] {
+  background: var(--active);
+}
+
+.chat-item-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: var(--nav-row);
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where a run works, after its title; the title gives way first. */
+.chat-item-place {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Activity you have not looked at yet (herdr's "done"); the signal hue, like other live data. */
+.unseen-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--signal);
+}
+
+.chat-item-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  font-size: var(--fs-small);
+}
+
+.chat-item:hover .chat-item-actions,
+.chat-item:focus-within .chat-item-actions,
+.chat-item-actions.chat-item-confirm {
+  display: flex;
+}
+
+.chat-item-confirm {
+  gap: 8px;
+  padding-right: 8px;
+}
+
+.chat-item-actions .link-button {
+  margin: 0;
+}
+
+/* Context menu: right-click anywhere it makes sense, or a "…" button. */
+.menu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--raised);
+  outline: none;
+}
+
+.menu-item[data-danger="true"] {
+  color: var(--negative);
+}
+
+.menu-icon {
+  display: inline-grid;
+  width: 16px;
+  color: var(--muted);
+}
+
+.menu-item[data-danger="true"] .menu-icon {
+  color: inherit;
+}
+
+.menu-label {
+  flex: 1;
+}
+
+.menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  border: 0;
+  background: var(--border);
+}
+
+/* Where a dragged conversation will land: the whole pane, or the half a split would give it. */
+.drop-zone {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border: 2px solid var(--signal);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  pointer-events: none;
+}
+
+.drop-zone[data-place="right"] {
+  left: 50%;
+}
+
+.drop-zone[data-place="down"] {
+  top: 50%;
+}
+
+.tabbar[data-dropping="true"] {
+  box-shadow: inset 0 -2px 0 var(--signal);
+}
+
+.link-danger {
+  color: var(--negative);
+}
+
+.chat-item .inline-error {
+  flex-basis: 100%;
+  padding: 0 8px 6px;
+}
+
+.chat-item-editing {
+  padding: 2px 0;
+}
+
+.chat-item-editing input {
+  height: var(--nav-row);
+  padding: 0 8px;
+}
+
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-thread {
+  display: grid;
+  gap: 20px;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 8px 24px 24px;
+  list-style: none;
+}
+
+.chat-msg-user {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.chat-bubble {
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--raised);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.chat-markdown {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown p,
+.chat-markdown ul,
+.chat-markdown ol,
+.chat-markdown table,
+.chat-markdown blockquote {
+  margin: 0 0 12px;
+}
+
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3 {
+  margin: 20px 0 8px;
+  font-size: var(--fs-section);
+  font-weight: 600;
+}
+
+.chat-markdown a {
+  color: var(--signal);
+}
+
+.chat-markdown :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--raised);
+  font: 0.9em var(--font-mono);
+}
+
+.chat-markdown blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--control);
+  color: var(--muted);
+}
+
+.chat-markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.chat-markdown th,
+.chat-markdown td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.code-block {
+  position: relative;
+  margin: 0 0 12px;
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  font: 12.5px / 1.55 var(--font-mono);
+}
+
+.code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.code-block:hover .code-copy,
+.code-copy:focus-visible {
+  opacity: 1;
+}
+
+.chat-msg-meta {
+  display: flex;
+  gap: 12px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  opacity: 0;
+}
+
+.chat-msg-assistant:hover .chat-msg-meta,
+.chat-msg-meta:focus-within {
+  opacity: 1;
+}
+
+.chat-msg-meta .link-button {
+  margin: 0;
+  font-size: inherit;
+}
+
+.chat-draft > :last-child::after {
+  content: "▍";
+  margin-left: 2px;
+  color: var(--signal);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* A new chat: greeting and composer centred in the pane, slightly above the middle. */
+.chat-start {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px 24px 12vh;
+}
+
+.chat-welcome {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0;
+  text-align: center;
+}
+
+.chat-welcome p {
+  margin: 0;
+}
+
+.chat-composer {
+  display: grid;
+  gap: 8px;
+  width: calc(100% - 48px);
+  max-width: 772px;
+  margin: 0 auto 20px;
+  padding: 10px 12px;
+  border: 1px solid var(--control);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.chat-composer:focus-within {
+  border-color: var(--muted);
+}
+
+.chat-start .chat-composer {
+  width: 100%;
+  margin: 0;
+}
+
+.chat-composer textarea {
+  max-height: 240px;
+  padding: 4px;
+  border: 0;
+  outline: none;
+  resize: none;
+}
+
+.chat-composer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-model-select {
+  width: auto;
+  max-width: 260px;
+  height: 28px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: var(--raised);
+  font-size: 13px;
+}
+
+.chat-folder-input {
+  width: 220px;
+  height: 28px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: var(--raised);
+  font: 13px var(--font-mono);
+}
+
+.chat-composer-hint {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-composer-bar .button {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-draft > :last-child::after {
+    animation: none;
+  }
+}
+
+/* Workspace: tab bar, panes split right and down, status bar. Modelled on Tern's window. */
+
+.workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.keys {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.icon-button {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 100ms ease-out,
+    color 100ms ease-out;
+}
+
+.icon-button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.icon-button:active,
+.icon-button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+/* Tooltip: the action's name and its keys. Appears after a short hover, never on a plain pass. */
+.tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 8px;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font: 500 12px / 1.2 var(--font);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 80ms ease-out;
+}
+
+.tip[data-side="above"] {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.tip kbd {
+  background: rgb(127 127 127 / 0.3);
+  color: inherit;
+}
+
+.icon-button:hover .tip,
+.icon-button:focus-visible .tip {
+  opacity: 1;
+  transition-delay: 350ms;
+}
+
+/* Buttons at the right edge open their tooltip leftwards so it stays on screen. */
+.tabbar-actions .icon-button .tip,
+.pane-actions .icon-button .tip,
+.chat-item-actions .icon-button .tip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.chat-item-actions .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 8px 6px;
+}
+
+.sidebar-hide {
+  margin-left: auto;
+}
+
+.sidebar-head .icon-button .tip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.new-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 6px 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 100ms ease-out;
+}
+
+.new-button:hover {
+  opacity: 0.9;
+}
+
+.new-button .keys {
+  margin-left: auto;
+}
+
+.new-button kbd {
+  background: rgb(127 127 127 / 0.28);
+  color: inherit;
+}
+
+.sidebar .palette-trigger {
+  margin: 0;
+}
+
+.sidebar-pages {
+  display: grid;
+  gap: 1px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.sidebar-pages .nav-item {
+  height: 30px;
+  font-size: 13px;
+}
+
+.tabbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 42px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  display: flex;
+  flex: 0 1 210px;
+  align-items: center;
+  gap: 8px;
+  min-width: 110px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background 100ms ease-out,
+    color 100ms ease-out;
+}
+
+.tab:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.tab-icon,
+.pane-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+}
+
+.tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-count {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.tab-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.tab-close svg {
+  width: 12px;
+  height: 12px;
+}
+
+.tab:hover .tab-close,
+.tab[aria-selected="true"] .tab-close,
+.tab-close:focus-visible {
+  opacity: 1;
+}
+
+.tab-close:hover {
+  background: var(--active);
+  color: var(--text);
+}
+
+.tabbar-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.tab-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+}
+
+.split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.split[data-dir="column"] {
+  flex-direction: column;
+}
+
+.split-side {
+  display: flex;
+  flex-basis: 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* The gap between panes is the handle: wide enough to grab, drawn only while hovered or focused. */
+.divider {
+  position: relative;
+  flex: none;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.divider[data-dir="column"] {
+  width: auto;
+  height: 6px;
+  cursor: row-resize;
+}
+
+.divider::after {
+  content: "";
+  position: absolute;
+  inset: 8px 2px;
+  border-radius: 2px;
+  transition: background 100ms ease-out;
+}
+
+.divider[data-dir="column"]::after {
+  inset: 2px 8px;
+}
+
+.divider:hover::after,
+.divider:focus-visible::after {
+  background: var(--signal);
+}
+
+.divider:focus-visible {
+  outline: none;
+}
+
+.pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  position: relative;
+  transition: border-color 120ms ease-out;
+}
+
+/* The focused pane is where keys go; with several panes its frame takes the signal hue. */
+.pane[data-focused] {
+  border-color: color-mix(in srgb, var(--signal) 60%, var(--border));
+}
+
+.pane:focus-visible {
+  outline: none;
+}
+
+.pane-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 4px 0 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.pane-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-actions {
+  display: flex;
+  gap: 1px;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.pane:hover .pane-actions,
+.pane[data-focused] .pane-actions,
+.pane-actions:focus-within {
+  opacity: 1;
+}
+
+.pane-actions .icon-button {
+  width: 26px;
+  height: 26px;
+}
+
+.pane-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pane-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pane-page {
+  padding: 24px 28px 40px;
+}
+
+.pane-run {
+  padding: 16px 24px 0;
+}
+
+/* The pane header already names the run. */
+.pane-run .run-h1 {
+  display: none;
+}
+
+.pane-run .title-row {
+  align-items: center;
+}
+
+.statusbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  height: 26px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.status-button {
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.statusbar .status-mark {
+  width: 6px;
+  height: 6px;
+}
+
+.status-spacer {
+  flex: 1;
+}
+
+.status-hints kbd {
+  padding: 2px 4px;
+  font-size: 10px;
+}
+
+.status-hints .keys:not(:first-child) {
+  margin-left: 6px;
+}
+
+@media (max-width: 860px) {
+  .tabbar-actions,
+  .status-hints,
+  .sidebar-hide {
+    display: none;
+  }
+  .tab-body {
+    padding: 4px;
+  }
+  .pane-page {
+    padding: 16px;
+  }
+  .chat-composer-hint {
+    display: none;
+  }
+  .chat-composer-bar .button {
+    margin-left: auto;
+  }
+  .shell[data-sidebar] .sidebar[data-open="true"] {
+    visibility: visible;
+    padding: 12px 10px;
   }
 }
 

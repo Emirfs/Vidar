@@ -1,5 +1,6 @@
 import {
   type Ack,
+  type ChatMessage,
   type ClientRequest,
   DEFAULT_SERVICE_PORT,
   type LoginEvent,
@@ -32,6 +33,10 @@ export interface ServiceStore {
   workspace?: WorkspaceState;
   /** Loaded runs only (see `openRun`), ordered by seq. */
   events: ReadonlyMap<string, readonly StoredRunEvent[]>;
+  /** Opened chats only (see `openChat`), ordered by seq. */
+  chatMessages: ReadonlyMap<string, readonly ChatMessage[]>;
+  /** The answer each opened chat is writing right now. */
+  drafts: ReadonlyMap<string, string>;
   raw: ReadonlyMap<string, readonly string[]>;
   /** Models the cockpit engine can use, from the accounts that are set up. */
   models: readonly ModelView[];
@@ -40,6 +45,8 @@ export interface ServiceStore {
   request(request: Request): Promise<Ack>;
   /** Loads a run's history once and keeps it current from then on. */
   openRun(runId: string): void;
+  /** Loads a chat's messages once and keeps them current from then on. */
+  openChat(chatId: string): void;
   reconnect(): void;
 }
 
@@ -64,7 +71,8 @@ export function useStore(): ServiceStore {
   return store;
 }
 
-function mergeEvents(current: readonly StoredRunEvent[] | undefined, incoming: readonly StoredRunEvent[]) {
+/** Merges by seq: history and live frames can overlap after a reconnect. */
+function mergeBySeq<T extends { seq: number }>(current: readonly T[] | undefined, incoming: readonly T[]) {
   const bySeq = new Map((current ?? []).map((e) => [e.seq, e]));
   for (const e of incoming) bySeq.set(e.seq, e);
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
@@ -75,6 +83,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [connection, setConnection] = useState<Connection>({ state: "connecting" });
   const [workspace, setWorkspace] = useState<WorkspaceState>();
   const [events, setEvents] = useState<ReadonlyMap<string, readonly StoredRunEvent[]>>(new Map());
+  const [chatMessages, setChatMessages] = useState<ReadonlyMap<string, readonly ChatMessage[]>>(new Map());
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
   const [raw, setRaw] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   const [models, setModels] = useState<readonly ModelView[]>([]);
   const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
@@ -85,6 +95,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const pending = useRef(new Map<string, (ack: Ack) => void>());
   /** Runs the UI has opened; their history is re-fetched after every reconnect. */
   const opened = useRef(new Set<string>());
+  /** Chats the UI has opened; re-fetched after every reconnect, like runs. */
+  const openedChats = useRef(new Set<string>());
   const nextId = useRef(0);
 
   const sendFrame = useCallback((frame: object) => {
@@ -113,6 +125,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         ws.send(JSON.stringify({ type: "hello", protocolVersion: PROTOCOL_VERSION, client: "desktop" }));
         for (const runId of opened.current)
           ws.send(JSON.stringify({ type: "run_open", id: `h${runId}`, runId }));
+        for (const chatId of openedChats.current)
+          ws.send(JSON.stringify({ type: "chat_open", id: `c${chatId}`, chatId }));
       };
       ws.onmessage = (event) => {
         const message = parseFrame(ServiceMessage, String(event.data));
@@ -133,13 +147,13 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             break;
           case "run_history":
             setEvents((map) =>
-              new Map(map).set(message.runId, mergeEvents(map.get(message.runId), message.events)),
+              new Map(map).set(message.runId, mergeBySeq(map.get(message.runId), message.events)),
             );
             break;
           case "run_event":
             if (!opened.current.has(message.runId)) break;
             setEvents((map) =>
-              new Map(map).set(message.runId, mergeEvents(map.get(message.runId), [message])),
+              new Map(map).set(message.runId, mergeBySeq<StoredRunEvent>(map.get(message.runId), [message])),
             );
             break;
           case "run_raw":
@@ -172,6 +186,46 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
               const current = map.get(message.loginId) ?? { events: [] };
               const { ok, error, accountId } = message;
               return new Map(map).set(message.loginId, { ...current, done: { ok, error, accountId } });
+            });
+            break;
+          case "chat_history": {
+            const { chatId, draft } = message;
+            setChatMessages((map) => new Map(map).set(chatId, mergeBySeq(map.get(chatId), message.messages)));
+            setDrafts((map) => {
+              const next = new Map(map);
+              if (draft === undefined) next.delete(chatId);
+              else next.set(chatId, draft);
+              return next;
+            });
+            break;
+          }
+          case "chat_message": {
+            const { chatId } = message;
+            if (!openedChats.current.has(chatId)) break;
+            setChatMessages((map) =>
+              new Map(map).set(chatId, mergeBySeq(map.get(chatId), [message.message])),
+            );
+            // A stored message ends (or starts) an answer: the draft it was built from is over.
+            setDrafts((map) => {
+              if (!map.has(chatId)) return map;
+              const next = new Map(map);
+              next.delete(chatId);
+              return next;
+            });
+            break;
+          }
+          case "chat_delta":
+            if (!openedChats.current.has(message.chatId)) break;
+            setDrafts((map) =>
+              new Map(map).set(message.chatId, (map.get(message.chatId) ?? "") + message.text),
+            );
+            break;
+          case "chat_deleted":
+            openedChats.current.delete(message.chatId);
+            setChatMessages((map) => {
+              const next = new Map(map);
+              next.delete(message.chatId);
+              return next;
             });
             break;
           case "pong":
@@ -218,11 +272,33 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
     [request],
   );
 
+  const openChat = useCallback(
+    (chatId: string) => {
+      if (openedChats.current.has(chatId)) return;
+      openedChats.current.add(chatId);
+      void request({ type: "chat_open", chatId });
+    },
+    [request],
+  );
+
   const reconnect = useCallback(() => setGeneration((value) => value + 1), []);
 
   return (
     <Context.Provider
-      value={{ connection, workspace, events, raw, models, logins, request, openRun, reconnect }}
+      value={{
+        connection,
+        workspace,
+        events,
+        chatMessages,
+        drafts,
+        raw,
+        models,
+        logins,
+        request,
+        openRun,
+        openChat,
+        reconnect,
+      }}
     >
       {children}
     </Context.Provider>

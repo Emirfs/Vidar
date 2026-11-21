@@ -1,9 +1,9 @@
 import {
   type EngineId,
   FINAL_STATUSES,
-  type Project,
   type RunStatus,
   type RunSummary,
+  type WorkspaceState,
 } from "@cockpit/protocol";
 import { useCallback, useEffect, useState } from "react";
 import type { Ack } from "./store.tsx";
@@ -64,8 +64,22 @@ export function formatCost(run: Pick<RunSummary, "costUsd" | "costIsEstimate">):
   return run.costIsEstimate ? `≈${value}` : value;
 }
 
-export const projectName = (projects: readonly Project[], id: string) =>
-  projects.find((p) => p.id === id)?.name ?? "Removed project";
+/** A folder as people say it: `~` for the home folder and what is under it, the full path elsewhere. */
+export function folderLabel(path: string, homeDir: string | undefined): string {
+  if (!homeDir) return path;
+  // The service's home folder tells which file system it is: Windows paths ignore case.
+  const windows = /^[a-z]:[\\/]/i.test(homeDir);
+  const same = (a: string, b: string) => (windows ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (same(path, homeDir)) return "~";
+  const below = /^[\\/]/.test(path.charAt(homeDir.length));
+  return below && same(path.slice(0, homeDir.length), homeDir) ? `~${path.slice(homeDir.length)}` : path;
+}
+
+/** Where a run works: its project's name when its folder belongs to one, else the folder itself. */
+export function runPlace(run: RunSummary, workspace: WorkspaceState | undefined): string {
+  const project = workspace?.projects.find((p) => p.id === run.projectId);
+  return project?.name ?? folderLabel(run.cwd, workspace?.homeDir);
+}
 
 /**
  * Wraps a service request for a button: tracks the in-flight state and the error to show next to it.

@@ -29,7 +29,7 @@ const STATE_LABEL: Record<Connection["state"], string> = {
 
 export function Overview() {
   const { connection, reconnect: onReconnect, workspace } = useStore();
-  const { go, newRun } = useNav();
+  const { go, open, newRun } = useNav();
   const now = useNow(1000);
   const runs = workspace?.runs ?? [];
   const waiting = runs.filter(needsYou);
@@ -148,7 +148,7 @@ export function Overview() {
                   <button
                     type="button"
                     className="compact-row"
-                    onClick={() => go({ page: "run", runId: run.id })}
+                    onClick={(event) => open({ page: "run", runId: run.id }, event)}
                   >
                     <StatusMark status={run.status} />
                     <span className="compact-title">{run.title}</span>

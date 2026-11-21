@@ -7,7 +7,7 @@ import {
   formatTokens,
   isLive,
   needsYou,
-  projectName,
+  runPlace,
   STATUS_LABEL,
   StatusMark,
   timeAgo,
@@ -49,16 +49,20 @@ export function ApprovalButtons({ runId, approval }: { runId: string; approval: 
 
 export function RunRow({ run }: { run: RunSummary }) {
   const { workspace } = useStore();
-  const { go } = useNav();
+  const { open } = useNav();
   const approval = run.pendingApprovals[0];
   return (
     <li className="run-row">
-      <button type="button" className="run-row-main" onClick={() => go({ page: "run", runId: run.id })}>
+      <button
+        type="button"
+        className="run-row-main"
+        onClick={(event) => open({ page: "run", runId: run.id }, event)}
+      >
         <StatusMark status={run.status} />
         <span className="run-row-text">
           <span className="run-title">{run.title}</span>
           <span className="run-meta">
-            {projectName(workspace?.projects ?? [], run.projectId)} · {ENGINE_LABEL[run.engine]}
+            <span title={run.cwd}>{runPlace(run, workspace)}</span> · {ENGINE_LABEL[run.engine]}
             {run.model ? ` · ${run.model}` : ""} · {formatTokens(run.inputTokens + run.outputTokens)} tokens ·{" "}
             {formatCost(run)}
           </span>

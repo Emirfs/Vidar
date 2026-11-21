@@ -1,0 +1,576 @@
+/**
+ * The workspace: a tab bar, the focused tab's tree of panes, and a status bar, after Tern's window.
+ * Layout changes go through `Workspace` callbacks; the shell owns the state and the keys.
+ */
+import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@cockpit/protocol";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { AccountsPage } from "./AccountsPage.tsx";
+import { ChatPane, NewConversation } from "./Conversations.tsx";
+import {
+  ChatIcon,
+  CloseIcon,
+  FolderIcon,
+  KeyIcon,
+  NewTabIcon,
+  OverviewIcon,
+  PlusIcon,
+  RunsIcon,
+  SidebarIcon,
+  SparkIcon,
+  SplitDownIcon,
+  SplitRightIcon,
+  ZoomIcon,
+} from "./icons.tsx";
+import { IconButton, Keys } from "./keys.tsx";
+import { leaves, type SplitPath } from "./layout.ts";
+import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
+import { type Nav, NavContext, type Placement } from "./nav.tsx";
+import { Overview } from "./Overview.tsx";
+import { ProjectsPage } from "./ProjectsPage.tsx";
+import { RunsPage } from "./RunsPage.tsx";
+import { RunView } from "./RunView.tsx";
+import { type Connection, useStore } from "./store.tsx";
+import { ENGINE_LABEL, formatCost, formatTokens, needsYou, runPlace, StatusMark } from "./ui.tsx";
+
+/** How a pane presents itself in its header and in the tab bar. */
+export interface ViewInfo {
+  title: string;
+  icon: ReactNode;
+  status?: RunStatus;
+  meta?: string;
+}
+
+export function describeView(view: PaneView, workspace: WorkspaceState | undefined): ViewInfo {
+  switch (view.page) {
+    case "new":
+      return { title: "New conversation", icon: <SparkIcon /> };
+    case "chat": {
+      const chat = workspace?.chats.find((c) => c.id === view.chatId);
+      if (!chat) return { title: "Chat", icon: <ChatIcon /> };
+      return {
+        title: chat.title,
+        icon: <ChatIcon />,
+        status: chat.status === "working" ? "working" : undefined,
+        meta: `${chat.model} · ${formatTokens(chat.inputTokens + chat.outputTokens)} tokens · ${formatCost(chat)}`,
+      };
+    }
+    case "run": {
+      const run = workspace?.runs.find((r) => r.id === view.runId);
+      if (!run) return { title: "Run", icon: <RunsIcon /> };
+      return {
+        title: run.title,
+        icon: <RunsIcon />,
+        status: run.status,
+        meta: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}`,
+      };
+    }
+    case "overview":
+      return { title: "Overview", icon: <OverviewIcon /> };
+    case "runs":
+      return { title: "Runs", icon: <RunsIcon /> };
+    case "projects":
+      return { title: "Projects", icon: <FolderIcon /> };
+    case "accounts":
+      return { title: "Accounts", icon: <KeyIcon /> };
+  }
+}
+
+/** The loudest state among a tab's panes: one waiting on you beats one working. */
+function tabStatus(tab: LayoutTab, workspace: WorkspaceState | undefined): RunStatus | undefined {
+  let status: RunStatus | undefined;
+  for (const leaf of leaves(tab.root)) {
+    const own = describeView(leaf.view, workspace).status;
+    if (own === "waiting") return "waiting";
+    if (own === "working" || own === "starting") status = "working";
+  }
+  return status;
+}
+
+function RunPane({ runId }: { runId: string }) {
+  const [rawOpen, setRawOpen] = useState(false);
+  return (
+    <div className="pane-scroll pane-run">
+      <RunView runId={runId} rawOpen={rawOpen} onToggleRaw={() => setRawOpen((open) => !open)} />
+    </div>
+  );
+}
+
+function PaneBody({ view }: { view: PaneView }) {
+  switch (view.page) {
+    case "new":
+      return <NewConversation />;
+    case "chat":
+      return <ChatPane chatId={view.chatId} />;
+    case "run":
+      return <RunPane runId={view.runId} />;
+    case "overview":
+      return (
+        <div className="pane-scroll pane-page">
+          <Overview />
+        </div>
+      );
+    case "runs":
+      return (
+        <div className="pane-scroll pane-page">
+          <RunsPage />
+        </div>
+      );
+    case "projects":
+      return (
+        <div className="pane-scroll pane-page">
+          <ProjectsPage />
+        </div>
+      );
+    case "accounts":
+      return (
+        <div className="pane-scroll pane-page">
+          <AccountsPage />
+        </div>
+      );
+  }
+}
+
+export interface PaneActions {
+  navFor(tab: LayoutTab, leaf: PaneLeaf): Nav;
+  focus(tab: LayoutTab, paneId: string): void;
+  split(tab: LayoutTab, paneId: string, dir: "row" | "column"): void;
+  close(tab: LayoutTab, paneId: string): void;
+  zoom(tab: LayoutTab, paneId: string): void;
+  resize(tab: LayoutTab, path: SplitPath, ratio: number): void;
+  /** Moves a pane out of its tab into a new tab of its own. */
+  toTab(tab: LayoutTab, paneId: string): void;
+}
+
+/** Where a conversation dropped on a pane goes: its right or bottom edge splits, the rest replaces. */
+function dropPlacement(event: React.DragEvent<HTMLElement>): Exclude<Placement, "tab"> {
+  const box = event.currentTarget.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width;
+  const y = (event.clientY - box.top) / box.height;
+  if (x > 0.65 && x - 0.65 >= y - 0.65) return "right";
+  if (y > 0.65) return "down";
+  return "here";
+}
+
+function Pane({
+  tab,
+  leaf,
+  actions,
+  single,
+}: {
+  tab: LayoutTab;
+  leaf: PaneLeaf;
+  actions: PaneActions;
+  /** The only pane on screen: no focus ring, no close-into-sibling. */
+  single: boolean;
+}) {
+  const { workspace } = useStore();
+  const info = describeView(leaf.view, workspace);
+  const focused = tab.focus === leaf.id;
+  const zoomed = tab.zoomed === leaf.id;
+  const ref = useRef<HTMLElement>(null);
+  const viewKey = JSON.stringify(leaf.view);
+  const menu = useMenu();
+  const [drop, setDrop] = useState<Exclude<Placement, "tab">>();
+  const multiple = !single || zoomed;
+
+  const entries: MenuEntry[] = [
+    {
+      label: "Split right",
+      icon: <SplitRightIcon />,
+      combo: "mod+d",
+      run: () => actions.split(tab, leaf.id, "row"),
+    },
+    {
+      label: "Split down",
+      icon: <SplitDownIcon />,
+      combo: "mod+shift+d",
+      run: () => actions.split(tab, leaf.id, "column"),
+    },
+    ...(multiple
+      ? [
+          {
+            label: zoomed ? "Restore panes" : "Zoom pane",
+            icon: <ZoomIcon />,
+            combo: "mod+shift+enter",
+            run: () => actions.zoom(tab, leaf.id),
+          },
+          { label: "Move to new tab", icon: <NewTabIcon />, run: () => actions.toTab(tab, leaf.id) },
+        ]
+      : []),
+    null,
+    { label: "Close pane", icon: <CloseIcon />, combo: CLOSE_COMBO, run: () => actions.close(tab, leaf.id) },
+  ];
+
+  // Keys go where the focus is, like in a terminal: a pane that becomes focused (by a shortcut, a
+  // split, a new view) takes the keyboard, its message box first. Panes that are not focused never do,
+  // so a pane that remounts when the tree around it changes cannot steal the keyboard.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when the pane shows something else.
+  useEffect(() => {
+    const pane = ref.current;
+    if (!focused || !pane || pane.contains(document.activeElement)) return;
+    if (document.activeElement?.closest("[role=dialog], .palette")) return;
+    const field = pane.querySelector<HTMLElement>(".pane-body textarea:not([disabled])");
+    (field ?? pane).focus({ preventScroll: true });
+  }, [focused, viewKey]);
+
+  return (
+    <section
+      ref={ref}
+      tabIndex={-1}
+      className="pane"
+      data-focused={focused && !single ? "true" : undefined}
+      aria-label={info.title}
+      onDragOver={(event) => {
+        if (!carriesView(event)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setDrop(dropPlacement(event));
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrop(undefined);
+      }}
+      onDrop={(event) => {
+        const view = droppedView(event);
+        const placement = dropPlacement(event);
+        setDrop(undefined);
+        if (!view) return;
+        event.preventDefault();
+        actions.navFor(tab, leaf).open(view, placement);
+      }}
+      onMouseDownCapture={() => {
+        if (!focused) actions.focus(tab, leaf.id);
+      }}
+      onFocusCapture={() => {
+        if (!focused) actions.focus(tab, leaf.id);
+      }}
+    >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: double-click to zoom is a mouse shortcut; the button does the same. */}
+      <header
+        className="pane-head"
+        onContextMenu={menu.onContextMenu(entries)}
+        onDoubleClick={(event) => {
+          if (multiple && !(event.target as HTMLElement).closest("button")) actions.zoom(tab, leaf.id);
+        }}
+      >
+        <span className="pane-icon">{info.status ? <StatusMark status={info.status} /> : info.icon}</span>
+        <span className="pane-title">{info.title}</span>
+        {info.meta && <span className="pane-meta">{info.meta}</span>}
+        <div className="pane-actions">
+          <IconButton label="Split right" combo="mod+d" onClick={() => actions.split(tab, leaf.id, "row")}>
+            <SplitRightIcon />
+          </IconButton>
+          <IconButton
+            label="Split down"
+            combo="mod+shift+d"
+            onClick={() => actions.split(tab, leaf.id, "column")}
+          >
+            <SplitDownIcon />
+          </IconButton>
+          {multiple ? (
+            <IconButton
+              label={zoomed ? "Restore panes" : "Zoom pane"}
+              combo="mod+shift+enter"
+              pressed={zoomed}
+              onClick={() => actions.zoom(tab, leaf.id)}
+            >
+              <ZoomIcon />
+            </IconButton>
+          ) : null}
+          <IconButton label="Close pane" combo={CLOSE_COMBO} onClick={() => actions.close(tab, leaf.id)}>
+            <CloseIcon />
+          </IconButton>
+        </div>
+      </header>
+      <div className="pane-body">
+        <NavContext.Provider value={actions.navFor(tab, leaf)}>
+          <PaneBody view={leaf.view} />
+        </NavContext.Provider>
+      </div>
+      {drop && <div className="drop-zone" data-place={drop} aria-hidden="true" />}
+    </section>
+  );
+}
+
+/** A draggable (and arrow-key adjustable) border between the two sides of a split. */
+function Divider({
+  dir,
+  ratio,
+  onChange,
+}: {
+  dir: "row" | "column";
+  ratio: number;
+  onChange: (ratio: number) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  return (
+    // A focusable separator is the ARIA splitter pattern; <hr> cannot take focus or be dragged.
+    // biome-ignore lint/a11y/useSemanticElements: see above.
+    <div
+      ref={ref}
+      className="divider"
+      data-dir={dir}
+      role="separator"
+      tabIndex={0}
+      aria-orientation={dir === "row" ? "vertical" : "horizontal"}
+      aria-valuemin={10}
+      aria-valuemax={90}
+      aria-valuenow={Math.round(ratio * 100)}
+      aria-label="Resize panes"
+      onPointerDown={(event) => {
+        const parent = ref.current?.parentElement;
+        if (!parent) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const box = parent.getBoundingClientRect();
+        const move = (e: PointerEvent) =>
+          onChange(dir === "row" ? (e.clientX - box.left) / box.width : (e.clientY - box.top) / box.height);
+        const target = event.currentTarget;
+        const up = () => {
+          target.removeEventListener("pointermove", move);
+          target.removeEventListener("pointerup", up);
+        };
+        target.addEventListener("pointermove", move);
+        target.addEventListener("pointerup", up);
+      }}
+      onKeyDown={(event) => {
+        const step = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.05 : 0.05;
+        if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+          onChange(ratio + step);
+        }
+      }}
+    />
+  );
+}
+
+function PaneTree({
+  node,
+  path,
+  tab,
+  actions,
+  single,
+}: {
+  node: PaneNode;
+  path: SplitPath;
+  tab: LayoutTab;
+  actions: PaneActions;
+  single: boolean;
+}) {
+  if (node.kind === "pane") return <Pane tab={tab} leaf={node} actions={actions} single={single} />;
+  return (
+    <div className="split" data-dir={node.dir}>
+      <div className="split-side" style={{ flexGrow: node.ratio }}>
+        <PaneTree node={node.a} path={[...path, "a"]} tab={tab} actions={actions} single={false} />
+      </div>
+      <Divider dir={node.dir} ratio={node.ratio} onChange={(ratio) => actions.resize(tab, path, ratio)} />
+      <div className="split-side" style={{ flexGrow: 1 - node.ratio }}>
+        <PaneTree node={node.b} path={[...path, "b"]} tab={tab} actions={actions} single={false} />
+      </div>
+    </div>
+  );
+}
+
+/** The focused tab's panes. A zoomed pane, or a narrow window, shows one pane at a time. */
+export function TabBody({ tab, actions, narrow }: { tab: LayoutTab; actions: PaneActions; narrow: boolean }) {
+  const all = leaves(tab.root);
+  const solo =
+    all.find((leaf) => leaf.id === tab.zoomed) ?? (narrow ? all.find((l) => l.id === tab.focus) : undefined);
+  return (
+    <div className="tab-body">
+      {solo ? (
+        <Pane tab={tab} leaf={solo} actions={actions} single={all.length === 1 || !narrow} />
+      ) : (
+        <PaneTree node={tab.root} path={[]} tab={tab} actions={actions} single={all.length === 1} />
+      )}
+    </div>
+  );
+}
+
+/** Tauri lets the app have Ctrl+T/W; a browser keeps them, so the web build shows the Alt variants. */
+export const IN_TAURI = "__TAURI_INTERNALS__" in window;
+export const NEW_TAB_COMBO = IN_TAURI ? "mod+t" : "alt+t";
+export const CLOSE_COMBO = IN_TAURI ? "mod+w" : "alt+w";
+
+export function TabBar({
+  tabs,
+  activeId,
+  sidebarOpen,
+  onSelect,
+  onClose,
+  onCloseOthers,
+  onNew,
+  onMove,
+  onToggleSidebar,
+  onSplit,
+}: {
+  tabs: readonly LayoutTab[];
+  activeId: string;
+  sidebarOpen: boolean;
+  onSelect: (tabId: string) => void;
+  onClose: (tabId: string) => void;
+  onCloseOthers: (tabId: string) => void;
+  /** Opens a new tab, on the start screen or showing a view dropped on the tab bar. */
+  onNew: (view?: PaneView) => void;
+  onMove: (tabId: string, to: number) => void;
+  onToggleSidebar: () => void;
+  onSplit: (dir: "row" | "column") => void;
+}) {
+  const { workspace } = useStore();
+  const dragged = useRef<string | undefined>(undefined);
+  const menu = useMenu();
+  const [dropping, setDropping] = useState(false);
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: dropping a conversation here and double-clicking are mouse shortcuts for "New tab".
+    <div
+      className="tabbar"
+      data-dropping={dropping ? "true" : undefined}
+      onDoubleClick={(event) => {
+        const target = event.target as HTMLElement;
+        if (target === event.currentTarget || target.classList.contains("tabs")) onNew();
+      }}
+      onDragOver={(event) => {
+        if (!carriesView(event)) return;
+        event.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false);
+      }}
+      onDrop={(event) => {
+        setDropping(false);
+        const view = droppedView(event);
+        if (!view) return;
+        event.preventDefault();
+        onNew(view);
+      }}
+    >
+      {!sidebarOpen && (
+        <IconButton label="Show sidebar" combo="mod+b" onClick={onToggleSidebar}>
+          <SidebarIcon />
+        </IconButton>
+      )}
+      <div className="tabs" role="tablist" aria-label="Tabs">
+        {tabs.map((tab, index) => {
+          const focused = leaves(tab.root).find((leaf) => leaf.id === tab.focus) ?? leaves(tab.root)[0];
+          const info = focused ? describeView(focused.view, workspace) : { title: "Tab", icon: null };
+          const status = tabStatus(tab, workspace);
+          const count = leaves(tab.root).length;
+          const active = tab.id === activeId;
+          return (
+            <div
+              key={tab.id}
+              role="tab"
+              tabIndex={active ? 0 : -1}
+              aria-selected={active}
+              className="tab"
+              title={info.title}
+              draggable
+              onDragStart={() => {
+                dragged.current = tab.id;
+              }}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={() => {
+                if (dragged.current && dragged.current !== tab.id) onMove(dragged.current, index);
+                dragged.current = undefined;
+              }}
+              onClick={() => onSelect(tab.id)}
+              onAuxClick={(event) => {
+                if (event.button === 1) onClose(tab.id);
+              }}
+              onContextMenu={menu.onContextMenu([
+                { label: "New tab", icon: <PlusIcon />, combo: NEW_TAB_COMBO, run: () => onNew() },
+                null,
+                { label: "Close tab", icon: <CloseIcon />, run: () => onClose(tab.id) },
+                ...(tabs.length > 1
+                  ? [{ label: "Close other tabs", icon: <CloseIcon />, run: () => onCloseOthers(tab.id) }]
+                  : []),
+              ])}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") onSelect(tab.id);
+              }}
+            >
+              <span className="tab-icon">{status ? <StatusMark status={status} /> : info.icon}</span>
+              <span className="tab-title">{info.title}</span>
+              {count > 1 && <span className="tab-count">{count}</span>}
+              <button
+                type="button"
+                className="tab-close"
+                aria-label={`Close tab ${info.title}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onClose(tab.id);
+                }}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <IconButton label="New tab" combo={NEW_TAB_COMBO} onClick={() => onNew()}>
+        <PlusIcon />
+      </IconButton>
+      <div className="tabbar-actions">
+        <IconButton label="Split right" combo="mod+d" onClick={() => onSplit("row")}>
+          <SplitRightIcon />
+        </IconButton>
+        <IconButton label="Split down" combo="mod+shift+d" onClick={() => onSplit("column")}>
+          <SplitDownIcon />
+        </IconButton>
+      </div>
+    </div>
+  );
+}
+
+const CONNECTION_LABEL: Record<Connection["state"], string> = {
+  connecting: "Connecting",
+  connected: "Connected",
+  retrying: "Reconnecting",
+  incompatible: "Version mismatch",
+};
+
+export function StatusBar({
+  tabIndex,
+  tabCount,
+  paneCount,
+  onOpenRuns,
+}: {
+  tabIndex: number;
+  tabCount: number;
+  paneCount: number;
+  onOpenRuns: () => void;
+}) {
+  const { connection, workspace } = useStore();
+  const runs = workspace?.runs ?? [];
+  const waiting = runs.filter((r) => r.status === "waiting").length;
+  const working = runs.filter((r) => r.status === "working" || r.status === "starting").length;
+  const yourTurn = runs.filter(needsYou).length - waiting;
+  return (
+    <footer className="statusbar">
+      <span className="status-item">
+        <span className="state-dot" data-state={connection.state} />
+        {CONNECTION_LABEL[connection.state]}
+        {connection.state === "connected" && ` · v${connection.status.serviceVersion}`}
+      </span>
+      <button type="button" className="status-item status-button" onClick={onOpenRuns}>
+        <StatusMark status="working" /> {working} working
+        {waiting > 0 && (
+          <>
+            {" "}
+            · <StatusMark status="waiting" /> {waiting} need approval
+          </>
+        )}
+        {yourTurn > 0 && ` · ${yourTurn} your turn`}
+      </button>
+      <span className="status-spacer" />
+      <span className="status-item">
+        Tab {tabIndex + 1}/{tabCount} · {paneCount} {paneCount === 1 ? "pane" : "panes"}
+      </span>
+      <span className="status-item status-hints">
+        <Keys combo="mod+k" /> Commands
+        <Keys combo="mod+d" /> Split
+        <Keys combo="alt+arrowright" /> Move
+      </span>
+    </footer>
+  );
+}
