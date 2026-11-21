@@ -11,6 +11,9 @@ import type {
   Context,
 } from "@earendil-works/pi-ai";
 
+/** What `ModelCall.result()` resolves with; named here so callers need not import pi-ai. */
+export type { AssistantMessage };
+
 /** How a run picks among several accounts of the same provider. Chosen per provider. */
 export type RotationMode =
   /** Always the first usable account in the user's order; the next one only when it is limited. */

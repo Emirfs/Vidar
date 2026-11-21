@@ -4,12 +4,16 @@
  * and every frame is parsed with them on arrival.
  */
 import { z } from "zod";
+import { ChatMessage, ChatSummary } from "./chats.ts";
+import { Layout } from "./layout.ts";
 import { EngineId, RunEvent, RunStatus } from "./runs.ts";
 
+export * from "./chats.ts";
+export * from "./layout.ts";
 export * from "./runs.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 6;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -39,8 +43,13 @@ const request = <Type extends string, Shape extends z.ZodRawShape>(type: Type, s
 
 export const ProjectAdd = request("project_add", { path: z.string().min(1) });
 export const ProjectRemove = request("project_remove", { projectId: z.string() });
+/**
+ * Starts a run in a folder, like opening a terminal there. `cwd` wins; without it the run uses the
+ * project's folder, and without either the user's home folder. A project is never required.
+ */
 export const RunStart = request("run_start", {
-  projectId: z.string(),
+  cwd: z.string().min(1).optional(),
+  projectId: z.string().optional(),
   engine: EngineId,
   prompt: z.string().min(1),
   model: z.string().optional(),
@@ -94,6 +103,29 @@ export const RotationSet = request("rotation_set", { provider: z.string(), mode:
 /** Opens an http(s) URL in the default browser on the service's machine (login pages). */
 export const OpenExternal = request("open_external", { url: z.url({ protocol: /^https?$/ }) });
 
+/** Starts a chat with its first message; the ack's `createdId` is the chat id. */
+export const ChatCreate = request("chat_create", {
+  model: z.string().min(1),
+  accountId: z.string().optional(),
+  text: z.string().min(1),
+});
+/** The next message. `model` and `accountId` switch the chat to them from this message on. */
+export const ChatSend = request("chat_send", {
+  chatId: z.string(),
+  text: z.string().min(1),
+  model: z.string().min(1).optional(),
+  /** Empty string returns the chat to the provider's rotation. */
+  accountId: z.string().optional(),
+});
+/** Stops the answer being written; the part written so far is kept. */
+export const ChatStop = request("chat_stop", { chatId: z.string() });
+/** Asks for a chat's messages; answered with `chat_history`. */
+export const ChatOpen = request("chat_open", { chatId: z.string() });
+export const ChatRename = request("chat_rename", { chatId: z.string(), title: z.string().trim().min(1) });
+export const ChatDelete = request("chat_delete", { chatId: z.string() });
+/** Replaces the workspace layout (tabs and panes); every window gets it back in `state`. */
+export const LayoutSet = request("layout_set", { layout: Layout });
+
 export const ClientMessage = z.discriminatedUnion("type", [
   HelloMessage,
   PingMessage,
@@ -114,6 +146,13 @@ export const ClientMessage = z.discriminatedUnion("type", [
   AccountMove,
   RotationSet,
   OpenExternal,
+  ChatCreate,
+  ChatSend,
+  ChatStop,
+  ChatOpen,
+  ChatRename,
+  ChatDelete,
+  LayoutSet,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -162,7 +201,7 @@ export const AckMessage = z.object({
   id: z.string(),
   ok: z.boolean(),
   error: z.string().optional(),
-  /** Set by `run_start` and `project_add`: the id of what was created. */
+  /** Set by `run_start`, `project_add`, `account_login` and `chat_create`: the id of what was created. */
   createdId: z.string().optional(),
 });
 export type Ack = z.infer<typeof AckMessage>;
@@ -180,7 +219,10 @@ export type PendingApproval = z.infer<typeof PendingApproval>;
 
 export const RunSummary = z.object({
   id: z.string(),
-  projectId: z.string(),
+  /** The folder the engine works in (canonical path). */
+  cwd: z.string(),
+  /** The project whose folder holds `cwd`, if any; derived, so adding a project later groups old runs too. */
+  projectId: z.string().optional(),
   engine: EngineId,
   /** First line of the first prompt. */
   title: z.string(),
@@ -245,8 +287,16 @@ export const WorkspaceState = z.object({
   engines: z.array(EngineInfo),
   /** Git repositories found under the project roots that are not projects yet. */
   suggestions: z.array(z.string()),
+  /** The user's home folder on the service's machine: where a run starts when no folder is chosen. */
+  homeDir: z.string(),
+  /** Folders of recent runs, newest first, for the folder picker. */
+  recentFolders: z.array(z.string()),
   providers: z.array(ProviderView),
   accounts: z.array(AccountView),
+  /** Newest message first; the most recent chats. */
+  chats: z.array(ChatSummary),
+  /** Tabs and panes; absent until a window first saves one. */
+  layout: Layout.optional(),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -274,6 +324,31 @@ export const RunRawMessage = z.object({ type: z.literal("run_raw"), runId: z.str
 
 /** Models the cockpit engine can use; sent after `welcome` and whenever accounts change. Kept out of `state` for size. */
 export const ModelsMessage = z.object({ type: z.literal("models"), models: z.array(ModelView) });
+
+/** Answer to `chat_open`. `draft` is the answer being written right now, if the chat is working. */
+export const ChatHistoryMessage = z.object({
+  type: z.literal("chat_history"),
+  chatId: z.string(),
+  messages: z.array(ChatMessage),
+  draft: z.string().optional(),
+});
+
+/** A stored chat message, broadcast to every client as it is saved. */
+export const ChatMessageMessage = z.object({
+  type: z.literal("chat_message"),
+  chatId: z.string(),
+  message: ChatMessage,
+});
+
+/** Text the model just wrote, appended to the chat's draft. Not stored; the final answer arrives as `chat_message`. */
+export const ChatDeltaMessage = z.object({
+  type: z.literal("chat_delta"),
+  chatId: z.string(),
+  text: z.string(),
+});
+
+/** A chat was deleted; clients drop what they hold of it. */
+export const ChatDeletedMessage = z.object({ type: z.literal("chat_deleted"), chatId: z.string() });
 
 /** A step of a login flow, sent only to the client that started it. */
 export const LoginEventMessage = z.object({
@@ -322,6 +397,10 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   ModelsMessage,
   LoginEventMessage,
   LoginDoneMessage,
+  ChatHistoryMessage,
+  ChatMessageMessage,
+  ChatDeltaMessage,
+  ChatDeletedMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 
