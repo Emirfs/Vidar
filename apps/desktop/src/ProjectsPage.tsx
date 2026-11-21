@@ -20,7 +20,7 @@ function ProjectRow({ project }: { project: Project }) {
         <button
           type="button"
           className="button button-primary button-small"
-          onClick={() => newRun(project.id)}
+          onClick={() => newRun(project.path)}
         >
           New run
         </button>

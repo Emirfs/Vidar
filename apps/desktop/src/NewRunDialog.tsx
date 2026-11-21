@@ -1,5 +1,6 @@
 import type { EngineId } from "@cockpit/protocol";
 import { useEffect, useId, useRef, useState } from "react";
+import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
@@ -7,14 +8,13 @@ import { useAction } from "./ui.tsx";
 /** The last model the user ran cockpit's engine with, offered first next time. */
 const LAST_MODEL_KEY = "cockpit.lastModel";
 
-/** Start a run: pick a project and an engine, write the prompt. Ctrl+Enter starts it. */
-export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClose: () => void }) {
+/** Start a run: pick a folder (home by default) and an engine, write the prompt. Ctrl+Enter starts it. */
+export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => void }) {
   const { workspace, models, request } = useStore();
   const { go, addAccount } = useNav();
-  const projects = workspace?.projects ?? [];
   const engines = workspace?.engines ?? [];
   const accounts = workspace?.accounts ?? [];
-  const [project, setProject] = useState(projectId ?? projects[0]?.id ?? "");
+  const [folder, setFolder] = useState(cwd ?? lastFolder());
   const [engine, setEngine] = useState<EngineId>(
     models.length > 0 ? "cockpit" : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude"),
   );
@@ -36,7 +36,7 @@ export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClo
     () =>
       request({
         type: "run_start",
-        projectId: project,
+        cwd: folder.trim() || "~",
         engine,
         prompt: prompt.trim(),
         model: model.trim() || undefined,
@@ -44,6 +44,7 @@ export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClo
       }),
     (ack) => {
       if (cockpit) localStorage.setItem(LAST_MODEL_KEY, model.trim());
+      rememberFolder(folder.trim() || "~");
       onClose();
       if (ack.createdId) go({ page: "run", runId: ack.createdId });
     },
@@ -56,9 +57,7 @@ export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClo
   }, []);
 
   const selectedEngine = engines.find((e) => e.id === engine);
-  const canStart = Boolean(
-    project && prompt.trim() && selectedEngine?.ok && !start.busy && (!cockpit || chosenModel),
-  );
+  const canStart = Boolean(prompt.trim() && selectedEngine?.ok && !start.busy && (!cockpit || chosenModel));
   const submit = () => {
     if (canStart) void start.trigger();
   };
@@ -93,154 +92,127 @@ export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClo
           New run
         </h2>
 
-        {projects.length === 0 ? (
-          <div className="empty">
-            <strong>Add a project first.</strong>
-            <span className="muted">A run works inside one project folder.</span>
-            <div>
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={() => {
-                  onClose();
-                  go({ page: "projects" });
-                }}
-              >
-                Go to projects
-              </button>
-            </div>
+        <div className="field">
+          <span className="field-label" aria-hidden="true">
+            Folder
+          </span>
+          <FolderInput value={folder} onChange={setFolder} />
+        </div>
+
+        <fieldset className="field">
+          <legend className="field-label">Engine</legend>
+          <div className="segmented">
+            {engines.map((e) => (
+              <label key={e.id} className="segment" data-disabled={!e.ok || undefined} title={e.reason}>
+                <input
+                  type="radio"
+                  name="engine"
+                  value={e.id}
+                  checked={engine === e.id}
+                  disabled={!e.ok}
+                  onChange={() => {
+                    setEngine(e.id);
+                    setModel("");
+                    setAccountId("");
+                  }}
+                />
+                {e.label}
+              </label>
+            ))}
           </div>
-        ) : (
-          <>
-            <label className="field">
-              <span className="field-label">Project</span>
-              <select value={project} onChange={(event) => setProject(event.target.value)}>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {selectedEngine && !selectedEngine.ok && (
+            <span className="inline-error">{selectedEngine.reason ?? "This engine is not available."}</span>
+          )}
+        </fieldset>
 
-            <fieldset className="field">
-              <legend className="field-label">Engine</legend>
-              <div className="segmented">
-                {engines.map((e) => (
-                  <label key={e.id} className="segment" data-disabled={!e.ok || undefined} title={e.reason}>
-                    <input
-                      type="radio"
-                      name="engine"
-                      value={e.id}
-                      checked={engine === e.id}
-                      disabled={!e.ok}
-                      onChange={() => {
-                        setEngine(e.id);
-                        setModel("");
-                        setAccountId("");
-                      }}
-                    />
-                    {e.label}
-                  </label>
-                ))}
+        {cockpit ? (
+          models.length === 0 ? (
+            <div className="empty">
+              <strong>No model accounts yet.</strong>
+              <span className="muted">
+                cockpit's own agent needs an API key, a subscription login or a local server.
+              </span>
+              <div>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={() => {
+                    onClose();
+                    addAccount();
+                  }}
+                >
+                  Add account
+                </button>
               </div>
-              {selectedEngine && !selectedEngine.ok && (
-                <span className="inline-error">
-                  {selectedEngine.reason ?? "This engine is not available."}
-                </span>
-              )}
-            </fieldset>
-
-            {cockpit ? (
-              models.length === 0 ? (
-                <div className="empty">
-                  <strong>No model accounts yet.</strong>
-                  <span className="muted">
-                    cockpit's own agent needs an API key, a subscription login or a local server.
-                  </span>
-                  <div>
-                    <button
-                      type="button"
-                      className="button button-primary"
-                      onClick={() => {
-                        onClose();
-                        addAccount();
-                      }}
-                    >
-                      Add account
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="field-row">
-                  <label className="field">
-                    <span className="field-label">Model</span>
-                    <input
-                      value={model}
-                      list={modelListId}
-                      placeholder="Type to search, e.g. anthropic/claude"
-                      onChange={(event) => {
-                        setModel(event.target.value);
-                        setAccountId("");
-                      }}
-                    />
-                    <datalist id={modelListId}>
-                      {models.map((m) => (
-                        <option key={m.ref} value={m.ref}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </datalist>
-                    {model.trim() && !chosenModel && (
-                      <span className="inline-error">Pick a model from the list.</span>
-                    )}
-                  </label>
-                  <label className="field">
-                    <span className="field-label">Account</span>
-                    <select
-                      value={accountId}
-                      disabled={!chosenModel}
-                      onChange={(event) => setAccountId(event.target.value)}
-                    >
-                      <option value="">
-                        Automatic ({rotation === "spread" ? "spread evenly" : "next one on limit"})
-                      </option>
-                      {modelAccounts.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-              )
-            ) : (
+            </div>
+          ) : (
+            <div className="field-row">
               <label className="field">
                 <span className="field-label">Model</span>
                 <input
                   value={model}
-                  placeholder={
-                    engine === "claude"
-                      ? "Default (e.g. sonnet, opus, haiku)"
-                      : "Default (omp's configured model)"
-                  }
-                  onChange={(event) => setModel(event.target.value)}
+                  list={modelListId}
+                  placeholder="Type to search, e.g. anthropic/claude"
+                  onChange={(event) => {
+                    setModel(event.target.value);
+                    setAccountId("");
+                  }}
                 />
+                <datalist id={modelListId}>
+                  {models.map((m) => (
+                    <option key={m.ref} value={m.ref}>
+                      {m.name}
+                    </option>
+                  ))}
+                </datalist>
+                {model.trim() && !chosenModel && (
+                  <span className="inline-error">Pick a model from the list.</span>
+                )}
               </label>
-            )}
-
-            <label className="field">
-              <span className="field-label">Prompt</span>
-              <textarea
-                ref={promptRef}
-                value={prompt}
-                rows={6}
-                placeholder="What should the agent do?"
-                onChange={(event) => setPrompt(event.target.value)}
-              />
-            </label>
-          </>
+              <label className="field">
+                <span className="field-label">Account</span>
+                <select
+                  value={accountId}
+                  disabled={!chosenModel}
+                  onChange={(event) => setAccountId(event.target.value)}
+                >
+                  <option value="">
+                    Automatic ({rotation === "spread" ? "spread evenly" : "next one on limit"})
+                  </option>
+                  {modelAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )
+        ) : (
+          <label className="field">
+            <span className="field-label">Model</span>
+            <input
+              value={model}
+              placeholder={
+                engine === "claude"
+                  ? "Default (e.g. sonnet, opus, haiku)"
+                  : "Default (omp's configured model)"
+              }
+              onChange={(event) => setModel(event.target.value)}
+            />
+          </label>
         )}
+
+        <label className="field">
+          <span className="field-label">Prompt</span>
+          <textarea
+            ref={promptRef}
+            value={prompt}
+            rows={6}
+            placeholder="What should the agent do?"
+            onChange={(event) => setPrompt(event.target.value)}
+          />
+        </label>
 
         <div className="dialog-actions">
           {start.error && (
@@ -251,12 +223,10 @@ export function NewRunDialog({ projectId, onClose }: { projectId?: string; onClo
           <button type="button" className="button button-secondary" onClick={onClose}>
             Cancel
           </button>
-          {projects.length > 0 && (
-            <button type="submit" className="button button-primary" disabled={!canStart}>
-              {start.busy ? "Starting…" : "Start run"}
-              <kbd className="kbd-on-primary">Ctrl ↵</kbd>
-            </button>
-          )}
+          <button type="submit" className="button button-primary" disabled={!canStart}>
+            {start.busy ? "Starting…" : "Start run"}
+            <kbd className="kbd-on-primary">Ctrl ↵</kbd>
+          </button>
         </div>
       </form>
     </div>
