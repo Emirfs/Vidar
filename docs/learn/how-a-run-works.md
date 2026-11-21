@@ -1,14 +1,20 @@
 # How does a run work?
 
-A **run** is one agent working on one prompt in one project folder, from the moment you press
-*Start run* until you finish or stop it. This note follows one run through the code.
+A **run** is one agent working on one prompt in one folder, from the moment you press Enter until you
+finish or stop it. This note follows one run through the code.
 
-## 1. You press Start run
-The new-run dialog (`apps/desktop/src/NewRunDialog.tsx`) sends one message to the service:
+## 1. You start it
+On the Conversations page you pick an engine (cockpit agent, Claude Code, omp) and a folder, or use the
+new-run dialog (`apps/desktop/src/NewRunDialog.tsx`). Either sends one message to the service:
 
 ```json
-{ "type": "run_start", "id": "r7", "projectId": "…", "engine": "claude", "prompt": "Fix the failing test" }
+{ "type": "run_start", "id": "r7", "cwd": "~/GitHub/app", "engine": "claude", "prompt": "Fix the failing test" }
 ```
+
+The folder is any folder, like the one a terminal opens in. Without `cwd` the run uses the project's
+folder (`projectId`), and without either your home folder. There is nothing to register first: a
+**project** is only a saved folder that groups the runs inside it, worked out each time the list is
+built (`projectFor` in `apps/service/src/projects.ts`).
 
 The `id` is only for the reply: the service answers with an `ack` carrying the same id, so the button
 knows whether it worked and can show the error right next to itself.

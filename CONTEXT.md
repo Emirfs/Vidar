@@ -27,7 +27,7 @@ Each folder is created in the phase that first needs it (see `docs/roadmap.md`).
 | `apps/desktop`      | Tauri + React UI, also built as the PWA                            | `packages/protocol`                              |
 | `packages/protocol` | WebSocket message types; single source of truth                    | the service and every client                     |
 | `packages/engines`  | Engine adapters that normalize every engine to one run-event model | `packages/protocol` when the event model changes |
-| `packages/harness`  | cockpit's own agent loop and tools, exposed as the `cockpit` engine | `packages/engines`, `packages/llm`              |
+| `packages/harness`  | cockpit's own agent loop and tools, exposed as the `cockpit` engine; `chatTurn` for chats | `packages/engines`, `packages/llm`              |
 | `packages/llm`      | Accounts on any provider, secrets in the OS credential store, model list, `call()` with failover/spread rotation | the service's account messages in `packages/protocol` |
 | `packages/ledger`   | Token ledger, budgets, fallback chains                             | `packages/engines` (usage events)                |
 | `packages/gateways` | Telegram and WhatsApp gateways                                     | —                                                |
@@ -44,6 +44,8 @@ Each folder is created in the phase that first needs it (see `docs/roadmap.md`).
 - **Usage:** every token count reaches `packages/ledger` as a usage event tagged with model, engine, project, task and day. Usage from engines run outside cockpit is imported by reading those engines' own session logs.
 - **Model access:** only `packages/llm` (and `packages/harness`, for message types) imports pi-ai. Everything else uses the `Llm` interface in `packages/llm/src/types.ts`.
 - **Secrets:** API keys and OAuth tokens live in the OS credential store under service `cockpit`, one entry per account id. SQLite holds account metadata only.
+- **Chats:** `ChatManager` (`apps/service/src/chats.ts`) stores messages in `chat_messages`; `chatTurn` (`packages/harness/src/chat.ts`) sends the whole history on every answer. The provider's full assistant message is kept in `payload` and replayed unchanged; clients never receive it. Streamed text (`chat_delta`) is not stored.
+- **Layout:** tabs and their pane trees are `Layout` (`packages/protocol/src/layout.ts`), stored by the service in `ui_state` and sent in every `state`. Clients edit it only through pure functions in `apps/desktop/src/layout.ts` and save it with `layout_set`. Which tab a window shows stays in that window.
 
 ## Commands
 
@@ -75,4 +77,5 @@ Prerequisites: Bun, plus Rust (rustup) and the MSVC Build Tools for the desktop 
 - **omp asks for approvals only when its approval mode says so.** Its default is `yolo`; cockpit does not override it. Set `tools.approvalMode` in omp's user or project config to get approval cards for omp runs.
 - **The Claude Agent SDK runs its own bundled Claude Code** (`node_modules`), not the `claude` on PATH. Its version moves with the SDK package.
 - **Stopping the service stops every live run.** Engine processes end with it (stdin closes); on the next start those runs are marked `interrupted`.
-- **Project paths are canonical** (`realpathSync.native`): Windows 8.3 short names such as `EMIR~1.SAR` and different casing resolve to one project.
+- **Folder paths are canonical** (`realpathSync.native`): Windows 8.3 short names such as `EMIR~1.SAR` and different casing resolve to one folder. Runs store their folder; a run's project is derived from it on every listing (ADR 0006), so adding or removing a project never rewrites runs.
+- **The desktop app starts the service if nothing answers on `127.0.0.1:7420`**, by running the sign-in launcher (`bun run service:autostart install` writes it). Without that launcher the app only shows "reconnecting". Tauri's own file drop is off (`dragDropEnabled: false`) so HTML drag and drop works in WebView2.

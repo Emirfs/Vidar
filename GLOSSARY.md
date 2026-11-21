@@ -9,8 +9,12 @@ The top-level container that owns projects, tasks and members. There is one per 
 _Avoid_: org, team, account
 
 **Project**:
-A working directory, usually a git repository, that runs execute in.
-_Avoid_: repo, folder
+A saved folder with a name, usually a git repository. It groups the runs whose folder is inside it; a run never needs one (ADR 0006).
+_Avoid_: repo, workspace
+
+**Folder**:
+The directory a run works in (`cwd`). Any folder; the home folder when none is chosen.
+_Avoid_: working directory, path (in the UI)
 
 **Task**:
 A unit of work the user wants done. It has zero or more runs.
@@ -31,12 +35,32 @@ A pluggable agent implementation that executes runs: Claude Code, omp, or cockpi
 _Avoid_: runtime, backend, agent (when the implementation is meant)
 
 **Run**:
-One execution of an engine on a prompt in a project, from start to finish. Its events and usage belong to it.
+One execution of an engine on a prompt in a folder, from start to finish. Its events and usage belong to it.
 _Avoid_: session, job, execution
+
+**Conversation**:
+Anything in the conversation list: a chat or a run. Not a stored entity of its own.
+_Avoid_: session, thread
+
+**Tab**:
+One page of the workspace, holding one or more panes. The tab bar names a tab after its focused pane.
+_Avoid_: window, workspace
+
+**Pane**:
+One region of a tab showing one view: a conversation, the start screen, or a page. Panes split right or down.
+_Avoid_: panel (a panel is a card inside a page), split, frame
+
+**Layout**:
+The tabs and the tree of panes in each; kept by the service and shared by every window (ADR 0007).
+_Avoid_: session, arrangement
 
 **Turn**:
 The part of a run from one user message until the agent hands control back (idle): any number of model calls and tool calls.
 _Avoid_: step, iteration
+
+**Chat**:
+A conversation with a model through cockpit's accounts, without a project or tools. It never ends; it can be continued, with any model, at any time.
+_Avoid_: thread, conversation (as the feature's name), session
 
 **Approval**:
 A run's request for the user to allow an action before the run continues.
