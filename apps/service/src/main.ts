@@ -7,6 +7,7 @@ import { createLlm, osSecretStore } from "@cockpit/llm";
 import { DEFAULT_SERVICE_PORT } from "@cockpit/protocol";
 import packageJson from "../package.json" with { type: "json" };
 import { openDatabase } from "./db.ts";
+import { defaultLogRoots, Ledger } from "./ledger.ts";
 import { dataDir as resolveDataDir } from "./paths.ts";
 import { projectRoots } from "./projects.ts";
 import { startService } from "./server.ts";
@@ -16,7 +17,10 @@ mkdirSync(dataDir, { recursive: true });
 
 const port = Number(process.env.COCKPIT_PORT ?? DEFAULT_SERVICE_PORT);
 const db = openDatabase(join(dataDir, "cockpit.db"));
-const llm = createLlm({ meta: db.accounts, secrets: osSecretStore() });
+const accounts = createLlm({ meta: db.accounts, secrets: osSecretStore() });
+const ledger = new Ledger(db, accounts, defaultLogRoots(homedir()));
+// Every model call goes through the ledger: counted when it finishes, held back by a full budget.
+const llm = ledger.meter(accounts);
 const service = startService({
   port,
   db,
@@ -25,6 +29,7 @@ const service = startService({
   projectRoots: projectRoots(),
   llm,
   homeDir: homedir(),
+  ledger,
 });
 console.log(
   `cockpit service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,

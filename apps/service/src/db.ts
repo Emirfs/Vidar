@@ -1,10 +1,15 @@
 import { Database } from "bun:sqlite";
+import { type LogCursor, localDay, type SpendByScope, type UsageRecord } from "@cockpit/ledger";
 import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
 import {
+  Budget,
   ChatMessage,
   type EngineId,
   FINAL_STATUSES,
   Layout,
+  type LedgerDay,
+  type LedgerRow,
+  type LedgerSource,
   type Project,
   RunEvent,
   type RunStatus,
@@ -130,6 +135,37 @@ export const MIGRATIONS: readonly string[] = [
      updated_at TEXT NOT NULL,
      PRIMARY KEY (workspace_id, key)
    ) WITHOUT ROWID;`,
+  // 7: the ledger. One row per model call, from cockpit's own calls or read from other engines' logs; `id`
+  // makes re-reading a log harmless. `day` is the local day at write time. No foreign keys: usage outlives
+  // the accounts, runs and chats it came from. `ledger_sources` remembers how far each log was read.
+  `CREATE TABLE usage (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     at TEXT NOT NULL,
+     day TEXT NOT NULL,
+     source TEXT NOT NULL,
+     provider TEXT,
+     model TEXT NOT NULL,
+     account_id TEXT,
+     cwd TEXT,
+     input_tokens INTEGER NOT NULL,
+     output_tokens INTEGER NOT NULL,
+     cache_read_tokens INTEGER NOT NULL,
+     cache_write_tokens INTEGER NOT NULL,
+     cost_usd REAL,
+     cost_is_estimate INTEGER NOT NULL
+   ) WITHOUT ROWID;
+   CREATE INDEX usage_by_day ON usage(day);
+   CREATE TABLE ledger_sources (
+     path TEXT PRIMARY KEY,
+     cursor TEXT NOT NULL
+   ) WITHOUT ROWID;
+   CREATE TABLE budgets (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     budget TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   ) WITHOUT ROWID;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -209,6 +245,7 @@ export interface ServiceDatabase {
   updateRun(run: RunRow): void;
   /** Newest first. */
   listRuns(limit: number): RunRow[];
+  getRun(id: string): RunRow | undefined;
   /** Distinct run folders, newest run first. */
   recentFolders(limit: number): string[];
   appendEvent(runId: string, stored: StoredRunEvent): void;
@@ -231,6 +268,20 @@ export interface ServiceDatabase {
   /** The saved tab and pane layout; undefined until one is saved or when the stored one no longer parses. */
   getLayout(): Layout | undefined;
   setLayout(layout: Layout): void;
+  /** Writes usage records; a record with a known id replaces the old one. */
+  recordUsage(records: readonly UsageRecord[]): void;
+  /** Usage grouped by source, provider, model, account and folder between two local days (inclusive). */
+  ledgerRows(from: string, to: string): LedgerRow[];
+  /** Totals per local day that has usage, between two days (inclusive). */
+  ledgerDays(from: string, to: string): LedgerDay[];
+  /** One day's billed spend by scope, for budgets, and its estimated spend. */
+  daySpend(day: string): SpendByScope & { estimated: number };
+  logCursor(path: string): LogCursor | undefined;
+  setLogCursor(path: string, cursor: LogCursor): void;
+  /** Oldest first. */
+  listBudgets(): Budget[];
+  setBudget(budget: Budget): void;
+  removeBudget(id: string): void;
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
   close(): void;
@@ -279,6 +330,7 @@ export function openDatabase(path: string): ServiceDatabase {
        output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate WHERE id = $id`,
   );
   const listRuns = db.query<RunRecord, [number]>("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?");
+  const getRun = db.query<RunRecord, [string]>("SELECT * FROM runs WHERE id = ?");
   const recentFolders = db.query<{ cwd: string }, [number]>(
     "SELECT cwd FROM runs GROUP BY cwd ORDER BY max(created_at) DESC LIMIT ?",
   );
@@ -410,6 +462,61 @@ export function openDatabase(path: string): ServiceDatabase {
     setRotation: (provider, rotation) => setRotation.run({ provider, rotation }),
   };
 
+  const recordUsage = db.query(
+    `INSERT OR REPLACE INTO usage (id, workspace_id, at, day, source, provider, model, account_id, cwd, input_tokens,
+       output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, cost_is_estimate)
+     VALUES ($id, $workspace, $at, $day, $source, $provider, $model, $accountId, $cwd, $inputTokens, $outputTokens,
+       $cacheReadTokens, $cacheWriteTokens, $costUsd, $costIsEstimate)`,
+  );
+  interface LedgerRowRecord {
+    source: LedgerSource;
+    provider: string | null;
+    model: string;
+    account_id: string | null;
+    cwd: string | null;
+    calls: number;
+    input: number;
+    output: number;
+    cache_read: number;
+    cache_write: number;
+    billed: number;
+    estimated: number;
+    unpriced: number;
+  }
+  const sums = `sum(CASE WHEN cost_is_estimate = 0 THEN coalesce(cost_usd, 0) ELSE 0 END) AS billed,
+     sum(CASE WHEN cost_is_estimate = 1 THEN coalesce(cost_usd, 0) ELSE 0 END) AS estimated`;
+  const ledgerRows = db.query<LedgerRowRecord, [string, string]>(
+    `SELECT source, provider, model, account_id, cwd, count(*) AS calls, sum(input_tokens) AS input,
+       sum(output_tokens) AS output, sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write,
+       ${sums}, sum(cost_usd IS NULL) AS unpriced
+     FROM usage WHERE day BETWEEN ? AND ?
+     GROUP BY source, provider, model, account_id, cwd
+     ORDER BY billed + estimated DESC, calls DESC`,
+  );
+  const ledgerDays = db.query<
+    { day: string; billed: number; estimated: number; tokens: number },
+    [string, string]
+  >(
+    `SELECT day, ${sums},
+       sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens
+     FROM usage WHERE day BETWEEN ? AND ? GROUP BY day ORDER BY day`,
+  );
+  const daySpend = db.query<
+    { provider: string | null; account_id: string | null; billed: number; estimated: number },
+    [string]
+  >(`SELECT provider, account_id, ${sums} FROM usage WHERE day = ? GROUP BY provider, account_id`);
+  const getCursor = db.query<{ cursor: string }, [string]>(
+    "SELECT cursor FROM ledger_sources WHERE path = ?",
+  );
+  const setCursor = db.query(
+    "INSERT INTO ledger_sources (path, cursor) VALUES ($path, $cursor) ON CONFLICT(path) DO UPDATE SET cursor = $cursor",
+  );
+  const listBudgets = db.query<{ budget: string }, []>("SELECT budget FROM budgets ORDER BY created_at, id");
+  const setBudget = db.query(
+    `INSERT INTO budgets (id, workspace_id, budget, created_at) VALUES ($id, $workspace, $budget, $at)
+     ON CONFLICT(id) DO UPDATE SET budget = $budget`,
+  );
+  const deleteBudget = db.query("DELETE FROM budgets WHERE id = $id");
   const runParams = (run: RunRow) => ({
     ...run,
     model: run.model ?? null,
@@ -429,6 +536,10 @@ export function openDatabase(path: string): ServiceDatabase {
       updateRun.run(rest);
     },
     listRuns: (limit) => listRuns.all(limit).map(toRunRow),
+    getRun: (id) => {
+      const record = getRun.get(id);
+      return record ? toRunRow(record) : undefined;
+    },
     recentFolders: (limit) => recentFolders.all(limit).map((r) => r.cwd),
     appendEvent: (runId, stored) =>
       appendEvent.run({ runId, seq: stored.seq, at: stored.at, event: JSON.stringify(stored.event) }),
@@ -502,6 +613,81 @@ export function openDatabase(path: string): ServiceDatabase {
         value: JSON.stringify(layout),
         at: new Date().toISOString(),
       }),
+    recordUsage: (records) =>
+      db.transaction(() => {
+        for (const r of records) {
+          recordUsage.run({
+            id: r.id,
+            workspace: PERSONAL_WORKSPACE,
+            at: r.at,
+            day: localDay(new Date(r.at)),
+            source: r.source,
+            provider: r.provider ?? null,
+            model: r.model,
+            accountId: r.accountId ?? null,
+            cwd: r.cwd ?? null,
+            inputTokens: r.inputTokens,
+            outputTokens: r.outputTokens,
+            cacheReadTokens: r.cacheReadTokens,
+            cacheWriteTokens: r.cacheWriteTokens,
+            costUsd: r.costUsd ?? null,
+            costIsEstimate: r.costIsEstimate ? 1 : 0,
+          });
+        }
+      })(),
+    ledgerRows: (from, to) =>
+      ledgerRows.all(from, to).map((r) => ({
+        source: r.source,
+        ...(r.provider === null ? {} : { provider: r.provider }),
+        model: r.model,
+        ...(r.account_id === null ? {} : { accountId: r.account_id }),
+        ...(r.cwd === null ? {} : { cwd: r.cwd }),
+        calls: r.calls,
+        inputTokens: r.input,
+        outputTokens: r.output,
+        cacheReadTokens: r.cache_read,
+        cacheWriteTokens: r.cache_write,
+        billedUsd: r.billed,
+        estimatedUsd: r.estimated,
+        unpricedCalls: r.unpriced,
+      })),
+    ledgerDays: (from, to) =>
+      ledgerDays
+        .all(from, to)
+        .map((d) => ({ day: d.day, billedUsd: d.billed, estimatedUsd: d.estimated, tokens: d.tokens })),
+    daySpend: (day) => {
+      const byProvider = new Map<string, number>();
+      const byAccount = new Map<string, number>();
+      let total = 0;
+      let estimated = 0;
+      for (const row of daySpend.all(day)) {
+        total += row.billed;
+        estimated += row.estimated;
+        if (row.provider !== null)
+          byProvider.set(row.provider, (byProvider.get(row.provider) ?? 0) + row.billed);
+        if (row.account_id !== null)
+          byAccount.set(row.account_id, (byAccount.get(row.account_id) ?? 0) + row.billed);
+      }
+      return { total, byProvider, byAccount, estimated };
+    },
+    logCursor: (path) => {
+      const row = getCursor.get(path);
+      return row ? (JSON.parse(row.cursor) as LogCursor) : undefined;
+    },
+    setLogCursor: (path, cursor) => setCursor.run({ path, cursor: JSON.stringify(cursor) }),
+    listBudgets: () =>
+      listBudgets.all().flatMap((row) => {
+        const parsed = Budget.safeParse(JSON.parse(row.budget));
+        return parsed.success ? [parsed.data] : [];
+      }),
+    setBudget: (budget) =>
+      setBudget.run({
+        id: budget.id,
+        workspace: PERSONAL_WORKSPACE,
+        budget: JSON.stringify(budget),
+        at: new Date().toISOString(),
+      }),
+    removeBudget: (id) => deleteBudget.run({ id }),
     accounts,
     close: () => db.close(),
   };

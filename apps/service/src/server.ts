@@ -14,6 +14,7 @@ import type { Server, ServerWebSocket } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
 import { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
+import type { Ledger } from "./ledger.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { RequestError, RunManager } from "./runs.ts";
 
@@ -25,10 +26,11 @@ export interface ServiceOptions {
   engines: readonly Engine[];
   /** Folders scanned for git repositories to suggest as projects. */
   projectRoots: readonly string[];
-  /** Accounts and model access for the cockpit engine. */
+  /** Accounts and model access for the cockpit engine and chats; metered by `ledger`. */
   llm: Llm;
   /** Where runs start when no folder is chosen: the user's home folder (a temp folder in tests). */
   homeDir: string;
+  ledger: Ledger;
 }
 
 export interface RunningService {
@@ -60,6 +62,7 @@ export function startService({
   projectRoots,
   llm,
   homeDir,
+  ledger,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
@@ -97,6 +100,8 @@ export function startService({
       accounts: llm.accounts(),
       chats: chats.summaries(),
       ...(layout === undefined ? {} : { layout }),
+      budgets: ledger.budgets(),
+      spendToday: ledger.spendToday(),
     };
   };
   const logins = new LoginRelay(llm);
@@ -152,6 +157,9 @@ export function startService({
     deleted: (chatId) => publish({ type: "chat_deleted", chatId }),
     changed: publishState,
   });
+
+  ledger.onChange = publishState;
+  ledger.start();
 
   const interrupted = db.interruptLiveRuns(startedAt.toISOString());
   if (interrupted.length > 0)
@@ -270,6 +278,16 @@ export function startService({
         layout = request.layout;
         publishState();
         return undefined;
+      case "ledger_query":
+        if (request.from > request.to) throw new RequestError("The first day comes after the last one.");
+        send(ws, { type: "ledger_report", report: ledger.report(request.from, request.to) });
+        return undefined;
+      case "budget_set":
+        ledger.setBudget(request.budget);
+        return undefined;
+      case "budget_remove":
+        ledger.removeBudget(request.budgetId);
+        return undefined;
     }
   };
 
@@ -342,7 +360,7 @@ export function startService({
     port: server.port ?? port,
     stop: async () => {
       logins.cancelAll();
-      await Promise.all([runs.stopAll(), chats.stopAll()]);
+      await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
       await server.stop(true);
     },
   };
