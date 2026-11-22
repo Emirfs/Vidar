@@ -1,0 +1,13 @@
+{
+  "name": "@cockpit/gateways",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "baileys": "7.0.0-rc14"
+  }
+}

@@ -1,0 +1,339 @@
+import {
+  type Ack,
+  type ChatMessage,
+  type ClientRequest,
+  type LedgerReport,
+  type LoginEvent,
+  type ModelView,
+  PROTOCOL_VERSION,
+  parseFrame,
+  ServiceMessage,
+  type ServiceStatus,
+  type StoredRunEvent,
+  type WorkspaceState,
+} from "@cockpit/protocol";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { pairAgainIfUnpaired, SERVICE_URL } from "./pwa.ts";
+
+export type { Ack };
+
+export type Connection =
+  | { state: "connecting" }
+  | { state: "connected"; status: ServiceStatus }
+  | { state: "retrying"; retryAt: number; lastStatus?: ServiceStatus }
+  /** The service speaks another protocol version; retrying cannot help until one side is updated. */
+  | { state: "incompatible"; reason: string };
+
+/** Omit distributed over the union, so each request keeps its own fields. */
+type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
+/** A request without its id: the store assigns one and resolves with the matching ack. */
+export type Request = WithoutId<ClientRequest>;
+
+/** A call's event, delivered only to the window that started the call. */
+export type CallEventMessage = Extract<ServiceMessage, { type: "call_event" }>;
+
+export interface ServiceStore {
+  connection: Connection;
+  workspace?: WorkspaceState;
+  /** Loaded runs only (see `openRun`), ordered by seq. */
+  events: ReadonlyMap<string, readonly StoredRunEvent[]>;
+  /** Opened chats only (see `openChat`), ordered by seq. */
+  chatMessages: ReadonlyMap<string, readonly ChatMessage[]>;
+  /** The answer each opened chat is writing right now. */
+  drafts: ReadonlyMap<string, string>;
+  raw: ReadonlyMap<string, readonly string[]>;
+  /** Models the cockpit engine can use, from the accounts that are set up. */
+  models: readonly ModelView[];
+  /** Login flows this window started, by login id. */
+  logins: ReadonlyMap<string, LoginState>;
+  /** The last ledger report this window asked for (`ledger_query`). */
+  ledger?: LedgerReport;
+  request(request: Request): Promise<Ack>;
+  /** Loads a run's history once and keeps it current from then on. */
+  openRun(runId: string): void;
+  /** Loads a chat's messages once and keeps them current from then on. */
+  openChat(chatId: string): void;
+  reconnect(): void;
+  /** Hears this window's call events (audio, transcripts) as they arrive; they are not kept. Returns the unsubscribe. */
+  onCallEvent(listener: (message: CallEventMessage) => void): () => void;
+}
+
+export interface LoginState {
+  events: readonly LoginEvent[];
+  done?: { ok: boolean; error?: string; accountId?: string };
+}
+
+const RETRY_MIN_MS = 1_000;
+const RETRY_MAX_MS = 15_000;
+/** Raw lines kept per run in the drawer. */
+const RAW_LIMIT = 2_000;
+
+const Context = createContext<ServiceStore | undefined>(undefined);
+
+export function useStore(): ServiceStore {
+  const store = useContext(Context);
+  if (!store) throw new Error("useStore outside <ServiceProvider>");
+  return store;
+}
+
+/** Merges by seq: history and live frames can overlap after a reconnect. */
+function mergeBySeq<T extends { seq: number }>(current: readonly T[] | undefined, incoming: readonly T[]) {
+  const bySeq = new Map((current ?? []).map((e) => [e.seq, e]));
+  for (const e of incoming) bySeq.set(e.seq, e);
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/** Keeps one WebSocket to the service open, retrying with exponential backoff while it is down. */
+export function ServiceProvider({ children }: { children: ReactNode }) {
+  const [connection, setConnection] = useState<Connection>({ state: "connecting" });
+  const [workspace, setWorkspace] = useState<WorkspaceState>();
+  const [events, setEvents] = useState<ReadonlyMap<string, readonly StoredRunEvent[]>>(new Map());
+  const [chatMessages, setChatMessages] = useState<ReadonlyMap<string, readonly ChatMessage[]>>(new Map());
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+  const [raw, setRaw] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
+  const [models, setModels] = useState<readonly ModelView[]>([]);
+  const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
+  const [ledger, setLedger] = useState<LedgerReport>();
+  const [generation, setGeneration] = useState(0);
+
+  const socket = useRef<WebSocket | undefined>(undefined);
+  const lastStatus = useRef<ServiceStatus | undefined>(undefined);
+  const pending = useRef(new Map<string, (ack: Ack) => void>());
+  /** Runs the UI has opened; their history is re-fetched after every reconnect. */
+  const opened = useRef(new Set<string>());
+  /** Chats the UI has opened; re-fetched after every reconnect, like runs. */
+  const openedChats = useRef(new Set<string>());
+  const nextId = useRef(0);
+  const callListeners = useRef(new Set<(message: CallEventMessage) => void>());
+
+  const sendFrame = useCallback((frame: object) => {
+    const ws = socket.current;
+    if (ws?.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify(frame));
+    return true;
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` is the manual reconnect trigger.
+  useEffect(() => {
+    let timer: number | undefined;
+    let delay = RETRY_MIN_MS;
+    let stopped = false;
+    /** Whether the service ever answered on this socket; a remote one refused at once may need pairing. */
+    let welcomed = false;
+
+    const failPending = (error: string) => {
+      for (const [id, resolve] of pending.current) resolve({ type: "ack", id, ok: false, error });
+      pending.current.clear();
+    };
+
+    const open = () => {
+      setConnection({ state: "connecting" });
+      const ws = new WebSocket(SERVICE_URL);
+      socket.current = ws;
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: "hello", protocolVersion: PROTOCOL_VERSION, client: "desktop" }));
+        for (const runId of opened.current)
+          ws.send(JSON.stringify({ type: "run_open", id: `h${runId}`, runId }));
+        for (const chatId of openedChats.current)
+          ws.send(JSON.stringify({ type: "chat_open", id: `c${chatId}`, chatId }));
+      };
+      ws.onmessage = (event) => {
+        const message = parseFrame(ServiceMessage, String(event.data));
+        if (!message) return;
+        switch (message.type) {
+          case "welcome":
+          case "status":
+            welcomed = true;
+            delay = RETRY_MIN_MS;
+            lastStatus.current = message.status;
+            setConnection({ state: "connected", status: message.status });
+            break;
+          case "state":
+            setWorkspace(message.state);
+            break;
+          case "ack":
+            pending.current.get(message.id)?.(message);
+            pending.current.delete(message.id);
+            break;
+          case "run_history":
+            setEvents((map) =>
+              new Map(map).set(message.runId, mergeBySeq(map.get(message.runId), message.events)),
+            );
+            break;
+          case "run_event":
+            if (!opened.current.has(message.runId)) break;
+            setEvents((map) =>
+              new Map(map).set(message.runId, mergeBySeq<StoredRunEvent>(map.get(message.runId), [message])),
+            );
+            break;
+          case "run_raw":
+            setRaw((map) => {
+              const lines = [...(map.get(message.runId) ?? []), message.line];
+              return new Map(map).set(message.runId, lines.slice(-RAW_LIMIT));
+            });
+            break;
+          case "error":
+            if (message.code === "protocol_mismatch") {
+              stopped = true;
+              setConnection({ state: "incompatible", reason: message.message });
+            }
+            break;
+          case "models":
+            setModels(message.models);
+            break;
+          case "login_event":
+            // Events can arrive before the ack that tells the dialog its login id, so keep them by id.
+            setLogins((map) => {
+              const current = map.get(message.loginId) ?? { events: [] };
+              return new Map(map).set(message.loginId, {
+                ...current,
+                events: [...current.events, message.event],
+              });
+            });
+            break;
+          case "login_done":
+            setLogins((map) => {
+              const current = map.get(message.loginId) ?? { events: [] };
+              const { ok, error, accountId } = message;
+              return new Map(map).set(message.loginId, { ...current, done: { ok, error, accountId } });
+            });
+            break;
+          case "chat_history": {
+            const { chatId, draft } = message;
+            setChatMessages((map) => new Map(map).set(chatId, mergeBySeq(map.get(chatId), message.messages)));
+            setDrafts((map) => {
+              const next = new Map(map);
+              if (draft === undefined) next.delete(chatId);
+              else next.set(chatId, draft);
+              return next;
+            });
+            break;
+          }
+          case "chat_message": {
+            const { chatId } = message;
+            if (!openedChats.current.has(chatId)) break;
+            setChatMessages((map) =>
+              new Map(map).set(chatId, mergeBySeq(map.get(chatId), [message.message])),
+            );
+            // A stored message ends (or starts) an answer: the draft it was built from is over.
+            setDrafts((map) => {
+              if (!map.has(chatId)) return map;
+              const next = new Map(map);
+              next.delete(chatId);
+              return next;
+            });
+            break;
+          }
+          case "chat_delta":
+            if (!openedChats.current.has(message.chatId)) break;
+            setDrafts((map) =>
+              new Map(map).set(message.chatId, (map.get(message.chatId) ?? "") + message.text),
+            );
+            break;
+          case "chat_deleted":
+            openedChats.current.delete(message.chatId);
+            setChatMessages((map) => {
+              const next = new Map(map);
+              next.delete(message.chatId);
+              return next;
+            });
+            break;
+          case "ledger_report":
+            setLedger(message.report);
+            break;
+          case "pong":
+            break;
+          case "call_event":
+            for (const listener of callListeners.current) listener(message);
+            break;
+        }
+      };
+      ws.onclose = () => {
+        failPending("Lost the connection to the service.");
+        if (stopped) return;
+        setConnection({ state: "retrying", retryAt: Date.now() + delay, lastStatus: lastStatus.current });
+        timer = window.setTimeout(open, delay);
+        delay = Math.min(delay * 2, RETRY_MAX_MS);
+        // A device whose token was revoked (or never set) is sent to the pairing page instead.
+        if (!welcomed)
+          void pairAgainIfUnpaired().then((leaving) => {
+            if (!leaving) return;
+            stopped = true;
+            window.clearTimeout(timer);
+          });
+        welcomed = false;
+      };
+    };
+    open();
+
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      socket.current?.close();
+    };
+  }, [generation]);
+
+  const request = useCallback(
+    (body: Request): Promise<Ack> => {
+      const id = `r${++nextId.current}`;
+      const { promise, resolve } = Promise.withResolvers<Ack>();
+      if (!sendFrame({ ...body, id })) {
+        resolve({ type: "ack", id, ok: false, error: "Not connected to the service." });
+        return promise;
+      }
+      pending.current.set(id, resolve);
+      return promise;
+    },
+    [sendFrame],
+  );
+
+  const openRun = useCallback(
+    (runId: string) => {
+      if (opened.current.has(runId)) return;
+      opened.current.add(runId);
+      void request({ type: "run_open", runId });
+    },
+    [request],
+  );
+
+  const openChat = useCallback(
+    (chatId: string) => {
+      if (openedChats.current.has(chatId)) return;
+      openedChats.current.add(chatId);
+      void request({ type: "chat_open", chatId });
+    },
+    [request],
+  );
+
+  const reconnect = useCallback(() => setGeneration((value) => value + 1), []);
+
+  const onCallEvent = useCallback((listener: (message: CallEventMessage) => void) => {
+    callListeners.current.add(listener);
+    return () => {
+      callListeners.current.delete(listener);
+    };
+  }, []);
+
+  return (
+    <Context.Provider
+      value={{
+        connection,
+        workspace,
+        events,
+        chatMessages,
+        drafts,
+        raw,
+        models,
+        logins,
+        ledger,
+        request,
+        openRun,
+        openChat,
+        reconnect,
+        onCallEvent,
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
+}

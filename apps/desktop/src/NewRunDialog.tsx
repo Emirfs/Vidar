@@ -1,0 +1,277 @@
+import type { EngineId } from "@cockpit/protocol";
+import { useEffect, useId, useRef, useState } from "react";
+import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
+import { useNav } from "./nav.tsx";
+import { useStore } from "./store.tsx";
+import { MachinePicker, useAction } from "./ui.tsx";
+
+/** The last model the user ran cockpit's engine with, offered first next time. */
+const LAST_MODEL_KEY = "cockpit.lastModel";
+
+/** Start a run: pick a folder (home by default) and an engine, write the prompt. Ctrl+Enter starts it. */
+export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => void }) {
+  const { workspace, models, request } = useStore();
+  const { go, addAccount } = useNav();
+  const [machineId, setMachineId] = useState("");
+  const machine = workspace?.machines.list.find((m) => m.id === machineId);
+  // A second PC offers its own engines and folders.
+  const engines = machine ? (machine.info?.engines ?? []) : (workspace?.engines ?? []);
+  const accounts = workspace?.accounts ?? [];
+  const [folder, setFolder] = useState(cwd ?? lastFolder());
+  const [engine, setEngine] = useState<EngineId>(
+    models.length > 0 ? "cockpit" : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude"),
+  );
+  const folderListId = useId();
+  const [model, setModel] = useState(() => {
+    const last = localStorage.getItem(LAST_MODEL_KEY);
+    return last && models.some((m) => m.ref === last) ? last : "";
+  });
+  const [accountId, setAccountId] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const modelListId = useId();
+
+  const cockpit = engine === "cockpit";
+  const chosenModel = models.find((m) => m.ref === model.trim());
+  const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
+  const rotation = workspace?.providers.find((p) => p.id === chosenModel?.provider)?.rotation;
+
+  const start = useAction(
+    () =>
+      request({
+        type: "run_start",
+        engine,
+        prompt: prompt.trim(),
+        model: model.trim() || undefined,
+        ...(machine
+          ? { machineId: machine.id, ...(folder.trim() ? { cwd: folder.trim() } : {}) }
+          : { cwd: folder.trim() || "~", accountId: cockpit && accountId ? accountId : undefined }),
+      }),
+    (ack) => {
+      if (cockpit) localStorage.setItem(LAST_MODEL_KEY, model.trim());
+      if (!machine) rememberFolder(folder.trim() || "~");
+      onClose();
+      if (ack.createdId) go({ page: "run", runId: ack.createdId });
+    },
+  );
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    promptRef.current?.focus();
+    return () => previous?.focus();
+  }, []);
+
+  const selectedEngine = engines.find((e) => e.id === engine);
+  const canStart = Boolean(
+    prompt.trim() &&
+      selectedEngine?.ok &&
+      !start.busy &&
+      (!cockpit || (machine ? model.trim() : chosenModel)),
+  );
+  const submit = () => {
+    if (canStart) void start.trigger();
+  };
+
+  return (
+    <div className="palette-layer">
+      <button
+        type="button"
+        className="palette-backdrop"
+        aria-label="Close new run"
+        tabIndex={-1}
+        onClick={onClose}
+      />
+      <form
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-run-title"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose();
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            submit();
+          }
+        }}
+      >
+        <h2 id="new-run-title" className="dialog-title">
+          New run
+        </h2>
+
+        <MachinePicker
+          workspace={workspace}
+          value={machineId}
+          onChange={(id) => {
+            setMachineId(id);
+            setFolder(id ? "" : lastFolder());
+          }}
+        />
+
+        <div className="field">
+          <span className="field-label" aria-hidden="true">
+            Folder
+          </span>
+          {machine ? (
+            <>
+              <input
+                aria-label={`Folder on ${machine.name}`}
+                value={folder}
+                list={folderListId}
+                placeholder={`Home folder on ${machine.name}${machine.info ? ` (${machine.info.homeDir})` : ""}`}
+                onChange={(event) => setFolder(event.target.value)}
+              />
+              <datalist id={folderListId}>
+                {[
+                  ...new Set([
+                    ...(machine.info?.projects.map((p) => p.path) ?? []),
+                    ...(machine.info?.recentFolders ?? []),
+                  ]),
+                ].map((path) => (
+                  <option key={path} value={path} />
+                ))}
+              </datalist>
+            </>
+          ) : (
+            <FolderInput value={folder} onChange={setFolder} />
+          )}
+        </div>
+
+        <fieldset className="field">
+          <legend className="field-label">Engine</legend>
+          <div className="segmented">
+            {engines.map((e) => (
+              <label key={e.id} className="segment" data-disabled={!e.ok || undefined} title={e.reason}>
+                <input
+                  type="radio"
+                  name="engine"
+                  value={e.id}
+                  checked={engine === e.id}
+                  disabled={!e.ok}
+                  onChange={() => {
+                    setEngine(e.id);
+                    setModel("");
+                    setAccountId("");
+                  }}
+                />
+                {e.label}
+              </label>
+            ))}
+          </div>
+          {selectedEngine && !selectedEngine.ok && (
+            <span className="inline-error">{selectedEngine.reason ?? "This engine is not available."}</span>
+          )}
+        </fieldset>
+
+        {cockpit ? (
+          models.length === 0 ? (
+            <div className="empty">
+              <strong>No model accounts yet.</strong>
+              <span className="muted">
+                cockpit's own agent needs an API key, a subscription login or a local server.
+              </span>
+              <div>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={() => {
+                    onClose();
+                    addAccount();
+                  }}
+                >
+                  Add account
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="field-row">
+              <label className="field">
+                <span className="field-label">Model</span>
+                <input
+                  value={model}
+                  list={modelListId}
+                  placeholder="Type to search, e.g. anthropic/claude"
+                  onChange={(event) => {
+                    setModel(event.target.value);
+                    setAccountId("");
+                  }}
+                />
+                <datalist id={modelListId}>
+                  {models.map((m) => (
+                    <option key={m.ref} value={m.ref}>
+                      {m.name}
+                    </option>
+                  ))}
+                </datalist>
+                {model.trim() && !chosenModel && (
+                  <span className="inline-error">Pick a model from the list.</span>
+                )}
+              </label>
+              {!machine && (
+                <label className="field">
+                  <span className="field-label">Account</span>
+                  <select
+                    value={accountId}
+                    disabled={!chosenModel}
+                    onChange={(event) => setAccountId(event.target.value)}
+                  >
+                    <option value="">
+                      Automatic ({rotation === "spread" ? "spread evenly" : "next one on limit"})
+                    </option>
+                    {modelAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          )
+        ) : (
+          <label className="field">
+            <span className="field-label">Model</span>
+            <input
+              value={model}
+              placeholder={
+                engine === "claude"
+                  ? "Default (e.g. sonnet, opus, haiku)"
+                  : "Default (omp's configured model)"
+              }
+              onChange={(event) => setModel(event.target.value)}
+            />
+          </label>
+        )}
+
+        <label className="field">
+          <span className="field-label">Prompt</span>
+          <textarea
+            ref={promptRef}
+            value={prompt}
+            rows={6}
+            placeholder="What should the agent do?"
+            onChange={(event) => setPrompt(event.target.value)}
+          />
+        </label>
+
+        <div className="dialog-actions">
+          {start.error && (
+            <span className="inline-error" role="alert">
+              {start.error}
+            </span>
+          )}
+          <button type="button" className="button button-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="button button-primary" disabled={!canStart}>
+            {start.busy ? "Starting…" : "Start run"}
+            <kbd className="kbd-on-primary">Ctrl ↵</kbd>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

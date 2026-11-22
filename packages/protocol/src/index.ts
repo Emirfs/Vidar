@@ -1,0 +1,699 @@
+/**
+ * WebSocket messages between the cockpit service and its clients.
+ * This file is the single source of truth: the service and every client import these schemas,
+ * and every frame is parsed with them on arrival.
+ */
+import { z } from "zod";
+import { ChatMessage, ChatSummary } from "./chats.ts";
+import {
+  GatewayId,
+  GatewayNotify,
+  TelegramView,
+  VoiceView,
+  WhatsAppConnect,
+  WhatsAppView,
+  WhisperModel,
+} from "./gateways.ts";
+import { Layout } from "./layout.ts";
+import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
+import { MachinesView, WorkerLinkView } from "./machines.ts";
+import { CallEvent, RemoteView } from "./remote.ts";
+import { EngineId, EngineInfo, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
+import { Schedule, ScheduleView } from "./schedules.ts";
+import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
+import { InvitedRole, TeamView } from "./team.ts";
+
+export * from "./chats.ts";
+export * from "./gateways.ts";
+export * from "./layout.ts";
+export * from "./ledger.ts";
+export * from "./machines.ts";
+export * from "./remote.ts";
+export * from "./runs.ts";
+export * from "./schedules.ts";
+export * from "./tasks.ts";
+export * from "./team.ts";
+
+/** Bumped on any breaking change to the messages below. */
+export const PROTOCOL_VERSION = 14;
+
+/** Default address of the local service. */
+export const DEFAULT_SERVICE_PORT = 7420;
+
+/** Default port of the remote listener (off until the user turns it on). */
+export const DEFAULT_REMOTE_PORT = 7421;
+
+export const ClientKind = z.enum(["desktop", "web", "cli"]);
+export type ClientKind = z.infer<typeof ClientKind>;
+
+// Client → service
+
+export const HelloMessage = z.object({
+  type: z.literal("hello"),
+  protocolVersion: z.number().int(),
+  client: ClientKind,
+});
+
+export const PingMessage = z.object({
+  type: z.literal("ping"),
+  id: z.string(),
+});
+
+/**
+ * Requests that change state carry an `id`; the service answers each with exactly one `ack`
+ * carrying the same id, so a button can show progress and the error in place.
+ */
+const request = <Type extends string, Shape extends z.ZodRawShape>(type: Type, shape: Shape) =>
+  z.object({ type: z.literal(type), id: z.string(), ...shape });
+
+export const ProjectAdd = request("project_add", { path: z.string().min(1) });
+export const ProjectRemove = request("project_remove", { projectId: z.string() });
+/**
+ * Starts a run in a folder, like opening a terminal there. `cwd` wins; without it the run uses the
+ * project's folder, and without either the user's home folder. A project is never required.
+ */
+export const RunStart = request("run_start", {
+  cwd: z.string().min(1).optional(),
+  projectId: z.string().optional(),
+  engine: EngineId,
+  prompt: z.string().min(1),
+  model: z.string().optional(),
+  /** cockpit engine only: a specific account, or omitted for the provider's rotation. */
+  accountId: z.string().optional(),
+  /** A joined worker to run on (owner only); this computer when omitted. `cwd` is then a folder there. */
+  machineId: z.string().optional(),
+});
+export const RunSend = request("run_send", { runId: z.string(), text: z.string().min(1) });
+export const RunAnswer = request("run_answer", {
+  runId: z.string(),
+  approvalId: z.string(),
+  allow: z.boolean(),
+  message: z.string().optional(),
+});
+export const RunStop = request("run_stop", { runId: z.string() });
+/** Asks for a run's stored events; answered with `run_history`. */
+export const RunOpen = request("run_open", { runId: z.string() });
+/** Turns the raw frame stream of one run on or off for this client. */
+export const RawWatch = request("raw_watch", { runId: z.string(), on: z.boolean() });
+/** Answers a run's `question` event: one of its options or the user's own words. */
+export const RunReplyQuestion = request("run_reply_question", {
+  runId: z.string(),
+  questionId: z.string(),
+  answer: z.string().trim().min(1),
+});
+/**
+ * Puts back the files of a `checkpoint` event (and of every later checkpoint of the run) as they were
+ * before that turn. Only while the run is idle.
+ */
+export const RunUndo = request("run_undo", { runId: z.string(), checkpointId: z.string() });
+
+export const RotationMode = z.enum(["failover", "spread"]);
+export type RotationMode = z.infer<typeof RotationMode>;
+
+export const AccountAddKey = request("account_add_key", {
+  provider: z.string(),
+  label: z.string().min(1),
+  key: z.string().min(1),
+});
+export const AccountAddLocal = request("account_add_local", { label: z.string().min(1), baseUrl: z.url() });
+/**
+ * Starts a provider login; the ack's `createdId` is the login id. Progress and questions arrive as
+ * `login_event`s for that id, and the end as `login_done`. With `accountId` it re-logs-in that account.
+ */
+export const AccountLogin = request("account_login", {
+  provider: z.string(),
+  label: z.string().min(1),
+  accountId: z.string().optional(),
+});
+export const LoginAnswer = request("login_answer", {
+  loginId: z.string(),
+  promptId: z.string(),
+  value: z.string(),
+});
+export const LoginCancel = request("login_cancel", { loginId: z.string() });
+export const AccountRemove = request("account_remove", { accountId: z.string() });
+/** Moves an account among its provider's accounts; position 0 is tried first. */
+export const AccountMove = request("account_move", {
+  accountId: z.string(),
+  position: z.number().int().min(0),
+});
+export const RotationSet = request("rotation_set", { provider: z.string(), mode: RotationMode });
+/** Opens an http(s) URL in the default browser on the service's machine (login pages). */
+export const OpenExternal = request("open_external", { url: z.url({ protocol: /^https?$/ }) });
+/** Lets members use an account for their own runs and chats (owner only). */
+export const AccountShare = request("account_share", { accountId: z.string(), shared: z.boolean() });
+
+/**
+ * Starts a chat with its first message; the ack's `createdId` is the chat id. The chat's agent works in
+ * `cwd` (`~` is the home folder), the user's home folder when it is omitted.
+ */
+export const ChatCreate = request("chat_create", {
+  model: z.string().min(1),
+  accountId: z.string().optional(),
+  cwd: z.string().min(1).optional(),
+  text: z.string().min(1),
+});
+/** The next message. `model`, `accountId` and `cwd` switch the chat to them from this message on. */
+export const ChatSend = request("chat_send", {
+  chatId: z.string(),
+  text: z.string().min(1),
+  model: z.string().min(1).optional(),
+  /** Empty string returns the chat to the provider's rotation. */
+  accountId: z.string().optional(),
+  cwd: z.string().min(1).optional(),
+});
+/** Ends the turn being worked on; the part of the answer written so far is kept. */
+export const ChatStop = request("chat_stop", { chatId: z.string() });
+/** Asks for a chat's messages; answered with `chat_history`. */
+export const ChatOpen = request("chat_open", { chatId: z.string() });
+export const ChatRename = request("chat_rename", { chatId: z.string(), title: z.string().trim().min(1) });
+export const ChatDelete = request("chat_delete", { chatId: z.string() });
+/** Answers an `approval` event of a chat, like `run_answer`. */
+export const ChatAnswer = request("chat_answer", {
+  chatId: z.string(),
+  approvalId: z.string(),
+  allow: z.boolean(),
+  message: z.string().optional(),
+});
+/** Answers a `question` event of a chat, like `run_reply_question`. */
+export const ChatReplyQuestion = request("chat_reply_question", {
+  chatId: z.string(),
+  questionId: z.string(),
+  answer: z.string().trim().min(1),
+});
+/**
+ * Puts back the files of a chat's `checkpoint` event (and of every later one), like `run_undo`. Only while
+ * the chat is idle, and only for checkpoints in its `undoable` list.
+ */
+export const ChatUndo = request("chat_undo", { chatId: z.string(), checkpointId: z.string() });
+/** Replaces the workspace layout (tabs and panes); every window gets it back in `state`. */
+export const LayoutSet = request("layout_set", { layout: Layout });
+const LocalDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Asks for the ledger between two local days (inclusive); answered with `ledger_report` to this client. */
+export const LedgerQuery = request("ledger_query", { from: LocalDay, to: LocalDay });
+/** Adds a budget, or replaces the one with the same id. */
+export const BudgetSet = request("budget_set", { budget: Budget });
+export const BudgetRemove = request("budget_remove", { budgetId: z.string() });
+/**
+ * Stores a Telegram bot token (from @BotFather) in the OS credential store after Telegram confirmed it, and
+ * starts the gateway. A token of another bot forgets the paired chat.
+ */
+export const TelegramSetToken = request("telegram_set_token", { token: z.string().trim().min(1) });
+/** Stops the gateway and deletes the token and the pairing. */
+export const TelegramRemove = request("telegram_remove", {});
+/** Opens a one-time pairing code, shown in the gateway's view; the first private chat that sends it is paired. */
+export const GatewayPair = request("gateway_pair", { gateway: GatewayId });
+/** Forgets the paired chat (WhatsApp through Baileys falls back to the account's own chat). */
+export const GatewayUnpair = request("gateway_unpair", { gateway: GatewayId });
+/** Sends a test message to the gateway's owner. */
+export const GatewayTest = request("gateway_test", { gateway: GatewayId });
+export const GatewayNotifySet = request("gateway_notify", { gateway: GatewayId, notify: GatewayNotify });
+/** Answers to messages from the gateway also come as voice notes, or stop doing so. */
+export const GatewayVoiceReplies = request("gateway_voice_replies", { gateway: GatewayId, on: z.boolean() });
+/**
+ * Connects WhatsApp with an adapter. Baileys starts linking (a QR code appears in `state.whatsapp`); the
+ * Cloud API is checked with Meta first, then its secrets go to the credential store.
+ */
+export const WhatsAppConnectRequest = request("whatsapp_connect", { connect: WhatsAppConnect });
+/** Stops WhatsApp, unlinks Baileys' session or deletes the Cloud API's secrets, and forgets the owner. */
+export const WhatsAppRemove = request("whatsapp_remove", {});
+/** Chooses the whisper model and the Windows voice (empty: the system's default voice). */
+export const VoiceSet = request("voice_set", {
+  model: WhisperModel.optional(),
+  voice: z.string().optional(),
+});
+/** Downloads whatever speech to text still misses (ffmpeg, whisper.cpp, the model); progress in `state.voice`. */
+export const VoicePrepare = request("voice_prepare", {});
+/** Turns recorded audio (base64) into text; the ack's `text` holds it. Downloads what is missing first. */
+export const VoiceTranscribe = request("voice_transcribe", {
+  audio: z.string().min(1).max(16_000_000),
+  mime: z.string(),
+});
+/** Speaks text with the chosen Windows voice; the ack's `audio` holds it (OGG/Opus, or WAV without ffmpeg). */
+export const VoiceSpeak = request("voice_speak", { text: z.string().trim().min(1).max(20_000) });
+/** Speaks a sentence and transcribes it again; the ack's `text` is what whisper heard. */
+export const VoiceTest = request("voice_test", {});
+/** Adds a schedule, or replaces the one with the same id. A spec the service cannot read is refused. */
+export const ScheduleSet = request("schedule_set", { schedule: Schedule });
+export const ScheduleRemove = request("schedule_remove", { scheduleId: z.string() });
+/** Fires a schedule now, on or off; the ack's `createdId` is the run or chat it started. */
+export const ScheduleRunNow = request("schedule_run_now", { scheduleId: z.string() });
+/** Adds a task, or replaces the one with the same id. A folder that does not exist is refused. */
+export const TaskSet = request("task_set", { task: Task });
+/** Moves a task to another column of the board (a drag), keeping everything else. */
+export const TaskMove = request("task_move", { taskId: z.string(), status: TaskStatus });
+/** Deletes the task; its runs stay in the run list. */
+export const TaskRemove = request("task_remove", { taskId: z.string() });
+/**
+ * Starts a run for the task with its engine, folder and model, the prompt built from its title and
+ * description; the task moves to In progress. The ack's `createdId` is the run.
+ */
+export const TaskStart = request("task_start", { taskId: z.string() });
+/** Marks inbox items read or unread. */
+export const InboxRead = request("inbox_read", { itemIds: z.array(z.string()).min(1), read: z.boolean() });
+/** Archives inbox items (they leave the inbox, read) or brings them back. */
+export const InboxArchive = request("inbox_archive", {
+  itemIds: z.array(z.string()).min(1),
+  archived: z.boolean(),
+});
+/**
+ * Turns the remote listener on or off, on an address and port (0 picks a free one). Only the computer's
+ * own app may change remote access, pair devices and revoke them.
+ */
+export const RemoteSet = request("remote_set", {
+  enabled: z.boolean(),
+  host: z.string().trim().min(1),
+  port: z.number().int().min(0).max(65_535),
+});
+/**
+ * Opens a one-time code that pairs one device, shown with a QR code of the pairing page at `baseUrl` (one
+ * of `state.remote.addresses`; the first one when omitted). The device belongs to `userId`, the owner when
+ * omitted.
+ */
+export const RemotePair = request("remote_pair", {
+  baseUrl: z.url({ protocol: /^https?$/ }).optional(),
+  userId: z.string().optional(),
+});
+/** Forgets a device: its token stops working at once and its open connections close. */
+export const RemoteRevoke = request("remote_revoke", { deviceId: z.string() });
+/** Starts or stops Cloudflare's quick tunnel to the remote listener (cloudflared must be installed). */
+export const RemoteTunnel = request("remote_tunnel", { on: z.boolean() });
+/**
+ * Invites someone: creates a user with a role and opens a pairing code bound to that user (in
+ * `state.remote.pairing`). The ack's `createdId` is the user. Like every team change, only from the
+ * computer's own app.
+ */
+export const TeamInvite = request("team_invite", {
+  name: z.string().trim().min(1).max(60),
+  role: InvitedRole,
+  baseUrl: z.url({ protocol: /^https?$/ }).optional(),
+});
+export const TeamSetRole = request("team_set_role", { userId: z.string(), role: InvitedRole });
+/** Removes a user: their devices are revoked; their chats, runs and tasks pass to the owner. */
+export const TeamRemove = request("team_remove", { userId: z.string() });
+/** Which engines members may use with this computer's own logins (Claude Code, omp). */
+export const TeamShareEngines = request("team_share_engines", { engines: z.array(EngineId) });
+/** Opens the one-time code a second PC joins with as a worker (`state.machines.pairing`). */
+export const WorkerPair = request("worker_pair", { baseUrl: z.url({ protocol: /^https?$/ }).optional() });
+/** Forgets a worker: its token stops working, its connection closes, its live runs are interrupted. */
+export const WorkerRemove = request("worker_remove", { workerId: z.string() });
+/**
+ * On the second PC: joins the main service at `url` (its remote address) with the code it showed, then
+ * keeps a connection to it. Replaces an earlier join.
+ */
+export const WorkerJoin = request("worker_join", {
+  url: z.url({ protocol: /^https?$/ }),
+  code: z.string().trim().min(1),
+  name: z.string().trim().min(1).max(60).optional(),
+});
+/** On the second PC: stops working for the main service and forgets its token. */
+export const WorkerLeave = request("worker_leave", {});
+/**
+ * Starts a call with a chat's agent; the ack's `createdId` is the call id. Events arrive as `call_event`
+ * to this client only. A client has one call at a time: a new one ends the last.
+ */
+export const CallStart = request("call_start", { chatId: z.string() });
+/**
+ * Microphone audio of the call (base64 PCM, see `CALL_SAMPLE_RATE`), sent while the user speaks; `final`
+ * ends the utterance, which is then transcribed and handled like a typed message.
+ */
+export const CallAudio = request("call_audio", {
+  callId: z.string(),
+  audio: z.string().max(2_000_000),
+  final: z.boolean(),
+});
+/** The user talks over the answer: the rest of it is not spoken. */
+export const CallBarge = request("call_barge", { callId: z.string() });
+export const CallEnd = request("call_end", { callId: z.string() });
+
+export const ClientMessage = z.discriminatedUnion("type", [
+  HelloMessage,
+  PingMessage,
+  ProjectAdd,
+  ProjectRemove,
+  RunStart,
+  RunSend,
+  RunAnswer,
+  RunStop,
+  RunOpen,
+  RawWatch,
+  RunReplyQuestion,
+  RunUndo,
+  AccountAddKey,
+  AccountAddLocal,
+  AccountLogin,
+  LoginAnswer,
+  LoginCancel,
+  AccountRemove,
+  AccountMove,
+  RotationSet,
+  OpenExternal,
+  AccountShare,
+  ChatCreate,
+  ChatSend,
+  ChatStop,
+  ChatOpen,
+  ChatRename,
+  ChatDelete,
+  ChatAnswer,
+  ChatReplyQuestion,
+  ChatUndo,
+  LayoutSet,
+  LedgerQuery,
+  BudgetSet,
+  BudgetRemove,
+  TelegramSetToken,
+  TelegramRemove,
+  GatewayPair,
+  GatewayUnpair,
+  GatewayTest,
+  GatewayNotifySet,
+  GatewayVoiceReplies,
+  WhatsAppConnectRequest,
+  WhatsAppRemove,
+  VoiceSet,
+  VoicePrepare,
+  VoiceTranscribe,
+  VoiceSpeak,
+  VoiceTest,
+  ScheduleSet,
+  ScheduleRemove,
+  ScheduleRunNow,
+  TaskSet,
+  TaskMove,
+  TaskRemove,
+  TaskStart,
+  InboxRead,
+  InboxArchive,
+  RemoteSet,
+  RemotePair,
+  RemoteRevoke,
+  RemoteTunnel,
+  TeamInvite,
+  TeamSetRole,
+  TeamRemove,
+  TeamShareEngines,
+  WorkerPair,
+  WorkerRemove,
+  WorkerJoin,
+  WorkerLeave,
+  CallStart,
+  CallAudio,
+  CallBarge,
+  CallEnd,
+]);
+export type ClientMessage = z.infer<typeof ClientMessage>;
+export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
+
+// Service → client
+
+export const ServiceStatus = z.object({
+  serviceVersion: z.string(),
+  startedAt: z.iso.datetime(),
+  /** Measured by the service when the frame is sent. */
+  uptimeMs: z.number().int().nonnegative(),
+  database: z.object({
+    schemaVersion: z.number().int(),
+    workspaces: z.number().int().nonnegative(),
+  }),
+  clients: z.number().int().nonnegative(),
+  /** Messaging gateways that are set up, e.g. `telegram`, `whatsapp`. */
+  gateways: z.array(GatewayId),
+});
+export type ServiceStatus = z.infer<typeof ServiceStatus>;
+
+export const WelcomeMessage = z.object({
+  type: z.literal("welcome"),
+  protocolVersion: z.number().int(),
+  status: ServiceStatus,
+});
+
+export const StatusMessage = z.object({
+  type: z.literal("status"),
+  status: ServiceStatus,
+});
+
+export const PongMessage = z.object({
+  type: z.literal("pong"),
+  id: z.string(),
+});
+
+export const ErrorMessage = z.object({
+  type: z.literal("error"),
+  code: z.enum(["bad_frame", "protocol_mismatch", "not_greeted"]),
+  message: z.string(),
+});
+
+export const AckMessage = z.object({
+  type: z.literal("ack"),
+  id: z.string(),
+  ok: z.boolean(),
+  error: z.string().optional(),
+  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start` and `team_invite`: the id of what was created. */
+  createdId: z.string().optional(),
+  /** Set by `voice_transcribe` and `voice_test`: what was heard. */
+  text: z.string().optional(),
+  /** Set by `voice_speak`: the spoken text, base64. */
+  audio: z.object({ mime: z.string(), data: z.string() }).optional(),
+});
+export type Ack = z.infer<typeof AckMessage>;
+
+export const Project = z.object({
+  id: z.string(),
+  name: z.string(),
+  path: z.string(),
+  addedAt: z.iso.datetime(),
+});
+export type Project = z.infer<typeof Project>;
+
+export const RunSummary = z.object({
+  id: z.string(),
+  /** The folder the engine works in (canonical path). */
+  cwd: z.string(),
+  /** The project whose folder holds `cwd`, if any; derived, so adding a project later groups old runs too. */
+  projectId: z.string().optional(),
+  engine: EngineId,
+  /** The user who started the run (a task's run: who started the task). */
+  ownerUserId: z.string(),
+  /** The worker it runs on; this computer when absent. */
+  machineId: z.string().optional(),
+  /** First line of the first prompt. */
+  title: z.string(),
+  status: RunStatus,
+  model: z.string().optional(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  pendingApprovals: z.array(PendingApproval),
+  /** Questions the run asked the user that have no answer yet. */
+  pendingQuestions: z.array(PendingQuestion),
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+  costIsEstimate: z.boolean(),
+});
+export type RunSummary = z.infer<typeof RunSummary>;
+
+/** An account as clients see it: never the secret. Mirrors `Account` in packages/llm, plus `shared`. */
+export const AccountView = z.object({
+  id: z.string(),
+  provider: z.string(),
+  label: z.string(),
+  kind: z.enum(["api_key", "oauth", "local"]),
+  order: z.number().int(),
+  baseUrl: z.string().optional(),
+  createdAt: z.string(),
+  limitedUntil: z.string().optional(),
+  needsLogin: z.boolean().optional(),
+  /** Members may use it for their own runs and chats. */
+  shared: z.boolean(),
+});
+export type AccountView = z.infer<typeof AccountView>;
+
+export const ProviderView = z.object({
+  id: z.string(),
+  name: z.string(),
+  methods: z.array(z.enum(["api_key", "oauth", "local"])),
+  rotation: RotationMode,
+});
+export type ProviderView = z.infer<typeof ProviderView>;
+
+export const ModelView = z.object({
+  ref: z.string(),
+  provider: z.string(),
+  id: z.string(),
+  name: z.string(),
+  contextWindow: z.number().optional(),
+  reasoning: z.boolean().optional(),
+});
+export type ModelView = z.infer<typeof ModelView>;
+
+/** Everything the UI lists. Sent after `welcome` and again, whole, whenever any of it changes. */
+export const WorkspaceState = z.object({
+  projects: z.array(Project),
+  /** Newest first; live runs plus the most recent finished ones. */
+  runs: z.array(RunSummary),
+  engines: z.array(EngineInfo),
+  /** Git repositories found under the project roots that are not projects yet. */
+  suggestions: z.array(z.string()),
+  /** The user's home folder on the service's machine: where a run or chat works when no folder is chosen. */
+  homeDir: z.string(),
+  /** Folders of recent runs, newest first, for the folder picker. */
+  recentFolders: z.array(z.string()),
+  providers: z.array(ProviderView),
+  accounts: z.array(AccountView),
+  /** Newest message first; the most recent chats. */
+  chats: z.array(ChatSummary),
+  /** Tabs and panes; absent until a window first saves one. */
+  layout: Layout.optional(),
+  /** Every budget with today's spend. */
+  budgets: z.array(BudgetView),
+  /** Today's spend over every source, for the status bar. */
+  spendToday: z.object({ billedUsd: z.number().nonnegative(), estimatedUsd: z.number().nonnegative() }),
+  /** Every schedule with its next fire time and last fires, ordered by name. */
+  schedules: z.array(ScheduleView),
+  telegram: TelegramView,
+  whatsapp: WhatsAppView,
+  voice: VoiceView,
+  /** Every task with its runs, newest change first. */
+  tasks: z.array(TaskView),
+  /** Items still in the inbox, newest first, then the most recently archived ones. */
+  inbox: z.array(InboxItem),
+  /** Unread items still in the inbox, for the sidebar badge. */
+  inboxUnread: z.number().int().nonnegative(),
+  remote: RemoteView,
+  /** Who this connection is, everyone on the team, and what the owner shares. */
+  team: TeamView,
+  /** Second PCs joined as workers. */
+  machines: MachinesView,
+  /** This service as a worker of another one; `off` unless it joined one. */
+  worker: WorkerLinkView,
+});
+export type WorkspaceState = z.infer<typeof WorkspaceState>;
+
+export const StateMessage = z.object({ type: z.literal("state"), state: WorkspaceState });
+
+export const StoredRunEvent = z.object({ seq: z.number().int(), at: z.iso.datetime(), event: RunEvent });
+export type StoredRunEvent = z.infer<typeof StoredRunEvent>;
+
+/** Broadcast to every client as it happens. */
+export const RunEventMessage = z.object({
+  type: z.literal("run_event"),
+  runId: z.string(),
+  seq: z.number().int(),
+  at: z.iso.datetime(),
+  event: RunEvent,
+});
+
+export const RunHistoryMessage = z.object({
+  type: z.literal("run_history"),
+  runId: z.string(),
+  events: z.array(StoredRunEvent),
+});
+
+export const RunRawMessage = z.object({ type: z.literal("run_raw"), runId: z.string(), line: z.string() });
+
+/** Models the cockpit engine can use; sent after `welcome` and whenever accounts change. Kept out of `state` for size. */
+export const ModelsMessage = z.object({ type: z.literal("models"), models: z.array(ModelView) });
+
+/** Answer to `chat_open`. `draft` is the answer being written right now, if the chat is working. */
+export const ChatHistoryMessage = z.object({
+  type: z.literal("chat_history"),
+  chatId: z.string(),
+  messages: z.array(ChatMessage),
+  draft: z.string().optional(),
+});
+
+/** A stored chat message, broadcast to every client as it is saved. */
+export const ChatMessageMessage = z.object({
+  type: z.literal("chat_message"),
+  chatId: z.string(),
+  message: ChatMessage,
+});
+
+/** Text the model just wrote, appended to the chat's draft. Not stored; the final answer arrives as `chat_message`. */
+export const ChatDeltaMessage = z.object({
+  type: z.literal("chat_delta"),
+  chatId: z.string(),
+  text: z.string(),
+});
+
+/** A chat was deleted; clients drop what they hold of it. */
+export const ChatDeletedMessage = z.object({ type: z.literal("chat_deleted"), chatId: z.string() });
+
+/** Answer to `ledger_query`. */
+export const LedgerReportMessage = z.object({ type: z.literal("ledger_report"), report: LedgerReport });
+
+/** A step of a login flow, sent only to the client that started it. */
+export const LoginEventMessage = z.object({
+  type: z.literal("login_event"),
+  loginId: z.string(),
+  event: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("info"), message: z.string() }),
+    z.object({ kind: z.literal("progress"), message: z.string() }),
+    /** Open this page to log in. */
+    z.object({ kind: z.literal("auth_url"), url: z.string(), instructions: z.string().optional() }),
+    /** Enter this code at that page. */
+    z.object({ kind: z.literal("device_code"), userCode: z.string(), verificationUri: z.string() }),
+    /** The flow needs an answer: reply with `login_answer` and this `promptId`. */
+    z.object({
+      kind: z.literal("prompt"),
+      promptId: z.string(),
+      input: z.enum(["text", "secret", "select", "manual_code"]),
+      message: z.string(),
+      placeholder: z.string().optional(),
+      options: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+    }),
+    /** A prompt no longer needs an answer (e.g. the browser callback arrived first). */
+    z.object({ kind: z.literal("prompt_closed"), promptId: z.string() }),
+  ]),
+});
+export type LoginEvent = z.infer<typeof LoginEventMessage>["event"];
+
+export const LoginDoneMessage = z.object({
+  type: z.literal("login_done"),
+  loginId: z.string(),
+  ok: z.boolean(),
+  accountId: z.string().optional(),
+  error: z.string().optional(),
+});
+
+/** Something about a call, sent only to the client that started it. */
+export const CallEventMessage = z.object({
+  type: z.literal("call_event"),
+  callId: z.string(),
+  event: CallEvent,
+});
+
+export const ServiceMessage = z.discriminatedUnion("type", [
+  WelcomeMessage,
+  StatusMessage,
+  PongMessage,
+  ErrorMessage,
+  AckMessage,
+  StateMessage,
+  RunEventMessage,
+  RunHistoryMessage,
+  RunRawMessage,
+  ModelsMessage,
+  LoginEventMessage,
+  LoginDoneMessage,
+  ChatHistoryMessage,
+  ChatMessageMessage,
+  ChatDeltaMessage,
+  ChatDeletedMessage,
+  LedgerReportMessage,
+  CallEventMessage,
+]);
+export type ServiceMessage = z.infer<typeof ServiceMessage>;
+
+/** Parses one text frame; returns `undefined` for anything that is not valid JSON matching the schema. */
+export function parseFrame<T>(schema: z.ZodType<T>, raw: string): T | undefined {
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  const result = schema.safeParse(json);
+  return result.success ? result.data : undefined;
+}

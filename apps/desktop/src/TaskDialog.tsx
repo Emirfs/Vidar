@@ -1,0 +1,323 @@
+/**
+ * Create or edit a task: what to do (title and description, which together are the run's prompt), where
+ * (a folder), who does it (an engine, with a model and account for cockpit's own), and where it sits on the
+ * board (column, priority, labels). "Create and start" also starts its run.
+ */
+import { type EngineId, type Task, type TaskPriority, TaskStatus } from "@cockpit/protocol";
+import { useEffect, useId, useRef, useState } from "react";
+import { FolderInput, lastFolder } from "./FolderInput.tsx";
+import { useNav } from "./nav.tsx";
+import { useStore } from "./store.tsx";
+import { folderLabel, MachinePicker, PRIORITY_LABEL, TASK_STATUS_LABEL, useAction } from "./ui.tsx";
+
+/** Labels as typed: comma-separated, trimmed, no repeats. */
+const parseLabels = (text: string) => [...new Set(text.split(",").map((l) => l.trim()))].filter(Boolean);
+
+export function TaskDialog({
+  task,
+  status,
+  onClose,
+}: {
+  task?: Task;
+  /** The column a new task goes to. */
+  status?: Task["status"];
+  onClose: () => void;
+}) {
+  const { workspace, models, request } = useStore();
+  const { open } = useNav();
+  const [machineId, setMachineId] = useState(task?.machineId ?? "");
+  const machine = workspace?.machines.list.find((m) => m.id === machineId);
+  // A second PC offers its own engines; a task there keeps whatever engine it was given until it is online.
+  const engines = machineId ? (machine?.info?.engines ?? []) : (workspace?.engines ?? []);
+  const accounts = workspace?.accounts ?? [];
+  const home = workspace?.homeDir;
+  const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? "");
+  const [title, setTitle] = useState(task?.title ?? "");
+  const [description, setDescription] = useState(task?.description ?? "");
+  const [folder, setFolder] = useState(
+    task?.machineId ? (task.cwd ?? "") : task?.cwd ? folderLabel(task.cwd, home) : lastFolder(),
+  );
+  const [engine, setEngine] = useState<EngineId>(
+    task?.engine ??
+      (models.length > 0 ? "cockpit" : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude")),
+  );
+  const [model, setModel] = useState(task?.model ?? "");
+  const [accountId, setAccountId] = useState(task?.accountId ?? "");
+  const [column, setColumn] = useState<Task["status"]>(task?.status ?? status ?? "todo");
+  const [priority, setPriority] = useState<TaskPriority>(task?.priority ?? "normal");
+  const [labels, setLabels] = useState(task?.labels.join(", ") ?? "");
+  const titleRef = useRef<HTMLInputElement>(null);
+  const modelListId = useId();
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    titleRef.current?.focus();
+    return () => previous?.focus();
+  }, []);
+
+  const cockpit = engine === "cockpit";
+  const chosenModel = models.find((m) => m.ref === model.trim());
+  const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
+  const valid = Boolean(title.trim() && (!cockpit || (machineId ? model.trim() : chosenModel)));
+
+  const build = (): Task => ({
+    id: task?.id ?? crypto.randomUUID(),
+    title: title.trim(),
+    description: description.trim(),
+    engine,
+    status: column,
+    priority,
+    labels: parseLabels(labels),
+    ...(folder.trim() && folder.trim() !== "~" ? { cwd: folder.trim() } : {}),
+    ...(model.trim() ? { model: model.trim() } : {}),
+    ...(cockpit && accountId && !machineId ? { accountId } : {}),
+    ...(machineId ? { machineId } : {}),
+    ...(assigneeId ? { assigneeId } : {}),
+  });
+
+  const save = useAction(() => request({ type: "task_set", task: build() }), onClose);
+  const saveAndStart = useAction(
+    async () => {
+      const built = build();
+      const saved = await request({ type: "task_set", task: built });
+      return saved.ok ? request({ type: "task_start", taskId: built.id }) : saved;
+    },
+    (ack) => {
+      onClose();
+      if (ack.createdId) open({ page: "run", runId: ack.createdId }, "right");
+    },
+  );
+  const busy = save.busy || saveAndStart.busy;
+  const error = save.error ?? saveAndStart.error;
+  const submit = () => {
+    if (valid && !busy) void save.trigger();
+  };
+
+  return (
+    <div className="palette-layer">
+      <button
+        type="button"
+        className="palette-backdrop"
+        aria-label="Close task"
+        tabIndex={-1}
+        onClick={onClose}
+      />
+      <form
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="task-title"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose();
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            submit();
+          }
+        }}
+      >
+        <h2 id="task-title" className="dialog-title">
+          {task ? "Edit task" : "New task"}
+        </h2>
+
+        <label className="field">
+          <span className="field-label">Title</span>
+          <input
+            ref={titleRef}
+            value={title}
+            maxLength={200}
+            placeholder="e.g. Fix the login button on Safari"
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </label>
+
+        <label className="field">
+          <span className="field-label">Description</span>
+          <textarea
+            value={description}
+            rows={5}
+            placeholder="What the agent should know and do. The run's prompt is the title and this."
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </label>
+
+        <MachinePicker
+          workspace={workspace}
+          value={machineId}
+          onChange={(id) => {
+            setMachineId(id);
+            setFolder(id ? "" : lastFolder());
+            setAccountId("");
+          }}
+        />
+
+        <div className="field">
+          <span className="field-label" aria-hidden="true">
+            Folder
+          </span>
+          {machineId ? (
+            <input
+              aria-label={`Folder on ${machine?.name ?? "the second PC"}`}
+              value={folder}
+              placeholder={`Home folder on ${machine?.name ?? "the second PC"}`}
+              onChange={(event) => setFolder(event.target.value)}
+            />
+          ) : (
+            <FolderInput value={folder} onChange={setFolder} />
+          )}
+        </div>
+
+        <fieldset className="field">
+          <legend className="field-label">Engine</legend>
+          <div className="segmented">
+            {engines.map((e) => (
+              <label key={e.id} className="segment" data-disabled={!e.ok || undefined} title={e.reason}>
+                <input
+                  type="radio"
+                  name="task-engine"
+                  checked={engine === e.id}
+                  disabled={!e.ok}
+                  onChange={() => {
+                    setEngine(e.id);
+                    setModel("");
+                    setAccountId("");
+                  }}
+                />
+                {e.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {cockpit ? (
+          <div className="field-row">
+            <label className="field">
+              <span className="field-label">Model</span>
+              <input
+                value={model}
+                list={modelListId}
+                placeholder="Type to search, e.g. anthropic/claude"
+                onChange={(event) => {
+                  setModel(event.target.value);
+                  setAccountId("");
+                }}
+              />
+              <datalist id={modelListId}>
+                {models.map((m) => (
+                  <option key={m.ref} value={m.ref}>
+                    {m.name}
+                  </option>
+                ))}
+              </datalist>
+              {model.trim() && !chosenModel && (
+                <span className="inline-error">Pick a model from the list.</span>
+              )}
+            </label>
+            <label className="field">
+              <span className="field-label">Account</span>
+              <select
+                value={accountId}
+                disabled={!chosenModel || Boolean(machineId)}
+                onChange={(event) => setAccountId(event.target.value)}
+              >
+                <option value="">Automatic</option>
+                {modelAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : (
+          <label className="field">
+            <span className="field-label">Model</span>
+            <input
+              value={model}
+              placeholder={
+                engine === "claude"
+                  ? "Default (e.g. sonnet, opus, haiku)"
+                  : "Default (omp's configured model)"
+              }
+              onChange={(event) => setModel(event.target.value)}
+            />
+          </label>
+        )}
+
+        <div className="task-dialog-row">
+          <label className="field">
+            <span className="field-label">Column</span>
+            <select value={column} onChange={(event) => setColumn(event.target.value as Task["status"])}>
+              {TaskStatus.options.map((s) => (
+                <option key={s} value={s}>
+                  {TASK_STATUS_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Priority</span>
+            <select value={priority} onChange={(event) => setPriority(event.target.value as TaskPriority)}>
+              {(Object.keys(PRIORITY_LABEL) as TaskPriority[]).map((p) => (
+                <option key={p} value={p}>
+                  {PRIORITY_LABEL[p]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span className="field-label">Labels</span>
+            <input
+              value={labels}
+              placeholder="bug, frontend"
+              onChange={(event) => setLabels(event.target.value)}
+            />
+          </label>
+          {(workspace?.team.users.length ?? 0) > 1 && (
+            <label className="field">
+              <span className="field-label">Assignee</span>
+              <select value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}>
+                <option value="">Nobody</option>
+                {workspace?.team.users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.id === workspace.team.me.userId ? `${u.name} (you)` : u.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <p className="field-hint">
+          Starting a task runs its engine in its folder. Approvals work as in any run: reads go ahead, writes
+          and commands wait for you.
+        </p>
+
+        <div className="dialog-actions">
+          {error && (
+            <span className="inline-error" role="alert">
+              {error}
+            </span>
+          )}
+          <button type="button" className="button button-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={!valid || busy}
+            onClick={() => void saveAndStart.trigger()}
+          >
+            {saveAndStart.busy ? "Starting…" : task ? "Save and start" : "Create and start"}
+          </button>
+          <button type="submit" className="button button-primary" disabled={!valid || busy}>
+            {save.busy ? "Saving…" : task ? "Save" : "Create"}
+            <kbd className="kbd-on-primary">Ctrl ↵</kbd>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

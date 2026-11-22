@@ -1,0 +1,104 @@
+# How does the agent loop work?
+
+The `cockpit` engine is cockpit's own agent: a loop that calls a model, runs the tools it asks for,
+and calls it again until it has an answer. All of it is in `packages/harness/src/engine.ts`. This
+note follows one run through it. (What a tool call is: "What is tool calling?")
+
+## 1. The run starts
+The service calls `start(run, sink)` with the project folder, your prompt and a model such as
+`anthropic/claude-sonnet-4-5`. Without a model the run fails at once with a message that says so.
+Otherwise the engine puts your prompt in its **inbox**, reports `status: working`, and starts
+driving.
+
+Before the first call it builds the **system prompt** once (`prompt.ts`): who it is, the project
+folder, the operating system and shell, today's date, the rules for tools (read before edit, prefer
+edit over write, keep changes small), and the project's own `AGENTS.md` or `CLAUDE.md`, cut to a
+size limit.
+
+## 2. One turn is a loop
+A **turn** is everything the agent does for one message from you. In code it is `runTurn`:
+
+```text
+repeat (at most 60 times):
+  call the model with: system prompt + every message so far + the tool list
+  keep its answer in the conversation, show its text
+  no tool calls in it?  → the turn is over
+  for each tool call:   run it, add the result to the conversation
+```
+
+The model call is `llm.call({ model, accountId, context, signal, sessionId, onSwitch })`. The
+`llm` package picks the account; the harness only sees the final assistant message. The
+`sessionId` is the run id, so providers can reuse their prompt cache between calls of one run.
+
+The cap of 60 calls protects you from a model that keeps calling tools without getting anywhere.
+When it is hit you see an error and the run waits for you; a follow-up lets it go on.
+
+## 3. Tools that need a yes
+`read`, `grep`, `glob`, `ast_grep`, `web_search`, `fetch` and `lsp` just run. `write`, `edit`, `move`,
+`delete` and `shell` change your files or run programs, so they ask first:
+
+1. The tool is **prepared**: arguments checked, path checked, and for `edit` the text must be found
+   exactly once. A call that cannot work becomes an error for the model right here, so you are
+   never asked to approve something doomed.
+2. The engine sends `status: waiting`, then an `approval` with one line to judge: the command, or
+   the path with a short line count such as `note.txt (-1 +1 lines)`.
+3. Your answer arrives through `answer()`. *Allow* runs the tool. *Deny* sends the model an error
+   result with your words in it, so it can change course instead of trying the same thing again.
+
+Every path goes through `resolveInProject` (`paths.ts`), which refuses anything outside the project
+folder: `..`, other drives, and links or junctions that point outside.
+
+## 4. What you see
+The loop turns its work into the same run events every engine uses:
+
+| Event | When |
+| --- | --- |
+| `message` | the model's text, once per answer |
+| `tool_call`, `tool_result` | each tool run (the event keeps 4 KiB of output; the model gets more) |
+| `usage` | after every model call, from the answer's token counts; an estimate for subscription accounts |
+| `model` | the first call, and whenever the model or the account changes, e.g. after a limit switch |
+| `error` | a failed model call, a cut-off answer, the 60-call cap |
+
+A failed call does not end the run: the turn stops, the run goes `idle`, and you can reply to try
+again.
+
+## 5. Follow-ups and stop
+When the model answers without tools, the turn ends and the run is `idle`. `send(text)` puts your
+reply in the inbox and starts the next turn with the whole conversation so far. A reply sent while
+the agent is still working waits in the inbox and runs right after the current turn.
+
+`stop()` uses one `AbortController` for the whole run. Aborting it cancels the model call in flight,
+kills a running shell command together with every process it started (`taskkill /T` on Windows),
+and denies any approval still open. The run ends `cancelled` if it was busy, `done` if it was idle,
+and `stop()` returns only after all of that has finished.
+
+```mermaid
+stateDiagram-v2
+  [*] --> starting
+  starting --> working: model given
+  starting --> failed: no model
+  working --> waiting: write, edit or shell
+  waiting --> working: you answer
+  working --> idle: answer without tools, or an error
+  idle --> working: you reply
+  idle --> done: stop
+  working --> cancelled: stop
+  waiting --> cancelled: stop
+```
+
+## 6. Chats run the same loop
+The loop itself is `startAgent(llm, session, sink)`. A run calls it through `createCockpitEngine` with
+its first prompt; a chat calls it through `startChat` (`chat.ts`) with no prompt and the conversation
+stored so far, so the session starts `idle` and waits for `send`. Only the system prompt differs
+(`chatPrompt` in `prompt.ts`). A chat's sink asks for two more things a run does not need:
+
+- `delta`: the text of the answer as it streams, for the chat's live draft.
+- `conversation`: every message the loop adds to the agent's conversation (yours, the model's, each tool
+  result) and the new conversation after a compaction, so the service can store it and rebuild it after
+  a restart.
+
+A chat's *Stop* is `interrupt()`, not `stop()`: it aborts the turn the same way (model call, tools,
+approvals), keeps the text already written as a plain answer, gives the session a fresh
+`AbortController` and goes back to `idle`. Tool calls left without a result are answered with "did not
+finish" before the next turn (`closeOpenToolCalls` in `conversation.ts`), because providers refuse a
+conversation with an unanswered call.

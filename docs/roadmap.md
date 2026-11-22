@@ -1,0 +1,247 @@
+# Roadmap
+
+A phase closes when its exit criterion has been demonstrated. Only the current phase is worked on.
+
+| Phase                           | Content                                                                                              | Exit criterion                                                                                |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| **F0 Foundation**               | Monorepo, service, SQLite, WebSocket, UI shell, design system, spikes                                | The desktop UI connects to the service and shows live data; spike findings are recorded       |
+| F1 Runs                         | Claude Code and omp engine adapters, run view, approval cards, raw drawer, runs survive window close | Three runs in three projects in parallel; the one waiting for the user is visible at a glance |
+| F2 Own harness and accounts     | Accounts on any provider (API key, subscription login, local), several per provider with failover or spread rotation; the `cockpit` engine: own agent loop, read/write/edit/search/shell tools with approvals | A real task in a real project is finished by the `cockpit` engine; a limited account hands over to the next one without the run failing |
+| F3 Ledger                       | Usage from cockpit runs and from external session logs, daily dashboard, alerts, budgets that wait or fall back to another provider | Daily spend by engine, model, account and project matches the engines' own numbers           |
+| F4 Telegram and autopilot timer | Telegram gateway: notifications and commands; scheduled jobs                                         | A "run waiting for you" message reaches the phone; a scheduled job fires                      |
+| **MVP**                         | **F0–F4**                                                                                            | **One full working day without opening the old terminal app**                                 |
+| F5 Work                         | Tasks, inbox, board, autopilots, choosing the engine per task                                        | A task is assigned to an engine and its result lands in the inbox                             |
+| F6 WhatsApp and voice notes     | Baileys and Cloud API adapters (user's choice), speech-to-text, text-to-speech                       | An approval is answered from WhatsApp; a voice note sent from the phone is answered with a voice note |
+| F7 Remote access and calls      | Remote listener with paired devices, Tailscale and Cloudflare tunnels, the PWA, realtime voice calls with a chat's agent | A paired phone, over HTTPS from outside the home network, holds a call in which an approval is answered by voice |
+| F8+                             | Phone calls, team mode, second PC, final name                                                        | —                                                                                             |
+
+## Done: F0 Foundation
+
+Exit criterion met: the desktop app (Tauri dev and built) and the browser UI connect to the service and
+show its live status; they reconnect on their own after a service restart.
+
+### Spikes (done; findings in `docs/spikes/f0.md`)
+
+Each spike ends with a short written finding (ADR or CONTEXT caveat), and its throwaway code is deleted.
+
+1. ✓ **Claude Agent SDK:** start a run signed in with the Claude plan; stream messages; answer one approval through `canUseTool`; read the usage numbers from the result.
+2. ✓ **omp RPC:** start `omp --mode rpc`; send a prompt; receive events; find out how approvals and usage are reported.
+3. ✓ **Bun.Terminal on Windows:** run a shell through ConPTY; resize; check Unicode and colors. This is for the raw drawer only.
+4. ✓ **Tauri + Bun service:** a built Tauri app loads the React UI and connects to the service over WebSocket.
+
+### Build
+
+5. ✓ Monorepo: Bun workspaces, strict TypeScript, Biome for lint and format, `bun test`.
+6. ✓ `packages/protocol`: hello, welcome, status, ping/pong, error; Zod schemas parsed on arrival.
+7. ✓ `apps/service`: Bun service with SQLite migrations and a loopback WebSocket endpoint; starts with no channels configured.
+8. ✓ `apps/desktop`: Tauri + React shell that shows the live service status and reconnects with backoff.
+9. ✓ Design system: "achromatic ledger" tokens in `apps/desktop/src/styles.css`, light and dark themes, sidebar, Ctrl+K command palette.
+
+### Learn notes
+
+10. ✓ `docs/learn/`: "What is a service?", "How does WebSocket work?", "What is a PTY?".
+
+## Done: F1 Runs
+
+Exit criterion met: three runs in three projects ran in parallel (two Claude Code, one omp); the Runs badge,
+window title and the "Waiting for you" group showed which ones needed an answer, and approvals were
+answered from the list, from the run view and from the command palette.
+
+- ✓ Engine contract (`packages/engines/src/types.ts`) and one run-event model (`packages/protocol/src/runs.ts`).
+- ✓ Claude Code adapter (Agent SDK, `canUseTool` approvals, follow-ups, stop) and omp adapter (RPC, approval dialogs when omp's approval mode asks).
+- ✓ Service: projects with git-repository suggestions, runs and events in SQLite, live runs marked `interrupted` after a service restart.
+- ✓ UI: Runs, run view with approval cards, composer and raw drawer, Projects, new-run dialog; every action has a button and a command-palette entry (Ctrl+K, Ctrl+N).
+- ✓ Autostart at Windows sign-in: `bun run service:autostart install` (not installed by default).
+- ✓ Learn note: "How does a run work?".
+
+## Built: F2 Own harness and accounts (exit demo pending)
+
+Every item below is built and tested. The exit criterion still has to be shown with a real account; at the
+user's request work moved on to F3 before that demonstration.
+
+Moved ahead of the ledger: the own loop makes token counting exact and is where "wait" and "fall back" can really work.
+Provider layer decision: ADR 0005.
+
+1. ✓ `packages/llm`: accounts (API key, OAuth login, local server), secrets in the OS credential store, model list, `call()` with failover/spread rotation per provider and a switch when an account hits its limit.
+2. ✓ `packages/harness`: the agent loop and tools (read, list, search, write, edit, shell), approvals for anything that writes or runs, usage events, follow-ups and stop.
+3. ✓ Protocol and service: account management, login flows relayed to the UI, the `cockpit` engine with a model and account per run.
+4. ✓ UI: Settings › Accounts (add, log in, order, rotation, remove, status); model and account pickers in the new-run dialog; every action also in Ctrl+K.
+5. ✓ Learn notes: "What is an LLM call?", "What is tool calling?", "How does the agent loop work?", "How do OAuth logins work?".
+6. ✓ Chats (added at the user's request): plain conversations with any model through the same accounts, without a project or tools (tools came later: "Chats with tools" below); streamed answers, history list grouped by day, rename, delete, continue later with any model. Chats is the app's start page. Learn note: "How does a chat work?".
+7. ✓ Folder-first runs (added at the user's request, after herdr and Tern): a run needs no project. It starts in any folder, the last one used or home by default; projects are saved folders that group runs by path (ADR 0006). Chats and runs share one conversation list with herdr's "done until seen" dot. Agents start from the same composer as chats.
+8. ✓ Workspace shell (added at the user's request, after Tern and herdr): tabs and panes split right or down, resizable and zoomable, owned by the service so every window shows the same layout and it survives restarts (ADR 0007). Conversation rail on the left, status bar below, Tern-style icon buttons with tooltips that name their keys; every action is a shortcut, a palette entry and a mouse action (right-click menus, dragging a conversation onto a pane or the tab bar, double-click to zoom). The desktop app starts the service itself when it is not running. Learn note: "How do tabs and panes work?".
+
+First-release providers: Anthropic, OpenAI, Google, OpenRouter, GitHub Copilot, DeepSeek, Kimi (Moonshot), local OpenAI-compatible servers.
+
+## Built: F3 Ledger (exit demo pending)
+
+Exit evidence so far: on the user's real logs the ledger counted 4202 omp calls (68.2M input, 2.6M output
+tokens, $106.65) and 1569 Claude Code calls (3164 input, 2.1M output tokens), equal to a separate count of the
+same logs. Still to show: cockpit's own runs and chats with a real account, by account and project.
+
+1. ✓ `packages/ledger`: one usage record; readers for Claude Code (`~/.claude/projects`) and omp (`~/.omp/agent/sessions`) session logs, read incrementally and deduplicated by message; budget arithmetic.
+2. ✓ Service: usage table; every model call of the `cockpit` engine and of chats is recorded as it finishes, with its account; Claude Code and omp usage, including runs cockpit started, comes from their own logs only, so nothing is counted twice (ADR 0008). Logs are re-read every minute.
+3. ✓ Budgets: a daily dollar limit for all spend, one provider or one account. At 80% an alert; at 100% the budget either only alerts, blocks further calls until midnight, or falls back to another model. Applies to calls cockpit makes; Claude Code and omp are only counted.
+4. ✓ UI: Spend page with today, the last 7, 30 or 90 days and a breakdown by engine, model, account and folder, billed and estimated spend kept apart; budget editor; today's spend and budget state in the status bar and on Overview; Spend in the sidebar and Ctrl+K.
+5. ✓ Learn note: "How does the ledger count?".
+
+## Built: Own model layer and agent toolkit (added at the user's request; real-account demo pending)
+
+Before F4. cockpit stops depending on another agent's model library (ADR 0009) and its own agent gets a full
+toolkit (ADR 0010). Shown end to end with a scripted local model: plan, a question answered by click, an
+approved write, and undo of that turn. Real providers and logins still need a run with real accounts.
+
+1. ✓ `packages/llm` without pi-ai: own message types, streaming clients for Anthropic Messages, OpenAI Chat Completions and Responses, and Gemini; catalog of 557 models with prices; subscription logins (Claude, ChatGPT, Copilot, Kimi Code).
+2. ✓ Files: anchored (hash-tagged) line edits, ranged reads with summaries of large files, directory, JSON, PDF and archive reads, `.gitignore`-aware `grep` and `glob`, structural `ast_grep`, `move`, `delete`.
+3. ✓ Loop: project rules (AGENTS.md, CLAUDE.md) and skills in the system prompt, todo plan, context compaction, helper agents (`task`), questions to the user, file checkpoints with undo; shown in the run view.
+4. ✓ Reach: `web_search`, `fetch`, `lsp` (definitions, references, hover, symbols, diagnostics through installed language servers).
+5. ✓ Learn notes: "How cockpit talks to providers", "How the agent reads and edits files", "How the agent plans and remembers", "How the agent reaches the web and code intelligence".
+6. ✓ Chats with tools (added at the user's request): a chat runs cockpit's agent loop with every tool a run has (files, shell, web, `lsp`, plan, questions, checkpoints with undo, helper agents, skills and project rules, compaction) in a folder of its own, home by default and changeable per chat. Reads run freely; writes, moves, deletes and shell commands wait for Allow/Deny in the chat. Tool calls show as collapsible cards; the stored conversation, tool calls and results included, replays to the model after a restart. Protocol v9, schema v8. Learn note: "How does a chat work?" (rewritten).
+
+## Built: F4 Telegram and autopilot timer (exit demo pending)
+
+Every item below is built and tested against a fake Telegram Bot API (a local server) and a scripted model.
+Still to show: a "run waiting for you" message on a real phone through a real bot, and a schedule firing on
+its own time.
+
+Delivery decision: long polling and one paired chat (ADR 0011). Protocol v10, schema v9.
+
+1. ✓ `packages/gateways`: own Telegram Bot API client over `fetch` (injectable address), a bot that long-polls `getUpdates` with backoff, stores how far it read, pairs with the first private chat that sends the one-time code and ignores every other chat, plain-text messages split under 4096 characters, and replies streamed into one message edited at most every 1.5 s. The token never reaches logs or frames.
+2. ✓ Service: the bot token in the OS credential store (`gateway:telegram`); notifications to the paired chat for approvals and questions (with buttons that answer them like the app does), finished and failed runs, chat answers, budgets crossing 80% and 100%, and schedule results, each switchable; commands `/status`, `/runs`, `/stop <id>`, `/ask`, `/new`, and plain text to a chat of Telegram's own with the full agent. The service starts and works without a token.
+3. ✓ Schedules: own parser for `every N minutes/hours`, `daily HH:MM`, `weekdays`/`weekends`/day lists, and five-field cron lines, in local time with daylight-saving rules (a skipped time fires at the jump, a repeated one once); each starts a run or writes to a chat (an existing one or a new one each time); next fire time stored, one timer, missed fires fired once at start, "Run now", the last fires with their results. A scheduled run ends after its turn.
+4. ✓ UI: Schedules page (list, switch, Run now, edit dialog, next fire, last fires) and Gateways page (token, pairing code with a Telegram link, test message, status, what to be told about); both in the sidebar and Ctrl+K, with "New schedule…", "Run schedule now", "Turn schedule on/off" and the Telegram actions.
+5. ✓ Learn notes: "How does the Telegram gateway work?", "How do schedules fire?".
+
+## Built: F5 Work (exit demo pending)
+
+Every item below is built and tested against the scripted engines and model of the service's tests. Still to
+show: a real task assigned to a real engine (Claude Code, omp or cockpit's own with a real account) whose
+result lands in the inbox, and an autopilot firing on its own time.
+
+Design decision: tasks drive runs, the inbox is stored, and Telegram follows the inbox (ADR 0012). Protocol
+v11, schema v10.
+
+1. ✓ Tasks: title, description, folder, engine (cockpit, Claude Code, omp) with model and, for cockpit's own
+   engine, account; columns Backlog, Todo, In progress, Review, Done; priority, labels, created and updated
+   times, linked runs with their status and cost. Stored in `tasks` and `task_runs`.
+2. ✓ Assigning: Start runs the task's engine in its folder with the title and description as the prompt and
+   moves the task to In progress. When the run's turn ends the task moves to Review and the inbox gets the
+   result (last answer, files the turn changed, cost); a failed or interrupted run goes to Review with the
+   reason; a run the user stopped puts the task back in Todo. A follow-up to the run is a new turn of the
+   task. Approvals stay as they are: reads run, writes and commands wait.
+3. ✓ Inbox: task results, schedule results, approvals and questions waiting (they leave by themselves once
+   answered), budget alerts; read and unread, archive and back, open the task, run or chat; unread count in
+   the sidebar. Every new item reaches Telegram when its switch is on; tasks have a switch of their own.
+4. ✓ Board: five columns with HTML drag and drop (and the same moves in each card's right-click menu),
+   create and edit dialog with "Create and start", filters by project, label and engine; cards show the
+   engine, the latest run's status, cost, priority and labels. Task page with its results and runs.
+5. ✓ Autopilots: a schedule's new target "Create a task" creates the task, starts it, and its result lands in
+   the inbox as the task's item; the scheduled run ends after its turn like any scheduled run.
+6. ✓ Ctrl+K: "New task…", "Open task", "Start task", "Mark the inbox read", Board and Inbox.
+7. ✓ Learn note: "How do tasks and the inbox work?".
+
+## Built: F6 WhatsApp and voice notes (exit demo pending)
+
+Every item below is built and tested against a fake WhatsApp link (standing in for Baileys), a fake Graph API
+(a local server), the fake Telegram Bot API and stub programs for ffmpeg, whisper.cpp and PowerShell. Checked
+for real on the development machine: Baileys reaches WhatsApp and gets a QR code (not scanned), and Windows'
+voice → OGG/Opus → downloaded whisper.cpp `b5907` with the base model heard the spoken sentence word for word.
+Still to show: a real phone linked by QR code (or a Cloud API number behind a tunnel) answering an approval,
+and a voice note from the phone answered with a voice note.
+
+Design decision: one `Gateway` for every platform, both WhatsApp adapters, speech to text with a local
+whisper.cpp and text to speech with Windows' voices (ADR 0013). Protocol v12, schema v10 (no migration:
+settings are JSON rows in `gateways`).
+
+1. ✓ Gateways: what a gateway says and hears moved from the Telegram channel into `Gateway`
+   (`apps/service/src/gateway.ts`); platforms offer a `Messenger` (`packages/gateways`). Telegram behaves as
+   before; requests `gateway_pair`, `gateway_unpair`, `gateway_test`, `gateway_notify` and
+   `gateway_voice_replies` serve both gateways.
+2. ✓ WhatsApp through Baileys: QR code on the Gateways page, session in `<data>/whatsapp/session`, reconnect
+   without a scan after a restart, unlink on remove; the owner is the account's "Message yourself" chat or a
+   number paired with the one-time code; other chats are ignored. The page warns that it is unofficial.
+3. ✓ WhatsApp through the Cloud API: access token, phone number id, app secret and verify token checked with
+   Meta, then kept in the credential store (`gateway:whatsapp`); sending text and voice notes; a webhook path
+   on the service (configurable) that answers Meta's handshake only with the verify token and accepts only
+   deliveries signed with the app secret. It needs a tunnel until remote access exists (F7).
+4. ✓ Same notifications and commands on WhatsApp as on Telegram; choices are numbered ("1 = Allow, 2 = Deny")
+   and a bare number answers; answers arrive whole. One approval reaches every gateway, and answering it on
+   one settles it on the others.
+5. ✓ Voice notes in: Telegram and WhatsApp voice notes are transcribed by whisper.cpp on this machine,
+   echoed ("Heard: …") and handled as text. Mic button in the chat composer (record, transcribe, edit, send).
+6. ✓ Voice out: per-gateway switch "answer with a voice note too" (Windows' voice → OGG/Opus via ffmpeg);
+   "Read aloud" under every chat answer.
+7. ✓ Settings: Gateways page gains WhatsApp (adapter choice, QR code, Cloud API details and webhook address,
+   status, pairing, test message, switches) and Voice (whisper model, download progress, Windows voices,
+   sample, speak-and-transcribe test). Ctrl+K: WhatsApp connect, pair and test, download speech to text.
+8. ✓ Downloads on first use into `<data>/voice`: whisper.cpp (pinned release), the model, and ffmpeg when it
+   is not on PATH; each through a `.part` file, with progress.
+9. ✓ Learn notes: "How does WhatsApp connect?", "How do voice notes become text and back?".
+
+## Built: F7 Remote access, PWA and voice calls (exit demo pending)
+
+Every item below is built and tested against the scripted engines and model, a stub cloudflared and the stub
+programs for ffmpeg, whisper.cpp and PowerShell. Checked for real on the development machine: a throwaway
+service on spare ports with remote access on paired a device through the pairing endpoint, refused a
+WebSocket without a token, with a wrong one and after revoking, accepted it with the token, served the
+built app and its manifest only with the device cookie, and a headless browser paired through the pairing
+page and ran the app over the remote listener. Still to show: a real phone, through Tailscale or the
+Cloudflare tunnel, installing the app and holding a call with real whisper and Windows' voice, answering an
+approval by voice.
+
+Design decision: a second listener for paired devices with hashed device tokens; the loopback listener
+stays as it was, except that it now refuses browser pages from other origins (ADR 0014). Protocol v13,
+schema v11 (`devices`).
+
+1. ✓ Remote listener (`apps/service/src/remote.ts`): off by default; address (127.0.0.1 for tunnels, one
+   interface, or 0.0.0.0) and port (7421 by default) chosen on the Remote access page; serves the built web
+   app, the WebSocket (`/ws`) and the WhatsApp Cloud API webhook. Every request needs a device token (Bearer
+   header or the HttpOnly, SameSite=Strict cookie the pairing page sets) except the pairing endpoint and the
+   webhook, which checks Meta's signature itself. Security headers and a strict content security policy on
+   every page; files are served only from inside the app's build folder.
+2. ✓ Device pairing (`apps/service/src/devices.ts`): a one-time code with a QR code of the pairing page
+   (10 minutes, closed after 10 wrong tries), at most 5 pairing attempts a minute from anyone; a paired
+   device gets a 256-bit token, stored only as its SHA-256; the device list shows when each was paired and
+   last seen; revoking deletes the device and closes its connections at once. Devices cannot change remote
+   access, pair or revoke, and never see a pairing code.
+3. ✓ Tunnels (`apps/service/src/tunnel.ts`): Tailscale detected, its MagicDNS name and the `tailscale serve`
+   command shown (recommended: private to the user's tailnet); Cloudflare's quick tunnel started and stopped
+   from the app when cloudflared is installed, with its public address offered first for pairing and as the
+   WhatsApp webhook address. Neither is ever installed by cockpit.
+4. ✓ PWA: web manifest, icons, a service worker that caches the app's shell only (never data), installed
+   only when the app is opened through remote access; the app connects to the address that served it.
+   Phone pass: safe areas, 16px fields (no zoom on focus), bigger buttons, always-visible message actions,
+   one board column per screen with snap, inbox items in one column, full-width approval buttons. The
+   desktop layout is unchanged.
+5. ✓ Calls (`apps/service/src/calls.ts`, `apps/desktop/src/call.ts`): a Call button in every chat opens the
+   call view (transcript, status, approval or question card). Push to talk or hands-free (an energy-based
+   voice detector in the browser); 16 kHz PCM streamed over the WebSocket in quarter-second pieces; whisper
+   writes each utterance down (long ones in 12-second chunks while the user talks); the text goes to the
+   chat's agent with every tool and the same approvals; the answer is spoken sentence by sentence with
+   Windows' voice as it is written and played in order; talking over it (barge-in) stops it, and talking
+   while the agent works stops the turn and sends the new words. Approvals are answered by saying "allow"
+   or "deny" or by a tap, questions by naming an option.
+6. ✓ Ctrl+K: "Remote access: pair a device", start or stop the Cloudflare quick tunnel; Remote access in the
+   sidebar.
+7. ✓ ADR 0014; learn notes: "How does remote access stay safe?", "How does a voice call work?".
+8. ✓ Team mode (added at the user's request; ADR 0015): users with roles (owner, member, viewer) in `users`;
+   an invite creates a user and opens a pairing code bound to them, so their devices act as them; the
+   service decides every request by role (`apps/service/src/team.ts`) and sends each user only what they may
+   see. Runs, chats and tasks have an owner (schema v12), tasks an assignee; the board is shared, chats and
+   runs outside tasks are private, inbox items go to the person concerned, the ledger counts spend per user
+   and a budget can cover one person; members use only the accounts and login engines (Claude Code, omp) the
+   owner shares. Team changes, like remote access, only from the computer's own app. UI: Team page (people,
+   roles, invite with QR code, devices per person, remove, sharing), "Shared with the team" on Accounts,
+   per-person budgets on Spend, owner-only pages hidden for others.
+9. ✓ Second PC as a worker (added at the user's request; ADR 0016): `bun run cockpit worker join <url>
+   <code>` (or the Team page) trades a one-time code for a worker token; the worker keeps a WebSocket open to
+   the main service's remote listener (outbound, works through the tunnel), offers its engines and folders,
+   sends a heartbeat, runs forwarded runs and tasks with its own `RunManager` and streams their events back;
+   approvals answered on the main computer go back to it; offline means its live runs are interrupted. Main
+   side `apps/service/src/machines.ts`, worker side `worker.ts`. Protocol v14, schema v12. Checked for real:
+   two throwaway services on spare ports, the worker joined through the CLI, a scripted engine's run on it
+   streamed to the main service, its approval was answered there, and stopping the worker interrupted it.
+   UI: machine picker (owner only, once a second PC joined) in the new-run and task dialogs with the
+   machine's own engines and folders; assignee picker on tasks; machine and person on run and task cards;
+   "mine / everyone" on Runs, the Board and the conversation list.
+10. ✓ Learn notes: "How does team mode decide who may do what?", "How does a second PC run work?".

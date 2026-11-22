@@ -1,0 +1,332 @@
+import { createRequire } from "node:module";
+import {
+  type CanUseTool,
+  type ModelUsage,
+  type PermissionResult,
+  type Query,
+  query,
+  type SDKMessage,
+  type SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
+import type { Engine, EngineAvailability, RunHandle, RunSink, RunStart } from "./types.ts";
+
+const TOOL_OUTPUT_LIMIT = 4096;
+const SUMMARY_LIMIT = 200;
+const STOP_GRACE_MS = 5000;
+const SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
+
+export function truncate(text: string, limit = TOOL_OUTPUT_LIMIT): string {
+  return text.length <= limit ? text : `${text.slice(0, limit)}\n… [${text.length - limit} more characters]`;
+}
+
+/** One line a person can judge: the command, file path, url or query; compact JSON otherwise. */
+export function approvalSummary(input: Record<string, unknown>): string {
+  const keys = ["command", "file_path", "notebook_path", "path", "url", "query", "pattern", "description"];
+  const picked = keys
+    .map((key) => input[key])
+    .find((value) => typeof value === "string" && value.trim() !== "");
+  const text = typeof picked === "string" ? picked : JSON.stringify(input);
+  return truncate(text.replace(/\s+/g, " ").trim(), SUMMARY_LIMIT);
+}
+
+function contentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block: { type?: string; text?: string }) =>
+      block.type === "text" && typeof block.text === "string" ? block.text : `[${block.type ?? "unknown"}]`,
+    )
+    .join("\n");
+}
+
+/**
+ * Keeps what must survive between SDK messages: the last model and the cumulative `modelUsage`,
+ * which the SDK reports as a running total per `query()` session.
+ */
+export class ClaudeTranslator {
+  private model: string | undefined;
+  private costIsEstimate = false;
+  private readonly usageSoFar = new Map<string, ModelUsage>();
+
+  /** RunEvents for one SDK message; `turnEnded` when a `result` leaves no queued follow-up to run. */
+  translate(message: SDKMessage): { events: RunEvent[]; turnEnded: boolean } {
+    const events: RunEvent[] = [];
+    switch (message.type) {
+      case "system":
+        if (message.subtype === "init") {
+          // apiKeySource "none" means subscription billing: SDK costs are API-price estimates.
+          this.costIsEstimate = message.apiKeySource === "none";
+          if (message.model !== this.model) {
+            this.model = message.model;
+            events.push({ kind: "model", model: message.model, provider: "anthropic" });
+          }
+        }
+        break;
+      case "assistant":
+        // Subagent traffic (parent_tool_use_id set) stays in the raw drawer; the parent's Task call covers it.
+        if (message.parent_tool_use_id !== null) break;
+        for (const block of message.message.content) {
+          if (block.type === "text" && block.text.trim() !== "") {
+            events.push({ kind: "message", role: "assistant", text: block.text });
+          } else if (block.type === "tool_use") {
+            events.push({ kind: "tool_call", callId: block.id, name: block.name, input: block.input });
+          }
+        }
+        break;
+      case "user": {
+        if (message.parent_tool_use_id !== null) break;
+        const content = message.message.content;
+        if (typeof content === "string") break;
+        for (const block of content) {
+          if (block.type === "tool_result") {
+            events.push({
+              kind: "tool_result",
+              callId: block.tool_use_id,
+              ok: block.is_error !== true,
+              output: truncate(contentText(block.content)),
+            });
+          }
+        }
+        break;
+      }
+      case "result":
+        events.push(...this.usageDelta(message.modelUsage));
+        if (message.subtype !== "success") {
+          events.push({ kind: "error", message: message.errors.join("\n") || message.subtype });
+        } else if (message.is_error) {
+          events.push({ kind: "error", message: message.result || "Claude Code reported an error" });
+        }
+        return { events, turnEnded: (message.queued_turn_count ?? 0) === 0 };
+    }
+    return { events, turnEnded: false };
+  }
+
+  private usageDelta(modelUsage: Record<string, ModelUsage>): RunEvent[] {
+    const events: RunEvent[] = [];
+    for (const [model, total] of Object.entries(modelUsage)) {
+      const before = this.usageSoFar.get(model);
+      this.usageSoFar.set(model, total);
+      const event: RunEvent = {
+        kind: "usage",
+        model,
+        provider: "anthropic",
+        inputTokens: Math.max(0, total.inputTokens - (before?.inputTokens ?? 0)),
+        outputTokens: Math.max(0, total.outputTokens - (before?.outputTokens ?? 0)),
+        cacheReadTokens: Math.max(0, total.cacheReadInputTokens - (before?.cacheReadInputTokens ?? 0)),
+        cacheWriteTokens: Math.max(
+          0,
+          total.cacheCreationInputTokens - (before?.cacheCreationInputTokens ?? 0),
+        ),
+        costUsd: Math.max(0, total.costUSD - (before?.costUSD ?? 0)),
+        costIsEstimate: this.costIsEstimate,
+      };
+      if (event.inputTokens + event.outputTokens + event.cacheReadTokens + event.cacheWriteTokens > 0) {
+        events.push(event);
+      }
+    }
+    return events;
+  }
+}
+
+/** The user-message stream `query()` reads; `push` feeds follow-ups into the same session. */
+class PromptQueue implements AsyncIterable<SDKUserMessage> {
+  private readonly pending: SDKUserMessage[] = [];
+  private wake: (() => void) | undefined;
+  private closed = false;
+
+  push(text: string): void {
+    if (this.closed) return;
+    this.pending.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
+    this.wake?.();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.wake?.();
+  }
+
+  async *[Symbol.asyncIterator](): AsyncIterator<SDKUserMessage> {
+    while (true) {
+      const next = this.pending.shift();
+      if (next) {
+        yield next;
+      } else if (this.closed) {
+        return;
+      } else {
+        const { promise, resolve } = Promise.withResolvers<void>();
+        this.wake = resolve;
+        await promise;
+        this.wake = undefined;
+      }
+    }
+  }
+}
+
+const FINAL: readonly RunStatus[] = ["done", "failed", "cancelled", "interrupted"];
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function start(run: RunStart, sink: RunSink): RunHandle {
+  let status: RunStatus = "starting";
+  let stopping = false;
+  const translator = new ClaudeTranslator();
+  const prompts = new PromptQueue();
+  const abort = new AbortController();
+  const approvals = new Map<string, (decision: ApprovalDecision) => void>();
+
+  const setStatus = (next: RunStatus, detail?: string): void => {
+    if (FINAL.includes(status) || next === status) return;
+    status = next;
+    sink.emit(detail === undefined ? { kind: "status", status } : { kind: "status", status, detail });
+  };
+
+  const emit = (event: RunEvent): void => {
+    if (!stopping && !FINAL.includes(status)) sink.emit(event);
+  };
+
+  const canUseTool: CanUseTool = (toolName, input, { signal, toolUseID }) => {
+    const { promise, resolve } = Promise.withResolvers<PermissionResult>();
+    const approvalId = toolUseID;
+    const settle = (decision: ApprovalDecision): void => {
+      if (!approvals.delete(approvalId)) return;
+      // Resolved even while stopping, so no approval card outlives its run.
+      if (!FINAL.includes(status))
+        sink.emit({ kind: "approval_resolved", approvalId, allowed: decision.allow });
+      if (approvals.size === 0 && status === "waiting" && !stopping) setStatus("working");
+      resolve(
+        decision.allow
+          ? { behavior: "allow", updatedInput: input }
+          : { behavior: "deny", message: decision.message ?? "The user denied this action." },
+      );
+    };
+    approvals.set(approvalId, settle);
+    signal.addEventListener("abort", () => settle({ allow: false, message: "The run was interrupted." }), {
+      once: true,
+    });
+    // Waiting goes out first: an answer can arrive synchronously from inside the approval emit.
+    if (!stopping) setStatus("waiting");
+    emit({ kind: "approval", approvalId, tool: toolName, summary: approvalSummary(input), input });
+    return promise;
+  };
+
+  const send = (text: string): void => {
+    if (stopping || FINAL.includes(status)) return;
+    prompts.push(text);
+    if (status === "idle") setStatus("working");
+  };
+
+  sink.emit({ kind: "status", status });
+  let session: Query | undefined;
+  const finished = (async () => {
+    try {
+      session = query({
+        prompt: prompts,
+        options: {
+          cwd: run.cwd,
+          ...(run.model === undefined ? {} : { model: run.model }),
+          permissionMode: "default",
+          canUseTool,
+          abortController: abort,
+          // The environment passes through untouched: an ANTHROPIC_API_KEY there switches Claude Code
+          // from the plan sign-in to API billing, which `system/init.apiKeySource` then reports.
+          stderr: (data) => {
+            for (const line of data.split(/\r?\n/)) if (line !== "") sink.raw(line);
+          },
+        },
+      });
+      send(run.prompt);
+      for await (const message of session) {
+        sink.raw(JSON.stringify(message));
+        if (stopping) continue;
+        const { events, turnEnded } = translator.translate(message);
+        if (message.type === "system" && message.subtype === "init" && status === "starting") {
+          setStatus("working");
+        }
+        for (const event of events) emit(event);
+        if (turnEnded) setStatus("idle");
+      }
+      if (!stopping) setStatus("failed", "Claude Code ended the session unexpectedly.");
+    } catch (error) {
+      if (!stopping) {
+        emit({ kind: "error", message: errorMessage(error) });
+        setStatus("failed", errorMessage(error));
+      }
+    }
+  })();
+
+  return {
+    send,
+    answer(approvalId, decision) {
+      approvals.get(approvalId)?.(decision);
+    },
+    async stop() {
+      if (!FINAL.includes(status) && !stopping) {
+        stopping = true;
+        const final: RunStatus = status === "idle" ? "done" : "cancelled";
+        for (const settle of [...approvals.values()])
+          settle({ allow: false, message: "The run was stopped." });
+        if (final === "cancelled" && session) {
+          // Interrupt first: it ends the running tool's process tree, which an abort leaves orphaned on Windows.
+          await Promise.race([session.interrupt().catch(() => undefined), Bun.sleep(STOP_GRACE_MS)]);
+        }
+        // With its input closed an idle session exits on its own; the abort covers a CLI that does not.
+        prompts.close();
+        const exited = await Promise.race([
+          finished.then(() => true),
+          Bun.sleep(STOP_GRACE_MS).then(() => false),
+        ]);
+        if (!exited) abort.abort();
+        await finished;
+        session?.close();
+        stopping = false;
+        setStatus(final);
+        return;
+      }
+      await finished;
+    },
+  };
+}
+
+async function available(): Promise<EngineAvailability> {
+  try {
+    const sdkEntry = Bun.fileURLToPath(import.meta.resolve(SDK_PACKAGE));
+    const require = createRequire(sdkEntry);
+    const exe = process.platform === "win32" ? ".exe" : "";
+    const variants =
+      process.platform === "linux"
+        ? [`linux-${process.arch}`, `linux-${process.arch}-musl`]
+        : [`${process.platform}-${process.arch}`];
+    let binary: string | undefined;
+    for (const variant of variants) {
+      try {
+        binary = require.resolve(`${SDK_PACKAGE}-${variant}/claude${exe}`);
+        break;
+      } catch {}
+    }
+    if (binary === undefined) {
+      return {
+        ok: false,
+        reason: `The Claude Code binary for ${process.platform}-${process.arch} is missing. Run \`bun install\` in the cockpit repo.`,
+      };
+    }
+    const proc = Bun.spawn([binary, "--version"], { stdout: "pipe", stderr: "pipe", timeout: 15_000 });
+    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    if (code !== 0) {
+      return { ok: false, reason: `Claude Code did not start (\`claude --version\` exited with ${code}).` };
+    }
+    const version = out.trim().split(/\s+/)[0];
+    return version === undefined || version === "" ? { ok: true } : { ok: true, version };
+  } catch (error) {
+    return { ok: false, reason: `The Claude Agent SDK could not be loaded: ${errorMessage(error)}` };
+  }
+}
+
+export const claudeEngine: Engine = {
+  id: "claude",
+  label: "Claude Code",
+  available,
+  start,
+};

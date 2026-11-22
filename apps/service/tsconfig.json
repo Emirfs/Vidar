@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../../node_modules/.tsbuild/service",
+    "types": ["bun"],
+    "resolveJsonModule": true
+  },
+  "include": ["src", "package.json"],
+  "references": [
+    { "path": "../../packages/protocol" },
+    { "path": "../../packages/engines" },
+    { "path": "../../packages/llm" },
+    { "path": "../../packages/ledger" },
+    { "path": "../../packages/harness" },
+    { "path": "../../packages/gateways" },
+    { "path": "../../packages/voice" }
+  ]
+}

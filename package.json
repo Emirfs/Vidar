@@ -1,0 +1,28 @@
+{
+  "name": "cockpit",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:service": "bun --watch apps/service/src/main.ts",
+    "service": "bun apps/service/src/main.ts",
+    "service:autostart": "bun apps/service/src/autostart.ts",
+    "cockpit": "bun apps/service/src/cli.ts",
+    "dev:web": "bun run --cwd apps/desktop dev",
+    "dev:desktop": "bun run --cwd apps/desktop tauri dev",
+    "build:desktop": "bun run --cwd apps/desktop tauri build",
+    "test": "bun test",
+    "typecheck": "tsc -b",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "check": "bun run typecheck && bun run lint && bun test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2",
+    "@types/bun": "latest",
+    "typescript": "~6.0.3"
+  }
+}

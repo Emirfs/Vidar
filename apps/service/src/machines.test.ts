@@ -1,0 +1,270 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { memorySecretStore } from "@cockpit/llm";
+import { type MachineInfo, PROTOCOL_VERSION, type WorkerJoined } from "@cockpit/protocol";
+import { openDatabase, type ServiceDatabase } from "./db.ts";
+import { CLOSE_SILENT } from "./machines.ts";
+import type { RunningService } from "./server.ts";
+import { connect, type FakeModel, hello, startTestService } from "./testing.ts";
+
+/** Short heartbeats: a silent worker is offline after three of them. */
+const HEARTBEAT_MS = 40;
+
+let dir: string;
+let mainDb: ServiceDatabase;
+let workerDb: ServiceDatabase;
+let main: RunningService;
+let worker: RunningService | undefined;
+/** A folder on the "second PC". */
+let workerHome: string;
+const model: FakeModel = { calls: [], script: [] };
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "cockpit-machines-"));
+  workerHome = join(dir, "worker");
+  mkdirSync(join(dir, "main"), { recursive: true });
+  mkdirSync(workerHome, { recursive: true });
+  mainDb = openDatabase(":memory:");
+  workerDb = openDatabase(":memory:");
+  main = startTestService(mainDb, join(dir, "main"), model, {
+    machines: { heartbeatMs: HEARTBEAT_MS },
+  }).service;
+});
+
+afterEach(async () => {
+  await worker?.stop();
+  worker = undefined;
+  await main.stop();
+  mainDb.close();
+  workerDb.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** The main computer's app with remote access on, and the address workers join through. */
+async function mainOn() {
+  const local = await connect(main.port);
+  local.send(hello);
+  await local.next("state");
+  await local.request({ type: "remote_set", enabled: true, host: "127.0.0.1", port: 0 });
+  const listening = (await local.next("state", (s) => s.state.remote.listening !== undefined)).state.remote
+    .listening;
+  return { local, base: `http://127.0.0.1:${listening}` };
+}
+
+/** Opens a worker code on the main computer and returns it. */
+async function workerCode(local: Awaited<ReturnType<typeof connect>>) {
+  expect(await local.request({ type: "worker_pair" })).toMatchObject({ ok: true });
+  const { pairing } = (await local.next("state", (s) => s.state.machines.pairing !== undefined)).state
+    .machines;
+  return { code: pairing?.code ?? "", command: pairing?.command ?? "" };
+}
+
+/** A second cockpit service that joins the main one, as `bun run cockpit worker join` makes it do. */
+async function joinWorker(local: Awaited<ReturnType<typeof connect>>, base: string) {
+  const { code, command } = await workerCode(local);
+  worker = startTestService(workerDb, workerHome, model, { secrets: memorySecretStore() }).service;
+  const second = await connect(worker.port);
+  second.send(hello);
+  await second.next("state");
+  expect(await second.request({ type: "worker_join", url: base, code, name: "Lab PC" })).toMatchObject({
+    ok: true,
+  });
+  const workerView = (await second.next("state", (s) => s.state.worker.state === "online")).state.worker;
+  // Online, with its engines checked (they are reported again with every heartbeat).
+  const machine = (
+    await local.next("state", (s) =>
+      s.state.machines.list.some((m) => m.online && m.info?.engines.some((e) => e.id === "claude" && e.ok)),
+    )
+  ).state.machines.list[0];
+  return { second, machineId: machine?.id ?? "", machine, workerView, code, command };
+}
+
+test("a second PC joins with a one-time code, says what it offers and keeps a heartbeat", async () => {
+  const { local, base } = await mainOn();
+  const { second, machine, workerView, code, command } = await joinWorker(local, base);
+  expect(command).toBe(`bun run cockpit worker join ${base} ${code}`);
+  expect(machine).toMatchObject({ name: "Lab PC", online: true, info: { homeDir: workerHome } });
+  expect(workerView).toMatchObject({ state: "online", url: base, name: "Lab PC" });
+  // The code is spent, and only a hash of the worker's token is kept.
+  expect(mainDb.listWorkers()).toEqual([
+    expect.objectContaining({ name: "Lab PC", tokenHash: expect.any(String) }),
+  ]);
+  const again = await fetch(`${base}/worker/join`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code, name: "Another" }),
+  });
+  expect(again.status).toBe(401);
+
+  // A project added on the second PC reaches the main computer with the next heartbeat.
+  expect(await second.request({ type: "project_add", path: workerHome })).toMatchObject({ ok: true });
+  const offered = (
+    await local.next("state", (s) => (s.state.machines.list[0]?.info?.projects.length ?? 0) === 1)
+  ).state.machines.list[0]?.info?.projects;
+  expect(offered).toEqual([{ name: "worker", path: expect.stringContaining("worker") }]);
+});
+
+test("a run on the second PC streams back, and an approval answered here goes there", async () => {
+  const { local, base } = await mainOn();
+  const { second, machineId } = await joinWorker(local, base);
+
+  const runId = (
+    await local.request({
+      type: "run_start",
+      engine: "claude",
+      prompt: "Build it",
+      cwd: workerHome,
+      machineId,
+    })
+  ).createdId as string;
+  const approval = await local.next("run_event", (m) => m.runId === runId && m.event.kind === "approval");
+  expect(approval.event).toMatchObject({ kind: "approval", approvalId: "a1", tool: "Bash" });
+  const summary = (
+    await local.next("state", (s) => s.state.runs.some((r) => r.id === runId && r.status === "waiting"))
+  ).state.runs.find((r) => r.id === runId);
+  expect(summary).toMatchObject({ machineId, cwd: workerHome, pendingApprovals: [{ approvalId: "a1" }] });
+  // The second PC shows the run too: it is a run there as well.
+  const there = (await second.next("state", (s) => s.state.runs.length === 1)).state.runs[0];
+  expect(there).toMatchObject({ title: "Build it", status: "waiting" });
+
+  expect(await local.request({ type: "run_answer", runId, approvalId: "a1", allow: true })).toMatchObject({
+    ok: true,
+  });
+  await local.next(
+    "run_event",
+    (m) => m.runId === runId && m.event.kind === "status" && m.event.status === "idle",
+  );
+  await second.next("state", (s) => s.state.runs[0]?.status === "idle");
+
+  local.send({ type: "run_open", id: "h", runId });
+  const history = (await local.next("run_history", (m) => m.runId === runId)).events.map((e) => e.event);
+  // The prompt is recorded once, here; everything after it came from the second PC.
+  expect(history.filter((e) => e.kind === "message" && e.role === "user")).toHaveLength(1);
+  expect(history).toContainEqual({ kind: "message", role: "assistant", text: `ok in ${workerHome}` });
+  expect(history).toContainEqual({ kind: "approval_resolved", approvalId: "a1", allowed: true });
+  const done = (
+    await local.next("state", (s) =>
+      s.state.runs.some((r) => r.id === runId && r.status === "idle" && r.costUsd > 0),
+    )
+  ).state.runs.find((r) => r.id === runId);
+  expect(done).toMatchObject({ status: "idle", costUsd: 0.01, costIsEstimate: true });
+
+  // A task can name the machine too.
+  const task = {
+    id: "t1",
+    title: "Lint",
+    description: "",
+    engine: "claude",
+    cwd: workerHome,
+    machineId,
+    status: "todo",
+    priority: "normal",
+    labels: [],
+  };
+  expect(await local.request({ type: "task_set", task })).toMatchObject({ ok: true });
+  const taskRun = (await local.request({ type: "task_start", taskId: "t1" })).createdId as string;
+  await local.next("run_event", (m) => m.runId === taskRun && m.event.kind === "approval");
+  await second.next("state", (s) => s.state.runs.length === 2);
+});
+
+test("a run on a second PC that goes offline is interrupted, and the PC shows offline", async () => {
+  const { local, base } = await mainOn();
+  const { machineId } = await joinWorker(local, base);
+  const runId = (await local.request({ type: "run_start", engine: "claude", prompt: "Wait", machineId }))
+    .createdId as string;
+  await local.next("run_event", (m) => m.runId === runId && m.event.kind === "approval");
+
+  await worker?.stop();
+  worker = undefined;
+  const ended = await local.next(
+    "run_event",
+    (m) => m.runId === runId && m.event.kind === "status" && m.event.status === "interrupted",
+  );
+  expect(ended.event).toMatchObject({ detail: "Lab PC went offline while this run was live." });
+  const offline = (await local.next("state", (s) => s.state.machines.list[0]?.online === false)).state;
+  expect(offline.runs.find((r) => r.id === runId)).toMatchObject({
+    status: "interrupted",
+    pendingApprovals: [],
+  });
+  expect(
+    await local.request({ type: "run_start", engine: "claude", prompt: "Again", machineId }),
+  ).toMatchObject({
+    ok: false,
+    error: "Lab PC is offline.",
+  });
+});
+
+test("a worker that stops sending heartbeats is offline; worker and device tokens open only their own door", async () => {
+  const { local, base } = await mainOn();
+  const { code } = await workerCode(local);
+  const joined = (await (
+    await fetch(`${base}/worker/join`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code, name: "Silent PC" }),
+    })
+  ).json()) as WorkerJoined;
+  expect(joined.token).toMatch(/^cpw_/);
+
+  // A worker token opens no device door, and the worker door needs a worker token.
+  expect((await fetch(`${base}/ws`, { headers: { authorization: `Bearer ${joined.token}` } })).status).toBe(
+    401,
+  );
+  expect((await fetch(`${base}/worker`, { headers: { authorization: "Bearer cpw_made-up" } })).status).toBe(
+    401,
+  );
+  expect(
+    (await fetch(`${base}/worker`, { headers: { cookie: `cockpit_device=${joined.token}` } })).status,
+  ).toBe(401);
+
+  // A hand-made worker that says hello and then nothing more.
+  const socket = new WebSocket(`${base.replace("http", "ws")}/worker`, {
+    headers: { authorization: `Bearer ${joined.token}` },
+  });
+  const closed = Promise.withResolvers<number>();
+  socket.addEventListener("close", (event) => closed.resolve(event.code));
+  const opened = Promise.withResolvers<void>();
+  socket.addEventListener("open", () => opened.resolve());
+  await opened.promise;
+  const info: MachineInfo = {
+    version: "test",
+    engines: [{ id: "claude", label: "Fake", ok: true }],
+    homeDir: workerHome,
+    projects: [],
+    recentFolders: [],
+  };
+  socket.send(JSON.stringify({ type: "hello", protocolVersion: PROTOCOL_VERSION, info }));
+  await local.next("state", (s) => s.state.machines.list[0]?.online === true);
+
+  // It cannot report events of runs it was not given.
+  const localRun = (
+    await local.request({ type: "run_start", engine: "claude", prompt: "Mine", cwd: join(dir, "main") })
+  ).createdId as string;
+  await local.next("run_event", (m) => m.runId === localRun && m.event.kind === "approval");
+  socket.send(
+    JSON.stringify({ type: "run_event", runId: localRun, event: { kind: "status", status: "done" } }),
+  );
+
+  expect(await closed.promise).toBe(CLOSE_SILENT);
+  const offline = (await local.next("state", (s) => s.state.machines.list[0]?.online === false)).state;
+  expect(offline.runs.find((r) => r.id === localRun)?.status).toBe("waiting");
+});
+
+test("removing a worker ends its token and tells the second PC", async () => {
+  const { local, base } = await mainOn();
+  const { second, machineId } = await joinWorker(local, base);
+  expect(await local.request({ type: "worker_remove", workerId: machineId })).toMatchObject({ ok: true });
+  const view = (await second.next("state", (s) => s.state.worker.state === "error")).state.worker;
+  expect(view.error).toContain("removed this computer");
+  expect((await local.next("state", (s) => s.state.machines.list.length === 0)).state.machines.list).toEqual(
+    [],
+  );
+  expect(mainDb.listWorkers()).toEqual([]);
+
+  expect(await second.request({ type: "worker_leave" })).toMatchObject({ ok: true });
+  expect((await second.next("state", (s) => s.state.worker.state === "off")).state.worker).toEqual({
+    state: "off",
+  });
+});

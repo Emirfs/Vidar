@@ -1,0 +1,16 @@
+{
+  "name": "@cockpit/harness",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@ast-grep/napi": "0.51.3",
+    "@cockpit/engines": "workspace:*",
+    "@cockpit/llm": "workspace:*",
+    "@cockpit/protocol": "workspace:*",
+    "unpdf": "2.2.1"
+  }
+}

@@ -1,0 +1,421 @@
+import { type AgentHandle, type ChatHistoryItem, type ConversationChange, startChat } from "@cockpit/harness";
+import type { Llm } from "@cockpit/llm";
+import {
+  type ApprovalDecision,
+  type ChatMessage,
+  type ChatStatus,
+  type ChatSummary,
+  FINAL_STATUSES,
+  OWNER_USER_ID,
+  type PendingApproval,
+  type PendingQuestion,
+  type RunEvent,
+  type RunStatus,
+} from "@cockpit/protocol";
+import type { ChatMessageRow, ChatRow, ServiceDatabase } from "./db.ts";
+import { pathKey, resolveFolder } from "./projects.ts";
+import { RequestError } from "./runs.ts";
+
+/** How many chats the workspace state lists, newest message first. */
+const LISTED_CHATS = 200;
+const MODEL_REF = /^[^/\s]+\/\S+$/;
+
+export interface ChatListener {
+  message(chatId: string, message: ChatMessage): void;
+  delta(chatId: string, text: string): void;
+  deleted(chatId: string): void;
+  /** The chat's agent changed status (working, waiting, idle…), e.g. to tell when a turn ended. */
+  status(chatId: string, status: RunStatus): void;
+  /** The chat list (titles, statuses, approvals, totals) changed. */
+  changed(): void;
+}
+
+/**
+ * A chat whose agent is alive in this service: from its first message after the service started until
+ * it is deleted, moves to another folder, or the service stops. Its row is the one source of truth then.
+ */
+interface ChatSession {
+  row: ChatRow;
+  handle: AgentHandle;
+  status: RunStatus;
+  /** Last stored message number. */
+  seq: number;
+  /** The answer being written right now. */
+  draft: string;
+  /** `provider/modelId` of the model that answers, from the agent's `model` events. */
+  model?: string;
+  /** The user's latest message, to store it as the model got it when the agent put notes in front. */
+  lastUser?: { seq: number; text: string };
+  pending: Map<string, PendingApproval>;
+  questions: Map<string, PendingQuestion>;
+  /** Checkpoints of this session not undone yet: only the live agent holds their files. */
+  undoable: Set<string>;
+}
+
+/** Events that change what the chat list shows (pending approvals and questions, undoable checkpoints). */
+const SUMMARY_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
+  approval: true,
+  approval_resolved: true,
+  question: true,
+  question_answered: true,
+  checkpoint: true,
+  checkpoint_undone: true,
+};
+
+function checkModel(model: string): void {
+  if (!MODEL_REF.test(model))
+    throw new RequestError(`"${model}" is not a model reference; pick one as provider/model.`);
+}
+
+function chatStatus(status: RunStatus | undefined): ChatStatus {
+  if (status === "waiting") return "waiting";
+  return status === "working" || status === "starting" ? "working" : "idle";
+}
+
+/**
+ * Owns every chat: stores its messages and its agent's events, runs its agent (cockpit's loop, through
+ * `startChat`) in the chat's folder, and streams the answer to clients while it is written.
+ */
+export class ChatManager {
+  readonly #sessions = new Map<string, ChatSession>();
+
+  constructor(
+    private readonly db: ServiceDatabase,
+    private readonly llm: Llm,
+    private readonly listener: ChatListener,
+    /** Where a chat works when no folder is chosen. */
+    private readonly homeDir: string,
+  ) {}
+
+  /** Starts a chat for `ownerUserId` (the owner when omitted); returns its id. */
+  create(params: {
+    model: string;
+    accountId?: string;
+    cwd?: string;
+    text: string;
+    ownerUserId?: string;
+  }): string {
+    const model = params.model.trim();
+    checkModel(model);
+    const cwd = resolveFolder(params.cwd ?? this.homeDir);
+    const now = new Date().toISOString();
+    const row: ChatRow = {
+      id: crypto.randomUUID(),
+      title: params.text.trim().split("\n")[0]?.slice(0, 120) || "New chat",
+      ownerUserId: params.ownerUserId ?? OWNER_USER_ID,
+      model,
+      ...(params.accountId ? { accountId: params.accountId } : {}),
+      cwd,
+      createdAt: now,
+      updatedAt: now,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      costIsEstimate: false,
+    };
+    this.db.insertChat(row);
+    this.#ask(this.#start(row), params.text);
+    return row.id;
+  }
+
+  async send(params: {
+    chatId: string;
+    text: string;
+    model?: string;
+    accountId?: string;
+    cwd?: string;
+  }): Promise<void> {
+    let session = this.#sessions.get(params.chatId);
+    if (session?.status === "waiting")
+      throw new RequestError("The agent waits for your answer; answer it or stop the turn.");
+    if (session && session.status !== "idle")
+      throw new RequestError("The agent is still working; wait for it or stop it.");
+    const row = this.#row(params.chatId);
+    const model = params.model?.trim();
+    if (model !== undefined) checkModel(model);
+    const cwd = params.cwd === undefined ? undefined : resolveFolder(params.cwd);
+
+    if (model !== undefined) row.model = model;
+    if (params.accountId !== undefined) row.accountId = params.accountId || undefined;
+    if (cwd !== undefined && (row.cwd === undefined || pathKey(cwd) !== pathKey(row.cwd))) {
+      row.cwd = cwd;
+      // Checkpoints, rules and skills belong to the old folder: the agent starts again in the new one.
+      if (session) {
+        this.#sessions.delete(row.id);
+        await session.handle.stop();
+        session = undefined;
+      }
+    }
+    if (session) session.handle.setModel(row.model, row.accountId);
+    this.#ask(session ?? this.#start(row), params.text);
+  }
+
+  answer(chatId: string, approvalId: string, decision: ApprovalDecision): void {
+    const session = this.#sessions.get(chatId);
+    if (!session?.pending.has(approvalId)) throw new RequestError("This approval was already answered.");
+    session.handle.answer(approvalId, decision);
+  }
+
+  reply(chatId: string, questionId: string, answer: string): void {
+    const session = this.#sessions.get(chatId);
+    if (!session?.questions.has(questionId)) throw new RequestError("This question was already answered.");
+    session.handle.reply(questionId, answer);
+  }
+
+  async undo(chatId: string, checkpointId: string): Promise<void> {
+    const session = this.#sessions.get(chatId);
+    if (!session?.undoable.has(checkpointId)) {
+      throw new RequestError(
+        "These changes were already undone, or the chat's agent restarted since and no longer holds them.",
+      );
+    }
+    if (session.status !== "idle") {
+      throw new RequestError("Changes can be undone only once the agent has finished its turn.");
+    }
+    try {
+      await session.handle.undo(checkpointId);
+    } catch (error) {
+      throw new RequestError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** Ends the turn being worked on; the chat stays and takes the next message. */
+  async stop(chatId: string): Promise<void> {
+    const session = this.#sessions.get(chatId);
+    if (!session || session.status === "idle") return;
+    await session.handle.interrupt();
+    this.#append(session, "note", "Stopped.");
+  }
+
+  async stopAll(): Promise<void> {
+    await Promise.allSettled([...this.#sessions.values()].map((session) => session.handle.stop()));
+  }
+
+  open(chatId: string): { messages: ChatMessage[]; draft?: string } {
+    this.#row(chatId);
+    const messages = this.db.listChatMessages(chatId).flatMap((row): ChatMessage[] => {
+      if (row.role === "context") return [];
+      const { payload: _payload, ...message } = row;
+      return [{ ...message, role: row.role }];
+    });
+    const session = this.#sessions.get(chatId);
+    return session?.status === "working" ? { messages, draft: session.draft } : { messages };
+  }
+
+  rename(chatId: string, title: string): void {
+    const row = this.#row(chatId);
+    row.title = title.trim().slice(0, 120);
+    this.db.updateChat(row);
+    this.listener.changed();
+  }
+
+  async delete(chatId: string): Promise<void> {
+    this.#row(chatId);
+    const session = this.#sessions.get(chatId);
+    if (session) {
+      this.#sessions.delete(chatId);
+      await session.handle.stop();
+    }
+    this.db.deleteChat(chatId);
+    this.listener.deleted(chatId);
+    this.listener.changed();
+  }
+
+  /** The chat list; with `userId`, only that user's chats. */
+  summaries(userId?: string): ChatSummary[] {
+    return this.db.listChats(LISTED_CHATS, userId).map((stored) => {
+      const session = this.#sessions.get(stored.id);
+      const row = session?.row ?? stored;
+      return {
+        ...row,
+        cwd: row.cwd ?? this.homeDir,
+        status: chatStatus(session?.status),
+        pendingApprovals: session ? [...session.pending.values()] : [],
+        pendingQuestions: session ? [...session.questions.values()] : [],
+        undoable: session ? [...session.undoable] : [],
+      };
+    });
+  }
+
+  /** Whose chat it is; undefined for an unknown id. */
+  ownerOf(chatId: string): string | undefined {
+    return (this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId))?.ownerUserId;
+  }
+
+  /** A removed user's live chats pass to `to`, as their stored rows already did. */
+  handOver(from: string, to: string): void {
+    for (const session of this.#sessions.values())
+      if (session.row.ownerUserId === from) session.row.ownerUserId = to;
+  }
+
+  /** The chat's status and what it waits for; idle with nothing pending while its agent is not alive. */
+  live(chatId: string): { status: ChatStatus; approvals: PendingApproval[]; questions: PendingQuestion[] } {
+    this.#row(chatId);
+    const session = this.#sessions.get(chatId);
+    return {
+      status: chatStatus(session?.status),
+      approvals: session ? [...session.pending.values()] : [],
+      questions: session ? [...session.questions.values()] : [],
+    };
+  }
+
+  #row(chatId: string): ChatRow {
+    const row = this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId);
+    if (!row) throw new RequestError("This chat no longer exists.");
+    return row;
+  }
+
+  /** Starts the chat's agent, idle, with the stored conversation. */
+  #start(row: ChatRow): ChatSession {
+    row.cwd ??= resolveFolder(this.homeDir);
+    const stored = this.db.listChatMessages(row.id);
+    const session: ChatSession = {
+      row,
+      handle: undefined as unknown as AgentHandle,
+      status: "starting",
+      seq: stored.at(-1)?.seq ?? 0,
+      draft: "",
+      pending: new Map(),
+      questions: new Map(),
+      undoable: new Set(),
+    };
+    this.#sessions.set(row.id, session);
+    // The handle is assigned before any agent callback can need it: the agent reports idle synchronously
+    // and works only after `send`.
+    session.handle = startChat(
+      this.llm,
+      {
+        chatId: row.id,
+        cwd: row.cwd,
+        model: row.model,
+        accountId: row.accountId,
+        history: stored.flatMap((message): ChatHistoryItem[] =>
+          message.role === "user" || message.role === "assistant" || message.role === "context"
+            ? [{ role: message.role, text: message.text, at: message.at, payload: message.payload }]
+            : [],
+        ),
+      },
+      {
+        emit: (event) => this.#record(session, event),
+        raw: () => {},
+        delta: (text) => {
+          session.draft += text;
+          this.listener.delta(row.id, text);
+        },
+        conversation: (change) => this.#keep(session, change),
+      },
+    );
+    return session;
+  }
+
+  #ask(session: ChatSession, text: string): void {
+    const message = this.#append(session, "user", text);
+    session.lastUser = { seq: message.seq, text };
+    session.handle.send(text);
+  }
+
+  #append(
+    session: ChatSession,
+    role: ChatMessageRow["role"],
+    text: string,
+    extra: { model?: string; payload?: unknown; event?: RunEvent } = {},
+  ): ChatMessageRow {
+    const { row } = session;
+    const message: ChatMessageRow = { seq: ++session.seq, at: new Date().toISOString(), role, text };
+    if (extra.model !== undefined) message.model = extra.model;
+    if (extra.event !== undefined) message.event = extra.event;
+    this.db.appendChatMessage(row.id, { ...message, payload: extra.payload });
+    row.updatedAt = message.at;
+    this.db.updateChat(row);
+    if (role !== "context") {
+      // A stored message ends the draft it was written from; clients drop theirs on the same message.
+      session.draft = "";
+      this.listener.message(row.id, { ...message, role });
+    }
+    return message;
+  }
+
+  /** What the agent reports, stored as the chat shows it. */
+  #record(session: ChatSession, event: RunEvent): void {
+    const { row } = session;
+    switch (event.kind) {
+      case "status":
+        session.status = event.status;
+        this.listener.status(row.id, event.status);
+        if (FINAL_STATUSES.includes(event.status) && this.#sessions.get(row.id) === session) {
+          this.#sessions.delete(row.id);
+        }
+        this.listener.changed();
+        return;
+      // Answers arrive whole with the conversation (`#keep`); the model shows on each answer.
+      case "message":
+        return;
+      case "model":
+        session.model = event.provider === undefined ? event.model : `${event.provider}/${event.model}`;
+        return;
+      case "usage":
+        row.inputTokens += event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens;
+        row.outputTokens += event.outputTokens;
+        row.costUsd += event.costUsd ?? 0;
+        row.costIsEstimate ||= event.costIsEstimate;
+        this.db.updateChat(row);
+        this.listener.changed();
+        return;
+      case "error":
+        this.#append(session, "error", event.message);
+        return;
+      case "approval":
+        session.pending.set(event.approvalId, {
+          approvalId: event.approvalId,
+          tool: event.tool,
+          summary: event.summary,
+        });
+        break;
+      case "approval_resolved":
+        session.pending.delete(event.approvalId);
+        break;
+      case "question":
+        session.questions.set(event.questionId, {
+          questionId: event.questionId,
+          question: event.question,
+          options: event.options,
+          allowText: event.allowText,
+        });
+        break;
+      case "question_answered":
+        session.questions.delete(event.questionId);
+        break;
+      case "checkpoint":
+        session.undoable.add(event.checkpointId);
+        break;
+      case "checkpoint_undone":
+        session.undoable.delete(event.checkpointId);
+        break;
+    }
+    this.#append(session, "event", "", { event });
+    if (SUMMARY_EVENTS[event.kind]) this.listener.changed();
+  }
+
+  /** What the model saw, stored so the conversation can be replayed after a restart. */
+  #keep(session: ChatSession, change: ConversationChange): void {
+    if (change.kind === "message" && change.message.role === "user") {
+      const { lastUser } = session;
+      if (lastUser !== undefined && change.message.content !== lastUser.text) {
+        this.db.setChatMessagePayload(session.row.id, lastUser.seq, change.message);
+      }
+      return;
+    }
+    if (change.kind === "message" && change.message.role === "assistant") {
+      const text = change.message.content
+        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+        .join("\n")
+        .trim();
+      this.#append(session, "assistant", text, {
+        model: session.model ?? session.row.model,
+        payload: change.message,
+      });
+      return;
+    }
+    this.#append(session, "context", "", { payload: change });
+  }
+}

@@ -1,0 +1,853 @@
+import { hostname } from "node:os";
+import { join } from "node:path";
+import type { Engine } from "@cockpit/engines";
+import type { WhatsAppLink, WhatsAppLinkEvents } from "@cockpit/gateways";
+import type { Llm, SecretStore } from "@cockpit/llm";
+import {
+  type Ack,
+  ClientMessage,
+  type ClientRequest,
+  type EngineInfo,
+  type GatewayId,
+  type MachineInfo,
+  OWNER_USER_ID,
+  PROTOCOL_VERSION,
+  parseFrame,
+  type ServiceMessage,
+  type ServiceStatus,
+  type WorkspaceState,
+} from "@cockpit/protocol";
+import type { ToolboxOptions } from "@cockpit/voice";
+import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
+import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
+import { CallManager } from "./calls.ts";
+import { ChatManager } from "./chats.ts";
+import type { ServiceDatabase } from "./db.ts";
+import { Devices } from "./devices.ts";
+import type { GatewayServices } from "./gateway.ts";
+import { Inbox } from "./inbox.ts";
+import type { Ledger } from "./ledger.ts";
+import { Machines, type MachinesOptions } from "./machines.ts";
+import { findRepositories, newProject, pathKey } from "./projects.ts";
+import { RemoteAccess, type RemoteOptions } from "./remote.ts";
+import { RequestError, RunManager } from "./runs.ts";
+import { Scheduler } from "./scheduler.ts";
+import { TaskManager } from "./tasks.ts";
+import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
+import { TelegramChannel } from "./telegram.ts";
+import { VoiceService } from "./voice.ts";
+import { WhatsAppChannel } from "./whatsapp.ts";
+import { WorkerLink } from "./worker.ts";
+
+export interface ServiceOptions {
+  /** 0 picks a free port (tests). */
+  port: number;
+  db: ServiceDatabase;
+  version: string;
+  engines: readonly Engine[];
+  /** Folders scanned for git repositories to suggest as projects. */
+  projectRoots: readonly string[];
+  /** Accounts and model access for the cockpit engine and chats; metered by `ledger`. */
+  llm: Llm;
+  /** Where runs start when no folder is chosen: the user's home folder (a temp folder in tests). */
+  homeDir: string;
+  ledger: Ledger;
+  /** Where gateway secrets are kept: the OS credential store (memory in tests). */
+  secrets: SecretStore;
+  /** cockpit's data folder: WhatsApp's session and voice's programs and models live inside. */
+  dataDir: string;
+  /** Telegram Bot API address and long-poll timeout; tests point them at a local fake. */
+  telegram?: { apiBase?: string; pollSeconds?: number };
+  /** A fake Baileys link and a fake Graph API address, for tests. */
+  whatsapp?: {
+    baileys?: (events: WhatsAppLinkEvents, authDir: string) => WhatsAppLink;
+    cloudApiBase?: string;
+  };
+  /** Fixed programs for voice (tests use stubs); found on PATH or downloaded otherwise. */
+  voice?: Omit<ToolboxOptions, "dir">;
+  /** Where the web app is and which tunnel programs to use (tests use a temp folder and stubs). */
+  remote?: RemoteOptions;
+  /** How often joined workers send a heartbeat (tests use a short one). */
+  machines?: MachinesOptions;
+}
+
+export interface RunningService {
+  readonly port: number;
+  /** Stops every live run, then the server. */
+  stop(): Promise<void>;
+}
+
+/** What each WebSocket carries, on either listener. */
+export interface Connection {
+  greeted: boolean;
+  /** Runs whose raw frames this client asked for. */
+  rawRuns: Set<string>;
+  /** Logins this client started; cancelled when it disconnects. */
+  logins: Set<string>;
+  /** The paired device on the remote listener; absent for the computer's own app on loopback. */
+  deviceId?: string;
+  /** The user the device belongs to; absent on loopback, which is the owner. */
+  userId?: string;
+  /** A joined worker's socket on the remote listener (ADR 0016); it speaks the worker protocol only. */
+  workerId?: string;
+}
+
+/** How many recent run folders the state offers to the folder picker. */
+const RECENT_FOLDERS = 12;
+/** Topic every greeted loopback client subscribes to: the computer's own app sees everything. */
+const CLIENTS_TOPIC = "clients";
+/** Close code for a client that speaks another protocol version (4000-4999 is reserved for applications). */
+const CLOSE_PROTOCOL_MISMATCH = 4001;
+/** Close code for a remote client whose device was revoked or whose user was removed. */
+const CLOSE_REVOKED = 4003;
+/**
+ * Pages that may open the loopback WebSocket: the desktop app (Tauri) and the dev server. Browsers let any
+ * website open a WebSocket to 127.0.0.1, so without this check a page the user visits could drive the
+ * service. Programs send no Origin and are let in, as before. A Set, not an object: the Origin header is
+ * untrusted and must never match an inherited property name.
+ */
+const LOCAL_ORIGINS = new Set([
+  "tauri://localhost",
+  "http://tauri.localhost",
+  "https://tauri.localhost",
+  "http://localhost:1420",
+  "http://127.0.0.1:1420",
+]);
+
+export function startService({
+  port,
+  db,
+  version,
+  engines,
+  projectRoots,
+  llm,
+  homeDir,
+  ledger,
+  secrets,
+  dataDir,
+  telegram: telegramOptions,
+  whatsapp: whatsappOptions,
+  voice: voiceOptions,
+  remote: remoteOptions,
+  machines: machinesOptions,
+}: ServiceOptions): RunningService {
+  const startedAt = new Date();
+  let greetedClients = 0;
+  const sockets = new Set<ServerWebSocket<Connection>>();
+  /** Every open WebSocket, greeted or not, so revoking a device closes all of its connections. */
+  const connected = new Set<ServerWebSocket<Connection>>();
+  let engineInfo: EngineInfo[] = engines.map((e) => ({
+    id: e.id,
+    label: e.label,
+    ok: false,
+    reason: "Checking…",
+  }));
+  let repositories = findRepositories(projectRoots);
+
+  const status = (): ServiceStatus => ({
+    serviceVersion: version,
+    startedAt: startedAt.toISOString(),
+    uptimeMs: Date.now() - startedAt.getTime(),
+    database: { schemaVersion: db.schemaVersion, workspaces: db.countWorkspaces() },
+    clients: greetedClients,
+    gateways: [
+      ...(telegram.configured ? ["telegram" as const] : []),
+      ...(whatsapp.configured ? ["whatsapp" as const] : []),
+    ],
+  });
+
+  /** Each user's layout, kept in memory: every state frame carries it, and only `layout_set` changes it. */
+  const layouts = new Map<string, WorkspaceState["layout"]>();
+  const layoutOf = (userId: string) => {
+    if (!layouts.has(userId)) layouts.set(userId, db.getLayout(userId));
+    return layouts.get(userId);
+  };
+
+  /**
+   * The workspace as `actor` may see it (ADR 0015). The owner sees everything; members and viewers see
+   * their own runs and chats, the shared board and the runs of its tasks, their own inbox, spend, budgets
+   * and devices, and only the accounts the owner shares. Gateway and worker settings are the owner's, and
+   * pairing codes go only to the computer's own app.
+   */
+  const state = (actor: Actor): WorkspaceState => {
+    const owner = actor.role === "owner";
+    const mine = owner ? undefined : actor.userId;
+    const projects = db.listProjects();
+    const taken = new Set(projects.map((p) => pathKey(p.path)));
+    const shared = db.sharedAccounts();
+    const layout = layoutOf(actor.userId);
+    const telegramView = telegram.view();
+    const whatsappView = whatsapp.view();
+    return {
+      projects,
+      runs: runs.summaries(mine),
+      engines: engineInfo,
+      suggestions: owner ? repositories.filter((path) => !taken.has(pathKey(path))) : [],
+      homeDir,
+      recentFolders: db.recentFolders(RECENT_FOLDERS, mine),
+      providers: providerViews(llm),
+      accounts: llm
+        .accounts()
+        .filter((a) => owner || shared.has(a.id))
+        .map((a) => ({ ...a, shared: shared.has(a.id) })),
+      chats: chats.summaries(mine),
+      ...(layout === undefined ? {} : { layout }),
+      budgets: ledger.budgets(mine),
+      spendToday: ledger.spendToday(mine),
+      schedules: owner ? scheduler.views() : [],
+      telegram: owner
+        ? telegramView
+        : { state: telegramView.state, notify: telegramView.notify, voiceReplies: false },
+      whatsapp: owner
+        ? whatsappView
+        : { state: whatsappView.state, selfChat: false, notify: whatsappView.notify, voiceReplies: false },
+      voice: voice.view(),
+      tasks: tasks.views(),
+      inbox: inbox.items(actor.userId),
+      inboxUnread: inbox.unread(actor.userId),
+      remote: remote.view(actor.local, mine),
+      team: team.view(actor),
+      machines: owner ? machines.view(actor.local) : { list: [] },
+      worker: owner ? worker.view() : { state: "off" },
+    };
+  };
+  const logins = new LoginRelay(llm);
+
+  /** The model list depends on accounts; recomputed (local servers are queried) only when accounts change. */
+  let modelsCache: Promise<ServiceMessage> | undefined;
+  const modelsMessage = () => {
+    modelsCache ??= llm
+      .models()
+      .then((models): ServiceMessage => ({ type: "models", models }))
+      .catch((error: unknown): ServiceMessage => {
+        console.error("Listing models failed:", error);
+        return { type: "models", models: [] };
+      });
+    return modelsCache;
+  };
+  const accountsChanged = () => {
+    modelsCache = undefined;
+    publishState();
+    void modelsMessage().then(publish);
+  };
+
+  const send = (ws: ServerWebSocket<Connection>, message: ServiceMessage) => ws.send(JSON.stringify(message));
+  /** Who a socket acts for: the owner on loopback, else its device's user; undefined once they were removed. */
+  const actorOf = (ws: ServerWebSocket<Connection>): Actor | undefined =>
+    ws.data.userId === undefined ? LOCAL_OWNER : team.actor(ws.data.userId);
+  /**
+   * To every greeted client that may see it: the computer's own app always, a remote one when `visible`
+   * says so for its user (everyone without it).
+   */
+  const publish = (message: ServiceMessage, visible?: (actor: Actor) => boolean) => {
+    const frame = JSON.stringify(message);
+    server.publish(CLIENTS_TOPIC, frame);
+    for (const ws of sockets) {
+      if (ws.data.userId === undefined) continue;
+      const actor = actorOf(ws);
+      if (actor && (!visible || visible(actor))) ws.send(frame);
+    }
+  };
+  const runVisible = (runId: string) => (actor: Actor) =>
+    team.canSeeRun(actor, { id: runId, ownerUserId: runs.ownerOf(runId) ?? OWNER_USER_ID });
+  const chatVisible = (chatId: string) => (actor: Actor) =>
+    team.canSeeChat(actor, chats.ownerOf(chatId) ?? OWNER_USER_ID);
+  /** Gateways are the owner's channels: they hear about the owner's runs, chats and items only. */
+  const ownersRun = (runId: string) => runs.ownerOf(runId) === OWNER_USER_ID;
+  const ownersChat = (chatId: string) => chats.ownerOf(chatId) === OWNER_USER_ID;
+
+  // Coalesces bursts (a usage event right after a status change) into one state frame per user.
+  let stateQueued = false;
+  const publishState = () => {
+    if (stateQueued) return;
+    stateQueued = true;
+    queueMicrotask(() => {
+      stateQueued = false;
+      server.publish(
+        CLIENTS_TOPIC,
+        JSON.stringify({ type: "state", state: state(LOCAL_OWNER) } satisfies ServiceMessage),
+      );
+      const frames = new Map<string, string>();
+      for (const ws of sockets) {
+        const actor = ws.data.userId === undefined ? undefined : actorOf(ws);
+        if (!actor) continue;
+        let frame = frames.get(actor.userId);
+        if (frame === undefined) {
+          frame = JSON.stringify({ type: "state", state: state(actor) } satisfies ServiceMessage);
+          frames.set(actor.userId, frame);
+        }
+        ws.send(frame);
+      }
+    });
+  };
+
+  const team = new Team(db, publishState);
+  const machines = new Machines(db, publishState, machinesOptions);
+
+  const runs = new RunManager(
+    db,
+    engines,
+    {
+      event: (runId, stored) => {
+        publish({ type: "run_event", runId, ...stored }, runVisible(runId));
+        // Gateways first: they ask the scheduler whether a run's result is a schedule's to report.
+        if (ownersRun(runId)) for (const gateway of gateways()) gateway.runEvent(runId, stored.event);
+        scheduler.runEvent(runId, stored.event);
+        tasks.runEvent(runId, stored.event);
+        inbox.runEvent(runId, stored.event);
+        // A run the main service forwarded to this computer reports back to it.
+        worker.runEvent(runId, stored.event);
+      },
+      raw: (runId, line) => {
+        for (const ws of sockets) if (ws.data.rawRuns.has(runId)) send(ws, { type: "run_raw", runId, line });
+        worker.runRaw(runId, line);
+      },
+      changed: publishState,
+    },
+    homeDir,
+    machines,
+  );
+
+  const chats = new ChatManager(
+    db,
+    llm,
+    {
+      message: (chatId, message) => {
+        publish({ type: "chat_message", chatId, message }, chatVisible(chatId));
+        if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatMessage(chatId, message);
+        scheduler.chatMessage(chatId, message);
+        inbox.chatMessage(chatId, message);
+        calls.chatMessage(chatId, message);
+      },
+      delta: (chatId, text) => {
+        publish({ type: "chat_delta", chatId, text }, chatVisible(chatId));
+        if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatDelta(chatId, text);
+        calls.chatDelta(chatId, text);
+      },
+      deleted: (chatId) => {
+        // Only an id: whoever held the chat drops it.
+        publish({ type: "chat_deleted", chatId });
+        inbox.chatDeleted(chatId);
+        calls.chatDeleted(chatId);
+      },
+      status: (chatId, chatStatus) => {
+        if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatStatus(chatId, chatStatus);
+        scheduler.chatStatus(chatId, chatStatus);
+        calls.chatStatus(chatId, chatStatus);
+      },
+      changed: publishState,
+    },
+    homeDir,
+  );
+
+  const inbox = new Inbox(
+    db,
+    llm,
+    {
+      changed: publishState,
+      added: (item, userId) => {
+        if (userId === OWNER_USER_ID) for (const gateway of gateways()) gateway.inboxItem(item);
+      },
+    },
+    ledger.budgets(),
+  );
+
+  const tasks = new TaskManager(
+    db,
+    { startRun: (params) => runs.start(params) },
+    inbox,
+    { changed: publishState },
+    homeDir,
+  );
+
+  const scheduler = new Scheduler(
+    db,
+    {
+      startRun: (params) => runs.start(params),
+      stopRun: (runId) => runs.stop(runId),
+      createChat: (params) => chats.create(params),
+      sendChat: (chatId, text) => chats.send({ chatId, text }),
+      startTask: (params, scheduleId) => tasks.create(params, scheduleId),
+    },
+    {
+      changed: publishState,
+      result: (schedule, fire) => inbox.scheduleResult(schedule, fire),
+    },
+  );
+
+  const gatewayChanged = () => {
+    publishState();
+    publish({ type: "status", status: status() });
+  };
+  const voice = new VoiceService(db, { dir: join(dataDir, "voice"), ...voiceOptions }, publishState);
+  const services: GatewayServices = {
+    db,
+    runs,
+    chats,
+    ledger,
+    scheduler,
+    voice,
+    homeDir,
+    version,
+    startedAt,
+  };
+  const telegram = new TelegramChannel({ services, secrets, changed: gatewayChanged, ...telegramOptions });
+  const whatsapp = new WhatsAppChannel({
+    services,
+    secrets,
+    dir: join(dataDir, "whatsapp"),
+    changed: gatewayChanged,
+    ...whatsappOptions,
+  });
+  const gateways = () => [telegram.gateway, whatsapp.gateway];
+  const channel = (id: GatewayId) => (id === "telegram" ? telegram : whatsapp);
+
+  const calls = new CallManager({
+    chats,
+    transcribe: (wav) => voice.transcribe(wav, "audio/wav"),
+    speak: (text) => voice.wav(text),
+  });
+  const devices = new Devices(db, publishState);
+  const worker = new WorkerLink({
+    db,
+    secrets,
+    runs,
+    changed: publishState,
+    info: (): MachineInfo => ({
+      version,
+      engines: engineInfo,
+      homeDir,
+      projects: db.listProjects().map(({ name, path }) => ({ name, path })),
+      recentFolders: db.recentFolders(RECENT_FOLDERS),
+    }),
+  });
+
+  ledger.onChange = () => {
+    publishState();
+    inbox.budgetsChanged(ledger.budgets());
+  };
+  ledger.start();
+
+  const interrupted = db.interruptLiveRuns(startedAt.toISOString());
+  if (interrupted.length > 0)
+    console.log(`Marked ${interrupted.length} run(s) from the last session as interrupted.`);
+  tasks.interrupted(interrupted);
+
+  void Promise.all(
+    engines.map(async (engine): Promise<EngineInfo> => {
+      try {
+        return { id: engine.id, label: engine.label, ...(await engine.available()) };
+      } catch (error) {
+        return { id: engine.id, label: engine.label, ok: false, reason: String(error) };
+      }
+    }),
+  ).then((info) => {
+    engineInfo = info;
+    publishState();
+  });
+
+  /** Runs one request for `actor`; returns the id of what it created, or what a voice request answers. */
+  const handle = async (
+    ws: ServerWebSocket<Connection>,
+    actor: Actor,
+    request: ClientRequest,
+  ): Promise<string | Pick<Ack, "text" | "audio"> | undefined> => {
+    team.authorize(actor, request);
+    switch (request.type) {
+      case "project_add": {
+        const project = newProject(request.path, db.listProjects());
+        db.addProject(project);
+        repositories = findRepositories(projectRoots);
+        publishState();
+        return project.id;
+      }
+      case "project_remove":
+        // A project is a saved folder: removing it ungroups its runs and leaves them, and their folder, alone.
+        db.removeProject(request.projectId);
+        publishState();
+        return undefined;
+      case "run_start":
+        return runs.start({ ...request, ownerUserId: actor.userId });
+      case "run_send":
+        runs.send(request.runId, request.text);
+        return undefined;
+      case "run_answer":
+        runs.answer(request.runId, request.approvalId, { allow: request.allow, message: request.message });
+        return undefined;
+      case "run_reply_question":
+        runs.reply(request.runId, request.questionId, request.answer);
+        return undefined;
+      case "run_undo":
+        await runs.undo(request.runId, request.checkpointId);
+        return undefined;
+      case "run_stop":
+        await runs.stop(request.runId);
+        return undefined;
+      case "run_open":
+        send(ws, { type: "run_history", runId: request.runId, events: db.listEvents(request.runId) });
+        return undefined;
+      case "raw_watch":
+        if (request.on) ws.data.rawRuns.add(request.runId);
+        else ws.data.rawRuns.delete(request.runId);
+        return undefined;
+      case "account_add_key":
+        await llm.addApiKey(request);
+        accountsChanged();
+        return undefined;
+      case "account_add_local":
+        await llm.addLocal(request);
+        accountsChanged();
+        return undefined;
+      case "account_login": {
+        const loginId = logins.start(
+          request,
+          (id, event) => send(ws, { type: "login_event", loginId: id, event }),
+          (id, result) => {
+            ws.data.logins.delete(id);
+            send(ws, { type: "login_done", loginId: id, ...result });
+            if (result.ok) accountsChanged();
+          },
+        );
+        ws.data.logins.add(loginId);
+        return loginId;
+      }
+      case "login_answer":
+        logins.answer(request.loginId, request.promptId, request.value);
+        return undefined;
+      case "login_cancel":
+        logins.cancel(request.loginId);
+        return undefined;
+      case "account_remove":
+        await llm.remove(request.accountId);
+        accountsChanged();
+        return undefined;
+      case "account_move":
+        llm.reorder(request.accountId, request.position);
+        publishState();
+        return undefined;
+      case "rotation_set":
+        llm.setRotation(request.provider, request.mode);
+        publishState();
+        return undefined;
+      case "account_share":
+        if (!llm.accounts().some((a) => a.id === request.accountId))
+          throw new RequestError("This account no longer exists.");
+        db.setAccountShared(request.accountId, request.shared);
+        publishState();
+        return undefined;
+      case "open_external":
+        openExternal(request.url);
+        return undefined;
+      case "chat_create":
+        return chats.create({ ...request, ownerUserId: actor.userId });
+      case "chat_send":
+        await chats.send(request);
+        return undefined;
+      case "chat_stop":
+        await chats.stop(request.chatId);
+        return undefined;
+      case "chat_open":
+        send(ws, { type: "chat_history", chatId: request.chatId, ...chats.open(request.chatId) });
+        return undefined;
+      case "chat_rename":
+        chats.rename(request.chatId, request.title);
+        return undefined;
+      case "chat_delete":
+        await chats.delete(request.chatId);
+        return undefined;
+      case "chat_answer":
+        chats.answer(request.chatId, request.approvalId, { allow: request.allow, message: request.message });
+        return undefined;
+      case "chat_reply_question":
+        chats.reply(request.chatId, request.questionId, request.answer);
+        return undefined;
+      case "chat_undo":
+        await chats.undo(request.chatId, request.checkpointId);
+        return undefined;
+      case "layout_set":
+        db.setLayout(actor.userId, request.layout);
+        layouts.set(actor.userId, request.layout);
+        publishState();
+        return undefined;
+      case "ledger_query":
+        if (request.from > request.to) throw new RequestError("The first day comes after the last one.");
+        send(ws, {
+          type: "ledger_report",
+          report: ledger.report(request.from, request.to, actor.role === "owner" ? undefined : actor.userId),
+        });
+        return undefined;
+      case "budget_set":
+        ledger.setBudget(request.budget);
+        return undefined;
+      case "budget_remove":
+        ledger.removeBudget(request.budgetId);
+        return undefined;
+      case "telegram_set_token":
+        await telegram.setToken(request.token);
+        return undefined;
+      case "telegram_remove":
+        await telegram.remove();
+        return undefined;
+      case "gateway_pair":
+        channel(request.gateway).pair();
+        return undefined;
+      case "gateway_unpair":
+        channel(request.gateway).unpair();
+        return undefined;
+      case "gateway_test":
+        await channel(request.gateway).gateway.test();
+        return undefined;
+      case "gateway_notify":
+        channel(request.gateway).setNotify(request.notify);
+        return undefined;
+      case "gateway_voice_replies":
+        channel(request.gateway).setVoiceReplies(request.on);
+        return undefined;
+      case "whatsapp_connect":
+        await whatsapp.connect(request.connect);
+        return undefined;
+      case "whatsapp_remove":
+        await whatsapp.remove();
+        return undefined;
+      case "voice_set":
+        voice.set(request);
+        return undefined;
+      case "voice_prepare":
+        await voice.prepare();
+        return undefined;
+      case "voice_transcribe":
+        return { text: await voice.transcribe(Buffer.from(request.audio, "base64"), request.mime) };
+      case "voice_speak": {
+        const spoken = await voice.speak(request.text);
+        return { audio: { mime: spoken.mime, data: Buffer.from(spoken.bytes).toString("base64") } };
+      }
+      case "voice_test":
+        return { text: await voice.test() };
+      case "schedule_set":
+        scheduler.set(request.schedule);
+        return undefined;
+      case "schedule_remove":
+        scheduler.remove(request.scheduleId);
+        return undefined;
+      case "schedule_run_now":
+        return scheduler.runNow(request.scheduleId);
+      case "task_set":
+        tasks.set(request.task, undefined, actor.userId);
+        return undefined;
+      case "task_move":
+        tasks.move(request.taskId, request.status);
+        return undefined;
+      case "task_remove":
+        tasks.remove(request.taskId);
+        return undefined;
+      case "task_start":
+        return tasks.start(request.taskId, actor.role === "owner" ? undefined : actor.userId);
+      case "inbox_read":
+        inbox.read(request.itemIds, request.read);
+        return undefined;
+      case "inbox_archive":
+        inbox.archive(request.itemIds, request.archived);
+        return undefined;
+      case "remote_set":
+        await remote.set(request);
+        return undefined;
+      case "remote_pair":
+        if (request.userId !== undefined && !team.has(request.userId))
+          throw new RequestError("This person is no longer on the team.");
+        await remote.pair(request.baseUrl, request.userId);
+        return undefined;
+      case "remote_revoke":
+        if (!devices.revoke(request.deviceId)) throw new RequestError("This device is no longer paired.");
+        for (const socket of connected)
+          if (socket.data.deviceId === request.deviceId) socket.close(CLOSE_REVOKED, "device revoked");
+        return undefined;
+      case "remote_tunnel":
+        remote.tunnel(request.on);
+        return undefined;
+      case "team_invite": {
+        // Checked first, so no user is created that cannot pair a device.
+        const base = remote.baseUrl(request.baseUrl);
+        const user = team.invite(request.name, request.role);
+        await remote.pair(base, user.id);
+        return user.id;
+      }
+      case "team_set_role":
+        team.setRole(request.userId, request.role);
+        return undefined;
+      case "team_remove":
+        team.remove(request.userId);
+        devices.forgetUser(request.userId);
+        runs.handOver(request.userId, OWNER_USER_ID);
+        chats.handOver(request.userId, OWNER_USER_ID);
+        layouts.delete(request.userId);
+        for (const socket of connected)
+          if (socket.data.userId === request.userId) socket.close(CLOSE_REVOKED, "user removed");
+        return undefined;
+      case "team_share_engines":
+        team.setSharedEngines(request.engines);
+        return undefined;
+      case "worker_pair":
+        machines.openPairing(remote.baseUrl(request.baseUrl));
+        return undefined;
+      case "worker_remove":
+        machines.remove(request.workerId);
+        return undefined;
+      case "worker_join":
+        await worker.join(request.url, request.code, request.name ?? hostname());
+        return undefined;
+      case "worker_leave":
+        await worker.leave();
+        return undefined;
+      case "call_start":
+        if (!voice.canTranscribe())
+          throw new RequestError("Speech to text is not downloaded yet: Gateways › Voice › Download.");
+        return calls.start(request.chatId, ws, (callId, event) =>
+          send(ws, { type: "call_event", callId, event }),
+        );
+      case "call_audio":
+        calls.audio(request.callId, ws, Buffer.from(request.audio, "base64"), request.final);
+        return undefined;
+      case "call_barge":
+        calls.barge(request.callId, ws);
+        return undefined;
+      case "call_end":
+        calls.end(request.callId, ws);
+        return undefined;
+    }
+  };
+
+  /** One set of handlers for both listeners; a remote socket carries its device's id and user. */
+  const websocket: WebSocketHandler<Connection> = {
+    // A recording from the mic button arrives as one base64 frame.
+    maxPayloadLength: 24 * 1024 * 1024,
+    open(ws) {
+      connected.add(ws);
+    },
+    async message(ws, raw) {
+      if (ws.data.deviceId !== undefined) devices.seen(ws.data.deviceId);
+      const message = typeof raw === "string" ? parseFrame(ClientMessage, raw) : undefined;
+      if (!message) {
+        send(ws, { type: "error", code: "bad_frame", message: "Frame is not a valid client message." });
+        return;
+      }
+      if (message.type === "hello") {
+        if (message.protocolVersion !== PROTOCOL_VERSION) {
+          send(ws, {
+            type: "error",
+            code: "protocol_mismatch",
+            message: `Service speaks protocol v${PROTOCOL_VERSION}, client sent v${message.protocolVersion}.`,
+          });
+          ws.close(CLOSE_PROTOCOL_MISMATCH, "protocol mismatch");
+          return;
+        }
+        if (ws.data.greeted) return;
+        const actor = actorOf(ws);
+        if (!actor) {
+          ws.close(CLOSE_REVOKED, "user removed");
+          return;
+        }
+        ws.data.greeted = true;
+        greetedClients++;
+        sockets.add(ws);
+        send(ws, { type: "welcome", protocolVersion: PROTOCOL_VERSION, status: status() });
+        send(ws, { type: "state", state: state(actor) });
+        void modelsMessage().then((models) => send(ws, models));
+        // Remote clients get only what their user may see, frame by frame (`publish`).
+        if (ws.data.userId === undefined) ws.subscribe(CLIENTS_TOPIC);
+        publish({ type: "status", status: status() });
+        return;
+      }
+      if (!ws.data.greeted) {
+        send(ws, { type: "error", code: "not_greeted", message: "Send hello first." });
+        return;
+      }
+      if (message.type === "ping") {
+        send(ws, { type: "pong", id: message.id });
+        return;
+      }
+      try {
+        const actor = actorOf(ws);
+        if (!actor) throw new RequestError("This person is no longer on the team.");
+        const result = await handle(ws, actor, message);
+        send(ws, {
+          type: "ack",
+          id: message.id,
+          ok: true,
+          ...(typeof result === "string" ? { createdId: result } : result),
+        });
+      } catch (error) {
+        if (!(error instanceof RequestError)) console.error(`Request ${message.type} failed:`, error);
+        const text = error instanceof RequestError ? error.message : "The service hit an unexpected error.";
+        send(ws, { type: "ack", id: message.id, ok: false, error: text });
+      }
+    },
+    close(ws) {
+      connected.delete(ws);
+      calls.closed(ws);
+      if (!ws.data.greeted) return;
+      for (const loginId of ws.data.logins) logins.cancel(loginId);
+      greetedClients--;
+      sockets.delete(ws);
+      if (ws.data.userId === undefined) ws.unsubscribe(CLIENTS_TOPIC);
+      publish({ type: "status", status: status() });
+    },
+  };
+
+  const remote = new RemoteAccess({
+    db,
+    devices,
+    machines,
+    websocket,
+    socketData: (device) => ({
+      greeted: false,
+      rawRuns: new Set(),
+      logins: new Set(),
+      deviceId: device.id,
+      userId: device.userId,
+    }),
+    workerSocketData: (workerId) => ({ greeted: false, rawRuns: new Set(), logins: new Set(), workerId }),
+    webhook: { path: () => whatsapp.webhookPath(), handle: (request) => whatsapp.handleWebhook(request) },
+    changed: publishState,
+    options: remoteOptions ?? {},
+  });
+
+  const server: Server<Connection> = Bun.serve<Connection>({
+    // Loopback, unauthenticated: the computer's own app. Devices reach the service through `remote`.
+    hostname: "127.0.0.1",
+    port,
+    fetch(request, server) {
+      // Meta's webhook for the WhatsApp Cloud API; it reaches this loopback address through a tunnel.
+      if (new URL(request.url).pathname === whatsapp.webhookPath()) return whatsapp.handleWebhook(request);
+      const origin = request.headers.get("origin");
+      if (origin !== null && !LOCAL_ORIGINS.has(origin))
+        return new Response("This page may not connect to cockpit.", { status: 403 });
+      if (server.upgrade(request, { data: { greeted: false, rawRuns: new Set(), logins: new Set() } }))
+        return undefined;
+      return new Response("cockpit service: connect over WebSocket", { status: 426 });
+    },
+    websocket,
+  });
+
+  // Started once the server exists: both may publish frames at once.
+  scheduler.start();
+  voice.start();
+  remote.start();
+  machines.start();
+  void telegram.start();
+  void whatsapp.start();
+  void worker.start();
+
+  return {
+    port: server.port ?? port,
+    stop: async () => {
+      logins.cancelAll();
+      calls.stopAll();
+      scheduler.stop();
+      voice.stop();
+      machines.stop();
+      await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);
+      await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
+      await Promise.all([remote.stop(), server.stop(true)]);
+    },
+  };
+}

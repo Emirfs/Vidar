@@ -1,0 +1,329 @@
+/** Fakes and a WebSocket client for the service's tests: engines, accounts and models without real agents. */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Engine, RunSink } from "@cockpit/engines";
+import type { Account, AssistantMessage, CallRequest, Llm, ModelCall } from "@cockpit/llm";
+import { memorySecretStore } from "@cockpit/llm";
+import { PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
+import type { ServiceDatabase } from "./db.ts";
+import { Ledger } from "./ledger.ts";
+import { type RunningService, type ServiceOptions, startService } from "./server.ts";
+
+/** What the fake model saw and what it will answer. */
+export interface FakeModel {
+  /** Every call that reached the accounts, after the ledger's budget checks. */
+  calls: CallRequest[];
+  /** Answers the model gives before it falls back to echoing. */
+  script: AssistantMessage[];
+}
+
+export const hello = { type: "hello", protocolVersion: PROTOCOL_VERSION, client: "web" };
+
+/**
+ * A service on `db` with the fake engines and model, home in `dir`, and a ledger that reads logs from
+ * `dir/claude` and `dir/omp`.
+ */
+export function startTestService(
+  db: ServiceDatabase,
+  dir: string,
+  model: FakeModel,
+  options: Pick<ServiceOptions, "telegram" | "whatsapp" | "voice" | "remote" | "machines"> & {
+    secrets?: ServiceOptions["secrets"];
+  } = {},
+): { service: RunningService; ledger: Ledger } {
+  const accounts = fakeLlm(model);
+  const ledger = new Ledger(db, accounts, [
+    { kind: "claude-code", root: join(dir, "claude") },
+    { kind: "omp", root: join(dir, "omp") },
+  ]);
+  const service = startService({
+    port: 0,
+    db,
+    version: "0.0.0-test",
+    engines: [fakeEngine(), askingEngine()],
+    projectRoots: [],
+    llm: ledger.meter(accounts),
+    homeDir: dir,
+    ledger,
+    secrets: options.secrets ?? memorySecretStore(),
+    dataDir: join(dir, "data"),
+    ...(options.telegram ? { telegram: options.telegram } : {}),
+    ...(options.whatsapp ? { whatsapp: options.whatsapp } : {}),
+    // No real cloudflared or Tailscale is looked for or run in a test.
+    remote: options.remote ?? { tunnels: { cloudflared: null, tailscale: null } },
+    ...(options.machines ? { machines: options.machines } : {}),
+    // Without stubs, voice finds nothing: no real PowerShell, ffmpeg or whisper runs in a test.
+    voice: options.voice ?? { platform: "linux", which: () => null },
+  });
+  return { service, ledger };
+}
+
+/**
+ * A scripted engine: every prompt asks for one approval, then answers "ok" after it is granted.
+ * Lets the tests drive the full run lifecycle without a real agent.
+ */
+export function fakeEngine(): Engine {
+  return {
+    id: "claude",
+    label: "Fake",
+    available: async () => ({ ok: true, version: "test" }),
+    start(run, sink: RunSink) {
+      let turn = 0;
+      const ask = () => {
+        turn++;
+        sink.emit({ kind: "status", status: "working" });
+        sink.emit({ kind: "approval", approvalId: `a${turn}`, tool: "Bash", summary: "echo hi", input: {} });
+        sink.emit({ kind: "status", status: "waiting" });
+      };
+      queueMicrotask(() => {
+        sink.emit({ kind: "status", status: "starting" });
+        ask();
+      });
+      return {
+        send: () => ask(),
+        answer: (approvalId, decision) => {
+          sink.emit({ kind: "approval_resolved", approvalId, allowed: decision.allow });
+          sink.emit({
+            kind: "message",
+            role: "assistant",
+            text: decision.allow ? `ok in ${run.cwd}` : "denied",
+          });
+          sink.emit({
+            kind: "usage",
+            model: "fake-1",
+            inputTokens: 10,
+            outputTokens: 5,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            costUsd: 0.01,
+            costIsEstimate: true,
+          });
+          sink.emit({ kind: "status", status: "idle" });
+        },
+        stop: async () => sink.emit({ kind: "status", status: "done" }),
+      };
+    },
+  };
+}
+
+/**
+ * A scripted engine with questions and checkpoints, like cockpit's own: it asks one question, and the
+ * answer ends the turn with a checkpoint that `undo` can take back once.
+ */
+export function askingEngine(): Engine {
+  return {
+    id: "cockpit",
+    label: "Fake cockpit",
+    available: async () => ({ ok: true }),
+    start(_run, sink: RunSink) {
+      let undone = false;
+      queueMicrotask(() => {
+        sink.emit({ kind: "status", status: "starting" });
+        sink.emit({ kind: "status", status: "working" });
+        sink.emit({ kind: "status", status: "waiting" });
+        sink.emit({
+          kind: "question",
+          questionId: "q1",
+          question: "Which one?",
+          options: ["A", "B"],
+          allowText: false,
+        });
+      });
+      return {
+        send: () => {},
+        answer: () => {},
+        reply: (questionId, answer) => {
+          sink.emit({ kind: "question_answered", questionId, answer });
+          sink.emit({ kind: "status", status: "working" });
+          sink.emit({
+            kind: "checkpoint",
+            checkpointId: "cp1",
+            turn: 1,
+            files: [{ path: "a.txt", change: "modified" }],
+          });
+          sink.emit({ kind: "status", status: "idle" });
+        },
+        undo: async (checkpointId) => {
+          if (checkpointId !== "cp1" || undone) throw new Error("These changes were already undone.");
+          undone = true;
+          sink.emit({ kind: "checkpoint_undone", checkpointId });
+        },
+        stop: async () => sink.emit({ kind: "status", status: "done" }),
+      };
+    },
+  };
+}
+
+/**
+ * Accounts without a real provider. `login` asks for one code and creates an account from the
+ * answer, so the tests can drive a full login round trip through the WebSocket. `call` answers with
+ * the next message queued in `script`, else with "echo: <last user message> (<messages sent>)".
+ */
+export function fakeLlm(model: FakeModel): Llm {
+  const accounts: Account[] = [];
+  const unsupported = () => {
+    throw new Error("not used in these tests");
+  };
+  return {
+    providers: () => [{ id: "anthropic", name: "Anthropic", methods: ["api_key", "oauth"] }],
+    accounts: () => accounts,
+    models: async () => [],
+    addApiKey: unsupported,
+    addLocal: unsupported,
+    async login(params, interaction) {
+      interaction.notify({ type: "auth_url", url: "https://example.com/authorize" });
+      const code = await interaction.prompt({ type: "manual_code", message: "Paste the code" });
+      if (code !== "good") throw new Error("That code was rejected.");
+      const account: Account = {
+        id: `acc-${accounts.length + 1}`,
+        provider: params.provider,
+        label: params.label,
+        kind: "oauth",
+        order: accounts.length,
+        createdAt: new Date().toISOString(),
+      };
+      accounts.push(account);
+      return account;
+    },
+    remove: async () => {},
+    reorder: () => {},
+    setRotation: () => {},
+    rotation: () => "failover",
+    price: () => undefined,
+    call(request): ModelCall {
+      model.calls.push(request);
+      const last = request.context.messages.at(-1);
+      const text = `echo: ${typeof last?.content === "string" ? last.content : ""} (${request.context.messages.length})`;
+      const message: AssistantMessage = model.script.shift() ?? {
+        role: "assistant",
+        content: [{ type: "text", text }],
+        api: "openai-completions",
+        provider: "fake",
+        model: "echo-1",
+        usage: {
+          input: 10,
+          output: 5,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 15,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.01 },
+        },
+        stopReason: "stop",
+        timestamp: Date.now(),
+      };
+      return {
+        events: (async function* () {})(),
+        result: async () => message,
+        account: () => undefined,
+      };
+    },
+  };
+}
+
+/**
+ * A test client that queues every frame so assertions can await the next one of a given type. `target` is
+ * the loopback port or a full `ws://` address (the remote listener), opened with `headers`.
+ */
+export async function connect(target: number | string, headers?: Record<string, string>) {
+  const url = typeof target === "number" ? `ws://127.0.0.1:${target}` : target;
+  const socket = headers ? new WebSocket(url, { headers }) : new WebSocket(url);
+  const inbox: ServiceMessage[] = [];
+  let wake: (() => void) | undefined;
+  socket.addEventListener("message", (event) => {
+    inbox.push(JSON.parse(String(event.data)) as ServiceMessage);
+    wake?.();
+  });
+  const closed = Promise.withResolvers<number>();
+  socket.addEventListener("close", (event) => closed.resolve(event.code));
+  const opened = Promise.withResolvers<void>();
+  socket.addEventListener("open", () => opened.resolve());
+  await opened.promise;
+  let nextId = 0;
+  const client = {
+    send: (frame: unknown) => socket.send(typeof frame === "string" ? frame : JSON.stringify(frame)),
+    /** Resolves with the next queued frame of `type` that matches `where`, dropping earlier frames of that type. */
+    async next<T extends ServiceMessage["type"]>(
+      type: T,
+      where: (m: Extract<ServiceMessage, { type: T }>) => boolean = () => true,
+    ): Promise<Extract<ServiceMessage, { type: T }>> {
+      for (;;) {
+        const index = inbox.findIndex(
+          (m) => m.type === type && where(m as Extract<ServiceMessage, { type: T }>),
+        );
+        if (index >= 0) {
+          const found = inbox[index] as Extract<ServiceMessage, { type: T }>;
+          // Earlier frames of this type are stale by now: a later wait must not match them.
+          for (let i = index; i >= 0; i--) if (inbox[i]?.type === type) inbox.splice(i, 1);
+          return found;
+        }
+        const { promise, resolve } = Promise.withResolvers<void>();
+        wake = resolve;
+        await promise;
+      }
+    },
+    /** Whether a frame of `type` matching `where` is queued now; takes nothing off the queue. */
+    holds<T extends ServiceMessage["type"]>(
+      type: T,
+      where: (m: Extract<ServiceMessage, { type: T }>) => boolean = () => true,
+    ): boolean {
+      return inbox.some((m) => m.type === type && where(m as Extract<ServiceMessage, { type: T }>));
+    },
+    /** Sends a request and returns its ack. */
+    async request(frame: Record<string, unknown>) {
+      const id = String(++nextId);
+      client.send({ ...frame, id });
+      return client.next("ack", (a) => a.id === id);
+    },
+    close: () => socket.close(),
+    closed: closed.promise,
+  };
+  return client;
+}
+
+/**
+ * Stub programs for voice, as Bun scripts in `dir`: "PowerShell" writes `SPOKEN:<text>` as the WAV, "ffmpeg"
+ * copies its input with a `converted:` mark, and "whisper" hears whatever follows `SPOKEN:` in its input.
+ * So audio made of the bytes `SPOKEN:hello` transcribes to "hello", and speaking then transcribing round-trips.
+ * The base model is put in place, so nothing downloads.
+ */
+export function voiceStubs(dir: string): NonNullable<ServiceOptions["voice"]> {
+  mkdirSync(join(dir, "stubs"), { recursive: true });
+  const stub = (name: string, body: string) => {
+    const path = join(dir, "stubs", `${name}.ts`);
+    writeFileSync(
+      path,
+      [
+        `import { readFileSync, writeFileSync } from "node:fs";`,
+        `const args = process.argv.slice(2);`,
+        `const after = (flag: string) => args[args.indexOf(flag) + 1] ?? "";`,
+        body,
+      ].join("\n"),
+    );
+    return [process.execPath, path];
+  };
+  const models = join(dir, "data", "voice", "models");
+  mkdirSync(models, { recursive: true });
+  writeFileSync(join(models, "ggml-base.bin"), "");
+  return {
+    platform: "win32",
+    which: () => null,
+    ffmpeg: stub(
+      "ffmpeg",
+      `writeFileSync(args.at(-1) as string, "converted:" + readFileSync(after("-i"), "utf8"));`,
+    ),
+    whisper: stub(
+      "whisper",
+      `writeFileSync(after("-of") + ".txt", readFileSync(after("-f"), "utf8").split("SPOKEN:")[1] ?? "");`,
+    ),
+    powershell: stub(
+      "powershell",
+      `const script = Buffer.from(after("-EncodedCommand"), "base64").toString("utf16le");
+       if (script.includes("GetInstalledVoices")) console.log("Microsoft Zira Desktop\\ten-US");
+       else {
+         const path = /-LiteralPath '((?:[^']|'')+)'/.exec(script)?.[1]?.replaceAll("''", "'") ?? "";
+         const job = JSON.parse(readFileSync(path, "utf8"));
+         writeFileSync(job.out, "SPOKEN:" + job.text);
+       }`,
+    ),
+  };
+}

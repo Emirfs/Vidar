@@ -1,0 +1,65 @@
+/**
+ * Chats: conversations with cockpit's agent through cockpit's accounts. A chat works in a folder (home
+ * unless the user picks another) with the same tools, approvals, questions, plan and checkpoints as a
+ * run of the `cockpit` engine; unlike a run it never ends and can be continued, with any model, at any time.
+ */
+import { z } from "zod";
+import { PendingApproval, PendingQuestion, RunEvent } from "./runs.ts";
+
+/**
+ * working: the agent is answering · waiting: an approval or a question needs the user · idle: the chat
+ * takes the next message.
+ */
+export const ChatStatus = z.enum(["idle", "working", "waiting"]);
+export type ChatStatus = z.infer<typeof ChatStatus>;
+
+export const ChatSummary = z.object({
+  id: z.string(),
+  /** First line of the first message until the user renames it. */
+  title: z.string(),
+  /** `provider/modelId` the next message goes to. */
+  model: z.string(),
+  /** A specific account, or omitted for the provider's rotation. */
+  accountId: z.string().optional(),
+  /** The folder the chat's agent works in (canonical path). */
+  cwd: z.string(),
+  /** The user whose chat it is; nobody else sees it, except the owner. */
+  ownerUserId: z.string(),
+  status: ChatStatus,
+  createdAt: z.iso.datetime(),
+  /** Time of the last message; the chat list is ordered by it. */
+  updatedAt: z.iso.datetime(),
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+  costIsEstimate: z.boolean(),
+  pendingApprovals: z.array(PendingApproval),
+  pendingQuestions: z.array(PendingQuestion),
+  /**
+   * Checkpoints whose files `chat_undo` can still put back. The agent keeps them in memory, so those of
+   * an earlier service start (or of a folder the chat left) cannot be undone.
+   */
+  undoable: z.array(z.string()),
+});
+export type ChatSummary = z.infer<typeof ChatSummary>;
+
+/**
+ * user / assistant: the conversation · event: what the agent did (tool calls and results, approvals,
+ * questions, plan, checkpoints, compaction), shown as cards · error: a failed turn · note: what happened
+ * around an answer (stopped).
+ */
+export const ChatRole = z.enum(["user", "assistant", "event", "error", "note"]);
+export type ChatRole = z.infer<typeof ChatRole>;
+
+export const ChatMessage = z.object({
+  seq: z.number().int(),
+  at: z.iso.datetime(),
+  role: ChatRole,
+  /** Empty for events, and for an assistant message that only called tools. */
+  text: z.string(),
+  /** assistant only: the model that wrote it, as `provider/modelId`. */
+  model: z.string().optional(),
+  /** event only: the run event, with the same meaning as in a run's timeline. */
+  event: RunEvent.optional(),
+});
+export type ChatMessage = z.infer<typeof ChatMessage>;

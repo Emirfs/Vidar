@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Write-Ahead Logging &amp; You | Example Docs</title>
+  <style>body { font-family: sans-serif; } .nav a { color: red; }</style>
+  <script>window.analytics = { track(count) { if (count < 2) console.log("tracking"); } };</script>
+</head>
+<body>
+  <header class="site-header">
+    <a href="/">Example Docs</a>
+    <nav class="nav"><a href="/docs">Docs</a> <a href="/blog">Blog</a> <a href="/pricing">Pricing</a></nav>
+  </header>
+  <div class="layout">
+    <aside class="sidebar"><ul><li><a href="/docs/intro">Intro</a></li><li><a href="/docs/wal">WAL</a></li></ul></aside>
+    <main>
+      <article>
+        <h1 id="wal">Write-Ahead Logging<a class="anchor" href="#wal">#</a></h1>
+        <p>In WAL mode, SQLite writes changes to a <em>separate</em> file first. Readers keep
+          reading   the database while a writer appends &mdash; see the
+          <a href="/docs/locking?mode=wal&amp;v=2">locking guide</a> for details.</p>
+        <h2>Turning it on</h2>
+        <p>Run one statement, e.g. <code>PRAGMA journal_mode=WAL;</code> once per database.</p>
+        <pre><code class="language-ts">import { Database } from "bun:sqlite";
+const db = new Database("app.db");
+db.exec("PRAGMA journal_mode = WAL;");
+if (a < b) console.log("ok");
+</code></pre>
+        <h2>Trade-offs</h2>
+        <ul>
+          <li>Readers do not block writers.</li>
+          <li>Needs shared memory:
+            <ol>
+              <li>the <code>-shm</code> file</li>
+              <li>the <code>-wal</code> file</li>
+            </ol>
+          </li>
+        </ul>
+        <table>
+          <tr><th>Mode</th><th>Concurrent readers</th></tr>
+          <tr><td>DELETE</td><td>blocked by writer</td></tr>
+          <tr><td>WAL</td><td>yes</td></tr>
+        </table>
+        <p hidden>This paragraph is hidden.</p>
+        <div aria-hidden="true">Decorative text.</div>
+        <button type="button">Copy</button>
+        <p>Caf&eacute; &#233;t&#xE9; &copy; 2026</p>
+      </article>
+    </main>
+  </div>
+  <footer><p>&copy; Example Inc. <a href="/privacy">Privacy</a></p></footer>
+  <script>document.querySelector(".nav").remove();</script>
+</body>
+</html>

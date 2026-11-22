@@ -1,0 +1,145 @@
+/**
+ * The model-call layer: accounts on any provider, and one call that picks an account, streams, and
+ * switches to another account when one hits its limit. Conversation shapes live in `messages.ts`.
+ */
+import type { AssistantMessage, AssistantMessageEvent, Context } from "./messages.ts";
+
+/** How a run picks among several accounts of the same provider. Chosen per provider. */
+export type RotationMode =
+  /** Always the first usable account in the user's order; the next one only when it is limited. */
+  | "failover"
+  /** Round-robin over usable accounts, so limits fill evenly. */
+  | "spread";
+
+export type AccountKind =
+  | "api_key"
+  /** A subscription login (Claude Pro/Max, ChatGPT, Copilot…): usage counts against plan limits, cost is an estimate. */
+  | "oauth"
+  /** An OpenAI-compatible local server (Ollama, LM Studio): no secret, a base URL. */
+  | "local";
+
+export interface Account {
+  id: string;
+  /** Provider id, e.g. "anthropic", "openai", "github-copilot", or "local". */
+  provider: string;
+  /** The user's name for it, e.g. "Personal Max". */
+  label: string;
+  kind: AccountKind;
+  /** Position among the provider's accounts; lower is tried first. */
+  order: number;
+  /** For `local`: the server's OpenAI-compatible base URL. */
+  baseUrl?: string;
+  createdAt: string;
+  /** Set when a call hit a usage or rate limit; the account is skipped until then. */
+  limitedUntil?: string;
+  /** Set when the stored login no longer works (refresh failed); cleared by logging in again. */
+  needsLogin?: boolean;
+}
+
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  /** Ways to add an account for this provider. */
+  methods: readonly ("api_key" | "oauth" | "local")[];
+}
+
+export interface ModelInfo {
+  /** `provider/modelId`, the form runs use. */
+  ref: string;
+  provider: string;
+  id: string;
+  name: string;
+  contextWindow?: number;
+  reasoning?: boolean;
+}
+
+/** A question a login flow asks the user. `select` answers with the chosen option's id. */
+export type AuthPrompt = {
+  /** Aborted when the flow no longer needs the answer, e.g. the browser callback arrived first. */
+  signal?: AbortSignal;
+} & (
+  | { type: "text" | "secret" | "manual_code"; message: string; placeholder?: string }
+  | { type: "select"; message: string; options: readonly { id: string; label: string }[] }
+);
+
+/** Something a login flow tells the user while it runs. */
+export type AuthEvent =
+  | { type: "info"; message: string }
+  | { type: "progress"; message: string }
+  /** Open this page to sign in. */
+  | { type: "auth_url"; url: string; instructions?: string }
+  /** Enter `userCode` at `verificationUri` (OAuth device flow). */
+  | { type: "device_code"; userCode: string; verificationUri: string };
+
+/** The answers a login flow needs from the user, relayed to the UI. */
+export interface LoginInteraction {
+  prompt(prompt: AuthPrompt): Promise<string>;
+  notify(event: AuthEvent): void;
+  signal: AbortSignal;
+}
+
+export interface CallRequest {
+  /** `provider/modelId`. */
+  model: string;
+  /** A specific account, or undefined to let the provider's rotation mode choose. */
+  accountId?: string;
+  context: Context;
+  signal: AbortSignal;
+  /** Stable per run; lets providers reuse prompt caches. */
+  sessionId: string;
+  /** Called when the call moves to another account after a limit, before it retries. */
+  onSwitch?: (from: Account, to: Account, reason: string) => void;
+  /** Accounts rotation must not pick for this call, e.g. ones over a budget. */
+  skipAccounts?: ReadonlySet<string>;
+}
+
+export interface ModelCall {
+  /** Streaming events of the final attempt (earlier attempts that failed on a limit are not replayed). */
+  events: AsyncIterable<AssistantMessageEvent>;
+  /** The final message; `stopReason: "error"` when every eligible account failed. */
+  result(): Promise<AssistantMessage>;
+  /** The account that produced the result; known once `result()` resolves. */
+  account(): Account | undefined;
+}
+
+/** Non-secret account metadata storage (the service backs it with SQLite). */
+export interface AccountMetaStore {
+  list(): Account[];
+  upsert(account: Account): void;
+  remove(id: string): void;
+  rotation(provider: string): RotationMode;
+  setRotation(provider: string, mode: RotationMode): void;
+}
+
+/** Secret storage keyed by account id (the OS credential store in production, memory in tests). */
+export interface SecretStore {
+  get(accountId: string): Promise<string | null>;
+  set(accountId: string, value: string): Promise<void>;
+  delete(accountId: string): Promise<void>;
+}
+
+export interface Llm {
+  providers(): ProviderInfo[];
+  accounts(): Account[];
+  /** Models of every provider that has at least one usable account (local servers are queried). */
+  models(): Promise<ModelInfo[]>;
+  addApiKey(params: { provider: string; label: string; key: string }): Promise<Account>;
+  addLocal(params: { label: string; baseUrl: string }): Promise<Account>;
+  /** Runs the provider's OAuth login; resolves with the new (or re-logged-in) account. */
+  login(
+    params: { provider: string; label: string; accountId?: string },
+    interaction: LoginInteraction,
+  ): Promise<Account>;
+  remove(accountId: string): Promise<void>;
+  /** Moves an account among its provider's accounts (0 = first). */
+  reorder(accountId: string, position: number): void;
+  setRotation(provider: string, mode: RotationMode): void;
+  rotation(provider: string): RotationMode;
+  call(request: CallRequest): ModelCall;
+  /** Catalog price of a call in dollars; undefined when the provider or model is unknown. */
+  price(
+    provider: string,
+    modelId: string,
+    tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h?: number },
+  ): number | undefined;
+}

@@ -1,0 +1,236 @@
+# cockpit
+
+A personal workspace where one person directs AI agents, automations and chats from a single place.
+
+## Work
+
+**Workspace**:
+The top-level container that owns projects, tasks and users. There is one; everyone on the team works in it.
+_Avoid_: org, team, account
+
+**Project**:
+A saved folder with a name, usually a git repository. It groups the runs whose folder is inside it; a run never needs one (ADR 0006).
+_Avoid_: repo, workspace
+
+**Folder**:
+The directory a run works in (`cwd`). Any folder; the home folder when none is chosen.
+_Avoid_: working directory, path (in the UI)
+
+**Task**:
+A unit of work the user wants done: a title and description (together the run's prompt), a folder, an engine (with a model where it takes one), a column on the board, a priority and labels. It has zero or more runs; starting it starts one.
+_Avoid_: issue, ticket, card (the card is how the board shows a task), job
+
+**Board**:
+The tasks in five columns: Backlog, Todo, In progress, Review, Done. A task moves by a drag, by its menu, or by itself when its run starts (In progress) and when the run's turn ends (Review).
+_Avoid_: kanban, backlog (Backlog is one column)
+
+**Review**:
+The column a task moves to when its run's turn ended or failed: its result waits in the inbox for the user to check.
+_Avoid_: QA, done (Done is the user's call)
+
+**Autopilot**:
+A task that starts by itself: a schedule whose target creates a task and starts it, so recurring work lands on the board and its result in the inbox.
+_Avoid_: cron job, automation, scheduled job
+
+**Schedule**:
+A timer that starts a run, writes to a chat, or creates a task and starts it (an autopilot) at set times (every N minutes or hours, daily, on weekdays, or a cron line), with its next fire time and the results of its last fires.
+_Avoid_: cron job, scheduled job, timer (as the feature's name)
+
+**Fire**:
+One time a schedule went off: on time, late (missed while the service was off), or by "Run now", and what it did.
+_Avoid_: execution, trigger (a trigger is what makes it fire)
+
+**Inbox**:
+The list of things waiting for the user: task results, schedule results, approvals and questions not answered yet, budget alerts. Each item is unread until opened or marked read, and stays until archived; an answered approval leaves by itself.
+_Avoid_: notifications, feed
+
+## Agents
+
+**Engine**:
+A pluggable agent implementation that executes runs: Claude Code, omp, or cockpit's own engine (`cockpit`).
+_Avoid_: runtime, backend, agent (when the implementation is meant)
+
+**Run**:
+One execution of an engine on a prompt in a folder, from start to finish. Its events and usage belong to it.
+_Avoid_: session, job, execution
+
+**Conversation**:
+Anything in the conversation list: a chat or a run. Not a stored entity of its own.
+_Avoid_: session, thread
+
+**Tab**:
+One page of the workspace, holding one or more panes. The tab bar names a tab after its focused pane.
+_Avoid_: window, workspace
+
+**Pane**:
+One region of a tab showing one view: a conversation, the start screen, or a page. Panes split right or down.
+_Avoid_: panel (a panel is a card inside a page), split, frame
+
+**Layout**:
+The tabs and the tree of panes in each; kept by the service and shared by every window (ADR 0007).
+_Avoid_: session, arrangement
+
+**Turn**:
+The part of a run from one user message until the agent hands control back (idle): any number of model calls and tool calls.
+_Avoid_: step, iteration
+
+**Chat**:
+A conversation with cockpit's agent through cockpit's accounts. It works in a folder (home unless the user picks another) with the same tools, approvals, questions, plan and checkpoints as a run of the `cockpit` engine. It never ends; it can be continued, with any model, at any time.
+_Avoid_: thread, conversation (as the feature's name), session
+
+**Approval**:
+A run's or chat's request for the user to allow an action before its agent continues.
+_Avoid_: permission prompt, confirmation
+
+**Raw drawer**:
+The opt-in panel that shows a run's raw process or terminal output.
+_Avoid_: terminal, console
+
+## Spend
+
+**Provider**:
+The company or service that serves a model: Anthropic, OpenAI, a local server.
+_Avoid_: vendor
+
+**Account**:
+One way to pay a provider: an API key, a subscription login, or a local server. A provider can have several; each has a name and a place in the provider's order.
+_Avoid_: credential, key, login (when the whole account is meant)
+
+**Rotation**:
+How a run picks among one provider's accounts: *failover* uses the first ready one and moves on when it is limited; *spread* takes turns.
+_Avoid_: load balancing, round robin (as the setting's name)
+
+**Limited**:
+An account that hit a provider's rate or usage limit; it is skipped until the time the provider (or cockpit's default) gives.
+_Avoid_: exhausted, blocked
+
+**Ledger**:
+One row per model call: when, which source (cockpit agent, chat, Claude Code, omp), provider, model, account, folder, tokens and cost.
+_Avoid_: usage log, stats
+
+**Budget**:
+A daily dollar limit for all spend, one provider or one account, and what happens when it is used up: only warn, block calls until midnight, or fall back to another model. Counts billed dollars only.
+_Avoid_: quota, limit, cap
+
+**Billed spend / estimated spend**:
+Billed: money actually charged (API-key calls). Estimated: what a call would cost at API prices: subscription calls and every cost read from another engine's logs. Always shown apart, never added up.
+_Avoid_: cost (alone, when it is unclear which)
+
+**Fallback chain**:
+The ordered list of models a run switches to when a budget or a provider limit stops its current model.
+_Avoid_: backup model, failover
+
+## Channels
+
+**Gateway**:
+A connection between the service and a messaging platform, such as Telegram or WhatsApp.
+_Avoid_: bot, bridge, integration
+
+**Pairing**:
+Binding a gateway to the one chat that may command cockpit, by sending a one-time code from that chat. Messages from any other chat are ignored.
+_Avoid_: login, registration
+
+**Owner**:
+The one chat a gateway obeys: the paired chat, or on WhatsApp linked by QR code without a pairing, the account's own "Message yourself" chat.
+_Avoid_: user, admin
+
+**Adapter** (WhatsApp):
+How the WhatsApp gateway reaches WhatsApp: *Baileys* (linked to the user's own number by a QR code, unofficial) or the *Cloud API* (Meta's official API for a business number, messages in through a webhook).
+_Avoid_: driver, provider (a provider serves models)
+
+**Linked device**:
+cockpit as WhatsApp sees it with the Baileys adapter: one of the account's linked devices, like WhatsApp Web, added by scanning a QR code.
+_Avoid_: session (in UI text), bot
+
+**Numbered choices**:
+An approval's or question's options written as "1 = Allow, 2 = Deny" where a platform has no buttons (WhatsApp); a reply with the number picks one.
+_Avoid_: menu, buttons (on WhatsApp)
+
+**Voice note**:
+A short recorded audio message, as Telegram and WhatsApp send it (OGG/Opus). cockpit turns incoming ones into text and can answer with one.
+_Avoid_: audio message, voice message, recording (for what a messenger sends)
+
+**Transcript**:
+The text whisper heard in a voice note or a mic recording, made on this computer. A gateway echoes it back ("Heard: …") before acting on it.
+_Avoid_: transcription (for the text itself), caption
+
+**Voice reply**:
+An answer to a message from a gateway sent again as a voice note in a Windows voice; switched on per gateway.
+_Avoid_: TTS reply, audio answer
+
+**Read aloud**:
+Playing an answer in the app with the chosen Windows voice.
+_Avoid_: speak, narrate
+
+## Remote
+
+**Remote access**:
+The service's second listener, off until the user turns it on, that serves the app, its connection and the webhooks to paired devices, usually behind Tailscale or a Cloudflare tunnel for HTTPS. The desktop app keeps using the loopback address.
+_Avoid_: server mode, public mode
+
+**Device**:
+A phone, tablet or other computer paired for remote access with a one-time code. It belongs to one user and acts with that user's role. It holds its own token (the service keeps only a hash), appears in the device list with when it was last seen, and can be revoked. It can do what its user's role allows except manage remote access, the team or machines.
+_Avoid_: client (a client is any connection, the desktop app included), session, user
+
+**Device token**:
+The long random secret a device got when it paired, sent with every request to remote access (a cookie in browsers).
+_Avoid_: API key, password
+
+**Tunnel**:
+A program that gives remote access an HTTPS address without opening the router: `tailscale serve` (private to the user's tailnet) or Cloudflare's quick tunnel (public, random address).
+_Avoid_: proxy, port forwarding
+
+**User**:
+A person who uses this cockpit: the computer's owner, or someone the owner invited. Owns devices, chats, runs and tasks, and has an inbox, spend and optionally a budget of their own.
+_Avoid_: account (an account pays a provider), member (a member is one role)
+
+**Role**:
+What a user may do, decided by the service on every request: *owner* (everything; exactly one), *member* (their own chats, runs and tasks, the shared board, approvals of their own runs), *viewer* (reads, changes nothing).
+_Avoid_: permission, access level
+
+**Invite**:
+A new user with a role and a one-time pairing code bound to them; the device that uses the code is theirs.
+_Avoid_: signup, account creation
+
+**Assignee**:
+The user a task is for: its results land in their inbox, and they may change and start it like its creator.
+_Avoid_: owner (the owner is who created it)
+
+**Machine**:
+A computer runs and tasks can work on: this computer, or a worker joined to it.
+_Avoid_: host, node, server
+
+**Worker**:
+A second PC whose cockpit joined this one with a one-time code. It keeps a connection out to remote access, says which engines and folders it has, sends a heartbeat, and runs what this computer sends it; offline, its live runs are interrupted.
+_Avoid_: agent, runner, node, helper agent (a helper agent is a short-lived agent inside a run)
+
+**Call**:
+Talking with a chat's agent by voice in the app: microphone audio streams to the service, whisper writes it down, the chat's agent answers with all its tools and approvals, and the answer is spoken back sentence by sentence. Push to talk or hands-free.
+_Avoid_: voice chat, phone call (a phone call over the telephone network is a later phase), conversation
+
+**Barge-in**:
+Talking over an answer during a call: playback stops and the rest of that answer is not spoken.
+_Avoid_: interrupt (in UI text), cancel
+
+## Agent toolkit
+
+**Plan**:
+The todo list a run's agent keeps for its current work; shown pinned in the run view.
+_Avoid_: tasks (a task is F5's unit of work)
+
+**Question**:
+Something the agent asks the user mid-run, with options to click; the run waits like for an approval.
+
+**Checkpoint**:
+The files one turn changed, with their content from before, so the turn can be undone.
+_Avoid_: snapshot, backup
+
+**Helper agent**:
+A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write.
+_Avoid_: subagent (in UI text), worker
+
+**Compaction**:
+Replacing older messages of a long run with a summary so it fits the model's context window.
+
+**Anchor**:
+A line number plus a short hash of the line (`12#a3f`) that `read` shows and `edit` uses, so an edit never lands on a line that changed.

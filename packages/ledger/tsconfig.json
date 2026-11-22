@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../../node_modules/.tsbuild/ledger",
+    "types": ["bun"]
+  },
+  "include": ["src"],
+  "references": [{ "path": "../protocol" }]
+}

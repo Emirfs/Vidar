@@ -1,0 +1,830 @@
+import type { AccountView, Layout, LayoutTab, PaneLeaf, PaneView, Schedule, Task } from "@cockpit/protocol";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AccountDialog } from "./AccountDialog.tsx";
+import { type Command, CommandPalette } from "./CommandPalette.tsx";
+import { ConversationList } from "./Conversations.tsx";
+import {
+  AutopilotIcon,
+  BoardIcon,
+  FolderIcon,
+  GatewayIcon,
+  InboxIcon,
+  KeyIcon,
+  Mark,
+  MenuIcon,
+  OverviewIcon,
+  PlusIcon,
+  RemoteIcon,
+  RunsIcon,
+  SidebarIcon,
+  SpendIcon,
+  SunMoonIcon,
+  TeamIcon,
+} from "./icons.tsx";
+import { IconButton, Keys, keyLabel, matchesCombo } from "./keys.tsx";
+import {
+  addTab,
+  closePane,
+  closeTab,
+  type Direction,
+  defaultLayout,
+  findView,
+  focusPane,
+  leaves,
+  moveTab,
+  neighbor,
+  newTab,
+  type SplitPath,
+  sameView,
+  setRatio,
+  setView,
+  splitPane,
+  toggleZoom,
+} from "./layout.ts";
+import { MenuProvider } from "./menu.tsx";
+import { NewRunDialog } from "./NewRunDialog.tsx";
+import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
+import { ScheduleDialog } from "./ScheduleDialog.tsx";
+import { ServiceProvider, useStore } from "./store.tsx";
+import { TaskDialog } from "./TaskDialog.tsx";
+import { folderLabel, isLive, needsYou, TASK_STATUS_LABEL } from "./ui.tsx";
+import { CLOSE_COMBO, NEW_TAB_COMBO, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
+
+type Theme = "light" | "dark";
+const THEME_KEY = "cockpit.theme";
+const ACTIVE_TAB_KEY = "cockpit.activeTab";
+const SIDEBAR_KEY = "cockpit.sidebar";
+
+function useTheme(): [Theme, (theme: Theme) => void] {
+  const [theme, setTheme] = useState<Theme>(() => {
+    const stored = localStorage.getItem(THEME_KEY);
+    if (stored === "light" || stored === "dark") return stored;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  return [
+    theme,
+    (next) => {
+      localStorage.setItem(THEME_KEY, next);
+      setTheme(next);
+    },
+  ];
+}
+
+function useNarrow(): boolean {
+  const query = "(max-width: 860px)";
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const onChange = () => setNarrow(list.matches);
+    list.addEventListener("change", onChange);
+    return () => list.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
+
+/**
+ * The layout lives in the service, like Tern's daemon-owned sessions: every window shows the same tabs
+ * and they come back after a restart. Edits apply here at once and are sent a moment later; the
+ * service's copy is adopted whenever no edit of ours is on its way.
+ */
+function useSharedLayout(): [Layout, (change: (layout: Layout) => Layout) => void] {
+  const { workspace, request } = useStore();
+  const [layout, setLayout] = useState<Layout>(defaultLayout);
+  const version = useRef(0);
+  const pending = useRef(false);
+  const serverLayout = workspace?.layout;
+  const connected = workspace !== undefined;
+
+  useEffect(() => {
+    if (!connected || pending.current) return;
+    if (serverLayout === undefined) {
+      // A fresh service: ours becomes the workspace's first layout.
+      pending.current = true;
+      version.current++;
+      setLayout((current) => ({ tabs: [...current.tabs] }));
+      return;
+    }
+    setLayout((current) =>
+      JSON.stringify(current) === JSON.stringify(serverLayout) ? current : serverLayout,
+    );
+  }, [connected, serverLayout]);
+
+  useEffect(() => {
+    if (!pending.current) return;
+    const sent = version.current;
+    const timer = window.setTimeout(() => {
+      void request({ type: "layout_set", layout }).then(() => {
+        // Frames sent after the ack carry this layout; until then an older one may still arrive.
+        if (version.current === sent) pending.current = false;
+      });
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [layout, request]);
+
+  const update = useCallback((change: (layout: Layout) => Layout) => {
+    pending.current = true;
+    version.current++;
+    setLayout(change);
+  }, []);
+  return [layout, update];
+}
+
+export function App() {
+  return (
+    <ServiceProvider>
+      <MenuProvider>
+        <Shell />
+      </MenuProvider>
+    </ServiceProvider>
+  );
+}
+
+const PAGES: {
+  page:
+    | "overview"
+    | "inbox"
+    | "board"
+    | "runs"
+    | "spend"
+    | "schedules"
+    | "projects"
+    | "accounts"
+    | "gateways"
+    | "remote"
+    | "team";
+  label: string;
+  icon: ReactNode;
+  /** Settings only the owner can change; the service refuses them to anyone else anyway. */
+  ownerOnly?: true;
+}[] = [
+  { page: "overview", label: "Overview", icon: <OverviewIcon /> },
+  { page: "inbox", label: "Inbox", icon: <InboxIcon /> },
+  { page: "board", label: "Board", icon: <BoardIcon /> },
+  { page: "runs", label: "Runs", icon: <RunsIcon /> },
+  { page: "spend", label: "Spend", icon: <SpendIcon /> },
+  { page: "schedules", label: "Schedules", icon: <AutopilotIcon />, ownerOnly: true },
+  { page: "projects", label: "Projects", icon: <FolderIcon />, ownerOnly: true },
+  { page: "accounts", label: "Accounts", icon: <KeyIcon />, ownerOnly: true },
+  { page: "gateways", label: "Gateways", icon: <GatewayIcon />, ownerOnly: true },
+  { page: "remote", label: "Remote access", icon: <RemoteIcon />, ownerOnly: true },
+  { page: "team", label: "Team", icon: <TeamIcon /> },
+];
+
+const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
+
+interface Binding {
+  id: string;
+  title: string;
+  /** The first combo is the one shown; the others are alternatives (a browser keeps some for itself). */
+  combos: string[];
+  run: () => void;
+}
+
+function Shell() {
+  const { workspace, events, request, reconnect } = useStore();
+  const [theme, setTheme] = useTheme();
+  const narrow = useNarrow();
+  const [layout, update] = useSharedLayout();
+  const owner = (workspace?.team.me.role ?? "owner") === "owner";
+  const pages = useMemo(() => PAGES.filter((p) => owner || !p.ownerOnly), [owner]);
+  const [activeTabId, setActiveTabId] = useState(() => localStorage.getItem(ACTIVE_TAB_KEY) ?? "");
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== "closed");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [newRunFor, setNewRunFor] = useState<{ cwd?: string }>();
+  /** The account dialog: `{}` adds an account, `{ relogin }` logs in again to one. */
+  const [accountDialog, setAccountDialog] = useState<{ relogin?: AccountView }>();
+  /** The chat whose title is being edited in the conversation list. */
+  const [renamingChat, setRenamingChat] = useState<string>();
+  /** The schedule dialog: `{}` creates a schedule, `{ schedule }` edits one. */
+  const [scheduleDialog, setScheduleDialog] = useState<{ schedule?: Schedule }>();
+  /** The task dialog: `{}` creates a task (in `status`'s column), `{ task }` edits one. */
+  const [taskDialog, setTaskDialog] = useState<{ task?: Task; status?: Task["status"] }>();
+
+  const activeTab = layout.tabs.find((t) => t.id === activeTabId) ?? (layout.tabs[0] as LayoutTab);
+  const panes = leaves(activeTab.root);
+  const focused = panes.find((leaf) => leaf.id === activeTab.focus) ?? (panes[0] as PaneLeaf);
+  const tabIndex = layout.tabs.indexOf(activeTab);
+
+  const selectTab = useCallback((tabId: string) => {
+    localStorage.setItem(ACTIVE_TAB_KEY, tabId);
+    setActiveTabId(tabId);
+    setMenuOpen(false);
+  }, []);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((open) => {
+      localStorage.setItem(SIDEBAR_KEY, open ? "closed" : "open");
+      return !open;
+    });
+  }, []);
+
+  const openTab = useCallback(
+    (view: PaneView = { page: "new" }) => {
+      const tab = newTab(view);
+      update((current) => addTab(current, tab, activeTab.id));
+      selectTab(tab.id);
+    },
+    [update, activeTab.id, selectTab],
+  );
+
+  /**
+   * Shows a view. A conversation already in a pane is only focused after a plain click, so it is never
+   * open twice; asked for a place (a menu entry, a drop), it moves there instead.
+   */
+  const openView = useCallback(
+    (view: PaneView, from: { tabId: string; paneId: string }, how?: OpenModifiers | Placement) => {
+      setMenuOpen(false);
+      const existing = isConversation(view) ? findView(layout, (v) => sameView(v, view)) : undefined;
+      const explicit = typeof how === "string";
+      if (existing && (!explicit || existing.paneId === from.paneId)) {
+        update((current) => focusPane(current, existing.tabId, existing.paneId));
+        selectTab(existing.tabId);
+        return;
+      }
+      const placement = placementOf(how);
+      const moved = newTab(view);
+      update((current) => {
+        const base = existing ? closePane(current, existing.tabId, existing.paneId) : current;
+        if (placement === "tab") return addTab(base, moved, from.tabId);
+        if (placement === "here") return setView(base, from.tabId, from.paneId, view);
+        return splitPane(base, from.tabId, from.paneId, placement === "right" ? "row" : "column", view)
+          .layout;
+      });
+      selectTab(placement === "tab" ? moved.id : from.tabId);
+    },
+    [layout, update, selectTab],
+  );
+
+  const navFor = useCallback(
+    (tab: LayoutTab, leaf: PaneLeaf): Nav => ({
+      view: leaf.view,
+      go: (view) => update((current) => setView(current, tab.id, leaf.id, view)),
+      open: (view, modifiers) => openView(view, { tabId: tab.id, paneId: leaf.id }, modifiers),
+      newRun: (cwd) => setNewRunFor({ cwd }),
+      addAccount: () => setAccountDialog({}),
+      reloginAccount: (account) => setAccountDialog({ relogin: account }),
+      renameChat: (chatId) => setRenamingChat(chatId),
+      editSchedule: (schedule) => setScheduleDialog({ schedule }),
+      editTask: (task, status) => setTaskDialog({ task, status }),
+    }),
+    [update, openView],
+  );
+
+  const actions = useMemo<PaneActions>(
+    () => ({
+      navFor,
+      focus: (tab, paneId) => update((current) => focusPane(current, tab.id, paneId)),
+      split: (tab, paneId, dir) => update((current) => splitPane(current, tab.id, paneId, dir).layout),
+      close: (tab, paneId) => update((current) => closePane(current, tab.id, paneId)),
+      zoom: (tab, paneId) => update((current) => toggleZoom(current, tab.id, paneId)),
+      resize: (tab, path: SplitPath, ratio) => update((current) => setRatio(current, tab.id, path, ratio)),
+      toTab: (tab, paneId) => {
+        const leaf = leaves(tab.root).find((l) => l.id === paneId);
+        if (!leaf) return;
+        const moved = newTab(leaf.view);
+        update((current) => addTab(closePane(current, tab.id, paneId), moved, tab.id));
+        selectTab(moved.id);
+      },
+    }),
+    [navFor, update, selectTab],
+  );
+
+  const focusedNav = navFor(activeTab, focused);
+  const here = useMemo(() => ({ tabId: activeTab.id, paneId: focused.id }), [activeTab.id, focused.id]);
+
+  const runs = workspace?.runs ?? [];
+  const chats = workspace?.chats ?? [];
+  const waitingCount = runs.filter(needsYou).length;
+  const view = focused.view;
+  const currentRun = view.page === "run" ? runs.find((r) => r.id === view.runId) : undefined;
+  const currentChat = view.page === "chat" ? chats.find((c) => c.id === view.chatId) : undefined;
+
+  useEffect(() => {
+    document.title = waitingCount > 0 ? `(${waitingCount}) cockpit` : "cockpit";
+  }, [waitingCount]);
+
+  const visibleIds = useMemo(
+    () =>
+      new Set(
+        panes.flatMap((leaf) =>
+          leaf.view.page === "chat" ? [leaf.view.chatId] : leaf.view.page === "run" ? [leaf.view.runId] : [],
+        ),
+      ),
+    [panes],
+  );
+  const focusedConversation =
+    focused.view.page === "chat"
+      ? focused.view.chatId
+      : focused.view.page === "run"
+        ? focused.view.runId
+        : undefined;
+
+  const moveFocus = useCallback(
+    (direction: Direction) => {
+      const target = neighbor(activeTab.root, activeTab.focus, direction);
+      if (target) update((current) => focusPane(current, activeTab.id, target));
+    },
+    [activeTab, update],
+  );
+  const cycleTab = useCallback(
+    (step: number) => {
+      const next = layout.tabs[(tabIndex + step + layout.tabs.length) % layout.tabs.length];
+      if (next) selectTab(next.id);
+    },
+    [layout.tabs, tabIndex, selectTab],
+  );
+
+  /** Every shortcut, once: the key handler and the palette both read this list. */
+  const bindings = useMemo<Binding[]>(() => {
+    const list: Binding[] = [
+      { id: "palette", title: "Command palette", combos: ["mod+k"], run: () => setPaletteOpen((o) => !o) },
+      { id: "new-tab", title: "New tab", combos: [NEW_TAB_COMBO, "mod+t", "alt+t"], run: () => openTab() },
+      {
+        id: "close-pane",
+        title: "Close pane",
+        combos: [CLOSE_COMBO, "mod+w", "alt+w"],
+        run: () => actions.close(activeTab, focused.id),
+      },
+      {
+        id: "split-right",
+        title: "Split right",
+        combos: ["mod+d", "mod+\\"],
+        run: () => actions.split(activeTab, focused.id, "row"),
+      },
+      {
+        id: "split-down",
+        title: "Split down",
+        combos: ["mod+shift+d", "mod+shift+\\"],
+        run: () => actions.split(activeTab, focused.id, "column"),
+      },
+      {
+        id: "zoom",
+        title: activeTab.zoomed ? "Restore panes" : "Zoom pane",
+        combos: ["mod+shift+enter"],
+        run: () => actions.zoom(activeTab, focused.id),
+      },
+      { id: "focus-left", title: "Focus pane left", combos: ["alt+arrowleft"], run: () => moveFocus("left") },
+      {
+        id: "focus-right",
+        title: "Focus pane right",
+        combos: ["alt+arrowright"],
+        run: () => moveFocus("right"),
+      },
+      { id: "focus-up", title: "Focus pane above", combos: ["alt+arrowup"], run: () => moveFocus("up") },
+      {
+        id: "focus-down",
+        title: "Focus pane below",
+        combos: ["alt+arrowdown"],
+        run: () => moveFocus("down"),
+      },
+      { id: "next-tab", title: "Next tab", combos: ["ctrl+tab", "alt+]"], run: () => cycleTab(1) },
+      {
+        id: "prev-tab",
+        title: "Previous tab",
+        combos: ["ctrl+shift+tab", "alt+["],
+        run: () => cycleTab(-1),
+      },
+      {
+        id: "sidebar",
+        title: sidebarOpen ? "Hide sidebar" : "Show sidebar",
+        combos: ["mod+b"],
+        run: toggleSidebar,
+      },
+      { id: "new-run", title: "New run…", combos: ["mod+n", "alt+n"], run: () => setNewRunFor({}) },
+    ];
+    for (let n = 1; n <= 9; n++) {
+      const tab = layout.tabs[n - 1];
+      if (tab)
+        list.push({
+          id: `tab-${n}`,
+          title: `Go to tab ${n}`,
+          combos: [`alt+${n}`, `mod+${n}`],
+          run: () => selectTab(tab.id),
+        });
+    }
+    return list;
+  }, [
+    actions,
+    activeTab,
+    focused.id,
+    layout.tabs,
+    moveFocus,
+    cycleTab,
+    openTab,
+    selectTab,
+    sidebarOpen,
+    toggleSidebar,
+  ]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      for (const binding of bindings) {
+        if (binding.combos.some((combo) => matchesCombo(event, combo))) {
+          event.preventDefault();
+          event.stopPropagation();
+          binding.run();
+          return;
+        }
+      }
+    };
+    // Capture: a shortcut works from inside a text field too, like in a terminal.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [bindings]);
+
+  const commands = useMemo<Command[]>(() => {
+    const list: Command[] = bindings
+      .filter((b) => b.id !== "palette")
+      .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
+    for (const { page, label } of pages)
+      list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
+    if (owner)
+      list.push(
+        { id: "add-account", title: "Add account", run: () => setAccountDialog({}) },
+        { id: "new-schedule", title: "New schedule…", run: () => setScheduleDialog({}) },
+        { id: "team-invite", title: "Team: invite someone", run: () => openView({ page: "team" }, here) },
+      );
+    if (workspace?.team.me.role !== "viewer")
+      list.push({ id: "new-task", title: "New task…", run: () => setTaskDialog({}) });
+    const unreadIds = (workspace?.inbox ?? []).filter((i) => !i.readAt && !i.archivedAt).map((i) => i.id);
+    if (unreadIds.length > 0)
+      list.push({
+        id: "inbox-read-all",
+        title: `Mark the inbox read (${unreadIds.length})`,
+        run: () => void request({ type: "inbox_read", itemIds: unreadIds, read: true }),
+      });
+    for (const { task, runs: taskRuns } of workspace?.tasks ?? []) {
+      const working = taskRuns.some(
+        (r) => r.status === "starting" || r.status === "working" || r.status === "waiting",
+      );
+      list.push({
+        id: `task-open-${task.id}`,
+        title: `Open task: ${task.title} (${TASK_STATUS_LABEL[task.status]})`,
+        run: () => openView({ page: "task", taskId: task.id }, here),
+      });
+      if (!working && task.status !== "done")
+        list.push({
+          id: `task-start-${task.id}`,
+          title: `${taskRuns.length > 0 ? "Start again" : "Start"} task: ${task.title}`,
+          run: () =>
+            void request({ type: "task_start", taskId: task.id }).then((ack) => {
+              if (ack.createdId) openView({ page: "run", runId: ack.createdId }, here, "right");
+            }),
+        });
+    }
+    for (const { schedule } of workspace?.schedules ?? []) {
+      list.push(
+        {
+          id: `schedule-run-${schedule.id}`,
+          title: `Run schedule now: ${schedule.name}`,
+          run: () => void request({ type: "schedule_run_now", scheduleId: schedule.id }),
+        },
+        {
+          id: `schedule-toggle-${schedule.id}`,
+          title: `${schedule.enabled ? "Turn off" : "Turn on"} schedule: ${schedule.name}`,
+          run: () =>
+            void request({ type: "schedule_set", schedule: { ...schedule, enabled: !schedule.enabled } }),
+        },
+        {
+          id: `schedule-edit-${schedule.id}`,
+          title: `Edit schedule: ${schedule.name}`,
+          run: () => setScheduleDialog({ schedule }),
+        },
+      );
+    }
+    const telegram = workspace?.telegram;
+    if (telegram?.state === "connected")
+      list.push({
+        id: "telegram-pair",
+        title: telegram.owner ? "Telegram: pair another chat" : "Telegram: pair a chat",
+        run: () => {
+          void request({ type: "gateway_pair", gateway: "telegram" });
+          openView({ page: "gateways" }, here);
+        },
+      });
+    if (telegram?.owner)
+      list.push({
+        id: "telegram-test",
+        title: "Telegram: send a test message",
+        run: () => void request({ type: "gateway_test", gateway: "telegram" }),
+      });
+    const whatsapp = workspace?.whatsapp;
+    if (whatsapp?.state === "not_configured")
+      list.push({
+        id: "whatsapp-setup",
+        title: "WhatsApp: connect",
+        run: () => openView({ page: "gateways" }, here),
+      });
+    if (whatsapp?.state === "connected")
+      list.push({
+        id: "whatsapp-pair",
+        title: whatsapp.owner || whatsapp.selfChat ? "WhatsApp: pair another chat" : "WhatsApp: pair a chat",
+        run: () => {
+          void request({ type: "gateway_pair", gateway: "whatsapp" });
+          openView({ page: "gateways" }, here);
+        },
+      });
+    if (whatsapp?.state === "connected" && (whatsapp.owner || whatsapp.selfChat))
+      list.push({
+        id: "whatsapp-test",
+        title: "WhatsApp: send a test message",
+        run: () => void request({ type: "gateway_test", gateway: "whatsapp" }),
+      });
+    if (workspace?.voice.speechToText.state === "not_downloaded")
+      list.push({
+        id: "voice-download",
+        title: "Voice: download speech to text",
+        run: () => {
+          void request({ type: "voice_prepare" });
+          openView({ page: "gateways" }, here);
+        },
+      });
+    const remote = workspace?.remote;
+    if (remote?.listening !== undefined)
+      list.push({
+        id: "remote-pair",
+        title: "Remote access: pair a device",
+        run: () => {
+          void request({ type: "remote_pair" });
+          openView({ page: "remote" }, here);
+        },
+      });
+    const tunnel = remote?.tunnels.cloudflared;
+    if (remote?.listening !== undefined && tunnel?.installed) {
+      const running = tunnel.state === "on" || tunnel.state === "starting";
+      list.push({
+        id: "remote-tunnel",
+        title: running
+          ? "Remote access: stop the Cloudflare tunnel"
+          : "Remote access: start a Cloudflare quick tunnel",
+        run: () => void request({ type: "remote_tunnel", on: !running }),
+      });
+    }
+    if (currentRun) {
+      const pending = currentRun.pendingApprovals[0];
+      if (pending) {
+        const answer = (allow: boolean) =>
+          void request({ type: "run_answer", runId: currentRun.id, approvalId: pending.approvalId, allow });
+        list.push(
+          { id: "allow", title: `Allow: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(true) },
+          { id: "deny", title: `Deny: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(false) },
+        );
+      }
+      const question = currentRun.pendingQuestions[0];
+      if (question)
+        for (const [index, option] of question.options.entries())
+          list.push({
+            id: `reply-${index}`,
+            title: `Answer “${question.question}”: ${option}`,
+            run: () =>
+              void request({
+                type: "run_reply_question",
+                runId: currentRun.id,
+                questionId: question.questionId,
+                answer: option,
+              }),
+          });
+      // The newest turn's changes that are still in place; undoing older ones is a click in the run view.
+      const runEvents = events.get(currentRun.id) ?? [];
+      const undone = new Set(
+        runEvents.flatMap(({ event }) => (event.kind === "checkpoint_undone" ? [event.checkpointId] : [])),
+      );
+      const checkpoint = runEvents.findLast(
+        ({ event }) => event.kind === "checkpoint" && !undone.has(event.checkpointId),
+      )?.event;
+      if (checkpoint?.kind === "checkpoint" && currentRun.status === "idle")
+        list.push({
+          id: "undo-turn",
+          title: `Undo the changes of turn ${checkpoint.turn} (${checkpoint.files.length} files)`,
+          run: () =>
+            void request({ type: "run_undo", runId: currentRun.id, checkpointId: checkpoint.checkpointId }),
+        });
+      if (isLive(currentRun))
+        list.push({
+          id: "stop",
+          title: currentRun.status === "idle" ? "Finish this run" : "Stop this run",
+          run: () => void request({ type: "run_stop", runId: currentRun.id }),
+        });
+    }
+    if (currentChat) {
+      const pending = currentChat.pendingApprovals[0];
+      if (pending) {
+        const answer = (allow: boolean) =>
+          void request({
+            type: "chat_answer",
+            chatId: currentChat.id,
+            approvalId: pending.approvalId,
+            allow,
+          });
+        list.push(
+          { id: "allow", title: `Allow: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(true) },
+          { id: "deny", title: `Deny: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(false) },
+        );
+      }
+      if (currentChat.status !== "idle")
+        list.push({
+          id: "chat-stop",
+          title: "Stop this turn",
+          run: () => void request({ type: "chat_stop", chatId: currentChat.id }),
+        });
+      list.push(
+        { id: "chat-rename", title: "Rename this chat", run: () => setRenamingChat(currentChat.id) },
+        {
+          id: "chat-delete",
+          title: `Delete chat: ${currentChat.title}`,
+          run: () =>
+            void request({ type: "chat_delete", chatId: currentChat.id }).then((ack) => {
+              if (ack.ok) focusedNav.go({ page: "new" });
+            }),
+        },
+      );
+    }
+    for (const chat of chats.slice(0, 20))
+      list.push({
+        id: `chat-${chat.id}`,
+        title: `Open chat: ${chat.title}`,
+        run: () => openView({ page: "chat", chatId: chat.id }, here),
+      });
+    for (const run of runs.slice(0, 20))
+      list.push({
+        id: `open-${run.id}`,
+        title: `Open run: ${run.title}`,
+        run: () => openView({ page: "run", runId: run.id }, here),
+      });
+    for (const project of workspace?.projects ?? [])
+      list.push({
+        id: `new-${project.id}`,
+        title: `New run in ${project.name}`,
+        run: () => setNewRunFor({ cwd: project.path }),
+      });
+    for (const folder of workspace?.recentFolders ?? [])
+      list.push({
+        id: `new-in-${folder}`,
+        title: `New run in ${folderLabel(folder, workspace?.homeDir)}`,
+        run: () => setNewRunFor({ cwd: folder }),
+      });
+    for (const account of workspace?.accounts ?? [])
+      if (account.kind === "oauth")
+        list.push({
+          id: `relogin-${account.id}`,
+          title: `Log in again: ${account.label} (${account.provider})`,
+          run: () => setAccountDialog({ relogin: account }),
+        });
+    list.push(
+      {
+        id: "theme",
+        title: theme === "dark" ? "Switch to light theme" : "Switch to dark theme",
+        run: () => setTheme(theme === "dark" ? "light" : "dark"),
+      },
+      { id: "reconnect", title: "Reconnect to the service", run: reconnect },
+    );
+    return list;
+  }, [
+    bindings,
+    openView,
+    here,
+    currentRun,
+    currentChat,
+    chats,
+    runs,
+    workspace,
+    events,
+    theme,
+    setTheme,
+    reconnect,
+    request,
+    focusedNav,
+    owner,
+    pages,
+  ]);
+
+  return (
+    <NavContext.Provider value={focusedNav}>
+      <div className="shell" data-sidebar={sidebarOpen ? "open" : "closed"}>
+        <header className="topbar">
+          <div className="product">
+            <Mark size={22} />
+            <span className="product-name">cockpit</span>
+          </div>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <MenuIcon />
+          </button>
+        </header>
+
+        <nav className="sidebar" data-open={menuOpen} aria-label="Main">
+          <div className="sidebar-head">
+            <Mark size={22} />
+            <span className="product-name">cockpit</span>
+            <IconButton label="Hide sidebar" combo="mod+b" onClick={toggleSidebar} className="sidebar-hide">
+              <SidebarIcon />
+            </IconButton>
+          </div>
+          <button type="button" className="new-button" onClick={() => openTab()}>
+            <PlusIcon />
+            <span>New conversation</span>
+            <Keys combo={NEW_TAB_COMBO} />
+          </button>
+          <button type="button" className="palette-trigger" onClick={() => setPaletteOpen(true)}>
+            <span>Search and commands</span>
+            <Keys combo="mod+k" />
+          </button>
+          <ConversationList
+            visibleIds={visibleIds}
+            focusedId={focusedConversation}
+            renamingId={renamingChat}
+            onRenameDone={() => setRenamingChat(undefined)}
+          />
+          <div className="sidebar-pages">
+            {pages.map(({ page, label, icon }) => (
+              <button
+                key={page}
+                type="button"
+                className="nav-item"
+                aria-current={focused.view.page === page ? "page" : undefined}
+                onClick={(event) => openView({ page }, here, event)}
+              >
+                {icon}
+                {label}
+                {page === "runs" && waitingCount > 0 ? (
+                  <span className="nav-badge">{waitingCount}</span>
+                ) : null}
+                {page === "inbox" && (workspace?.inboxUnread ?? 0) > 0 ? (
+                  <span className="nav-badge nav-badge-quiet">{workspace?.inboxUnread}</span>
+                ) : null}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="nav-item"
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            >
+              <SunMoonIcon />
+              {theme === "dark" ? "Light theme" : "Dark theme"}
+            </button>
+          </div>
+        </nav>
+
+        <main className="workspace">
+          <TabBar
+            tabs={layout.tabs}
+            activeId={activeTab.id}
+            sidebarOpen={sidebarOpen}
+            onSelect={selectTab}
+            onClose={(tabId) => update((current) => closeTab(current, tabId))}
+            onCloseOthers={(tabId) => {
+              update((current) => ({ tabs: current.tabs.filter((t) => t.id === tabId) }));
+              selectTab(tabId);
+            }}
+            onNew={openTab}
+            onMove={(tabId, to) => update((current) => moveTab(current, tabId, to))}
+            onToggleSidebar={toggleSidebar}
+            onSplit={(dir) => actions.split(activeTab, focused.id, dir)}
+          />
+          <TabBody tab={activeTab} actions={actions} narrow={narrow} />
+          <StatusBar
+            tabIndex={tabIndex}
+            tabCount={layout.tabs.length}
+            paneCount={panes.length}
+            onOpenRuns={() => openView({ page: "runs" }, here)}
+            onOpenSpend={() => openView({ page: "spend" }, here)}
+          />
+        </main>
+
+        {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+        {newRunFor && <NewRunDialog cwd={newRunFor.cwd} onClose={() => setNewRunFor(undefined)} />}
+        {scheduleDialog && (
+          <ScheduleDialog schedule={scheduleDialog.schedule} onClose={() => setScheduleDialog(undefined)} />
+        )}
+        {taskDialog && (
+          <TaskDialog
+            task={taskDialog.task}
+            status={taskDialog.status}
+            onClose={() => setTaskDialog(undefined)}
+          />
+        )}
+        {accountDialog && (
+          <AccountDialog
+            relogin={
+              accountDialog.relogin && {
+                accountId: accountDialog.relogin.id,
+                provider: accountDialog.relogin.provider,
+                label: accountDialog.relogin.label,
+              }
+            }
+            onClose={() => setAccountDialog(undefined)}
+          />
+        )}
+      </div>
+    </NavContext.Provider>
+  );
+}
