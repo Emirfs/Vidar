@@ -21,6 +21,7 @@ import {
   NewTabIcon,
   OverviewIcon,
   PlusIcon,
+  RemoteIcon,
   RunsIcon,
   SidebarIcon,
   SparkIcon,
@@ -35,6 +36,7 @@ import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { Overview } from "./Overview.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
+import { RemotePage } from "./RemotePage.tsx";
 import { RunsPage } from "./RunsPage.tsx";
 import { RunView } from "./RunView.tsx";
 import { SchedulesPage } from "./SchedulesPage.tsx";
@@ -102,6 +104,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Board", icon: <BoardIcon /> };
     case "inbox":
       return { title: "Inbox", icon: <InboxIcon /> };
+    case "remote":
+      return { title: "Remote access", icon: <RemoteIcon /> };
     case "task": {
       const task = workspace?.tasks.find((t) => t.task.id === view.taskId);
       const run = task?.runs[0];
@@ -197,6 +201,12 @@ function PaneBody({ view }: { view: PaneView }) {
       return (
         <div className="pane-scroll pane-page">
           <InboxPage />
+        </div>
+      );
+    case "remote":
+      return (
+        <div className="pane-scroll pane-page">
+          <RemotePage />
         </div>
       );
     case "task":

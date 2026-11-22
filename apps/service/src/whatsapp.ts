@@ -6,8 +6,8 @@
  *   writes the "Message yourself" chat. The session lives in `<data>/whatsapp`. Unofficial: WhatsApp may ban
  *   numbers that use it.
  * - **Cloud API** sends from a Meta business number; the owner is the number that sent the pairing code.
- *   Incoming messages reach the service as webhook calls on `webhookPath`, which needs a public tunnel until
- *   remote access exists. The access token, app secret and verify token live in the OS credential store
+ *   Incoming messages reach the service as webhook calls on `webhookPath`, which needs a public HTTPS address:
+ *   remote access behind a tunnel (ADR 0014). The access token, app secret and verify token live in the OS credential store
  *   under `gateway:whatsapp`.
  *
  * What the owner is told and can ask is `Gateway` (gateway.ts), shared with Telegram. WhatsApp has no

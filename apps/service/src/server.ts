@@ -15,14 +15,17 @@ import {
   type WorkspaceState,
 } from "@cockpit/protocol";
 import type { ToolboxOptions } from "@cockpit/voice";
-import type { Server, ServerWebSocket } from "bun";
+import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
+import { CallManager } from "./calls.ts";
 import { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
+import { Devices } from "./devices.ts";
 import type { GatewayServices } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
 import type { Ledger } from "./ledger.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
+import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { RequestError, RunManager } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { TaskManager } from "./tasks.ts";
@@ -56,6 +59,8 @@ export interface ServiceOptions {
   };
   /** Fixed programs for voice (tests use stubs); found on PATH or downloaded otherwise. */
   voice?: Omit<ToolboxOptions, "dir">;
+  /** Where the web app is and which tunnel programs to use (tests use a temp folder and stubs). */
+  remote?: RemoteOptions;
 }
 
 export interface RunningService {
@@ -64,12 +69,15 @@ export interface RunningService {
   stop(): Promise<void>;
 }
 
-interface Connection {
+/** What each WebSocket carries, on either listener. */
+export interface Connection {
   greeted: boolean;
   /** Runs whose raw frames this client asked for. */
   rawRuns: Set<string>;
   /** Logins this client started; cancelled when it disconnects. */
   logins: Set<string>;
+  /** The paired device on the remote listener; absent for the computer's own app on loopback. */
+  deviceId?: string;
 }
 
 /** How many recent run folders the state offers to the folder picker. */
@@ -78,6 +86,28 @@ const RECENT_FOLDERS = 12;
 const CLIENTS_TOPIC = "clients";
 /** Close code for a client that speaks another protocol version (4000-4999 is reserved for applications). */
 const CLOSE_PROTOCOL_MISMATCH = 4001;
+/** Close code for a remote client whose device was revoked. */
+const CLOSE_REVOKED = 4003;
+/**
+ * Pages that may open the loopback WebSocket: the desktop app (Tauri) and the dev server. Browsers let any
+ * website open a WebSocket to 127.0.0.1, so without this check a page the user visits could drive the
+ * service. Programs send no Origin and are let in, as before. A Set, not an object: the Origin header is
+ * untrusted and must never match an inherited property name.
+ */
+const LOCAL_ORIGINS = new Set([
+  "tauri://localhost",
+  "http://tauri.localhost",
+  "https://tauri.localhost",
+  "http://localhost:1420",
+  "http://127.0.0.1:1420",
+]);
+/** Requests only the computer's own app may make: a stolen device token cannot pair more devices or keep itself. */
+const LOCAL_ONLY: Partial<Record<ClientRequest["type"], true>> = {
+  remote_set: true,
+  remote_pair: true,
+  remote_revoke: true,
+  remote_tunnel: true,
+};
 
 export function startService({
   port,
@@ -93,10 +123,13 @@ export function startService({
   telegram: telegramOptions,
   whatsapp: whatsappOptions,
   voice: voiceOptions,
+  remote: remoteOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
   const sockets = new Set<ServerWebSocket<Connection>>();
+  /** Every open WebSocket, greeted or not, so revoking a device closes all of its connections. */
+  const connected = new Set<ServerWebSocket<Connection>>();
   let engineInfo: EngineInfo[] = engines.map((e) => ({
     id: e.id,
     label: e.label,
@@ -119,7 +152,8 @@ export function startService({
 
   /** Kept in memory: every state frame carries it, and only `layout_set` changes it. */
   let layout = db.getLayout();
-  const state = (): WorkspaceState => {
+  /** `local`: for the computer's own app; remote devices are not shown the pairing code. */
+  const state = (local = true): WorkspaceState => {
     const projects = db.listProjects();
     const taken = new Set(projects.map((p) => pathKey(p.path)));
     return {
@@ -142,6 +176,7 @@ export function startService({
       tasks: tasks.views(),
       inbox: inbox.items(),
       inboxUnread: inbox.unread(),
+      remote: remote.view(local),
     };
   };
   const logins = new LoginRelay(llm);
@@ -165,7 +200,12 @@ export function startService({
   };
 
   const send = (ws: ServerWebSocket<Connection>, message: ServiceMessage) => ws.send(JSON.stringify(message));
-  const publish = (message: ServiceMessage) => server.publish(CLIENTS_TOPIC, JSON.stringify(message));
+  /** To every greeted client, on the loopback listener and the remote one. */
+  const publish = (message: ServiceMessage) => {
+    const frame = JSON.stringify(message);
+    server.publish(CLIENTS_TOPIC, frame);
+    remote.publish(CLIENTS_TOPIC, frame);
+  };
 
   // Coalesces bursts (a usage event right after a status change) into one state frame.
   let stateQueued = false;
@@ -174,7 +214,15 @@ export function startService({
     stateQueued = true;
     queueMicrotask(() => {
       stateQueued = false;
-      publish({ type: "state", state: state() });
+      const full = state();
+      server.publish(CLIENTS_TOPIC, JSON.stringify({ type: "state", state: full } satisfies ServiceMessage));
+      remote.publish(
+        CLIENTS_TOPIC,
+        JSON.stringify({
+          type: "state",
+          state: { ...full, remote: remote.view(false) },
+        } satisfies ServiceMessage),
+      );
     });
   };
 
@@ -207,18 +255,22 @@ export function startService({
         for (const gateway of gateways()) gateway.chatMessage(chatId, message);
         scheduler.chatMessage(chatId, message);
         inbox.chatMessage(chatId, message);
+        calls.chatMessage(chatId, message);
       },
       delta: (chatId, text) => {
         publish({ type: "chat_delta", chatId, text });
         for (const gateway of gateways()) gateway.chatDelta(chatId, text);
+        calls.chatDelta(chatId, text);
       },
       deleted: (chatId) => {
         publish({ type: "chat_deleted", chatId });
         inbox.chatDeleted(chatId);
+        calls.chatDeleted(chatId);
       },
       status: (chatId, chatStatus) => {
         for (const gateway of gateways()) gateway.chatStatus(chatId, chatStatus);
         scheduler.chatStatus(chatId, chatStatus);
+        calls.chatStatus(chatId, chatStatus);
       },
       changed: publishState,
     },
@@ -287,6 +339,13 @@ export function startService({
   const gateways = () => [telegram.gateway, whatsapp.gateway];
   const channel = (id: GatewayId) => (id === "telegram" ? telegram : whatsapp);
 
+  const calls = new CallManager({
+    chats,
+    transcribe: (wav) => voice.transcribe(wav, "audio/wav"),
+    speak: (text) => voice.wav(text),
+  });
+  const devices = new Devices(db, publishState);
+
   ledger.onChange = () => {
     publishState();
     inbox.budgetsChanged(ledger.budgets());
@@ -316,6 +375,8 @@ export function startService({
     ws: ServerWebSocket<Connection>,
     request: ClientRequest,
   ): Promise<string | Pick<Ack, "text" | "audio"> | undefined> => {
+    if (ws.data.deviceId !== undefined && LOCAL_ONLY[request.type])
+      throw new RequestError("Remote access is managed only from the computer cockpit runs on.");
     switch (request.type) {
       case "project_add": {
         const project = newProject(request.path, db.listProjects());
@@ -502,86 +563,138 @@ export function startService({
       case "inbox_archive":
         inbox.archive(request.itemIds, request.archived);
         return undefined;
+      case "remote_set":
+        await remote.set(request);
+        return undefined;
+      case "remote_pair":
+        await remote.pair(request.baseUrl);
+        return undefined;
+      case "remote_revoke":
+        if (!devices.revoke(request.deviceId)) throw new RequestError("This device is no longer paired.");
+        for (const socket of connected)
+          if (socket.data.deviceId === request.deviceId) socket.close(CLOSE_REVOKED, "device revoked");
+        return undefined;
+      case "remote_tunnel":
+        remote.tunnel(request.on);
+        return undefined;
+      case "call_start":
+        if (!voice.canTranscribe())
+          throw new RequestError("Speech to text is not downloaded yet: Gateways › Voice › Download.");
+        return calls.start(request.chatId, ws, (callId, event) =>
+          send(ws, { type: "call_event", callId, event }),
+        );
+      case "call_audio":
+        calls.audio(request.callId, ws, Buffer.from(request.audio, "base64"), request.final);
+        return undefined;
+      case "call_barge":
+        calls.barge(request.callId, ws);
+        return undefined;
+      case "call_end":
+        calls.end(request.callId, ws);
+        return undefined;
     }
   };
 
+  /** One set of handlers for both listeners; a remote socket carries its device's id. */
+  const websocket: WebSocketHandler<Connection> = {
+    // A recording from the mic button arrives as one base64 frame.
+    maxPayloadLength: 24 * 1024 * 1024,
+    open(ws) {
+      connected.add(ws);
+    },
+    async message(ws, raw) {
+      if (ws.data.deviceId !== undefined) devices.seen(ws.data.deviceId);
+      const message = typeof raw === "string" ? parseFrame(ClientMessage, raw) : undefined;
+      if (!message) {
+        send(ws, { type: "error", code: "bad_frame", message: "Frame is not a valid client message." });
+        return;
+      }
+      if (message.type === "hello") {
+        if (message.protocolVersion !== PROTOCOL_VERSION) {
+          send(ws, {
+            type: "error",
+            code: "protocol_mismatch",
+            message: `Service speaks protocol v${PROTOCOL_VERSION}, client sent v${message.protocolVersion}.`,
+          });
+          ws.close(CLOSE_PROTOCOL_MISMATCH, "protocol mismatch");
+          return;
+        }
+        if (ws.data.greeted) return;
+        ws.data.greeted = true;
+        greetedClients++;
+        sockets.add(ws);
+        send(ws, { type: "welcome", protocolVersion: PROTOCOL_VERSION, status: status() });
+        send(ws, { type: "state", state: state(ws.data.deviceId === undefined) });
+        void modelsMessage().then((models) => send(ws, models));
+        ws.subscribe(CLIENTS_TOPIC);
+        publish({ type: "status", status: status() });
+        return;
+      }
+      if (!ws.data.greeted) {
+        send(ws, { type: "error", code: "not_greeted", message: "Send hello first." });
+        return;
+      }
+      if (message.type === "ping") {
+        send(ws, { type: "pong", id: message.id });
+        return;
+      }
+      try {
+        const result = await handle(ws, message);
+        send(ws, {
+          type: "ack",
+          id: message.id,
+          ok: true,
+          ...(typeof result === "string" ? { createdId: result } : result),
+        });
+      } catch (error) {
+        if (!(error instanceof RequestError)) console.error(`Request ${message.type} failed:`, error);
+        const text = error instanceof RequestError ? error.message : "The service hit an unexpected error.";
+        send(ws, { type: "ack", id: message.id, ok: false, error: text });
+      }
+    },
+    close(ws) {
+      connected.delete(ws);
+      calls.closed(ws);
+      if (!ws.data.greeted) return;
+      for (const loginId of ws.data.logins) logins.cancel(loginId);
+      greetedClients--;
+      sockets.delete(ws);
+      ws.unsubscribe(CLIENTS_TOPIC);
+      publish({ type: "status", status: status() });
+    },
+  };
+
+  const remote = new RemoteAccess({
+    db,
+    devices,
+    websocket,
+    socketData: (deviceId) => ({ greeted: false, rawRuns: new Set(), logins: new Set(), deviceId }),
+    webhook: { path: () => whatsapp.webhookPath(), handle: (request) => whatsapp.handleWebhook(request) },
+    changed: publishState,
+    options: remoteOptions ?? {},
+  });
+
   const server: Server<Connection> = Bun.serve<Connection>({
-    // Loopback only: the service controls agents on this machine and has no authentication yet.
+    // Loopback, unauthenticated: the computer's own app. Devices reach the service through `remote`.
     hostname: "127.0.0.1",
     port,
     fetch(request, server) {
       // Meta's webhook for the WhatsApp Cloud API; it reaches this loopback address through a tunnel.
       if (new URL(request.url).pathname === whatsapp.webhookPath()) return whatsapp.handleWebhook(request);
+      const origin = request.headers.get("origin");
+      if (origin !== null && !LOCAL_ORIGINS.has(origin))
+        return new Response("This page may not connect to cockpit.", { status: 403 });
       if (server.upgrade(request, { data: { greeted: false, rawRuns: new Set(), logins: new Set() } }))
         return undefined;
       return new Response("cockpit service: connect over WebSocket", { status: 426 });
     },
-    websocket: {
-      // A recording from the mic button arrives as one base64 frame.
-      maxPayloadLength: 24 * 1024 * 1024,
-      async message(ws, raw) {
-        const message = typeof raw === "string" ? parseFrame(ClientMessage, raw) : undefined;
-        if (!message) {
-          send(ws, { type: "error", code: "bad_frame", message: "Frame is not a valid client message." });
-          return;
-        }
-        if (message.type === "hello") {
-          if (message.protocolVersion !== PROTOCOL_VERSION) {
-            send(ws, {
-              type: "error",
-              code: "protocol_mismatch",
-              message: `Service speaks protocol v${PROTOCOL_VERSION}, client sent v${message.protocolVersion}.`,
-            });
-            ws.close(CLOSE_PROTOCOL_MISMATCH, "protocol mismatch");
-            return;
-          }
-          if (ws.data.greeted) return;
-          ws.data.greeted = true;
-          greetedClients++;
-          sockets.add(ws);
-          send(ws, { type: "welcome", protocolVersion: PROTOCOL_VERSION, status: status() });
-          send(ws, { type: "state", state: state() });
-          void modelsMessage().then((models) => send(ws, models));
-          ws.subscribe(CLIENTS_TOPIC);
-          publish({ type: "status", status: status() });
-          return;
-        }
-        if (!ws.data.greeted) {
-          send(ws, { type: "error", code: "not_greeted", message: "Send hello first." });
-          return;
-        }
-        if (message.type === "ping") {
-          send(ws, { type: "pong", id: message.id });
-          return;
-        }
-        try {
-          const result = await handle(ws, message);
-          send(ws, {
-            type: "ack",
-            id: message.id,
-            ok: true,
-            ...(typeof result === "string" ? { createdId: result } : result),
-          });
-        } catch (error) {
-          if (!(error instanceof RequestError)) console.error(`Request ${message.type} failed:`, error);
-          const text = error instanceof RequestError ? error.message : "The service hit an unexpected error.";
-          send(ws, { type: "ack", id: message.id, ok: false, error: text });
-        }
-      },
-      close(ws) {
-        if (!ws.data.greeted) return;
-        for (const loginId of ws.data.logins) logins.cancel(loginId);
-        greetedClients--;
-        sockets.delete(ws);
-        ws.unsubscribe(CLIENTS_TOPIC);
-        publish({ type: "status", status: status() });
-      },
-    },
+    websocket,
   });
 
   // Started once the server exists: both may publish frames at once.
   scheduler.start();
   voice.start();
+  remote.start();
   void telegram.start();
   void whatsapp.start();
 
@@ -589,11 +702,12 @@ export function startService({
     port: server.port ?? port,
     stop: async () => {
       logins.cancelAll();
+      calls.stopAll();
       scheduler.stop();
       voice.stop();
       await Promise.all([telegram.stop(), whatsapp.stop()]);
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
-      await server.stop(true);
+      await Promise.all([remote.stop(), server.stop(true)]);
     },
   };
 }

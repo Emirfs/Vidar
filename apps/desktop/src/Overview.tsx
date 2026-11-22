@@ -1,9 +1,10 @@
 import type { ServiceStatus, TelegramState, WhatsAppState } from "@cockpit/protocol";
 import { formatClock, formatDuration } from "./format.ts";
 import { useNav } from "./nav.tsx";
+import { SERVICE_URL } from "./pwa.ts";
 import { RunRow } from "./RunsPage.tsx";
 import { budgetScopeLabel, money } from "./SpendPage.tsx";
-import { type Connection, SERVICE_URL, useStore } from "./store.tsx";
+import { type Connection, useStore } from "./store.tsx";
 import { isLive, needsYou, StatusMark, useNow } from "./ui.tsx";
 
 function connectionLine(connection: Connection, now: number): string {

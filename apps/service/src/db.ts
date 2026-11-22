@@ -226,6 +226,16 @@ export const MIGRATIONS: readonly string[] = [
    ) WITHOUT ROWID;
    CREATE INDEX inbox_items_by_at ON inbox_items(archived_at, at DESC);
    CREATE INDEX inbox_items_waiting ON inbox_items(waiting_on) WHERE waiting_on IS NOT NULL;`,
+  // 11: devices paired for remote access. Only a SHA-256 of each device's token is kept; revoking deletes
+  // the row. `last_seen_at` is written at most once a minute per device.
+  `CREATE TABLE devices (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     name TEXT NOT NULL,
+     token_hash TEXT NOT NULL UNIQUE,
+     paired_at TEXT NOT NULL,
+     last_seen_at TEXT
+   ) WITHOUT ROWID;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -236,6 +246,15 @@ export const SCHEDULE_FIRES_KEPT = 20;
 
 /** How many archived inbox items are kept; older ones are deleted. */
 export const ARCHIVED_INBOX_KEPT = 500;
+
+/** A device paired for remote access; `tokenHash` is the hex SHA-256 of its token. */
+export interface DeviceRow {
+  id: string;
+  name: string;
+  tokenHash: string;
+  pairedAt: string;
+  lastSeenAt?: string;
+}
 
 export interface TaskRow {
   task: Task;
@@ -422,6 +441,12 @@ export interface ServiceDatabase {
    * `prefix` (`run:<id>:`), or every one when no match is given.
    */
   resolveInbox(at: string, match?: { exact: string } | { prefix: string }): void;
+  /** Oldest first. */
+  listDevices(): DeviceRow[];
+  addDevice(device: DeviceRow): void;
+  /** Deletes the device; false when there was none with that id. */
+  removeDevice(id: string): boolean;
+  setDeviceSeen(id: string, at: string): void;
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
   close(): void;
@@ -676,6 +701,16 @@ export function openDatabase(path: string): ServiceDatabase {
     `INSERT INTO gateways (id, workspace_id, config, updated_at) VALUES ($id, $workspace, $config, $at)
      ON CONFLICT(id) DO UPDATE SET config = $config, updated_at = $at`,
   );
+  const listDevices = db.query<
+    { id: string; name: string; token_hash: string; paired_at: string; last_seen_at: string | null },
+    []
+  >("SELECT id, name, token_hash, paired_at, last_seen_at FROM devices ORDER BY paired_at");
+  const addDevice = db.query(
+    `INSERT INTO devices (id, workspace_id, name, token_hash, paired_at)
+     VALUES ($id, $workspace, $name, $tokenHash, $pairedAt)`,
+  );
+  const removeDevice = db.query("DELETE FROM devices WHERE id = ?");
+  const setDeviceSeen = db.query("UPDATE devices SET last_seen_at = $at WHERE id = $id");
   interface ScheduleRecord {
     schedule: string;
     created_at: string;
@@ -1073,6 +1108,24 @@ export function openDatabase(path: string): ServiceDatabase {
       else if ("exact" in match) resolveExact.run({ at, match: match.exact });
       else resolvePrefix.run({ at, match: match.prefix });
     },
+    listDevices: () =>
+      listDevices.all().map((r) => ({
+        id: r.id,
+        name: r.name,
+        tokenHash: r.token_hash,
+        pairedAt: r.paired_at,
+        ...(r.last_seen_at ? { lastSeenAt: r.last_seen_at } : {}),
+      })),
+    addDevice: (device) =>
+      addDevice.run({
+        id: device.id,
+        workspace: PERSONAL_WORKSPACE,
+        name: device.name,
+        tokenHash: device.tokenHash,
+        pairedAt: device.pairedAt,
+      }),
+    removeDevice: (id) => removeDevice.run(id).changes > 0,
+    setDeviceSeen: (id, at) => setDeviceSeen.run({ id, at }),
     accounts,
     close: () => db.close(),
   };

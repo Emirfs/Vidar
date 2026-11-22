@@ -175,6 +175,11 @@ export class VoiceService {
     return { mime: "audio/ogg", bytes: await toVoiceNote(this.#toolbox, wav).catch(asRequestError) };
   }
 
+  /** Speech as the WAV Windows wrote, without ffmpeg: what calls play, sentence by sentence. */
+  async wav(text: string): Promise<{ mime: string; bytes: Uint8Array }> {
+    return { mime: "audio/wav", bytes: await this.#synthesize(text) };
+  }
+
   /** A voice note for a messenger (OGG/Opus); downloads ffmpeg if it is missing. */
   async voiceNote(text: string): Promise<Uint8Array> {
     const wav = await this.#synthesize(text);

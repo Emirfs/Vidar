@@ -14,6 +14,7 @@ import {
   MenuIcon,
   OverviewIcon,
   PlusIcon,
+  RemoteIcon,
   RunsIcon,
   SidebarIcon,
   SpendIcon,
@@ -150,7 +151,8 @@ const PAGES: {
     | "schedules"
     | "projects"
     | "accounts"
-    | "gateways";
+    | "gateways"
+    | "remote";
   label: string;
   icon: ReactNode;
 }[] = [
@@ -163,6 +165,7 @@ const PAGES: {
   { page: "projects", label: "Projects", icon: <FolderIcon /> },
   { page: "accounts", label: "Accounts", icon: <KeyIcon /> },
   { page: "gateways", label: "Gateways", icon: <GatewayIcon /> },
+  { page: "remote", label: "Remote access", icon: <RemoteIcon /> },
 ];
 
 const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
@@ -530,6 +533,27 @@ function Shell() {
           openView({ page: "gateways" }, here);
         },
       });
+    const remote = workspace?.remote;
+    if (remote?.listening !== undefined)
+      list.push({
+        id: "remote-pair",
+        title: "Remote access: pair a device",
+        run: () => {
+          void request({ type: "remote_pair" });
+          openView({ page: "remote" }, here);
+        },
+      });
+    const tunnel = remote?.tunnels.cloudflared;
+    if (remote?.listening !== undefined && tunnel?.installed) {
+      const running = tunnel.state === "on" || tunnel.state === "starting";
+      list.push({
+        id: "remote-tunnel",
+        title: running
+          ? "Remote access: stop the Cloudflare tunnel"
+          : "Remote access: start a Cloudflare quick tunnel",
+        run: () => void request({ type: "remote_tunnel", on: !running }),
+      });
+    }
     if (currentRun) {
       const pending = currentRun.pendingApprovals[0];
       if (pending) {

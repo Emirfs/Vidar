@@ -54,8 +54,9 @@ Incoming messages come as HTTP calls to a path on the service, `/webhooks/whatsa
   `X-Hub-Signature-256` header. cockpit computes the same signature and compares; a delivery without the
   right signature is refused (401), so nobody can fake your messages.
 
-The service listens only on this computer (127.0.0.1), and Meta needs a public HTTPS address. Until remote
-access exists (F7), a tunnel such as cloudflared or ngrok has to forward the public address to the service.
+The service's own address is 127.0.0.1, and Meta needs a public HTTPS address. Turn on remote access and
+start its Cloudflare quick tunnel (see "How does remote access stay safe?"): the webhook path is one of the two
+things the remote listener serves without a device token, because Meta's signature proves the sender.
 Sending works without it; only hearing you needs the tunnel. The owner is the number that sent the pairing
 code. Meta lets a business write freely only within 24 hours of your last message.
 

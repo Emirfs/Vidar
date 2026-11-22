@@ -227,6 +227,17 @@ export class ChatManager {
     });
   }
 
+  /** The chat's status and what it waits for; idle with nothing pending while its agent is not alive. */
+  live(chatId: string): { status: ChatStatus; approvals: PendingApproval[]; questions: PendingQuestion[] } {
+    this.#row(chatId);
+    const session = this.#sessions.get(chatId);
+    return {
+      status: chatStatus(session?.status),
+      approvals: session ? [...session.pending.values()] : [],
+      questions: session ? [...session.questions.values()] : [],
+    };
+  }
+
   #row(chatId: string): ChatRow {
     const row = this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId);
     if (!row) throw new RequestError("This chat no longer exists.");

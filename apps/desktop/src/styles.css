@@ -3279,3 +3279,271 @@ h1 {
     transition: none;
   }
 }
+
+/* Remote access */
+
+.remote-form {
+  display: grid;
+  gap: 12px;
+}
+
+.remote-subtitle {
+  margin: 16px 0 6px;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.remote-subtitle + p {
+  margin-top: 0;
+}
+
+.device-list {
+  display: grid;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.device-text {
+  display: grid;
+  min-width: 0;
+}
+
+.device-text .muted {
+  font-size: var(--fs-small);
+}
+
+/* A call: a floating panel on the desktop, the whole screen on a phone. */
+
+.call-layer {
+  align-items: center;
+  padding-top: 0;
+}
+
+.call-view {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  width: min(520px, calc(100vw - 32px));
+  height: min(680px, calc(100vh - 64px));
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--float-shadow); /* taste-skill-ignore: the call floats over the chat */
+  animation: palette-in 120ms ease-out;
+}
+
+.call-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.call-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-section);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-status {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.call-status[data-state="talking"],
+.call-status[data-state="speaking"] {
+  color: var(--signal);
+}
+
+.call-transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.call-line {
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.call-line-user {
+  align-self: flex-end;
+  background: var(--raised);
+}
+
+.call-line-assistant {
+  align-self: flex-start;
+  border: 1px solid var(--border);
+}
+
+.call-view > .approval-card {
+  max-height: 40vh;
+  overflow: auto;
+}
+
+.call-controls {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+
+/* The talk button: its ring grows with the microphone's loudness (--level, 0–1). */
+.call-talk {
+  width: 112px;
+  height: 112px;
+  border: 1px solid var(--control);
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow: 0 0 0 calc(var(--level, 0) * 18px) color-mix(in srgb, var(--signal) 25%, transparent); /* taste-skill-ignore: the live microphone level */
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: box-shadow 90ms linear;
+}
+
+.call-talk[data-talking] {
+  border-color: var(--signal);
+  color: var(--signal);
+}
+
+.call-talk:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.call-end {
+  min-width: 140px;
+  justify-content: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-view,
+  .call-talk {
+    animation: none;
+    transition: none;
+  }
+}
+
+/*
+ * Phone pass: on a narrow screen the app is one column, touch targets are larger, nothing needs a hover,
+ * and the notch and home indicator are left free.
+ */
+@media (max-width: 860px) {
+  .shell {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
+
+  /* 16px inputs keep iOS from zooming into a field when it gets focus. */
+  textarea,
+  input,
+  select {
+    font-size: 16px;
+  }
+
+  .button {
+    height: 40px;
+  }
+
+  .button-small {
+    height: 36px;
+  }
+
+  /* Chats: the composer spans the pane; its controls wrap under the text. */
+  .chat-composer {
+    width: calc(100% - 16px);
+    margin-bottom: 8px;
+  }
+
+  .chat-folder-input {
+    width: 100%;
+    order: -1;
+  }
+
+  .chat-model-select {
+    max-width: 60vw;
+  }
+
+  .chat-msg-meta {
+    opacity: 1;
+  }
+
+  .chat-item-actions {
+    display: flex;
+  }
+
+  /* Approvals: full-width buttons that are easy to hit. */
+  .approval-actions {
+    flex-wrap: wrap;
+  }
+
+  .approval-actions .button {
+    flex: 1 1 120px;
+    justify-content: center;
+  }
+
+  .approval-line {
+    white-space: normal;
+  }
+
+  /* Inbox: the side column goes under the item. */
+  .inbox-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inbox-side {
+    justify-items: start;
+    padding-left: 28px;
+  }
+
+  /* Board: one column per screen, swiped sideways. */
+  .board {
+    grid-template-columns: repeat(5, 85vw);
+    scroll-snap-type: x mandatory;
+  }
+
+  .board-column {
+    scroll-snap-align: start;
+  }
+
+  .device-row {
+    flex-wrap: wrap;
+  }
+
+  .call-layer {
+    padding: 0;
+  }
+
+  .call-view {
+    width: 100vw;
+    height: 100dvh;
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+    border: 0;
+    border-radius: 0;
+  }
+}
