@@ -11,7 +11,7 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 | F4 Telegram and autopilot timer | Telegram gateway: notifications and commands; scheduled jobs                                         | A "run waiting for you" message reaches the phone; a scheduled job fires                      |
 | **MVP**                         | **F0–F4**                                                                                            | **One full working day without opening the old terminal app**                                 |
 | F5 Work                         | Tasks, inbox, board, autopilots, choosing the engine per task                                        | A task is assigned to an engine and its result lands in the inbox                             |
-| F6 WhatsApp and voice notes     | Baileys and Cloud API adapters (user's choice), speech-to-text, text-to-speech                       | —                                                                                             |
+| F6 WhatsApp and voice notes     | Baileys and Cloud API adapters (user's choice), speech-to-text, text-to-speech                       | An approval is answered from WhatsApp; a voice note sent from the phone is answered with a voice note |
 | F7+                             | Realtime voice in the PWA, phone calls, team mode, second PC, final name                             | —                                                                                             |
 
 ## Done: F0 Foundation
@@ -138,3 +138,41 @@ v11, schema v10.
    the inbox as the task's item; the scheduled run ends after its turn like any scheduled run.
 6. ✓ Ctrl+K: "New task…", "Open task", "Start task", "Mark the inbox read", Board and Inbox.
 7. ✓ Learn note: "How do tasks and the inbox work?".
+
+## Built: F6 WhatsApp and voice notes (exit demo pending)
+
+Every item below is built and tested against a fake WhatsApp link (standing in for Baileys), a fake Graph API
+(a local server), the fake Telegram Bot API and stub programs for ffmpeg, whisper.cpp and PowerShell. Checked
+for real on the development machine: Baileys reaches WhatsApp and gets a QR code (not scanned), and Windows'
+voice → OGG/Opus → downloaded whisper.cpp `b5907` with the base model heard the spoken sentence word for word.
+Still to show: a real phone linked by QR code (or a Cloud API number behind a tunnel) answering an approval,
+and a voice note from the phone answered with a voice note.
+
+Design decision: one `Gateway` for every platform, both WhatsApp adapters, speech to text with a local
+whisper.cpp and text to speech with Windows' voices (ADR 0013). Protocol v12, schema v10 (no migration:
+settings are JSON rows in `gateways`).
+
+1. ✓ Gateways: what a gateway says and hears moved from the Telegram channel into `Gateway`
+   (`apps/service/src/gateway.ts`); platforms offer a `Messenger` (`packages/gateways`). Telegram behaves as
+   before; requests `gateway_pair`, `gateway_unpair`, `gateway_test`, `gateway_notify` and
+   `gateway_voice_replies` serve both gateways.
+2. ✓ WhatsApp through Baileys: QR code on the Gateways page, session in `<data>/whatsapp/session`, reconnect
+   without a scan after a restart, unlink on remove; the owner is the account's "Message yourself" chat or a
+   number paired with the one-time code; other chats are ignored. The page warns that it is unofficial.
+3. ✓ WhatsApp through the Cloud API: access token, phone number id, app secret and verify token checked with
+   Meta, then kept in the credential store (`gateway:whatsapp`); sending text and voice notes; a webhook path
+   on the service (configurable) that answers Meta's handshake only with the verify token and accepts only
+   deliveries signed with the app secret. It needs a tunnel until remote access exists (F7).
+4. ✓ Same notifications and commands on WhatsApp as on Telegram; choices are numbered ("1 = Allow, 2 = Deny")
+   and a bare number answers; answers arrive whole. One approval reaches every gateway, and answering it on
+   one settles it on the others.
+5. ✓ Voice notes in: Telegram and WhatsApp voice notes are transcribed by whisper.cpp on this machine,
+   echoed ("Heard: …") and handled as text. Mic button in the chat composer (record, transcribe, edit, send).
+6. ✓ Voice out: per-gateway switch "answer with a voice note too" (Windows' voice → OGG/Opus via ffmpeg);
+   "Read aloud" under every chat answer.
+7. ✓ Settings: Gateways page gains WhatsApp (adapter choice, QR code, Cloud API details and webhook address,
+   status, pairing, test message, switches) and Voice (whisper model, download progress, Windows voices,
+   sample, speak-and-transcribe test). Ctrl+K: WhatsApp connect, pair and test, download speech to text.
+8. ✓ Downloads on first use into `<data>/voice`: whisper.cpp (pinned release), the model, and ffmpeg when it
+   is not on PATH; each through a `.part` file, with progress.
+9. ✓ Learn notes: "How does WhatsApp connect?", "How do voice notes become text and back?".

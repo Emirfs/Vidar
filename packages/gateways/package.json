@@ -5,6 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/telegram/testing.ts"
+    "./testing": "./src/testing.ts"
+  },
+  "dependencies": {
+    "baileys": "7.0.0-rc14"
   }
 }

@@ -12,6 +12,7 @@
     { "path": "../../packages/llm" },
     { "path": "../../packages/ledger" },
     { "path": "../../packages/harness" },
-    { "path": "../../packages/gateways" }
+    { "path": "../../packages/gateways" },
+    { "path": "../../packages/voice" }
   ]
 }

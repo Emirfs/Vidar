@@ -489,7 +489,7 @@ function Shell() {
         id: "telegram-pair",
         title: telegram.owner ? "Telegram: pair another chat" : "Telegram: pair a chat",
         run: () => {
-          void request({ type: "telegram_pair" });
+          void request({ type: "gateway_pair", gateway: "telegram" });
           openView({ page: "gateways" }, here);
         },
       });
@@ -497,7 +497,38 @@ function Shell() {
       list.push({
         id: "telegram-test",
         title: "Telegram: send a test message",
-        run: () => void request({ type: "telegram_test" }),
+        run: () => void request({ type: "gateway_test", gateway: "telegram" }),
+      });
+    const whatsapp = workspace?.whatsapp;
+    if (whatsapp?.state === "not_configured")
+      list.push({
+        id: "whatsapp-setup",
+        title: "WhatsApp: connect",
+        run: () => openView({ page: "gateways" }, here),
+      });
+    if (whatsapp?.state === "connected")
+      list.push({
+        id: "whatsapp-pair",
+        title: whatsapp.owner || whatsapp.selfChat ? "WhatsApp: pair another chat" : "WhatsApp: pair a chat",
+        run: () => {
+          void request({ type: "gateway_pair", gateway: "whatsapp" });
+          openView({ page: "gateways" }, here);
+        },
+      });
+    if (whatsapp?.state === "connected" && (whatsapp.owner || whatsapp.selfChat))
+      list.push({
+        id: "whatsapp-test",
+        title: "WhatsApp: send a test message",
+        run: () => void request({ type: "gateway_test", gateway: "whatsapp" }),
+      });
+    if (workspace?.voice.speechToText.state === "not_downloaded")
+      list.push({
+        id: "voice-download",
+        title: "Voice: download speech to text",
+        run: () => {
+          void request({ type: "voice_prepare" });
+          openView({ page: "gateways" }, here);
+        },
       });
     if (currentRun) {
       const pending = currentRun.pendingApprovals[0];

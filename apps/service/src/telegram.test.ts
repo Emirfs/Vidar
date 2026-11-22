@@ -48,7 +48,7 @@ async function paired() {
     ok: true,
   });
   await client.next("state", (s) => s.state.telegram.state === "connected");
-  await client.request({ type: "telegram_pair" });
+  await client.request({ type: "gateway_pair", gateway: "telegram" });
   const code = (await client.next("state", (s) => s.state.telegram.pairingCode !== undefined)).state.telegram
     .pairingCode;
   telegram.say(owner, `/start ${code}`);
@@ -66,7 +66,7 @@ test("the token is checked with Telegram, kept in the credential store, never in
     ok: false,
     error: expect.stringContaining("did not accept"),
   });
-  expect(await client.request({ type: "telegram_pair" })).toMatchObject({ ok: false });
+  expect(await client.request({ type: "gateway_pair", gateway: "telegram" })).toMatchObject({ ok: false });
   expect(await client.request({ type: "telegram_set_token", token: telegram.token })).toMatchObject({
     ok: true,
   });
@@ -88,7 +88,7 @@ test("only the chat that sends the pairing code is paired, and other chats are i
   const client = await connect(service.port);
   client.send(hello);
   await client.request({ type: "telegram_set_token", token: telegram.token });
-  await client.request({ type: "telegram_pair" });
+  await client.request({ type: "gateway_pair", gateway: "telegram" });
   const code = (await client.next("state", (s) => s.state.telegram.pairingCode !== undefined)).state.telegram
     .pairingCode as string;
 
@@ -107,7 +107,7 @@ test("only the chat that sends the pairing code is paired, and other chats are i
   await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("cockpit service")));
   expect(telegram.sentTo(stranger.id)).toEqual([]);
 
-  expect(await client.request({ type: "telegram_test" })).toMatchObject({ ok: true });
+  expect(await client.request({ type: "gateway_test", gateway: "telegram" })).toMatchObject({ ok: true });
   await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Test message")));
   client.close();
 });
@@ -222,14 +222,14 @@ test("a task's result reaches the paired chat instead of the run's own message, 
   expect(telegram.sentTo(owner.id).filter((m) => m.text.includes("finished its turn"))).toHaveLength(0);
 
   const notify = { approvals: false, finished: true, budgets: true, schedules: true, tasks: false };
-  await client.request({ type: "telegram_notify", notify });
+  await client.request({ type: "gateway_notify", gateway: "telegram", notify });
   await client.request({ type: "task_set", task: { ...task, id: "t2", title: "Quiet one" } });
   const quiet = (await client.request({ type: "task_start", taskId: "t2" })).createdId;
   await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
   await client.request({ type: "run_answer", runId: quiet, approvalId: "a1", allow: true });
   await client.next("state", (s) => s.state.tasks.find((t) => t.task.id === "t2")?.task.status === "review");
   // A message sent after the task's result would have been: once it arrived, the result would have too.
-  await client.request({ type: "telegram_test" });
+  await client.request({ type: "gateway_test", gateway: "telegram" });
   await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Test message from cockpit")));
   expect(telegram.sentTo(owner.id).filter((m) => m.text.includes("Quiet one"))).toHaveLength(0);
   client.close();

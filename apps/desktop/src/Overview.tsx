@@ -1,4 +1,4 @@
-import type { ServiceStatus } from "@cockpit/protocol";
+import type { ServiceStatus, TelegramState, WhatsAppState } from "@cockpit/protocol";
 import { formatClock, formatDuration } from "./format.ts";
 import { useNav } from "./nav.tsx";
 import { RunRow } from "./RunsPage.tsx";
@@ -26,6 +26,14 @@ const STATE_LABEL: Record<Connection["state"], string> = {
   connected: "Running",
   retrying: "Unreachable",
   incompatible: "Needs update",
+};
+
+const CHANNEL_LABEL: Record<TelegramState | WhatsAppState, string> = {
+  not_configured: "Not configured",
+  connecting: "Connecting",
+  scan_qr: "Waiting for QR scan",
+  connected: "Connected",
+  error: "Error",
 };
 
 export function Overview() {
@@ -201,11 +209,17 @@ export function Overview() {
           <dl className="details">
             <dt>Telegram</dt>
             <dd>
-              <span className="pill">Not configured</span>
+              <span className="pill">{CHANNEL_LABEL[workspace?.telegram.state ?? "not_configured"]}</span>
             </dd>
             <dt>WhatsApp</dt>
             <dd>
-              <span className="pill">Not configured</span>
+              <span className="pill">{CHANNEL_LABEL[workspace?.whatsapp.state ?? "not_configured"]}</span>
+            </dd>
+            <dt>Voice</dt>
+            <dd className="muted">
+              {workspace?.voice.speechToText.state === "ready"
+                ? "Speech to text ready"
+                : "Speech to text not downloaded"}
             </dd>
             <dt>Autopilots</dt>
             <dd className="muted">None scheduled</dd>

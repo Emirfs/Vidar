@@ -128,7 +128,39 @@ _Avoid_: bot, bridge, integration
 
 **Pairing**:
 Binding a gateway to the one chat that may command cockpit, by sending a one-time code from that chat. Messages from any other chat are ignored.
-_Avoid_: login, linking, registration
+_Avoid_: login, registration
+
+**Owner**:
+The one chat a gateway obeys: the paired chat, or on WhatsApp linked by QR code without a pairing, the account's own "Message yourself" chat.
+_Avoid_: user, admin
+
+**Adapter** (WhatsApp):
+How the WhatsApp gateway reaches WhatsApp: *Baileys* (linked to the user's own number by a QR code, unofficial) or the *Cloud API* (Meta's official API for a business number, messages in through a webhook).
+_Avoid_: driver, provider (a provider serves models)
+
+**Linked device**:
+cockpit as WhatsApp sees it with the Baileys adapter: one of the account's linked devices, like WhatsApp Web, added by scanning a QR code.
+_Avoid_: session (in UI text), bot
+
+**Numbered choices**:
+An approval's or question's options written as "1 = Allow, 2 = Deny" where a platform has no buttons (WhatsApp); a reply with the number picks one.
+_Avoid_: menu, buttons (on WhatsApp)
+
+**Voice note**:
+A short recorded audio message, as Telegram and WhatsApp send it (OGG/Opus). cockpit turns incoming ones into text and can answer with one.
+_Avoid_: audio message, voice message, recording (for what a messenger sends)
+
+**Transcript**:
+The text whisper heard in a voice note or a mic recording, made on this computer. A gateway echoes it back ("Heard: …") before acting on it.
+_Avoid_: transcription (for the text itself), caption
+
+**Voice reply**:
+An answer to a message from a gateway sent again as a voice note in a Windows voice; switched on per gateway.
+_Avoid_: TTS reply, audio answer
+
+**Read aloud**:
+Playing an answer in the app with the chosen Windows voice.
+_Avoid_: speak, narrate
 
 ## Agent toolkit
 

@@ -4,8 +4,11 @@
  * that sends the one-time code shown in cockpit, and from then on hears only that chat. Everything from
  * anyone else is dropped without an answer, so a stranger who finds the bot learns nothing.
  */
+
+import { type Choices, type Messenger, StreamedReply } from "../messenger.ts";
 import {
   type InlineKeyboard,
+  MESSAGE_LIMIT,
   sleep,
   TELEGRAM_API,
   TelegramApi,
@@ -45,6 +48,14 @@ export interface IncomingCallback {
   messageId?: number;
 }
 
+/** A voice note (or audio file) from the owner. `load` downloads it. */
+export interface IncomingVoice {
+  messageId: number;
+  replyTo?: number;
+  mime: string;
+  load(): Promise<Uint8Array>;
+}
+
 export interface TelegramBotOptions {
   token: string;
   /** Bot API address; tests point it at a local fake. */
@@ -61,6 +72,7 @@ export interface TelegramBotOptions {
   /** Owner messages and button presses. They run in the background: polling never waits for them. */
   onText(message: IncomingText): void | Promise<void>;
   onCallback(query: IncomingCallback): void | Promise<void>;
+  onVoice?(voice: IncomingVoice): void | Promise<void>;
   /** Shown in Telegram's command menu. */
   commands?: readonly { command: string; description: string }[];
   /** Long-poll timeout in seconds. */
@@ -137,9 +149,36 @@ export class TelegramBot {
     await this.api.editMessageText(owner.chatId, messageId, splitText(text)[0] ?? "", keyboard);
   }
 
+  /** The owner's conversation as a gateway sees it: buttons, edits and voice notes. */
+  messenger(): Messenger {
+    const keyboard = (choices: Choices | undefined): InlineKeyboard | undefined =>
+      choices?.map((row) => row.map((choice) => ({ text: choice.text, callback_data: choice.data })));
+    return {
+      limit: MESSAGE_LIMIT,
+      buttons: true,
+      send: async (text, options = {}) => {
+        const markup = keyboard(options.choices);
+        const ids = await this.send(text, {
+          ...(markup ? { keyboard: markup } : {}),
+          ...(options.replyTo === undefined ? {} : { replyTo: Number(options.replyTo) }),
+        });
+        return ids.map(String);
+      },
+      edit: (messageId, text, choices) => this.edit(Number(messageId), text, keyboard(choices)),
+      sendVoice: async (ogg, options = {}) => {
+        const owner = this.#owner;
+        if (!owner) return;
+        await this.api.sendVoice(owner.chatId, ogg, {
+          ...(options.replyTo === undefined ? {} : { replyTo: Number(options.replyTo) }),
+        });
+      },
+      redact: (text) => this.api.redact(text),
+    };
+  }
+
   /** A reply that is written while it grows: one message edited in place, more once it outgrows one. */
   reply(intervalMs?: number): StreamedReply {
-    return new StreamedReply(this, intervalMs);
+    return new StreamedReply(this.messenger(), intervalMs);
   }
 
   async #poll(): Promise<void> {
@@ -195,6 +234,19 @@ export class TelegramBot {
 
   #dispatch(update: TelegramUpdate): void {
     const message = update.message;
+    const voice = message?.voice ?? message?.audio;
+    if (message && voice && this.#options.onVoice) {
+      if (this.#owner === undefined || message.chat.id !== this.#owner.chatId) return;
+      const onVoice = this.#options.onVoice;
+      const incoming: IncomingVoice = {
+        messageId: message.message_id,
+        ...(message.reply_to_message ? { replyTo: message.reply_to_message.message_id } : {}),
+        mime: voice.mime_type ?? "audio/ogg",
+        load: () => this.api.download(voice.file_id),
+      };
+      this.#background(() => onVoice(incoming));
+      return;
+    }
     if (message?.text !== undefined) {
       const pairing = START.exec(message.text);
       const code = pairing?.[1];
@@ -234,79 +286,6 @@ export class TelegramBot {
         console.error(
           "Handling a Telegram message failed:",
           error instanceof Error ? this.api.redact(error.message) : error,
-        ),
-      );
-  }
-}
-
-/** Telegram allows about one edit per second per chat; cockpit edits a growing reply at most this often. */
-export const REPLY_EDIT_INTERVAL_MS = 1_500;
-
-/**
- * An answer streamed into Telegram: `set` replaces the whole text whenever it grew, and at most every
- * `intervalMs` the sent messages are brought up to date (edited in place, more sent once the text outgrows
- * one message). `finish` sends the final text at once.
- */
-export class StreamedReply {
-  readonly #bot: TelegramBot;
-  readonly #intervalMs: number;
-  readonly #ids: number[] = [];
-  readonly #sent: string[] = [];
-  #text = "";
-  #timer: ReturnType<typeof setTimeout> | undefined;
-  #lastPush = 0;
-  #chain: Promise<void> = Promise.resolve();
-
-  constructor(bot: TelegramBot, intervalMs: number = REPLY_EDIT_INTERVAL_MS) {
-    this.#bot = bot;
-    this.#intervalMs = intervalMs;
-  }
-
-  get text(): string {
-    return this.#text;
-  }
-
-  set(text: string): void {
-    this.#text = text;
-    if (this.#timer !== undefined) return;
-    const wait = Math.max(0, this.#lastPush + this.#intervalMs - Date.now());
-    this.#timer = setTimeout(() => {
-      this.#timer = undefined;
-      this.#push();
-    }, wait);
-  }
-
-  /** Sends what is left now and resolves once every message is up to date. */
-  async finish(text?: string): Promise<void> {
-    if (text !== undefined) this.#text = text;
-    clearTimeout(this.#timer);
-    this.#timer = undefined;
-    this.#push();
-    await this.#chain;
-  }
-
-  #push(): void {
-    this.#chain = this.#chain
-      .then(async () => {
-        const parts = splitText(this.#text.trim() || "…");
-        for (const [index, part] of parts.entries()) {
-          const id = this.#ids[index];
-          if (id === undefined) {
-            const [sent] = await this.#bot.send(part);
-            if (sent === undefined) return;
-            this.#ids.push(sent);
-            this.#sent.push(part);
-          } else if (this.#sent[index] !== part) {
-            await this.#bot.edit(id, part);
-            this.#sent[index] = part;
-          }
-        }
-        this.#lastPush = Date.now();
-      })
-      .catch((error: unknown) =>
-        console.error(
-          "Updating a Telegram reply failed:",
-          error instanceof Error ? this.#bot.api.redact(error.message) : error,
         ),
       );
   }
