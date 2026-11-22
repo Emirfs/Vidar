@@ -34,8 +34,8 @@ The cap of 60 calls protects you from a model that keeps calling tools without g
 When it is hit you see an error and the run waits for you; a follow-up lets it go on.
 
 ## 3. Tools that need a yes
-`read`, `list` and `search` just run. `write`, `edit` and `shell` change your files or run
-programs, so they ask first:
+`read`, `grep`, `glob`, `ast_grep`, `web_search`, `fetch` and `lsp` just run. `write`, `edit`, `move`,
+`delete` and `shell` change your files or run programs, so they ask first:
 
 1. The tool is **prepared**: arguments checked, path checked, and for `edit` the text must be found
    exactly once. A call that cannot work becomes an error for the model right here, so you are

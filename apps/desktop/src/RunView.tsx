@@ -1,4 +1,4 @@
-import type { RunEvent, RunSummary, StoredRunEvent } from "@cockpit/protocol";
+import type { RunEvent, RunSummary, StoredRunEvent, TodoItem } from "@cockpit/protocol";
 import { useEffect, useRef, useState } from "react";
 import { useNav } from "./nav.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
@@ -33,6 +33,7 @@ function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_r
   return (
     <details className="tool">
       <summary>
+        {call.agent && <span className="agent-tag">{call.agent}</span>}
         <span className="tool-name">{call.name}</span>
         <code className="tool-input">{toolInputLine(call.input)}</code>
         <span className="tool-state" data-ok={result ? result.ok : undefined}>
@@ -59,6 +60,7 @@ function ApprovalCard({
       <div className="approval-head">
         <strong>{pending ? "Allow this?" : "Approval"}</strong>
         <span className="muted">{approval.tool}</span>
+        {approval.agent && <span className="agent-tag">{approval.agent}</span>}
       </div>
       <pre className="approval-summary">{approval.summary}</pre>
       {pending ? (
@@ -72,13 +74,222 @@ function ApprovalCard({
   );
 }
 
+const PLAN_MARK: Record<TodoItem["status"], string> = { pending: "○", in_progress: "◐", done: "●" };
+const PLAN_LABEL: Record<TodoItem["status"], string> = {
+  pending: "Not started",
+  in_progress: "In progress",
+  done: "Done",
+};
+
+/** The agent's latest plan, pinned above the timeline; collapsible so it never hides the run. */
+function Plan({ items }: { items: readonly TodoItem[] }) {
+  const done = items.filter((item) => item.status === "done").length;
+  return (
+    <details className="plan" open>
+      <summary>
+        <strong>Plan</strong>
+        <span className="muted">
+          {done} of {items.length} done
+        </span>
+      </summary>
+      <ol className="plan-list">
+        {items.map((item, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a plan step is identified by its position.
+          <li key={index} className="plan-item" data-status={item.status}>
+            <span className="plan-mark" role="img" aria-label={PLAN_LABEL[item.status]}>
+              {PLAN_MARK[item.status]}
+            </span>
+            <span>{item.text}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function QuestionCard({
+  run,
+  question,
+  answer,
+}: {
+  run: RunSummary;
+  question: Of<"question">;
+  answer?: Of<"question_answered">;
+}) {
+  const { request } = useStore();
+  const [text, setText] = useState("");
+  const reply = useAction((value: string) =>
+    request({ type: "run_reply_question", runId: run.id, questionId: question.questionId, answer: value }),
+  );
+  const pending = run.pendingQuestions.some((p) => p.questionId === question.questionId);
+  return (
+    <div className="approval-card question-card" data-pending={pending ? "true" : undefined}>
+      <div className="approval-head">
+        <strong>{pending ? "The agent asks" : "Question"}</strong>
+      </div>
+      <p className="question-text">{question.question}</p>
+      {pending ? (
+        <>
+          {question.options.length > 0 && (
+            <div className="question-options">
+              {question.options.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className="button button-secondary button-small"
+                  disabled={reply.busy}
+                  onClick={() => reply.trigger(option)}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          )}
+          {question.allowText && (
+            <form
+              className="question-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (text.trim() && !reply.busy) void reply.trigger(text.trim());
+              }}
+            >
+              <input
+                value={text}
+                placeholder={question.options.length > 0 ? "Or answer in your own words" : "Your answer"}
+                aria-label="Your answer"
+                onChange={(event) => setText(event.target.value)}
+              />
+              <button
+                type="submit"
+                className="button button-primary button-small"
+                disabled={!text.trim() || reply.busy}
+              >
+                Answer
+              </button>
+            </form>
+          )}
+          {reply.error && (
+            <span className="inline-error" role="alert">
+              {reply.error}
+            </span>
+          )}
+        </>
+      ) : (
+        <span className="muted">
+          {answer?.answer !== undefined ? `Answered: ${answer.answer}` : "Not answered before the run ended"}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const CHANGE_LABEL: Record<Of<"checkpoint">["files"][number]["change"], string> = {
+  added: "added",
+  modified: "changed",
+  deleted: "deleted",
+};
+
+/** The files one turn changed, with the way back: undo puts them as they were before the turn. */
+function CheckpointCard({
+  run,
+  checkpoint,
+  undone,
+  laterKept,
+}: {
+  run: RunSummary;
+  checkpoint: Of<"checkpoint">;
+  undone: boolean;
+  /** Later checkpoints that are not undone yet: undoing this one undoes them too. */
+  laterKept: number;
+}) {
+  const { request } = useStore();
+  const [confirming, setConfirming] = useState(false);
+  const undo = useAction(
+    () => request({ type: "run_undo", runId: run.id, checkpointId: checkpoint.checkpointId }),
+    () => setConfirming(false),
+  );
+  const count = checkpoint.files.length;
+  const label = laterKept > 0 ? "Undo changes of this turn and later ones" : "Undo changes of this turn";
+  return (
+    <div className="checkpoint-card" data-undone={undone ? "true" : undefined}>
+      <div className="checkpoint-head">
+        <strong>
+          {undone ? "Undone: " : ""}
+          {count === 1 ? "1 file" : `${count} files`} changed in this turn
+        </strong>
+        {!undone && isLive(run) && !confirming && (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={run.status !== "idle"}
+            title={run.status === "idle" ? undefined : "Possible once the agent finishes its turn"}
+            onClick={() => setConfirming(true)}
+          >
+            {label}
+          </button>
+        )}
+      </div>
+      <ul className="checkpoint-files">
+        {checkpoint.files.map((file) => (
+          <li key={file.path}>
+            <span className="checkpoint-change" data-change={file.change}>
+              {CHANGE_LABEL[file.change]}
+            </span>
+            <code className="checkpoint-path">{file.path}</code>
+          </li>
+        ))}
+      </ul>
+      {confirming && !undone && (
+        <div className="approval-actions">
+          <span>
+            Put{" "}
+            {laterKept > 0 ? "these and the later turns' files" : count === 1 ? "this file" : "these files"}{" "}
+            back as they were before this turn? Edits made since are lost.
+          </span>
+          <button
+            type="button"
+            className="button button-primary button-small"
+            disabled={undo.busy || run.status !== "idle"}
+            onClick={() => undo.trigger()}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={undo.busy}
+            onClick={() => setConfirming(false)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {!undone && !isLive(run) && (
+        <span className="muted">The run has ended, so its changes can no longer be undone here.</span>
+      )}
+      {undo.error && (
+        <span className="inline-error" role="alert">
+          {undo.error}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function Timeline({ run, events }: { run: RunSummary; events: readonly StoredRunEvent[] }) {
   const results = new Map<string, Of<"tool_result">>();
   const resolutions = new Map<string, Of<"approval_resolved">>();
+  const answers = new Map<string, Of<"question_answered">>();
+  const undone = new Set<string>();
   for (const { event } of events) {
     if (event.kind === "tool_result") results.set(event.callId, event);
     if (event.kind === "approval_resolved") resolutions.set(event.approvalId, event);
+    if (event.kind === "question_answered") answers.set(event.questionId, event);
+    if (event.kind === "checkpoint_undone") undone.add(event.checkpointId);
   }
+  const checkpointIds = events.flatMap(({ event }) =>
+    event.kind === "checkpoint" ? [event.checkpointId] : [],
+  );
   // The first model event names what the run uses; later ones are switches (fallback, account limit).
   const firstModelSeq = events.find((e) => e.event.kind === "model")?.seq;
 
@@ -103,6 +314,36 @@ function Timeline({ run, events }: { run: RunSummary; events: readonly StoredRun
             return (
               <li key={seq}>
                 <ApprovalCard run={run} approval={event} resolution={resolutions.get(event.approvalId)} />
+              </li>
+            );
+          case "question":
+            return (
+              <li key={seq}>
+                <QuestionCard run={run} question={event} answer={answers.get(event.questionId)} />
+              </li>
+            );
+          case "checkpoint":
+            return (
+              <li key={seq}>
+                <CheckpointCard
+                  run={run}
+                  checkpoint={event}
+                  undone={undone.has(event.checkpointId)}
+                  laterKept={
+                    checkpointIds
+                      .slice(checkpointIds.indexOf(event.checkpointId) + 1)
+                      .filter((id) => !undone.has(id)).length
+                  }
+                />
+              </li>
+            );
+          case "compacted":
+            return (
+              <li key={seq} className="timeline-divider">
+                <span>
+                  {event.agent ? `${event.agent}: ` : ""}
+                  {event.messages} earlier messages summarised to free context
+                </span>
               </li>
             );
           case "error":
@@ -267,6 +508,7 @@ export function RunView({
   const { go } = useNav();
   const run = workspace?.runs.find((r) => r.id === runId);
   const runEvents = events.get(runId);
+  const plan = runEvents?.findLast((stored) => stored.event.kind === "todo")?.event;
   const stop = useAction(() => request({ type: "run_stop", runId }));
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -331,6 +573,7 @@ export function RunView({
             {stop.error}
           </p>
         )}
+        {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
         {runEvents ? <Timeline run={run} events={runEvents} /> : <p className="muted">Loading the run…</p>}
         {(run.status === "working" || run.status === "starting") && runEvents && (
           <WorkingLine

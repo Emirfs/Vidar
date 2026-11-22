@@ -14,7 +14,7 @@ sequenceDiagram
   participant P as Provider
   You->>UI: Add account → Log in
   UI->>S: account_login
-  S->>P: start login (pi-ai)
+  S->>P: start login (packages/llm)
   S-->>UI: login_event: auth_url
   You->>P: open the page, sign in, approve
   P-->>S: code (callback) — or you paste it
@@ -29,7 +29,7 @@ in cockpit. Same idea, no redirect.
 - **Access token:** sent with every model call. Short-lived (minutes to hours).
 - **Refresh token:** used only to get a new access token when the old one expires. Long-lived.
 
-pi-ai refreshes automatically before a call when the access token is old. If the refresh itself fails
+`packages/llm` refreshes automatically before a call when the access token is old. If the refresh itself fails
 (you logged out elsewhere, the provider revoked it), the account is marked **Needs login** and runs
 move to your next account.
 

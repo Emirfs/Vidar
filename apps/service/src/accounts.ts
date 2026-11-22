@@ -10,7 +10,7 @@ interface PendingLogin {
 }
 
 /**
- * Relays provider login flows (pi-ai's AuthInteraction) to the client that started them: notifications
+ * Relays provider login flows (`LoginInteraction` in @cockpit/llm) to the client that started them: notifications
  * become `login_event`s, prompts wait for that client's `login_answer`.
  */
 export class LoginRelay {

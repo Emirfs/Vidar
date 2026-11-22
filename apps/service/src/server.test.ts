@@ -58,6 +58,54 @@ function fakeEngine(): Engine {
 }
 
 /**
+ * A scripted engine with questions and checkpoints, like cockpit's own: it asks one question, and the
+ * answer ends the turn with a checkpoint that `undo` can take back once.
+ */
+function askingEngine(): Engine {
+  return {
+    id: "cockpit",
+    label: "Fake cockpit",
+    available: async () => ({ ok: true }),
+    start(_run, sink: RunSink) {
+      let undone = false;
+      queueMicrotask(() => {
+        sink.emit({ kind: "status", status: "starting" });
+        sink.emit({ kind: "status", status: "working" });
+        sink.emit({ kind: "status", status: "waiting" });
+        sink.emit({
+          kind: "question",
+          questionId: "q1",
+          question: "Which one?",
+          options: ["A", "B"],
+          allowText: false,
+        });
+      });
+      return {
+        send: () => {},
+        answer: () => {},
+        reply: (questionId, answer) => {
+          sink.emit({ kind: "question_answered", questionId, answer });
+          sink.emit({ kind: "status", status: "working" });
+          sink.emit({
+            kind: "checkpoint",
+            checkpointId: "cp1",
+            turn: 1,
+            files: [{ path: "a.txt", change: "modified" }],
+          });
+          sink.emit({ kind: "status", status: "idle" });
+        },
+        undo: async (checkpointId) => {
+          if (checkpointId !== "cp1" || undone) throw new Error("These changes were already undone.");
+          undone = true;
+          sink.emit({ kind: "checkpoint_undone", checkpointId });
+        },
+        stop: async () => sink.emit({ kind: "status", status: "done" }),
+      };
+    },
+  };
+}
+
+/**
  * Accounts without a real provider. `login` asks for one code and creates an account from the
  * answer, so the tests can drive a full login round trip through the WebSocket. `call` answers
  * every chat with "echo: <last user message> (<messages sent>)".
@@ -141,7 +189,7 @@ function serve(): RunningService {
     port: 0,
     db,
     version: "0.0.0-test",
-    engines: [fakeEngine()],
+    engines: [fakeEngine(), askingEngine()],
     projectRoots: [],
     llm: ledger.meter(accounts),
     homeDir: dir,
@@ -324,6 +372,47 @@ test("a run waits on its approval, finishes after it, and keeps its history", as
     "status",
   ]);
   expect(history.events[6]?.event).toEqual({ kind: "message", role: "assistant", text: `ok in ${dir}` });
+  client.close();
+});
+
+test("a run's question is answered once, and its checkpoint is undone only when the turn is over", async () => {
+  const client = await connect();
+  client.send(hello);
+  const runId = (await client.request({ type: "run_start", engine: "cockpit", prompt: "Pick" })).createdId;
+  const waiting = await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  expect(waiting.state.runs[0]?.pendingQuestions).toEqual([
+    { questionId: "q1", question: "Which one?", options: ["A", "B"], allowText: false },
+  ]);
+
+  expect(await client.request({ type: "run_undo", runId, checkpointId: "cp1" })).toMatchObject({
+    ok: false,
+    error: "Changes can be undone only once the agent has finished its turn.",
+  });
+  expect(
+    await client.request({ type: "run_reply_question", runId, questionId: "q1", answer: "B" }),
+  ).toMatchObject({ ok: true });
+  const idle = await client.next("state", (s) => s.state.runs[0]?.status === "idle");
+  expect(idle.state.runs[0]?.pendingQuestions).toEqual([]);
+  expect(
+    await client.request({ type: "run_reply_question", runId, questionId: "q1", answer: "A" }),
+  ).toMatchObject({ ok: false, error: "This question was already answered." });
+
+  expect(await client.request({ type: "run_undo", runId, checkpointId: "cp1" })).toMatchObject({ ok: true });
+  expect((await client.next("run_event", (e) => e.event.kind === "checkpoint_undone")).event).toEqual({
+    kind: "checkpoint_undone",
+    checkpointId: "cp1",
+  });
+  expect(await client.request({ type: "run_undo", runId, checkpointId: "cp1" })).toMatchObject({
+    ok: false,
+    error: "These changes were already undone.",
+  });
+
+  // Engines without checkpoints say so instead of failing silently.
+  const other = (await client.request({ type: "run_start", engine: "claude", prompt: "Hi" })).createdId;
+  expect(await client.request({ type: "run_undo", runId: other, checkpointId: "cp1" })).toMatchObject({
+    ok: false,
+    error: "This engine keeps no checkpoints.",
+  });
   client.close();
 });
 

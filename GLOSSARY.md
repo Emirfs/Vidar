@@ -109,3 +109,26 @@ _Avoid_: backup model, failover
 **Gateway**:
 A connection between the service and a messaging platform, such as Telegram or WhatsApp.
 _Avoid_: bot, bridge, integration
+
+## Agent toolkit
+
+**Plan**:
+The todo list a run's agent keeps for its current work; shown pinned in the run view.
+_Avoid_: tasks (a task is F5's unit of work)
+
+**Question**:
+Something the agent asks the user mid-run, with options to click; the run waits like for an approval.
+
+**Checkpoint**:
+The files one turn changed, with their content from before, so the turn can be undone.
+_Avoid_: snapshot, backup
+
+**Helper agent**:
+A short-lived agent the run's agent starts with the `task` tool for one self-contained job; read-only unless allowed to write.
+_Avoid_: subagent (in UI text), worker
+
+**Compaction**:
+Replacing older messages of a long run with a summary so it fits the model's context window.
+
+**Anchor**:
+A line number plus a short hash of the line (`12#a3f`) that `read` shows and `edit` uses, so an edit never lands on a line that changed.

@@ -157,7 +157,7 @@ interface Binding {
 }
 
 function Shell() {
-  const { workspace, request, reconnect } = useStore();
+  const { workspace, events, request, reconnect } = useStore();
   const [theme, setTheme] = useTheme();
   const narrow = useNarrow();
   const [layout, update] = useSharedLayout();
@@ -414,10 +414,39 @@ function Shell() {
         const answer = (allow: boolean) =>
           void request({ type: "run_answer", runId: currentRun.id, approvalId: pending.approvalId, allow });
         list.push(
-          { id: "allow", title: `Allow: ${pending.summary}`, run: () => answer(true) },
-          { id: "deny", title: `Deny: ${pending.summary}`, run: () => answer(false) },
+          { id: "allow", title: `Allow: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(true) },
+          { id: "deny", title: `Deny: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(false) },
         );
       }
+      const question = currentRun.pendingQuestions[0];
+      if (question)
+        for (const [index, option] of question.options.entries())
+          list.push({
+            id: `reply-${index}`,
+            title: `Answer “${question.question}”: ${option}`,
+            run: () =>
+              void request({
+                type: "run_reply_question",
+                runId: currentRun.id,
+                questionId: question.questionId,
+                answer: option,
+              }),
+          });
+      // The newest turn's changes that are still in place; undoing older ones is a click in the run view.
+      const runEvents = events.get(currentRun.id) ?? [];
+      const undone = new Set(
+        runEvents.flatMap(({ event }) => (event.kind === "checkpoint_undone" ? [event.checkpointId] : [])),
+      );
+      const checkpoint = runEvents.findLast(
+        ({ event }) => event.kind === "checkpoint" && !undone.has(event.checkpointId),
+      )?.event;
+      if (checkpoint?.kind === "checkpoint" && currentRun.status === "idle")
+        list.push({
+          id: "undo-turn",
+          title: `Undo the changes of turn ${checkpoint.turn} (${checkpoint.files.length} files)`,
+          run: () =>
+            void request({ type: "run_undo", runId: currentRun.id, checkpointId: checkpoint.checkpointId }),
+        });
       if (isLive(currentRun))
         list.push({
           id: "stop",
@@ -493,6 +522,7 @@ function Shell() {
     chats,
     runs,
     workspace,
+    events,
     theme,
     setTheme,
     reconnect,

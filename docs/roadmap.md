@@ -83,3 +83,15 @@ same logs. Still to show: cockpit's own runs and chats with a real account, by a
 3. ✓ Budgets: a daily dollar limit for all spend, one provider or one account. At 80% an alert; at 100% the budget either only alerts, blocks further calls until midnight, or falls back to another model. Applies to calls cockpit makes; Claude Code and omp are only counted.
 4. ✓ UI: Spend page with today, the last 7, 30 or 90 days and a breakdown by engine, model, account and folder, billed and estimated spend kept apart; budget editor; today's spend and budget state in the status bar and on Overview; Spend in the sidebar and Ctrl+K.
 5. ✓ Learn note: "How does the ledger count?".
+
+## Built: Own model layer and agent toolkit (added at the user's request; real-account demo pending)
+
+Before F4. cockpit stops depending on another agent's model library (ADR 0009) and its own agent gets a full
+toolkit (ADR 0010). Shown end to end with a scripted local model: plan, a question answered by click, an
+approved write, and undo of that turn. Real providers and logins still need a run with real accounts.
+
+1. ✓ `packages/llm` without pi-ai: own message types, streaming clients for Anthropic Messages, OpenAI Chat Completions and Responses, and Gemini; catalog of 557 models with prices; subscription logins (Claude, ChatGPT, Copilot, Kimi Code).
+2. ✓ Files: anchored (hash-tagged) line edits, ranged reads with summaries of large files, directory, JSON, PDF and archive reads, `.gitignore`-aware `grep` and `glob`, structural `ast_grep`, `move`, `delete`.
+3. ✓ Loop: project rules (AGENTS.md, CLAUDE.md) and skills in the system prompt, todo plan, context compaction, helper agents (`task`), questions to the user, file checkpoints with undo; shown in the run view.
+4. ✓ Reach: `web_search`, `fetch`, `lsp` (definitions, references, hover, symbols, diagnostics through installed language servers).
+5. ✓ Learn notes: "How cockpit talks to providers", "How the agent reads and edits files", "How the agent plans and remembers", "How the agent reaches the web and code intelligence".
