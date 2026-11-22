@@ -11,6 +11,7 @@ import {
   webhookPayload,
 } from "@cockpit/gateways/testing";
 import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@cockpit/llm";
+import type { WhatsAppView } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService, voiceStubs } from "./testing.ts";
@@ -95,6 +96,9 @@ const cloud = {
   webhookPath: WEBHOOK_PATH,
 };
 
+/** The WhatsApp view right after `cloudPaired` paired OWNER. */
+let pairedView: WhatsAppView | undefined;
+
 /** A client with the Cloud API connected and paired to OWNER. */
 async function cloudPaired() {
   const client = await connect(service.port);
@@ -107,7 +111,7 @@ async function cloudPaired() {
   const code = (await client.next("state", (s) => s.state.whatsapp.pairingCode !== undefined)).state.whatsapp
     .pairingCode;
   expect((await say(OWNER, `/start ${code}`)).status).toBe(200);
-  await client.next("state", (s) => s.state.whatsapp.owner !== undefined);
+  pairedView = (await client.next("state", (s) => s.state.whatsapp.owner !== undefined)).state.whatsapp;
   return client;
 }
 
@@ -182,7 +186,7 @@ test("the Cloud API is checked with Meta, keeps its secrets in the credential st
 
 test("only the number that sent the pairing code is heard, and its text reaches a chat whose answer comes back", async () => {
   const client = await cloudPaired();
-  expect((await client.next("state")).state.whatsapp).toMatchObject({ owner: "Owner", selfChat: false });
+  expect(pairedView).toMatchObject({ owner: "Owner", selfChat: false });
   await waitFor(textTo(OWNER, (t) => t.startsWith("Paired with cockpit")));
 
   expect((await say(STRANGER, "/status")).status).toBe(200);

@@ -2,6 +2,8 @@ import type { ChatMessage, ChatSummary, EngineId, ModelView, PaneView, RunSummar
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CallView } from "./CallView.tsx";
+import { CallClient } from "./call.ts";
 import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import {
   ChatIcon,
@@ -9,6 +11,7 @@ import {
   MicIcon,
   MoreIcon,
   NewTabIcon,
+  PhoneIcon,
   SplitDownIcon,
   SplitRightIcon,
   StopIcon,
@@ -453,6 +456,7 @@ function Composer({
   placeholder,
   onSend,
   onSent,
+  onCall,
 }: {
   chat?: ChatSummary;
   initialModel: string;
@@ -464,6 +468,8 @@ function Composer({
   /** Builds the request for the text and the chosen model and account; the composer clears on success. */
   onSend: (text: string, model: string, accountId: string) => Request;
   onSent?: (ack: Ack) => void;
+  /** Starts a call with the chat's agent (chats only). */
+  onCall?: () => void;
 }) {
   const { models, workspace, request } = useStore();
   const [text, setText] = useState("");
@@ -577,6 +583,11 @@ function Composer({
         >
           {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
         </IconButton>
+        {onCall && (
+          <IconButton label="Call: talk with the agent" tipSide="above" onClick={onCall}>
+            <PhoneIcon />
+          </IconButton>
+        )}
         {working ? (
           <button
             type="button"
@@ -597,7 +608,7 @@ function Composer({
 }
 
 function Conversation({ chat }: { chat: ChatSummary }) {
-  const { chatMessages, drafts, openChat, workspace } = useStore();
+  const { chatMessages, drafts, openChat, workspace, request, onCallEvent } = useStore();
   const components = useMarkdownComponents();
   const messages = chatMessages.get(chat.id);
   const draft = drafts.get(chat.id);
@@ -610,6 +621,10 @@ function Conversation({ chat }: { chat: ChatSummary }) {
   const index = useMemo(() => indexEvents(events), [events]);
   const plan = events.findLast((event) => event.kind === "todo");
   const speaker = useSpeaker();
+  const [call, setCall] = useState<CallClient>();
+
+  // A call ends with the view it was started from.
+  useEffect(() => () => call?.end(), [call]);
 
   useEffect(() => {
     openChat(chat.id);
@@ -689,7 +704,10 @@ function Conversation({ chat }: { chat: ChatSummary }) {
             ...(cwd === folderLabel(chat.cwd, home) ? {} : { cwd }),
           };
         }}
+        // The click itself creates the call: browsers play audio only after a user gesture.
+        onCall={() => setCall(new CallClient(chat.id, request, onCallEvent))}
       />
+      {call && <CallView chat={chat} call={call} onClose={() => setCall(undefined)} />}
     </>
   );
 }

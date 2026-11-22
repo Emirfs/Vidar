@@ -162,6 +162,32 @@ _Avoid_: TTS reply, audio answer
 Playing an answer in the app with the chosen Windows voice.
 _Avoid_: speak, narrate
 
+## Remote
+
+**Remote access**:
+The service's second listener, off until the user turns it on, that serves the app, its connection and the webhooks to paired devices, usually behind Tailscale or a Cloudflare tunnel for HTTPS. The desktop app keeps using the loopback address.
+_Avoid_: server mode, public mode
+
+**Device**:
+A phone, tablet or other computer paired for remote access with a one-time code. It holds its own token (the service keeps only a hash), appears in the device list with when it was last seen, and can be revoked. It can do what the app does except manage remote access.
+_Avoid_: client (a client is any connection, the desktop app included), session, user
+
+**Device token**:
+The long random secret a device got when it paired, sent with every request to remote access (a cookie in browsers).
+_Avoid_: API key, password
+
+**Tunnel**:
+A program that gives remote access an HTTPS address without opening the router: `tailscale serve` (private to the user's tailnet) or Cloudflare's quick tunnel (public, random address).
+_Avoid_: proxy, port forwarding
+
+**Call**:
+Talking with a chat's agent by voice in the app: microphone audio streams to the service, whisper writes it down, the chat's agent answers with all its tools and approvals, and the answer is spoken back sentence by sentence. Push to talk or hands-free.
+_Avoid_: voice chat, phone call (a phone call over the telephone network is a later phase), conversation
+
+**Barge-in**:
+Talking over an answer during a call: playback stops and the rest of that answer is not spoken.
+_Avoid_: interrupt (in UI text), cancel
+
 ## Agent toolkit
 
 **Plan**:

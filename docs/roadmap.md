@@ -12,7 +12,8 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 | **MVP**                         | **F0–F4**                                                                                            | **One full working day without opening the old terminal app**                                 |
 | F5 Work                         | Tasks, inbox, board, autopilots, choosing the engine per task                                        | A task is assigned to an engine and its result lands in the inbox                             |
 | F6 WhatsApp and voice notes     | Baileys and Cloud API adapters (user's choice), speech-to-text, text-to-speech                       | An approval is answered from WhatsApp; a voice note sent from the phone is answered with a voice note |
-| F7+                             | Realtime voice in the PWA, phone calls, team mode, second PC, final name                             | —                                                                                             |
+| F7 Remote access and calls      | Remote listener with paired devices, Tailscale and Cloudflare tunnels, the PWA, realtime voice calls with a chat's agent | A paired phone, over HTTPS from outside the home network, holds a call in which an approval is answered by voice |
+| F8+                             | Phone calls, team mode, second PC, final name                                                        | —                                                                                             |
 
 ## Done: F0 Foundation
 
@@ -176,3 +177,50 @@ settings are JSON rows in `gateways`).
 8. ✓ Downloads on first use into `<data>/voice`: whisper.cpp (pinned release), the model, and ffmpeg when it
    is not on PATH; each through a `.part` file, with progress.
 9. ✓ Learn notes: "How does WhatsApp connect?", "How do voice notes become text and back?".
+
+## Built: F7 Remote access, PWA and voice calls (exit demo pending)
+
+Every item below is built and tested against the scripted engines and model, a stub cloudflared and the stub
+programs for ffmpeg, whisper.cpp and PowerShell. Checked for real on the development machine: a throwaway
+service on spare ports with remote access on paired a device through the pairing endpoint, refused a
+WebSocket without a token, with a wrong one and after revoking, accepted it with the token, served the
+built app and its manifest only with the device cookie, and a headless browser paired through the pairing
+page and ran the app over the remote listener. Still to show: a real phone, through Tailscale or the
+Cloudflare tunnel, installing the app and holding a call with real whisper and Windows' voice, answering an
+approval by voice.
+
+Design decision: a second listener for paired devices with hashed device tokens; the loopback listener
+stays as it was, except that it now refuses browser pages from other origins (ADR 0014). Protocol v13,
+schema v11 (`devices`).
+
+1. ✓ Remote listener (`apps/service/src/remote.ts`): off by default; address (127.0.0.1 for tunnels, one
+   interface, or 0.0.0.0) and port (7421 by default) chosen on the Remote access page; serves the built web
+   app, the WebSocket (`/ws`) and the WhatsApp Cloud API webhook. Every request needs a device token (Bearer
+   header or the HttpOnly, SameSite=Strict cookie the pairing page sets) except the pairing endpoint and the
+   webhook, which checks Meta's signature itself. Security headers and a strict content security policy on
+   every page; files are served only from inside the app's build folder.
+2. ✓ Device pairing (`apps/service/src/devices.ts`): a one-time code with a QR code of the pairing page
+   (10 minutes, closed after 10 wrong tries), at most 5 pairing attempts a minute from anyone; a paired
+   device gets a 256-bit token, stored only as its SHA-256; the device list shows when each was paired and
+   last seen; revoking deletes the device and closes its connections at once. Devices cannot change remote
+   access, pair or revoke, and never see a pairing code.
+3. ✓ Tunnels (`apps/service/src/tunnel.ts`): Tailscale detected, its MagicDNS name and the `tailscale serve`
+   command shown (recommended: private to the user's tailnet); Cloudflare's quick tunnel started and stopped
+   from the app when cloudflared is installed, with its public address offered first for pairing and as the
+   WhatsApp webhook address. Neither is ever installed by cockpit.
+4. ✓ PWA: web manifest, icons, a service worker that caches the app's shell only (never data), installed
+   only when the app is opened through remote access; the app connects to the address that served it.
+   Phone pass: safe areas, 16px fields (no zoom on focus), bigger buttons, always-visible message actions,
+   one board column per screen with snap, inbox items in one column, full-width approval buttons. The
+   desktop layout is unchanged.
+5. ✓ Calls (`apps/service/src/calls.ts`, `apps/desktop/src/call.ts`): a Call button in every chat opens the
+   call view (transcript, status, approval or question card). Push to talk or hands-free (an energy-based
+   voice detector in the browser); 16 kHz PCM streamed over the WebSocket in quarter-second pieces; whisper
+   writes each utterance down (long ones in 12-second chunks while the user talks); the text goes to the
+   chat's agent with every tool and the same approvals; the answer is spoken sentence by sentence with
+   Windows' voice as it is written and played in order; talking over it (barge-in) stops it, and talking
+   while the agent works stops the turn and sends the new words. Approvals are answered by saying "allow"
+   or "deny" or by a tap, questions by naming an option.
+6. ✓ Ctrl+K: "Remote access: pair a device", start or stop the Cloudflare quick tunnel; Remote access in the
+   sidebar.
+7. ✓ ADR 0014; learn notes: "How does remote access stay safe?", "How does a voice call work?".

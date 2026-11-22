@@ -16,6 +16,7 @@ import {
 } from "./gateways.ts";
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
+import { CallEvent, RemoteView } from "./remote.ts";
 import { EngineId, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
@@ -24,15 +25,19 @@ export * from "./chats.ts";
 export * from "./gateways.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
+export * from "./remote.ts";
 export * from "./runs.ts";
 export * from "./schedules.ts";
 export * from "./tasks.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
+
+/** Default port of the remote listener (off until the user turns it on). */
+export const DEFAULT_REMOTE_PORT = 7421;
 
 export const ClientKind = z.enum(["desktop", "web", "cli"]);
 export type ClientKind = z.infer<typeof ClientKind>;
@@ -243,6 +248,41 @@ export const InboxArchive = request("inbox_archive", {
   itemIds: z.array(z.string()).min(1),
   archived: z.boolean(),
 });
+/**
+ * Turns the remote listener on or off, on an address and port (0 picks a free one). Only the computer's
+ * own app may change remote access, pair devices and revoke them.
+ */
+export const RemoteSet = request("remote_set", {
+  enabled: z.boolean(),
+  host: z.string().trim().min(1),
+  port: z.number().int().min(0).max(65_535),
+});
+/**
+ * Opens a one-time code that pairs one device, shown with a QR code of the pairing page at `baseUrl` (one
+ * of `state.remote.addresses`; the first one when omitted).
+ */
+export const RemotePair = request("remote_pair", { baseUrl: z.url({ protocol: /^https?$/ }).optional() });
+/** Forgets a device: its token stops working at once and its open connections close. */
+export const RemoteRevoke = request("remote_revoke", { deviceId: z.string() });
+/** Starts or stops Cloudflare's quick tunnel to the remote listener (cloudflared must be installed). */
+export const RemoteTunnel = request("remote_tunnel", { on: z.boolean() });
+/**
+ * Starts a call with a chat's agent; the ack's `createdId` is the call id. Events arrive as `call_event`
+ * to this client only. A client has one call at a time: a new one ends the last.
+ */
+export const CallStart = request("call_start", { chatId: z.string() });
+/**
+ * Microphone audio of the call (base64 PCM, see `CALL_SAMPLE_RATE`), sent while the user speaks; `final`
+ * ends the utterance, which is then transcribed and handled like a typed message.
+ */
+export const CallAudio = request("call_audio", {
+  callId: z.string(),
+  audio: z.string().max(2_000_000),
+  final: z.boolean(),
+});
+/** The user talks over the answer: the rest of it is not spoken. */
+export const CallBarge = request("call_barge", { callId: z.string() });
+export const CallEnd = request("call_end", { callId: z.string() });
 
 export const ClientMessage = z.discriminatedUnion("type", [
   HelloMessage,
@@ -302,6 +342,14 @@ export const ClientMessage = z.discriminatedUnion("type", [
   TaskStart,
   InboxRead,
   InboxArchive,
+  RemoteSet,
+  RemotePair,
+  RemoteRevoke,
+  RemoteTunnel,
+  CallStart,
+  CallAudio,
+  CallBarge,
+  CallEnd,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -350,7 +398,7 @@ export const AckMessage = z.object({
   id: z.string(),
   ok: z.boolean(),
   error: z.string().optional(),
-  /** Set by `run_start`, `task_start`, `project_add`, `account_login` and `chat_create`: the id of what was created. */
+  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create` and `call_start`: the id of what was created. */
   createdId: z.string().optional(),
   /** Set by `voice_transcribe` and `voice_test`: what was heard. */
   text: z.string().optional(),
@@ -464,6 +512,7 @@ export const WorkspaceState = z.object({
   inbox: z.array(InboxItem),
   /** Unread items still in the inbox, for the sidebar badge. */
   inboxUnread: z.number().int().nonnegative(),
+  remote: RemoteView,
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -554,6 +603,13 @@ export const LoginDoneMessage = z.object({
   error: z.string().optional(),
 });
 
+/** Something about a call, sent only to the client that started it. */
+export const CallEventMessage = z.object({
+  type: z.literal("call_event"),
+  callId: z.string(),
+  event: CallEvent,
+});
+
 export const ServiceMessage = z.discriminatedUnion("type", [
   WelcomeMessage,
   StatusMessage,
@@ -572,6 +628,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   ChatDeltaMessage,
   ChatDeletedMessage,
   LedgerReportMessage,
+  CallEventMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

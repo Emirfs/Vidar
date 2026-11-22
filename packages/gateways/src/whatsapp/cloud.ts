@@ -1,9 +1,8 @@
 /**
  * WhatsApp through Meta's official Cloud API (https://developers.facebook.com/docs/whatsapp/cloud-api):
  * a business phone number sends through the Graph API with an access token, and incoming messages arrive
- * as webhook calls. Meta must reach the webhook over public HTTPS, while the service listens on 127.0.0.1
- * only: until remote access exists (F7), a tunnel has to forward the public address to the service.
- * Sending works without it.
+ * as webhook calls. Meta must reach the webhook over public HTTPS: the service's remote listener serves it
+ * without a device token (ADR 0014), behind a tunnel such as Cloudflare's. Sending works without it.
  *
  * Every webhook call is checked: the subscription handshake (GET) must carry the verify token, and every
  * delivery (POST) must be signed with the app secret (`X-Hub-Signature-256`, HMAC-SHA256 of the raw body).

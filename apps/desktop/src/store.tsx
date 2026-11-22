@@ -2,7 +2,6 @@ import {
   type Ack,
   type ChatMessage,
   type ClientRequest,
-  DEFAULT_SERVICE_PORT,
   type LedgerReport,
   type LoginEvent,
   type ModelView,
@@ -14,6 +13,7 @@ import {
   type WorkspaceState,
 } from "@cockpit/protocol";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { pairAgainIfUnpaired, SERVICE_URL } from "./pwa.ts";
 
 export type { Ack };
 
@@ -28,6 +28,9 @@ export type Connection =
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 /** A request without its id: the store assigns one and resolves with the matching ack. */
 export type Request = WithoutId<ClientRequest>;
+
+/** A call's event, delivered only to the window that started the call. */
+export type CallEventMessage = Extract<ServiceMessage, { type: "call_event" }>;
 
 export interface ServiceStore {
   connection: Connection;
@@ -51,15 +54,14 @@ export interface ServiceStore {
   /** Loads a chat's messages once and keeps them current from then on. */
   openChat(chatId: string): void;
   reconnect(): void;
+  /** Hears this window's call events (audio, transcripts) as they arrive; they are not kept. Returns the unsubscribe. */
+  onCallEvent(listener: (message: CallEventMessage) => void): () => void;
 }
 
 export interface LoginState {
   events: readonly LoginEvent[];
   done?: { ok: boolean; error?: string; accountId?: string };
 }
-
-export const SERVICE_URL: string =
-  import.meta.env.VITE_COCKPIT_URL ?? `ws://127.0.0.1:${DEFAULT_SERVICE_PORT}`;
 
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
@@ -102,6 +104,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   /** Chats the UI has opened; re-fetched after every reconnect, like runs. */
   const openedChats = useRef(new Set<string>());
   const nextId = useRef(0);
+  const callListeners = useRef(new Set<(message: CallEventMessage) => void>());
 
   const sendFrame = useCallback((frame: object) => {
     const ws = socket.current;
@@ -115,6 +118,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
     let timer: number | undefined;
     let delay = RETRY_MIN_MS;
     let stopped = false;
+    /** Whether the service ever answered on this socket; a remote one refused at once may need pairing. */
+    let welcomed = false;
 
     const failPending = (error: string) => {
       for (const [id, resolve] of pending.current) resolve({ type: "ack", id, ok: false, error });
@@ -138,6 +143,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         switch (message.type) {
           case "welcome":
           case "status":
+            welcomed = true;
             delay = RETRY_MIN_MS;
             lastStatus.current = message.status;
             setConnection({ state: "connected", status: message.status });
@@ -237,6 +243,9 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             break;
           case "pong":
             break;
+          case "call_event":
+            for (const listener of callListeners.current) listener(message);
+            break;
         }
       };
       ws.onclose = () => {
@@ -245,6 +254,14 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         setConnection({ state: "retrying", retryAt: Date.now() + delay, lastStatus: lastStatus.current });
         timer = window.setTimeout(open, delay);
         delay = Math.min(delay * 2, RETRY_MAX_MS);
+        // A device whose token was revoked (or never set) is sent to the pairing page instead.
+        if (!welcomed)
+          void pairAgainIfUnpaired().then((leaving) => {
+            if (!leaving) return;
+            stopped = true;
+            window.clearTimeout(timer);
+          });
+        welcomed = false;
       };
     };
     open();
@@ -290,6 +307,13 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
 
   const reconnect = useCallback(() => setGeneration((value) => value + 1), []);
 
+  const onCallEvent = useCallback((listener: (message: CallEventMessage) => void) => {
+    callListeners.current.add(listener);
+    return () => {
+      callListeners.current.delete(listener);
+    };
+  }, []);
+
   return (
     <Context.Provider
       value={{
@@ -306,6 +330,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         openRun,
         openChat,
         reconnect,
+        onCallEvent,
       }}
     >
       {children}

@@ -476,8 +476,10 @@ function WhatsAppSection() {
   const configured = view !== undefined && view.state !== "not_configured";
   const remove = useAction(() => request({ type: "whatsapp_remove" }));
   const relink = useAction(() => request({ type: "whatsapp_connect", connect: { adapter: "baileys" } }));
+  // Meta needs a public HTTPS address: the remote listener's quick tunnel when it runs.
+  const tunnel = workspace?.remote.tunnels.cloudflared.url;
   const webhookUrl = view?.webhookPath
-    ? `http://127.0.0.1:${DEFAULT_SERVICE_PORT}${view.webhookPath}`
+    ? `${tunnel ?? `http://127.0.0.1:${DEFAULT_SERVICE_PORT}`}${view.webhookPath}`
     : undefined;
 
   return (
@@ -538,10 +540,9 @@ function WhatsAppSection() {
           {view.adapter === "cloud" && webhookUrl && (
             <div className="pairing-code">
               <span className="field-label">
-                Webhook: Meta must reach this over public HTTPS. The service only listens on this computer, so
-                until remote access exists, run a tunnel (cloudflared, ngrok) that forwards your public
-                address to it, and enter that address and the verify token in Meta's webhook settings. Sending
-                works without it.
+                {tunnel
+                  ? "Webhook: enter this address and the verify token in Meta's webhook settings. It is served by remote access through Cloudflare's tunnel; it needs no device token, because Meta signs every delivery."
+                  : "Webhook: Meta must reach this over public HTTPS. Turn on Remote access and start its Cloudflare tunnel, then enter the address shown here and the verify token in Meta's webhook settings. Sending works without it."}
               </span>
               <code className="mono pairing-command">{webhookUrl}</code>
             </div>

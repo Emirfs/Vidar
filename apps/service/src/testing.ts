@@ -27,7 +27,7 @@ export function startTestService(
   db: ServiceDatabase,
   dir: string,
   model: FakeModel,
-  options: Pick<ServiceOptions, "telegram" | "whatsapp" | "voice"> & {
+  options: Pick<ServiceOptions, "telegram" | "whatsapp" | "voice" | "remote"> & {
     secrets?: ServiceOptions["secrets"];
   } = {},
 ): { service: RunningService; ledger: Ledger } {
@@ -49,6 +49,8 @@ export function startTestService(
     dataDir: join(dir, "data"),
     ...(options.telegram ? { telegram: options.telegram } : {}),
     ...(options.whatsapp ? { whatsapp: options.whatsapp } : {}),
+    // No real cloudflared or Tailscale is looked for or run in a test.
+    remote: options.remote ?? { tunnels: { cloudflared: null, tailscale: null } },
     // Without stubs, voice finds nothing: no real PowerShell, ffmpeg or whisper runs in a test.
     voice: options.voice ?? { platform: "linux", which: () => null },
   });
@@ -217,9 +219,13 @@ export function fakeLlm(model: FakeModel): Llm {
   };
 }
 
-/** A test client that queues every frame so assertions can await the next one of a given type. */
-export async function connect(port: number) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}`);
+/**
+ * A test client that queues every frame so assertions can await the next one of a given type. `target` is
+ * the loopback port or a full `ws://` address (the remote listener), opened with `headers`.
+ */
+export async function connect(target: number | string, headers?: Record<string, string>) {
+  const url = typeof target === "number" ? `ws://127.0.0.1:${target}` : target;
+  const socket = headers ? new WebSocket(url, { headers }) : new WebSocket(url);
   const inbox: ServiceMessage[] = [];
   let wake: (() => void) | undefined;
   socket.addEventListener("message", (event) => {

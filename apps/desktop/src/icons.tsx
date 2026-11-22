@@ -188,6 +188,19 @@ export const StopIcon = () => (
   </Icon>
 );
 
+export const PhoneIcon = () => (
+  <Icon>
+    <path d="M3.5 2h2.5l1.25 3-1.5 1a7.5 7.5 0 0 0 3.75 3.75l1-1.5 3 1.25V12a1.5 1.5 0 0 1-1.5 1.5A10.5 10.5 0 0 1 2 3.5 1.5 1.5 0 0 1 3.5 2z" />
+  </Icon>
+);
+
+export const RemoteIcon = () => (
+  <Icon>
+    <rect x="4.5" y="1.75" width="7" height="12.5" rx="1.5" />
+    <path d="M7 11.75h2" />
+  </Icon>
+);
+
 /**
  * The cockpit mark: a gauge dial with its needle — the product's one drawn object.
  * The needle takes the signal hue; the dial is ink.
