@@ -10,6 +10,7 @@ import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { EngineId, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
+import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 
 export * from "./chats.ts";
 export * from "./gateways.ts";
@@ -17,9 +18,10 @@ export * from "./layout.ts";
 export * from "./ledger.ts";
 export * from "./runs.ts";
 export * from "./schedules.ts";
+export * from "./tasks.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -190,6 +192,24 @@ export const ScheduleSet = request("schedule_set", { schedule: Schedule });
 export const ScheduleRemove = request("schedule_remove", { scheduleId: z.string() });
 /** Fires a schedule now, on or off; the ack's `createdId` is the run or chat it started. */
 export const ScheduleRunNow = request("schedule_run_now", { scheduleId: z.string() });
+/** Adds a task, or replaces the one with the same id. A folder that does not exist is refused. */
+export const TaskSet = request("task_set", { task: Task });
+/** Moves a task to another column of the board (a drag), keeping everything else. */
+export const TaskMove = request("task_move", { taskId: z.string(), status: TaskStatus });
+/** Deletes the task; its runs stay in the run list. */
+export const TaskRemove = request("task_remove", { taskId: z.string() });
+/**
+ * Starts a run for the task with its engine, folder and model, the prompt built from its title and
+ * description; the task moves to In progress. The ack's `createdId` is the run.
+ */
+export const TaskStart = request("task_start", { taskId: z.string() });
+/** Marks inbox items read or unread. */
+export const InboxRead = request("inbox_read", { itemIds: z.array(z.string()).min(1), read: z.boolean() });
+/** Archives inbox items (they leave the inbox, read) or brings them back. */
+export const InboxArchive = request("inbox_archive", {
+  itemIds: z.array(z.string()).min(1),
+  archived: z.boolean(),
+});
 
 export const ClientMessage = z.discriminatedUnion("type", [
   HelloMessage,
@@ -235,6 +255,12 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ScheduleSet,
   ScheduleRemove,
   ScheduleRunNow,
+  TaskSet,
+  TaskMove,
+  TaskRemove,
+  TaskStart,
+  InboxRead,
+  InboxArchive,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -283,7 +309,7 @@ export const AckMessage = z.object({
   id: z.string(),
   ok: z.boolean(),
   error: z.string().optional(),
-  /** Set by `run_start`, `project_add`, `account_login` and `chat_create`: the id of what was created. */
+  /** Set by `run_start`, `task_start`, `project_add`, `account_login` and `chat_create`: the id of what was created. */
   createdId: z.string().optional(),
 });
 export type Ack = z.infer<typeof AckMessage>;
@@ -385,6 +411,12 @@ export const WorkspaceState = z.object({
   /** Every schedule with its next fire time and last fires, ordered by name. */
   schedules: z.array(ScheduleView),
   telegram: TelegramView,
+  /** Every task with its runs, newest change first. */
+  tasks: z.array(TaskView),
+  /** Items still in the inbox, newest first, then the most recently archived ones. */
+  inbox: z.array(InboxItem),
+  /** Unread items still in the inbox, for the sidebar badge. */
+  inboxUnread: z.number().int().nonnegative(),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 

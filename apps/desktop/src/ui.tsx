@@ -3,6 +3,8 @@ import {
   FINAL_STATUSES,
   type RunStatus,
   type RunSummary,
+  type TaskPriority,
+  type TaskStatus,
   type WorkspaceState,
 } from "@cockpit/protocol";
 import { useCallback, useEffect, useState } from "react";
@@ -23,6 +25,22 @@ export const STATUS_LABEL: Record<RunStatus, string> = {
   failed: "Failed",
   cancelled: "Stopped",
   interrupted: "Interrupted",
+};
+
+/** The board's columns, left to right. */
+export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
+  backlog: "Backlog",
+  todo: "Todo",
+  in_progress: "In progress",
+  review: "Review",
+  done: "Done",
+};
+
+export const PRIORITY_LABEL: Record<TaskPriority, string> = {
+  urgent: "Urgent",
+  high: "High",
+  normal: "Normal",
+  low: "Low",
 };
 
 /** A run needs the user when it is blocked on an approval or has finished its turn. */

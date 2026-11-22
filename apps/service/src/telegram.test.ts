@@ -199,3 +199,38 @@ test("a schedule's result is sent to the paired chat", async () => {
   expect(telegram.sentTo(owner.id).filter((m) => m.text.includes("echo: Summary"))).toHaveLength(1);
   client.close();
 });
+
+test("a task's result reaches the paired chat instead of the run's own message, unless tasks are switched off", async () => {
+  const client = await paired();
+  const task = {
+    id: "t1",
+    title: "Fix it",
+    description: "",
+    engine: "claude",
+    status: "todo",
+    priority: "normal",
+    labels: [],
+  };
+  await client.request({ type: "task_set", task });
+  const runId = (await client.request({ type: "task_start", taskId: "t1" })).createdId;
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true });
+  const home = realpathSync.native(dir);
+  await telegram.waitFor(
+    sentTo(owner.id, (t) => t === `Task "Fix it" is ready for review:\n\nok in ${home}\n\nCost: ≈$0.01`),
+  );
+  expect(telegram.sentTo(owner.id).filter((m) => m.text.includes("finished its turn"))).toHaveLength(0);
+
+  const notify = { approvals: false, finished: true, budgets: true, schedules: true, tasks: false };
+  await client.request({ type: "telegram_notify", notify });
+  await client.request({ type: "task_set", task: { ...task, id: "t2", title: "Quiet one" } });
+  const quiet = (await client.request({ type: "task_start", taskId: "t2" })).createdId;
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  await client.request({ type: "run_answer", runId: quiet, approvalId: "a1", allow: true });
+  await client.next("state", (s) => s.state.tasks.find((t) => t.task.id === "t2")?.task.status === "review");
+  // A message sent after the task's result would have been: once it arrived, the result would have too.
+  await client.request({ type: "telegram_test" });
+  await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Test message from cockpit")));
+  expect(telegram.sentTo(owner.id).filter((m) => m.text.includes("Quiet one"))).toHaveLength(0);
+  client.close();
+});

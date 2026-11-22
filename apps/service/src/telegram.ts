@@ -1,8 +1,8 @@
 /**
  * The Telegram gateway in the service: what cockpit tells the paired chat (approvals and questions with
- * buttons, finished and failed runs and chats, budgets, schedule results) and what that chat can ask
- * (`/status`, `/runs`, `/stop`, `/ask` or plain text to the Telegram chat). The bot itself (polling,
- * pairing, sending) lives in @cockpit/gateways; this file decides what to say.
+ * buttons, finished and failed runs and chats, and every new inbox item: task results, schedule results,
+ * budgets) and what that chat can ask (`/status`, `/runs`, `/stop`, `/ask` or plain text to the Telegram
+ * chat). The bot itself (polling, pairing, sending) lives in @cockpit/gateways; this file decides what to say.
  *
  * The bot token is kept in the OS credential store under `gateway:telegram`, never in the database, logs or
  * frames. Without a token nothing here runs.
@@ -22,19 +22,19 @@ import {
 } from "@cockpit/gateways";
 import type { Llm, SecretStore } from "@cockpit/llm";
 import {
-  type BudgetView,
   type ChatMessage,
   FINAL_STATUSES,
+  type InboxItem,
+  type InboxKind,
   type RunEvent,
   type RunStatus,
-  type Schedule,
-  type ScheduleFire,
   type TelegramNotify,
   type TelegramView,
 } from "@cockpit/protocol";
 import type { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
-import { type Ledger, scopeLabel } from "./ledger.ts";
+import { money } from "./inbox.ts";
+import type { Ledger } from "./ledger.ts";
 import { pathKey } from "./projects.ts";
 import { RequestError, type RunManager } from "./runs.ts";
 import type { Scheduler } from "./scheduler.ts";
@@ -49,7 +49,24 @@ const PAIRING_ATTEMPTS = 10;
 /** How much of an answer a notification shows. */
 const ANSWER_CHARS = 1_500;
 
-const DEFAULT_NOTIFY: TelegramNotify = { approvals: true, finished: true, budgets: true, schedules: true };
+const DEFAULT_NOTIFY: TelegramNotify = {
+  approvals: true,
+  finished: true,
+  budgets: true,
+  schedules: true,
+  tasks: true,
+};
+
+/**
+ * The switch that lets an inbox item through. Approvals and questions are sent from the run or chat event
+ * itself, with buttons, so their items are not sent again.
+ */
+const ITEM_SWITCH: Record<InboxKind, keyof TelegramNotify | undefined> = {
+  task: "tasks",
+  schedule: "schedules",
+  budget: "budgets",
+  approval: undefined,
+};
 
 const COMMANDS = [
   { command: "status", description: "Service, live runs and chats, today's spend" },
@@ -124,8 +141,6 @@ interface Turn {
   error?: string;
 }
 
-const STATE_RANK: Record<BudgetView["state"], number> = { ok: 0, warning: 1, reached: 2 };
-
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function duration(ms: number): string {
@@ -135,8 +150,6 @@ function duration(ms: number): string {
   if (hours < 24) return `${hours} h ${minutes % 60} min`;
   return `${Math.floor(hours / 24)} d ${hours % 24} h`;
 }
-
-const money = (usd: number) => (usd === 0 ? "$0" : usd < 0.01 ? "<$0.01" : `$${usd.toFixed(2)}`);
 
 const shortId = (id: string) => id.slice(0, 8);
 
@@ -172,14 +185,12 @@ export class TelegramChannel {
   readonly #streams = new Map<string, Stream>();
   readonly #turns = new Map<string, Turn>();
   readonly #runAnswers = new Map<string, { answer?: string; error?: string }>();
-  readonly #budgetStates = new Map<string, BudgetView["state"]>();
   /** `/new` was sent: the next message starts a new chat. */
   #freshChat = false;
 
   constructor(deps: TelegramDeps) {
     this.#deps = deps;
     this.#config = readConfig(deps.db.getGatewayConfig(GATEWAY_ID));
-    for (const view of deps.ledger.budgets()) this.#budgetStates.set(view.budget.id, view.state);
   }
 
   /** Starts the bot if a token is stored. */
@@ -383,36 +394,19 @@ export class TelegramChannel {
     );
   }
 
-  /** Budgets after any change in spend: tells when one passes 80% or 100%. */
-  budgetsChanged(views: readonly BudgetView[]): void {
-    for (const view of views) {
-      const before = this.#budgetStates.get(view.budget.id) ?? "ok";
-      this.#budgetStates.set(view.budget.id, view.state);
-      if (STATE_RANK[view.state] <= STATE_RANK[before] || !this.#config.notify.budgets) continue;
-      const { budget } = view;
-      const spent = `${money(view.spentUsd)} of ${money(budget.dailyUsd)} today`;
-      const then =
-        view.state === "warning"
-          ? ""
-          : budget.action === "block"
-            ? " cockpit's calls in its scope wait until midnight."
-            : budget.action === "fallback"
-              ? ` Calls switch to ${budget.fallbackModel}.`
-              : "";
-      void this.#send(
-        `The daily budget for ${scopeLabel(budget, this.#deps.llm)} is ${view.state === "reached" ? "used up" : "over 80%"}: ${spent}.${then}`,
-      );
-    }
-  }
-
-  scheduleResult(schedule: Schedule, fire: ScheduleFire): void {
-    if (!this.#config.notify.schedules) return;
-    const late = fire.trigger === "missed" ? " (late: the service was off at its time)" : "";
-    void this.#send(
-      fire.status === "failed"
-        ? `Schedule "${schedule.name}"${late} failed: ${fire.detail ?? "it could not start."}`
-        : `Schedule "${schedule.name}"${late}:\n\n${fire.detail ?? "Done."}`,
-    );
+  /** A new inbox item: sent when its switch is on. */
+  inboxItem(item: InboxItem): void {
+    const notify = ITEM_SWITCH[item.kind];
+    if (notify === undefined || !this.#config.notify[notify]) return;
+    const lines = [
+      item.detail ? `${item.title}:\n\n${excerpt(item.detail, ANSWER_CHARS)}` : `${item.title}.`,
+    ];
+    const facts = [
+      item.files?.length ? `Changed: ${item.files.join(", ")}` : "",
+      item.costUsd === undefined ? "" : `Cost: ${item.costIsEstimate ? "≈" : ""}${money(item.costUsd)}`,
+    ].filter(Boolean);
+    if (facts.length > 0) lines.push(facts.join("\n"));
+    void this.#send(lines.join("\n\n"));
   }
 
   // The bot.
@@ -502,7 +496,10 @@ export class TelegramChannel {
     this.#runAnswers.delete(runId);
     if (FINAL_STATUSES.includes(status)) this.#settleAll("run", runId, "The run ended.");
     if (status === "done" || status === "cancelled" || status === "interrupted") return;
-    if (!this.#config.notify.finished || this.#deps.scheduler.watches(runId)) return;
+    // A schedule's or a task's run is reported by that schedule's or task's inbox item.
+    const { scheduler, db } = this.#deps;
+    if (!this.#config.notify.finished || scheduler.watches(runId) || db.taskForRun(runId) !== undefined)
+      return;
     const title = this.#deps.db.getRun(runId)?.title ?? "Run";
     void this.#send(
       status === "failed"

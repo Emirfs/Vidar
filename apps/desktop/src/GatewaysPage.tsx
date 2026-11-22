@@ -13,6 +13,7 @@ const NOTIFY_LABEL: Record<keyof TelegramNotify, string> = {
   finished: "Finished and failed runs, chat answers",
   budgets: "Daily budgets at 80% and 100%",
   schedules: "Schedule results",
+  tasks: "Task results: ready for review or failed",
 };
 
 function statusOf(view: TelegramView | undefined): { text: string; tone?: "warning" | "negative" } {

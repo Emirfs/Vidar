@@ -2944,6 +2944,254 @@ h1 {
   cursor: pointer;
 }
 
+/* Board, tasks and inbox */
+
+.title-actions select {
+  width: auto;
+  height: var(--control-height);
+  padding: 0 8px;
+}
+
+.nav-badge-quiet {
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+}
+
+.board-page {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(220px, 1fr));
+  gap: var(--gap);
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 240px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+
+.board-column[data-over] {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 8%, var(--raised));
+}
+
+.board-column-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+  font-weight: 500;
+}
+
+.board-add {
+  margin-left: auto;
+}
+
+.board-cards {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task-card {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  text-align: left;
+  cursor: grab;
+}
+
+.task-card:hover {
+  border-color: var(--control);
+}
+
+.task-card:active {
+  cursor: grabbing;
+}
+
+.task-card-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.task-card-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+}
+
+.task-card-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-card-run[data-status="waiting"] {
+  color: var(--pill-warning-ink);
+}
+
+.task-card-run[data-status="failed"] {
+  color: var(--negative);
+}
+
+.task-label {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+}
+
+.task-dialog-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.task-description {
+  margin: 14px 0 0;
+  white-space: pre-wrap;
+}
+
+.task-result + .task-result {
+  margin-top: 12px;
+}
+
+.task-result[data-tone="failed"] strong {
+  color: var(--negative);
+}
+
+.inbox-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inbox-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.inbox-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inbox-main:hover {
+  background: var(--raised);
+}
+
+.inbox-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+}
+
+.inbox-row[data-unread] .inbox-dot {
+  background: var(--signal);
+}
+
+.inbox-text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.inbox-title {
+  overflow-wrap: anywhere;
+}
+
+.inbox-row[data-unread] .inbox-title {
+  font-weight: 600;
+}
+
+.inbox-detail {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.inbox-files {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-side {
+  display: grid;
+  justify-items: end;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.inbox-tone {
+  font-weight: 500;
+}
+
+.inbox-row[data-tone="failed"] .inbox-tone {
+  color: var(--negative);
+}
+
+.inbox-row[data-tone="waiting"] .inbox-tone,
+.inbox-row[data-tone="warning"] .inbox-tone {
+  color: var(--pill-warning-ink);
+}
+
+.inbox-error {
+  grid-column: 1 / -1;
+}
+
 @media (max-width: 860px) {
   .schedule-row {
     grid-template-columns: auto minmax(0, 1fr);

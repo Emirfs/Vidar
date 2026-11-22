@@ -11,6 +11,8 @@ export const TelegramNotify = z.object({
   budgets: z.boolean(),
   /** A schedule fired: its run's or chat's result, or why it could not start. */
   schedules: z.boolean(),
+  /** A task's run finished its turn (the task is ready for review) or failed. */
+  tasks: z.boolean(),
 });
 export type TelegramNotify = z.infer<typeof TelegramNotify>;
 

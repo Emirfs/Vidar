@@ -1,8 +1,9 @@
 /**
  * Schedules: the autopilot timer. Each enabled schedule has its next fire time stored; one timer wakes the
  * service at the soonest one (at least every minute, so a sleeping computer or a changed clock is noticed),
- * fires what is due, and stores the next time. A fire starts a run or sends a chat message, then follows it
- * until its turn ends to record the result. A scheduled run ends after that turn.
+ * fires what is due, and stores the next time. A fire starts a run, sends a chat message, or creates a task
+ * and starts it (an autopilot), then follows the run or chat until its turn ends to record the result. A
+ * scheduled run ends after that turn.
  *
  * Missed fires: a time that passed while the service was down fires once at start, however many times it
  * was missed, and the next time is counted from then.
@@ -22,6 +23,7 @@ import {
 import { checkSpec, nextFire, parseSpec, type ScheduleSpec, SpecError } from "./cron.ts";
 import type { ScheduleRow, ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
+import type { NewTask } from "./tasks.ts";
 
 /** How many fires each schedule shows. */
 const SHOWN_FIRES = 5;
@@ -30,7 +32,7 @@ const MAX_SLEEP_MS = 60_000;
 /** How much of an answer a fire keeps. */
 const DETAIL_CHARS = 600;
 
-/** What a schedule can do; the service's run and chat managers. */
+/** What a schedule can do; the service's run, chat and task managers. */
 export interface ScheduleActions {
   startRun(params: {
     cwd?: string;
@@ -42,6 +44,8 @@ export interface ScheduleActions {
   stopRun(runId: string): Promise<void>;
   createChat(params: { model: string; accountId?: string; cwd?: string; text: string }): string;
   sendChat(chatId: string, text: string): Promise<void>;
+  /** Creates a task, starts it, and returns both ids. */
+  startTask(params: NewTask, scheduleId: string): { taskId: string; runId: string };
 }
 
 export interface ScheduleListener {
@@ -123,6 +127,8 @@ export class Scheduler {
       if (target.chatId !== undefined && !this.db.getChat(target.chatId))
         throw new RequestError("That chat no longer exists.");
     }
+    if (target.kind === "task" && target.engine === "cockpit" && !target.model)
+      throw new RequestError("cockpit's own agent needs a model.");
     const existing = this.db.getSchedule(schedule.id);
     const keepNext =
       existing?.schedule.enabled &&
@@ -239,6 +245,13 @@ export class Scheduler {
           ...(target.accountId === undefined ? {} : { accountId: target.accountId }),
         });
         // Watched at once: the engine reports only after `startRun` returned.
+        this.#watching.set(fire.runId, { schedule, fire, kind: "run", working: true });
+      } else if (target.kind === "task") {
+        const { kind: _kind, ...task } = target;
+        const started = this.actions.startTask(task, schedule.id);
+        fire.taskId = started.taskId;
+        fire.runId = started.runId;
+        // Like a run: its turn is the job, and the task's own inbox item reports it.
         this.#watching.set(fire.runId, { schedule, fire, kind: "run", working: true });
       } else if (target.chatId !== undefined) {
         const chatId = target.chatId;

@@ -17,15 +17,23 @@ The directory a run works in (`cwd`). Any folder; the home folder when none is c
 _Avoid_: working directory, path (in the UI)
 
 **Task**:
-A unit of work the user wants done. It has zero or more runs.
-_Avoid_: issue, ticket, card, job
+A unit of work the user wants done: a title and description (together the run's prompt), a folder, an engine (with a model where it takes one), a column on the board, a priority and labels. It has zero or more runs; starting it starts one.
+_Avoid_: issue, ticket, card (the card is how the board shows a task), job
+
+**Board**:
+The tasks in five columns: Backlog, Todo, In progress, Review, Done. A task moves by a drag, by its menu, or by itself when its run starts (In progress) and when the run's turn ends (Review).
+_Avoid_: kanban, backlog (Backlog is one column)
+
+**Review**:
+The column a task moves to when its run's turn ended or failed: its result waits in the inbox for the user to check.
+_Avoid_: QA, done (Done is the user's call)
 
 **Autopilot**:
-A task that starts by itself, on a schedule or when a trigger fires.
+A task that starts by itself: a schedule whose target creates a task and starts it, so recurring work lands on the board and its result in the inbox.
 _Avoid_: cron job, automation, scheduled job
 
 **Schedule**:
-A timer that starts a run or writes to a chat at set times (every N minutes or hours, daily, on weekdays, or a cron line), with its next fire time and the results of its last fires. F4's autopilot timer; autopilots build on it.
+A timer that starts a run, writes to a chat, or creates a task and starts it (an autopilot) at set times (every N minutes or hours, daily, on weekdays, or a cron line), with its next fire time and the results of its last fires.
 _Avoid_: cron job, scheduled job, timer (as the feature's name)
 
 **Fire**:
@@ -33,7 +41,7 @@ One time a schedule went off: on time, late (missed while the service was off), 
 _Avoid_: execution, trigger (a trigger is what makes it fire)
 
 **Inbox**:
-The list of things waiting for the user: approvals, finished runs, budget alerts.
+The list of things waiting for the user: task results, schedule results, approvals and questions not answered yet, budget alerts. Each item is unread until opened or marked read, and stays until archived; an answered approval leaves by itself.
 _Avoid_: notifications, feed
 
 ## Agents

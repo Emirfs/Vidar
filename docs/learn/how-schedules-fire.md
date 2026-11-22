@@ -1,7 +1,8 @@
 # How do schedules fire?
 
-A **schedule** starts a run or writes to a chat at set times: a nightly check of a project, a morning
-summary in a chat. It is the timer that F5's autopilots will build on.
+A **schedule** starts a run, writes to a chat, or creates a task and starts it at set times: a nightly check
+of a project, a morning summary in a chat, a weekly dependency update on the board. A schedule that creates
+tasks is an **autopilot**.
 
 ## 1. Saying when
 The **When** field takes a few forms, all in this computer's local time (`apps/service/src/cron.ts`):
@@ -47,9 +48,14 @@ not become eight runs.
   and the approval reaches Telegram if it is set up.
 - **Write to a chat**: the message goes to the chat you picked (or to a new chat with the model you
   picked), and the answer is the result. A chat that is still busy makes the fire fail with that reason.
+- **Create a task** (an autopilot): a new task with the title, description, engine and folder you chose
+  goes on the board and starts at once, like pressing its Start button. Its run ends after its turn like a
+  scheduled run, the task moves to Review, and the task's inbox item is the result (see "How do tasks and
+  the inbox work?").
 
 Each fire is stored (`schedule_fires`, the last 20 per schedule) with its time, how it was triggered (on
-time, late, or "Run now"), its status and the start of the answer. The result also goes to Telegram.
+time, late, or "Run now"), its status and the start of the answer. The result also lands in the inbox, and
+on Telegram when "Schedule results" is on.
 
 ## Try it
 Open **Schedules** (sidebar or Ctrl+K "New schedule…"), make one with `every 5 minutes`, and press **Run

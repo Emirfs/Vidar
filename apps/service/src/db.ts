@@ -6,6 +6,7 @@ import {
   ChatMessage,
   type EngineId,
   FINAL_STATUSES,
+  InboxItem,
   Layout,
   type LedgerDay,
   type LedgerRow,
@@ -16,6 +17,8 @@ import {
   Schedule,
   ScheduleFire,
   type StoredRunEvent,
+  Task,
+  type TaskRun,
 } from "@cockpit/protocol";
 
 /**
@@ -195,6 +198,34 @@ export const MIGRATIONS: readonly string[] = [
      fire TEXT NOT NULL
    ) WITHOUT ROWID;
    CREATE INDEX schedule_fires_by_schedule ON schedule_fires(schedule_id, at DESC);`,
+  // 10: tasks (the task as JSON, the schedule that created it) linked to the runs started for them, and the
+  // inbox. `waiting_on` marks an approval or question item (`run:<id>:<approvalId>`) until it is answered.
+  `CREATE TABLE tasks (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     task TEXT NOT NULL,
+     schedule_id TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   ) WITHOUT ROWID;
+   CREATE TABLE task_runs (
+     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+     started_at TEXT NOT NULL,
+     PRIMARY KEY (task_id, run_id)
+   ) WITHOUT ROWID;
+   CREATE INDEX task_runs_by_run ON task_runs(run_id);
+   CREATE TABLE inbox_items (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     at TEXT NOT NULL,
+     item TEXT NOT NULL,
+     waiting_on TEXT,
+     read_at TEXT,
+     archived_at TEXT
+   ) WITHOUT ROWID;
+   CREATE INDEX inbox_items_by_at ON inbox_items(archived_at, at DESC);
+   CREATE INDEX inbox_items_waiting ON inbox_items(waiting_on) WHERE waiting_on IS NOT NULL;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -202,6 +233,22 @@ export const PERSONAL_WORKSPACE = "personal";
 
 /** How many fires of each schedule are kept. */
 export const SCHEDULE_FIRES_KEPT = 20;
+
+/** How many archived inbox items are kept; older ones are deleted. */
+export const ARCHIVED_INBOX_KEPT = 500;
+
+export interface TaskRow {
+  task: Task;
+  /** The schedule (autopilot) that created it. */
+  scheduleId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A run linked to a task, with the run's current status and cost. */
+export interface TaskRunRow extends TaskRun {
+  taskId: string;
+}
 
 export interface ScheduleRow {
   schedule: Schedule;
@@ -345,6 +392,36 @@ export interface ServiceDatabase {
   saveScheduleFire(scheduleId: string, fire: ScheduleFire): void;
   /** Newest first. */
   listScheduleFires(scheduleId: string, limit: number): ScheduleFire[];
+  /** Newest change first. */
+  listTasks(): TaskRow[];
+  getTask(id: string): TaskRow | undefined;
+  /** Inserts or replaces a task. */
+  saveTask(row: TaskRow): void;
+  /** Deletes the task and its links to runs; the runs stay. */
+  removeTask(id: string): void;
+  linkTaskRun(taskId: string, runId: string, startedAt: string): void;
+  /** Every task's runs with their current status and cost, newest first. */
+  listTaskRuns(): TaskRunRow[];
+  /** The task a run was started for, if any. */
+  taskForRun(runId: string): string | undefined;
+  /**
+   * Stores a new inbox item and keeps the newest `ARCHIVED_INBOX_KEPT` archived ones. `waitingOn` marks an
+   * approval or question (`run:<id>:<approvalId>`) until `resolveInbox` archives it.
+   */
+  addInboxItem(item: InboxItem, waitingOn?: string): void;
+  /** Up to `open` items still in the inbox, newest first, then up to `archived` most recently archived ones. */
+  listInbox(open: number, archived: number): InboxItem[];
+  /** Unread items still in the inbox. */
+  countUnreadInbox(): number;
+  /** Marks items read at `at`, or unread without it. */
+  setInboxRead(ids: readonly string[], at: string | undefined): void;
+  /** Archives items at `at` (marking them read), or brings them back without it. */
+  setInboxArchived(ids: readonly string[], at: string | undefined): void;
+  /**
+   * Archives waiting items that were answered: the one marked `exact`, the ones whose mark starts with
+   * `prefix` (`run:<id>:`), or every one when no match is given.
+   */
+  resolveInbox(at: string, match?: { exact: string } | { prefix: string }): void;
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
   close(): void;
@@ -640,6 +717,93 @@ export function openDatabase(path: string): ServiceDatabase {
     costIsEstimate: run.costIsEstimate ? 1 : 0,
   });
 
+  interface TaskRecord {
+    task: string;
+    schedule_id: string | null;
+    created_at: string;
+    updated_at: string;
+  }
+  const toTaskRow = (r: TaskRecord): TaskRow | undefined => {
+    const parsed = Task.safeParse(JSON.parse(r.task));
+    if (!parsed.success) return undefined;
+    return {
+      task: parsed.data,
+      ...(r.schedule_id === null ? {} : { scheduleId: r.schedule_id }),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    };
+  };
+  const listTasks = db.query<TaskRecord, []>("SELECT * FROM tasks ORDER BY updated_at DESC");
+  const getTask = db.query<TaskRecord, [string]>("SELECT * FROM tasks WHERE id = ?");
+  const saveTask = db.query(
+    `INSERT INTO tasks (id, workspace_id, task, schedule_id, created_at, updated_at)
+     VALUES ($id, $workspace, $task, $scheduleId, $createdAt, $updatedAt)
+     ON CONFLICT(id) DO UPDATE SET task = $task, schedule_id = $scheduleId, updated_at = $updatedAt`,
+  );
+  const deleteTask = db.query("DELETE FROM tasks WHERE id = $id");
+  const linkTaskRun = db.query(
+    "INSERT OR IGNORE INTO task_runs (task_id, run_id, started_at) VALUES ($taskId, $runId, $startedAt)",
+  );
+  const listTaskRuns = db.query<
+    {
+      task_id: string;
+      run_id: string;
+      started_at: string;
+      status: RunStatus;
+      cost_usd: number;
+      cost_is_estimate: number;
+    },
+    []
+  >(
+    `SELECT t.task_id, t.run_id, t.started_at, r.status, r.cost_usd, r.cost_is_estimate
+     FROM task_runs t JOIN runs r ON r.id = t.run_id ORDER BY t.started_at DESC`,
+  );
+  const taskForRun = db.query<{ task_id: string }, [string]>(
+    "SELECT task_id FROM task_runs WHERE run_id = ? LIMIT 1",
+  );
+
+  interface InboxRecord {
+    item: string;
+    read_at: string | null;
+    archived_at: string | null;
+  }
+  const toInboxItem = (r: InboxRecord): InboxItem[] => {
+    const parsed = InboxItem.safeParse({
+      ...JSON.parse(r.item),
+      ...(r.read_at === null ? {} : { readAt: r.read_at }),
+      ...(r.archived_at === null ? {} : { archivedAt: r.archived_at }),
+    });
+    return parsed.success ? [parsed.data] : [];
+  };
+  const addInboxItem = db.query(
+    `INSERT INTO inbox_items (id, workspace_id, at, item, waiting_on, read_at, archived_at)
+     VALUES ($id, $workspace, $at, $item, $waitingOn, NULL, NULL)`,
+  );
+  const pruneInbox = db.query(
+    `DELETE FROM inbox_items WHERE archived_at IS NOT NULL AND id NOT IN
+       (SELECT id FROM inbox_items WHERE archived_at IS NOT NULL ORDER BY archived_at DESC LIMIT $keep)`,
+  );
+  const openInbox = db.query<InboxRecord, [number]>(
+    "SELECT item, read_at, archived_at FROM inbox_items WHERE archived_at IS NULL ORDER BY at DESC LIMIT ?",
+  );
+  const archivedInbox = db.query<InboxRecord, [number]>(
+    "SELECT item, read_at, archived_at FROM inbox_items WHERE archived_at IS NOT NULL ORDER BY archived_at DESC LIMIT ?",
+  );
+  const unreadInbox = db.query<{ count: number }, []>(
+    "SELECT count(*) AS count FROM inbox_items WHERE archived_at IS NULL AND read_at IS NULL",
+  );
+  const setInboxRead = db.query("UPDATE inbox_items SET read_at = $at WHERE id = $id");
+  const setInboxArchived = db.query(
+    `UPDATE inbox_items SET archived_at = $at, read_at = CASE WHEN $at IS NULL THEN read_at ELSE coalesce(read_at, $at) END
+     WHERE id = $id`,
+  );
+  const resolved = `SET waiting_on = NULL, archived_at = coalesce(archived_at, $at), read_at = coalesce(read_at, $at)`;
+  const resolveExact = db.query(`UPDATE inbox_items ${resolved} WHERE waiting_on = $match`);
+  const resolvePrefix = db.query(
+    `UPDATE inbox_items ${resolved} WHERE substr(waiting_on, 1, length($match)) = $match`,
+  );
+  const resolveAll = db.query(`UPDATE inbox_items ${resolved} WHERE waiting_on IS NOT NULL`);
+
   return {
     schemaVersion: MIGRATIONS.length,
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
@@ -853,6 +1017,62 @@ export function openDatabase(path: string): ServiceDatabase {
         const parsed = ScheduleFire.safeParse(JSON.parse(row.fire));
         return parsed.success ? [parsed.data] : [];
       }),
+    listTasks: () => listTasks.all().flatMap((r) => toTaskRow(r) ?? []),
+    getTask: (id) => {
+      const record = getTask.get(id);
+      return record ? toTaskRow(record) : undefined;
+    },
+    saveTask: (row) =>
+      saveTask.run({
+        id: row.task.id,
+        workspace: PERSONAL_WORKSPACE,
+        task: JSON.stringify(row.task),
+        scheduleId: row.scheduleId ?? null,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      }),
+    removeTask: (id) => deleteTask.run({ id }),
+    linkTaskRun: (taskId, runId, startedAt) => linkTaskRun.run({ taskId, runId, startedAt }),
+    listTaskRuns: () =>
+      listTaskRuns.all().map((r) => ({
+        taskId: r.task_id,
+        runId: r.run_id,
+        startedAt: r.started_at,
+        status: r.status,
+        costUsd: r.cost_usd,
+        costIsEstimate: r.cost_is_estimate === 1,
+      })),
+    taskForRun: (runId) => taskForRun.get(runId)?.task_id,
+    addInboxItem: (item, waitingOn) =>
+      db.transaction(() => {
+        const { readAt: _r, archivedAt: _a, ...stored } = item;
+        addInboxItem.run({
+          id: item.id,
+          workspace: PERSONAL_WORKSPACE,
+          at: item.at,
+          item: JSON.stringify(stored),
+          waitingOn: waitingOn ?? null,
+        });
+        pruneInbox.run({ keep: ARCHIVED_INBOX_KEPT });
+      })(),
+    listInbox: (open, archived) => [
+      ...openInbox.all(open).flatMap(toInboxItem),
+      ...archivedInbox.all(archived).flatMap(toInboxItem),
+    ],
+    countUnreadInbox: () => unreadInbox.get()?.count ?? 0,
+    setInboxRead: (ids, at) =>
+      db.transaction(() => {
+        for (const id of ids) setInboxRead.run({ id, at: at ?? null });
+      })(),
+    setInboxArchived: (ids, at) =>
+      db.transaction(() => {
+        for (const id of ids) setInboxArchived.run({ id, at: at ?? null });
+      })(),
+    resolveInbox: (at, match) => {
+      if (match === undefined) resolveAll.run({ at });
+      else if ("exact" in match) resolveExact.run({ at, match: match.exact });
+      else resolvePrefix.run({ at, match: match.prefix });
+    },
     accounts,
     close: () => db.close(),
   };
