@@ -31,6 +31,9 @@ function AccountRow({ account, index, count }: { account: AccountView; index: nu
     request({ type: "account_move", accountId: account.id, position }),
   );
   const remove = useAction(() => request({ type: "account_remove", accountId: account.id }));
+  const share = useAction(() =>
+    request({ type: "account_share", accountId: account.id, shared: !account.shared }),
+  );
   const status = accountStatus(account);
   return (
     <li className="account-row">
@@ -81,6 +84,15 @@ function AccountRow({ account, index, count }: { account: AccountView; index: nu
             Log in again
           </button>
         )}
+        <label className="check" title="Members may use it for their own runs and chats">
+          <input
+            type="checkbox"
+            checked={account.shared}
+            disabled={share.busy}
+            onChange={() => share.trigger()}
+          />
+          Shared with the team
+        </label>
         <button
           type="button"
           className="button button-secondary button-small"
@@ -90,9 +102,9 @@ function AccountRow({ account, index, count }: { account: AccountView; index: nu
           Remove
         </button>
       </div>
-      {(move.error || remove.error) && (
+      {(move.error || remove.error || share.error) && (
         <span className="inline-error account-error" role="alert">
-          {move.error ?? remove.error}
+          {move.error ?? remove.error ?? share.error}
         </span>
       )}
     </li>

@@ -14,10 +14,15 @@ import {
   ENGINE_LABEL,
   folderLabel,
   formatCost,
+  isTeam,
+  machineName,
   PRIORITY_LABEL,
+  ScopeFilter,
   STATUS_LABEL,
   StatusMark,
   TASK_STATUS_LABEL,
+  userName,
+  useScope,
 } from "./ui.tsx";
 
 /** What a dragged card carries: its task id. */
@@ -25,10 +30,18 @@ const TASK_TYPE = "application/x-cockpit-task";
 
 const PRIORITY_RANK: Record<TaskPriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
-/** Where a task works: its project's name when its folder belongs to one, else the folder. */
+/**
+ * Where a task works: its project's name when its folder belongs to one, else the folder, prefixed with the
+ * machine when it runs on a second PC.
+ */
 export function taskPlace(view: TaskView, workspace: WorkspaceState | undefined): string {
+  const { machineId, cwd } = view.task;
+  if (machineId !== undefined) {
+    const home = workspace?.machines.list.find((m) => m.id === machineId)?.info?.homeDir;
+    return `${machineName(machineId, workspace)}: ${cwd ? folderLabel(cwd, home) : "~"}`;
+  }
   const project = workspace?.projects.find((p) => p.id === view.projectId);
-  return project?.name ?? folderLabel(view.task.cwd ?? workspace?.homeDir ?? "~", workspace?.homeDir);
+  return project?.name ?? folderLabel(cwd ?? workspace?.homeDir ?? "~", workspace?.homeDir);
 }
 
 /** Right-click entries of a task: open, start, edit, move to another column, delete. */
@@ -115,6 +128,11 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
               {label}
             </span>
           ))}
+          {isTeam(workspace) && task.assigneeId && (
+            <span className="task-label" title="Assignee">
+              → {userName(task.assigneeId, workspace)}
+            </span>
+          )}
         </span>
       </button>
     </li>
@@ -127,6 +145,7 @@ export function BoardPage() {
   const [project, setProject] = useState("");
   const [label, setLabel] = useState("");
   const [engine, setEngine] = useState("");
+  const [scope, setScope] = useScope("board");
   /** The column a card is dragged over. */
   const [over, setOver] = useState<TaskStatus>();
   /** Moves sent but not yet in the state, so a dropped card does not jump back meanwhile. */
@@ -134,13 +153,15 @@ export function BoardPage() {
   const [error, setError] = useState<string>();
 
   const tasks = workspace?.tasks ?? [];
+  const me = workspace?.team.me.userId;
   const labels = [...new Set(tasks.flatMap((t) => t.task.labels))].sort((a, b) => a.localeCompare(b));
   const shown = tasks
     .filter(
       (t) =>
         (!project || t.projectId === project) &&
         (!label || t.task.labels.includes(label)) &&
-        (!engine || t.task.engine === engine),
+        (!engine || t.task.engine === engine) &&
+        (scope === "all" || !isTeam(workspace) || t.ownerUserId === me || t.task.assigneeId === me),
     )
     .sort(
       (a, b) =>
@@ -172,6 +193,7 @@ export function BoardPage() {
           </p>
         </div>
         <div className="title-actions">
+          <ScopeFilter workspace={workspace} scope={scope} onChange={setScope} />
           <select aria-label="Project" value={project} onChange={(event) => setProject(event.target.value)}>
             <option value="">All projects</option>
             {(workspace?.projects ?? []).map((p) => (
@@ -196,9 +218,11 @@ export function BoardPage() {
               </option>
             ))}
           </select>
-          <button type="button" className="button button-primary" onClick={() => editTask()}>
-            New task
-          </button>
+          {workspace?.team.me.role !== "viewer" && (
+            <button type="button" className="button button-primary" onClick={() => editTask()}>
+              New task
+            </button>
+          )}
         </div>
       </div>
       {error && (

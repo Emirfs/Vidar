@@ -93,10 +93,109 @@ export function folderLabel(path: string, homeDir: string | undefined): string {
   return below && same(path.slice(0, homeDir.length), homeDir) ? `~${path.slice(homeDir.length)}` : path;
 }
 
-/** Where a run works: its project's name when its folder belongs to one, else the folder itself. */
+/**
+ * Where a run works: its project's name when its folder belongs to one, else the folder itself, prefixed
+ * with the machine when it runs on a second PC.
+ */
 export function runPlace(run: RunSummary, workspace: WorkspaceState | undefined): string {
+  if (run.machineId !== undefined) {
+    const machine = workspace?.machines.list.find((m) => m.id === run.machineId);
+    return `${machineName(run.machineId, workspace)}: ${folderLabel(run.cwd, machine?.info?.homeDir)}`;
+  }
   const project = workspace?.projects.find((p) => p.id === run.projectId);
   return project?.name ?? folderLabel(run.cwd, workspace?.homeDir);
+}
+
+/** A joined worker's name; runs and tasks without a machine are on this computer. */
+export function machineName(machineId: string | undefined, workspace: WorkspaceState | undefined): string {
+  if (machineId === undefined) return "This computer";
+  return workspace?.machines.list.find((m) => m.id === machineId)?.name ?? "Second PC";
+}
+
+export function userName(userId: string | undefined, workspace: WorkspaceState | undefined): string {
+  if (userId === undefined) return "Nobody";
+  if (userId === workspace?.team.me.userId) return "You";
+  return workspace?.team.users.find((u) => u.id === userId)?.name ?? "Removed person";
+}
+
+/** More than one person uses this cockpit: owners and assignees are worth showing. */
+export const isTeam = (workspace: WorkspaceState | undefined) => (workspace?.team.users.length ?? 0) > 1;
+
+/**
+ * The machine a run or task works on: this computer or a joined worker. Only the owner picks one, and only
+ * once a second PC has joined; otherwise nothing is shown.
+ */
+export function MachinePicker({
+  workspace,
+  value,
+  onChange,
+}: {
+  workspace: WorkspaceState | undefined;
+  value: string;
+  onChange: (machineId: string) => void;
+}) {
+  const machines = workspace?.machines.list ?? [];
+  if (workspace?.team.me.role !== "owner" || machines.length === 0) return null;
+  return (
+    <label className="field">
+      <span className="field-label">Machine</span>
+      <select value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">This computer</option>
+        {machines.map((m) => (
+          <option key={m.id} value={m.id} disabled={!m.online}>
+            {m.name}
+            {m.online ? "" : " (offline)"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** "Mine" or "everyone", remembered per list in this window. */
+export type Scope = "mine" | "all";
+
+export function useScope(key: string): [Scope, (scope: Scope) => void] {
+  const storageKey = `cockpit.scope.${key}`;
+  const [scope, setScope] = useState<Scope>(() =>
+    localStorage.getItem(storageKey) === "mine" ? "mine" : "all",
+  );
+  const set = useCallback(
+    (next: Scope) => {
+      localStorage.setItem(storageKey, next);
+      setScope(next);
+    },
+    [storageKey],
+  );
+  return [scope, set];
+}
+
+/** The mine / everyone switch above a list; shown only when more than one person uses cockpit. */
+export function ScopeFilter({
+  workspace,
+  scope,
+  onChange,
+}: {
+  workspace: WorkspaceState | undefined;
+  scope: Scope;
+  onChange: (scope: Scope) => void;
+}) {
+  if (!isTeam(workspace)) return null;
+  return (
+    <div className="segmented scope-filter" role="radiogroup" aria-label="Whose">
+      {(
+        [
+          ["mine", "Mine"],
+          ["all", "Everyone"],
+        ] as const
+      ).map(([value, text]) => (
+        <label key={value} className="segment">
+          <input type="radio" checked={scope === value} onChange={() => onChange(value)} />
+          {text}
+        </label>
+      ))}
+    </div>
+  );
 }
 
 /**

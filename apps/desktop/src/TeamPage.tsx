@@ -1,0 +1,504 @@
+/**
+ * Team: the people who use this cockpit and the second PCs that work for it (ADR 0015, ADR 0016). The owner
+ * invites someone with a role, which opens a pairing code bound to them; their devices act with that role,
+ * and the service decides every request by it. Second PCs join with a code of their own and run work this
+ * computer sends them. Changes to who may connect are made only on the computer cockpit runs on.
+ */
+import {
+  type InvitedRole,
+  OWNER_USER_ID,
+  type Role,
+  type UserView,
+  type WorkspaceState,
+} from "@cockpit/protocol";
+import { useState } from "react";
+import { formatClock } from "./format.ts";
+import { useNav } from "./nav.tsx";
+import { servedRemotely } from "./pwa.ts";
+import { useStore } from "./store.tsx";
+import { ENGINE_LABEL, timeAgo, useAction, useNow } from "./ui.tsx";
+
+export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", member: "Member", viewer: "Viewer" };
+
+const ROLE_HINT: Record<InvitedRole, string> = {
+  member: "their own chats, runs and tasks, the shared board, and approvals of their own runs",
+  viewer: "looks at what a member sees, changes nothing",
+};
+
+function ErrorLine({ error }: { error: string | undefined }) {
+  return error ? (
+    <span className="inline-error" role="alert">
+      {error}
+    </span>
+  ) : null;
+}
+
+/** The open pairing code, when it pairs a device of `user`. */
+function PairingBox({ workspace, user }: { workspace: WorkspaceState; user: UserView }) {
+  const pairing = workspace.remote.pairing;
+  if (!pairing || pairing.userId !== user.id) return null;
+  return (
+    <div className="qr-box">
+      {pairing.qrSvg && (
+        <img
+          className="qr-image"
+          alt={`QR code that pairs a device of ${user.name}`}
+          src={`data:image/svg+xml;utf8,${encodeURIComponent(pairing.qrSvg)}`}
+        />
+      )}
+      <p>
+        For one device of {user.name}, until {formatClock(pairing.expiresAt)}.
+        <br />
+        <code className="mono pairing-command">{pairing.url}</code>
+        <br />
+        Code: <code className="mono">{pairing.code}</code>
+      </p>
+    </div>
+  );
+}
+
+function PeopleSection({ workspace }: { workspace: WorkspaceState }) {
+  const { request } = useStore();
+  const now = useNow(30_000);
+  const { team, remote } = workspace;
+  const manage = team.me.role === "owner" && !servedRemotely;
+  const pair = useAction((userId: string) => request({ type: "remote_pair", userId }));
+  const revoke = useAction((deviceId: string) => request({ type: "remote_revoke", deviceId }));
+  const setRole = useAction((userId: string, role: InvitedRole) =>
+    request({ type: "team_set_role", userId, role }),
+  );
+  const remove = useAction((userId: string) => request({ type: "team_remove", userId }));
+
+  return (
+    <section className="panel" aria-labelledby="people-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="people-title">
+          People
+        </h2>
+        <span className="account-status">
+          You are {team.me.name}, {ROLE_LABEL[team.me.role].toLowerCase()}
+        </span>
+      </div>
+      <ul className="device-list">
+        {team.users.map((user) => {
+          const devices = remote.devices.filter((d) => d.userId === user.id);
+          const invited = user.id !== OWNER_USER_ID;
+          return (
+            <li key={user.id} className="team-person">
+              <div className="device-row">
+                <div className="device-text">
+                  <strong>{user.name}</strong>
+                  <span className="muted">
+                    {ROLE_LABEL[user.role]}
+                    {invited
+                      ? ` · ${ROLE_HINT[user.role === "viewer" ? "viewer" : "member"]}`
+                      : " · everything"}
+                  </span>
+                </div>
+                {manage && invited && (
+                  <>
+                    <select
+                      aria-label={`Role of ${user.name}`}
+                      value={user.role}
+                      disabled={setRole.busy}
+                      onChange={(event) => void setRole.trigger(user.id, event.target.value as InvitedRole)}
+                    >
+                      <option value="member">Member</option>
+                      <option value="viewer">Viewer</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="button button-secondary button-small"
+                      disabled={remove.busy}
+                      onClick={() => void remove.trigger(user.id)}
+                    >
+                      Remove
+                    </button>
+                  </>
+                )}
+                {manage && (
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    disabled={pair.busy || remote.listening === undefined}
+                    onClick={() => void pair.trigger(user.id)}
+                  >
+                    Pair a device
+                  </button>
+                )}
+              </div>
+              <PairingBox workspace={workspace} user={user} />
+              {devices.length > 0 && (
+                <ul className="device-list team-devices">
+                  {devices.map((device) => (
+                    <li key={device.id} className="device-row">
+                      <div className="device-text">
+                        <span>{device.name}</span>
+                        <span className="muted">
+                          Paired {timeAgo(device.pairedAt, now)} ·{" "}
+                          {device.lastSeenAt
+                            ? `last seen ${timeAgo(device.lastSeenAt, now)}`
+                            : "not seen since"}
+                        </span>
+                      </div>
+                      {manage && (
+                        <button
+                          type="button"
+                          className="button button-secondary button-small"
+                          disabled={revoke.busy}
+                          onClick={() => void revoke.trigger(device.id)}
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <ErrorLine error={pair.error ?? revoke.error ?? setRole.error ?? remove.error} />
+      {manage && (
+        <p className="field-hint">
+          Removing someone revokes their devices at once; their chats, runs and tasks pass to you.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function InviteSection({ workspace }: { workspace: WorkspaceState }) {
+  const { request } = useStore();
+  const nav = useNav();
+  const [name, setName] = useState("");
+  const [role, setRole] = useState<InvitedRole>("member");
+  const invite = useAction(
+    () => request({ type: "team_invite", name: name.trim(), role }),
+    () => setName(""),
+  );
+  const listening = workspace.remote.listening !== undefined;
+  return (
+    <section className="panel" aria-labelledby="invite-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="invite-title">
+          Invite someone
+        </h2>
+      </div>
+      <p className="field-hint">
+        Each person gets a one-time pairing code with a QR code, like a phone of yours. Their devices reach
+        cockpit through remote access and act with the role you give them; the service checks it on every
+        request.
+      </p>
+      {!listening && (
+        <p className="pairing-code">
+          Turn remote access on first.{" "}
+          <button type="button" className="link-button" onClick={() => nav.go({ page: "remote" })}>
+            Remote access
+          </button>
+        </p>
+      )}
+      <form
+        className="remote-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (name.trim()) void invite.trigger();
+        }}
+      >
+        <div className="field-row">
+          <label className="field">
+            <span className="field-label">Name</span>
+            <input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
+          </label>
+          <label className="field">
+            <span className="field-label">Role</span>
+            <select value={role} onChange={(event) => setRole(event.target.value as InvitedRole)}>
+              <option value="member">Member</option>
+              <option value="viewer">Viewer</option>
+            </select>
+          </label>
+        </div>
+        <span className="field-hint">
+          {ROLE_LABEL[role]}: {ROLE_HINT[role]}.
+        </span>
+        <div className="row-actions">
+          <button
+            type="submit"
+            className="button button-primary"
+            disabled={!listening || !name.trim() || invite.busy}
+          >
+            {invite.busy ? "Inviting…" : "Invite"}
+          </button>
+          <ErrorLine error={invite.error} />
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function SharingSection({ workspace }: { workspace: WorkspaceState }) {
+  const { request } = useStore();
+  const nav = useNav();
+  const share = useAction((engines: WorkspaceState["team"]["sharedEngines"]) =>
+    request({ type: "team_share_engines", engines }),
+  );
+  const shared = workspace.team.sharedEngines;
+  return (
+    <section className="panel" aria-labelledby="sharing-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="sharing-title">
+          Shared with members
+        </h2>
+      </div>
+      <p className="field-hint">
+        Claude Code and omp use this computer's own logins. Members may start them only when you share them
+        here. cockpit's own engine uses accounts: share each one on the{" "}
+        <button type="button" className="link-button" onClick={() => nav.go({ page: "accounts" })}>
+          Accounts
+        </button>{" "}
+        page. Members' spend shows by person on the Spend page, where each person can have a daily budget.
+      </p>
+      {(["claude", "omp"] as const).map((engine) => (
+        <label key={engine} className="check">
+          <input
+            type="checkbox"
+            checked={shared.includes(engine)}
+            disabled={share.busy}
+            onChange={(event) =>
+              void share.trigger(
+                event.target.checked ? [...shared, engine] : shared.filter((e) => e !== engine),
+              )
+            }
+          />
+          {ENGINE_LABEL[engine]}
+        </label>
+      ))}
+      <ErrorLine error={share.error} />
+    </section>
+  );
+}
+
+function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
+  const { request } = useStore();
+  const now = useNow(30_000);
+  const { machines } = workspace;
+  const pair = useAction(() => request({ type: "worker_pair" }));
+  const remove = useAction((workerId: string) => request({ type: "worker_remove", workerId }));
+  const listening = workspace.remote.listening !== undefined;
+  return (
+    <section className="panel" aria-labelledby="machines-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="machines-title">
+          Machines
+        </h2>
+        <span className="account-status">
+          {machines.list.filter((m) => m.online).length} of {machines.list.length} online
+        </span>
+      </div>
+      <p className="field-hint">
+        A second PC with cockpit can run work for this one. It connects out to remote access (through the
+        tunnel too, no open port on it), tells which engines and folders it has, and runs the runs and tasks
+        you start on it; their events and approvals show here. When it goes offline, its live runs are marked
+        interrupted.
+      </p>
+      {machines.list.length > 0 && (
+        <ul className="device-list">
+          {machines.list.map((machine) => (
+            <li key={machine.id} className="device-row">
+              <div className="device-text">
+                <strong>{machine.name}</strong>
+                <span className="muted">
+                  {machine.online
+                    ? "Online"
+                    : machine.lastSeenAt
+                      ? `Offline · last seen ${timeAgo(machine.lastSeenAt, now)}`
+                      : "Not connected yet"}
+                  {machine.info
+                    ? ` · ${
+                        machine.info.engines
+                          .filter((e) => e.ok)
+                          .map((e) => ENGINE_LABEL[e.id])
+                          .join(", ") || "no engine"
+                      } · ${machine.info.projects.length} projects`
+                    : ""}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={remove.busy || servedRemotely}
+                onClick={() => void remove.trigger(machine.id)}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {machines.pairing && (
+        <div className="pairing-code">
+          On the second PC, with its cockpit service running, run once (valid until{" "}
+          {formatClock(machines.pairing.expiresAt)}):
+          <code className="mono pairing-command">{machines.pairing.command}</code>
+          or enter this address and code on its Team page.
+        </div>
+      )}
+      <div className="row-actions">
+        <button
+          type="button"
+          className="button button-primary"
+          disabled={!listening || pair.busy || servedRemotely}
+          onClick={() => void pair.trigger()}
+        >
+          {machines.pairing ? "New code" : "Add a second PC"}
+        </button>
+        {!listening && <span className="muted">Turn remote access on first.</span>}
+        <ErrorLine error={pair.error ?? remove.error} />
+      </div>
+    </section>
+  );
+}
+
+/** This computer as the second PC of another cockpit. */
+function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
+  const { request } = useStore();
+  const [form, setForm] = useState({ url: "", code: "", name: "" });
+  const join = useAction(
+    () =>
+      request({
+        type: "worker_join",
+        url: form.url.trim(),
+        code: form.code.trim(),
+        ...(form.name.trim() ? { name: form.name.trim() } : {}),
+      }),
+    () => setForm({ url: "", code: "", name: "" }),
+  );
+  const leave = useAction(() => request({ type: "worker_leave" }));
+  const view = workspace.worker;
+  const STATE_TEXT = {
+    off: "Not a worker",
+    connecting: "Connecting…",
+    online: "Online",
+    error: "Not connected",
+  };
+  return (
+    <section className="panel" aria-labelledby="worker-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="worker-title">
+          This computer as a second PC
+        </h2>
+        <span className="account-status" data-tone={view.state === "error" ? "negative" : undefined}>
+          {STATE_TEXT[view.state]}
+        </span>
+      </div>
+      {view.state === "off" ? (
+        <form
+          className="remote-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (form.url.trim() && form.code.trim()) void join.trigger();
+          }}
+        >
+          <p className="field-hint">
+            Let another cockpit (the main computer) run work here: open "Add a second PC" on its Team page and
+            enter the address and code it shows.
+          </p>
+          <div className="field-row">
+            <label className="field">
+              <span className="field-label">Main computer's address</span>
+              <input
+                value={form.url}
+                placeholder="https://main-pc.example.ts.net"
+                onChange={(event) => setForm((now) => ({ ...now, url: event.target.value }))}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">Code</span>
+              <input
+                value={form.code}
+                onChange={(event) => setForm((now) => ({ ...now, code: event.target.value }))}
+              />
+            </label>
+            <label className="field">
+              <span className="field-label">This computer's name</span>
+              <input
+                value={form.name}
+                maxLength={60}
+                placeholder="Its host name"
+                onChange={(event) => setForm((now) => ({ ...now, name: event.target.value }))}
+              />
+            </label>
+          </div>
+          <div className="row-actions">
+            <button
+              type="submit"
+              className="button button-primary"
+              disabled={!form.url.trim() || !form.code.trim() || join.busy || servedRemotely}
+            >
+              {join.busy ? "Joining…" : "Join"}
+            </button>
+            <ErrorLine error={join.error} />
+          </div>
+        </form>
+      ) : (
+        <>
+          <p>
+            Works for <code className="mono">{view.url}</code> as <strong>{view.name}</strong>. Runs it sends
+            show in this computer's run list too.
+          </p>
+          {view.error && (
+            <p className="inline-error" role="alert">
+              {view.error}
+            </p>
+          )}
+          <div className="row-actions">
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={leave.busy || servedRemotely}
+              onClick={() => void leave.trigger()}
+            >
+              Stop being a second PC
+            </button>
+            <ErrorLine error={leave.error} />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function TeamPage() {
+  const { workspace } = useStore();
+  const owner = workspace?.team.me.role === "owner";
+  return (
+    <div className="canvas-inner">
+      <div className="title-row">
+        <div>
+          <h1>Team</h1>
+          <p className="title-line">Who uses this cockpit, what each may do, and the PCs that work for it.</p>
+        </div>
+      </div>
+      {owner && servedRemotely && (
+        <p className="pairing-code">
+          You are on a paired device. The team and second PCs are changed only on the computer cockpit runs
+          on.
+        </p>
+      )}
+      {workspace && (
+        <>
+          <PeopleSection workspace={workspace} />
+          {owner && (
+            <>
+              <InviteSection workspace={workspace} />
+              <SharingSection workspace={workspace} />
+              <MachinesSection workspace={workspace} />
+              <WorkerSection workspace={workspace} />
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

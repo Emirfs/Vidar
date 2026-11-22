@@ -6,12 +6,16 @@ import {
   formatCost,
   formatTokens,
   isLive,
+  isTeam,
   needsYou,
   runPlace,
+  ScopeFilter,
   STATUS_LABEL,
   StatusMark,
   timeAgo,
   useAction,
+  userName,
+  useScope,
 } from "./ui.tsx";
 
 /** Allow / Deny for one pending approval, answered in place; `answer` builds the run's or chat's request. */
@@ -49,6 +53,8 @@ export function RunRow({ run }: { run: RunSummary }) {
   const { workspace } = useStore();
   const { open } = useNav();
   const approval = run.pendingApprovals[0];
+  // Approvals are answered by whoever started the run; the owner may answer any.
+  const mayAnswer = workspace?.team.me.role === "owner" || run.ownerUserId === workspace?.team.me.userId;
   return (
     <li className="run-row">
       <button
@@ -63,6 +69,7 @@ export function RunRow({ run }: { run: RunSummary }) {
             <span title={run.cwd}>{runPlace(run, workspace)}</span> · {ENGINE_LABEL[run.engine]}
             {run.model ? ` · ${run.model}` : ""} · {formatTokens(run.inputTokens + run.outputTokens)} tokens ·{" "}
             {formatCost(run)}
+            {isTeam(workspace) ? ` · ${userName(run.ownerUserId, workspace)}` : ""}
           </span>
         </span>
         <span className="run-row-side">
@@ -72,7 +79,7 @@ export function RunRow({ run }: { run: RunSummary }) {
           <span className="muted">{timeAgo(run.updatedAt)}</span>
         </span>
       </button>
-      {approval && (
+      {approval && mayAnswer && (
         <div className="run-row-approval">
           <span className="approval-line">
             <strong>{approval.tool}</strong> <code>{approval.summary.split("\n", 1)[0]}</code>
@@ -115,7 +122,11 @@ function Group({ title, runs, empty }: { title: string; runs: RunSummary[]; empt
 export function RunsPage() {
   const { workspace } = useStore();
   const { newRun } = useNav();
-  const runs = workspace?.runs ?? [];
+  const [scope, setScope] = useScope("runs");
+  const me = workspace?.team.me.userId;
+  const runs = (workspace?.runs ?? []).filter(
+    (r) => scope === "all" || !isTeam(workspace) || r.ownerUserId === me,
+  );
   const waiting = runs.filter(needsYou);
   const working = runs.filter((r) => isLive(r) && !needsYou(r));
   const finished = runs.filter((r) => !isLive(r));
@@ -133,10 +144,15 @@ export function RunsPage() {
                 : "Nothing is running."}
           </p>
         </div>
-        <button type="button" className="button button-primary" onClick={() => newRun()}>
-          New run
-          <kbd className="kbd-on-primary">Ctrl N</kbd>
-        </button>
+        <div className="title-actions">
+          <ScopeFilter workspace={workspace} scope={scope} onChange={setScope} />
+          {workspace?.team.me.role !== "viewer" && (
+            <button type="button" className="button button-primary" onClick={() => newRun()}>
+              New run
+              <kbd className="kbd-on-primary">Ctrl N</kbd>
+            </button>
+          )}
+        </div>
       </div>
       <Group title="Waiting for you" runs={waiting} empty="No run is waiting for you." />
       <Group title="Working" runs={working} />

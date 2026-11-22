@@ -27,7 +27,7 @@ export function startTestService(
   db: ServiceDatabase,
   dir: string,
   model: FakeModel,
-  options: Pick<ServiceOptions, "telegram" | "whatsapp" | "voice" | "remote"> & {
+  options: Pick<ServiceOptions, "telegram" | "whatsapp" | "voice" | "remote" | "machines"> & {
     secrets?: ServiceOptions["secrets"];
   } = {},
 ): { service: RunningService; ledger: Ledger } {
@@ -51,6 +51,7 @@ export function startTestService(
     ...(options.whatsapp ? { whatsapp: options.whatsapp } : {}),
     // No real cloudflared or Tailscale is looked for or run in a test.
     remote: options.remote ?? { tunnels: { cloudflared: null, tailscale: null } },
+    ...(options.machines ? { machines: options.machines } : {}),
     // Without stubs, voice finds nothing: no real PowerShell, ffmpeg or whisper runs in a test.
     voice: options.voice ?? { platform: "linux", which: () => null },
   });
@@ -259,6 +260,13 @@ export async function connect(target: number | string, headers?: Record<string, 
         wake = resolve;
         await promise;
       }
+    },
+    /** Whether a frame of `type` matching `where` is queued now; takes nothing off the queue. */
+    holds<T extends ServiceMessage["type"]>(
+      type: T,
+      where: (m: Extract<ServiceMessage, { type: T }>) => boolean = () => true,
+    ): boolean {
+      return inbox.some((m) => m.type === type && where(m as Extract<ServiceMessage, { type: T }>));
     },
     /** Sends a request and returns its ack. */
     async request(frame: Record<string, unknown>) {

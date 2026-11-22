@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { FolderInput, lastFolder } from "./FolderInput.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
-import { folderLabel, PRIORITY_LABEL, TASK_STATUS_LABEL, useAction } from "./ui.tsx";
+import { folderLabel, MachinePicker, PRIORITY_LABEL, TASK_STATUS_LABEL, useAction } from "./ui.tsx";
 
 /** Labels as typed: comma-separated, trimmed, no repeats. */
 const parseLabels = (text: string) => [...new Set(text.split(",").map((l) => l.trim()))].filter(Boolean);
@@ -25,12 +25,18 @@ export function TaskDialog({
 }) {
   const { workspace, models, request } = useStore();
   const { open } = useNav();
-  const engines = workspace?.engines ?? [];
+  const [machineId, setMachineId] = useState(task?.machineId ?? "");
+  const machine = workspace?.machines.list.find((m) => m.id === machineId);
+  // A second PC offers its own engines; a task there keeps whatever engine it was given until it is online.
+  const engines = machineId ? (machine?.info?.engines ?? []) : (workspace?.engines ?? []);
   const accounts = workspace?.accounts ?? [];
   const home = workspace?.homeDir;
+  const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? "");
   const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
-  const [folder, setFolder] = useState(task?.cwd ? folderLabel(task.cwd, home) : lastFolder());
+  const [folder, setFolder] = useState(
+    task?.machineId ? (task.cwd ?? "") : task?.cwd ? folderLabel(task.cwd, home) : lastFolder(),
+  );
   const [engine, setEngine] = useState<EngineId>(
     task?.engine ??
       (models.length > 0 ? "cockpit" : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude")),
@@ -52,7 +58,7 @@ export function TaskDialog({
   const cockpit = engine === "cockpit";
   const chosenModel = models.find((m) => m.ref === model.trim());
   const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
-  const valid = Boolean(title.trim() && (!cockpit || chosenModel));
+  const valid = Boolean(title.trim() && (!cockpit || (machineId ? model.trim() : chosenModel)));
 
   const build = (): Task => ({
     id: task?.id ?? crypto.randomUUID(),
@@ -64,7 +70,9 @@ export function TaskDialog({
     labels: parseLabels(labels),
     ...(folder.trim() && folder.trim() !== "~" ? { cwd: folder.trim() } : {}),
     ...(model.trim() ? { model: model.trim() } : {}),
-    ...(cockpit && accountId ? { accountId } : {}),
+    ...(cockpit && accountId && !machineId ? { accountId } : {}),
+    ...(machineId ? { machineId } : {}),
+    ...(assigneeId ? { assigneeId } : {}),
   });
 
   const save = useAction(() => request({ type: "task_set", task: build() }), onClose);
@@ -136,11 +144,30 @@ export function TaskDialog({
           />
         </label>
 
+        <MachinePicker
+          workspace={workspace}
+          value={machineId}
+          onChange={(id) => {
+            setMachineId(id);
+            setFolder(id ? "" : lastFolder());
+            setAccountId("");
+          }}
+        />
+
         <div className="field">
           <span className="field-label" aria-hidden="true">
             Folder
           </span>
-          <FolderInput value={folder} onChange={setFolder} />
+          {machineId ? (
+            <input
+              aria-label={`Folder on ${machine?.name ?? "the second PC"}`}
+              value={folder}
+              placeholder={`Home folder on ${machine?.name ?? "the second PC"}`}
+              onChange={(event) => setFolder(event.target.value)}
+            />
+          ) : (
+            <FolderInput value={folder} onChange={setFolder} />
+          )}
         </div>
 
         <fieldset className="field">
@@ -193,7 +220,7 @@ export function TaskDialog({
               <span className="field-label">Account</span>
               <select
                 value={accountId}
-                disabled={!chosenModel}
+                disabled={!chosenModel || Boolean(machineId)}
                 onChange={(event) => setAccountId(event.target.value)}
               >
                 <option value="">Automatic</option>
@@ -249,6 +276,19 @@ export function TaskDialog({
               onChange={(event) => setLabels(event.target.value)}
             />
           </label>
+          {(workspace?.team.users.length ?? 0) > 1 && (
+            <label className="field">
+              <span className="field-label">Assignee</span>
+              <select value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}>
+                <option value="">Nobody</option>
+                {workspace?.team.users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.id === workspace.team.me.userId ? `${u.name} (you)` : u.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <p className="field-hint">
           Starting a task runs its engine in its folder. Approvals work as in any run: reads go ahead, writes

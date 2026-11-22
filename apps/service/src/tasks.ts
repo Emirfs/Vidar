@@ -7,32 +7,27 @@
  * task back in Todo without an item.
  */
 import { excerpt } from "@cockpit/gateways";
-import type {
-  EngineId,
-  RunEvent,
-  RunStatus,
-  Task,
-  TaskPriority,
-  TaskStatus,
-  TaskView,
+import {
+  type EngineId,
+  OWNER_USER_ID,
+  type RunEvent,
+  type RunStatus,
+  type Task,
+  type TaskPriority,
+  type TaskStatus,
+  type TaskView,
 } from "@cockpit/protocol";
 import type { ServiceDatabase, TaskRow } from "./db.ts";
 import { DETAIL_CHARS, type Inbox } from "./inbox.ts";
 import { projectFor, resolveFolder } from "./projects.ts";
-import { RequestError } from "./runs.ts";
+import { RequestError, type RunParams } from "./runs.ts";
 
 /** Run statuses in which a run is still on its turn: a second one is not started next to it. */
 const BUSY: readonly RunStatus[] = ["starting", "working", "waiting"];
 
 /** What a task can do: the service's run manager. */
 export interface TaskActions {
-  startRun(params: {
-    cwd?: string;
-    engine: EngineId;
-    prompt: string;
-    model?: string;
-    accountId?: string;
-  }): string;
+  startRun(params: RunParams): string;
 }
 
 export interface TaskListener {
@@ -91,11 +86,14 @@ export class TaskManager {
     }
     return this.db.listTasks().map((row) => {
       const linked = runs.get(row.task.id) ?? [];
-      const projectId = projectFor(row.task.cwd ?? this.homeDir, projects)?.id;
+      // A task on another machine works in that machine's folders, never in a project of this one.
+      const projectId =
+        row.task.machineId === undefined ? projectFor(row.task.cwd ?? this.homeDir, projects)?.id : undefined;
       return {
         task: row.task,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
+        ownerUserId: row.ownerUserId,
         ...(projectId === undefined ? {} : { projectId }),
         ...(row.scheduleId === undefined ? {} : { scheduleId: row.scheduleId }),
         runs: linked,
@@ -105,21 +103,26 @@ export class TaskManager {
     });
   }
 
-  /** Adds a task or replaces one; the folder is checked and stored in its canonical spelling. */
-  set(task: Task, scheduleId?: string): void {
+  /**
+   * Adds a task or replaces one; a folder on this computer is checked and stored in its canonical spelling
+   * (a worker checks its own when the run starts). A new task is `ownerUserId`'s, the owner's by default.
+   */
+  set(task: Task, scheduleId?: string, ownerUserId = OWNER_USER_ID): void {
     if (task.engine === "cockpit" && task.model === undefined)
       throw new RequestError("cockpit's own agent needs a model.");
     const stored: Task = {
       ...task,
       labels: [...new Set(task.labels)],
-      ...(task.cwd === undefined ? {} : { cwd: resolveFolder(task.cwd) }),
+      ...(task.cwd === undefined || task.machineId !== undefined ? {} : { cwd: resolveFolder(task.cwd) }),
     };
-    if (task.engine !== "cockpit") delete stored.accountId;
+    // A run on another machine uses that machine's accounts.
+    if (task.engine !== "cockpit" || task.machineId !== undefined) delete stored.accountId;
     const existing = this.db.getTask(task.id);
     const now = new Date().toISOString();
     const keptSchedule = scheduleId ?? existing?.scheduleId;
     this.db.saveTask({
       task: stored,
+      ownerUserId: existing?.ownerUserId ?? ownerUserId,
       ...(keptSchedule === undefined ? {} : { scheduleId: keptSchedule }),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
@@ -140,8 +143,12 @@ export class TaskManager {
     this.listener.changed();
   }
 
-  /** Starts a run for the task; returns its id. */
-  start(taskId: string): string {
+  /**
+   * Starts a run for the task on its machine; returns its id. A member who starts it gets the run (they
+   * answer its approvals, and it may use only what is shared with them): pass them as `startedBy`. Started
+   * by the owner or a schedule, the run is the assignee's, else the creator's.
+   */
+  start(taskId: string, startedBy?: string): string {
     const row = this.#require(taskId);
     const busy = this.db.listTaskRuns().find((r) => r.taskId === taskId && BUSY.includes(r.status));
     if (busy) throw new RequestError("This task's run is still working; open it to follow along.");
@@ -149,6 +156,8 @@ export class TaskManager {
     const runId = this.actions.startRun({
       engine: task.engine,
       prompt: taskPrompt(task),
+      ownerUserId: startedBy ?? task.assigneeId ?? row.ownerUserId,
+      ...(task.machineId === undefined ? {} : { machineId: task.machineId }),
       ...(task.cwd === undefined ? {} : { cwd: task.cwd }),
       ...(task.model === undefined ? {} : { model: task.model }),
       ...(task.accountId === undefined ? {} : { accountId: task.accountId }),
@@ -254,24 +263,27 @@ export class TaskManager {
     if (row) this.#report(row, runId, outcome, turn);
   }
 
-  /** Moves the task to Review and puts its result in the inbox. */
+  /** Moves the task to Review and puts its result in the inbox of whoever it is for. */
   #report(row: TaskRow, runId: string, outcome: "ok" | "failed", turn: Turn): void {
     this.#save(row, "review");
     const { task } = row;
     const ok = outcome === "ok";
-    this.inbox.add({
-      kind: "task",
-      tone: ok ? "ok" : "failed",
-      title: ok ? `Task "${task.title}" is ready for review` : `Task "${task.title}" failed`,
-      detail: excerpt(
-        ok ? (turn.answer ?? "Done.") : (turn.error ?? turn.answer ?? "The run failed."),
-        DETAIL_CHARS,
-      ),
-      ...(turn.files.size > 0 ? { files: [...turn.files] } : {}),
-      ...(turn.costUsd > 0 ? { costUsd: turn.costUsd, costIsEstimate: turn.costIsEstimate } : {}),
-      taskId: task.id,
-      runId,
-      ...(row.scheduleId === undefined ? {} : { scheduleId: row.scheduleId }),
-    });
+    this.inbox.add(
+      {
+        kind: "task",
+        tone: ok ? "ok" : "failed",
+        title: ok ? `Task "${task.title}" is ready for review` : `Task "${task.title}" failed`,
+        detail: excerpt(
+          ok ? (turn.answer ?? "Done.") : (turn.error ?? turn.answer ?? "The run failed."),
+          DETAIL_CHARS,
+        ),
+        ...(turn.files.size > 0 ? { files: [...turn.files] } : {}),
+        ...(turn.costUsd > 0 ? { costUsd: turn.costUsd, costIsEstimate: turn.costIsEstimate } : {}),
+        taskId: task.id,
+        runId,
+        ...(row.scheduleId === undefined ? {} : { scheduleId: row.scheduleId }),
+      },
+      task.assigneeId ?? row.ownerUserId,
+    );
   }
 }

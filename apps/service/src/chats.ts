@@ -6,6 +6,7 @@ import {
   type ChatStatus,
   type ChatSummary,
   FINAL_STATUSES,
+  OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
   type RunEvent,
@@ -86,7 +87,14 @@ export class ChatManager {
     private readonly homeDir: string,
   ) {}
 
-  create(params: { model: string; accountId?: string; cwd?: string; text: string }): string {
+  /** Starts a chat for `ownerUserId` (the owner when omitted); returns its id. */
+  create(params: {
+    model: string;
+    accountId?: string;
+    cwd?: string;
+    text: string;
+    ownerUserId?: string;
+  }): string {
     const model = params.model.trim();
     checkModel(model);
     const cwd = resolveFolder(params.cwd ?? this.homeDir);
@@ -94,6 +102,7 @@ export class ChatManager {
     const row: ChatRow = {
       id: crypto.randomUUID(),
       title: params.text.trim().split("\n")[0]?.slice(0, 120) || "New chat",
+      ownerUserId: params.ownerUserId ?? OWNER_USER_ID,
       model,
       ...(params.accountId ? { accountId: params.accountId } : {}),
       cwd,
@@ -212,8 +221,9 @@ export class ChatManager {
     this.listener.changed();
   }
 
-  summaries(): ChatSummary[] {
-    return this.db.listChats(LISTED_CHATS).map((stored) => {
+  /** The chat list; with `userId`, only that user's chats. */
+  summaries(userId?: string): ChatSummary[] {
+    return this.db.listChats(LISTED_CHATS, userId).map((stored) => {
       const session = this.#sessions.get(stored.id);
       const row = session?.row ?? stored;
       return {
@@ -225,6 +235,17 @@ export class ChatManager {
         undoable: session ? [...session.undoable] : [],
       };
     });
+  }
+
+  /** Whose chat it is; undefined for an unknown id. */
+  ownerOf(chatId: string): string | undefined {
+    return (this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId))?.ownerUserId;
+  }
+
+  /** A removed user's live chats pass to `to`, as their stored rows already did. */
+  handOver(from: string, to: string): void {
+    for (const session of this.#sessions.values())
+      if (session.row.ownerUserId === from) session.row.ownerUserId = to;
   }
 
   /** The chat's status and what it waits for; idle with nothing pending while its agent is not alive. */

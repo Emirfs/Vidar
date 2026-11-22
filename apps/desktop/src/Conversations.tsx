@@ -22,7 +22,16 @@ import { dragViewProps, type MenuEntry, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
 import { CARD_EVENTS, type CardHost, EventCard, type EventIndex, indexEvents, Plan } from "./RunView.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
-import { ENGINE_LABEL, folderLabel, runPlace, StatusMark, useAction } from "./ui.tsx";
+import {
+  ENGINE_LABEL,
+  folderLabel,
+  isTeam,
+  runPlace,
+  ScopeFilter,
+  StatusMark,
+  useAction,
+  useScope,
+} from "./ui.tsx";
 import { type Speaker, useRecorder, useSpeaker } from "./voice.ts";
 
 /** The model the last chat was started or continued with, offered first for a new chat. */
@@ -262,14 +271,18 @@ export function ConversationList({
   const { workspace } = useStore();
   const { seen, markSeen } = useSeen();
   const [query, setQuery] = useState("");
+  const [scope, setScope] = useScope("conversations");
+  const me = workspace?.team.me.userId;
 
   const sessions = useMemo(
     () =>
       [
         ...(workspace?.chats ?? []).map((item): Session => ({ kind: "chat", item })),
         ...(workspace?.runs ?? []).map((item): Session => ({ kind: "run", item })),
-      ].sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt)),
-    [workspace?.chats, workspace?.runs],
+      ]
+        .filter(({ item }) => scope === "all" || !isTeam(workspace) || item.ownerUserId === me)
+        .sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt)),
+    [workspace, scope, me],
   );
 
   // What is on screen is seen, including what arrives while it is open.
@@ -306,6 +319,7 @@ export function ConversationList({
         aria-label="Search conversations"
         onChange={(event) => setQuery(event.target.value)}
       />
+      <ScopeFilter workspace={workspace} scope={scope} onChange={setScope} />
       <div className="chat-groups">
         {sessions.length === 0 && (
           <p className="muted chat-list-empty">Your chats and agent runs will appear here.</p>

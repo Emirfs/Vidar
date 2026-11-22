@@ -5,11 +5,13 @@ import { z } from "zod";
 export const LedgerSource = z.enum(["cockpit", "chat", "claude-code", "omp"]);
 export type LedgerSource = z.infer<typeof LedgerSource>;
 
-/** What a budget limits: all spend, one provider, or one account. */
+/** What a budget limits: all spend, one provider, one account, or one user's spend. */
 export const BudgetScope = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("total") }),
   z.object({ kind: z.literal("provider"), provider: z.string().min(1) }),
   z.object({ kind: z.literal("account"), accountId: z.string().min(1) }),
+  /** The calls of one user's runs and chats; the owner's include the other engines' logs. */
+  z.object({ kind: z.literal("user"), userId: z.string().min(1) }),
 ]);
 export type BudgetScope = z.infer<typeof BudgetScope>;
 
@@ -52,6 +54,8 @@ export const LedgerRow = z.object({
   accountId: z.string().optional(),
   /** The folder the work happened in, when known. */
   cwd: z.string().optional(),
+  /** Whose run or chat made the calls; absent for calls read from other engines' logs (the owner's). */
+  userId: z.string().optional(),
   calls: z.number().int().nonnegative(),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),

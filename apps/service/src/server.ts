@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Engine } from "@cockpit/engines";
 import type { WhatsAppLink, WhatsAppLinkEvents } from "@cockpit/gateways";
@@ -8,6 +9,8 @@ import {
   type ClientRequest,
   type EngineInfo,
   type GatewayId,
+  type MachineInfo,
+  OWNER_USER_ID,
   PROTOCOL_VERSION,
   parseFrame,
   type ServiceMessage,
@@ -24,14 +27,17 @@ import { Devices } from "./devices.ts";
 import type { GatewayServices } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
 import type { Ledger } from "./ledger.ts";
+import { Machines, type MachinesOptions } from "./machines.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { RequestError, RunManager } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { TaskManager } from "./tasks.ts";
+import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
 import { VoiceService } from "./voice.ts";
 import { WhatsAppChannel } from "./whatsapp.ts";
+import { WorkerLink } from "./worker.ts";
 
 export interface ServiceOptions {
   /** 0 picks a free port (tests). */
@@ -61,6 +67,8 @@ export interface ServiceOptions {
   voice?: Omit<ToolboxOptions, "dir">;
   /** Where the web app is and which tunnel programs to use (tests use a temp folder and stubs). */
   remote?: RemoteOptions;
+  /** How often joined workers send a heartbeat (tests use a short one). */
+  machines?: MachinesOptions;
 }
 
 export interface RunningService {
@@ -78,15 +86,19 @@ export interface Connection {
   logins: Set<string>;
   /** The paired device on the remote listener; absent for the computer's own app on loopback. */
   deviceId?: string;
+  /** The user the device belongs to; absent on loopback, which is the owner. */
+  userId?: string;
+  /** A joined worker's socket on the remote listener (ADR 0016); it speaks the worker protocol only. */
+  workerId?: string;
 }
 
 /** How many recent run folders the state offers to the folder picker. */
 const RECENT_FOLDERS = 12;
-/** Topic every greeted client subscribes to: status, state and run events are published here. */
+/** Topic every greeted loopback client subscribes to: the computer's own app sees everything. */
 const CLIENTS_TOPIC = "clients";
 /** Close code for a client that speaks another protocol version (4000-4999 is reserved for applications). */
 const CLOSE_PROTOCOL_MISMATCH = 4001;
-/** Close code for a remote client whose device was revoked. */
+/** Close code for a remote client whose device was revoked or whose user was removed. */
 const CLOSE_REVOKED = 4003;
 /**
  * Pages that may open the loopback WebSocket: the desktop app (Tauri) and the dev server. Browsers let any
@@ -101,13 +113,6 @@ const LOCAL_ORIGINS = new Set([
   "http://localhost:1420",
   "http://127.0.0.1:1420",
 ]);
-/** Requests only the computer's own app may make: a stolen device token cannot pair more devices or keep itself. */
-const LOCAL_ONLY: Partial<Record<ClientRequest["type"], true>> = {
-  remote_set: true,
-  remote_pair: true,
-  remote_revoke: true,
-  remote_tunnel: true,
-};
 
 export function startService({
   port,
@@ -124,6 +129,7 @@ export function startService({
   whatsapp: whatsappOptions,
   voice: voiceOptions,
   remote: remoteOptions,
+  machines: machinesOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
@@ -150,33 +156,59 @@ export function startService({
     ],
   });
 
-  /** Kept in memory: every state frame carries it, and only `layout_set` changes it. */
-  let layout = db.getLayout();
-  /** `local`: for the computer's own app; remote devices are not shown the pairing code. */
-  const state = (local = true): WorkspaceState => {
+  /** Each user's layout, kept in memory: every state frame carries it, and only `layout_set` changes it. */
+  const layouts = new Map<string, WorkspaceState["layout"]>();
+  const layoutOf = (userId: string) => {
+    if (!layouts.has(userId)) layouts.set(userId, db.getLayout(userId));
+    return layouts.get(userId);
+  };
+
+  /**
+   * The workspace as `actor` may see it (ADR 0015). The owner sees everything; members and viewers see
+   * their own runs and chats, the shared board and the runs of its tasks, their own inbox, spend, budgets
+   * and devices, and only the accounts the owner shares. Gateway and worker settings are the owner's, and
+   * pairing codes go only to the computer's own app.
+   */
+  const state = (actor: Actor): WorkspaceState => {
+    const owner = actor.role === "owner";
+    const mine = owner ? undefined : actor.userId;
     const projects = db.listProjects();
     const taken = new Set(projects.map((p) => pathKey(p.path)));
+    const shared = db.sharedAccounts();
+    const layout = layoutOf(actor.userId);
+    const telegramView = telegram.view();
+    const whatsappView = whatsapp.view();
     return {
       projects,
-      runs: runs.summaries(),
+      runs: runs.summaries(mine),
       engines: engineInfo,
-      suggestions: repositories.filter((path) => !taken.has(pathKey(path))),
+      suggestions: owner ? repositories.filter((path) => !taken.has(pathKey(path))) : [],
       homeDir,
-      recentFolders: db.recentFolders(RECENT_FOLDERS),
+      recentFolders: db.recentFolders(RECENT_FOLDERS, mine),
       providers: providerViews(llm),
-      accounts: llm.accounts(),
-      chats: chats.summaries(),
+      accounts: llm
+        .accounts()
+        .filter((a) => owner || shared.has(a.id))
+        .map((a) => ({ ...a, shared: shared.has(a.id) })),
+      chats: chats.summaries(mine),
       ...(layout === undefined ? {} : { layout }),
-      budgets: ledger.budgets(),
-      spendToday: ledger.spendToday(),
-      schedules: scheduler.views(),
-      telegram: telegram.view(),
-      whatsapp: whatsapp.view(),
+      budgets: ledger.budgets(mine),
+      spendToday: ledger.spendToday(mine),
+      schedules: owner ? scheduler.views() : [],
+      telegram: owner
+        ? telegramView
+        : { state: telegramView.state, notify: telegramView.notify, voiceReplies: false },
+      whatsapp: owner
+        ? whatsappView
+        : { state: whatsappView.state, selfChat: false, notify: whatsappView.notify, voiceReplies: false },
       voice: voice.view(),
       tasks: tasks.views(),
-      inbox: inbox.items(),
-      inboxUnread: inbox.unread(),
-      remote: remote.view(local),
+      inbox: inbox.items(actor.userId),
+      inboxUnread: inbox.unread(actor.userId),
+      remote: remote.view(actor.local, mine),
+      team: team.view(actor),
+      machines: owner ? machines.view(actor.local) : { list: [] },
+      worker: owner ? worker.view() : { state: "off" },
     };
   };
   const logins = new LoginRelay(llm);
@@ -200,50 +232,80 @@ export function startService({
   };
 
   const send = (ws: ServerWebSocket<Connection>, message: ServiceMessage) => ws.send(JSON.stringify(message));
-  /** To every greeted client, on the loopback listener and the remote one. */
-  const publish = (message: ServiceMessage) => {
+  /** Who a socket acts for: the owner on loopback, else its device's user; undefined once they were removed. */
+  const actorOf = (ws: ServerWebSocket<Connection>): Actor | undefined =>
+    ws.data.userId === undefined ? LOCAL_OWNER : team.actor(ws.data.userId);
+  /**
+   * To every greeted client that may see it: the computer's own app always, a remote one when `visible`
+   * says so for its user (everyone without it).
+   */
+  const publish = (message: ServiceMessage, visible?: (actor: Actor) => boolean) => {
     const frame = JSON.stringify(message);
     server.publish(CLIENTS_TOPIC, frame);
-    remote.publish(CLIENTS_TOPIC, frame);
+    for (const ws of sockets) {
+      if (ws.data.userId === undefined) continue;
+      const actor = actorOf(ws);
+      if (actor && (!visible || visible(actor))) ws.send(frame);
+    }
   };
+  const runVisible = (runId: string) => (actor: Actor) =>
+    team.canSeeRun(actor, { id: runId, ownerUserId: runs.ownerOf(runId) ?? OWNER_USER_ID });
+  const chatVisible = (chatId: string) => (actor: Actor) =>
+    team.canSeeChat(actor, chats.ownerOf(chatId) ?? OWNER_USER_ID);
+  /** Gateways are the owner's channels: they hear about the owner's runs, chats and items only. */
+  const ownersRun = (runId: string) => runs.ownerOf(runId) === OWNER_USER_ID;
+  const ownersChat = (chatId: string) => chats.ownerOf(chatId) === OWNER_USER_ID;
 
-  // Coalesces bursts (a usage event right after a status change) into one state frame.
+  // Coalesces bursts (a usage event right after a status change) into one state frame per user.
   let stateQueued = false;
   const publishState = () => {
     if (stateQueued) return;
     stateQueued = true;
     queueMicrotask(() => {
       stateQueued = false;
-      const full = state();
-      server.publish(CLIENTS_TOPIC, JSON.stringify({ type: "state", state: full } satisfies ServiceMessage));
-      remote.publish(
+      server.publish(
         CLIENTS_TOPIC,
-        JSON.stringify({
-          type: "state",
-          state: { ...full, remote: remote.view(false) },
-        } satisfies ServiceMessage),
+        JSON.stringify({ type: "state", state: state(LOCAL_OWNER) } satisfies ServiceMessage),
       );
+      const frames = new Map<string, string>();
+      for (const ws of sockets) {
+        const actor = ws.data.userId === undefined ? undefined : actorOf(ws);
+        if (!actor) continue;
+        let frame = frames.get(actor.userId);
+        if (frame === undefined) {
+          frame = JSON.stringify({ type: "state", state: state(actor) } satisfies ServiceMessage);
+          frames.set(actor.userId, frame);
+        }
+        ws.send(frame);
+      }
     });
   };
+
+  const team = new Team(db, publishState);
+  const machines = new Machines(db, publishState, machinesOptions);
 
   const runs = new RunManager(
     db,
     engines,
     {
       event: (runId, stored) => {
-        publish({ type: "run_event", runId, ...stored });
+        publish({ type: "run_event", runId, ...stored }, runVisible(runId));
         // Gateways first: they ask the scheduler whether a run's result is a schedule's to report.
-        for (const gateway of gateways()) gateway.runEvent(runId, stored.event);
+        if (ownersRun(runId)) for (const gateway of gateways()) gateway.runEvent(runId, stored.event);
         scheduler.runEvent(runId, stored.event);
         tasks.runEvent(runId, stored.event);
         inbox.runEvent(runId, stored.event);
+        // A run the main service forwarded to this computer reports back to it.
+        worker.runEvent(runId, stored.event);
       },
       raw: (runId, line) => {
         for (const ws of sockets) if (ws.data.rawRuns.has(runId)) send(ws, { type: "run_raw", runId, line });
+        worker.runRaw(runId, line);
       },
       changed: publishState,
     },
     homeDir,
+    machines,
   );
 
   const chats = new ChatManager(
@@ -251,24 +313,25 @@ export function startService({
     llm,
     {
       message: (chatId, message) => {
-        publish({ type: "chat_message", chatId, message });
-        for (const gateway of gateways()) gateway.chatMessage(chatId, message);
+        publish({ type: "chat_message", chatId, message }, chatVisible(chatId));
+        if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatMessage(chatId, message);
         scheduler.chatMessage(chatId, message);
         inbox.chatMessage(chatId, message);
         calls.chatMessage(chatId, message);
       },
       delta: (chatId, text) => {
-        publish({ type: "chat_delta", chatId, text });
-        for (const gateway of gateways()) gateway.chatDelta(chatId, text);
+        publish({ type: "chat_delta", chatId, text }, chatVisible(chatId));
+        if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatDelta(chatId, text);
         calls.chatDelta(chatId, text);
       },
       deleted: (chatId) => {
+        // Only an id: whoever held the chat drops it.
         publish({ type: "chat_deleted", chatId });
         inbox.chatDeleted(chatId);
         calls.chatDeleted(chatId);
       },
       status: (chatId, chatStatus) => {
-        for (const gateway of gateways()) gateway.chatStatus(chatId, chatStatus);
+        if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatStatus(chatId, chatStatus);
         scheduler.chatStatus(chatId, chatStatus);
         calls.chatStatus(chatId, chatStatus);
       },
@@ -282,8 +345,8 @@ export function startService({
     llm,
     {
       changed: publishState,
-      added: (item) => {
-        for (const gateway of gateways()) gateway.inboxItem(item);
+      added: (item, userId) => {
+        if (userId === OWNER_USER_ID) for (const gateway of gateways()) gateway.inboxItem(item);
       },
     },
     ledger.budgets(),
@@ -345,6 +408,19 @@ export function startService({
     speak: (text) => voice.wav(text),
   });
   const devices = new Devices(db, publishState);
+  const worker = new WorkerLink({
+    db,
+    secrets,
+    runs,
+    changed: publishState,
+    info: (): MachineInfo => ({
+      version,
+      engines: engineInfo,
+      homeDir,
+      projects: db.listProjects().map(({ name, path }) => ({ name, path })),
+      recentFolders: db.recentFolders(RECENT_FOLDERS),
+    }),
+  });
 
   ledger.onChange = () => {
     publishState();
@@ -370,13 +446,13 @@ export function startService({
     publishState();
   });
 
-  /** Runs one request; returns the id of what it created, or what a voice request answers. */
+  /** Runs one request for `actor`; returns the id of what it created, or what a voice request answers. */
   const handle = async (
     ws: ServerWebSocket<Connection>,
+    actor: Actor,
     request: ClientRequest,
   ): Promise<string | Pick<Ack, "text" | "audio"> | undefined> => {
-    if (ws.data.deviceId !== undefined && LOCAL_ONLY[request.type])
-      throw new RequestError("Remote access is managed only from the computer cockpit runs on.");
+    team.authorize(actor, request);
     switch (request.type) {
       case "project_add": {
         const project = newProject(request.path, db.listProjects());
@@ -391,7 +467,7 @@ export function startService({
         publishState();
         return undefined;
       case "run_start":
-        return runs.start(request);
+        return runs.start({ ...request, ownerUserId: actor.userId });
       case "run_send":
         runs.send(request.runId, request.text);
         return undefined;
@@ -453,11 +529,17 @@ export function startService({
         llm.setRotation(request.provider, request.mode);
         publishState();
         return undefined;
+      case "account_share":
+        if (!llm.accounts().some((a) => a.id === request.accountId))
+          throw new RequestError("This account no longer exists.");
+        db.setAccountShared(request.accountId, request.shared);
+        publishState();
+        return undefined;
       case "open_external":
         openExternal(request.url);
         return undefined;
       case "chat_create":
-        return chats.create(request);
+        return chats.create({ ...request, ownerUserId: actor.userId });
       case "chat_send":
         await chats.send(request);
         return undefined;
@@ -483,13 +565,16 @@ export function startService({
         await chats.undo(request.chatId, request.checkpointId);
         return undefined;
       case "layout_set":
-        db.setLayout(request.layout);
-        layout = request.layout;
+        db.setLayout(actor.userId, request.layout);
+        layouts.set(actor.userId, request.layout);
         publishState();
         return undefined;
       case "ledger_query":
         if (request.from > request.to) throw new RequestError("The first day comes after the last one.");
-        send(ws, { type: "ledger_report", report: ledger.report(request.from, request.to) });
+        send(ws, {
+          type: "ledger_report",
+          report: ledger.report(request.from, request.to, actor.role === "owner" ? undefined : actor.userId),
+        });
         return undefined;
       case "budget_set":
         ledger.setBudget(request.budget);
@@ -547,7 +632,7 @@ export function startService({
       case "schedule_run_now":
         return scheduler.runNow(request.scheduleId);
       case "task_set":
-        tasks.set(request.task);
+        tasks.set(request.task, undefined, actor.userId);
         return undefined;
       case "task_move":
         tasks.move(request.taskId, request.status);
@@ -556,7 +641,7 @@ export function startService({
         tasks.remove(request.taskId);
         return undefined;
       case "task_start":
-        return tasks.start(request.taskId);
+        return tasks.start(request.taskId, actor.role === "owner" ? undefined : actor.userId);
       case "inbox_read":
         inbox.read(request.itemIds, request.read);
         return undefined;
@@ -567,7 +652,9 @@ export function startService({
         await remote.set(request);
         return undefined;
       case "remote_pair":
-        await remote.pair(request.baseUrl);
+        if (request.userId !== undefined && !team.has(request.userId))
+          throw new RequestError("This person is no longer on the team.");
+        await remote.pair(request.baseUrl, request.userId);
         return undefined;
       case "remote_revoke":
         if (!devices.revoke(request.deviceId)) throw new RequestError("This device is no longer paired.");
@@ -576,6 +663,40 @@ export function startService({
         return undefined;
       case "remote_tunnel":
         remote.tunnel(request.on);
+        return undefined;
+      case "team_invite": {
+        // Checked first, so no user is created that cannot pair a device.
+        const base = remote.baseUrl(request.baseUrl);
+        const user = team.invite(request.name, request.role);
+        await remote.pair(base, user.id);
+        return user.id;
+      }
+      case "team_set_role":
+        team.setRole(request.userId, request.role);
+        return undefined;
+      case "team_remove":
+        team.remove(request.userId);
+        devices.forgetUser(request.userId);
+        runs.handOver(request.userId, OWNER_USER_ID);
+        chats.handOver(request.userId, OWNER_USER_ID);
+        layouts.delete(request.userId);
+        for (const socket of connected)
+          if (socket.data.userId === request.userId) socket.close(CLOSE_REVOKED, "user removed");
+        return undefined;
+      case "team_share_engines":
+        team.setSharedEngines(request.engines);
+        return undefined;
+      case "worker_pair":
+        machines.openPairing(remote.baseUrl(request.baseUrl));
+        return undefined;
+      case "worker_remove":
+        machines.remove(request.workerId);
+        return undefined;
+      case "worker_join":
+        await worker.join(request.url, request.code, request.name ?? hostname());
+        return undefined;
+      case "worker_leave":
+        await worker.leave();
         return undefined;
       case "call_start":
         if (!voice.canTranscribe())
@@ -595,7 +716,7 @@ export function startService({
     }
   };
 
-  /** One set of handlers for both listeners; a remote socket carries its device's id. */
+  /** One set of handlers for both listeners; a remote socket carries its device's id and user. */
   const websocket: WebSocketHandler<Connection> = {
     // A recording from the mic button arrives as one base64 frame.
     maxPayloadLength: 24 * 1024 * 1024,
@@ -620,13 +741,19 @@ export function startService({
           return;
         }
         if (ws.data.greeted) return;
+        const actor = actorOf(ws);
+        if (!actor) {
+          ws.close(CLOSE_REVOKED, "user removed");
+          return;
+        }
         ws.data.greeted = true;
         greetedClients++;
         sockets.add(ws);
         send(ws, { type: "welcome", protocolVersion: PROTOCOL_VERSION, status: status() });
-        send(ws, { type: "state", state: state(ws.data.deviceId === undefined) });
+        send(ws, { type: "state", state: state(actor) });
         void modelsMessage().then((models) => send(ws, models));
-        ws.subscribe(CLIENTS_TOPIC);
+        // Remote clients get only what their user may see, frame by frame (`publish`).
+        if (ws.data.userId === undefined) ws.subscribe(CLIENTS_TOPIC);
         publish({ type: "status", status: status() });
         return;
       }
@@ -639,7 +766,9 @@ export function startService({
         return;
       }
       try {
-        const result = await handle(ws, message);
+        const actor = actorOf(ws);
+        if (!actor) throw new RequestError("This person is no longer on the team.");
+        const result = await handle(ws, actor, message);
         send(ws, {
           type: "ack",
           id: message.id,
@@ -659,7 +788,7 @@ export function startService({
       for (const loginId of ws.data.logins) logins.cancel(loginId);
       greetedClients--;
       sockets.delete(ws);
-      ws.unsubscribe(CLIENTS_TOPIC);
+      if (ws.data.userId === undefined) ws.unsubscribe(CLIENTS_TOPIC);
       publish({ type: "status", status: status() });
     },
   };
@@ -667,8 +796,16 @@ export function startService({
   const remote = new RemoteAccess({
     db,
     devices,
+    machines,
     websocket,
-    socketData: (deviceId) => ({ greeted: false, rawRuns: new Set(), logins: new Set(), deviceId }),
+    socketData: (device) => ({
+      greeted: false,
+      rawRuns: new Set(),
+      logins: new Set(),
+      deviceId: device.id,
+      userId: device.userId,
+    }),
+    workerSocketData: (workerId) => ({ greeted: false, rawRuns: new Set(), logins: new Set(), workerId }),
     webhook: { path: () => whatsapp.webhookPath(), handle: (request) => whatsapp.handleWebhook(request) },
     changed: publishState,
     options: remoteOptions ?? {},
@@ -695,8 +832,10 @@ export function startService({
   scheduler.start();
   voice.start();
   remote.start();
+  machines.start();
   void telegram.start();
   void whatsapp.start();
+  void worker.start();
 
   return {
     port: server.port ?? port,
@@ -705,7 +844,8 @@ export function startService({
       calls.stopAll();
       scheduler.stop();
       voice.stop();
-      await Promise.all([telegram.stop(), whatsapp.stop()]);
+      machines.stop();
+      await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
       await Promise.all([remote.stop(), server.stop(true)]);
     },

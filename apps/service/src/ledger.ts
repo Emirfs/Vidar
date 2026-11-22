@@ -1,21 +1,20 @@
 /**
  * The ledger in the service: counts every model call cockpit makes as it finishes, reads other engines'
- * session logs every minute, and holds calls back when a budget says so (ADR 0008).
+ * session logs every minute, and holds calls back when a budget says so (ADR 0008). Each call counts for the
+ * user whose run or chat made it, and a member's calls may use only the accounts the owner shares (ADR 0015).
  */
 import { join } from "node:path";
-import {
-  budgetViews,
-  decide,
-  findLogs,
-  type LogKind,
-  localDay,
-  type Pricer,
-  readLog,
-  type UsageRecord,
-} from "@cockpit/ledger";
+import { budgetViews, decide, findLogs, type LogKind, localDay, type Pricer, readLog } from "@cockpit/ledger";
 import { type CallRequest, type Llm, type ModelCall, refusedCall } from "@cockpit/llm";
-import type { Budget, BudgetView, LedgerDay, LedgerReport, WorkspaceState } from "@cockpit/protocol";
-import type { ServiceDatabase } from "./db.ts";
+import {
+  type Budget,
+  type BudgetView,
+  type LedgerDay,
+  type LedgerReport,
+  OWNER_USER_ID,
+  type WorkspaceState,
+} from "@cockpit/protocol";
+import type { ServiceDatabase, UserUsageRecord } from "./db.ts";
 
 export interface LogRoot {
   kind: LogKind;
@@ -54,6 +53,8 @@ export function scopeLabel(budget: Budget, llm: Llm): string {
       const { accountId } = budget.scope;
       return `"${llm.accounts().find((a) => a.id === accountId)?.label ?? "removed account"}"`;
     }
+    case "user":
+      return "one person's spend";
   }
 }
 
@@ -80,13 +81,20 @@ export class Ledger {
       });
   }
 
-  budgets(now = new Date()): BudgetView[] {
-    return budgetViews(this.db.listBudgets(), this.db.daySpend(localDay(now)));
+  /** Every budget with today's spend; with `userId`, only that user's own budgets. */
+  budgets(userId?: string, now = new Date()): BudgetView[] {
+    const views = budgetViews(this.db.listBudgets(), this.db.daySpend(localDay(now)));
+    return userId === undefined
+      ? views
+      : views.filter((v) => v.budget.scope.kind === "user" && v.budget.scope.userId === userId);
   }
 
-  spendToday(now = new Date()): WorkspaceState["spendToday"] {
+  /** Today's spend over every source; with `userId`, that user's only. */
+  spendToday(userId?: string, now = new Date()): WorkspaceState["spendToday"] {
     const spend = this.db.daySpend(localDay(now));
-    return { billedUsd: spend.total, estimatedUsd: spend.estimated };
+    return userId === undefined
+      ? { billedUsd: spend.total, estimatedUsd: spend.estimated }
+      : { billedUsd: spend.byUser.get(userId) ?? 0, estimatedUsd: spend.estimatedByUser.get(userId) ?? 0 };
   }
 
   setBudget(budget: Budget): void {
@@ -99,8 +107,9 @@ export class Ledger {
     this.onChange();
   }
 
-  report(from: string, to: string): LedgerReport {
-    const known = new Map(this.db.ledgerDays(from, to).map((d) => [d.day, d]));
+  /** The ledger between two days; with `userId`, that user's calls only. */
+  report(from: string, to: string, userId?: string): LedgerReport {
+    const known = new Map(this.db.ledgerDays(from, to, userId).map((d) => [d.day, d]));
     const days = daysBetween(from, to).map(
       (day): LedgerDay => known.get(day) ?? { day, billedUsd: 0, estimatedUsd: 0, tokens: 0 },
     );
@@ -108,7 +117,7 @@ export class Ledger {
       from,
       to,
       days,
-      rows: this.db.ledgerRows(from, to),
+      rows: this.db.ledgerRows(from, to, userId),
       ...(this.importedAt ? { importedAt: this.importedAt } : {}),
     };
   }
@@ -121,10 +130,20 @@ export class Ledger {
     return { ...llm, call: (request) => this.call(llm, request) };
   }
 
+  /** The user whose run or chat a call belongs to; the owner for anything else. */
+  #userOf(sessionId: string): string {
+    return (this.db.getRun(sessionId) ?? this.db.getChat(sessionId))?.ownerUserId ?? OWNER_USER_ID;
+  }
+
   private call(llm: Llm, request: CallRequest, fellBackFrom?: string): ModelCall {
     const provider = request.model.split("/", 1)[0] ?? "";
+    const userId = this.#userOf(request.sessionId);
+    // Members may use only the accounts the owner shares.
+    const shared = userId === OWNER_USER_ID ? undefined : this.db.sharedAccounts();
+    if (shared && request.accountId !== undefined && !shared.has(request.accountId))
+      return refusedCall(request.model, "The owner has not shared this account with the team.");
     const views = this.budgets();
-    const decision = decide(views, { provider, accountId: request.accountId });
+    const decision = decide(views, { provider, accountId: request.accountId, userId });
     if (decision.kind === "block") {
       const view = views.find((v) => v.budget.id === decision.budget.id);
       return refusedCall(
@@ -135,7 +154,8 @@ export class Ledger {
     if (decision.kind === "fallback" && !fellBackFrom) {
       return this.call(llm, { ...request, model: decision.model, accountId: undefined }, request.model);
     }
-    // Accounts over a blocking budget of their own are skipped; rotation picks among the others.
+    // Accounts over a blocking budget of their own are skipped, and for a member every account not shared;
+    // rotation picks among the others.
     const skipAccounts = new Set(
       views
         .filter(
@@ -143,9 +163,11 @@ export class Ledger {
         )
         .map((v) => (v.budget.scope.kind === "account" ? v.budget.scope.accountId : "")),
     );
+    if (shared)
+      for (const account of llm.accounts()) if (!shared.has(account.id)) skipAccounts.add(account.id);
     const call = llm.call(skipAccounts.size > 0 ? { ...request, skipAccounts } : request);
     void call.result().then(
-      (message) => this.record(request, message, call.account()),
+      (message) => this.record(request, message, call.account(), userId),
       () => {},
     );
     return call;
@@ -155,11 +177,12 @@ export class Ledger {
     request: CallRequest,
     message: Awaited<ReturnType<ModelCall["result"]>>,
     account: ReturnType<ModelCall["account"]>,
+    userId: string,
   ): void {
     const { usage } = message;
     if (usage.input + usage.output + usage.cacheRead + usage.cacheWrite === 0) return;
     const run = this.db.getRun(request.sessionId);
-    const record: UsageRecord = {
+    const record: UserUsageRecord = {
       id: `${run ? "cockpit" : "chat"}:${request.sessionId}:${crypto.randomUUID()}`,
       at: new Date().toISOString(),
       source: run ? "cockpit" : "chat",
@@ -168,6 +191,7 @@ export class Ledger {
       accountId: account?.id,
       // A chat works in a folder too; one from before chat folders has none (its home folder).
       cwd: run?.cwd ?? this.db.getChat(request.sessionId)?.cwd,
+      userId,
       inputTokens: usage.input,
       outputTokens: usage.output,
       cacheReadTokens: usage.cacheRead,

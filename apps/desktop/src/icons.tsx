@@ -201,6 +201,15 @@ export const RemoteIcon = () => (
   </Icon>
 );
 
+export const TeamIcon = () => (
+  <Icon>
+    <circle cx="6" cy="5.5" r="2.25" />
+    <path d="M2 13.5a4 4 0 0 1 8 0" />
+    <circle cx="11.25" cy="6.25" r="1.75" />
+    <path d="M11.5 10a3 3 0 0 1 2.75 3" />
+  </Icon>
+);
+
 /**
  * The cockpit mark: a gauge dial with its needle — the product's one drawn object.
  * The needle takes the signal hue; the dial is ink.

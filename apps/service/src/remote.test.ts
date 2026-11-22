@@ -137,7 +137,13 @@ test("a paired device's token opens the remote WebSocket and web app; without on
   await phone.next("welcome");
   const seen = (await phone.next("state")).state.remote;
   expect(seen.devices).toEqual([
-    { id: deviceId, name: "Test phone", pairedAt: expect.any(String), lastSeenAt: expect.any(String) },
+    {
+      id: deviceId,
+      userId: "owner",
+      name: "Test phone",
+      pairedAt: expect.any(String),
+      lastSeenAt: expect.any(String),
+    },
   ]);
 
   // The device works like the app, but cannot manage remote access, and never sees a pairing code.

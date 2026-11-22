@@ -23,6 +23,8 @@ export const ChatSummary = z.object({
   accountId: z.string().optional(),
   /** The folder the chat's agent works in (canonical path). */
   cwd: z.string(),
+  /** The user whose chat it is; nobody else sees it, except the owner. */
+  ownerUserId: z.string(),
   status: ChatStatus,
   createdAt: z.iso.datetime(),
   /** Time of the last message; the chat list is ordered by it. */

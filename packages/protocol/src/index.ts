@@ -16,22 +16,26 @@ import {
 } from "./gateways.ts";
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
+import { MachinesView, WorkerLinkView } from "./machines.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
-import { EngineId, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
+import { EngineId, EngineInfo, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
+import { InvitedRole, TeamView } from "./team.ts";
 
 export * from "./chats.ts";
 export * from "./gateways.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
+export * from "./machines.ts";
 export * from "./remote.ts";
 export * from "./runs.ts";
 export * from "./schedules.ts";
 export * from "./tasks.ts";
+export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -76,6 +80,8 @@ export const RunStart = request("run_start", {
   model: z.string().optional(),
   /** cockpit engine only: a specific account, or omitted for the provider's rotation. */
   accountId: z.string().optional(),
+  /** A joined worker to run on (owner only); this computer when omitted. `cwd` is then a folder there. */
+  machineId: z.string().optional(),
 });
 export const RunSend = request("run_send", { runId: z.string(), text: z.string().min(1) });
 export const RunAnswer = request("run_answer", {
@@ -134,6 +140,8 @@ export const AccountMove = request("account_move", {
 export const RotationSet = request("rotation_set", { provider: z.string(), mode: RotationMode });
 /** Opens an http(s) URL in the default browser on the service's machine (login pages). */
 export const OpenExternal = request("open_external", { url: z.url({ protocol: /^https?$/ }) });
+/** Lets members use an account for their own runs and chats (owner only). */
+export const AccountShare = request("account_share", { accountId: z.string(), shared: z.boolean() });
 
 /**
  * Starts a chat with its first message; the ack's `createdId` is the chat id. The chat's agent works in
@@ -259,13 +267,47 @@ export const RemoteSet = request("remote_set", {
 });
 /**
  * Opens a one-time code that pairs one device, shown with a QR code of the pairing page at `baseUrl` (one
- * of `state.remote.addresses`; the first one when omitted).
+ * of `state.remote.addresses`; the first one when omitted). The device belongs to `userId`, the owner when
+ * omitted.
  */
-export const RemotePair = request("remote_pair", { baseUrl: z.url({ protocol: /^https?$/ }).optional() });
+export const RemotePair = request("remote_pair", {
+  baseUrl: z.url({ protocol: /^https?$/ }).optional(),
+  userId: z.string().optional(),
+});
 /** Forgets a device: its token stops working at once and its open connections close. */
 export const RemoteRevoke = request("remote_revoke", { deviceId: z.string() });
 /** Starts or stops Cloudflare's quick tunnel to the remote listener (cloudflared must be installed). */
 export const RemoteTunnel = request("remote_tunnel", { on: z.boolean() });
+/**
+ * Invites someone: creates a user with a role and opens a pairing code bound to that user (in
+ * `state.remote.pairing`). The ack's `createdId` is the user. Like every team change, only from the
+ * computer's own app.
+ */
+export const TeamInvite = request("team_invite", {
+  name: z.string().trim().min(1).max(60),
+  role: InvitedRole,
+  baseUrl: z.url({ protocol: /^https?$/ }).optional(),
+});
+export const TeamSetRole = request("team_set_role", { userId: z.string(), role: InvitedRole });
+/** Removes a user: their devices are revoked; their chats, runs and tasks pass to the owner. */
+export const TeamRemove = request("team_remove", { userId: z.string() });
+/** Which engines members may use with this computer's own logins (Claude Code, omp). */
+export const TeamShareEngines = request("team_share_engines", { engines: z.array(EngineId) });
+/** Opens the one-time code a second PC joins with as a worker (`state.machines.pairing`). */
+export const WorkerPair = request("worker_pair", { baseUrl: z.url({ protocol: /^https?$/ }).optional() });
+/** Forgets a worker: its token stops working, its connection closes, its live runs are interrupted. */
+export const WorkerRemove = request("worker_remove", { workerId: z.string() });
+/**
+ * On the second PC: joins the main service at `url` (its remote address) with the code it showed, then
+ * keeps a connection to it. Replaces an earlier join.
+ */
+export const WorkerJoin = request("worker_join", {
+  url: z.url({ protocol: /^https?$/ }),
+  code: z.string().trim().min(1),
+  name: z.string().trim().min(1).max(60).optional(),
+});
+/** On the second PC: stops working for the main service and forgets its token. */
+export const WorkerLeave = request("worker_leave", {});
 /**
  * Starts a call with a chat's agent; the ack's `createdId` is the call id. Events arrive as `call_event`
  * to this client only. A client has one call at a time: a new one ends the last.
@@ -306,6 +348,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   AccountMove,
   RotationSet,
   OpenExternal,
+  AccountShare,
   ChatCreate,
   ChatSend,
   ChatStop,
@@ -346,6 +389,14 @@ export const ClientMessage = z.discriminatedUnion("type", [
   RemotePair,
   RemoteRevoke,
   RemoteTunnel,
+  TeamInvite,
+  TeamSetRole,
+  TeamRemove,
+  TeamShareEngines,
+  WorkerPair,
+  WorkerRemove,
+  WorkerJoin,
+  WorkerLeave,
   CallStart,
   CallAudio,
   CallBarge,
@@ -398,7 +449,7 @@ export const AckMessage = z.object({
   id: z.string(),
   ok: z.boolean(),
   error: z.string().optional(),
-  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create` and `call_start`: the id of what was created. */
+  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start` and `team_invite`: the id of what was created. */
   createdId: z.string().optional(),
   /** Set by `voice_transcribe` and `voice_test`: what was heard. */
   text: z.string().optional(),
@@ -422,6 +473,10 @@ export const RunSummary = z.object({
   /** The project whose folder holds `cwd`, if any; derived, so adding a project later groups old runs too. */
   projectId: z.string().optional(),
   engine: EngineId,
+  /** The user who started the run (a task's run: who started the task). */
+  ownerUserId: z.string(),
+  /** The worker it runs on; this computer when absent. */
+  machineId: z.string().optional(),
   /** First line of the first prompt. */
   title: z.string(),
   status: RunStatus,
@@ -438,16 +493,7 @@ export const RunSummary = z.object({
 });
 export type RunSummary = z.infer<typeof RunSummary>;
 
-export const EngineInfo = z.object({
-  id: EngineId,
-  label: z.string(),
-  ok: z.boolean(),
-  reason: z.string().optional(),
-  version: z.string().optional(),
-});
-export type EngineInfo = z.infer<typeof EngineInfo>;
-
-/** An account as clients see it: never the secret. Mirrors `Account` in packages/llm. */
+/** An account as clients see it: never the secret. Mirrors `Account` in packages/llm, plus `shared`. */
 export const AccountView = z.object({
   id: z.string(),
   provider: z.string(),
@@ -458,6 +504,8 @@ export const AccountView = z.object({
   createdAt: z.string(),
   limitedUntil: z.string().optional(),
   needsLogin: z.boolean().optional(),
+  /** Members may use it for their own runs and chats. */
+  shared: z.boolean(),
 });
 export type AccountView = z.infer<typeof AccountView>;
 
@@ -513,6 +561,12 @@ export const WorkspaceState = z.object({
   /** Unread items still in the inbox, for the sidebar badge. */
   inboxUnread: z.number().int().nonnegative(),
   remote: RemoteView,
+  /** Who this connection is, everyone on the team, and what the owner shares. */
+  team: TeamView,
+  /** Second PCs joined as workers. */
+  machines: MachinesView,
+  /** This service as a worker of another one; `off` unless it joined one. */
+  worker: WorkerLinkView,
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 

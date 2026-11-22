@@ -2,10 +2,11 @@
  * Devices paired for remote access (ADR 0014). The computer's app opens a one-time code; a device that
  * sends it to the pairing endpoint gets a long random token, which it presents on every request from then
  * on. Only the token's SHA-256 is stored, so the database alone cannot be used to sign in. Revoking a
- * device deletes its row: its token stops working at once.
+ * device deletes its row: its token stops working at once. Each device belongs to the user its code was
+ * opened for (ADR 0015): the owner, or the person an invite created.
  */
 import { createHash, randomBytes } from "node:crypto";
-import type { DeviceView } from "@cockpit/protocol";
+import { type DeviceView, OWNER_USER_ID } from "@cockpit/protocol";
 import type { DeviceRow, ServiceDatabase } from "./db.ts";
 import { PairingCode } from "./gateway.ts";
 
@@ -32,6 +33,8 @@ export class Devices {
   readonly #pairing: PairingCode;
   /** Every device by its token's hash; the database's rows, kept in memory for each request. */
   readonly #byHash = new Map<string, DeviceRow>();
+  /** The user the open code pairs a device for. */
+  #pairingUser = OWNER_USER_ID;
   /** When the last pairing attempts were made, oldest first. */
   #attempts: number[] = [];
 
@@ -42,26 +45,40 @@ export class Devices {
     for (const device of db.listDevices()) this.#byHash.set(device.tokenHash, device);
   }
 
-  views(): DeviceView[] {
+  /** Every device, or only the devices of `userId`. */
+  views(userId?: string): DeviceView[] {
     return [...this.#byHash.values()]
+      .filter((device) => userId === undefined || device.userId === userId)
       .sort((a, b) => a.pairedAt.localeCompare(b.pairedAt))
-      .map(({ id, name, pairedAt, lastSeenAt }) => ({
+      .map(({ id, userId: owner, name, pairedAt, lastSeenAt }) => ({
         id,
+        userId: owner,
         name,
         pairedAt,
         ...(lastSeenAt ? { lastSeenAt } : {}),
       }));
   }
 
-  /** The open pairing code, if any. */
-  pairing(): { code: string; expiresAt: string } | undefined {
+  /** The open pairing code, if any, and the user it pairs a device for. */
+  pairing(): { code: string; expiresAt: string; userId: string } | undefined {
     const view = this.#pairing.view();
-    return "pairingCode" in view ? { code: view.pairingCode, expiresAt: view.pairingExpiresAt } : undefined;
+    return "pairingCode" in view
+      ? { code: view.pairingCode, expiresAt: view.pairingExpiresAt, userId: this.#pairingUser }
+      : undefined;
   }
 
-  /** Opens a new one-time code (10 minutes, closed after 10 wrong tries); the last one stops working. */
-  openPairing(): void {
+  /**
+   * Opens a new one-time code (10 minutes, closed after 10 wrong tries) that pairs a device for `userId`;
+   * the last one stops working.
+   */
+  openPairing(userId = OWNER_USER_ID): void {
+    this.#pairingUser = userId;
     this.#pairing.open();
+  }
+
+  /** Closes the open code if it pairs a device for `userId` (a user who was removed). */
+  closePairingFor(userId: string): void {
+    if (this.#pairingUser === userId) this.#pairing.close();
   }
 
   /**
@@ -79,10 +96,12 @@ export class Devices {
 
   /** Pairs a device with the open code; returns its token, shown once and never stored. */
   pair(code: string, name: string): { device: DeviceView; token: string } | undefined {
+    const userId = this.#pairingUser;
     if (!this.#pairing.claim(code)) return undefined;
     const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
     const row: DeviceRow = {
       id: crypto.randomUUID(),
+      userId,
       name: deviceName(name),
       tokenHash: hashToken(token),
       pairedAt: new Date().toISOString(),
@@ -90,7 +109,7 @@ export class Devices {
     this.#db.addDevice(row);
     this.#byHash.set(row.tokenHash, row);
     this.#changed();
-    return { device: { id: row.id, name: row.name, pairedAt: row.pairedAt }, token };
+    return { device: { id: row.id, userId, name: row.name, pairedAt: row.pairedAt }, token };
   }
 
   /** The device a token belongs to, noting that it was seen; undefined for anything else. */
@@ -99,7 +118,8 @@ export class Devices {
     const device = this.#byHash.get(hashToken(token));
     if (!device) return undefined;
     this.#seen(device, now);
-    return { id: device.id, name: device.name, pairedAt: device.pairedAt, lastSeenAt: device.lastSeenAt };
+    const { id, userId, name, pairedAt, lastSeenAt } = device;
+    return { id, userId, name, pairedAt, lastSeenAt };
   }
 
   /** Notes that a device's open connection was used. */
@@ -124,5 +144,11 @@ export class Devices {
       return true;
     }
     return false;
+  }
+
+  /** Forgets the devices of a removed user (the database already deleted them). */
+  forgetUser(userId: string): void {
+    for (const [hash, device] of this.#byHash) if (device.userId === userId) this.#byHash.delete(hash);
+    this.closePairingFor(userId);
   }
 }

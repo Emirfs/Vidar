@@ -224,3 +224,24 @@ schema v11 (`devices`).
 6. ✓ Ctrl+K: "Remote access: pair a device", start or stop the Cloudflare quick tunnel; Remote access in the
    sidebar.
 7. ✓ ADR 0014; learn notes: "How does remote access stay safe?", "How does a voice call work?".
+8. ✓ Team mode (added at the user's request; ADR 0015): users with roles (owner, member, viewer) in `users`;
+   an invite creates a user and opens a pairing code bound to them, so their devices act as them; the
+   service decides every request by role (`apps/service/src/team.ts`) and sends each user only what they may
+   see. Runs, chats and tasks have an owner (schema v12), tasks an assignee; the board is shared, chats and
+   runs outside tasks are private, inbox items go to the person concerned, the ledger counts spend per user
+   and a budget can cover one person; members use only the accounts and login engines (Claude Code, omp) the
+   owner shares. Team changes, like remote access, only from the computer's own app. UI: Team page (people,
+   roles, invite with QR code, devices per person, remove, sharing), "Shared with the team" on Accounts,
+   per-person budgets on Spend, owner-only pages hidden for others.
+9. ✓ Second PC as a worker (added at the user's request; ADR 0016): `bun run cockpit worker join <url>
+   <code>` (or the Team page) trades a one-time code for a worker token; the worker keeps a WebSocket open to
+   the main service's remote listener (outbound, works through the tunnel), offers its engines and folders,
+   sends a heartbeat, runs forwarded runs and tasks with its own `RunManager` and streams their events back;
+   approvals answered on the main computer go back to it; offline means its live runs are interrupted. Main
+   side `apps/service/src/machines.ts`, worker side `worker.ts`. Protocol v14, schema v12. Checked for real:
+   two throwaway services on spare ports, the worker joined through the CLI, a scripted engine's run on it
+   streamed to the main service, its approval was answered there, and stopping the worker interrupted it.
+   UI: machine picker (owner only, once a second PC joined) in the new-run and task dialogs with the
+   machine's own engines and folders; assignee picker on tasks; machine and person on run and task cards;
+   "mine / everyone" on Runs, the Board and the conversation list.
+10. ✓ Learn notes: "How does team mode decide who may do what?", "How does a second PC run work?".
