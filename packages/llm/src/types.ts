@@ -1,18 +1,8 @@
 /**
  * The model-call layer: accounts on any provider, and one call that picks an account, streams, and
- * switches to another account when one hits its limit. Wire protocols, OAuth flows and model catalogs
- * come from pi-ai (ADR 0005); this package owns accounts, secrets and account selection.
+ * switches to another account when one hits its limit. Conversation shapes live in `messages.ts`.
  */
-import type {
-  AssistantMessage,
-  AssistantMessageEvent,
-  AuthEvent,
-  AuthPrompt,
-  Context,
-} from "@earendil-works/pi-ai";
-
-/** What `ModelCall.result()` resolves with; named here so callers need not import pi-ai. */
-export type { AssistantMessage };
+import type { AssistantMessage, AssistantMessageEvent, Context } from "./messages.ts";
 
 /** How a run picks among several accounts of the same provider. Chosen per provider. */
 export type RotationMode =
@@ -30,7 +20,7 @@ export type AccountKind =
 
 export interface Account {
   id: string;
-  /** pi-ai provider id, e.g. "anthropic", "openai", "github-copilot", or "local". */
+  /** Provider id, e.g. "anthropic", "openai", "github-copilot", or "local". */
   provider: string;
   /** The user's name for it, e.g. "Personal Max". */
   label: string;
@@ -63,7 +53,25 @@ export interface ModelInfo {
   reasoning?: boolean;
 }
 
-/** The answers a login flow needs from the user, relayed to the UI. Mirrors pi-ai's AuthInteraction. */
+/** A question a login flow asks the user. `select` answers with the chosen option's id. */
+export type AuthPrompt = {
+  /** Aborted when the flow no longer needs the answer, e.g. the browser callback arrived first. */
+  signal?: AbortSignal;
+} & (
+  | { type: "text" | "secret" | "manual_code"; message: string; placeholder?: string }
+  | { type: "select"; message: string; options: readonly { id: string; label: string }[] }
+);
+
+/** Something a login flow tells the user while it runs. */
+export type AuthEvent =
+  | { type: "info"; message: string }
+  | { type: "progress"; message: string }
+  /** Open this page to sign in. */
+  | { type: "auth_url"; url: string; instructions?: string }
+  /** Enter `userCode` at `verificationUri` (OAuth device flow). */
+  | { type: "device_code"; userCode: string; verificationUri: string };
+
+/** The answers a login flow needs from the user, relayed to the UI. */
 export interface LoginInteraction {
   prompt(prompt: AuthPrompt): Promise<string>;
   notify(event: AuthEvent): void;

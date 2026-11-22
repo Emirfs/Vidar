@@ -1,0 +1,767 @@
+/**
+ * Wire-format tests: each protocol client talks to a local server that replays recorded streams, and the tests
+ * check the events, the final message and the request the client sent. No real network.
+ */
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import type { ModelSpec, WireApi } from "../catalog.ts";
+import { classifyFailure } from "../failures.ts";
+import type { AssistantMessage, AssistantMessageEvent, Context } from "../messages.ts";
+import { streamAnthropic } from "./anthropic.ts";
+import type { WireRequest } from "./common.ts";
+import { streamGemini } from "./google.ts";
+import { streamCompletions } from "./openai-completions.ts";
+import { streamResponses } from "./openai-responses.ts";
+import { readSse } from "./sse.ts";
+
+interface Reply {
+  status?: number;
+  headers?: Record<string, string>;
+  body: string;
+}
+interface Seen {
+  path: string;
+  headers: Headers;
+  body: Record<string, unknown>;
+}
+
+let replies: Reply[] = [];
+let seen: Seen[] = [];
+const server = Bun.serve({
+  port: 0,
+  async fetch(request) {
+    const url = new URL(request.url);
+    const body = (await request.json()) as Record<string, unknown>;
+    seen.push({ path: `${url.pathname}${url.search}`, headers: request.headers, body });
+    const reply = replies.shift() ?? { status: 500, body: "no reply scripted" };
+    return new Response(reply.body, {
+      status: reply.status ?? 200,
+      headers: { "content-type": "text/event-stream", ...reply.headers },
+    });
+  },
+});
+const base = `http://127.0.0.1:${server.port}`;
+afterAll(() => server.stop(true));
+beforeEach(() => {
+  replies = [];
+  seen = [];
+});
+
+const sse = (events: (readonly [string | undefined, unknown])[]) =>
+  events
+    .map(
+      ([name, data]) =>
+        `${name ? `event: ${name}\n` : ""}data: ${typeof data === "string" ? data : JSON.stringify(data)}\n\n`,
+    )
+    .join("");
+
+function model(api: WireApi, overrides: Partial<ModelSpec> = {}): ModelSpec {
+  return {
+    id: "m-1",
+    name: "M 1",
+    api,
+    contextWindow: 200_000,
+    maxTokens: 8192,
+    reasoning: true,
+    images: true,
+    prices: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+    ...overrides,
+  };
+}
+
+const userContext = (): Context => ({
+  systemPrompt: "Be brief.",
+  messages: [{ role: "user", content: "What is in a.txt?", timestamp: 1 }],
+  tools: [
+    {
+      name: "read",
+      description: "Reads a file",
+      parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    },
+  ],
+});
+
+function request(api: WireApi, extra: Partial<WireRequest> = {}): WireRequest {
+  return {
+    provider: "test",
+    model: model(api),
+    baseUrl: base,
+    headers: { authorization: "Bearer secret" },
+    context: userContext(),
+    signal: new AbortController().signal,
+    sessionId: "session-1",
+    maxRetryDelayMs: 10_000,
+    ...extra,
+  };
+}
+
+/** The JSON body of the `index`th request. The shape is the test's claim; the expectations check it. */
+function sentBody<T>(index: number): T {
+  const body = seen[index]?.body;
+  if (!body) throw new Error(`Request ${index} was not sent`);
+  return body as T;
+}
+
+async function collect(stream: AsyncIterable<AssistantMessageEvent>) {
+  const events: AssistantMessageEvent[] = [];
+  for await (const event of stream) events.push(event);
+  const last = events.at(-1);
+  const message =
+    last?.type === "done" ? last.message : last?.type === "error" ? last.error : (undefined as never);
+  return { events, types: events.map((e) => e.type), message: message as AssistantMessage };
+}
+
+describe("server-sent events", () => {
+  test("lines split across chunks, CRLF, comments and multi-line data", async () => {
+    const chunks = [": keep-alive\r\nevent: a\r\nda", "ta: one\r\ndata: two\r", "\n\r\ndata: last"];
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+        controller.close();
+      },
+    });
+    const events = [];
+    for await (const event of readSse(body)) events.push(event);
+    expect(events).toEqual([
+      { event: "a", data: "one\ntwo" },
+      { event: "message", data: "last" },
+    ]);
+  });
+});
+
+describe("Anthropic Messages", () => {
+  const recorded = sse([
+    [
+      "message_start",
+      {
+        type: "message_start",
+        message: {
+          id: "msg_1",
+          usage: {
+            input_tokens: 12,
+            cache_read_input_tokens: 1000,
+            cache_creation_input_tokens: 500,
+            cache_creation: { ephemeral_5m_input_tokens: 200, ephemeral_1h_input_tokens: 300 },
+            output_tokens: 1,
+          },
+        },
+      },
+    ],
+    ["ping", { type: "ping" }],
+    [
+      "content_block_start",
+      { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
+    ],
+    [
+      "content_block_delta",
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "thinking_delta", thinking: "Need the file." },
+      },
+    ],
+    [
+      "content_block_delta",
+      { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig-abc" } },
+    ],
+    ["content_block_stop", { type: "content_block_stop", index: 0 }],
+    [
+      "content_block_start",
+      { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
+    ],
+    [
+      "content_block_delta",
+      { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Reading " } },
+    ],
+    [
+      "content_block_delta",
+      { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "it." } },
+    ],
+    ["content_block_stop", { type: "content_block_stop", index: 1 }],
+    [
+      "content_block_start",
+      {
+        type: "content_block_start",
+        index: 2,
+        content_block: { type: "tool_use", id: "toolu_1", name: "Read", input: {} },
+      },
+    ],
+    [
+      "content_block_delta",
+      {
+        type: "content_block_delta",
+        index: 2,
+        delta: { type: "input_json_delta", partial_json: '{"path":' },
+      },
+    ],
+    [
+      "content_block_delta",
+      {
+        type: "content_block_delta",
+        index: 2,
+        delta: { type: "input_json_delta", partial_json: '"a.txt"}' },
+      },
+    ],
+    ["content_block_stop", { type: "content_block_stop", index: 2 }],
+    [
+      "message_delta",
+      { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 40 } },
+    ],
+    ["message_stop", { type: "message_stop" }],
+  ]);
+
+  test("streams thinking with its signature, text and a tool call, with cache usage priced", async () => {
+    replies = [{ body: recorded }];
+    const { types, message } = await collect(
+      streamAnthropic({ ...request("anthropic-messages"), claudeCode: true }),
+    );
+    expect(types).toEqual([
+      "start",
+      "thinking_start",
+      "thinking_delta",
+      "thinking_end",
+      "text_start",
+      "text_delta",
+      "text_delta",
+      "text_end",
+      "toolcall_start",
+      "toolcall_delta",
+      "toolcall_delta",
+      "toolcall_end",
+      "done",
+    ]);
+    expect(message.stopReason).toBe("toolUse");
+    expect(message.responseId).toBe("msg_1");
+    expect(message.content).toEqual([
+      { type: "thinking", thinking: "Need the file.", thinkingSignature: "sig-abc" },
+      { type: "text", text: "Reading it." },
+      // Claude Code spells the tool "Read"; the caller gets its own name back.
+      { type: "toolCall", id: "toolu_1", name: "read", arguments: { path: "a.txt" } },
+    ]);
+    expect(message.usage).toMatchObject({
+      input: 12,
+      output: 40,
+      cacheRead: 1000,
+      cacheWrite: 500,
+      cacheWrite1h: 300,
+    });
+    // 12×3 + 40×15 + 1000×0.3 + 200×3.75 + 300×(2×3), per million.
+    expect(message.usage.cost.total).toBeCloseTo((36 + 600 + 300 + 750 + 1800) / 1e6);
+
+    const sent = seen[0];
+    expect(sent?.path).toBe("/v1/messages");
+    expect(sent?.headers.get("anthropic-version")).toBe("2023-06-01");
+    const body = sentBody<{
+      system: { text: string; cache_control?: unknown }[];
+      messages: { content: { cache_control?: unknown }[] }[];
+      tools: { name: string; input_schema: unknown }[];
+      stream: boolean;
+    }>(0);
+    expect(body.stream).toBe(true);
+    expect(body.system.map((b) => b.text)).toEqual([
+      "You are Claude Code, Anthropic's official CLI for Claude.",
+      "Be brief.",
+    ]);
+    expect(body.system[1]?.cache_control).toEqual({ type: "ephemeral" });
+    expect(body.messages[0]?.content.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
+    expect(body.tools[0]?.name).toBe("Read");
+  });
+
+  test("replays its own signed thinking and pairs tool results; reasoning of other models is dropped", async () => {
+    replies = [{ body: recorded }];
+    const first = await collect(streamAnthropic(request("anthropic-messages")));
+    const foreign: AssistantMessage = { ...first.message, provider: "elsewhere" };
+    const context: Context = {
+      messages: [
+        ...userContext().messages,
+        first.message,
+        {
+          role: "toolResult",
+          toolCallId: "toolu_1",
+          toolName: "read",
+          content: [{ type: "text", text: "hello" }],
+          isError: false,
+          timestamp: 2,
+        },
+        { role: "user", content: "Again", timestamp: 3 },
+        foreign,
+      ],
+    };
+    replies = [{ body: recorded }];
+    await collect(streamAnthropic(request("anthropic-messages", { context })));
+    const messages = sentBody<{ messages: { role: string; content: Record<string, unknown>[] }[] }>(
+      1,
+    ).messages;
+    // The last answer's tool call never got a result, so it gets an error result: Anthropic rejects it otherwise.
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+    expect(messages[4]?.content[0]).toMatchObject({
+      type: "tool_result",
+      tool_use_id: "toolu_1",
+      is_error: true,
+    });
+    expect(messages[1]?.content[0]).toEqual({
+      type: "thinking",
+      thinking: "Need the file.",
+      signature: "sig-abc",
+    });
+    // The tool result and the next user message share one turn, the result first.
+    expect(messages[2]?.content.map((b) => b.type)).toEqual(["tool_result", "text"]);
+    expect(messages[3]?.content.map((b) => b.type)).toEqual(["text", "tool_use"]);
+  });
+
+  test("a 429 with retry-after fails at once with the status, body and wait", async () => {
+    replies = [
+      {
+        status: 429,
+        headers: { "retry-after": "120", "content-type": "application/json" },
+        body: '{"type":"error","error":{"type":"rate_limit_error","message":"Number of requests exceeded"}}',
+      },
+    ];
+    const { types, message } = await collect(streamAnthropic(request("anthropic-messages")));
+    expect(types).toEqual(["error"]);
+    expect(message.stopReason).toBe("error");
+    expect(message.errorMessage).toContain("429");
+    expect(message.errorMessage).toContain("rate_limit_error");
+    expect(message.errorMessage).toContain("[the server asked to wait 120s]");
+    expect(classifyFailure(message, Date.now())).toMatchObject({ kind: "limit", retryAfterMs: 120_000 });
+    expect(seen).toHaveLength(1);
+  });
+
+  test("a short overload is retried before anything streams", async () => {
+    replies = [
+      {
+        status: 529,
+        headers: { "retry-after": "0" },
+        body: '{"type":"error","error":{"type":"overloaded_error"}}',
+      },
+      { body: recorded },
+    ];
+    const { message } = await collect(streamAnthropic(request("anthropic-messages")));
+    expect(message.stopReason).toBe("toolUse");
+    expect(seen).toHaveLength(2);
+  });
+
+  test("an error event mid-stream ends the answer with the provider's error", async () => {
+    replies = [
+      {
+        body: sse([
+          [
+            "message_start",
+            { type: "message_start", message: { id: "m", usage: { input_tokens: 1, output_tokens: 0 } } },
+          ],
+          ["error", { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }],
+        ]),
+      },
+    ];
+    const { message } = await collect(streamAnthropic(request("anthropic-messages")));
+    expect(message.stopReason).toBe("error");
+    expect(classifyFailure(message, Date.now())).toMatchObject({ kind: "limit", reason: "is overloaded" });
+  });
+
+  test("aborting ends the call as aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { message } = await collect(
+      streamAnthropic(request("anthropic-messages", { signal: controller.signal })),
+    );
+    expect(message.stopReason).toBe("aborted");
+  });
+});
+
+describe("OpenAI-compatible Chat Completions", () => {
+  const chunk = (delta: object, extra: object = {}) =>
+    [undefined, { id: "chatcmpl-1", choices: [{ index: 0, delta, finish_reason: null }], ...extra }] as const;
+  const recorded = sse([
+    chunk({ role: "assistant", reasoning_content: "Think " }),
+    chunk({ reasoning_content: "first." }),
+    chunk({ content: "Looking." }),
+    chunk({
+      tool_calls: [
+        { index: 0, id: "call_1", type: "function", function: { name: "read", arguments: '{"pa' } },
+      ],
+    }),
+    chunk({ tool_calls: [{ index: 0, function: { arguments: 'th":"a.txt"}' } }] }),
+    [undefined, { id: "chatcmpl-1", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] }],
+    [
+      undefined,
+      {
+        id: "chatcmpl-1",
+        choices: [],
+        usage: {
+          prompt_tokens: 1200,
+          completion_tokens: 50,
+          prompt_tokens_details: { cached_tokens: 1000 },
+          completion_tokens_details: { reasoning_tokens: 20 },
+        },
+      },
+    ],
+    [undefined, "[DONE]"],
+  ]);
+
+  test("streams reasoning, text and a tool call split over chunks, with cached tokens", async () => {
+    replies = [{ body: recorded }];
+    const { message } = await collect(streamCompletions(request("openai-completions")));
+    expect(message.stopReason).toBe("toolUse");
+    expect(message.content).toEqual([
+      { type: "thinking", thinking: "Think first." },
+      { type: "text", text: "Looking." },
+      { type: "toolCall", id: "call_1", name: "read", arguments: { path: "a.txt" } },
+    ]);
+    expect(message.usage).toMatchObject({
+      input: 200,
+      output: 50,
+      cacheRead: 1000,
+      cacheWrite: 0,
+      reasoning: 20,
+    });
+    const body = sentBody<{ messages: { role: string }[]; stream_options: unknown; tools: unknown[] }>(0);
+    expect(seen[0]?.path).toBe("/chat/completions");
+    expect(body.stream_options).toEqual({ include_usage: true });
+    expect(body.messages.map((m) => m.role)).toEqual(["system", "user"]);
+    expect(body.tools).toHaveLength(1);
+  });
+
+  test("replays reasoning_content and sends tool results as tool messages", async () => {
+    replies = [{ body: recorded }];
+    const first = await collect(streamCompletions(request("openai-completions", {})));
+    replies = [{ body: recorded }];
+    const context: Context = {
+      messages: [
+        ...userContext().messages,
+        first.message,
+        {
+          role: "toolResult",
+          toolCallId: "call_1",
+          toolName: "read",
+          content: [{ type: "text", text: "hello" }],
+          isError: false,
+          timestamp: 2,
+        },
+      ],
+    };
+    await collect(
+      streamCompletions({ ...request("openai-completions", { context }), replayReasoning: true }),
+    );
+    const messages = sentBody<{ messages: Record<string, unknown>[] }>(1).messages;
+    expect(messages[1]).toEqual({
+      role: "assistant",
+      content: "Looking.",
+      tool_calls: [
+        { id: "call_1", type: "function", function: { name: "read", arguments: '{"path":"a.txt"}' } },
+      ],
+      reasoning_content: "Think first.",
+    });
+    expect(messages[2]).toEqual({ role: "tool", tool_call_id: "call_1", content: "hello" });
+  });
+
+  test("an error object mid-stream fails the call with the provider's code", async () => {
+    replies = [
+      {
+        body: sse([
+          chunk({ content: "Hi" }),
+          [undefined, { error: { code: 429, message: "Rate limit exceeded upstream" } }],
+        ]),
+      },
+    ];
+    const { message } = await collect(streamCompletions(request("openai-completions")));
+    expect(message.stopReason).toBe("error");
+    expect(message.content).toEqual([{ type: "text", text: "Hi" }]);
+    expect(classifyFailure(message, Date.now())?.kind).toBe("limit");
+  });
+
+  test("an HTTP 401 is an auth failure", async () => {
+    replies = [
+      {
+        status: 401,
+        body: '{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}',
+      },
+    ];
+    const { message } = await collect(streamCompletions(request("openai-completions")));
+    expect(classifyFailure(message, Date.now())?.kind).toBe("auth");
+  });
+});
+
+describe("OpenAI Responses", () => {
+  const recorded = sse([
+    ["response.created", { type: "response.created", response: { id: "resp_1" } }],
+    [
+      "response.output_item.added",
+      {
+        type: "response.output_item.added",
+        output_index: 0,
+        item: { type: "reasoning", id: "rs_1", summary: [] },
+      },
+    ],
+    [
+      "response.reasoning_summary_part.added",
+      { type: "response.reasoning_summary_part.added", item_id: "rs_1", summary_index: 0 },
+    ],
+    [
+      "response.reasoning_summary_text.delta",
+      { type: "response.reasoning_summary_text.delta", item_id: "rs_1", delta: "Plan." },
+    ],
+    [
+      "response.output_item.done",
+      {
+        type: "response.output_item.done",
+        output_index: 0,
+        item: {
+          type: "reasoning",
+          id: "rs_1",
+          summary: [{ type: "summary_text", text: "Plan." }],
+          encrypted_content: "enc-xyz",
+        },
+      },
+    ],
+    [
+      "response.output_item.added",
+      {
+        type: "response.output_item.added",
+        output_index: 1,
+        item: { type: "message", id: "msg_1", role: "assistant", content: [] },
+      },
+    ],
+    [
+      "response.output_text.delta",
+      { type: "response.output_text.delta", item_id: "msg_1", delta: "Reading." },
+    ],
+    [
+      "response.output_item.done",
+      { type: "response.output_item.done", output_index: 1, item: { type: "message", id: "msg_1" } },
+    ],
+    [
+      "response.output_item.added",
+      {
+        type: "response.output_item.added",
+        output_index: 2,
+        item: { type: "function_call", id: "fc_1", call_id: "call_9", name: "read", arguments: "" },
+      },
+    ],
+    [
+      "response.function_call_arguments.delta",
+      { type: "response.function_call_arguments.delta", item_id: "fc_1", delta: '{"path":"a.txt"}' },
+    ],
+    [
+      "response.output_item.done",
+      {
+        type: "response.output_item.done",
+        output_index: 2,
+        item: {
+          type: "function_call",
+          id: "fc_1",
+          call_id: "call_9",
+          name: "read",
+          arguments: '{"path":"a.txt"}',
+        },
+      },
+    ],
+    [
+      "response.completed",
+      {
+        type: "response.completed",
+        response: {
+          id: "resp_1",
+          status: "completed",
+          usage: {
+            input_tokens: 900,
+            input_tokens_details: { cached_tokens: 600 },
+            output_tokens: 70,
+            output_tokens_details: { reasoning_tokens: 30 },
+          },
+        },
+      },
+    ],
+  ]);
+
+  test("streams reasoning, text and a function call, keeping what must go back", async () => {
+    replies = [{ body: recorded }];
+    const { message } = await collect(streamResponses(request("openai-responses")));
+    expect(message.stopReason).toBe("toolUse");
+    expect(message.responseId).toBe("resp_1");
+    expect(message.usage).toMatchObject({ input: 300, cacheRead: 600, output: 70, reasoning: 30 });
+    const [thinking, text, call] = message.content;
+    expect(thinking).toMatchObject({ type: "thinking", thinking: "Plan." });
+    expect(JSON.parse((thinking as { thinkingSignature: string }).thinkingSignature)).toEqual({
+      id: "rs_1",
+      summary: [{ type: "summary_text", text: "Plan." }],
+      encrypted_content: "enc-xyz",
+    });
+    expect(text).toEqual({ type: "text", text: "Reading.", textSignature: "msg_1" });
+    expect(call).toEqual({
+      type: "toolCall",
+      id: "call_9",
+      name: "read",
+      arguments: { path: "a.txt" },
+      thoughtSignature: "fc_1",
+    });
+
+    const body = sentBody<Record<string, unknown>>(0);
+    expect(seen[0]?.path).toBe("/responses");
+    expect(body).toMatchObject({ instructions: "Be brief.", store: false, prompt_cache_key: "session-1" });
+    expect(body.include).toEqual(["reasoning.encrypted_content"]);
+  });
+
+  test("replays encrypted reasoning and function calls with their outputs", async () => {
+    replies = [{ body: recorded }];
+    const first = await collect(streamResponses(request("openai-responses")));
+    const context: Context = {
+      messages: [
+        ...userContext().messages,
+        first.message,
+        {
+          role: "toolResult",
+          toolCallId: "call_9",
+          toolName: "read",
+          content: [{ type: "text", text: "hello" }],
+          isError: false,
+          timestamp: 2,
+        },
+      ],
+    };
+    replies = [{ body: recorded }];
+    await collect(streamResponses(request("openai-responses", { context })));
+    const input = sentBody<{ input: Record<string, unknown>[] }>(1).input;
+    expect(input.map((item) => item.type ?? item.role)).toEqual([
+      "user",
+      "reasoning",
+      "message",
+      "function_call",
+      "function_call_output",
+    ]);
+    expect(input[1]).toMatchObject({ id: "rs_1", encrypted_content: "enc-xyz" });
+    expect(input[3]).toMatchObject({ id: "fc_1", call_id: "call_9", arguments: '{"path":"a.txt"}' });
+    expect(input[4]).toEqual({ type: "function_call_output", call_id: "call_9", output: "hello" });
+  });
+
+  test("a failed response carries the provider's code and message", async () => {
+    replies = [
+      {
+        body: sse([
+          ["response.created", { type: "response.created", response: { id: "r" } }],
+          [
+            "response.failed",
+            {
+              type: "response.failed",
+              response: {
+                error: {
+                  code: "rate_limit_exceeded",
+                  message: "Rate limit reached. Please try again in 6m0s.",
+                },
+              },
+            },
+          ],
+        ]),
+      },
+    ];
+    const { message } = await collect(streamResponses(request("openai-responses")));
+    expect(message.errorMessage).toBe("rate_limit_exceeded: Rate limit reached. Please try again in 6m0s.");
+    expect(classifyFailure(message, Date.now())).toMatchObject({ kind: "limit", retryAfterMs: 360_000 });
+  });
+});
+
+describe("Google Gemini", () => {
+  const recorded = sse([
+    [
+      undefined,
+      {
+        responseId: "g-1",
+        candidates: [
+          { content: { role: "model", parts: [{ text: "Let me ", thoughtSignature: "sig-text" }] } },
+        ],
+      },
+    ],
+    [undefined, { candidates: [{ content: { role: "model", parts: [{ text: "look." }] } }] }],
+    [
+      undefined,
+      {
+        candidates: [
+          {
+            content: {
+              role: "model",
+              parts: [
+                { functionCall: { name: "read", args: { path: "a.txt" } }, thoughtSignature: "sig-call" },
+              ],
+            },
+            finishReason: "STOP",
+          },
+        ],
+        usageMetadata: {
+          promptTokenCount: 500,
+          cachedContentTokenCount: 100,
+          candidatesTokenCount: 30,
+          thoughtsTokenCount: 12,
+        },
+      },
+    ],
+  ]);
+
+  test("streams text and a function call with their thought signatures", async () => {
+    replies = [{ body: recorded }];
+    const { message } = await collect(
+      streamGemini(request("google-generative-ai", { headers: { "x-goog-api-key": "k" } })),
+    );
+    expect(message.stopReason).toBe("toolUse");
+    expect(message.content[0]).toEqual({ type: "text", text: "Let me look.", textSignature: "sig-text" });
+    expect(message.content[1]).toMatchObject({
+      type: "toolCall",
+      name: "read",
+      arguments: { path: "a.txt" },
+      thoughtSignature: "sig-call",
+    });
+    expect(message.usage).toMatchObject({ input: 400, cacheRead: 100, output: 42, reasoning: 12 });
+    expect(seen[0]?.path).toBe("/models/m-1:streamGenerateContent?alt=sse");
+    expect(seen[0]?.headers.get("x-goog-api-key")).toBe("k");
+    const body = sentBody<{
+      systemInstruction: unknown;
+      tools: { functionDeclarations: unknown[] }[];
+    }>(0);
+    expect(body.systemInstruction).toEqual({ parts: [{ text: "Be brief." }] });
+    expect(body.tools[0]?.functionDeclarations).toHaveLength(1);
+  });
+
+  test("sends signatures back on their parts; calls from other models get the placeholder", async () => {
+    replies = [{ body: recorded }];
+    const first = await collect(streamGemini(request("google-generative-ai")));
+    const call = first.message.content[1];
+    const toolCallId = call?.type === "toolCall" ? call.id : "";
+    const result = {
+      role: "toolResult" as const,
+      toolCallId,
+      toolName: "read",
+      content: [{ type: "text" as const, text: "hello" }],
+      isError: false,
+      timestamp: 2,
+    };
+    const context: Context = {
+      messages: [
+        ...userContext().messages,
+        first.message,
+        result,
+        { ...first.message, provider: "other" },
+        result,
+      ],
+    };
+    replies = [{ body: recorded }];
+    await collect(streamGemini(request("google-generative-ai", { context })));
+    const contents = sentBody<{ contents: { role: string; parts: Record<string, unknown>[] }[] }>(1).contents;
+    expect(contents.map((c) => c.role)).toEqual(["user", "model", "user", "model", "user"]);
+    expect(contents[1]?.parts).toEqual([
+      { text: "Let me look.", thoughtSignature: "sig-text" },
+      { functionCall: { name: "read", args: { path: "a.txt" } }, thoughtSignature: "sig-call" },
+    ]);
+    expect(contents[2]?.parts[0]).toEqual({
+      functionResponse: { name: "read", response: { output: "hello" } },
+    });
+    expect(contents[3]?.parts[1]?.thoughtSignature).toBe("skip_thought_signature_validator");
+  });
+
+  test("a quota error keeps Google's retry delay", async () => {
+    replies = [
+      {
+        status: 429,
+        body: '{"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"34s"}]}}',
+      },
+    ];
+    const { message } = await collect(streamGemini(request("google-generative-ai", { maxRetryDelayMs: 0 })));
+    expect(classifyFailure(message, Date.now())).toMatchObject({ kind: "limit", retryAfterMs: 34_000 });
+  });
+});

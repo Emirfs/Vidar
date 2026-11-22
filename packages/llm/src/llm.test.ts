@@ -1,19 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  type AssistantMessage,
-  type Context,
-  type FauxProviderHandle,
-  type FauxResponseFactory,
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxText,
-  type OAuthAuth,
-  type OAuthCredential,
-  type Provider,
-} from "@earendil-works/pi-ai";
+import type { OAuthCredential } from "./credentials.ts";
 import { classifyFailure, DEFAULT_LIMIT_MS, OVERLOAD_LIMIT_MS } from "./failures.ts";
 import { createLlm } from "./llm.ts";
+import type { OAuthFlow } from "./logins/oauth.ts";
+import type { AssistantMessage, Context } from "./messages.ts";
 import { memorySecretStore } from "./secrets.ts";
+import { type ScriptedReply, scriptedAnswer, scriptedProvider, textBlock } from "./testing.ts";
 import type { Account, AccountMetaStore, Llm, LoginInteraction, RotationMode } from "./types.ts";
 
 const MODEL = "faux/faux-1";
@@ -39,31 +31,12 @@ function memoryMeta(): AccountMetaStore {
   };
 }
 
-/** The faux provider with key auth (answers echo the key, so a test sees which credential served it) and optional OAuth. */
-function testProvider(faux: FauxProviderHandle, oauth?: OAuthAuth): Provider {
-  const base = faux.provider;
-  return {
-    id: base.id,
-    name: "Faux",
-    auth: {
-      apiKey: {
-        name: "Faux API key",
-        login: async () => ({ type: "api_key", key: "unused" }),
-        resolve: async ({ credential }) =>
-          credential?.key ? { auth: { apiKey: credential.key } } : undefined,
-      },
-      ...(oauth ? { oauth } : {}),
-    },
-    getModels: () => base.getModels(),
-    stream: (model, context, options) => base.stream(model, context, options),
-    streamSimple: (model, context, options) => base.streamSimple(model, context, options),
-  };
-}
-
-const answerWithKey = (): FauxResponseFactory => (_context, options) =>
-  fauxAssistantMessage(`key:${options?.apiKey}`);
-const limitError = (text = RATE_LIMIT) =>
-  fauxAssistantMessage([], { stopReason: "error", errorMessage: text });
+/** Answers echo the credential's secret, so a test sees which account served it. */
+const answerWithKey = (): ScriptedReply => (call) => {
+  const credential = call.credential;
+  return scriptedAnswer(`key:${credential?.type === "api_key" ? credential.key : credential?.access}`);
+};
+const limitError = (text = RATE_LIMIT) => scriptedAnswer([], { stopReason: "error", errorMessage: text });
 
 function context(): Context {
   return { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] };
@@ -88,11 +61,17 @@ async function run(
 
 const text = (m: AssistantMessage) => m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
 
-function setup(oauth?: OAuthAuth) {
-  const faux = fauxProvider({ provider: "faux", models: [{ id: "faux-1" }] });
+function setup(oauth?: OAuthFlow) {
+  const faux = scriptedProvider({
+    id: "faux",
+    name: "Faux",
+    models: ["faux-1"],
+    apiKeyName: "Faux API key",
+    ...(oauth ? { oauth } : {}),
+  });
   const meta = memoryMeta();
   const secrets = memorySecretStore();
-  const llm = createLlm({ meta, secrets, providers: [() => testProvider(faux, oauth)] });
+  const llm = createLlm({ meta, secrets, providers: [faux] });
   return { faux, meta, secrets, llm };
 }
 
@@ -101,7 +80,7 @@ describe("account rotation", () => {
     const { faux, llm } = setup();
     const a = await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
     await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
-    faux.setResponses([answerWithKey(), answerWithKey(), answerWithKey()]);
+    faux.setReplies([answerWithKey(), answerWithKey(), answerWithKey()]);
     for (let i = 0; i < 3; i++) {
       const { message, account } = await run(llm);
       expect(text(message)).toBe("key:key-a");
@@ -115,7 +94,7 @@ describe("account rotation", () => {
     const b = await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
     llm.reorder(b.id, 0);
     expect(llm.accounts().map((a) => a.label)).toEqual(["B", "A"]);
-    faux.setResponses([answerWithKey()]);
+    faux.setReplies([answerWithKey()]);
     expect(text((await run(llm)).message)).toBe("key:key-b");
   });
 
@@ -125,7 +104,7 @@ describe("account rotation", () => {
     await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
     expect(llm.rotation("faux")).toBe("failover");
     llm.setRotation("faux", "spread");
-    faux.setResponses([answerWithKey(), answerWithKey(), answerWithKey()]);
+    faux.setReplies([answerWithKey(), answerWithKey(), answerWithKey()]);
     const served = [];
     for (let i = 0; i < 3; i++) served.push(text((await run(llm)).message));
     expect(served).toEqual(["key:key-a", "key:key-b", "key:key-a"]);
@@ -136,7 +115,7 @@ describe("account rotation", () => {
     const a = await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
     const b = await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
     const switches: [string, string][] = [];
-    faux.setResponses([limitError(), answerWithKey()]);
+    faux.setReplies([limitError(), answerWithKey()]);
 
     const first = await run(llm, { onSwitch: (from, to) => switches.push([from.label, to.label]) });
     expect(text(first.message)).toBe("key:key-b");
@@ -148,12 +127,12 @@ describe("account rotation", () => {
     const freesAt = Date.parse(limited?.limitedUntil ?? "");
     expect(freesAt - Date.now()).toBeGreaterThan(DEFAULT_LIMIT_MS - 5000);
 
-    faux.setResponses([answerWithKey()]);
+    faux.setReplies([answerWithKey()]);
     expect((await run(llm)).account?.id).toBe(b.id);
 
     if (!limited) throw new Error("account A vanished");
     meta.upsert({ ...limited, limitedUntil: new Date(Date.now() - 1000).toISOString() });
-    faux.setResponses([answerWithKey()]);
+    faux.setReplies([answerWithKey()]);
     const later = await run(llm);
     expect(later.account?.id).toBe(a.id);
     expect(llm.accounts().find((x) => x.id === a.id)?.limitedUntil).toBeUndefined();
@@ -164,13 +143,13 @@ describe("account rotation", () => {
     const a = await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
     await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
     let switched = false;
-    faux.setResponses([limitError(), answerWithKey()]);
+    faux.setReplies([limitError(), answerWithKey()]);
     const { message, account } = await run(llm, { accountId: a.id, onSwitch: () => (switched = true) });
     expect(message.stopReason).toBe("error");
     expect(message.errorMessage).toBe(RATE_LIMIT);
     expect(account?.id).toBe(a.id);
     expect(switched).toBe(false);
-    expect(faux.state.callCount).toBe(1);
+    expect(faux.callCount).toBe(1);
     expect(llm.accounts().find((x) => x.id === a.id)?.limitedUntil).toBeDefined();
   });
 
@@ -178,14 +157,14 @@ describe("account rotation", () => {
     const { faux, llm } = setup();
     const a = await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
     await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
-    faux.setResponses([
-      fauxAssistantMessage([fauxText("partial")], { stopReason: "error", errorMessage: RATE_LIMIT }),
+    faux.setReplies([
+      scriptedAnswer([textBlock("partial")], { stopReason: "error", errorMessage: RATE_LIMIT }),
     ]);
     const { message, account, events } = await run(llm);
     expect(account?.id).toBe(a.id);
     expect(text(message)).toBe("partial");
     expect(events).toContain("text_delta");
-    expect(faux.state.callCount).toBe(1);
+    expect(faux.callCount).toBe(1);
     expect(llm.accounts().find((x) => x.id === a.id)?.limitedUntil).toBeDefined();
   });
 
@@ -193,10 +172,7 @@ describe("account rotation", () => {
     const { faux, llm } = setup();
     await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
     await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
-    faux.setResponses([
-      limitError("Server requested 120s retry delay (max: 10s). 429 rate_limit_error"),
-      limitError(),
-    ]);
+    faux.setReplies([limitError(`${RATE_LIMIT} [the server asked to wait 120s]`), limitError()]);
     const { message } = await run(llm);
     expect(message.stopReason).toBe("error");
     expect(message.errorMessage).toContain('"A"');
@@ -205,7 +181,23 @@ describe("account rotation", () => {
 
     const next = await run(llm);
     expect(next.message.errorMessage).toContain("No Faux account is usable right now");
-    expect(faux.state.callCount).toBe(2);
+    expect(faux.callCount).toBe(2);
+  });
+
+  test("skipped accounts are not tried", async () => {
+    const { faux, llm } = setup();
+    const a = await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
+    const b = await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
+    faux.setReplies([answerWithKey()]);
+    const call = llm.call({
+      model: MODEL,
+      context: context(),
+      signal: new AbortController().signal,
+      sessionId: "s",
+      skipAccounts: new Set([a.id]),
+    });
+    expect(text(await call.result())).toBe("key:key-b");
+    expect(call.account()?.id).toBe(b.id);
   });
 
   test("a model the provider does not have fails without trying accounts", async () => {
@@ -218,7 +210,7 @@ describe("account rotation", () => {
       sessionId: "s",
     });
     expect((await call.result()).errorMessage).toContain('no model "nope"');
-    expect(faux.state.callCount).toBe(0);
+    expect(faux.callCount).toBe(0);
   });
 });
 
@@ -230,14 +222,17 @@ describe("logins and secrets", () => {
     expires: 0,
   });
   let nextLogin: () => OAuthCredential = expiredLogin;
-  const oauth: OAuthAuth = {
+  let refreshes = 0;
+  let refreshTo: (() => OAuthCredential) | undefined;
+  const oauth: OAuthFlow = {
     name: "Faux subscription",
-    isSubscription: true,
+    subscription: true,
     login: async () => nextLogin(),
     refresh: async () => {
+      refreshes++;
+      if (refreshTo) return refreshTo();
       throw new Error("invalid_grant");
     },
-    toAuth: async (credential) => ({ apiKey: credential.access }),
   };
   const interaction: LoginInteraction = {
     prompt: async () => "",
@@ -246,6 +241,8 @@ describe("logins and secrets", () => {
   };
   afterEach(() => {
     nextLogin = expiredLogin;
+    refreshTo = undefined;
+    refreshes = 0;
   });
 
   test("secrets live in the secret store, never in account metadata", async () => {
@@ -277,11 +274,28 @@ describe("logins and secrets", () => {
     expect(llm.accounts()).toHaveLength(0);
   });
 
+  test("an expired login is refreshed once, stored, and used", async () => {
+    const { faux, llm, secrets } = setup(oauth);
+    const max = await llm.login({ provider: "faux", label: "Max" }, interaction);
+    refreshTo = () => ({
+      type: "oauth",
+      access: "acc-fresh",
+      refresh: "ref-fresh",
+      expires: Date.now() + 3_600_000,
+    });
+    faux.setReplies([answerWithKey(), answerWithKey()]);
+    const [first, second] = await Promise.all([run(llm), run(llm)]);
+    expect(text(first.message)).toBe("key:acc-fresh");
+    expect(text(second.message)).toBe("key:acc-fresh");
+    expect(refreshes).toBe(1);
+    expect(secrets.entries().get(max.id)).toContain("ref-fresh");
+  });
+
   test("a failed refresh marks the account as needing login, moves on, and re-login clears it", async () => {
     const { faux, llm } = setup(oauth);
     const max = await llm.login({ provider: "faux", label: "Max" }, interaction);
     const key = await llm.addApiKey({ provider: "faux", label: "Key", key: "key-b" });
-    faux.setResponses([answerWithKey()]);
+    faux.setReplies([answerWithKey()]);
     const switches: string[] = [];
     const { message, account } = await run(llm, { onSwitch: (from) => switches.push(from.label) });
     expect(account?.id).toBe(key.id);
@@ -299,10 +313,22 @@ describe("logins and secrets", () => {
     const relogged = await llm.login({ provider: "faux", label: "ignored", accountId: max.id }, interaction);
     expect(relogged.id).toBe(max.id);
     expect(relogged.needsLogin).toBeUndefined();
-    faux.setResponses([answerWithKey()]);
+    faux.setReplies([answerWithKey()]);
     const after = await run(llm);
     expect(after.account?.id).toBe(max.id);
     expect(text(after.message)).toBe("key:acc-new");
+  });
+
+  test("a sign-in that mints an API key is a billed account", async () => {
+    const { llm } = setup({
+      name: "Faux key sign-in",
+      subscription: false,
+      login: async () => ({ type: "api_key", key: "minted" }),
+      refresh: async (c) => c,
+    });
+    const account = await llm.login({ provider: "faux", label: "" }, interaction);
+    expect(account.kind).toBe("api_key");
+    expect(account.label).toBe("Faux");
   });
 
   test("models lists only providers with a usable account", async () => {
@@ -374,8 +400,46 @@ describe("local servers", () => {
   });
 });
 
+describe("built-in providers and prices", () => {
+  test("every provider keeps its id and ways to add an account", () => {
+    const llm = createLlm({ meta: memoryMeta(), secrets: memorySecretStore() });
+    expect(llm.providers().map((p) => `${p.id}:${p.methods.join("+")}`)).toEqual([
+      "anthropic:api_key+oauth",
+      "openai:api_key+oauth",
+      "google:api_key",
+      "openrouter:api_key+oauth",
+      "github-copilot:api_key+oauth",
+      "deepseek:api_key",
+      "moonshotai:api_key",
+      "kimi-coding:api_key+oauth",
+      "local:local",
+    ]);
+  });
+
+  test("price uses the catalog, with hour-long cache writes at twice the input price", () => {
+    const llm = createLlm({ meta: memoryMeta(), secrets: memorySecretStore() });
+    // claude-sonnet-4-5: $3 input, $15 output, $0.30 cache read, $3.75 cache write per million.
+    const tokens = { input: 1_000_000, output: 100_000, cacheRead: 1_000_000, cacheWrite: 1_000_000 };
+    expect(llm.price("anthropic", "claude-sonnet-4-5", tokens)).toBeCloseTo(3 + 1.5 + 0.3 + 3.75);
+    expect(llm.price("anthropic", "claude-sonnet-4-5", { ...tokens, cacheWrite1h: 400_000 })).toBeCloseTo(
+      3 + 1.5 + 0.3 + 3.75 * 0.6 + 6 * 0.4,
+    );
+    expect(llm.price("anthropic", "nope", tokens)).toBeUndefined();
+    expect(llm.price("nope", "claude-sonnet-4-5", tokens)).toBeUndefined();
+  });
+
+  test("large prompts use the higher price tier", () => {
+    const llm = createLlm({ meta: memoryMeta(), secrets: memorySecretStore() });
+    // gpt-5.4: $2.50 input up to 272k prompt tokens, $5 above.
+    const small = llm.price("openai", "gpt-5.4", { input: 100_000, output: 0, cacheRead: 0, cacheWrite: 0 });
+    const large = llm.price("openai", "gpt-5.4", { input: 300_000, output: 0, cacheRead: 0, cacheWrite: 0 });
+    expect(small).toBeCloseTo(0.25);
+    expect(large).toBeCloseTo(1.5);
+  });
+});
+
 describe("limit classification", () => {
-  const failed = (errorMessage: string) => fauxAssistantMessage([], { stopReason: "error", errorMessage });
+  const failed = (errorMessage: string) => scriptedAnswer([], { stopReason: "error", errorMessage });
   const now = Date.now();
 
   test("rate limits without a retry hint wait 15 minutes", () => {
@@ -391,7 +455,7 @@ describe("limit classification", () => {
       const failure = classifyFailure(failed(m), now);
       return failure?.kind === "limit" ? failure.retryAfterMs : undefined;
     };
-    expect(hint("Server requested 300s retry delay (max: 10s). 429 Too Many Requests")).toBe(300_000);
+    expect(hint("429 Too Many Requests {} [the server asked to wait 300s]")).toBe(300_000);
     expect(hint("You have hit your ChatGPT usage limit (plus plan). Try again in ~42 min.")).toBe(
       42 * 60_000,
     );
@@ -399,14 +463,19 @@ describe("limit classification", () => {
     expect(hint(`429 {"error":{"status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"34s"}]}}`)).toBe(
       34_000,
     );
+    const resetsAt = Math.floor(now / 1000) + 600;
+    expect(hint(`429 {"error":{"type":"usage_limit_reached","resets_at":${resetsAt}}}`)).toBeGreaterThan(
+      590_000,
+    );
   });
 
   test("overload is a short limit; auth failures and other errors are told apart", () => {
     const overload = classifyFailure(failed('529 {"type":"error","error":{"type":"overloaded_error"}}'), now);
     expect(overload).toMatchObject({ kind: "limit", retryAfterMs: OVERLOAD_LIMIT_MS });
     expect(classifyFailure(failed("OAuth refresh failed for anthropic"), now)?.kind).toBe("auth");
+    expect(classifyFailure(failed("No stored credential for this Faux account"), now)?.kind).toBe("auth");
     expect(classifyFailure(failed('401 {"type":"authentication_error"}'), now)?.kind).toBe("auth");
     expect(classifyFailure(failed("400 prompt is too long"), now)).toBeUndefined();
-    expect(classifyFailure(fauxAssistantMessage("fine"), now)).toBeUndefined();
+    expect(classifyFailure(scriptedAnswer("fine"), now)).toBeUndefined();
   });
 });
