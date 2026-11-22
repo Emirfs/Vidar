@@ -2539,3 +2539,153 @@ h1 {
 .status-button[data-budget="reached"] {
   color: var(--negative);
 }
+
+/* Run view: the agent's plan, questions, checkpoints, compaction and helper tags. */
+
+.plan {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.plan summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.plan-list {
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0 14px 12px;
+  list-style: none;
+}
+
+.plan-item {
+  display: flex;
+  gap: 8px;
+  line-height: 1.5;
+}
+
+.plan-mark {
+  color: var(--muted);
+}
+
+.plan-item[data-status="in_progress"] {
+  font-weight: 500;
+}
+
+.plan-item[data-status="in_progress"] .plan-mark {
+  color: var(--signal);
+}
+
+.plan-item[data-status="done"] {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.question-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.question-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.question-form {
+  display: flex;
+  gap: 8px;
+}
+
+.question-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.checkpoint-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.checkpoint-card[data-undone] {
+  color: var(--muted);
+}
+
+.checkpoint-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.checkpoint-files {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checkpoint-files li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.checkpoint-path {
+  font: 12.5px / 1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.checkpoint-change {
+  flex: none;
+  width: 56px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.checkpoint-change[data-change="deleted"] {
+  color: var(--negative);
+}
+
+.timeline-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.timeline-divider::before,
+.timeline-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+.agent-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}

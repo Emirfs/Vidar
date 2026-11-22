@@ -4,6 +4,7 @@ import {
   type EngineId,
   FINAL_STATUSES,
   type PendingApproval,
+  type PendingQuestion,
   type RunEvent,
   type RunSummary,
   type StoredRunEvent,
@@ -19,6 +20,7 @@ interface LiveRun {
   handle: RunHandle;
   seq: number;
   pending: Map<string, PendingApproval>;
+  questions: Map<string, PendingQuestion>;
 }
 
 export interface RunListener {
@@ -82,7 +84,13 @@ export class RunManager {
       costIsEstimate: false,
     };
     this.db.insertRun(row);
-    const live: LiveRun = { row, handle: undefined as unknown as RunHandle, seq: 0, pending: new Map() };
+    const live: LiveRun = {
+      row,
+      handle: undefined as unknown as RunHandle,
+      seq: 0,
+      pending: new Map(),
+      questions: new Map(),
+    };
     this.#live.set(row.id, live);
     this.#record(live, { kind: "message", role: "user", text: params.prompt });
 
@@ -117,6 +125,27 @@ export class RunManager {
     live.handle.answer(approvalId, decision);
   }
 
+  reply(runId: string, questionId: string, answer: string): void {
+    const live = this.#require(runId);
+    if (!live.questions.has(questionId)) throw new RequestError("This question was already answered.");
+    if (live.handle.reply === undefined) throw new RequestError("This engine does not ask questions.");
+    live.handle.reply(questionId, answer);
+  }
+
+  /** Puts back the files a checkpoint recorded; the engine keeps the snapshots, so only live runs can. */
+  async undo(runId: string, checkpointId: string): Promise<void> {
+    const live = this.#require(runId);
+    if (live.handle.undo === undefined) throw new RequestError("This engine keeps no checkpoints.");
+    if (live.row.status !== "idle") {
+      throw new RequestError("Changes can be undone only once the agent has finished its turn.");
+    }
+    try {
+      await live.handle.undo(checkpointId);
+    } catch (error) {
+      throw new RequestError(error instanceof Error ? error.message : String(error));
+    }
+  }
+
   async stop(runId: string): Promise<void> {
     await this.#require(runId).handle.stop();
   }
@@ -134,6 +163,7 @@ export class RunManager {
         ...(live?.row ?? row),
         ...(projectId === undefined ? {} : { projectId }),
         pendingApprovals: live ? [...live.pending.values()] : [],
+        pendingQuestions: live ? [...live.questions.values()] : [],
       };
     });
   }
@@ -167,6 +197,18 @@ export class RunManager {
       case "approval_resolved":
         summaryChanged = live.pending.delete(event.approvalId);
         break;
+      case "question":
+        live.questions.set(event.questionId, {
+          questionId: event.questionId,
+          question: event.question,
+          options: event.options,
+          allowText: event.allowText,
+        });
+        summaryChanged = true;
+        break;
+      case "question_answered":
+        summaryChanged = live.questions.delete(event.questionId);
+        break;
       case "usage":
         row.inputTokens += event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens;
         row.outputTokens += event.outputTokens;
@@ -186,6 +228,7 @@ export class RunManager {
 
     if (FINAL_STATUSES.includes(row.status)) {
       live.pending.clear();
+      live.questions.clear();
       this.#live.delete(row.id);
     }
     if (summaryChanged) this.listener.changed();

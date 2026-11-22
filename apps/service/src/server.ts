@@ -204,6 +204,12 @@ export function startService({
       case "run_answer":
         runs.answer(request.runId, request.approvalId, { allow: request.allow, message: request.message });
         return undefined;
+      case "run_reply_question":
+        runs.reply(request.runId, request.questionId, request.answer);
+        return undefined;
+      case "run_undo":
+        await runs.undo(request.runId, request.checkpointId);
+        return undefined;
       case "run_stop":
         await runs.stop(request.runId);
         return undefined;

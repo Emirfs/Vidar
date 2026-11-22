@@ -53,6 +53,6 @@ Waiting for the whole answer feels slow. With `"stream": true` the server sends 
 pieces (server-sent events) as the model writes it. cockpit uses streaming but shows complete messages.
 
 ## Who does this in cockpit
-`packages/llm` makes the call through **pi-ai** (ADR 0005), which knows each provider's exact request
-format, login and prices. On top, `packages/llm` picks *which account* pays for the call and moves to
+`packages/llm` makes the call itself (ADR 0009): it knows each provider's exact request format, login and
+prices. On top, it picks *which account* pays for the call and moves to
 the next account when one hits its limit. The agent loop in `packages/harness` decides *what* to send.

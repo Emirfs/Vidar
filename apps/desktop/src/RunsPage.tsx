@@ -77,7 +77,7 @@ export function RunRow({ run }: { run: RunSummary }) {
       {approval && (
         <div className="run-row-approval">
           <span className="approval-line">
-            <strong>{approval.tool}</strong> <code>{approval.summary}</code>
+            <strong>{approval.tool}</strong> <code>{approval.summary.split("\n", 1)[0]}</code>
           </span>
           <ApprovalButtons runId={run.id} approval={approval} />
         </div>

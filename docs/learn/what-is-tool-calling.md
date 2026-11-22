@@ -38,11 +38,11 @@ instead of) text:
 ```
 
 Nothing has happened yet. It is only a request. Each provider has its own wire format for this
-(Anthropic says `tool_use`, OpenAI says `function_call`); pi-ai turns all of them into this one
-`ToolCall` shape, so the harness never sees the difference (ADR 0005).
+(Anthropic says `tool_use`, OpenAI says `function_call`); `packages/llm` turns all of them into this one
+`ToolCall` shape, so the harness never sees the difference (ADR 0009).
 
 ## 3. We run it, or refuse to
-The harness checks the arguments against the schema (`validateToolArguments` from pi-ai), checks
+The harness checks the arguments against the schema (`validateArguments` in `packages/harness`), checks
 that the path stays inside the project, and then runs the tool. Tools that change something
 (`write`, `edit`, `shell`) first ask the user with an approval card.
 
