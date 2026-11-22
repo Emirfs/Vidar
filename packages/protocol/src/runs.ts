@@ -7,6 +7,16 @@ import { z } from "zod";
 export const EngineId = z.enum(["cockpit", "claude", "omp"]);
 export type EngineId = z.infer<typeof EngineId>;
 
+/** An engine as a machine offers it: installed and usable (`ok`), or why not. */
+export const EngineInfo = z.object({
+  id: EngineId,
+  label: z.string(),
+  ok: z.boolean(),
+  reason: z.string().optional(),
+  version: z.string().optional(),
+});
+export type EngineInfo = z.infer<typeof EngineInfo>;
+
 /**
  * starting: process spawning · working: the model or a tool is busy · waiting: an approval or a question
  * needs an answer · idle: the turn finished, the run takes a follow-up · done: closed by the user ·

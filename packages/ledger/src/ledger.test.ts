@@ -147,6 +147,7 @@ describe("budgets", () => {
     total: 9,
     byProvider: new Map([["anthropic", 4.5]]),
     byAccount: new Map([["acc1", 2]]),
+    byUser: new Map([["ana", 3]]),
   };
   const budget = (
     id: string,
@@ -168,6 +169,7 @@ describe("budgets", () => {
         budget("t", { kind: "total" }, 10, "alert"),
         budget("p", { kind: "provider", provider: "anthropic" }, 4, "alert"),
         budget("a", { kind: "account", accountId: "acc1" }, 5, "alert"),
+        budget("u", { kind: "user", userId: "ana" }, 3, "alert"),
       ],
       spend,
     );
@@ -175,7 +177,14 @@ describe("budgets", () => {
       ["t", 9, "warning"],
       ["p", 4.5, "reached"],
       ["a", 2, "ok"],
+      ["u", 3, "reached"],
     ]);
+  });
+
+  test("a user's budget counts only that user's calls", () => {
+    const views = budgetViews([budget("u", { kind: "user", userId: "ana" }, 3, "block")], spend);
+    expect(decide(views, { provider: "anthropic", userId: "ana" })).toMatchObject({ kind: "block" });
+    expect(decide(views, { provider: "anthropic", userId: "owner" })).toEqual({ kind: "go" });
   });
 
   test("a reached block beats a fallback; budgets outside the call's scope do not count", () => {

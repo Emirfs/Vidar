@@ -25,6 +25,10 @@ export const Task = z.object({
   model: z.string().min(1).optional(),
   /** cockpit's own engine only: one account instead of the provider's rotation. */
   accountId: z.string().optional(),
+  /** The machine the runs work on: a joined worker's id, this computer when omitted (owner only). */
+  machineId: z.string().optional(),
+  /** The user the task is for; its results land in their inbox. Anyone on the board can be assigned. */
+  assigneeId: z.string().optional(),
   status: TaskStatus,
   priority: TaskPriority,
   labels: z.array(z.string().trim().min(1).max(40)).max(20),
@@ -45,6 +49,8 @@ export const TaskView = z.object({
   task: Task,
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  /** The user who created the task. */
+  ownerUserId: z.string(),
   /** The project whose folder holds the task's folder, if any (derived, like a run's). */
   projectId: z.string().optional(),
   /** The schedule (autopilot) that created the task. */

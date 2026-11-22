@@ -113,6 +113,10 @@ export function budgetScopeLabel(budget: Budget, workspace: WorkspaceState | und
       const { accountId } = budget.scope;
       return workspace?.accounts.find((a) => a.id === accountId)?.label ?? "Removed account";
     }
+    case "user": {
+      const { userId } = budget.scope;
+      return workspace?.team.users.find((u) => u.id === userId)?.name ?? "Removed person";
+    }
   }
 }
 
@@ -188,7 +192,9 @@ function BudgetForm() {
               ? { kind: "provider", provider: id }
               : kind === "account"
                 ? { kind: "account", accountId: id }
-                : { kind: "total" },
+                : kind === "user"
+                  ? { kind: "user", userId: id }
+                  : { kind: "total" },
           dailyUsd: amount,
           action,
           ...(action === "fallback" ? { fallbackModel: fallback } : {}),
@@ -207,6 +213,11 @@ function BudgetForm() {
           {(workspace?.accounts ?? []).map((a) => (
             <option key={a.id} value={`account:${a.id}`}>
               Account: {a.label}
+            </option>
+          ))}
+          {(workspace?.team.users ?? []).map((u) => (
+            <option key={u.id} value={`user:${u.id}`}>
+              Person: {u.name}
             </option>
           ))}
         </select>

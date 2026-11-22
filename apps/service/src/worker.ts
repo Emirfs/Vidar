@@ -1,0 +1,295 @@
+/**
+ * This service as a worker of another cockpit (ADR 0016). `worker_join` (from the app or `bun run cockpit
+ * worker join <url> <code>`) trades the main service's one-time code for a worker token, keeps it in the OS
+ * credential store and the main service's address in the `worker` row of `gateways`, then holds one
+ * WebSocket open to the main service's remote listener, reconnecting with backoff.
+ *
+ * Over it the worker says what it offers (engines, home folder, projects, recent folders), sends a heartbeat,
+ * and runs what the main service forwards with its own `RunManager`: a forwarded run is an ordinary run here
+ * too, so it shows in this computer's app. Its events go back by the main service's run id; the prompts are
+ * not sent back, since the main service records them itself. When the connection drops, the forwarded runs
+ * are stopped: the main service has marked them interrupted.
+ */
+import type { SecretStore } from "@cockpit/llm";
+import {
+  FINAL_STATUSES,
+  type MachineInfo,
+  MainToWorker,
+  PROTOCOL_VERSION,
+  parseFrame,
+  type RunEvent,
+  WORKER_JOIN_PATH,
+  WORKER_SOCKET_PATH,
+  WorkerJoined,
+  type WorkerLinkView,
+  type WorkerToMain,
+} from "@cockpit/protocol";
+import type { ServiceDatabase } from "./db.ts";
+import { errorText } from "./gateway.ts";
+import { CLOSE_PROTOCOL_MISMATCH, CLOSE_REMOVED } from "./machines.ts";
+import { RequestError, type RunManager } from "./runs.ts";
+
+const SETTINGS_ID = "worker";
+const SECRET_ID = "worker:main";
+const RETRY_MIN_MS = 1_000;
+const RETRY_MAX_MS = 30_000;
+
+interface Settings {
+  url: string;
+  name: string;
+}
+
+export interface WorkerLinkDeps {
+  db: ServiceDatabase;
+  secrets: SecretStore;
+  runs: RunManager;
+  /** What this computer offers right now. */
+  info(): MachineInfo;
+  changed(): void;
+}
+
+export class WorkerLink {
+  readonly #deps: WorkerLinkDeps;
+  #settings: Settings | undefined;
+  #token: string | undefined;
+  #socket: WebSocket | undefined;
+  #state: WorkerLinkView["state"] = "off";
+  #error: string | undefined;
+  #retryMs = RETRY_MIN_MS;
+  #retry: ReturnType<typeof setTimeout> | undefined;
+  #heartbeat: ReturnType<typeof setInterval> | undefined;
+  #stopped = false;
+  /** Forwarded runs: the main service's run id and this service's, both ways. */
+  readonly #local = new Map<string, string>();
+  readonly #main = new Map<string, string>();
+
+  constructor(deps: WorkerLinkDeps) {
+    this.#deps = deps;
+    const stored = deps.db.getGatewayConfig(SETTINGS_ID) as Partial<Settings> | undefined;
+    if (typeof stored?.url === "string" && typeof stored.name === "string")
+      this.#settings = { url: stored.url, name: stored.name };
+  }
+
+  async start(): Promise<void> {
+    if (!this.#settings) return;
+    this.#token = (await this.#deps.secrets.get(SECRET_ID)) ?? undefined;
+    if (this.#token && !this.#stopped) this.#connect();
+  }
+
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    this.#disconnect();
+  }
+
+  view(): WorkerLinkView {
+    return {
+      state: this.#state,
+      ...(this.#settings ? { url: this.#settings.url, name: this.#settings.name } : {}),
+      ...(this.#error ? { error: this.#error } : {}),
+    };
+  }
+
+  /** Joins the main service at `url` with its one-time code; replaces an earlier join. */
+  async join(url: string, code: string, name: string): Promise<void> {
+    const base = url.replace(/\/+$/, "");
+    let response: Response;
+    try {
+      response = await fetch(new URL(WORKER_JOIN_PATH, `${base}/`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: code.trim(), name }),
+      });
+    } catch (error) {
+      throw new RequestError(`Could not reach ${base}: ${errorText(error)}`);
+    }
+    const body: unknown = await response.json().catch(() => undefined);
+    const joined = WorkerJoined.safeParse(body);
+    if (!response.ok || !joined.success) {
+      const reason = (body as { error?: unknown } | undefined)?.error;
+      throw new RequestError(
+        typeof reason === "string" ? reason : `The main service answered ${response.status}.`,
+      );
+    }
+    this.#disconnect();
+    this.#settings = { url: base, name };
+    this.#token = joined.data.token;
+    await this.#deps.secrets.set(SECRET_ID, joined.data.token);
+    this.#deps.db.setGatewayConfig(SETTINGS_ID, this.#settings);
+    this.#error = undefined;
+    this.#retryMs = RETRY_MIN_MS;
+    this.#connect();
+  }
+
+  /** Stops working for the main service and forgets its token. */
+  async leave(): Promise<void> {
+    this.#disconnect();
+    this.#settings = undefined;
+    this.#token = undefined;
+    this.#error = undefined;
+    this.#state = "off";
+    await this.#deps.secrets.delete(SECRET_ID);
+    this.#deps.db.setGatewayConfig(SETTINGS_ID, {});
+    this.#deps.changed();
+  }
+
+  /** An event of a run here: sent back when the main service started it. */
+  runEvent(runId: string, event: RunEvent): void {
+    const mainId = this.#main.get(runId);
+    if (mainId === undefined) return;
+    // The main service records the prompts it sent itself.
+    if (event.kind !== "message" || event.role !== "user")
+      this.#send({ type: "run_event", runId: mainId, event });
+    if (event.kind === "status" && FINAL_STATUSES.includes(event.status)) {
+      this.#main.delete(runId);
+      this.#local.delete(mainId);
+    }
+  }
+
+  runRaw(runId: string, line: string): void {
+    const mainId = this.#main.get(runId);
+    if (mainId !== undefined) this.#send({ type: "run_raw", runId: mainId, line });
+  }
+
+  #connect(): void {
+    const settings = this.#settings;
+    const token = this.#token;
+    if (!settings || !token || this.#stopped) return;
+    const target = new URL(WORKER_SOCKET_PATH, `${settings.url}/`);
+    target.protocol = target.protocol === "https:" ? "wss:" : "ws:";
+    this.#setState("connecting");
+    const socket = new WebSocket(target.href, { headers: { authorization: `Bearer ${token}` } });
+    this.#socket = socket;
+    socket.addEventListener("open", () => {
+      this.#send({ type: "hello", protocolVersion: PROTOCOL_VERSION, info: this.#deps.info() });
+    });
+    socket.addEventListener("message", (event) => {
+      const message = parseFrame(MainToWorker, String(event.data));
+      if (message) void this.#handle(message);
+    });
+    socket.addEventListener("close", (event) => {
+      if (this.#socket !== socket) return;
+      this.#socket = undefined;
+      this.#dropped();
+      if (event.code === CLOSE_REMOVED) {
+        this.#error = `The main service at ${settings.url} removed this computer. Join it again with a new code.`;
+        this.#setState("error");
+        return;
+      }
+      if (event.code === CLOSE_PROTOCOL_MISMATCH) {
+        this.#error = "The main service runs another version of cockpit. Update both to the same version.";
+        this.#setState("error");
+        return;
+      }
+      this.#error = `Not connected to ${settings.url}; trying again.`;
+      this.#setState("error");
+      this.#retry = setTimeout(() => this.#connect(), this.#retryMs);
+      this.#retryMs = Math.min(this.#retryMs * 2, RETRY_MAX_MS);
+    });
+  }
+
+  /** Closes the connection on purpose: no reconnect. */
+  #disconnect(): void {
+    clearTimeout(this.#retry);
+    this.#retry = undefined;
+    const socket = this.#socket;
+    this.#socket = undefined;
+    socket?.close();
+    this.#dropped();
+  }
+
+  /** The connection is gone: the main service marked the forwarded runs interrupted, so they stop here. */
+  #dropped(): void {
+    clearInterval(this.#heartbeat);
+    this.#heartbeat = undefined;
+    const local = [...this.#main.keys()];
+    this.#main.clear();
+    this.#local.clear();
+    for (const runId of local) void this.#deps.runs.stop(runId).catch(() => {});
+  }
+
+  async #handle(message: MainToWorker): Promise<void> {
+    const { runs } = this.#deps;
+    switch (message.type) {
+      case "welcome":
+        this.#error = undefined;
+        this.#retryMs = RETRY_MIN_MS;
+        clearInterval(this.#heartbeat);
+        this.#heartbeat = setInterval(
+          () => this.#send({ type: "heartbeat", info: this.#deps.info() }),
+          message.heartbeatMs,
+        );
+        this.#setState("online");
+        return;
+      case "run_start":
+        try {
+          const runId = runs.start({
+            engine: message.engine,
+            prompt: message.prompt,
+            ...(message.cwd === undefined ? {} : { cwd: message.cwd }),
+            ...(message.model === undefined ? {} : { model: message.model }),
+          });
+          this.#local.set(message.runId, runId);
+          this.#main.set(runId, message.runId);
+        } catch (error) {
+          this.#send({
+            type: "run_event",
+            runId: message.runId,
+            event: { kind: "error", message: errorText(error) },
+          });
+          this.#send({
+            type: "run_event",
+            runId: message.runId,
+            event: { kind: "status", status: "failed" },
+          });
+        }
+        return;
+      case "run_send":
+        this.#try(message.runId, (runId) => runs.send(runId, message.text));
+        return;
+      case "run_answer":
+        this.#try(message.runId, (runId) =>
+          runs.answer(runId, message.approvalId, {
+            allow: message.allow,
+            ...(message.message === undefined ? {} : { message: message.message }),
+          }),
+        );
+        return;
+      case "run_reply":
+        this.#try(message.runId, (runId) => runs.reply(runId, message.questionId, message.answer));
+        return;
+      case "run_undo":
+      case "run_stop": {
+        const runId = this.#local.get(message.runId);
+        try {
+          if (runId === undefined) throw new RequestError("This run has ended on this computer.");
+          if (message.type === "run_undo") await runs.undo(runId, message.checkpointId);
+          else await runs.stop(runId);
+          this.#send({ type: "result", requestId: message.requestId, ok: true });
+        } catch (error) {
+          this.#send({ type: "result", requestId: message.requestId, ok: false, error: errorText(error) });
+        }
+        return;
+      }
+    }
+  }
+
+  /** Runs a step on a forwarded run; a refusal goes back as the run's error. */
+  #try(mainId: string, step: (runId: string) => void): void {
+    const runId = this.#local.get(mainId);
+    if (runId === undefined) return;
+    try {
+      step(runId);
+    } catch (error) {
+      this.#send({ type: "run_event", runId: mainId, event: { kind: "error", message: errorText(error) } });
+    }
+  }
+
+  #send(message: WorkerToMain): void {
+    if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(message));
+  }
+
+  #setState(state: WorkerLinkView["state"]): void {
+    this.#state = state;
+    this.#deps.changed();
+  }
+}

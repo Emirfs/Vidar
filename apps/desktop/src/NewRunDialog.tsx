@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
-import { useAction } from "./ui.tsx";
+import { MachinePicker, useAction } from "./ui.tsx";
 
 /** The last model the user ran cockpit's engine with, offered first next time. */
 const LAST_MODEL_KEY = "cockpit.lastModel";
@@ -12,12 +12,16 @@ const LAST_MODEL_KEY = "cockpit.lastModel";
 export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => void }) {
   const { workspace, models, request } = useStore();
   const { go, addAccount } = useNav();
-  const engines = workspace?.engines ?? [];
+  const [machineId, setMachineId] = useState("");
+  const machine = workspace?.machines.list.find((m) => m.id === machineId);
+  // A second PC offers its own engines and folders.
+  const engines = machine ? (machine.info?.engines ?? []) : (workspace?.engines ?? []);
   const accounts = workspace?.accounts ?? [];
   const [folder, setFolder] = useState(cwd ?? lastFolder());
   const [engine, setEngine] = useState<EngineId>(
     models.length > 0 ? "cockpit" : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude"),
   );
+  const folderListId = useId();
   const [model, setModel] = useState(() => {
     const last = localStorage.getItem(LAST_MODEL_KEY);
     return last && models.some((m) => m.ref === last) ? last : "";
@@ -36,15 +40,16 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
     () =>
       request({
         type: "run_start",
-        cwd: folder.trim() || "~",
         engine,
         prompt: prompt.trim(),
         model: model.trim() || undefined,
-        accountId: cockpit && accountId ? accountId : undefined,
+        ...(machine
+          ? { machineId: machine.id, ...(folder.trim() ? { cwd: folder.trim() } : {}) }
+          : { cwd: folder.trim() || "~", accountId: cockpit && accountId ? accountId : undefined }),
       }),
     (ack) => {
       if (cockpit) localStorage.setItem(LAST_MODEL_KEY, model.trim());
-      rememberFolder(folder.trim() || "~");
+      if (!machine) rememberFolder(folder.trim() || "~");
       onClose();
       if (ack.createdId) go({ page: "run", runId: ack.createdId });
     },
@@ -57,7 +62,12 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
   }, []);
 
   const selectedEngine = engines.find((e) => e.id === engine);
-  const canStart = Boolean(prompt.trim() && selectedEngine?.ok && !start.busy && (!cockpit || chosenModel));
+  const canStart = Boolean(
+    prompt.trim() &&
+      selectedEngine?.ok &&
+      !start.busy &&
+      (!cockpit || (machine ? model.trim() : chosenModel)),
+  );
   const submit = () => {
     if (canStart) void start.trigger();
   };
@@ -92,11 +102,42 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
           New run
         </h2>
 
+        <MachinePicker
+          workspace={workspace}
+          value={machineId}
+          onChange={(id) => {
+            setMachineId(id);
+            setFolder(id ? "" : lastFolder());
+          }}
+        />
+
         <div className="field">
           <span className="field-label" aria-hidden="true">
             Folder
           </span>
-          <FolderInput value={folder} onChange={setFolder} />
+          {machine ? (
+            <>
+              <input
+                aria-label={`Folder on ${machine.name}`}
+                value={folder}
+                list={folderListId}
+                placeholder={`Home folder on ${machine.name}${machine.info ? ` (${machine.info.homeDir})` : ""}`}
+                onChange={(event) => setFolder(event.target.value)}
+              />
+              <datalist id={folderListId}>
+                {[
+                  ...new Set([
+                    ...(machine.info?.projects.map((p) => p.path) ?? []),
+                    ...(machine.info?.recentFolders ?? []),
+                  ]),
+                ].map((path) => (
+                  <option key={path} value={path} />
+                ))}
+              </datalist>
+            </>
+          ) : (
+            <FolderInput value={folder} onChange={setFolder} />
+          )}
         </div>
 
         <fieldset className="field">
@@ -169,23 +210,25 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
                   <span className="inline-error">Pick a model from the list.</span>
                 )}
               </label>
-              <label className="field">
-                <span className="field-label">Account</span>
-                <select
-                  value={accountId}
-                  disabled={!chosenModel}
-                  onChange={(event) => setAccountId(event.target.value)}
-                >
-                  <option value="">
-                    Automatic ({rotation === "spread" ? "spread evenly" : "next one on limit"})
-                  </option>
-                  {modelAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.label}
+              {!machine && (
+                <label className="field">
+                  <span className="field-label">Account</span>
+                  <select
+                    value={accountId}
+                    disabled={!chosenModel}
+                    onChange={(event) => setAccountId(event.target.value)}
+                  >
+                    <option value="">
+                      Automatic ({rotation === "spread" ? "spread evenly" : "next one on limit"})
                     </option>
-                  ))}
-                </select>
-              </label>
+                    {modelAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
           )
         ) : (

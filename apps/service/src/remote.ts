@@ -2,20 +2,28 @@
  * Remote access (ADR 0014): a second listener, off by default, for the user's phone and other devices.
  * It serves the web app, the WebSocket (`/ws`) and the webhooks on an address and port the user picks.
  * Every request needs a paired device's token, as an `Authorization: Bearer` header or the HttpOnly
- * cookie the pairing page sets, except two: the pairing endpoint (`/pair`, a handful of attempts a
- * minute) and the webhooks, whose sender is checked by their own signature. The loopback listener the
- * desktop app uses is unchanged.
+ * cookie the pairing page sets, except three: the pairing endpoint (`/pair`), the worker join endpoint
+ * (`/worker/join`; both share a handful of attempts a minute) and the webhooks, whose sender is checked by
+ * their own signature. A joined worker (ADR 0016) opens `/worker` with its own token, which opens nothing
+ * else, as a device token cannot open `/worker`. The loopback listener the desktop app uses is unchanged.
  */
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { DEFAULT_REMOTE_PORT, type RemoteView } from "@cockpit/protocol";
+import {
+  DEFAULT_REMOTE_PORT,
+  type DeviceView,
+  type RemoteView,
+  WORKER_JOIN_PATH,
+  WORKER_SOCKET_PATH,
+} from "@cockpit/protocol";
 import type { Server, WebSocketHandler } from "bun";
 import QRCode from "qrcode";
 import type { ServiceDatabase } from "./db.ts";
 import type { Devices } from "./devices.ts";
 import { errorText } from "./gateway.ts";
+import type { Machines } from "./machines.ts";
 import { RequestError } from "./runs.ts";
 import type { Connection } from "./server.ts";
 import { type TunnelOptions, Tunnels } from "./tunnel.ts";
@@ -54,10 +62,13 @@ export interface RemoteOptions {
 export interface RemoteDeps {
   db: ServiceDatabase;
   devices: Devices;
+  machines: Machines;
   /** The service's WebSocket handlers, shared with the loopback listener. */
   websocket: WebSocketHandler<Connection>;
-  /** What a WebSocket opened by `deviceId` carries. */
-  socketData(deviceId: string): Connection;
+  /** What a WebSocket opened by a device carries. */
+  socketData(device: DeviceView): Connection;
+  /** What a worker's WebSocket carries. */
+  workerSocketData(workerId: string): Connection;
   /** Webhooks reachable without a token: each checks its sender's signature itself. */
   webhook: { path(): string; handle(request: Request): Promise<Response> };
   changed(): void;
@@ -73,9 +84,14 @@ function readSettings(value: unknown): RemoteSettings {
   };
 }
 
-/** The token of a request: `Authorization: Bearer …`, else the pairing cookie. */
+/** A program's token: `Authorization: Bearer …`. Workers send theirs only this way. */
+function bearerOf(request: Request): string | undefined {
+  return /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+}
+
+/** The token of a device's request: `Authorization: Bearer …`, else the pairing cookie. */
 function tokenOf(request: Request): string | undefined {
-  const bearer = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+  const bearer = bearerOf(request);
   if (bearer) return bearer;
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const [name, ...value] = part.trim().split("=");
@@ -193,13 +209,11 @@ export class RemoteAccess {
     await server?.stop(true);
   }
 
-  /** Sends a frame to every greeted remote client. */
-  publish(topic: string, frame: string): void {
-    this.#server?.publish(topic, frame);
-  }
-
-  /** `local`: for the computer's own app, the only one shown the pairing code. */
-  view(local: boolean): RemoteView {
+  /**
+   * `local`: for the computer's own app, the only one shown the pairing code. `devicesOf`: only that
+   * user's devices (a member or viewer); every device without it.
+   */
+  view(local: boolean, devicesOf?: string): RemoteView {
     const { enabled, host, port } = this.#settings;
     const pairing = this.#deps.devices.pairing();
     const qr = pairing && this.#qr?.code === pairing.code ? this.#qr : undefined;
@@ -215,7 +229,7 @@ export class RemoteAccess {
       ...(local && pairing && qr
         ? { pairing: { ...pairing, url: qr.url, ...(qr.svg ? { qrSvg: qr.svg } : {}) } }
         : {}),
-      devices: this.#deps.devices.views(),
+      devices: this.#deps.devices.views(devicesOf),
       tunnels: this.#tunnels.view(this.#target()),
     };
   }
@@ -233,11 +247,19 @@ export class RemoteAccess {
     if (this.#error) throw new RequestError(this.#error);
   }
 
-  /** Opens a pairing code and draws the QR code of the pairing page with it at `baseUrl`. */
-  async pair(baseUrl?: string): Promise<void> {
+  /** The address a device or worker should open: `baseUrl`, else the best one. Remote access must be on. */
+  baseUrl(baseUrl?: string): string {
     if (!this.#server) throw new RequestError("Turn remote access on first.");
-    const base = (baseUrl ?? this.#addresses()[0] ?? this.#target()).replace(/\/+$/, "");
-    this.#deps.devices.openPairing();
+    return (baseUrl ?? this.#addresses()[0] ?? this.#target()).replace(/\/+$/, "");
+  }
+
+  /**
+   * Opens a pairing code for a device of `userId` (the owner when omitted) and draws the QR code of the
+   * pairing page with it at `baseUrl`.
+   */
+  async pair(baseUrl?: string, userId?: string): Promise<void> {
+    const base = this.baseUrl(baseUrl);
+    this.#deps.devices.openPairing(userId);
     const code = this.#deps.devices.pairing()?.code;
     if (!code) return;
     const url = `${base}${PAIR_PATH}#code=${encodeURIComponent(code)}`;
@@ -299,12 +321,22 @@ export class RemoteAccess {
     if (!this.#settings.enabled) return;
     const { host, port } = this.#settings;
     try {
+      const clients = this.#deps.websocket;
+      const { machines } = this.#deps;
       this.#server = Bun.serve<Connection>({
         hostname: host,
         port,
         maxRequestBodySize: MAX_BODY_BYTES,
         fetch: (request, server) => this.#fetch(request, server),
-        websocket: this.#deps.websocket,
+        // A worker's socket speaks the worker protocol; every other socket is a device's.
+        websocket: {
+          ...clients,
+          open: (ws) => (ws.data.workerId === undefined ? clients.open?.(ws) : machines.open(ws)),
+          message: (ws, raw) =>
+            ws.data.workerId === undefined ? clients.message?.(ws, raw) : machines.message(ws, raw),
+          close: (ws, code, reason) =>
+            ws.data.workerId === undefined ? clients.close?.(ws, code, reason) : machines.close(ws),
+        },
       });
       console.log(`Remote access listening on http://${host}:${this.#server.port}`);
     } catch (error) {
@@ -316,9 +348,20 @@ export class RemoteAccess {
   async #fetch(request: Request, server: Server<Connection>): Promise<Response | undefined> {
     const url = new URL(request.url);
     if (url.pathname === PAIR_PATH) return this.#pairing(request);
+    if (url.pathname === WORKER_JOIN_PATH) return this.#join(request);
     if (url.pathname === this.#deps.webhook.path()) {
       const answer = await this.#deps.webhook.handle(request);
       return respond(answer.body, answer.status, Object.fromEntries(answer.headers));
+    }
+    if (url.pathname === WORKER_SOCKET_PATH) {
+      const worker = this.#deps.machines.authenticate(bearerOf(request));
+      if (!worker)
+        return respond("A joined worker's token is required.", 401, {
+          "www-authenticate": 'Bearer realm="cockpit-worker"',
+          "cache-control": "no-store",
+        });
+      if (server.upgrade(request, { data: this.#deps.workerSocketData(worker.id) })) return undefined;
+      return respond("Connect over WebSocket.", 426);
     }
 
     const device = this.#deps.devices.authenticate(tokenOf(request));
@@ -332,7 +375,7 @@ export class RemoteAccess {
           });
     }
     if (url.pathname === SOCKET_PATH) {
-      if (server.upgrade(request, { data: this.#deps.socketData(device.id) })) return undefined;
+      if (server.upgrade(request, { data: this.#deps.socketData(device) })) return undefined;
       return respond("Connect over WebSocket.", 426);
     }
     if (url.pathname === DEVICE_PATH)
@@ -399,6 +442,39 @@ export class RemoteAccess {
           "set-cookie": cookie,
         })
       : respond(null, 303, { location: "/", "set-cookie": cookie, "cache-control": "no-store" });
+  }
+
+  /** POST `{ code, name }` trades the open worker code for a worker token; limited like pairing. */
+  async #join(request: Request): Promise<Response> {
+    const answer = (status: number, body: object, headers: Record<string, string> = {}) =>
+      respond(JSON.stringify(body), status, {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        ...headers,
+      });
+    if (request.method !== "POST") return respond("Method not allowed.", 405, { allow: "POST" });
+    const wait = this.#deps.devices.attempt();
+    if (wait > 0)
+      return answer(
+        429,
+        { error: `Too many join attempts. Try again in ${wait} seconds.` },
+        { "retry-after": String(wait) },
+      );
+    let code = "";
+    let name = "";
+    try {
+      const body = (await request.json()) as { code?: unknown; name?: unknown };
+      code = typeof body.code === "string" ? body.code.trim() : "";
+      name = typeof body.name === "string" ? body.name : "";
+    } catch {
+      return answer(400, { error: "The join request could not be read." });
+    }
+    const joined = this.#deps.machines.join(code, name);
+    if (!joined)
+      return answer(401, {
+        error: "That code is wrong or has expired. Open a new one on the main computer.",
+      });
+    return answer(201, joined);
   }
 
   /** The built web app; any path that is not a file gets the app's page, which routes itself. */

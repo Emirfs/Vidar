@@ -28,6 +28,7 @@ import {
   SpendIcon,
   SplitDownIcon,
   SplitRightIcon,
+  TeamIcon,
   ZoomIcon,
 } from "./icons.tsx";
 import { IconButton, Keys } from "./keys.tsx";
@@ -43,6 +44,7 @@ import { SchedulesPage } from "./SchedulesPage.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
 import { type Connection, useStore } from "./store.tsx";
 import { TaskPage } from "./TaskPage.tsx";
+import { TeamPage } from "./TeamPage.tsx";
 import {
   ENGINE_LABEL,
   folderLabel,
@@ -106,6 +108,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Inbox", icon: <InboxIcon /> };
     case "remote":
       return { title: "Remote access", icon: <RemoteIcon /> };
+    case "team":
+      return { title: "Team", icon: <TeamIcon /> };
     case "task": {
       const task = workspace?.tasks.find((t) => t.task.id === view.taskId);
       const run = task?.runs[0];
@@ -207,6 +211,12 @@ function PaneBody({ view }: { view: PaneView }) {
       return (
         <div className="pane-scroll pane-page">
           <RemotePage />
+        </div>
+      );
+    case "team":
+      return (
+        <div className="pane-scroll pane-page">
+          <TeamPage />
         </div>
       );
     case "task":

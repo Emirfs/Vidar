@@ -3,6 +3,7 @@ import {
   type ApprovalDecision,
   type EngineId,
   FINAL_STATUSES,
+  OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
   type RunEvent,
@@ -33,6 +34,24 @@ export interface RunListener {
 /** Thrown for requests the user can fix; the message is shown next to the button that sent it. */
 export class RequestError extends Error {}
 
+/** Engines on joined workers (ADR 0016): a run there is a run here whose engine forwards to the worker. */
+export interface MachineEngines {
+  /** The engine on that machine and its home folder; throws a `RequestError` while it is offline. */
+  engine(machineId: string, engineId: EngineId): { engine: Engine; homeDir: string };
+}
+
+/** What a new run needs; `ownerUserId` is the owner when omitted, `machineId` this computer. */
+export interface RunParams {
+  cwd?: string;
+  projectId?: string;
+  engine: EngineId;
+  prompt: string;
+  model?: string;
+  accountId?: string;
+  ownerUserId?: string;
+  machineId?: string;
+}
+
 /**
  * Owns every live run: starts engines, persists each event before forwarding it, and keeps the
  * summary (status, pending approvals, token totals) that the run list shows.
@@ -47,32 +66,40 @@ export class RunManager {
     private readonly listener: RunListener,
     /** Where a run starts when neither a folder nor a project is given. */
     private readonly homeDir: string,
+    private readonly machines?: MachineEngines,
   ) {
     this.#engines = new Map(engines.map((engine) => [engine.id, engine]));
   }
 
-  start(params: {
-    cwd?: string;
-    projectId?: string;
-    engine: EngineId;
-    prompt: string;
-    model?: string;
-    accountId?: string;
-  }): string {
-    const engine = this.#engines.get(params.engine);
-    if (!engine) throw new RequestError(`Engine ${params.engine} is not installed in this service.`);
-    let folder = params.cwd;
-    if (folder === undefined && params.projectId !== undefined) {
-      folder = this.db.listProjects().find((p) => p.id === params.projectId)?.path;
-      if (folder === undefined) throw new RequestError("That project no longer exists.");
+  start(params: RunParams): string {
+    let engine: Engine | undefined;
+    let cwd: string;
+    if (params.machineId !== undefined) {
+      if (!this.machines) throw new RequestError("This service has no other machines.");
+      if (params.projectId !== undefined)
+        throw new RequestError("Projects are folders on this computer; give a folder on the other machine.");
+      const remote = this.machines.engine(params.machineId, params.engine);
+      engine = remote.engine;
+      // The worker checks the folder; it is stored as given.
+      cwd = params.cwd?.trim() || remote.homeDir;
+    } else {
+      engine = this.#engines.get(params.engine);
+      if (!engine) throw new RequestError(`Engine ${params.engine} is not installed in this service.`);
+      let folder = params.cwd;
+      if (folder === undefined && params.projectId !== undefined) {
+        folder = this.db.listProjects().find((p) => p.id === params.projectId)?.path;
+        if (folder === undefined) throw new RequestError("That project no longer exists.");
+      }
+      cwd = resolveFolder(folder ?? this.homeDir);
     }
-    const cwd = resolveFolder(folder ?? this.homeDir);
 
     const now = new Date().toISOString();
     const row: RunRow = {
       id: crypto.randomUUID(),
       cwd,
       engine: params.engine,
+      ownerUserId: params.ownerUserId ?? OWNER_USER_ID,
+      ...(params.machineId === undefined ? {} : { machineId: params.machineId }),
       title: params.prompt.trim().split("\n")[0]?.slice(0, 120) || "Untitled run",
       status: "starting",
       model: params.model,
@@ -154,11 +181,13 @@ export class RunManager {
     await Promise.allSettled([...this.#live.values()].map((live) => live.handle.stop()));
   }
 
-  summaries(): RunSummary[] {
+  /** The run list; with `visibleTo`, as a member or viewer sees it (`ServiceDatabase.listRuns`). */
+  summaries(visibleTo?: string): RunSummary[] {
     const projects = this.db.listProjects();
-    return this.db.listRuns(LISTED_RUNS).map((row) => {
+    return this.db.listRuns(LISTED_RUNS, visibleTo).map((row) => {
       const live = this.#live.get(row.id);
-      const projectId = projectFor(row.cwd, projects)?.id;
+      // Projects are folders on this computer; a worker's folders are its own.
+      const projectId = row.machineId === undefined ? projectFor(row.cwd, projects)?.id : undefined;
       return {
         ...(live?.row ?? row),
         ...(projectId === undefined ? {} : { projectId }),
@@ -166,6 +195,16 @@ export class RunManager {
         pendingQuestions: live ? [...live.questions.values()] : [],
       };
     });
+  }
+
+  /** Who started a run, live or stored; undefined for an unknown id. */
+  ownerOf(runId: string): string | undefined {
+    return (this.#live.get(runId)?.row ?? this.db.getRun(runId))?.ownerUserId;
+  }
+
+  /** A removed user's live runs pass to `to`, as their stored rows already did. */
+  handOver(from: string, to: string): void {
+    for (const live of this.#live.values()) if (live.row.ownerUserId === from) live.row.ownerUserId = to;
   }
 
   #require(runId: string): LiveRun {

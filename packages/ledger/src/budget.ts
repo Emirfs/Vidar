@@ -20,8 +20,15 @@ export function budgetState(spentUsd: number, dailyUsd: number): BudgetView["sta
   return spentUsd >= dailyUsd * WARN_AT ? "warning" : "ok";
 }
 
-/** True when a call through this provider and account counts against the budget. */
-export function budgetCovers(budget: Budget, call: { provider?: string; accountId?: string }): boolean {
+/** Who and what a call goes through: provider, account, and the user whose run or chat made it. */
+export interface CallScope {
+  provider?: string;
+  accountId?: string;
+  userId?: string;
+}
+
+/** True when a call through this provider and account, made for this user, counts against the budget. */
+export function budgetCovers(budget: Budget, call: CallScope): boolean {
   switch (budget.scope.kind) {
     case "total":
       return true;
@@ -29,6 +36,8 @@ export function budgetCovers(budget: Budget, call: { provider?: string; accountI
       return call.provider === budget.scope.provider;
     case "account":
       return call.accountId === budget.scope.accountId;
+    case "user":
+      return call.userId === budget.scope.userId;
   }
 }
 
@@ -37,6 +46,7 @@ export interface SpendByScope {
   total: number;
   byProvider: ReadonlyMap<string, number>;
   byAccount: ReadonlyMap<string, number>;
+  byUser: ReadonlyMap<string, number>;
 }
 
 export function spentFor(budget: Budget, spend: SpendByScope): number {
@@ -47,6 +57,8 @@ export function spentFor(budget: Budget, spend: SpendByScope): number {
       return spend.byProvider.get(budget.scope.provider) ?? 0;
     case "account":
       return spend.byAccount.get(budget.scope.accountId) ?? 0;
+    case "user":
+      return spend.byUser.get(budget.scope.userId) ?? 0;
   }
 }
 
@@ -66,10 +78,7 @@ export type BudgetDecision =
   | { kind: "fallback"; model: string; budget: Budget }
   | { kind: "block"; budget: Budget };
 
-export function decide(
-  views: readonly BudgetView[],
-  call: { provider?: string; accountId?: string },
-): BudgetDecision {
+export function decide(views: readonly BudgetView[], call: CallScope): BudgetDecision {
   const reached = views.filter((v) => v.state === "reached" && budgetCovers(v.budget, call));
   const block = reached.find((v) => v.budget.action === "block");
   if (block) return { kind: "block", budget: block.budget };

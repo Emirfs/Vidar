@@ -4,6 +4,10 @@
  * asks for an approval or an answer, a daily budget passed 80% or 100%. Each new item is also handed to
  * the listener, which tells Telegram.
  *
+ * Every item is routed to one user (ADR 0015): a task's result to the person it is assigned to (else who
+ * created it), an approval or question to whoever started the run or chat, a user's budget to that user,
+ * everything else to the owner. Each user sees only their own items.
+ *
  * Approval and question items archive themselves once answered, or when their run ends: they only say
  * "this waits for you" while it does.
  */
@@ -14,6 +18,7 @@ import {
   type ChatMessage,
   FINAL_STATUSES,
   type InboxItem,
+  OWNER_USER_ID,
   type RunEvent,
   type Schedule,
   type ScheduleFire,
@@ -34,8 +39,8 @@ export const money = (usd: number) => (usd === 0 ? "$0" : usd < 0.01 ? "<$0.01" 
 export interface InboxListener {
   /** Items, their read or archived state, or the unread count changed. */
   changed(): void;
-  /** A new item arrived. */
-  added(item: InboxItem): void;
+  /** A new item arrived for `userId`. */
+  added(item: InboxItem, userId: string): void;
 }
 
 /** A new item: everything but what the inbox fills in. */
@@ -55,19 +60,20 @@ export class Inbox {
     db.resolveInbox(new Date().toISOString());
   }
 
-  items(): InboxItem[] {
-    return this.db.listInbox(LISTED_OPEN, LISTED_ARCHIVED);
+  items(userId: string): InboxItem[] {
+    return this.db.listInbox(userId, LISTED_OPEN, LISTED_ARCHIVED);
   }
 
-  unread(): number {
-    return this.db.countUnreadInbox();
+  unread(userId: string): number {
+    return this.db.countUnreadInbox(userId);
   }
 
-  add(item: NewInboxItem, waitingOn?: string): InboxItem {
+  /** Stores a new item for `userId`. */
+  add(item: NewInboxItem, userId: string, waitingOn?: string): InboxItem {
     const stored: InboxItem = { id: crypto.randomUUID(), at: new Date().toISOString(), ...item };
-    this.db.addInboxItem(stored, waitingOn);
+    this.db.addInboxItem(stored, userId, waitingOn);
     this.listener.changed();
-    this.listener.added(stored);
+    this.listener.added(stored, userId);
     return stored;
   }
 
@@ -85,8 +91,8 @@ export class Inbox {
     switch (event.kind) {
       case "approval":
       case "question": {
-        const title = this.db.getRun(runId)?.title ?? "Run";
-        this.#waiting({ runId }, `Run "${title}"`, event, `run:${runId}:`);
+        const run = this.db.getRun(runId);
+        this.#waiting({ runId }, `Run "${run?.title ?? "Run"}"`, event, `run:${runId}:`, run?.ownerUserId);
         return;
       }
       case "approval_resolved":
@@ -105,8 +111,14 @@ export class Inbox {
     const event = message.role === "event" ? message.event : undefined;
     if (!event) return;
     if (event.kind === "approval" || event.kind === "question") {
-      const title = this.db.getChat(chatId)?.title ?? "Chat";
-      this.#waiting({ chatId }, `Chat "${title}"`, event, `chat:${chatId}:`);
+      const chat = this.db.getChat(chatId);
+      this.#waiting(
+        { chatId },
+        `Chat "${chat?.title ?? "Chat"}"`,
+        event,
+        `chat:${chatId}:`,
+        chat?.ownerUserId,
+      );
     } else if (event.kind === "approval_resolved") {
       this.#resolve({ exact: `chat:${chatId}:${event.approvalId}` });
     } else if (event.kind === "question_answered") {
@@ -127,15 +139,18 @@ export class Inbox {
     if (fire.taskId !== undefined && fire.runId !== undefined) return;
     const late = fire.trigger === "missed" ? " (late: the service was off at its time)" : "";
     const failed = fire.status === "failed";
-    this.add({
-      kind: "schedule",
-      tone: failed ? "failed" : "ok",
-      title: `Schedule "${schedule.name}"${late}${failed ? " failed" : ""}`,
-      detail: fire.detail ?? (failed ? "It could not start." : "Done."),
-      scheduleId: schedule.id,
-      ...(fire.runId === undefined ? {} : { runId: fire.runId }),
-      ...(fire.chatId === undefined ? {} : { chatId: fire.chatId }),
-    });
+    this.add(
+      {
+        kind: "schedule",
+        tone: failed ? "failed" : "ok",
+        title: `Schedule "${schedule.name}"${late}${failed ? " failed" : ""}`,
+        detail: fire.detail ?? (failed ? "It could not start." : "Done."),
+        scheduleId: schedule.id,
+        ...(fire.runId === undefined ? {} : { runId: fire.runId }),
+        ...(fire.chatId === undefined ? {} : { chatId: fire.chatId }),
+      },
+      OWNER_USER_ID,
+    );
   }
 
   /** Budgets after any change in spend: an item when one passes 80% or 100%. */
@@ -153,12 +168,16 @@ export class Inbox {
             : budget.action === "fallback"
               ? ` Calls switch to ${budget.fallbackModel}.`
               : "";
-      this.add({
-        kind: "budget",
-        tone: "warning",
-        title: `The daily budget for ${scopeLabel(budget, this.llm)} is ${view.state === "reached" ? "used up" : "over 80%"}`,
-        detail: `${money(view.spentUsd)} of ${money(budget.dailyUsd)} today.${then}`,
-      });
+      this.add(
+        {
+          kind: "budget",
+          tone: "warning",
+          title: `The daily budget for ${scopeLabel(budget, this.llm)} is ${view.state === "reached" ? "used up" : "over 80%"}`,
+          detail: `${money(view.spentUsd)} of ${money(budget.dailyUsd)} today.${then}`,
+        },
+        // A user's own budget tells that user; every other budget is the owner's business.
+        budget.scope.kind === "user" ? budget.scope.userId : OWNER_USER_ID,
+      );
     }
   }
 
@@ -166,7 +185,8 @@ export class Inbox {
     target: { runId: string } | { chatId: string },
     name: string,
     event: Extract<RunEvent, { kind: "approval" } | { kind: "question" }>,
-    owner: string,
+    mark: string,
+    userId = OWNER_USER_ID,
   ): void {
     const approval = event.kind === "approval";
     this.add(
@@ -177,7 +197,8 @@ export class Inbox {
         detail: excerpt(approval ? `${event.tool}: ${event.summary}` : event.question, DETAIL_CHARS),
         ...target,
       },
-      `${owner}${approval ? event.approvalId : event.questionId}`,
+      userId,
+      `${mark}${approval ? event.approvalId : event.questionId}`,
     );
   }
 

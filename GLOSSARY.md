@@ -5,7 +5,7 @@ A personal workspace where one person directs AI agents, automations and chats f
 ## Work
 
 **Workspace**:
-The top-level container that owns projects, tasks and members. There is one per user in v1.
+The top-level container that owns projects, tasks and users. There is one; everyone on the team works in it.
 _Avoid_: org, team, account
 
 **Project**:
@@ -169,7 +169,7 @@ The service's second listener, off until the user turns it on, that serves the a
 _Avoid_: server mode, public mode
 
 **Device**:
-A phone, tablet or other computer paired for remote access with a one-time code. It holds its own token (the service keeps only a hash), appears in the device list with when it was last seen, and can be revoked. It can do what the app does except manage remote access.
+A phone, tablet or other computer paired for remote access with a one-time code. It belongs to one user and acts with that user's role. It holds its own token (the service keeps only a hash), appears in the device list with when it was last seen, and can be revoked. It can do what its user's role allows except manage remote access, the team or machines.
 _Avoid_: client (a client is any connection, the desktop app included), session, user
 
 **Device token**:
@@ -179,6 +179,30 @@ _Avoid_: API key, password
 **Tunnel**:
 A program that gives remote access an HTTPS address without opening the router: `tailscale serve` (private to the user's tailnet) or Cloudflare's quick tunnel (public, random address).
 _Avoid_: proxy, port forwarding
+
+**User**:
+A person who uses this cockpit: the computer's owner, or someone the owner invited. Owns devices, chats, runs and tasks, and has an inbox, spend and optionally a budget of their own.
+_Avoid_: account (an account pays a provider), member (a member is one role)
+
+**Role**:
+What a user may do, decided by the service on every request: *owner* (everything; exactly one), *member* (their own chats, runs and tasks, the shared board, approvals of their own runs), *viewer* (reads, changes nothing).
+_Avoid_: permission, access level
+
+**Invite**:
+A new user with a role and a one-time pairing code bound to them; the device that uses the code is theirs.
+_Avoid_: signup, account creation
+
+**Assignee**:
+The user a task is for: its results land in their inbox, and they may change and start it like its creator.
+_Avoid_: owner (the owner is who created it)
+
+**Machine**:
+A computer runs and tasks can work on: this computer, or a worker joined to it.
+_Avoid_: host, node, server
+
+**Worker**:
+A second PC whose cockpit joined this one with a one-time code. It keeps a connection out to remote access, says which engines and folders it has, sends a heartbeat, and runs what this computer sends it; offline, its live runs are interrupted.
+_Avoid_: agent, runner, node, helper agent (a helper agent is a short-lived agent inside a run)
 
 **Call**:
 Talking with a chat's agent by voice in the app: microphone audio streams to the service, whisper writes it down, the chat's agent answers with all its tools and approvals, and the answer is spoken back sentence by sentence. Push to talk or hands-free.

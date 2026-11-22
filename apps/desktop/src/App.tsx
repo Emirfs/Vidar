@@ -19,6 +19,7 @@ import {
   SidebarIcon,
   SpendIcon,
   SunMoonIcon,
+  TeamIcon,
 } from "./icons.tsx";
 import { IconButton, Keys, keyLabel, matchesCombo } from "./keys.tsx";
 import {
@@ -152,20 +153,24 @@ const PAGES: {
     | "projects"
     | "accounts"
     | "gateways"
-    | "remote";
+    | "remote"
+    | "team";
   label: string;
   icon: ReactNode;
+  /** Settings only the owner can change; the service refuses them to anyone else anyway. */
+  ownerOnly?: true;
 }[] = [
   { page: "overview", label: "Overview", icon: <OverviewIcon /> },
   { page: "inbox", label: "Inbox", icon: <InboxIcon /> },
   { page: "board", label: "Board", icon: <BoardIcon /> },
   { page: "runs", label: "Runs", icon: <RunsIcon /> },
   { page: "spend", label: "Spend", icon: <SpendIcon /> },
-  { page: "schedules", label: "Schedules", icon: <AutopilotIcon /> },
-  { page: "projects", label: "Projects", icon: <FolderIcon /> },
-  { page: "accounts", label: "Accounts", icon: <KeyIcon /> },
-  { page: "gateways", label: "Gateways", icon: <GatewayIcon /> },
-  { page: "remote", label: "Remote access", icon: <RemoteIcon /> },
+  { page: "schedules", label: "Schedules", icon: <AutopilotIcon />, ownerOnly: true },
+  { page: "projects", label: "Projects", icon: <FolderIcon />, ownerOnly: true },
+  { page: "accounts", label: "Accounts", icon: <KeyIcon />, ownerOnly: true },
+  { page: "gateways", label: "Gateways", icon: <GatewayIcon />, ownerOnly: true },
+  { page: "remote", label: "Remote access", icon: <RemoteIcon />, ownerOnly: true },
+  { page: "team", label: "Team", icon: <TeamIcon /> },
 ];
 
 const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
@@ -183,6 +188,8 @@ function Shell() {
   const [theme, setTheme] = useTheme();
   const narrow = useNarrow();
   const [layout, update] = useSharedLayout();
+  const owner = (workspace?.team.me.role ?? "owner") === "owner";
+  const pages = useMemo(() => PAGES.filter((p) => owner || !p.ownerOnly), [owner]);
   const [activeTabId, setActiveTabId] = useState(() => localStorage.getItem(ACTIVE_TAB_KEY) ?? "");
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== "closed");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -433,13 +440,16 @@ function Shell() {
     const list: Command[] = bindings
       .filter((b) => b.id !== "palette")
       .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
-    for (const { page, label } of PAGES)
+    for (const { page, label } of pages)
       list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
-    list.push(
-      { id: "add-account", title: "Add account", run: () => setAccountDialog({}) },
-      { id: "new-schedule", title: "New schedule…", run: () => setScheduleDialog({}) },
-      { id: "new-task", title: "New task…", run: () => setTaskDialog({}) },
-    );
+    if (owner)
+      list.push(
+        { id: "add-account", title: "Add account", run: () => setAccountDialog({}) },
+        { id: "new-schedule", title: "New schedule…", run: () => setScheduleDialog({}) },
+        { id: "team-invite", title: "Team: invite someone", run: () => openView({ page: "team" }, here) },
+      );
+    if (workspace?.team.me.role !== "viewer")
+      list.push({ id: "new-task", title: "New task…", run: () => setTaskDialog({}) });
     const unreadIds = (workspace?.inbox ?? []).filter((i) => !i.readAt && !i.archivedAt).map((i) => i.id);
     if (unreadIds.length > 0)
       list.push({
@@ -688,6 +698,8 @@ function Shell() {
     reconnect,
     request,
     focusedNav,
+    owner,
+    pages,
   ]);
 
   return (
@@ -733,7 +745,7 @@ function Shell() {
             onRenameDone={() => setRenamingChat(undefined)}
           />
           <div className="sidebar-pages">
-            {PAGES.map(({ page, label, icon }) => (
+            {pages.map(({ page, label, icon }) => (
               <button
                 key={page}
                 type="button"

@@ -3322,6 +3322,29 @@ h1 {
   font-size: var(--fs-small);
 }
 
+/* Team: a person's row, then their devices indented under it. */
+.team-person .device-row > .device-text {
+  flex: 1;
+}
+
+.team-person .device-row select {
+  width: auto;
+}
+
+.team-devices {
+  margin: 0 0 0 16px;
+}
+
+.team-devices .device-row {
+  padding: 6px 0;
+}
+
+/* "Mine / everyone" above a list or the board. */
+.scope-filter {
+  display: inline-flex;
+  gap: 4px;
+}
+
 /* A call: a floating panel on the desktop, the whole screen on a phone. */
 
 .call-layer {

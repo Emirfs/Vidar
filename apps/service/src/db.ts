@@ -11,7 +11,10 @@ import {
   type LedgerDay,
   type LedgerRow,
   type LedgerSource,
+  MachineInfo,
+  OWNER_USER_ID,
   type Project,
+  type Role,
   RunEvent,
   type RunStatus,
   Schedule,
@@ -236,6 +239,40 @@ export const MIGRATIONS: readonly string[] = [
      paired_at TEXT NOT NULL,
      last_seen_at TEXT
    ) WITHOUT ROWID;`,
+  // 12: team mode and workers. The computer's owner is the user `owner`; every record so far is theirs, so
+  // each owned table gets an owner column defaulting to it. Devices belong to a user; inbox items are routed
+  // to one; usage records whose run or chat they came from (NULL: read from another engine's logs, the
+  // owner's). Accounts can be shared with members. Workers are second PCs, kept like devices: a name and
+  // the SHA-256 of their token, plus what they offered when last online (`info`, JSON).
+  `CREATE TABLE users (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     name TEXT NOT NULL,
+     role TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   ) WITHOUT ROWID;
+   INSERT INTO users (id, workspace_id, name, role, created_at)
+     VALUES ('owner', 'personal', 'Owner', 'owner', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+   ALTER TABLE devices ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner';
+   ALTER TABLE runs ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT 'owner';
+   ALTER TABLE runs ADD COLUMN machine_id TEXT;
+   ALTER TABLE chats ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT 'owner';
+   ALTER TABLE tasks ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT 'owner';
+   ALTER TABLE inbox_items ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner';
+   ALTER TABLE usage ADD COLUMN user_id TEXT;
+   ALTER TABLE accounts ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+   CREATE INDEX runs_by_owner ON runs(owner_user_id, created_at DESC);
+   CREATE INDEX chats_by_owner ON chats(owner_user_id, updated_at DESC);
+   CREATE INDEX inbox_items_by_user ON inbox_items(user_id, archived_at, at DESC);
+   CREATE TABLE workers (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     name TEXT NOT NULL,
+     token_hash TEXT NOT NULL UNIQUE,
+     paired_at TEXT NOT NULL,
+     last_seen_at TEXT,
+     info TEXT
+   ) WITHOUT ROWID;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -247,17 +284,46 @@ export const SCHEDULE_FIRES_KEPT = 20;
 /** How many archived inbox items are kept; older ones are deleted. */
 export const ARCHIVED_INBOX_KEPT = 500;
 
+/** A user of the workspace: the owner, or someone invited with a role. */
+export interface UserRow {
+  id: string;
+  name: string;
+  role: Role;
+  createdAt: string;
+}
+
 /** A device paired for remote access; `tokenHash` is the hex SHA-256 of its token. */
 export interface DeviceRow {
   id: string;
+  /** The user it acts for. */
+  userId: string;
   name: string;
   tokenHash: string;
   pairedAt: string;
   lastSeenAt?: string;
 }
 
+/** A second PC joined as a worker; `tokenHash` is the hex SHA-256 of its token. */
+export interface WorkerRow {
+  id: string;
+  name: string;
+  tokenHash: string;
+  pairedAt: string;
+  lastSeenAt?: string;
+  /** What it offered when it was last online. */
+  info?: MachineInfo;
+}
+
+/** A usage record and the user whose run or chat made the call (none: read from another engine's logs). */
+export type UserUsageRecord = UsageRecord & { userId?: string };
+
+/** One day's billed spend by scope, for budgets, and its estimated spend, also per user. */
+export type DaySpend = SpendByScope & { estimated: number; estimatedByUser: ReadonlyMap<string, number> };
+
 export interface TaskRow {
   task: Task;
+  /** The user who created it. */
+  ownerUserId: string;
   /** The schedule (autopilot) that created it. */
   scheduleId?: string;
   createdAt: string;
@@ -282,6 +348,10 @@ export interface RunRow {
   /** Canonical path of the folder the engine works in. */
   cwd: string;
   engine: EngineId;
+  /** The user who started it. */
+  ownerUserId: string;
+  /** The worker it runs on; this computer when undefined. */
+  machineId?: string;
   title: string;
   status: RunStatus;
   model?: string;
@@ -296,6 +366,8 @@ export interface RunRow {
 export interface ChatRow {
   id: string;
   title: string;
+  /** The user whose chat it is. */
+  ownerUserId: string;
   model: string;
   accountId?: string;
   /** Canonical folder the chat's agent works in; undefined for chats from before folders (home). */
@@ -322,6 +394,8 @@ interface RunRecord {
   id: string;
   cwd: string;
   engine: EngineId;
+  owner_user_id: string;
+  machine_id: string | null;
   title: string;
   status: RunStatus;
   model: string | null;
@@ -337,6 +411,8 @@ const toRunRow = (r: RunRecord): RunRow => ({
   id: r.id,
   cwd: r.cwd,
   engine: r.engine,
+  ownerUserId: r.owner_user_id,
+  ...(r.machine_id === null ? {} : { machineId: r.machine_id }),
   title: r.title,
   status: r.status,
   model: r.model ?? undefined,
@@ -356,11 +432,14 @@ export interface ServiceDatabase {
   removeProject(id: string): void;
   insertRun(run: RunRow): void;
   updateRun(run: RunRow): void;
-  /** Newest first. */
-  listRuns(limit: number): RunRow[];
+  /**
+   * Newest first. With `visibleTo`, only that user's runs and the runs of tasks (the board is shared);
+   * the owner passes nothing and sees every run.
+   */
+  listRuns(limit: number, visibleTo?: string): RunRow[];
   getRun(id: string): RunRow | undefined;
-  /** Distinct run folders, newest run first. */
-  recentFolders(limit: number): string[];
+  /** Distinct folders of runs on this computer, newest run first; with `userId`, of that user's runs only. */
+  recentFolders(limit: number, userId?: string): string[];
   appendEvent(runId: string, stored: StoredRunEvent): void;
   listEvents(runId: string): StoredRunEvent[];
   /**
@@ -372,25 +451,31 @@ export interface ServiceDatabase {
   /** Writes title, model, account, folder, update time and totals. */
   updateChat(chat: ChatRow): void;
   getChat(id: string): ChatRow | undefined;
-  /** Newest message first. */
-  listChats(limit: number): ChatRow[];
+  /** Newest message first; with `userId`, only that user's chats. */
+  listChats(limit: number, userId?: string): ChatRow[];
   /** Deletes the chat and its messages. */
   deleteChat(id: string): void;
   appendChatMessage(chatId: string, message: ChatMessageRow): void;
   /** Replaces a stored message's payload, e.g. the user's message as the model got it. */
   setChatMessagePayload(chatId: string, seq: number, payload: unknown): void;
   listChatMessages(chatId: string): ChatMessageRow[];
-  /** The saved tab and pane layout; undefined until one is saved or when the stored one no longer parses. */
-  getLayout(): Layout | undefined;
-  setLayout(layout: Layout): void;
+  /**
+   * A user's saved tab and pane layout; undefined until one is saved or when the stored one no longer
+   * parses. Each user has their own; the owner's is the one from before team mode.
+   */
+  getLayout(userId: string): Layout | undefined;
+  setLayout(userId: string, layout: Layout): void;
   /** Writes usage records; a record with a known id replaces the old one. */
-  recordUsage(records: readonly UsageRecord[]): void;
-  /** Usage grouped by source, provider, model, account and folder between two local days (inclusive). */
-  ledgerRows(from: string, to: string): LedgerRow[];
-  /** Totals per local day that has usage, between two days (inclusive). */
-  ledgerDays(from: string, to: string): LedgerDay[];
-  /** One day's billed spend by scope, for budgets, and its estimated spend. */
-  daySpend(day: string): SpendByScope & { estimated: number };
+  recordUsage(records: readonly UserUsageRecord[]): void;
+  /**
+   * Usage grouped by source, provider, model, account, folder and user between two local days
+   * (inclusive); with `userId`, that user's calls only.
+   */
+  ledgerRows(from: string, to: string, userId?: string): LedgerRow[];
+  /** Totals per local day that has usage, between two days (inclusive); with `userId`, theirs only. */
+  ledgerDays(from: string, to: string, userId?: string): LedgerDay[];
+  /** One day's billed spend by scope, for budgets, and its estimated spend. Logs count as the owner's. */
+  daySpend(day: string): DaySpend;
   logCursor(path: string): LogCursor | undefined;
   setLogCursor(path: string, cursor: LogCursor): void;
   /** Oldest first. */
@@ -427,11 +512,16 @@ export interface ServiceDatabase {
    * Stores a new inbox item and keeps the newest `ARCHIVED_INBOX_KEPT` archived ones. `waitingOn` marks an
    * approval or question (`run:<id>:<approvalId>`) until `resolveInbox` archives it.
    */
-  addInboxItem(item: InboxItem, waitingOn?: string): void;
-  /** Up to `open` items still in the inbox, newest first, then up to `archived` most recently archived ones. */
-  listInbox(open: number, archived: number): InboxItem[];
-  /** Unread items still in the inbox. */
-  countUnreadInbox(): number;
+  addInboxItem(item: InboxItem, userId: string, waitingOn?: string): void;
+  /**
+   * Up to `open` of the user's items still in the inbox, newest first, then up to `archived` of their most
+   * recently archived ones.
+   */
+  listInbox(userId: string, open: number, archived: number): InboxItem[];
+  /** The user's unread items still in the inbox. */
+  countUnreadInbox(userId: string): number;
+  /** Which of these items are routed to the user. */
+  inboxItemsOf(userId: string, ids: readonly string[]): string[];
   /** Marks items read at `at`, or unread without it. */
   setInboxRead(ids: readonly string[], at: string | undefined): void;
   /** Archives items at `at` (marking them read), or brings them back without it. */
@@ -447,10 +537,32 @@ export interface ServiceDatabase {
   /** Deletes the device; false when there was none with that id. */
   removeDevice(id: string): boolean;
   setDeviceSeen(id: string, at: string): void;
+  /** The owner first, then by when they were invited. */
+  listUsers(): UserRow[];
+  addUser(user: UserRow): void;
+  setUserRole(id: string, role: Role): void;
+  /**
+   * Removes a user: deletes their devices and inbox items, and passes their runs, chats and tasks to the
+   * owner. Returns the ids of the devices it deleted.
+   */
+  removeUser(id: string): string[];
+  /** Accounts the owner shares with members. */
+  sharedAccounts(): Set<string>;
+  setAccountShared(id: string, shared: boolean): void;
+  /** Oldest first. */
+  listWorkers(): WorkerRow[];
+  addWorker(worker: WorkerRow): void;
+  /** Deletes the worker; false when there was none with that id. */
+  removeWorker(id: string): boolean;
+  /** Notes when a worker was seen, and what it offers when that changed. */
+  setWorkerSeen(id: string, at: string, info?: MachineInfo): void;
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
   close(): void;
 }
+
+/** The `ui_state` key of a user's layout: the owner keeps the one from before team mode. */
+const layoutKey = (userId: string) => (userId === OWNER_USER_ID ? "layout" : `layout:${userId}`);
 
 /** Opens (or creates) the database at `path` and brings its schema up to date. `":memory:"` is for tests. */
 export function openDatabase(path: string): ServiceDatabase {
@@ -487,17 +599,25 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const deleteProject = db.query("DELETE FROM projects WHERE id = $id");
   const insertRun = db.query(
-    `INSERT INTO runs (id, workspace_id, cwd, engine, title, status, model, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $workspace, $cwd, $engine, $title, $status, $model, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
+    `INSERT INTO runs (id, workspace_id, cwd, engine, owner_user_id, machine_id, title, status, model, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
+     VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
   );
   const updateRun = db.query(
     `UPDATE runs SET status = $status, model = $model, updated_at = $updatedAt, input_tokens = $inputTokens,
        output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate WHERE id = $id`,
   );
   const listRuns = db.query<RunRecord, [number]>("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?");
+  const listVisibleRuns = db.query<RunRecord, [string, number]>(
+    `SELECT * FROM runs WHERE owner_user_id = ?1 OR id IN (SELECT run_id FROM task_runs)
+     ORDER BY created_at DESC LIMIT ?2`,
+  );
   const getRun = db.query<RunRecord, [string]>("SELECT * FROM runs WHERE id = ?");
   const recentFolders = db.query<{ cwd: string }, [number]>(
-    "SELECT cwd FROM runs GROUP BY cwd ORDER BY max(created_at) DESC LIMIT ?",
+    "SELECT cwd FROM runs WHERE machine_id IS NULL GROUP BY cwd ORDER BY max(created_at) DESC LIMIT ?",
+  );
+  const recentFoldersOf = db.query<{ cwd: string }, [string, number]>(
+    `SELECT cwd FROM runs WHERE machine_id IS NULL AND owner_user_id = ?
+     GROUP BY cwd ORDER BY max(created_at) DESC LIMIT ?`,
   );
   const appendEvent = db.query(
     "INSERT INTO run_events (run_id, seq, at, event) VALUES ($runId, $seq, $at, $event)",
@@ -516,6 +636,7 @@ export function openDatabase(path: string): ServiceDatabase {
   interface ChatRecord {
     id: string;
     title: string;
+    owner_user_id: string;
     model: string;
     account_id: string | null;
     cwd: string | null;
@@ -529,6 +650,7 @@ export function openDatabase(path: string): ServiceDatabase {
   const toChatRow = (c: ChatRecord): ChatRow => ({
     id: c.id,
     title: c.title,
+    ownerUserId: c.owner_user_id,
     model: c.model,
     accountId: c.account_id ?? undefined,
     cwd: c.cwd ?? undefined,
@@ -546,8 +668,8 @@ export function openDatabase(path: string): ServiceDatabase {
     costIsEstimate: chat.costIsEstimate ? 1 : 0,
   });
   const insertChat = db.query(
-    `INSERT INTO chats (id, workspace_id, title, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $workspace, $title, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
+    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
+     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
   );
   const updateChat = db.query(
     `UPDATE chats SET title = $title, model = $model, account_id = $accountId, cwd = $cwd, updated_at = $updatedAt,
@@ -556,6 +678,9 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const getChat = db.query<ChatRecord, [string]>("SELECT * FROM chats WHERE id = ?");
   const listChats = db.query<ChatRecord, [number]>("SELECT * FROM chats ORDER BY updated_at DESC LIMIT ?");
+  const listChatsOf = db.query<ChatRecord, [string, number]>(
+    "SELECT * FROM chats WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT ?",
+  );
   const deleteChat = db.query("DELETE FROM chats WHERE id = $id");
   const appendChatMessage = db.query(
     `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload, event)
@@ -642,10 +767,10 @@ export function openDatabase(path: string): ServiceDatabase {
   };
 
   const recordUsage = db.query(
-    `INSERT OR REPLACE INTO usage (id, workspace_id, at, day, source, provider, model, account_id, cwd, input_tokens,
-       output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $workspace, $at, $day, $source, $provider, $model, $accountId, $cwd, $inputTokens, $outputTokens,
-       $cacheReadTokens, $cacheWriteTokens, $costUsd, $costIsEstimate)`,
+    `INSERT OR REPLACE INTO usage (id, workspace_id, at, day, source, provider, model, account_id, cwd, user_id,
+       input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, cost_is_estimate)
+     VALUES ($id, $workspace, $at, $day, $source, $provider, $model, $accountId, $cwd, $userId, $inputTokens,
+       $outputTokens, $cacheReadTokens, $cacheWriteTokens, $costUsd, $costIsEstimate)`,
   );
   interface LedgerRowRecord {
     source: LedgerSource;
@@ -653,6 +778,7 @@ export function openDatabase(path: string): ServiceDatabase {
     model: string;
     account_id: string | null;
     cwd: string | null;
+    user_id: string | null;
     calls: number;
     input: number;
     output: number;
@@ -664,26 +790,31 @@ export function openDatabase(path: string): ServiceDatabase {
   }
   const sums = `sum(CASE WHEN cost_is_estimate = 0 THEN coalesce(cost_usd, 0) ELSE 0 END) AS billed,
      sum(CASE WHEN cost_is_estimate = 1 THEN coalesce(cost_usd, 0) ELSE 0 END) AS estimated`;
-  const ledgerRows = db.query<LedgerRowRecord, [string, string]>(
-    `SELECT source, provider, model, account_id, cwd, count(*) AS calls, sum(input_tokens) AS input,
+  // `?3` is a user id, or NULL for everyone's usage. Calls read from logs (no user) are the owner's.
+  const ofUser = `(?3 IS NULL OR coalesce(user_id, '${OWNER_USER_ID}') = ?3)`;
+  const ledgerRows = db.query<LedgerRowRecord, [string, string, string | null]>(
+    `SELECT source, provider, model, account_id, cwd, user_id, count(*) AS calls, sum(input_tokens) AS input,
        sum(output_tokens) AS output, sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write,
        ${sums}, sum(cost_usd IS NULL) AS unpriced
-     FROM usage WHERE day BETWEEN ? AND ?
-     GROUP BY source, provider, model, account_id, cwd
+     FROM usage WHERE day BETWEEN ?1 AND ?2 AND ${ofUser}
+     GROUP BY source, provider, model, account_id, cwd, user_id
      ORDER BY billed + estimated DESC, calls DESC`,
   );
   const ledgerDays = db.query<
     { day: string; billed: number; estimated: number; tokens: number },
-    [string, string]
+    [string, string, string | null]
   >(
     `SELECT day, ${sums},
        sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens
-     FROM usage WHERE day BETWEEN ? AND ? GROUP BY day ORDER BY day`,
+     FROM usage WHERE day BETWEEN ?1 AND ?2 AND ${ofUser} GROUP BY day ORDER BY day`,
   );
   const daySpend = db.query<
-    { provider: string | null; account_id: string | null; billed: number; estimated: number },
+    { provider: string | null; account_id: string | null; user: string; billed: number; estimated: number },
     [string]
-  >(`SELECT provider, account_id, ${sums} FROM usage WHERE day = ? GROUP BY provider, account_id`);
+  >(
+    `SELECT provider, account_id, coalesce(user_id, '${OWNER_USER_ID}') AS user, ${sums}
+     FROM usage WHERE day = ? GROUP BY provider, account_id, user`,
+  );
   const getCursor = db.query<{ cursor: string }, [string]>(
     "SELECT cursor FROM ledger_sources WHERE path = ?",
   );
@@ -701,16 +832,72 @@ export function openDatabase(path: string): ServiceDatabase {
     `INSERT INTO gateways (id, workspace_id, config, updated_at) VALUES ($id, $workspace, $config, $at)
      ON CONFLICT(id) DO UPDATE SET config = $config, updated_at = $at`,
   );
-  const listDevices = db.query<
-    { id: string; name: string; token_hash: string; paired_at: string; last_seen_at: string | null },
-    []
-  >("SELECT id, name, token_hash, paired_at, last_seen_at FROM devices ORDER BY paired_at");
+  interface DeviceRecord {
+    id: string;
+    user_id: string;
+    name: string;
+    token_hash: string;
+    paired_at: string;
+    last_seen_at: string | null;
+  }
+  const listDevices = db.query<DeviceRecord, []>(
+    "SELECT id, user_id, name, token_hash, paired_at, last_seen_at FROM devices ORDER BY paired_at",
+  );
   const addDevice = db.query(
-    `INSERT INTO devices (id, workspace_id, name, token_hash, paired_at)
-     VALUES ($id, $workspace, $name, $tokenHash, $pairedAt)`,
+    `INSERT INTO devices (id, workspace_id, user_id, name, token_hash, paired_at)
+     VALUES ($id, $workspace, $userId, $name, $tokenHash, $pairedAt)`,
   );
   const removeDevice = db.query("DELETE FROM devices WHERE id = ?");
   const setDeviceSeen = db.query("UPDATE devices SET last_seen_at = $at WHERE id = $id");
+  const listUsers = db.query<{ id: string; name: string; role: Role; created_at: string }, []>(
+    `SELECT id, name, role, created_at FROM users ORDER BY id <> '${OWNER_USER_ID}', created_at, id`,
+  );
+  const addUser = db.query(
+    `INSERT INTO users (id, workspace_id, name, role, created_at) VALUES ($id, $workspace, $name, $role, $createdAt)`,
+  );
+  const setUserRole = db.query("UPDATE users SET role = $role WHERE id = $id");
+  const userDevices = db.query<{ id: string }, [string]>("SELECT id FROM devices WHERE user_id = ?");
+  const removeUserRows = [
+    "DELETE FROM devices WHERE user_id = $id",
+    "DELETE FROM inbox_items WHERE user_id = $id",
+    `UPDATE runs SET owner_user_id = '${OWNER_USER_ID}' WHERE owner_user_id = $id`,
+    `UPDATE chats SET owner_user_id = '${OWNER_USER_ID}' WHERE owner_user_id = $id`,
+    `UPDATE tasks SET owner_user_id = '${OWNER_USER_ID}' WHERE owner_user_id = $id`,
+    "UPDATE tasks SET task = json_remove(task, '$.assigneeId') WHERE json_extract(task, '$.assigneeId') = $id",
+    "DELETE FROM ui_state WHERE key = 'layout:' || $id",
+    "DELETE FROM users WHERE id = $id",
+  ].map((sql) => db.query(sql));
+  const sharedAccounts = db.query<{ id: string }, []>("SELECT id FROM accounts WHERE shared = 1");
+  const setAccountShared = db.query("UPDATE accounts SET shared = $shared WHERE id = $id");
+  interface WorkerRecord {
+    id: string;
+    name: string;
+    token_hash: string;
+    paired_at: string;
+    last_seen_at: string | null;
+    info: string | null;
+  }
+  const toWorkerRow = (r: WorkerRecord): WorkerRow => {
+    const info = r.info === null ? undefined : MachineInfo.safeParse(JSON.parse(r.info));
+    return {
+      id: r.id,
+      name: r.name,
+      tokenHash: r.token_hash,
+      pairedAt: r.paired_at,
+      ...(r.last_seen_at === null ? {} : { lastSeenAt: r.last_seen_at }),
+      ...(info?.success ? { info: info.data } : {}),
+    };
+  };
+  const listWorkers = db.query<WorkerRecord, []>(
+    "SELECT id, name, token_hash, paired_at, last_seen_at, info FROM workers ORDER BY paired_at",
+  );
+  const addWorker = db.query(
+    `INSERT INTO workers (id, workspace_id, name, token_hash, paired_at)
+     VALUES ($id, $workspace, $name, $tokenHash, $pairedAt)`,
+  );
+  const removeWorker = db.query("DELETE FROM workers WHERE id = ?");
+  const setWorkerSeen = db.query("UPDATE workers SET last_seen_at = $at WHERE id = $id");
+  const setWorkerInfo = db.query("UPDATE workers SET last_seen_at = $at, info = $info WHERE id = $id");
   interface ScheduleRecord {
     schedule: string;
     created_at: string;
@@ -748,12 +935,14 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const runParams = (run: RunRow) => ({
     ...run,
+    machineId: run.machineId ?? null,
     model: run.model ?? null,
     costIsEstimate: run.costIsEstimate ? 1 : 0,
   });
 
   interface TaskRecord {
     task: string;
+    owner_user_id: string;
     schedule_id: string | null;
     created_at: string;
     updated_at: string;
@@ -763,6 +952,7 @@ export function openDatabase(path: string): ServiceDatabase {
     if (!parsed.success) return undefined;
     return {
       task: parsed.data,
+      ownerUserId: r.owner_user_id,
       ...(r.schedule_id === null ? {} : { scheduleId: r.schedule_id }),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
@@ -770,9 +960,10 @@ export function openDatabase(path: string): ServiceDatabase {
   };
   const listTasks = db.query<TaskRecord, []>("SELECT * FROM tasks ORDER BY updated_at DESC");
   const getTask = db.query<TaskRecord, [string]>("SELECT * FROM tasks WHERE id = ?");
+  // The owner is set when the task is created and never changed by a save.
   const saveTask = db.query(
-    `INSERT INTO tasks (id, workspace_id, task, schedule_id, created_at, updated_at)
-     VALUES ($id, $workspace, $task, $scheduleId, $createdAt, $updatedAt)
+    `INSERT INTO tasks (id, workspace_id, task, owner_user_id, schedule_id, created_at, updated_at)
+     VALUES ($id, $workspace, $task, $ownerUserId, $scheduleId, $createdAt, $updatedAt)
      ON CONFLICT(id) DO UPDATE SET task = $task, schedule_id = $scheduleId, updated_at = $updatedAt`,
   );
   const deleteTask = db.query("DELETE FROM tasks WHERE id = $id");
@@ -811,21 +1002,26 @@ export function openDatabase(path: string): ServiceDatabase {
     return parsed.success ? [parsed.data] : [];
   };
   const addInboxItem = db.query(
-    `INSERT INTO inbox_items (id, workspace_id, at, item, waiting_on, read_at, archived_at)
-     VALUES ($id, $workspace, $at, $item, $waitingOn, NULL, NULL)`,
+    `INSERT INTO inbox_items (id, workspace_id, user_id, at, item, waiting_on, read_at, archived_at)
+     VALUES ($id, $workspace, $userId, $at, $item, $waitingOn, NULL, NULL)`,
   );
   const pruneInbox = db.query(
     `DELETE FROM inbox_items WHERE archived_at IS NOT NULL AND id NOT IN
        (SELECT id FROM inbox_items WHERE archived_at IS NOT NULL ORDER BY archived_at DESC LIMIT $keep)`,
   );
-  const openInbox = db.query<InboxRecord, [number]>(
-    "SELECT item, read_at, archived_at FROM inbox_items WHERE archived_at IS NULL ORDER BY at DESC LIMIT ?",
+  const openInbox = db.query<InboxRecord, [string, number]>(
+    `SELECT item, read_at, archived_at FROM inbox_items WHERE user_id = ? AND archived_at IS NULL
+     ORDER BY at DESC LIMIT ?`,
   );
-  const archivedInbox = db.query<InboxRecord, [number]>(
-    "SELECT item, read_at, archived_at FROM inbox_items WHERE archived_at IS NOT NULL ORDER BY archived_at DESC LIMIT ?",
+  const archivedInbox = db.query<InboxRecord, [string, number]>(
+    `SELECT item, read_at, archived_at FROM inbox_items WHERE user_id = ? AND archived_at IS NOT NULL
+     ORDER BY archived_at DESC LIMIT ?`,
   );
-  const unreadInbox = db.query<{ count: number }, []>(
-    "SELECT count(*) AS count FROM inbox_items WHERE archived_at IS NULL AND read_at IS NULL",
+  const unreadInbox = db.query<{ count: number }, [string]>(
+    "SELECT count(*) AS count FROM inbox_items WHERE user_id = ? AND archived_at IS NULL AND read_at IS NULL",
+  );
+  const inboxItemsOf = db.query<{ id: string }, [string, string]>(
+    "SELECT id FROM inbox_items WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))",
   );
   const setInboxRead = db.query("UPDATE inbox_items SET read_at = $at WHERE id = $id");
   const setInboxArchived = db.query(
@@ -848,15 +1044,27 @@ export function openDatabase(path: string): ServiceDatabase {
     removeProject: (id) => deleteProject.run({ id }),
     insertRun: (run) => insertRun.run({ ...runParams(run), workspace: PERSONAL_WORKSPACE }),
     updateRun: (run) => {
-      const { cwd: _w, engine: _e, title: _t, createdAt: _c, ...rest } = runParams(run);
+      const {
+        cwd: _w,
+        engine: _e,
+        ownerUserId: _o,
+        machineId: _m,
+        title: _t,
+        createdAt: _c,
+        ...rest
+      } = runParams(run);
       updateRun.run(rest);
     },
-    listRuns: (limit) => listRuns.all(limit).map(toRunRow),
+    listRuns: (limit, visibleTo) =>
+      (visibleTo === undefined ? listRuns.all(limit) : listVisibleRuns.all(visibleTo, limit)).map(toRunRow),
     getRun: (id) => {
       const record = getRun.get(id);
       return record ? toRunRow(record) : undefined;
     },
-    recentFolders: (limit) => recentFolders.all(limit).map((r) => r.cwd),
+    recentFolders: (limit, userId) =>
+      (userId === undefined ? recentFolders.all(limit) : recentFoldersOf.all(userId, limit)).map(
+        (r) => r.cwd,
+      ),
     appendEvent: (runId, stored) =>
       appendEvent.run({ runId, seq: stored.seq, at: stored.at, event: JSON.stringify(stored.event) }),
     listEvents: (runId) =>
@@ -885,14 +1093,15 @@ export function openDatabase(path: string): ServiceDatabase {
       })(),
     insertChat: (chat) => insertChat.run({ ...chatParams(chat), workspace: PERSONAL_WORKSPACE }),
     updateChat: (chat) => {
-      const { createdAt: _c, ...rest } = chatParams(chat);
+      const { createdAt: _c, ownerUserId: _o, ...rest } = chatParams(chat);
       updateChat.run(rest);
     },
     getChat: (id) => {
       const record = getChat.get(id);
       return record ? toChatRow(record) : undefined;
     },
-    listChats: (limit) => listChats.all(limit).map(toChatRow),
+    listChats: (limit, userId) =>
+      (userId === undefined ? listChats.all(limit) : listChatsOf.all(userId, limit)).map(toChatRow),
     deleteChat: (id) => deleteChat.run({ id }),
     appendChatMessage: (chatId, { payload, ...message }) =>
       appendChatMessage.run({
@@ -924,16 +1133,16 @@ export function openDatabase(path: string): ServiceDatabase {
         if (!parsed.success) return [];
         return [payload === undefined ? parsed.data : { ...parsed.data, payload }];
       }),
-    getLayout: () => {
-      const row = getUi.get(PERSONAL_WORKSPACE, "layout");
+    getLayout: (userId) => {
+      const row = getUi.get(PERSONAL_WORKSPACE, layoutKey(userId));
       if (!row) return undefined;
       const parsed = Layout.safeParse(JSON.parse(row.value));
       return parsed.success ? parsed.data : undefined;
     },
-    setLayout: (layout) =>
+    setLayout: (userId, layout) =>
       setUi.run({
         workspace: PERSONAL_WORKSPACE,
-        key: "layout",
+        key: layoutKey(userId),
         value: JSON.stringify(layout),
         at: new Date().toISOString(),
       }),
@@ -950,6 +1159,7 @@ export function openDatabase(path: string): ServiceDatabase {
             model: r.model,
             accountId: r.accountId ?? null,
             cwd: r.cwd ?? null,
+            userId: r.userId ?? null,
             inputTokens: r.inputTokens,
             outputTokens: r.outputTokens,
             cacheReadTokens: r.cacheReadTokens,
@@ -959,13 +1169,14 @@ export function openDatabase(path: string): ServiceDatabase {
           });
         }
       })(),
-    ledgerRows: (from, to) =>
-      ledgerRows.all(from, to).map((r) => ({
+    ledgerRows: (from, to, userId) =>
+      ledgerRows.all(from, to, userId ?? null).map((r) => ({
         source: r.source,
         ...(r.provider === null ? {} : { provider: r.provider }),
         model: r.model,
         ...(r.account_id === null ? {} : { accountId: r.account_id }),
         ...(r.cwd === null ? {} : { cwd: r.cwd }),
+        ...(r.user_id === null ? {} : { userId: r.user_id }),
         calls: r.calls,
         inputTokens: r.input,
         outputTokens: r.output,
@@ -975,24 +1186,28 @@ export function openDatabase(path: string): ServiceDatabase {
         estimatedUsd: r.estimated,
         unpricedCalls: r.unpriced,
       })),
-    ledgerDays: (from, to) =>
+    ledgerDays: (from, to, userId) =>
       ledgerDays
-        .all(from, to)
+        .all(from, to, userId ?? null)
         .map((d) => ({ day: d.day, billedUsd: d.billed, estimatedUsd: d.estimated, tokens: d.tokens })),
     daySpend: (day) => {
       const byProvider = new Map<string, number>();
       const byAccount = new Map<string, number>();
+      const byUser = new Map<string, number>();
+      const estimatedByUser = new Map<string, number>();
+      const add = (map: Map<string, number>, key: string, usd: number) =>
+        map.set(key, (map.get(key) ?? 0) + usd);
       let total = 0;
       let estimated = 0;
       for (const row of daySpend.all(day)) {
         total += row.billed;
         estimated += row.estimated;
-        if (row.provider !== null)
-          byProvider.set(row.provider, (byProvider.get(row.provider) ?? 0) + row.billed);
-        if (row.account_id !== null)
-          byAccount.set(row.account_id, (byAccount.get(row.account_id) ?? 0) + row.billed);
+        if (row.provider !== null) add(byProvider, row.provider, row.billed);
+        if (row.account_id !== null) add(byAccount, row.account_id, row.billed);
+        add(byUser, row.user, row.billed);
+        add(estimatedByUser, row.user, row.estimated);
       }
-      return { total, byProvider, byAccount, estimated };
+      return { total, byProvider, byAccount, byUser, estimated, estimatedByUser };
     },
     logCursor: (path) => {
       const row = getCursor.get(path);
@@ -1062,6 +1277,7 @@ export function openDatabase(path: string): ServiceDatabase {
         id: row.task.id,
         workspace: PERSONAL_WORKSPACE,
         task: JSON.stringify(row.task),
+        ownerUserId: row.ownerUserId,
         scheduleId: row.scheduleId ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -1078,23 +1294,25 @@ export function openDatabase(path: string): ServiceDatabase {
         costIsEstimate: r.cost_is_estimate === 1,
       })),
     taskForRun: (runId) => taskForRun.get(runId)?.task_id,
-    addInboxItem: (item, waitingOn) =>
+    addInboxItem: (item, userId, waitingOn) =>
       db.transaction(() => {
         const { readAt: _r, archivedAt: _a, ...stored } = item;
         addInboxItem.run({
           id: item.id,
           workspace: PERSONAL_WORKSPACE,
+          userId,
           at: item.at,
           item: JSON.stringify(stored),
           waitingOn: waitingOn ?? null,
         });
         pruneInbox.run({ keep: ARCHIVED_INBOX_KEPT });
       })(),
-    listInbox: (open, archived) => [
-      ...openInbox.all(open).flatMap(toInboxItem),
-      ...archivedInbox.all(archived).flatMap(toInboxItem),
+    listInbox: (userId, open, archived) => [
+      ...openInbox.all(userId, open).flatMap(toInboxItem),
+      ...archivedInbox.all(userId, archived).flatMap(toInboxItem),
     ],
-    countUnreadInbox: () => unreadInbox.get()?.count ?? 0,
+    countUnreadInbox: (userId) => unreadInbox.get(userId)?.count ?? 0,
+    inboxItemsOf: (userId, ids) => inboxItemsOf.all(userId, JSON.stringify(ids)).map((r) => r.id),
     setInboxRead: (ids, at) =>
       db.transaction(() => {
         for (const id of ids) setInboxRead.run({ id, at: at ?? null });
@@ -1111,6 +1329,7 @@ export function openDatabase(path: string): ServiceDatabase {
     listDevices: () =>
       listDevices.all().map((r) => ({
         id: r.id,
+        userId: r.user_id,
         name: r.name,
         tokenHash: r.token_hash,
         pairedAt: r.paired_at,
@@ -1120,12 +1339,46 @@ export function openDatabase(path: string): ServiceDatabase {
       addDevice.run({
         id: device.id,
         workspace: PERSONAL_WORKSPACE,
+        userId: device.userId,
         name: device.name,
         tokenHash: device.tokenHash,
         pairedAt: device.pairedAt,
       }),
     removeDevice: (id) => removeDevice.run(id).changes > 0,
     setDeviceSeen: (id, at) => setDeviceSeen.run({ id, at }),
+    listUsers: () =>
+      listUsers.all().map((u) => ({ id: u.id, name: u.name, role: u.role, createdAt: u.created_at })),
+    addUser: (user) =>
+      addUser.run({
+        id: user.id,
+        workspace: PERSONAL_WORKSPACE,
+        name: user.name,
+        role: user.role,
+        createdAt: user.createdAt,
+      }),
+    setUserRole: (id, role) => setUserRole.run({ id, role }),
+    removeUser: (id) =>
+      db.transaction(() => {
+        const devices = userDevices.all(id).map((d) => d.id);
+        for (const query of removeUserRows) query.run({ id });
+        return devices;
+      })(),
+    sharedAccounts: () => new Set(sharedAccounts.all().map((a) => a.id)),
+    setAccountShared: (id, shared) => setAccountShared.run({ id, shared: shared ? 1 : 0 }),
+    listWorkers: () => listWorkers.all().map(toWorkerRow),
+    addWorker: (worker) =>
+      addWorker.run({
+        id: worker.id,
+        workspace: PERSONAL_WORKSPACE,
+        name: worker.name,
+        tokenHash: worker.tokenHash,
+        pairedAt: worker.pairedAt,
+      }),
+    removeWorker: (id) => removeWorker.run(id).changes > 0,
+    setWorkerSeen: (id, at, info) => {
+      if (info === undefined) setWorkerSeen.run({ id, at });
+      else setWorkerInfo.run({ id, at, info: JSON.stringify(info) });
+    },
     accounts,
     close: () => db.close(),
   };

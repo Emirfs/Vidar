@@ -1,0 +1,339 @@
+/**
+ * Team mode (ADR 0015): who uses this cockpit and what each may do. The computer's owner is the user
+ * `owner`; others are invited with a role and pair their own devices. Every request is decided here, on the
+ * service, by the role of the user behind the connection: the app only hides what a role cannot use.
+ *
+ * - owner: everything. The desktop app on this computer (loopback) is always the owner.
+ * - member: their own chats, runs and tasks, the shared board (any task they created or are assigned),
+ *   approvals and questions of their own runs only; accounts and engines only as far as the owner shares
+ *   them; runs on this computer only.
+ * - viewer: reads what a member may see (their own things and the board), changes nothing.
+ *
+ * Requests that mint credentials or change who may connect (remote access, the team, workers) are taken
+ * only from the computer's own app, whatever the role: a stolen device token cannot add users or devices.
+ */
+import {
+  type ClientRequest,
+  type EngineId,
+  type InvitedRole,
+  OWNER_USER_ID,
+  type Role,
+  type TeamView,
+} from "@cockpit/protocol";
+import type { ServiceDatabase, UserRow } from "./db.ts";
+import { RequestError } from "./runs.ts";
+
+const SETTINGS_ID = "team";
+
+/** Who a connection acts for. */
+export interface Actor {
+  userId: string;
+  role: Role;
+  /** The computer's own app on the loopback listener. */
+  local: boolean;
+}
+
+/** The desktop app on this computer. */
+export const LOCAL_OWNER: Actor = { userId: OWNER_USER_ID, role: "owner", local: true };
+
+/** read: any role · member: members and the owner · owner: the owner only. */
+type Need = "read" | "member" | "owner";
+
+/** What every request needs. A new request type does not compile until it is placed here. */
+const NEEDS: Record<ClientRequest["type"], Need> = {
+  run_open: "read",
+  raw_watch: "read",
+  chat_open: "read",
+  ledger_query: "read",
+  // Each user has their own layout; saving it changes nobody else's view.
+  layout_set: "read",
+  voice_speak: "read",
+
+  run_start: "member",
+  run_send: "member",
+  run_answer: "member",
+  run_reply_question: "member",
+  run_undo: "member",
+  run_stop: "member",
+  chat_create: "member",
+  chat_send: "member",
+  chat_stop: "member",
+  chat_rename: "member",
+  chat_delete: "member",
+  chat_answer: "member",
+  chat_reply_question: "member",
+  chat_undo: "member",
+  task_set: "member",
+  task_move: "member",
+  task_remove: "member",
+  task_start: "member",
+  inbox_read: "member",
+  inbox_archive: "member",
+  voice_transcribe: "member",
+  call_start: "member",
+  call_audio: "member",
+  call_barge: "member",
+  call_end: "member",
+
+  project_add: "owner",
+  project_remove: "owner",
+  account_add_key: "owner",
+  account_add_local: "owner",
+  account_login: "owner",
+  login_answer: "owner",
+  login_cancel: "owner",
+  account_remove: "owner",
+  account_move: "owner",
+  account_share: "owner",
+  rotation_set: "owner",
+  open_external: "owner",
+  budget_set: "owner",
+  budget_remove: "owner",
+  telegram_set_token: "owner",
+  telegram_remove: "owner",
+  gateway_pair: "owner",
+  gateway_unpair: "owner",
+  gateway_test: "owner",
+  gateway_notify: "owner",
+  gateway_voice_replies: "owner",
+  whatsapp_connect: "owner",
+  whatsapp_remove: "owner",
+  voice_set: "owner",
+  voice_prepare: "owner",
+  voice_test: "owner",
+  schedule_set: "owner",
+  schedule_remove: "owner",
+  schedule_run_now: "owner",
+  remote_set: "owner",
+  remote_pair: "owner",
+  remote_revoke: "owner",
+  remote_tunnel: "owner",
+  team_invite: "owner",
+  team_set_role: "owner",
+  team_remove: "owner",
+  team_share_engines: "owner",
+  worker_pair: "owner",
+  worker_remove: "owner",
+  worker_join: "owner",
+  worker_leave: "owner",
+};
+
+/** Requests taken only from the computer's own app, with what a device is told instead. */
+const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
+  remote_set: "Remote access is managed only from the computer cockpit runs on.",
+  remote_pair: "Remote access is managed only from the computer cockpit runs on.",
+  remote_revoke: "Remote access is managed only from the computer cockpit runs on.",
+  remote_tunnel: "Remote access is managed only from the computer cockpit runs on.",
+  team_invite: "The team is managed only from the computer cockpit runs on.",
+  team_set_role: "The team is managed only from the computer cockpit runs on.",
+  team_remove: "The team is managed only from the computer cockpit runs on.",
+  worker_pair: "Workers are managed only from the computer cockpit runs on.",
+  worker_remove: "Workers are managed only from the computer cockpit runs on.",
+  worker_join: "Workers are managed only from the computer cockpit runs on.",
+  worker_leave: "Workers are managed only from the computer cockpit runs on.",
+};
+
+/** Engines that use this computer's own logins rather than cockpit's accounts. */
+const LOGIN_ENGINES: readonly EngineId[] = ["claude", "omp"];
+
+const NAME_CHARS = 60;
+
+export class Team {
+  readonly #db: ServiceDatabase;
+  readonly #changed: () => void;
+  /** Every user by id, the database's rows kept in memory: each request looks its sender up. */
+  readonly #users = new Map<string, UserRow>();
+  #sharedEngines: EngineId[];
+
+  constructor(db: ServiceDatabase, changed: () => void) {
+    this.#db = db;
+    this.#changed = changed;
+    for (const user of db.listUsers()) this.#users.set(user.id, user);
+    const stored = (db.getGatewayConfig(SETTINGS_ID) ?? {}) as { sharedEngines?: unknown };
+    this.#sharedEngines = Array.isArray(stored.sharedEngines)
+      ? LOGIN_ENGINES.filter((e) => (stored.sharedEngines as unknown[]).includes(e))
+      : [];
+  }
+
+  /** Who a remote connection of this user acts as; undefined once the user was removed. */
+  actor(userId: string): Actor | undefined {
+    const user = this.#users.get(userId);
+    return user ? { userId, role: user.role, local: false } : undefined;
+  }
+
+  name(userId: string): string {
+    return this.#users.get(userId)?.name ?? "Removed user";
+  }
+
+  has(userId: string): boolean {
+    return this.#users.has(userId);
+  }
+
+  view(actor: Actor): TeamView {
+    return {
+      me: { userId: actor.userId, name: this.name(actor.userId), role: actor.role },
+      users: [...this.#users.values()],
+      sharedEngines: this.#sharedEngines,
+    };
+  }
+
+  /** Creates a user with a role; their devices pair with a code bound to them. */
+  invite(name: string, role: InvitedRole): UserRow {
+    const clean = name
+      .replace(/[\p{Cc}\s]+/gu, " ")
+      .trim()
+      .slice(0, NAME_CHARS);
+    if (!clean) throw new RequestError("Give the person a name.");
+    const user: UserRow = { id: crypto.randomUUID(), name: clean, role, createdAt: new Date().toISOString() };
+    this.#db.addUser(user);
+    this.#users.set(user.id, user);
+    this.#changed();
+    return user;
+  }
+
+  setRole(userId: string, role: InvitedRole): void {
+    const user = this.#invited(userId, "The owner's role cannot change.");
+    user.role = role;
+    this.#db.setUserRole(userId, role);
+    this.#changed();
+  }
+
+  /** Removes a user; returns the ids of their devices, which the database deleted with them. */
+  remove(userId: string): string[] {
+    this.#invited(userId, "The owner cannot be removed.");
+    const devices = this.#db.removeUser(userId);
+    this.#users.delete(userId);
+    this.#changed();
+    return devices;
+  }
+
+  setSharedEngines(engines: readonly EngineId[]): void {
+    this.#sharedEngines = LOGIN_ENGINES.filter((e) => engines.includes(e));
+    this.#db.setGatewayConfig(SETTINGS_ID, { sharedEngines: this.#sharedEngines });
+    this.#changed();
+  }
+
+  /** A run is visible to its owner, to the owner of the computer, and to everyone when a task started it. */
+  canSeeRun(actor: Actor, run: { id: string; ownerUserId: string }): boolean {
+    return (
+      actor.role === "owner" || run.ownerUserId === actor.userId || this.#db.taskForRun(run.id) !== undefined
+    );
+  }
+
+  /** Chats are private: their owner's, and the computer owner's. */
+  canSeeChat(actor: Actor, ownerUserId: string): boolean {
+    return actor.role === "owner" || ownerUserId === actor.userId;
+  }
+
+  /** Throws the reason a request is refused for this actor; returns when it may go ahead. */
+  authorize(actor: Actor, request: ClientRequest): void {
+    const need = NEEDS[request.type];
+    if (actor.role === "viewer" && need !== "read")
+      throw new RequestError("Viewers can look at the workspace but not change it.");
+    if (actor.role === "member" && need === "owner") throw new RequestError("Only the owner can do this.");
+    const localOnly = LOCAL_ONLY[request.type];
+    if (localOnly !== undefined && !actor.local) throw new RequestError(localOnly);
+    if (actor.role === "owner") return;
+    this.#owns(actor, request);
+  }
+
+  /** Refuses what is someone else's, for members and viewers. */
+  #owns(actor: Actor, request: ClientRequest): void {
+    switch (request.type) {
+      case "run_open":
+      case "raw_watch": {
+        const run = this.#db.getRun(request.runId);
+        if (run && !this.canSeeRun(actor, run)) throw new RequestError("This run is someone else's.");
+        return;
+      }
+      case "run_send":
+      case "run_answer":
+      case "run_reply_question":
+      case "run_undo":
+      case "run_stop": {
+        const run = this.#db.getRun(request.runId);
+        if (run && run.ownerUserId !== actor.userId)
+          throw new RequestError("Only the person who started this run can answer or steer it.");
+        return;
+      }
+      case "run_start":
+        this.#mayRun(request);
+        return;
+      case "chat_create":
+        this.#mayUseAccount(request.accountId);
+        return;
+      case "chat_send":
+        this.#chat(actor, request.chatId);
+        this.#mayUseAccount(request.accountId || undefined);
+        return;
+      case "chat_open":
+      case "chat_stop":
+      case "chat_rename":
+      case "chat_delete":
+      case "chat_answer":
+      case "chat_reply_question":
+      case "chat_undo":
+      case "call_start":
+        this.#chat(actor, request.chatId);
+        return;
+      case "task_set": {
+        const existing = this.#db.getTask(request.task.id);
+        if (existing) this.#task(actor, request.task.id);
+        this.#mayRun(request.task);
+        return;
+      }
+      case "task_move":
+      case "task_remove":
+        this.#task(actor, request.taskId);
+        return;
+      case "task_start": {
+        const row = this.#task(actor, request.taskId);
+        this.#mayRun(row.task);
+        return;
+      }
+      case "inbox_read":
+      case "inbox_archive":
+        if (this.#db.inboxItemsOf(actor.userId, request.itemIds).length !== new Set(request.itemIds).size)
+          throw new RequestError("These inbox items are someone else's.");
+        return;
+      default:
+        return;
+    }
+  }
+
+  #chat(actor: Actor, chatId: string): void {
+    const chat = this.#db.getChat(chatId);
+    if (chat && !this.canSeeChat(actor, chat.ownerUserId))
+      throw new RequestError("This chat is someone else's.");
+  }
+
+  /** A task on the board may be changed by whoever created it and whoever it is assigned to. */
+  #task(actor: Actor, taskId: string) {
+    const row = this.#db.getTask(taskId);
+    if (!row) throw new RequestError("This task no longer exists.");
+    if (row.ownerUserId !== actor.userId && row.task.assigneeId !== actor.userId)
+      throw new RequestError("Only the person who created this task or is assigned to it can change it.");
+    return row;
+  }
+
+  /** What a member may start: this computer only, shared engines, shared accounts. */
+  #mayRun(params: { engine: EngineId; machineId?: string; accountId?: string }): void {
+    if (params.machineId !== undefined)
+      throw new RequestError("Only the owner can run work on another machine.");
+    if (LOGIN_ENGINES.includes(params.engine) && !this.#sharedEngines.includes(params.engine))
+      throw new RequestError("The owner has not shared this engine with the team.");
+    this.#mayUseAccount(params.accountId);
+  }
+
+  #mayUseAccount(accountId: string | undefined): void {
+    if (accountId !== undefined && !this.#db.sharedAccounts().has(accountId))
+      throw new RequestError("The owner has not shared this account with the team.");
+  }
+
+  #invited(userId: string, ownerRefusal: string): UserRow {
+    if (userId === OWNER_USER_ID) throw new RequestError(ownerRefusal);
+    const user = this.#users.get(userId);
+    if (!user) throw new RequestError("This person is no longer on the team.");
+    return user;
+  }
+}

@@ -8,6 +8,8 @@ import { z } from "zod";
 /** A paired device as clients see it: never its token, which only the device itself holds. */
 export const DeviceView = z.object({
   id: z.string(),
+  /** The user the device belongs to; it acts with that user's role. */
+  userId: z.string(),
   name: z.string(),
   pairedAt: z.iso.datetime(),
   /** The last request the device's token opened, to the minute. */
@@ -39,11 +41,14 @@ export const RemoteView = z.object({
     .object({
       code: z.string(),
       expiresAt: z.iso.datetime(),
+      /** The user the paired device will belong to: the owner, or the user an invite created. */
+      userId: z.string(),
       /** The pairing page with the code, and that address as a QR code (SVG markup). */
       url: z.string(),
       qrSvg: z.string().optional(),
     })
     .optional(),
+  /** The owner gets every device; anyone else only their own. */
   devices: z.array(DeviceView),
   tunnels: z.object({
     /** Cloudflare's quick tunnel: a random public HTTPS address, started from the app. */
