@@ -109,10 +109,13 @@ function builtin(spec: BuiltinSpec): Provider {
   };
 }
 
-/** Claude Code's beta flags and identity, which Anthropic requires with subscription tokens. */
+/**
+ * Claude Code's beta flags and identity, which Anthropic requires with subscription tokens.
+ * Newer models refuse older client versions (`claude_code_version_too_old`); keep this current.
+ */
 const CLAUDE_SUBSCRIPTION_HEADERS = {
   "anthropic-beta": "claude-code-20250219,oauth-2025-04-20",
-  "user-agent": "claude-cli/2.1.32 (external, cli)",
+  "user-agent": "claude-cli/2.1.282 (external, cli)",
   "x-app": "cli",
 };
 
