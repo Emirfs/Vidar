@@ -1,19 +1,25 @@
+import { join } from "node:path";
 import type { Engine } from "@cockpit/engines";
+import type { WhatsAppLink, WhatsAppLinkEvents } from "@cockpit/gateways";
 import type { Llm, SecretStore } from "@cockpit/llm";
 import {
+  type Ack,
   ClientMessage,
   type ClientRequest,
   type EngineInfo,
+  type GatewayId,
   PROTOCOL_VERSION,
   parseFrame,
   type ServiceMessage,
   type ServiceStatus,
   type WorkspaceState,
 } from "@cockpit/protocol";
+import type { ToolboxOptions } from "@cockpit/voice";
 import type { Server, ServerWebSocket } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
 import { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
+import type { GatewayServices } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
 import type { Ledger } from "./ledger.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
@@ -21,6 +27,8 @@ import { RequestError, RunManager } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { TaskManager } from "./tasks.ts";
 import { TelegramChannel } from "./telegram.ts";
+import { VoiceService } from "./voice.ts";
+import { WhatsAppChannel } from "./whatsapp.ts";
 
 export interface ServiceOptions {
   /** 0 picks a free port (tests). */
@@ -35,10 +43,19 @@ export interface ServiceOptions {
   /** Where runs start when no folder is chosen: the user's home folder (a temp folder in tests). */
   homeDir: string;
   ledger: Ledger;
-  /** Where the Telegram bot token is kept: the OS credential store (memory in tests). */
+  /** Where gateway secrets are kept: the OS credential store (memory in tests). */
   secrets: SecretStore;
+  /** cockpit's data folder: WhatsApp's session and voice's programs and models live inside. */
+  dataDir: string;
   /** Telegram Bot API address and long-poll timeout; tests point them at a local fake. */
   telegram?: { apiBase?: string; pollSeconds?: number };
+  /** A fake Baileys link and a fake Graph API address, for tests. */
+  whatsapp?: {
+    baileys?: (events: WhatsAppLinkEvents, authDir: string) => WhatsAppLink;
+    cloudApiBase?: string;
+  };
+  /** Fixed programs for voice (tests use stubs); found on PATH or downloaded otherwise. */
+  voice?: Omit<ToolboxOptions, "dir">;
 }
 
 export interface RunningService {
@@ -72,7 +89,10 @@ export function startService({
   homeDir,
   ledger,
   secrets,
+  dataDir,
   telegram: telegramOptions,
+  whatsapp: whatsappOptions,
+  voice: voiceOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
@@ -91,7 +111,10 @@ export function startService({
     uptimeMs: Date.now() - startedAt.getTime(),
     database: { schemaVersion: db.schemaVersion, workspaces: db.countWorkspaces() },
     clients: greetedClients,
-    gateways: telegram.configured ? ["telegram"] : [],
+    gateways: [
+      ...(telegram.configured ? ["telegram" as const] : []),
+      ...(whatsapp.configured ? ["whatsapp" as const] : []),
+    ],
   });
 
   /** Kept in memory: every state frame carries it, and only `layout_set` changes it. */
@@ -114,6 +137,8 @@ export function startService({
       spendToday: ledger.spendToday(),
       schedules: scheduler.views(),
       telegram: telegram.view(),
+      whatsapp: whatsapp.view(),
+      voice: voice.view(),
       tasks: tasks.views(),
       inbox: inbox.items(),
       inboxUnread: inbox.unread(),
@@ -159,8 +184,8 @@ export function startService({
     {
       event: (runId, stored) => {
         publish({ type: "run_event", runId, ...stored });
-        // Telegram first: it asks the scheduler whether a run's result is a schedule's to report.
-        telegram.runEvent(runId, stored.event);
+        // Gateways first: they ask the scheduler whether a run's result is a schedule's to report.
+        for (const gateway of gateways()) gateway.runEvent(runId, stored.event);
         scheduler.runEvent(runId, stored.event);
         tasks.runEvent(runId, stored.event);
         inbox.runEvent(runId, stored.event);
@@ -179,20 +204,20 @@ export function startService({
     {
       message: (chatId, message) => {
         publish({ type: "chat_message", chatId, message });
-        telegram.chatMessage(chatId, message);
+        for (const gateway of gateways()) gateway.chatMessage(chatId, message);
         scheduler.chatMessage(chatId, message);
         inbox.chatMessage(chatId, message);
       },
       delta: (chatId, text) => {
         publish({ type: "chat_delta", chatId, text });
-        telegram.chatDelta(chatId, text);
+        for (const gateway of gateways()) gateway.chatDelta(chatId, text);
       },
       deleted: (chatId) => {
         publish({ type: "chat_deleted", chatId });
         inbox.chatDeleted(chatId);
       },
       status: (chatId, chatStatus) => {
-        telegram.chatStatus(chatId, chatStatus);
+        for (const gateway of gateways()) gateway.chatStatus(chatId, chatStatus);
         scheduler.chatStatus(chatId, chatStatus);
       },
       changed: publishState,
@@ -205,7 +230,9 @@ export function startService({
     llm,
     {
       changed: publishState,
-      added: (item) => telegram.inboxItem(item),
+      added: (item) => {
+        for (const gateway of gateways()) gateway.inboxItem(item);
+      },
     },
     ledger.budgets(),
   );
@@ -233,23 +260,32 @@ export function startService({
     },
   );
 
-  const telegram = new TelegramChannel({
+  const gatewayChanged = () => {
+    publishState();
+    publish({ type: "status", status: status() });
+  };
+  const voice = new VoiceService(db, { dir: join(dataDir, "voice"), ...voiceOptions }, publishState);
+  const services: GatewayServices = {
     db,
-    secrets,
-    llm,
     runs,
     chats,
     ledger,
     scheduler,
+    voice,
     homeDir,
     version,
     startedAt,
-    changed: () => {
-      publishState();
-      publish({ type: "status", status: status() });
-    },
-    ...telegramOptions,
+  };
+  const telegram = new TelegramChannel({ services, secrets, changed: gatewayChanged, ...telegramOptions });
+  const whatsapp = new WhatsAppChannel({
+    services,
+    secrets,
+    dir: join(dataDir, "whatsapp"),
+    changed: gatewayChanged,
+    ...whatsappOptions,
   });
+  const gateways = () => [telegram.gateway, whatsapp.gateway];
+  const channel = (id: GatewayId) => (id === "telegram" ? telegram : whatsapp);
 
   ledger.onChange = () => {
     publishState();
@@ -275,11 +311,11 @@ export function startService({
     publishState();
   });
 
-  /** Runs one request; returns the id of what it created, if anything. */
+  /** Runs one request; returns the id of what it created, or what a voice request answers. */
   const handle = async (
     ws: ServerWebSocket<Connection>,
     request: ClientRequest,
-  ): Promise<string | undefined> => {
+  ): Promise<string | Pick<Ack, "text" | "audio"> | undefined> => {
     switch (request.type) {
       case "project_add": {
         const project = newProject(request.path, db.listProjects());
@@ -406,18 +442,41 @@ export function startService({
       case "telegram_remove":
         await telegram.remove();
         return undefined;
-      case "telegram_pair":
-        telegram.pair();
+      case "gateway_pair":
+        channel(request.gateway).pair();
         return undefined;
-      case "telegram_unpair":
-        telegram.unpair();
+      case "gateway_unpair":
+        channel(request.gateway).unpair();
         return undefined;
-      case "telegram_test":
-        await telegram.test();
+      case "gateway_test":
+        await channel(request.gateway).gateway.test();
         return undefined;
-      case "telegram_notify":
-        telegram.setNotify(request.notify);
+      case "gateway_notify":
+        channel(request.gateway).setNotify(request.notify);
         return undefined;
+      case "gateway_voice_replies":
+        channel(request.gateway).setVoiceReplies(request.on);
+        return undefined;
+      case "whatsapp_connect":
+        await whatsapp.connect(request.connect);
+        return undefined;
+      case "whatsapp_remove":
+        await whatsapp.remove();
+        return undefined;
+      case "voice_set":
+        voice.set(request);
+        return undefined;
+      case "voice_prepare":
+        await voice.prepare();
+        return undefined;
+      case "voice_transcribe":
+        return { text: await voice.transcribe(Buffer.from(request.audio, "base64"), request.mime) };
+      case "voice_speak": {
+        const spoken = await voice.speak(request.text);
+        return { audio: { mime: spoken.mime, data: Buffer.from(spoken.bytes).toString("base64") } };
+      }
+      case "voice_test":
+        return { text: await voice.test() };
       case "schedule_set":
         scheduler.set(request.schedule);
         return undefined;
@@ -451,11 +510,15 @@ export function startService({
     hostname: "127.0.0.1",
     port,
     fetch(request, server) {
+      // Meta's webhook for the WhatsApp Cloud API; it reaches this loopback address through a tunnel.
+      if (new URL(request.url).pathname === whatsapp.webhookPath()) return whatsapp.handleWebhook(request);
       if (server.upgrade(request, { data: { greeted: false, rawRuns: new Set(), logins: new Set() } }))
         return undefined;
       return new Response("cockpit service: connect over WebSocket", { status: 426 });
     },
     websocket: {
+      // A recording from the mic button arrives as one base64 frame.
+      maxPayloadLength: 24 * 1024 * 1024,
       async message(ws, raw) {
         const message = typeof raw === "string" ? parseFrame(ClientMessage, raw) : undefined;
         if (!message) {
@@ -492,8 +555,13 @@ export function startService({
           return;
         }
         try {
-          const createdId = await handle(ws, message);
-          send(ws, { type: "ack", id: message.id, ok: true, createdId });
+          const result = await handle(ws, message);
+          send(ws, {
+            type: "ack",
+            id: message.id,
+            ok: true,
+            ...(typeof result === "string" ? { createdId: result } : result),
+          });
         } catch (error) {
           if (!(error instanceof RequestError)) console.error(`Request ${message.type} failed:`, error);
           const text = error instanceof RequestError ? error.message : "The service hit an unexpected error.";
@@ -513,14 +581,17 @@ export function startService({
 
   // Started once the server exists: both may publish frames at once.
   scheduler.start();
+  voice.start();
   void telegram.start();
+  void whatsapp.start();
 
   return {
     port: server.port ?? port,
     stop: async () => {
       logins.cancelAll();
       scheduler.stop();
-      await telegram.stop();
+      voice.stop();
+      await Promise.all([telegram.stop(), whatsapp.stop()]);
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
       await server.stop(true);
     },

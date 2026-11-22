@@ -2944,6 +2944,67 @@ h1 {
   cursor: pointer;
 }
 
+.warning-note {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+}
+
+.qr-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.qr-box p {
+  flex: 1 1 220px;
+  margin: 0;
+}
+
+/* A QR code needs a light quiet zone in either theme. */
+.qr-image {
+  width: 220px;
+  height: 220px;
+  padding: 8px;
+  border-radius: var(--radius-card);
+  background: #ffffff;
+}
+
+.cloud-form {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.voice-block {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.voice-block select {
+  width: auto;
+  max-width: 360px;
+}
+
+.download-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.download-line progress {
+  flex: 0 1 220px;
+}
+
+.mic-button.mic-recording {
+  color: var(--negative);
+}
+
 /* Board, tasks and inbox */
 
 .title-actions select {

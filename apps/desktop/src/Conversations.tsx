@@ -6,10 +6,12 @@ import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import {
   ChatIcon,
   EditIcon,
+  MicIcon,
   MoreIcon,
   NewTabIcon,
   SplitDownIcon,
   SplitRightIcon,
+  StopIcon,
   TrashIcon,
 } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
@@ -18,6 +20,7 @@ import { type Nav, useNav } from "./nav.tsx";
 import { CARD_EVENTS, type CardHost, EventCard, type EventIndex, indexEvents, Plan } from "./RunView.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
 import { ENGINE_LABEL, folderLabel, runPlace, StatusMark, useAction } from "./ui.tsx";
+import { type Speaker, useRecorder, useSpeaker } from "./voice.ts";
 
 /** The model the last chat was started or continued with, offered first for a new chat. */
 const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
@@ -341,11 +344,13 @@ function MessageView({
   components,
   host,
   index,
+  speaker,
 }: {
   message: ChatMessage;
   components: Components;
   host: CardHost;
   index: EventIndex;
+  speaker: Speaker;
 }) {
   switch (message.role) {
     case "user":
@@ -372,6 +377,18 @@ function MessageView({
               onClick={() => void navigator.clipboard.writeText(message.text)}
             >
               Copy
+            </button>
+            <button
+              type="button"
+              className="link-button"
+              disabled={speaker.loading === String(message.seq)}
+              onClick={() => void speaker.speak(String(message.seq), message.text)}
+            >
+              {speaker.playing === String(message.seq)
+                ? "Stop reading"
+                : speaker.loading === String(message.seq)
+                  ? "Preparing…"
+                  : "Read aloud"}
             </button>
           </div>
         </li>
@@ -453,6 +470,10 @@ function Composer({
   const [model, setModel] = useState(initialModel);
   const [accountId, setAccountId] = useState(chat?.accountId ?? "");
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const recorder = useRecorder((heard) => {
+    setText((now) => (now.trim() ? `${now.trimEnd()} ${heard}` : heard));
+    textRef.current?.focus();
+  });
   // Waiting on an approval or a question counts too: the agent's turn is not over.
   const working = chat !== undefined && chat.status !== "idle";
 
@@ -532,12 +553,30 @@ function Composer({
             ))}
           </select>
         )}
-        {(send.error ?? stop.error) && (
+        {(send.error ?? stop.error ?? recorder.error) && (
           <span className="inline-error" role="alert">
-            {send.error ?? stop.error}
+            {send.error ?? stop.error ?? recorder.error}
           </span>
         )}
-        <span className="chat-composer-hint muted">Enter to send · Shift+Enter for a new line</span>
+        <span className="chat-composer-hint muted">
+          {recorder.state === "recording"
+            ? "Listening… press the square to stop"
+            : recorder.state === "transcribing"
+              ? "Turning speech into text on this computer…"
+              : "Enter to send · Shift+Enter for a new line"}
+        </span>
+        <IconButton
+          label={recorder.state === "recording" ? "Stop recording" : "Speak instead of typing"}
+          tipSide="above"
+          className={recorder.state === "recording" ? "mic-button mic-recording" : "mic-button"}
+          pressed={recorder.state === "recording"}
+          onClick={() => {
+            if (recorder.state === "recording") recorder.stop();
+            else if (recorder.state === "idle") void recorder.start();
+          }}
+        >
+          {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
+        </IconButton>
         {working ? (
           <button
             type="button"
@@ -570,6 +609,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
   const events = useMemo(() => (messages ?? []).flatMap((m) => (m.event ? [m.event] : [])), [messages]);
   const index = useMemo(() => indexEvents(events), [events]);
   const plan = events.findLast((event) => event.kind === "todo");
+  const speaker = useSpeaker();
 
   useEffect(() => {
     openChat(chat.id);
@@ -606,6 +646,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
               components={components}
               host={host}
               index={index}
+              speaker={speaker}
             />
           ))}
           {chat.status === "working" && (
@@ -622,6 +663,11 @@ function Conversation({ chat }: { chat: ChatSummary }) {
                   Working…
                 </p>
               )}
+            </li>
+          )}
+          {speaker.error && (
+            <li className="timeline-error" role="alert">
+              {speaker.error}
             </li>
           )}
         </ol>

@@ -1,4 +1,5 @@
 /** Fakes and a WebSocket client for the service's tests: engines, accounts and models without real agents. */
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Engine, RunSink } from "@cockpit/engines";
 import type { Account, AssistantMessage, CallRequest, Llm, ModelCall } from "@cockpit/llm";
@@ -26,7 +27,9 @@ export function startTestService(
   db: ServiceDatabase,
   dir: string,
   model: FakeModel,
-  options: Pick<ServiceOptions, "telegram"> & { secrets?: ServiceOptions["secrets"] } = {},
+  options: Pick<ServiceOptions, "telegram" | "whatsapp" | "voice"> & {
+    secrets?: ServiceOptions["secrets"];
+  } = {},
 ): { service: RunningService; ledger: Ledger } {
   const accounts = fakeLlm(model);
   const ledger = new Ledger(db, accounts, [
@@ -43,7 +46,11 @@ export function startTestService(
     homeDir: dir,
     ledger,
     secrets: options.secrets ?? memorySecretStore(),
+    dataDir: join(dir, "data"),
     ...(options.telegram ? { telegram: options.telegram } : {}),
+    ...(options.whatsapp ? { whatsapp: options.whatsapp } : {}),
+    // Without stubs, voice finds nothing: no real PowerShell, ffmpeg or whisper runs in a test.
+    voice: options.voice ?? { platform: "linux", which: () => null },
   });
   return { service, ledger };
 }
@@ -257,4 +264,52 @@ export async function connect(port: number) {
     closed: closed.promise,
   };
   return client;
+}
+
+/**
+ * Stub programs for voice, as Bun scripts in `dir`: "PowerShell" writes `SPOKEN:<text>` as the WAV, "ffmpeg"
+ * copies its input with a `converted:` mark, and "whisper" hears whatever follows `SPOKEN:` in its input.
+ * So audio made of the bytes `SPOKEN:hello` transcribes to "hello", and speaking then transcribing round-trips.
+ * The base model is put in place, so nothing downloads.
+ */
+export function voiceStubs(dir: string): NonNullable<ServiceOptions["voice"]> {
+  mkdirSync(join(dir, "stubs"), { recursive: true });
+  const stub = (name: string, body: string) => {
+    const path = join(dir, "stubs", `${name}.ts`);
+    writeFileSync(
+      path,
+      [
+        `import { readFileSync, writeFileSync } from "node:fs";`,
+        `const args = process.argv.slice(2);`,
+        `const after = (flag: string) => args[args.indexOf(flag) + 1] ?? "";`,
+        body,
+      ].join("\n"),
+    );
+    return [process.execPath, path];
+  };
+  const models = join(dir, "data", "voice", "models");
+  mkdirSync(models, { recursive: true });
+  writeFileSync(join(models, "ggml-base.bin"), "");
+  return {
+    platform: "win32",
+    which: () => null,
+    ffmpeg: stub(
+      "ffmpeg",
+      `writeFileSync(args.at(-1) as string, "converted:" + readFileSync(after("-i"), "utf8"));`,
+    ),
+    whisper: stub(
+      "whisper",
+      `writeFileSync(after("-of") + ".txt", readFileSync(after("-f"), "utf8").split("SPOKEN:")[1] ?? "");`,
+    ),
+    powershell: stub(
+      "powershell",
+      `const script = Buffer.from(after("-EncodedCommand"), "base64").toString("utf16le");
+       if (script.includes("GetInstalledVoices")) console.log("Microsoft Zira Desktop\\ten-US");
+       else {
+         const path = /-LiteralPath '((?:[^']|'')+)'/.exec(script)?.[1]?.replaceAll("''", "'") ?? "";
+         const job = JSON.parse(readFileSync(path, "utf8"));
+         writeFileSync(job.out, "SPOKEN:" + job.text);
+       }`,
+    ),
+  };
 }

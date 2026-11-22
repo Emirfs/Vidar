@@ -5,7 +5,15 @@
  */
 import { z } from "zod";
 import { ChatMessage, ChatSummary } from "./chats.ts";
-import { TelegramNotify, TelegramView } from "./gateways.ts";
+import {
+  GatewayId,
+  GatewayNotify,
+  TelegramView,
+  VoiceView,
+  WhatsAppConnect,
+  WhatsAppView,
+  WhisperModel,
+} from "./gateways.ts";
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { EngineId, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
@@ -21,7 +29,7 @@ export * from "./schedules.ts";
 export * from "./tasks.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -180,13 +188,38 @@ export const BudgetRemove = request("budget_remove", { budgetId: z.string() });
 export const TelegramSetToken = request("telegram_set_token", { token: z.string().trim().min(1) });
 /** Stops the gateway and deletes the token and the pairing. */
 export const TelegramRemove = request("telegram_remove", {});
-/** Opens a one-time pairing code, shown in `state.telegram`; the first private chat that sends it is paired. */
-export const TelegramPair = request("telegram_pair", {});
-/** Forgets the paired chat. */
-export const TelegramUnpair = request("telegram_unpair", {});
-/** Sends a test message to the paired chat. */
-export const TelegramTest = request("telegram_test", {});
-export const TelegramNotifySet = request("telegram_notify", { notify: TelegramNotify });
+/** Opens a one-time pairing code, shown in the gateway's view; the first private chat that sends it is paired. */
+export const GatewayPair = request("gateway_pair", { gateway: GatewayId });
+/** Forgets the paired chat (WhatsApp through Baileys falls back to the account's own chat). */
+export const GatewayUnpair = request("gateway_unpair", { gateway: GatewayId });
+/** Sends a test message to the gateway's owner. */
+export const GatewayTest = request("gateway_test", { gateway: GatewayId });
+export const GatewayNotifySet = request("gateway_notify", { gateway: GatewayId, notify: GatewayNotify });
+/** Answers to messages from the gateway also come as voice notes, or stop doing so. */
+export const GatewayVoiceReplies = request("gateway_voice_replies", { gateway: GatewayId, on: z.boolean() });
+/**
+ * Connects WhatsApp with an adapter. Baileys starts linking (a QR code appears in `state.whatsapp`); the
+ * Cloud API is checked with Meta first, then its secrets go to the credential store.
+ */
+export const WhatsAppConnectRequest = request("whatsapp_connect", { connect: WhatsAppConnect });
+/** Stops WhatsApp, unlinks Baileys' session or deletes the Cloud API's secrets, and forgets the owner. */
+export const WhatsAppRemove = request("whatsapp_remove", {});
+/** Chooses the whisper model and the Windows voice (empty: the system's default voice). */
+export const VoiceSet = request("voice_set", {
+  model: WhisperModel.optional(),
+  voice: z.string().optional(),
+});
+/** Downloads whatever speech to text still misses (ffmpeg, whisper.cpp, the model); progress in `state.voice`. */
+export const VoicePrepare = request("voice_prepare", {});
+/** Turns recorded audio (base64) into text; the ack's `text` holds it. Downloads what is missing first. */
+export const VoiceTranscribe = request("voice_transcribe", {
+  audio: z.string().min(1).max(16_000_000),
+  mime: z.string(),
+});
+/** Speaks text with the chosen Windows voice; the ack's `audio` holds it (OGG/Opus, or WAV without ffmpeg). */
+export const VoiceSpeak = request("voice_speak", { text: z.string().trim().min(1).max(20_000) });
+/** Speaks a sentence and transcribes it again; the ack's `text` is what whisper heard. */
+export const VoiceTest = request("voice_test", {});
 /** Adds a schedule, or replaces the one with the same id. A spec the service cannot read is refused. */
 export const ScheduleSet = request("schedule_set", { schedule: Schedule });
 export const ScheduleRemove = request("schedule_remove", { scheduleId: z.string() });
@@ -248,10 +281,18 @@ export const ClientMessage = z.discriminatedUnion("type", [
   BudgetRemove,
   TelegramSetToken,
   TelegramRemove,
-  TelegramPair,
-  TelegramUnpair,
-  TelegramTest,
-  TelegramNotifySet,
+  GatewayPair,
+  GatewayUnpair,
+  GatewayTest,
+  GatewayNotifySet,
+  GatewayVoiceReplies,
+  WhatsAppConnectRequest,
+  WhatsAppRemove,
+  VoiceSet,
+  VoicePrepare,
+  VoiceTranscribe,
+  VoiceSpeak,
+  VoiceTest,
   ScheduleSet,
   ScheduleRemove,
   ScheduleRunNow,
@@ -277,8 +318,8 @@ export const ServiceStatus = z.object({
     workspaces: z.number().int().nonnegative(),
   }),
   clients: z.number().int().nonnegative(),
-  /** Messaging gateways that have a token configured, e.g. `telegram`. */
-  gateways: z.array(z.string()),
+  /** Messaging gateways that are set up, e.g. `telegram`, `whatsapp`. */
+  gateways: z.array(GatewayId),
 });
 export type ServiceStatus = z.infer<typeof ServiceStatus>;
 
@@ -311,6 +352,10 @@ export const AckMessage = z.object({
   error: z.string().optional(),
   /** Set by `run_start`, `task_start`, `project_add`, `account_login` and `chat_create`: the id of what was created. */
   createdId: z.string().optional(),
+  /** Set by `voice_transcribe` and `voice_test`: what was heard. */
+  text: z.string().optional(),
+  /** Set by `voice_speak`: the spoken text, base64. */
+  audio: z.object({ mime: z.string(), data: z.string() }).optional(),
 });
 export type Ack = z.infer<typeof AckMessage>;
 
@@ -411,6 +456,8 @@ export const WorkspaceState = z.object({
   /** Every schedule with its next fire time and last fires, ordered by name. */
   schedules: z.array(ScheduleView),
   telegram: TelegramView,
+  whatsapp: WhatsAppView,
+  voice: VoiceView,
   /** Every task with its runs, newest change first. */
   tasks: z.array(TaskView),
   /** Items still in the inbox, newest first, then the most recently archived ones. */

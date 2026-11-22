@@ -13,6 +13,8 @@ export interface FakeMessage {
   replyTo?: number;
   /** How often it was edited after it was sent. */
   edits: number;
+  /** The OGG bytes of a voice note the bot sent. */
+  voice?: Uint8Array;
 }
 
 export const FAKE_BOT: TelegramUser = {
@@ -32,6 +34,8 @@ export class FakeTelegram {
   readonly answered: { id: string; text?: string }[] = [];
   /** Every call the bot made, in order. */
   readonly calls: { method: string; body: Body }[] = [];
+  /** Files the bot may download (voice notes from `sayVoice`), by file id. */
+  readonly files = new Map<string, Uint8Array>();
   readonly #server: Server<undefined>;
   readonly #queue: TelegramUpdate[] = [];
   #nextUpdate = 1;
@@ -50,6 +54,23 @@ export class FakeTelegram {
 
   get url(): string {
     return `http://127.0.0.1:${this.#server.port}`;
+  }
+
+  /** A voice note from someone in their private chat with the bot; returns the message id. */
+  sayVoice(from: { id: number; first_name: string }, audio: Uint8Array): number {
+    const messageId = this.#nextMessage++;
+    const fileId = `voice${messageId}`;
+    this.files.set(fileId, audio);
+    this.#push({
+      message: {
+        message_id: messageId,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: from.id, type: "private", first_name: from.first_name },
+        from: { ...from, is_bot: false },
+        voice: { file_id: fileId, duration: 1, mime_type: "audio/ogg" },
+      },
+    });
+    return messageId;
   }
 
   /** Text from someone in their private chat with the bot; returns the message id. */
@@ -127,18 +148,34 @@ export class FakeTelegram {
   }
 
   async #handle(request: Request): Promise<Response> {
-    const match = /^\/bot([^/]+)\/(\w+)$/.exec(new URL(request.url).pathname);
+    const path = new URL(request.url).pathname;
+    const file = /^\/file\/bot([^/]+)\/voice\/(\w+)\.oga$/.exec(path);
+    if (file && file[1] === this.token) {
+      const bytes = this.files.get(file[2] as string);
+      return bytes ? new Response(bytes) : new Response("", { status: 404 });
+    }
+    const match = /^\/bot([^/]+)\/(\w+)$/.exec(path);
     if (!match || match[1] !== this.token) {
       return Response.json({ ok: false, error_code: 401, description: "Unauthorized" }, { status: 401 });
     }
     const method = match[2] as string;
-    const body = (await request.json().catch(() => ({}))) as Body;
+    const body = (request.headers.get("content-type") ?? "").includes("multipart/form-data")
+      ? await this.#form(request)
+      : ((await request.json().catch(() => ({}))) as Body);
     this.calls.push({ method, body });
     try {
       return Response.json({ ok: true, result: await this.#answer(method, body) });
     } finally {
       this.#changed?.();
     }
+  }
+
+  /** A multipart upload as a body: text fields as strings, files as bytes. */
+  async #form(request: Request): Promise<Body> {
+    const body: Body = {};
+    for (const [key, value] of await request.formData())
+      body[key] = typeof value === "string" ? value : new Uint8Array(await value.arrayBuffer());
+    return body;
   }
 
   async #answer(method: string, body: Body): Promise<unknown> {
@@ -182,6 +219,20 @@ export class FakeTelegram {
           message.edits++;
         }
         return true;
+      }
+      case "getFile":
+        return { file_id: String(body.file_id), file_path: `voice/${String(body.file_id)}.oga` };
+      case "sendVoice": {
+        const messageId = this.#nextMessage++;
+        this.messages.set(messageId, {
+          chatId: Number(body.chat_id),
+          messageId,
+          text: "",
+          keyboard: [],
+          edits: 0,
+          voice: body.voice as Uint8Array,
+        });
+        return { message_id: messageId, date: 0, chat: { id: Number(body.chat_id), type: "private" } };
       }
       case "answerCallbackQuery":
         this.answered.push({

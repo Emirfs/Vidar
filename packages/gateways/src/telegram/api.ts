@@ -34,6 +34,17 @@ export interface TelegramMessage {
   from?: TelegramUser;
   text?: string;
   reply_to_message?: TelegramMessage;
+  /** A voice note recorded in Telegram (OGG/Opus). */
+  voice?: TelegramFile & { duration: number; mime_type?: string };
+  /** An audio file sent as music; transcribed like a voice note. */
+  audio?: TelegramFile & { duration: number; mime_type?: string };
+}
+
+/** A file on Telegram's servers; `getFile` tells where to download it. */
+export interface TelegramFile {
+  file_id: string;
+  file_size?: number;
+  file_path?: string;
 }
 
 export interface TelegramCallbackQuery {
@@ -112,14 +123,16 @@ export class TelegramApi {
     return this.#token ? text.replaceAll(this.#token, "<token>") : text;
   }
 
-  async call<T>(method: string, params: object = {}, signal?: AbortSignal): Promise<T> {
+  /** Calls a method with a JSON body, or with a multipart form when a file is uploaded. */
+  async call<T>(method: string, params: object | FormData = {}, signal?: AbortSignal): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       let response: Response;
       try {
         response = await fetch(`${this.#base}/bot${this.#token}/${method}`, {
           method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(params),
+          ...(params instanceof FormData
+            ? { body: params }
+            : { headers: { "content-type": "application/json" }, body: JSON.stringify(params) }),
           signal,
         });
       } catch (error) {
@@ -220,5 +233,31 @@ export class TelegramApi {
 
   async setMyCommands(commands: readonly { command: string; description: string }[]): Promise<void> {
     await this.call("setMyCommands", { commands });
+  }
+
+  /** Downloads a file a message carries (at most 20 MB through the Bot API). */
+  async download(fileId: string): Promise<Uint8Array> {
+    const file = await this.call<TelegramFile>("getFile", { file_id: fileId });
+    if (!file.file_path) throw new TelegramError("Telegram did not say where the file is.", 0);
+    let response: Response;
+    try {
+      response = await fetch(`${this.#base}/file/bot${this.#token}/${file.file_path}`);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new TelegramError(this.redact(`Telegram is not reachable: ${reason}`), 0);
+    }
+    if (!response.ok)
+      throw new TelegramError(`Downloading the file failed (${response.status}).`, response.status);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  /** Sends an OGG/Opus file as a voice note. */
+  sendVoice(chatId: number, ogg: Uint8Array, options: { replyTo?: number } = {}): Promise<TelegramMessage> {
+    const form = new FormData();
+    form.set("chat_id", String(chatId));
+    form.set("voice", new Blob([ogg], { type: "audio/ogg" }), "voice.ogg");
+    if (options.replyTo !== undefined)
+      form.set("reply_parameters", JSON.stringify({ message_id: options.replyTo }));
+    return this.call("sendVoice", form);
   }
 }

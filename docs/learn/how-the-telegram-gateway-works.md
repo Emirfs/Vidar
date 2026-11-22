@@ -28,8 +28,11 @@ chat that sends the right code becomes the only one the bot listens to. Messages
 any other chat are dropped without a reply (ADR 0011).
 
 ## 4. What cockpit tells you
-The service passes every run event and chat message to the gateway as well as to the windows
-(`apps/service/src/server.ts`). The gateway turns some of them into messages:
+The service passes every run event and chat message to every gateway as well as to the windows
+(`apps/service/src/server.ts`). What to say is decided by `Gateway` (`apps/service/src/gateway.ts`), the
+same for Telegram and WhatsApp; `TelegramChannel` (`apps/service/src/telegram.ts`) only runs the bot and
+gives `Gateway` Telegram's side of the conversation, buttons and edits included. `Gateway` turns some
+events into messages:
 
 - **Approvals and questions** come with buttons (Allow / Deny, or the question's options). A press arrives
   as a `callback_query`; the gateway calls the same `answer`/`reply` as the app's buttons, so the run goes
@@ -53,6 +56,8 @@ Telegram's 4096-character limit is split at a paragraph, line or word break.
 - Any other message (or `/ask <text>`) goes to cockpit's agent in a chat of its own, with every tool and
   the same approvals. The answer streams back into one message, edited at most every 1.5 seconds (Telegram
   allows about one edit per second). `/new` starts a fresh chat with the next message.
+- A **voice note** is turned into text on this computer and handled like a typed message; with the voice
+  switch on, answers come back as voice notes too (see "How do voice notes become text and back?").
 
 ## Try it
 Open **Gateways** (sidebar or Ctrl+K), paste the token, press **Pair a chat**, and send the code from your

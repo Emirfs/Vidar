@@ -17,7 +17,7 @@ mkdirSync(dataDir, { recursive: true });
 
 const port = Number(process.env.COCKPIT_PORT ?? DEFAULT_SERVICE_PORT);
 const db = openDatabase(join(dataDir, "cockpit.db"));
-// Account secrets and the Telegram bot token, in the OS credential store under service "cockpit".
+// Account secrets and the gateways' secrets (Telegram, WhatsApp Cloud API), in the OS credential store under service "cockpit".
 const secrets = osSecretStore();
 const accounts = createLlm({ meta: db.accounts, secrets });
 const ledger = new Ledger(db, accounts, defaultLogRoots(homedir()));
@@ -31,6 +31,7 @@ const service = startService({
   projectRoots: projectRoots(),
   llm,
   homeDir: homedir(),
+  dataDir,
   ledger,
   secrets,
 });
