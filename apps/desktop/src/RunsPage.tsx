@@ -1,6 +1,6 @@
-import type { PendingApproval, RunSummary } from "@cockpit/protocol";
+import type { RunSummary } from "@cockpit/protocol";
 import { useNav } from "./nav.tsx";
-import { useStore } from "./store.tsx";
+import { type Request, useStore } from "./store.tsx";
 import {
   ENGINE_LABEL,
   formatCost,
@@ -14,33 +14,31 @@ import {
   useAction,
 } from "./ui.tsx";
 
-/** Allow / Deny for one pending approval, answered in place without opening the run. */
-export function ApprovalButtons({ runId, approval }: { runId: string; approval: PendingApproval }) {
+/** Allow / Deny for one pending approval, answered in place; `answer` builds the run's or chat's request. */
+export function ApprovalButtons({ answer }: { answer: (allow: boolean) => Request }) {
   const { request } = useStore();
-  const answer = useAction((allow: boolean) =>
-    request({ type: "run_answer", runId, approvalId: approval.approvalId, allow }),
-  );
+  const send = useAction((allow: boolean) => request(answer(allow)));
   return (
     <div className="approval-actions">
       <button
         type="button"
         className="button button-primary button-small"
-        disabled={answer.busy}
-        onClick={() => answer.trigger(true)}
+        disabled={send.busy}
+        onClick={() => send.trigger(true)}
       >
         Allow
       </button>
       <button
         type="button"
         className="button button-secondary button-small"
-        disabled={answer.busy}
-        onClick={() => answer.trigger(false)}
+        disabled={send.busy}
+        onClick={() => send.trigger(false)}
       >
         Deny
       </button>
-      {answer.error && (
+      {send.error && (
         <span className="inline-error" role="alert">
-          {answer.error}
+          {send.error}
         </span>
       )}
     </div>
@@ -79,7 +77,14 @@ export function RunRow({ run }: { run: RunSummary }) {
           <span className="approval-line">
             <strong>{approval.tool}</strong> <code>{approval.summary.split("\n", 1)[0]}</code>
           </span>
-          <ApprovalButtons runId={run.id} approval={approval} />
+          <ApprovalButtons
+            answer={(allow) => ({
+              type: "run_answer",
+              runId: run.id,
+              approvalId: approval.approvalId,
+              allow,
+            })}
+          />
         </div>
       )}
     </li>

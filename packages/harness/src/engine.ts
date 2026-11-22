@@ -1,4 +1,4 @@
-import type { Engine, RunHandle, RunSink, RunStart } from "@cockpit/engines";
+import type { Engine, RunHandle, RunSink } from "@cockpit/engines";
 import type {
   Account,
   AssistantMessage,
@@ -23,8 +23,9 @@ import {
   transcript,
 } from "./compaction.ts";
 import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./context.ts";
+import { closeOpenToolCalls, plainAssistant } from "./conversation.ts";
 import { ToolError } from "./paths.ts";
-import { helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
+import { chatPrompt, helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
 import { createTodo, renderTodo } from "./todo.ts";
@@ -37,10 +38,51 @@ export const MAX_CALLS_PER_TURN = 60;
 /** Model calls one helper agent may make before it must stop. */
 export const MAX_HELPER_CALLS = 40;
 const EVENT_OUTPUT_CHARS = 4096;
+const MODEL_REF = /^[^/\s]+\/\S+$/;
 
-/** One conversation the loop drives: the run's own agent, or a helper the `task` tool started. */
+/** How a session of the loop starts: as a run of the `cockpit` engine, or as a chat. */
+export interface AgentStart {
+  /** The run or chat id: the providers' session id (prompt caches) and what the ledger files calls under. */
+  sessionId: string;
+  /** Canonical absolute folder the tools work in; rules and skills are found from it. */
+  cwd: string;
+  /** `provider/modelId`. */
+  model?: string;
+  /** A specific account, or undefined for the provider's rotation. */
+  accountId?: string;
+  /** run: cockpit's coding agent · chat: the chat assistant. Only the system prompt differs. */
+  mode: "run" | "chat";
+  /** The first message: the session starts working on it at once. Without it the session starts idle. */
+  prompt?: string;
+  /** Earlier conversation the session continues, e.g. a chat's after the service restarted. */
+  history?: readonly Message[];
+}
+
+/** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
+export type ConversationChange =
+  | { kind: "message"; message: Message }
+  /** Compaction replaced the whole conversation with `messages`. */
+  | { kind: "compacted"; messages: Message[] };
+
+export interface AgentSink extends RunSink {
+  /** Text the main agent is writing in the current model call, as it arrives (chats show it live). */
+  delta?(text: string): void;
+  conversation?(change: ConversationChange): void;
+}
+
+export interface AgentHandle extends Required<RunHandle> {
+  /**
+   * Ends the current turn but keeps the session: open approvals and questions are denied, tools and the
+   * model call stop, the part of the answer already written is kept, and the session goes back to idle.
+   */
+  interrupt(): Promise<void>;
+  /** Model and account for the next model calls. */
+  setModel(model: string, accountId: string | undefined): void;
+}
+
+/** One conversation the loop drives: the session's own agent, or a helper the `task` tool started. */
 interface Agent {
-  /** A helper's name, which tags its events; undefined for the run's own agent. */
+  /** A helper's name, which tags its events; undefined for the session's own agent. */
   name?: string;
   system: string;
   messages: Message[];
@@ -70,29 +112,41 @@ function tagOf(agent: Agent): { agent?: string } {
   return agent.name === undefined ? {} : { agent: agent.name };
 }
 
-function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
+/** Runs the loop for one session (a run or a chat) until it is stopped. */
+export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): AgentHandle {
   let status: RunStatus = "starting";
+  /** The session is ending: nothing is emitted any more. */
   let stopping = false;
-  const abort = new AbortController();
+  /** The current turn is being ended by `interrupt()`; the session goes on. */
+  let interrupting = false;
+  const halted = (): boolean => stopping || interrupting;
+  /** Replaced after an interrupt: one controller per stretch of work, so the next turn starts unaborted. */
+  let abort = new AbortController();
   const approvals = new Map<string, (decision: ApprovalDecision) => void>();
   const questions = new Map<string, (answer: string | undefined) => void>();
   const inbox: string[] = [];
   /** Told to the model in front of the user's next message (e.g. that files were undone). */
   const notes: string[] = [];
-  const checkpoints = new Checkpoints(run.cwd);
+  const { cwd } = session;
+  const checkpoints = new Checkpoints(cwd);
   const toolContext: ToolContext = {
-    root: run.cwd,
-    signal: abort.signal,
+    root: cwd,
+    get signal() {
+      return abort.signal;
+    },
     beforeWrite: (path) => checkpoints.beforeWrite(path),
   };
-  const model = run.model?.trim() ?? "";
+  let model = session.model?.trim() ?? "";
+  let accountId = session.accountId;
   let lastModel: string | undefined;
   let turn = 0;
   let skills: readonly Skill[] = [];
   let promptContext: Promise<PromptContext> | undefined;
   let windowSize: Promise<number> | undefined;
   let undoing: Promise<unknown> = Promise.resolve();
-
+  /** Text the main agent has written in the current model call; kept as its answer when interrupted. */
+  let liveText = "";
+  const stoppedOutput = (): string => (interrupting ? "The user stopped this turn." : "The run was stopped.");
   const isFinal = (): boolean => FINAL_STATUSES.includes(status);
 
   const setStatus = (next: RunStatus, detail?: string): void => {
@@ -111,7 +165,7 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
 
   /** Back to working once nothing waits on the user any more. */
   const resumeIfAnswered = (): void => {
-    if (approvals.size === 0 && questions.size === 0 && status === "waiting" && !stopping)
+    if (approvals.size === 0 && questions.size === 0 && status === "waiting" && !halted())
       setStatus("working");
   };
 
@@ -168,7 +222,7 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
           };
         }
       }
-      if (abort.signal.aborted) return { ok: false, output: "The run was stopped." };
+      if (abort.signal.aborted) return { ok: false, output: stoppedOutput() };
       return await prepared.run();
     } catch (error) {
       // Unexpected failures (I/O, validation) go back to the model too: it can often recover.
@@ -209,9 +263,15 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
 
   /**
    * Streams what the model is writing (text, thinking) to the raw drawer while the call runs, so a slow
-   * model visibly makes progress. Batched: raw lines are frames, not characters.
+   * model visibly makes progress. Batched: raw lines are frames, not characters. A `live` call (the main
+   * agent's answer) also streams its text to `sink.delta` and keeps it in `liveText`.
    */
-  const forwardDeltas = async (call: ModelCall, agent: Agent): Promise<void> => {
+  const forwardDeltas = async (
+    call: ModelCall,
+    agent: Agent,
+    signal: AbortSignal,
+    live: boolean,
+  ): Promise<void> => {
     const prefix = agent.name === undefined ? "" : `[${agent.name}] `;
     let pending = "";
     let flushedAt = Date.now();
@@ -222,8 +282,14 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
     };
     try {
       for await (const event of call.events) {
+        // After an abort the answer is what was shown so far; late pieces would make it differ.
+        if (signal.aborted) break;
         if (event.type === "text_delta" || event.type === "thinking_delta") pending += event.delta;
         else if (event.type === "toolcall_end") pending += `\n[tool call: ${event.toolCall.name}]\n`;
+        if (live && event.type === "text_delta") {
+          liveText += event.delta;
+          sink.delta?.(event.delta);
+        }
         if (pending.length > 400 || Date.now() - flushedAt > 500) flush();
       }
     } catch {
@@ -232,36 +298,45 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
     flush();
   };
 
-  /** One model call with `context`; undefined when it failed (reported) or the run stops. */
-  const callModel = async (agent: Agent, context: Context): Promise<AssistantMessage | undefined> => {
+  /**
+   * One model call with `context`; undefined when it failed (reported) or the session stops. `live`
+   * marks the main agent's answer, whose text streams to the sink.
+   */
+  const callModel = async (
+    agent: Agent,
+    context: Context,
+    live = false,
+  ): Promise<AssistantMessage | undefined> => {
     const switches: string[] = [];
+    const { signal } = abort;
     const { promise: aborted, resolve: wake } = Promise.withResolvers<undefined>();
     const onAbort = (): void => wake(undefined);
-    abort.signal.addEventListener("abort", onAbort, { once: true });
-    if (abort.signal.aborted) onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+    if (live) liveText = "";
     let call: ModelCall;
     let message: AssistantMessage | undefined;
     try {
       call = llm.call({
         model,
-        ...(run.accountId === undefined ? {} : { accountId: run.accountId }),
+        ...(accountId === undefined ? {} : { accountId }),
         context,
-        signal: abort.signal,
-        sessionId: run.runId,
+        signal,
+        sessionId: session.sessionId,
         onSwitch: (from: Account, to: Account, reason: string) => {
           switches.push(`Account "${from.label}" hit a limit (${reason}); switched to "${to.label}".`);
         },
       });
-      void forwardDeltas(call, agent);
+      void forwardDeltas(call, agent, signal, live);
       // The abort wins even if the provider ignores the signal, so stop() never waits on the network.
       message = await Promise.race([call.result(), aborted]);
     } catch (error) {
-      if (!abort.signal.aborted) report(agent, `The model call failed: ${errorMessage(error)}`);
+      if (!signal.aborted) report(agent, `The model call failed: ${errorMessage(error)}`);
       return undefined;
     } finally {
-      abort.signal.removeEventListener("abort", onAbort);
+      signal.removeEventListener("abort", onAbort);
     }
-    if (message === undefined || message.stopReason === "aborted" || stopping) return undefined;
+    if (message === undefined || message.stopReason === "aborted" || halted()) return undefined;
     sink.raw(JSON.stringify(message));
 
     const account = call.account();
@@ -332,7 +407,14 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
     }
     const plan = agent.name === undefined && todo.items().length > 0 ? renderTodo(todo.items()) : undefined;
     agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan);
+    if (agent.name === undefined) sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
     emit({ kind: "compacted", messages: older.length, tokens, ...tagOf(agent) });
+  };
+
+  /** Adds a message to the agent's conversation; the main agent's changes are reported for storage. */
+  const keep = (agent: Agent, message: Message): void => {
+    agent.messages.push(message);
+    if (agent.name === undefined) sink.conversation?.({ kind: "message", message });
   };
 
   /**
@@ -345,15 +427,25 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
         const tokens = agent.compactFrom;
         agent.compactFrom = undefined;
         await compact(agent, tokens);
-        if (stopping) return undefined;
+        if (halted()) return undefined;
       }
-      const message = await callModel(agent, {
-        systemPrompt: agent.system,
-        messages: [...agent.messages],
-        tools: agent.tools.map((tool) => tool.definition),
-      });
-      if (message === undefined) return undefined;
-      agent.messages.push(message);
+      const live = agent.name === undefined;
+      const message = await callModel(
+        agent,
+        {
+          systemPrompt: agent.system,
+          messages: [...agent.messages],
+          tools: agent.tools.map((tool) => tool.definition),
+        },
+        live,
+      );
+      if (message === undefined) {
+        // A stopped answer stays as far as it got, as plain text: the user saw it, the model should too.
+        const partial = liveText.trim();
+        if (live && interrupting && partial !== "") keep(agent, plainAssistant(partial, Date.now()));
+        return undefined;
+      }
+      keep(agent, message);
       const tokens = promptTokens(message.usage);
       if (tokens > COMPACT_AT * (await contextWindow())) agent.compactFrom = tokens;
       const text = textOf(message);
@@ -367,8 +459,8 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
         return text;
       }
       for (const call of toolCalls) {
-        agent.messages.push(await executeToolCall(agent, call));
-        if (stopping) return undefined;
+        keep(agent, await executeToolCall(agent, call));
+        if (halted()) return undefined;
       }
     }
     report(
@@ -380,14 +472,12 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
     return undefined;
   };
 
-  /** Rules and skills of the folder, found once per run. */
+  /** Rules and skills of the folder, found once per session. */
   const prepare = (): Promise<PromptContext> => {
-    promptContext ??= Promise.all([findRules(run.cwd), findSkills(skillRoots(run.cwd))]).then(
-      ([rules, found]) => {
-        skills = found;
-        return { rules, skills: found };
-      },
-    );
+    promptContext ??= Promise.all([findRules(cwd), findSkills(skillRoots(cwd))]).then(([rules, found]) => {
+      skills = found;
+      return { rules, skills: found };
+    });
     return promptContext;
   };
 
@@ -400,13 +490,13 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
   const runHelper = async (task: HelperTask, write: boolean): Promise<string> => {
     const helper: Agent = {
       name: task.name,
-      system: helperPrompt(run.cwd, new Date(), await prepare(), { name: task.name, write }),
+      system: helperPrompt(cwd, new Date(), await prepare(), { name: task.name, write }),
       messages: [{ role: "user", content: task.prompt, timestamp: Date.now() }],
       tools: write ? helperTools.write : helperTools.read,
       maxCalls: MAX_HELPER_CALLS,
     };
     const answer = await runTurn(helper);
-    if (stopping) return "The run was stopped.";
+    if (halted()) return stoppedOutput();
     if (answer === undefined) return "The helper stopped without an answer (see the run's errors).";
     return answer === "" ? "The helper ended without writing an answer." : answer;
   };
@@ -414,7 +504,7 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
   const todo = createTodo((items) => emit({ kind: "todo", items: [...items] }));
   const main: Agent = {
     system: "",
-    messages: [],
+    messages: [...(session.history ?? [])],
     tools: [...TOOLS, todo.tool, askTool(askQuestion), taskTool(runHelper), loadSkill],
     maxCalls: MAX_CALLS_PER_TURN,
   };
@@ -438,18 +528,22 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
       // A message sent right after an undo must see the restored files.
       await undoing;
       const context = await prepare();
-      if (main.system === "") main.system = systemPrompt(run.cwd, new Date(), context);
-      for (let text = inbox.shift(); text !== undefined && !stopping; text = inbox.shift()) {
+      if (main.system === "") {
+        main.system = (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, new Date(), context);
+      }
+      for (let text = inbox.shift(); text !== undefined && !halted(); text = inbox.shift()) {
         turn++;
         const content = notes.length > 0 ? `${notes.splice(0).join("\n")}\n\n${text}` : text;
-        main.messages.push({ role: "user", content, timestamp: Date.now() });
+        // A turn stopped mid-tools (or a replayed history) may leave calls without results.
+        main.messages = closeOpenToolCalls(main.messages);
+        keep(main, { role: "user", content, timestamp: Date.now() });
         try {
           await runTurn(main);
         } finally {
           await closeTurn();
         }
       }
-      if (!stopping) setStatus("idle");
+      if (!halted()) setStatus("idle");
     } catch (error) {
       if (!stopping) {
         emit({ kind: "error", message: errorMessage(error) });
@@ -459,7 +553,7 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
   };
 
   sink.emit({ kind: "status", status });
-  const modelOk = /^[^/\s]+\/\S+$/.test(model);
+  let modelOk = MODEL_REF.test(model);
   if (!modelOk) {
     const message =
       model === ""
@@ -467,8 +561,10 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
         : `"${model}" is not a model reference; use provider/model, e.g. anthropic/claude-sonnet-4-5.`;
     sink.emit({ kind: "error", message });
     setStatus("failed", message);
+  } else if (session.prompt === undefined) {
+    setStatus("idle");
   } else {
-    inbox.push(run.prompt);
+    inbox.push(session.prompt);
     setStatus("working");
     driving = drive();
   }
@@ -502,6 +598,29 @@ function start(llm: Llm, run: RunStart, sink: RunSink): RunHandle {
           "Read them again before relying on what you saw.]",
       );
     },
+    async interrupt() {
+      if (isFinal() || stopping || interrupting || status === "idle") {
+        await driving;
+        return;
+      }
+      interrupting = true;
+      inbox.length = 0;
+      for (const settle of [...approvals.values()]) {
+        settle({ allow: false, message: "The user stopped this turn." });
+      }
+      for (const settle of [...questions.values()]) settle(undefined);
+      abort.abort();
+      await driving;
+      abort = new AbortController();
+      interrupting = false;
+      setStatus("idle");
+    },
+    setModel(next, nextAccount) {
+      model = next.trim();
+      accountId = nextAccount;
+      modelOk = MODEL_REF.test(model);
+      windowSize = undefined;
+    },
     async stop() {
       if (isFinal() || stopping) {
         await driving;
@@ -525,6 +644,18 @@ export function createCockpitEngine(llm: Llm): Engine {
     label: "cockpit",
     // Accounts are checked per model call; a run without a usable account reports it as an error.
     available: async () => ({ ok: true }),
-    start: (run, sink) => start(llm, run, sink),
+    start: (run, sink) =>
+      startAgent(
+        llm,
+        {
+          sessionId: run.runId,
+          cwd: run.cwd,
+          model: run.model,
+          accountId: run.accountId,
+          mode: "run",
+          prompt: run.prompt,
+        },
+        sink,
+      ),
   };
 }

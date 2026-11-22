@@ -166,6 +166,10 @@ export const MIGRATIONS: readonly string[] = [
      budget TEXT NOT NULL,
      created_at TEXT NOT NULL
    ) WITHOUT ROWID;`,
+  // 8: chats work in a folder like runs (NULL for chats from before: the home folder) and store the agent's
+  // events (tool calls, approvals, plan, checkpoints) as `event` rows, with the run event JSON in `event`.
+  `ALTER TABLE chats ADD COLUMN cwd TEXT;
+   ALTER TABLE chat_messages ADD COLUMN event TEXT;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -192,6 +196,8 @@ export interface ChatRow {
   title: string;
   model: string;
   accountId?: string;
+  /** Canonical folder the chat's agent works in; undefined for chats from before folders (home). */
+  cwd?: string;
   createdAt: string;
   updatedAt: string;
   inputTokens: number;
@@ -200,8 +206,13 @@ export interface ChatRow {
   costIsEstimate: boolean;
 }
 
-/** A stored chat message plus what only the service needs: the provider's message for replay. */
-export interface ChatMessageRow extends ChatMessage {
+/**
+ * A stored chat row: what clients see plus what only the service needs to replay the conversation to the
+ * model. `payload` holds the model's own message; `context` rows (tool results, compactions) hold only a
+ * payload. Clients never get either.
+ */
+export interface ChatMessageRow extends Omit<ChatMessage, "role"> {
+  role: ChatMessage["role"] | "context";
   payload?: unknown;
 }
 
@@ -256,7 +267,7 @@ export interface ServiceDatabase {
    */
   interruptLiveRuns(at: string): string[];
   insertChat(chat: ChatRow): void;
-  /** Writes title, model, account, update time and totals. */
+  /** Writes title, model, account, folder, update time and totals. */
   updateChat(chat: ChatRow): void;
   getChat(id: string): ChatRow | undefined;
   /** Newest message first. */
@@ -264,6 +275,8 @@ export interface ServiceDatabase {
   /** Deletes the chat and its messages. */
   deleteChat(id: string): void;
   appendChatMessage(chatId: string, message: ChatMessageRow): void;
+  /** Replaces a stored message's payload, e.g. the user's message as the model got it. */
+  setChatMessagePayload(chatId: string, seq: number, payload: unknown): void;
   listChatMessages(chatId: string): ChatMessageRow[];
   /** The saved tab and pane layout; undefined until one is saved or when the stored one no longer parses. */
   getLayout(): Layout | undefined;
@@ -353,6 +366,7 @@ export function openDatabase(path: string): ServiceDatabase {
     title: string;
     model: string;
     account_id: string | null;
+    cwd: string | null;
     created_at: string;
     updated_at: string;
     input_tokens: number;
@@ -365,6 +379,7 @@ export function openDatabase(path: string): ServiceDatabase {
     title: c.title,
     model: c.model,
     accountId: c.account_id ?? undefined,
+    cwd: c.cwd ?? undefined,
     createdAt: c.created_at,
     updatedAt: c.updated_at,
     inputTokens: c.input_tokens,
@@ -375,14 +390,15 @@ export function openDatabase(path: string): ServiceDatabase {
   const chatParams = (chat: ChatRow) => ({
     ...chat,
     accountId: chat.accountId ?? null,
+    cwd: chat.cwd ?? null,
     costIsEstimate: chat.costIsEstimate ? 1 : 0,
   });
   const insertChat = db.query(
-    `INSERT INTO chats (id, workspace_id, title, model, account_id, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $workspace, $title, $model, $accountId, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
+    `INSERT INTO chats (id, workspace_id, title, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
+     VALUES ($id, $workspace, $title, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
   );
   const updateChat = db.query(
-    `UPDATE chats SET title = $title, model = $model, account_id = $accountId, updated_at = $updatedAt,
+    `UPDATE chats SET title = $title, model = $model, account_id = $accountId, cwd = $cwd, updated_at = $updatedAt,
        input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate
      WHERE id = $id`,
   );
@@ -390,8 +406,11 @@ export function openDatabase(path: string): ServiceDatabase {
   const listChats = db.query<ChatRecord, [number]>("SELECT * FROM chats ORDER BY updated_at DESC LIMIT ?");
   const deleteChat = db.query("DELETE FROM chats WHERE id = $id");
   const appendChatMessage = db.query(
-    `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload)
-     VALUES ($chatId, $seq, $at, $role, $text, $model, $payload)`,
+    `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload, event)
+     VALUES ($chatId, $seq, $at, $role, $text, $model, $payload, $event)`,
+  );
+  const setChatMessagePayload = db.query(
+    "UPDATE chat_messages SET payload = $payload WHERE chat_id = $chatId AND seq = $seq",
   );
   const getUi = db.query<{ value: string }, [string, string]>(
     "SELECT value FROM ui_state WHERE workspace_id = ? AND key = ?",
@@ -401,9 +420,17 @@ export function openDatabase(path: string): ServiceDatabase {
      ON CONFLICT(workspace_id, key) DO UPDATE SET value = $value, updated_at = $at`,
   );
   const listChatMessages = db.query<
-    { seq: number; at: string; role: string; text: string; model: string | null; payload: string | null },
+    {
+      seq: number;
+      at: string;
+      role: string;
+      text: string;
+      model: string | null;
+      payload: string | null;
+      event: string | null;
+    },
     [string]
-  >("SELECT seq, at, role, text, model, payload FROM chat_messages WHERE chat_id = ? ORDER BY seq");
+  >("SELECT seq, at, role, text, model, payload, event FROM chat_messages WHERE chat_id = ? ORDER BY seq");
 
   interface AccountRecord {
     id: string;
@@ -587,18 +614,26 @@ export function openDatabase(path: string): ServiceDatabase {
         text: message.text,
         model: message.model ?? null,
         payload: payload === undefined ? null : JSON.stringify(payload),
+        event: message.event === undefined ? null : JSON.stringify(message.event),
       }),
+    setChatMessagePayload: (chatId, seq, payload) =>
+      setChatMessagePayload.run({ chatId, seq, payload: JSON.stringify(payload) }),
     listChatMessages: (chatId) =>
       listChatMessages.all(chatId).flatMap((row): ChatMessageRow[] => {
+        const payload: unknown = row.payload === null ? undefined : JSON.parse(row.payload);
+        if (row.role === "context") {
+          return [{ seq: row.seq, at: row.at, role: "context", text: row.text, payload }];
+        }
         const parsed = ChatMessage.safeParse({
           seq: row.seq,
           at: row.at,
           role: row.role,
           text: row.text,
           ...(row.model === null ? {} : { model: row.model }),
+          ...(row.event === null ? {} : { event: JSON.parse(row.event) }),
         });
         if (!parsed.success) return [];
-        return [row.payload === null ? parsed.data : { ...parsed.data, payload: JSON.parse(row.payload) }];
+        return [payload === undefined ? parsed.data : { ...parsed.data, payload }];
       }),
     getLayout: () => {
       const row = getUi.get(PERSONAL_WORKSPACE, "layout");

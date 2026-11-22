@@ -455,10 +455,24 @@ function Shell() {
         });
     }
     if (currentChat) {
-      if (currentChat.status === "working")
+      const pending = currentChat.pendingApprovals[0];
+      if (pending) {
+        const answer = (allow: boolean) =>
+          void request({
+            type: "chat_answer",
+            chatId: currentChat.id,
+            approvalId: pending.approvalId,
+            allow,
+          });
+        list.push(
+          { id: "allow", title: `Allow: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(true) },
+          { id: "deny", title: `Deny: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(false) },
+        );
+      }
+      if (currentChat.status !== "idle")
         list.push({
           id: "chat-stop",
-          title: "Stop this answer",
+          title: "Stop this turn",
           run: () => void request({ type: "chat_stop", chatId: currentChat.id }),
         });
       list.push(

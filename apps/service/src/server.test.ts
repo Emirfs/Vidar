@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Engine, RunSink } from "@cockpit/engines";
 import type { Account, AssistantMessage, CallRequest, Llm, ModelCall } from "@cockpit/llm";
+import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
 import { type Layout, PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { Ledger } from "./ledger.ts";
@@ -107,8 +116,8 @@ function askingEngine(): Engine {
 
 /**
  * Accounts without a real provider. `login` asks for one code and creates an account from the
- * answer, so the tests can drive a full login round trip through the WebSocket. `call` answers
- * every chat with "echo: <last user message> (<messages sent>)".
+ * answer, so the tests can drive a full login round trip through the WebSocket. `call` answers with
+ * the next message queued in `script`, else with "echo: <last user message> (<messages sent>)".
  */
 function fakeLlm(): Llm {
   const accounts: Account[] = [];
@@ -145,7 +154,7 @@ function fakeLlm(): Llm {
       calls.push(request);
       const last = request.context.messages.at(-1);
       const text = `echo: ${typeof last?.content === "string" ? last.content : ""} (${request.context.messages.length})`;
-      const message: AssistantMessage = {
+      const message: AssistantMessage = script.shift() ?? {
         role: "assistant",
         content: [{ type: "text", text }],
         api: "openai-completions",
@@ -177,6 +186,8 @@ let service: RunningService;
 let ledger: Ledger;
 /** Every call that reached the accounts, after the ledger's budget checks. */
 let calls: CallRequest[];
+/** Answers the model gives before it falls back to echoing. */
+let script: AssistantMessage[];
 
 /** A service on the test database whose ledger reads logs from `dir/claude` and `dir/omp`. */
 function serve(): RunningService {
@@ -201,6 +212,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "cockpit-service-"));
   db = openDatabase(":memory:");
   calls = [];
+  script = [];
   service = serve();
 });
 
@@ -266,7 +278,7 @@ test("hello is answered with welcome and the workspace state", async () => {
   client.send(hello);
   expect(await client.next("welcome")).toMatchObject({
     protocolVersion: PROTOCOL_VERSION,
-    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 7, workspaces: 1 } },
+    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 8, workspaces: 1 } },
   });
   expect((await client.next("state")).state).toMatchObject({ projects: [], runs: [] });
   client.close();
@@ -558,6 +570,98 @@ test("a chat answers, continues with its whole history, survives reopening, and 
     error: "This chat no longer exists.",
   });
   client.close();
+});
+
+test("a chat's agent reads freely, writes after approval, undoes the turn, and replays its tool calls after a restart", async () => {
+  const folder = join(dir, "work");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "note.txt"), "alpha\n");
+  script.push(
+    scriptedAnswer([textBlock("Reading it."), toolCallBlock("read", { path: "note.txt" }, { id: "r1" })]),
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "alpha\n" }, { id: "w1" })),
+    scriptedAnswer("Wrote out.txt."),
+  );
+  const client = await connect();
+  client.send(hello);
+  const created = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    cwd: folder,
+    text: "Copy note.txt to out.txt",
+  });
+  const chatId = created.createdId;
+
+  // The read needed nobody; the write waits for the user, shown in the chat list too.
+  const waiting = (await client.next("state", (s) => s.state.chats[0]?.status === "waiting")).state.chats[0];
+  expect(waiting).toMatchObject({
+    id: chatId,
+    cwd: realpathSync.native(folder),
+    pendingApprovals: [{ approvalId: "w1", tool: "write" }],
+  });
+  expect(existsSync(join(folder, "out.txt"))).toBe(false);
+  expect(await client.request({ type: "chat_answer", chatId, approvalId: "w1", allow: true })).toMatchObject({
+    ok: true,
+  });
+  const idle = await client.next("state", (s) => s.state.chats[0]?.status === "idle");
+  expect(readFileSync(join(folder, "out.txt"), "utf8")).toBe("alpha\n");
+  const [checkpointId] = idle.state.chats[0]?.undoable ?? [];
+  expect(checkpointId).toBeDefined();
+
+  // Clients get the agent's work as events; what only the model needs stays in the service.
+  client.send({ type: "chat_open", chatId, id: "h" });
+  const history = await client.next("chat_history");
+  expect(history.messages.map((m) => (m.role === "event" ? m.event?.kind : m.role))).toEqual([
+    "user",
+    "assistant",
+    "tool_call",
+    "tool_result",
+    "assistant",
+    "tool_call",
+    "approval",
+    "approval_resolved",
+    "tool_result",
+    "assistant",
+    "checkpoint",
+  ]);
+  expect(history.messages.every((m) => !("payload" in m))).toBe(true);
+
+  // Undo puts the folder back, and the next message tells the model so.
+  expect(await client.request({ type: "chat_undo", chatId, checkpointId })).toMatchObject({ ok: true });
+  expect(existsSync(join(folder, "out.txt"))).toBe(false);
+  await client.request({ type: "chat_send", chatId, text: "Again?" });
+  await client.next(
+    "chat_message",
+    (m) => m.message.role === "assistant" && m.message.text.startsWith("echo"),
+  );
+  const told = calls.at(-1)?.context.messages.at(-1)?.content;
+  expect(told).toContain("undid");
+  expect(told).toContain("Again?");
+  client.close();
+
+  // After a restart the agent continues from the stored conversation, tool calls and results included.
+  await service.stop();
+  service = serve();
+  const later = await connect();
+  later.send(hello);
+  expect((await later.next("state")).state.chats[0]).toMatchObject({ status: "idle", undoable: [] });
+  await later.request({ type: "chat_send", chatId, text: "Thanks" });
+  await later.next("chat_message", (m) => m.message.role === "assistant");
+  const replayed = calls.at(-1)?.context.messages ?? [];
+  expect(replayed.map((m) => m.role)).toEqual([
+    "user",
+    "assistant",
+    "toolResult",
+    "assistant",
+    "toolResult",
+    "assistant",
+    "user",
+    "assistant",
+    "user",
+  ]);
+  expect(replayed[2]).toMatchObject({ toolCallId: "r1", isError: false });
+  expect(replayed[6]?.content).toContain("undid");
+  expect(calls.at(-1)?.context.systemPrompt).toContain(realpathSync.native(folder));
+  later.close();
 });
 
 test("the tab and pane layout is shared with every window, kept across restarts, and refused when malformed", async () => {

@@ -32,7 +32,15 @@ import { RunsPage } from "./RunsPage.tsx";
 import { RunView } from "./RunView.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
 import { type Connection, useStore } from "./store.tsx";
-import { ENGINE_LABEL, formatCost, formatTokens, needsYou, runPlace, StatusMark } from "./ui.tsx";
+import {
+  ENGINE_LABEL,
+  folderLabel,
+  formatCost,
+  formatTokens,
+  needsYou,
+  runPlace,
+  StatusMark,
+} from "./ui.tsx";
 
 /** How a pane presents itself in its header and in the tab bar. */
 export interface ViewInfo {
@@ -52,8 +60,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return {
         title: chat.title,
         icon: <ChatIcon />,
-        status: chat.status === "working" ? "working" : undefined,
-        meta: `${chat.model} · ${formatTokens(chat.inputTokens + chat.outputTokens)} tokens · ${formatCost(chat)}`,
+        status: chat.status === "idle" ? undefined : chat.status,
+        meta: `${folderLabel(chat.cwd, workspace?.homeDir)} · ${chat.model} · ${formatTokens(chat.inputTokens + chat.outputTokens)} tokens · ${formatCost(chat)}`,
       };
     }
     case "run": {

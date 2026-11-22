@@ -7,7 +7,7 @@ import { z } from "zod";
 import { ChatMessage, ChatSummary } from "./chats.ts";
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
-import { EngineId, RunEvent, RunStatus } from "./runs.ts";
+import { EngineId, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
 
 export * from "./chats.ts";
 export * from "./layout.ts";
@@ -15,7 +15,7 @@ export * from "./ledger.ts";
 export * from "./runs.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -116,26 +116,49 @@ export const RotationSet = request("rotation_set", { provider: z.string(), mode:
 /** Opens an http(s) URL in the default browser on the service's machine (login pages). */
 export const OpenExternal = request("open_external", { url: z.url({ protocol: /^https?$/ }) });
 
-/** Starts a chat with its first message; the ack's `createdId` is the chat id. */
+/**
+ * Starts a chat with its first message; the ack's `createdId` is the chat id. The chat's agent works in
+ * `cwd` (`~` is the home folder), the user's home folder when it is omitted.
+ */
 export const ChatCreate = request("chat_create", {
   model: z.string().min(1),
   accountId: z.string().optional(),
+  cwd: z.string().min(1).optional(),
   text: z.string().min(1),
 });
-/** The next message. `model` and `accountId` switch the chat to them from this message on. */
+/** The next message. `model`, `accountId` and `cwd` switch the chat to them from this message on. */
 export const ChatSend = request("chat_send", {
   chatId: z.string(),
   text: z.string().min(1),
   model: z.string().min(1).optional(),
   /** Empty string returns the chat to the provider's rotation. */
   accountId: z.string().optional(),
+  cwd: z.string().min(1).optional(),
 });
-/** Stops the answer being written; the part written so far is kept. */
+/** Ends the turn being worked on; the part of the answer written so far is kept. */
 export const ChatStop = request("chat_stop", { chatId: z.string() });
 /** Asks for a chat's messages; answered with `chat_history`. */
 export const ChatOpen = request("chat_open", { chatId: z.string() });
 export const ChatRename = request("chat_rename", { chatId: z.string(), title: z.string().trim().min(1) });
 export const ChatDelete = request("chat_delete", { chatId: z.string() });
+/** Answers an `approval` event of a chat, like `run_answer`. */
+export const ChatAnswer = request("chat_answer", {
+  chatId: z.string(),
+  approvalId: z.string(),
+  allow: z.boolean(),
+  message: z.string().optional(),
+});
+/** Answers a `question` event of a chat, like `run_reply_question`. */
+export const ChatReplyQuestion = request("chat_reply_question", {
+  chatId: z.string(),
+  questionId: z.string(),
+  answer: z.string().trim().min(1),
+});
+/**
+ * Puts back the files of a chat's `checkpoint` event (and of every later one), like `run_undo`. Only while
+ * the chat is idle, and only for checkpoints in its `undoable` list.
+ */
+export const ChatUndo = request("chat_undo", { chatId: z.string(), checkpointId: z.string() });
 /** Replaces the workspace layout (tabs and panes); every window gets it back in `state`. */
 export const LayoutSet = request("layout_set", { layout: Layout });
 const LocalDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -173,6 +196,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatOpen,
   ChatRename,
   ChatDelete,
+  ChatAnswer,
+  ChatReplyQuestion,
+  ChatUndo,
   LayoutSet,
   LedgerQuery,
   BudgetSet,
@@ -237,17 +263,6 @@ export const Project = z.object({
   addedAt: z.iso.datetime(),
 });
 export type Project = z.infer<typeof Project>;
-
-export const PendingApproval = z.object({ approvalId: z.string(), tool: z.string(), summary: z.string() });
-export type PendingApproval = z.infer<typeof PendingApproval>;
-
-export const PendingQuestion = z.object({
-  questionId: z.string(),
-  question: z.string(),
-  options: z.array(z.string()),
-  allowText: z.boolean(),
-});
-export type PendingQuestion = z.infer<typeof PendingQuestion>;
 
 export const RunSummary = z.object({
   id: z.string(),
@@ -321,7 +336,7 @@ export const WorkspaceState = z.object({
   engines: z.array(EngineInfo),
   /** Git repositories found under the project roots that are not projects yet. */
   suggestions: z.array(z.string()),
-  /** The user's home folder on the service's machine: where a run starts when no folder is chosen. */
+  /** The user's home folder on the service's machine: where a run or chat works when no folder is chosen. */
   homeDir: z.string(),
   /** Folders of recent runs, newest first, for the folder picker. */
   recentFolders: z.array(z.string()),

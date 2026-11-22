@@ -85,3 +85,20 @@ stateDiagram-v2
   working --> cancelled: stop
   waiting --> cancelled: stop
 ```
+
+## 6. Chats run the same loop
+The loop itself is `startAgent(llm, session, sink)`. A run calls it through `createCockpitEngine` with
+its first prompt; a chat calls it through `startChat` (`chat.ts`) with no prompt and the conversation
+stored so far, so the session starts `idle` and waits for `send`. Only the system prompt differs
+(`chatPrompt` in `prompt.ts`). A chat's sink asks for two more things a run does not need:
+
+- `delta`: the text of the answer as it streams, for the chat's live draft.
+- `conversation`: every message the loop adds to the agent's conversation (yours, the model's, each tool
+  result) and the new conversation after a compaction, so the service can store it and rebuild it after
+  a restart.
+
+A chat's *Stop* is `interrupt()`, not `stop()`: it aborts the turn the same way (model call, tools,
+approvals), keeps the text already written as a plain answer, gives the session a fresh
+`AbortController` and goes back to `idle`. Tool calls left without a result are answered with "did not
+finish" before the next turn (`closeOpenToolCalls` in `conversation.ts`), because providers refuse a
+conversation with an unanswered call.

@@ -1,8 +1,8 @@
-import type { RunEvent, RunSummary, StoredRunEvent, TodoItem } from "@cockpit/protocol";
+import type { ChatSummary, RunEvent, RunSummary, StoredRunEvent, TodoItem } from "@cockpit/protocol";
 import { useEffect, useRef, useState } from "react";
 import { useNav } from "./nav.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
-import { useStore } from "./store.tsx";
+import { type Request, useStore } from "./store.tsx";
 import {
   ENGINE_LABEL,
   formatCost,
@@ -17,6 +17,17 @@ import {
 
 type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;
 
+/**
+ * Whose agent the cards belong to: a run's timeline or a chat's thread. Answers and undos go back to it
+ * with the matching request.
+ */
+export type CardHost = { kind: "run"; run: RunSummary } | { kind: "chat"; chat: ChatSummary };
+
+const summaryOf = (host: CardHost): RunSummary | ChatSummary => (host.kind === "run" ? host.run : host.chat);
+/** How a card says its agent stopped before the user answered. */
+const endedText = (host: CardHost): string =>
+  host.kind === "run" ? "Not answered before the run ended" : "Not answered before the turn ended";
+
 function toolInputLine(input: unknown): string {
   if (input && typeof input === "object") {
     for (const key of ["command", "file_path", "path", "pattern", "url", "query"]) {
@@ -29,6 +40,7 @@ function toolInputLine(input: unknown): string {
   return JSON.stringify(input) ?? "";
 }
 
+/** A tool call as one line (name and its main argument) that opens to show the output. */
 function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_result"> }) {
   return (
     <details className="tool">
@@ -46,15 +58,19 @@ function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_r
 }
 
 function ApprovalCard({
-  run,
+  host,
   approval,
   resolution,
 }: {
-  run: RunSummary;
+  host: CardHost;
   approval: Of<"approval">;
   resolution?: Of<"approval_resolved">;
 }) {
-  const pending = run.pendingApprovals.find((p) => p.approvalId === approval.approvalId);
+  const pending = summaryOf(host).pendingApprovals.find((p) => p.approvalId === approval.approvalId);
+  const answer = (allow: boolean): Request =>
+    host.kind === "run"
+      ? { type: "run_answer", runId: host.run.id, approvalId: approval.approvalId, allow }
+      : { type: "chat_answer", chatId: host.chat.id, approvalId: approval.approvalId, allow };
   return (
     <div className="approval-card" data-pending={pending ? "true" : undefined}>
       <div className="approval-head">
@@ -64,10 +80,10 @@ function ApprovalCard({
       </div>
       <pre className="approval-summary">{approval.summary}</pre>
       {pending ? (
-        <ApprovalButtons runId={run.id} approval={pending} />
+        <ApprovalButtons answer={answer} />
       ) : (
         <span className="muted">
-          {resolution ? (resolution.allowed ? "Allowed" : "Denied") : "Not answered before the run ended"}
+          {resolution ? (resolution.allowed ? "Allowed" : "Denied") : endedText(host)}
         </span>
       )}
     </div>
@@ -82,7 +98,7 @@ const PLAN_LABEL: Record<TodoItem["status"], string> = {
 };
 
 /** The agent's latest plan, pinned above the timeline; collapsible so it never hides the run. */
-function Plan({ items }: { items: readonly TodoItem[] }) {
+export function Plan({ items }: { items: readonly TodoItem[] }) {
   const done = items.filter((item) => item.status === "done").length;
   return (
     <details className="plan" open>
@@ -108,20 +124,25 @@ function Plan({ items }: { items: readonly TodoItem[] }) {
 }
 
 function QuestionCard({
-  run,
+  host,
   question,
   answer,
 }: {
-  run: RunSummary;
+  host: CardHost;
   question: Of<"question">;
   answer?: Of<"question_answered">;
 }) {
   const { request } = useStore();
   const [text, setText] = useState("");
+  const { questionId } = question;
   const reply = useAction((value: string) =>
-    request({ type: "run_reply_question", runId: run.id, questionId: question.questionId, answer: value }),
+    request(
+      host.kind === "run"
+        ? { type: "run_reply_question", runId: host.run.id, questionId, answer: value }
+        : { type: "chat_reply_question", chatId: host.chat.id, questionId, answer: value },
+    ),
   );
-  const pending = run.pendingQuestions.some((p) => p.questionId === question.questionId);
+  const pending = summaryOf(host).pendingQuestions.some((p) => p.questionId === questionId);
   return (
     <div className="approval-card question-card" data-pending={pending ? "true" : undefined}>
       <div className="approval-head">
@@ -176,7 +197,7 @@ function QuestionCard({
         </>
       ) : (
         <span className="muted">
-          {answer?.answer !== undefined ? `Answered: ${answer.answer}` : "Not answered before the run ended"}
+          {answer?.answer !== undefined ? `Answered: ${answer.answer}` : endedText(host)}
         </span>
       )}
     </div>
@@ -191,12 +212,12 @@ const CHANGE_LABEL: Record<Of<"checkpoint">["files"][number]["change"], string> 
 
 /** The files one turn changed, with the way back: undo puts them as they were before the turn. */
 function CheckpointCard({
-  run,
+  host,
   checkpoint,
   undone,
   laterKept,
 }: {
-  run: RunSummary;
+  host: CardHost;
   checkpoint: Of<"checkpoint">;
   undone: boolean;
   /** Later checkpoints that are not undone yet: undoing this one undoes them too. */
@@ -204,10 +225,19 @@ function CheckpointCard({
 }) {
   const { request } = useStore();
   const [confirming, setConfirming] = useState(false);
+  const { checkpointId } = checkpoint;
   const undo = useAction(
-    () => request({ type: "run_undo", runId: run.id, checkpointId: checkpoint.checkpointId }),
+    () =>
+      request(
+        host.kind === "run"
+          ? { type: "run_undo", runId: host.run.id, checkpointId }
+          : { type: "chat_undo", chatId: host.chat.id, checkpointId },
+      ),
     () => setConfirming(false),
   );
+  // A run's agent keeps its checkpoints while the run lives; a chat's, until its agent restarts.
+  const undoable = host.kind === "run" ? isLive(host.run) : host.chat.undoable.includes(checkpointId);
+  const idle = summaryOf(host).status === "idle";
   const count = checkpoint.files.length;
   const label = laterKept > 0 ? "Undo changes of this turn and later ones" : "Undo changes of this turn";
   return (
@@ -217,12 +247,12 @@ function CheckpointCard({
           {undone ? "Undone: " : ""}
           {count === 1 ? "1 file" : `${count} files`} changed in this turn
         </strong>
-        {!undone && isLive(run) && !confirming && (
+        {!undone && undoable && !confirming && (
           <button
             type="button"
             className="button button-secondary button-small"
-            disabled={run.status !== "idle"}
-            title={run.status === "idle" ? undefined : "Possible once the agent finishes its turn"}
+            disabled={!idle}
+            title={idle ? undefined : "Possible once the agent finishes its turn"}
             onClick={() => setConfirming(true)}
           >
             {label}
@@ -249,7 +279,7 @@ function CheckpointCard({
           <button
             type="button"
             className="button button-primary button-small"
-            disabled={undo.busy || run.status !== "idle"}
+            disabled={undo.busy || !idle}
             onClick={() => undo.trigger()}
           >
             Undo
@@ -264,8 +294,12 @@ function CheckpointCard({
           </button>
         </div>
       )}
-      {!undone && !isLive(run) && (
-        <span className="muted">The run has ended, so its changes can no longer be undone here.</span>
+      {!undone && !undoable && (
+        <span className="muted">
+          {host.kind === "run"
+            ? "The run has ended, so its changes can no longer be undone here."
+            : "The chat's agent has restarted since, so these changes can no longer be undone here."}
+        </span>
       )}
       {undo.error && (
         <span className="inline-error" role="alert">
@@ -276,74 +310,99 @@ function CheckpointCard({
   );
 }
 
-function Timeline({ run, events }: { run: RunSummary; events: readonly StoredRunEvent[] }) {
+/** What later events say about earlier ones: tool results, answers and undos. */
+export interface EventIndex {
+  results: ReadonlyMap<string, Of<"tool_result">>;
+  resolutions: ReadonlyMap<string, Of<"approval_resolved">>;
+  answers: ReadonlyMap<string, Of<"question_answered">>;
+  undone: ReadonlySet<string>;
+  /** Every checkpoint in order, to count the later ones an undo takes along. */
+  checkpointIds: readonly string[];
+}
+
+export function indexEvents(events: Iterable<RunEvent>): EventIndex {
   const results = new Map<string, Of<"tool_result">>();
   const resolutions = new Map<string, Of<"approval_resolved">>();
   const answers = new Map<string, Of<"question_answered">>();
   const undone = new Set<string>();
-  for (const { event } of events) {
+  const checkpointIds: string[] = [];
+  for (const event of events) {
     if (event.kind === "tool_result") results.set(event.callId, event);
     if (event.kind === "approval_resolved") resolutions.set(event.approvalId, event);
     if (event.kind === "question_answered") answers.set(event.questionId, event);
     if (event.kind === "checkpoint_undone") undone.add(event.checkpointId);
+    if (event.kind === "checkpoint") checkpointIds.push(event.checkpointId);
   }
-  const checkpointIds = events.flatMap(({ event }) =>
-    event.kind === "checkpoint" ? [event.checkpointId] : [],
-  );
+  return { results, resolutions, answers, undone, checkpointIds };
+}
+
+/** Events shown as a card of their own; the others only update one (results, answers, undos) or show elsewhere. */
+export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
+  tool_call: true,
+  approval: true,
+  question: true,
+  checkpoint: true,
+  compacted: true,
+};
+
+/** The card of one of the `CARD_EVENTS`, the same in a run's timeline and a chat's thread. */
+export function EventCard({ host, event, index }: { host: CardHost; event: RunEvent; index: EventIndex }) {
+  switch (event.kind) {
+    case "tool_call":
+      return <ToolCall call={event} result={index.results.get(event.callId)} />;
+    case "approval":
+      return (
+        <ApprovalCard host={host} approval={event} resolution={index.resolutions.get(event.approvalId)} />
+      );
+    case "question":
+      return <QuestionCard host={host} question={event} answer={index.answers.get(event.questionId)} />;
+    case "checkpoint": {
+      const later = index.checkpointIds.slice(index.checkpointIds.indexOf(event.checkpointId) + 1);
+      return (
+        <CheckpointCard
+          host={host}
+          checkpoint={event}
+          undone={index.undone.has(event.checkpointId)}
+          laterKept={later.filter((id) => !index.undone.has(id)).length}
+        />
+      );
+    }
+    case "compacted":
+      return (
+        <div className="timeline-divider">
+          <span>
+            {event.agent ? `${event.agent}: ` : ""}
+            {event.messages} earlier messages summarised to free context
+          </span>
+        </div>
+      );
+    default:
+      return null;
+  }
+}
+
+function Timeline({ run, events }: { run: RunSummary; events: readonly StoredRunEvent[] }) {
+  const host: CardHost = { kind: "run", run };
+  const index = indexEvents(events.map((stored) => stored.event));
   // The first model event names what the run uses; later ones are switches (fallback, account limit).
   const firstModelSeq = events.find((e) => e.event.kind === "model")?.seq;
 
   return (
     <ol className="timeline">
       {events.map(({ seq, event }) => {
+        if (CARD_EVENTS[event.kind]) {
+          return (
+            <li key={seq}>
+              <EventCard host={host} event={event} index={index} />
+            </li>
+          );
+        }
         switch (event.kind) {
           case "message":
             return (
               <li key={seq} className={`msg msg-${event.role}`}>
                 <div className="msg-who">{event.role === "user" ? "You" : "Agent"}</div>
                 <div className="msg-text">{event.text}</div>
-              </li>
-            );
-          case "tool_call":
-            return (
-              <li key={seq}>
-                <ToolCall call={event} result={results.get(event.callId)} />
-              </li>
-            );
-          case "approval":
-            return (
-              <li key={seq}>
-                <ApprovalCard run={run} approval={event} resolution={resolutions.get(event.approvalId)} />
-              </li>
-            );
-          case "question":
-            return (
-              <li key={seq}>
-                <QuestionCard run={run} question={event} answer={answers.get(event.questionId)} />
-              </li>
-            );
-          case "checkpoint":
-            return (
-              <li key={seq}>
-                <CheckpointCard
-                  run={run}
-                  checkpoint={event}
-                  undone={undone.has(event.checkpointId)}
-                  laterKept={
-                    checkpointIds
-                      .slice(checkpointIds.indexOf(event.checkpointId) + 1)
-                      .filter((id) => !undone.has(id)).length
-                  }
-                />
-              </li>
-            );
-          case "compacted":
-            return (
-              <li key={seq} className="timeline-divider">
-                <span>
-                  {event.agent ? `${event.agent}: ` : ""}
-                  {event.messages} earlier messages summarised to free context
-                </span>
               </li>
             );
           case "error":

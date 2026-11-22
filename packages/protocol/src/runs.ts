@@ -122,3 +122,16 @@ export type RunEvent = z.infer<typeof RunEvent>;
 
 export const ApprovalDecision = z.object({ allow: z.boolean(), message: z.string().optional() });
 export type ApprovalDecision = z.infer<typeof ApprovalDecision>;
+
+/** An approval that waits for the user, as summaries list it (runs and chats). */
+export const PendingApproval = z.object({ approvalId: z.string(), tool: z.string(), summary: z.string() });
+export type PendingApproval = z.infer<typeof PendingApproval>;
+
+/** A question that waits for the user, as summaries list it (runs and chats). */
+export const PendingQuestion = z.object({
+  questionId: z.string(),
+  question: z.string(),
+  options: z.array(z.string()),
+  allowText: z.boolean(),
+});
+export type PendingQuestion = z.infer<typeof PendingQuestion>;
