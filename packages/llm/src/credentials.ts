@@ -1,57 +1,118 @@
-import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+/**
+ * What an account's secret holds, and the one place that reads, refreshes and writes it. The JSON shapes match
+ * what earlier cockpit versions stored, so existing accounts keep working.
+ */
 import type { SecretStore } from "./types.ts";
 
-function parseCredential(raw: string | null): Credential | undefined {
+export interface ApiKeyCredential {
+  type: "api_key";
+  key: string;
+}
+
+/** A login's tokens. Flows may keep more fields (Copilot's enterprise domain, ChatGPT's issued client id). */
+export interface OAuthCredential {
+  type: "oauth";
+  access: string;
+  refresh: string;
+  /** Epoch ms after which `access` must be refreshed before use. */
+  expires: number;
+  [extra: string]: unknown;
+}
+
+export type Credential = ApiKeyCredential | OAuthCredential;
+
+export function parseCredential(raw: string | null): Credential | undefined {
   if (raw === null) return undefined;
   try {
     const value: unknown = JSON.parse(raw);
-    if (typeof value !== "object" || value === null || !("type" in value)) return undefined;
-    if (value.type === "api_key" || value.type === "oauth") return value as Credential;
+    if (typeof value !== "object" || value === null) return undefined;
+    const fields = value as Record<string, unknown>;
+    if (fields.type === "api_key" && typeof fields.key === "string")
+      return { type: "api_key", key: fields.key };
+    if (fields.type === "oauth" && typeof fields.access === "string" && typeof fields.refresh === "string") {
+      return {
+        ...fields,
+        type: "oauth",
+        access: fields.access,
+        refresh: fields.refresh,
+        expires: Number(fields.expires) || 0,
+      };
+    }
   } catch {
     // A corrupt entry reads as "no credential", which surfaces as a login problem instead of a crash.
   }
   return undefined;
 }
 
-/**
- * A pi-ai credential store that serves exactly one account's credential, for that account's provider id.
- * pi-ai keeps one credential per provider, so each account gets its own `Models` collection over one of these.
- * Writes (login, OAuth refresh) are serialized per account and go straight to the secret store.
- */
-export function accountCredentialStore(
-  accountId: string,
-  providerId: string,
-  secrets: SecretStore,
-): CredentialStore {
-  let chain: Promise<unknown> = Promise.resolve();
-  const read = async () => parseCredential(await secrets.get(accountId));
+/** Refreshes an expired login; rejects when the login no longer works. */
+export type Refresh = (credential: OAuthCredential, signal: AbortSignal) => Promise<OAuthCredential>;
 
-  function serialized<T>(task: () => Promise<T>): Promise<T> {
-    const run = chain.then(task, task);
-    chain = run.catch(() => undefined);
+/**
+ * Reads credentials for calls, refreshing expired logins. Work on one account runs one at a time, so two calls
+ * that find the same expired token refresh it once: providers rotate refresh tokens, and a second refresh with
+ * the old one would fail.
+ */
+export class CredentialVault {
+  readonly #secrets: SecretStore;
+  readonly #chains = new Map<string, Promise<unknown>>();
+
+  constructor(secrets: SecretStore) {
+    this.#secrets = secrets;
+  }
+
+  #serialized<T>(accountId: string, task: () => Promise<T>): Promise<T> {
+    const run = (this.#chains.get(accountId) ?? Promise.resolve()).then(task, task);
+    this.#chains.set(
+      accountId,
+      run.catch(() => undefined),
+    );
     return run;
   }
 
-  return {
-    read: async (id) => (id === providerId ? read() : undefined),
-    async list() {
-      const credential = await read();
-      const info: CredentialInfo[] = credential ? [{ providerId, type: credential.type }] : [];
-      return info;
-    },
-    modify(id, fn) {
-      if (id !== providerId)
-        return Promise.reject(new Error(`This account belongs to ${providerId}, not ${id}`));
-      return serialized(async () => {
-        const next = await fn(await read());
-        if (next === undefined) return read();
-        await secrets.set(accountId, JSON.stringify(next));
-        return next;
-      });
-    },
-    delete(id) {
-      if (id !== providerId) return Promise.resolve();
-      return serialized(() => secrets.delete(accountId));
-    },
-  };
+  async read(accountId: string): Promise<Credential | undefined> {
+    return parseCredential(await this.#secrets.get(accountId));
+  }
+
+  save(accountId: string, credential: Credential): Promise<void> {
+    return this.#serialized(accountId, () => this.#secrets.set(accountId, JSON.stringify(credential)));
+  }
+
+  delete(accountId: string): Promise<void> {
+    return this.#serialized(accountId, async () => {
+      await this.#secrets.delete(accountId);
+      this.#chains.delete(accountId);
+    });
+  }
+
+  /**
+   * A credential that is usable now. Throws `LoginProblem` when there is none or its refresh failed; both mean
+   * the user has to sign in again.
+   */
+  usable(
+    accountId: string,
+    refresh: Refresh | undefined,
+    providerName: string,
+    signal: AbortSignal,
+  ): Promise<Credential> {
+    return this.#serialized(accountId, async () => {
+      const credential = await this.read(accountId);
+      if (!credential) throw new LoginProblem(`No stored credential for this ${providerName} account`);
+      if (credential.type === "api_key" || credential.expires > Date.now()) return credential;
+      if (!refresh) throw new LoginProblem(`The ${providerName} login expired and cannot be refreshed`);
+      let fresh: OAuthCredential;
+      try {
+        fresh = await refresh(credential, signal);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        throw new LoginProblem(
+          `OAuth refresh failed for ${providerName}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      await this.#secrets.set(accountId, JSON.stringify(fresh));
+      return fresh;
+    });
+  }
 }
+
+/** The stored login cannot be used; `failures.ts` reads its text as an auth failure. */
+export class LoginProblem extends Error {}

@@ -1,0 +1,127 @@
+/**
+ * The conversation shapes every model call speaks, independent of any provider: what goes in (a system
+ * prompt, messages, tools), what streams back, and the final assistant message. Provider clients in this
+ * package translate them to and from each wire format.
+ */
+
+export type JsonValue = null | boolean | number | string | readonly JsonValue[] | JsonObject;
+export type JsonObject = { [key: string]: JsonValue };
+
+export interface TextContent {
+  type: "text";
+  text: string;
+  /** Opaque provider data that must go back unchanged with the text (some APIs sign their output). */
+  textSignature?: string;
+}
+
+export interface ThinkingContent {
+  type: "thinking";
+  thinking: string;
+  /** Opaque provider data that must go back unchanged so the model can continue its reasoning. */
+  thinkingSignature?: string;
+  /** The provider hid this reasoning; the signature carries it in encrypted form. */
+  redacted?: boolean;
+}
+
+export interface ImageContent {
+  type: "image";
+  /** Base64. */
+  data: string;
+  mimeType: string;
+}
+
+export interface ToolCall {
+  type: "toolCall";
+  id: string;
+  name: string;
+  arguments: JsonObject;
+  /** Opaque provider data tied to this call (Gemini thought signatures). */
+  thoughtSignature?: string;
+  /** Set when the model's arguments were not valid JSON; `arguments` is then `{}`. */
+  argumentsError?: string;
+}
+
+export interface Usage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** Part of `cacheWrite` kept for an hour (billed higher by Anthropic). */
+  cacheWrite1h?: number;
+  /** Part of `output` spent on reasoning, when the provider says. */
+  reasoning?: number;
+  totalTokens: number;
+  /** Dollars, from the model catalog unless the provider reported its own charge. */
+  cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
+}
+
+export type StopReason = "stop" | "length" | "toolUse" | "error" | "aborted";
+
+export interface UserMessage {
+  role: "user";
+  content: string | (TextContent | ImageContent)[];
+  timestamp: number;
+}
+
+export interface AssistantMessage {
+  role: "assistant";
+  content: (TextContent | ThinkingContent | ToolCall)[];
+  /** The wire protocol that produced it, e.g. `anthropic-messages`. */
+  api: string;
+  provider: string;
+  model: string;
+  /** The provider's id for this response, when it gives one. */
+  responseId?: string;
+  usage: Usage;
+  stopReason: StopReason;
+  errorMessage?: string;
+  timestamp: number;
+}
+
+export interface ToolResultMessage {
+  role: "toolResult";
+  toolCallId: string;
+  toolName: string;
+  content: (TextContent | ImageContent)[];
+  isError: boolean;
+  timestamp: number;
+}
+
+export type Message = UserMessage | AssistantMessage | ToolResultMessage;
+
+/** A tool the model may call. `parameters` is a JSON Schema object. */
+export interface Tool {
+  name: string;
+  description: string;
+  parameters: JsonObject;
+}
+
+export interface Context {
+  systemPrompt?: string;
+  messages: Message[];
+  tools?: Tool[];
+}
+
+/** What a call streams while it runs; `done` or `error` comes last and carries the final message. */
+export type AssistantMessageEvent =
+  | { type: "start"; partial: AssistantMessage }
+  | { type: "text_start"; contentIndex: number; partial: AssistantMessage }
+  | { type: "text_delta"; contentIndex: number; delta: string; partial: AssistantMessage }
+  | { type: "text_end"; contentIndex: number; content: string; partial: AssistantMessage }
+  | { type: "thinking_start"; contentIndex: number; partial: AssistantMessage }
+  | { type: "thinking_delta"; contentIndex: number; delta: string; partial: AssistantMessage }
+  | { type: "thinking_end"; contentIndex: number; content: string; partial: AssistantMessage }
+  | { type: "toolcall_start"; contentIndex: number; partial: AssistantMessage }
+  | { type: "toolcall_delta"; contentIndex: number; delta: string; partial: AssistantMessage }
+  | { type: "toolcall_end"; contentIndex: number; toolCall: ToolCall; partial: AssistantMessage }
+  | { type: "done"; reason: "stop" | "length" | "toolUse"; message: AssistantMessage }
+  | { type: "error"; reason: "error" | "aborted"; error: AssistantMessage };
+
+export const emptyUsage = (): Usage => ({
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+});

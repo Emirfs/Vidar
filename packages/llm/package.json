@@ -4,9 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
-  },
-  "dependencies": {
-    "@earendil-works/pi-ai": "1.6.0"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
   }
 }

@@ -1,28 +1,18 @@
-import {
-  type ApiKeyCredential,
-  type AssistantMessage,
-  type AssistantMessageEvent,
-  type AssistantMessageEventStream,
-  type AuthContext,
-  type CredentialStore,
-  calculateCost,
-  createAssistantMessageEventStream,
-  createModels,
-  type MutableModels,
-  type Provider,
-} from "@earendil-works/pi-ai";
-import { accountCredentialStore } from "./credentials.ts";
+import { costOf, type ModelSpec } from "./catalog.ts";
+import { type Credential, CredentialVault } from "./credentials.ts";
 import { type AccountFailure, classifyFailure } from "./failures.ts";
+import { type AssistantMessage, type AssistantMessageEvent, emptyUsage } from "./messages.ts";
 import {
-  BUILTIN_PROVIDERS,
+  builtinProviders,
   LOCAL_PROVIDER,
   LOCAL_PROVIDER_INFO,
   listLocalModelIds,
   localProvider,
   normalizeBaseUrl,
-  type ProviderFactory,
+  type Provider,
   providerInfo,
 } from "./providers.ts";
+import { EventChannel, finalMessage } from "./stream.ts";
 import type {
   Account,
   AccountMetaStore,
@@ -37,26 +27,16 @@ import type {
 export interface LlmDeps {
   meta: AccountMetaStore;
   secrets: SecretStore;
-  /** pi-ai providers offered besides `local`; defaults to the built-in set. Tests pass faux providers here. */
-  providers?: readonly ProviderFactory[];
+  /** Providers offered besides `local`; defaults to the built-in set. Tests pass scripted providers here. */
+  providers?: readonly Provider[];
 }
 
 /**
- * Accounts are explicit: a removed or broken credential must never fall back to an API key that happens to be
- * in the service's environment, which would bill a different account than the one shown.
- */
-const NO_AMBIENT_AUTH: AuthContext = { env: async () => undefined, fileExists: async () => false };
-
-/**
- * When another account can take over, a long server-requested wait fails fast instead (pi-ai reports it as
- * "Server requested Ns retry delay"), so the call switches rather than stalling.
+ * When another account can take over, a long server-requested wait fails fast instead, so the call switches
+ * rather than stalling. With no account to switch to, waits up to a minute are sat out.
  */
 const SWITCH_MAX_RETRY_DELAY_MS = 10_000;
-
-interface CatalogEntry {
-  create: ProviderFactory;
-  provider: Provider;
-}
+const ALONE_MAX_RETRY_DELAY_MS = 60_000;
 
 interface Attempt {
   /** Content reached the caller, so this attempt is final whatever happens next. */
@@ -85,14 +65,7 @@ function errorMessage(provider: string, model: string, text: string, api = "unkn
     api,
     provider,
     model,
-    usage: {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-    },
+    usage: emptyUsage(),
     stopReason: "error",
     errorMessage: text,
     timestamp: Date.now(),
@@ -114,14 +87,11 @@ export function refusedCall(model: string, text: string): ModelCall {
 
 export function createLlm(deps: LlmDeps): Llm {
   const { meta, secrets } = deps;
-  const catalog = new Map<string, CatalogEntry>();
-  for (const create of deps.providers ?? BUILTIN_PROVIDERS) {
-    const provider = create();
-    catalog.set(provider.id, { create, provider });
-  }
-  // One credential store per account, shared by every collection of that account so its writes stay serialized.
-  const stores = new Map<string, CredentialStore>();
-  const collections = new Map<string, MutableModels>();
+  const vault = new CredentialVault(secrets);
+  const catalog = new Map<string, Provider>();
+  for (const provider of deps.providers ?? builtinProviders()) catalog.set(provider.id, provider);
+  /** Each local account's server, as last listed. */
+  const locals = new Map<string, Provider>();
   const spreadNext = new Map<string, number>();
 
   const accounts = () =>
@@ -129,9 +99,9 @@ export function createLlm(deps: LlmDeps): Llm {
   const providerAccounts = (provider: string) => accounts().filter((a) => a.provider === provider);
   const find = (id: string) => meta.list().find((a) => a.id === id);
   const providerName = (id: string) =>
-    id === LOCAL_PROVIDER ? LOCAL_PROVIDER_INFO.name : (catalog.get(id)?.provider.name ?? id);
+    id === LOCAL_PROVIDER ? LOCAL_PROVIDER_INFO.name : (catalog.get(id)?.name ?? id);
 
-  function requireCatalog(provider: string): CatalogEntry {
+  function requireProvider(provider: string): Provider {
     const entry = catalog.get(provider);
     if (!entry) {
       throw new Error(
@@ -145,36 +115,11 @@ export function createLlm(deps: LlmDeps): Llm {
     return providerAccounts(provider).reduce((max, a) => Math.max(max, a.order + 1), 0);
   }
 
-  function newCollection(account: Account): MutableModels {
-    let credentials = stores.get(account.id);
-    if (!credentials) {
-      credentials = accountCredentialStore(account.id, account.provider, secrets);
-      stores.set(account.id, credentials);
-    }
-    const models = createModels({ credentials, authContext: NO_AMBIENT_AUTH });
-    if (account.provider !== LOCAL_PROVIDER) models.setProvider(requireCatalog(account.provider).create());
-    return models;
-  }
-
-  function collectionFor(account: Account): MutableModels {
-    let models = collections.get(account.id);
-    if (!models) {
-      models = newCollection(account);
-      collections.set(account.id, models);
-    }
-    return models;
-  }
-
-  function forget(accountId: string): void {
-    collections.delete(accountId);
-    stores.delete(accountId);
-  }
-
-  /** Lists a local server's models and registers them in its account's collection so `call()` can reach them. */
+  /** Lists a local server's models and keeps its provider so `call()` can reach them. */
   async function localModelIds(account: Account): Promise<string[]> {
-    const ids = account.baseUrl ? await listLocalModelIds(account.baseUrl) : [];
-    if (account.baseUrl)
-      collectionFor(account).setProvider(localProvider(account.label, account.baseUrl, ids));
+    if (!account.baseUrl) return [];
+    const ids = await listLocalModelIds(account.baseUrl);
+    locals.set(account.id, localProvider(account.label, account.baseUrl, ids));
     return ids;
   }
 
@@ -231,12 +176,13 @@ export function createLlm(deps: LlmDeps): Llm {
     account: Account,
     modelId: string,
     request: CallRequest,
-    out: AssistantMessageEventStream,
+    out: EventChannel,
     canSwitch: boolean,
   ): Promise<Attempt> {
-    const models = collectionFor(account);
-    const model = models.getModel(account.provider, modelId);
-    if (!model) {
+    const provider =
+      account.provider === LOCAL_PROVIDER ? locals.get(account.id) : catalog.get(account.provider);
+    const model = provider?.models().find((m) => m.id === modelId);
+    if (!provider || !model) {
       const message = errorMessage(
         account.provider,
         modelId,
@@ -244,15 +190,41 @@ export function createLlm(deps: LlmDeps): Llm {
       );
       return { committed: false, message, held: [{ type: "error", reason: "error", error: message }] };
     }
-    const stream = models.streamSimple(model, request.context, {
+    let credential: Credential | undefined;
+    if (account.provider !== LOCAL_PROVIDER) {
+      try {
+        credential = await vault.usable(account.id, provider.oauth?.refresh, provider.name, request.signal);
+      } catch (error) {
+        // A missing credential or failed refresh reads as an auth failure (`failures.ts`), so rotation moves on.
+        const reason = request.signal.aborted ? "aborted" : "error";
+        const text =
+          reason === "aborted"
+            ? "The request was aborted."
+            : error instanceof Error
+              ? error.message
+              : String(error);
+        const message: AssistantMessage = {
+          ...errorMessage(account.provider, modelId, text, model.api),
+          stopReason: reason,
+        };
+        return { committed: false, message, held: [{ type: "error", reason, error: message }] };
+      }
+    }
+    const stream = provider.stream({
+      model,
+      context: request.context,
+      credential,
       signal: request.signal,
       sessionId: request.sessionId,
-      ...(canSwitch ? { maxRetryDelayMs: SWITCH_MAX_RETRY_DELAY_MS } : {}),
+      maxRetryDelayMs: canSwitch ? SWITCH_MAX_RETRY_DELAY_MS : ALONE_MAX_RETRY_DELAY_MS,
     });
     const held: AssistantMessageEvent[] = [];
     let committed = false;
+    let final: AssistantMessage | undefined;
     for await (const event of stream) {
-      if (event.type === "done" || event.type === "error") {
+      const last = finalMessage(event);
+      if (last) {
+        final = last;
         held.push(event);
       } else if (committed) {
         out.push(event);
@@ -265,16 +237,23 @@ export function createLlm(deps: LlmDeps): Llm {
         out.push(event);
       }
     }
-    return { committed, message: await stream.result(), held };
+    if (!final) {
+      final = errorMessage(
+        account.provider,
+        modelId,
+        "The provider stream ended without an answer.",
+        model.api,
+      );
+      held.push({ type: "error", reason: "error", error: final });
+    }
+    return { committed, message: final, held };
   }
 
-  async function drive(
-    request: CallRequest,
-    out: AssistantMessageEventStream,
-    setUsed: (a: Account) => void,
-  ) {
+  async function drive(request: CallRequest, out: EventChannel, setUsed: (a: Account) => void) {
     const fail = (provider: string, model: string, text: string, api?: string) => {
-      out.push({ type: "error", reason: "error", error: errorMessage(provider, model, text, api) });
+      const message = errorMessage(provider, model, text, api);
+      out.push({ type: "error", reason: "error", error: message });
+      out.end(message);
     };
     const slash = request.model.indexOf("/");
     if (slash <= 0 || slash === request.model.length - 1) {
@@ -289,8 +268,8 @@ export function createLlm(deps: LlmDeps): Llm {
     if (provider !== LOCAL_PROVIDER) {
       const entry = catalog.get(provider);
       if (!entry) return fail(provider, modelId, `Unknown provider "${provider}"`);
-      if (!entry.provider.getModels().some((m) => m.id === modelId)) {
-        return fail(provider, modelId, `${entry.provider.name} has no model "${modelId}"`);
+      if (!entry.models().some((m) => m.id === modelId)) {
+        return fail(provider, modelId, `${entry.name} has no model "${modelId}"`);
       }
     }
 
@@ -359,7 +338,7 @@ export function createLlm(deps: LlmDeps): Llm {
 
   return {
     providers(): ProviderInfo[] {
-      return [...[...catalog.values()].map((e) => providerInfo(e.provider)), LOCAL_PROVIDER_INFO];
+      return [...[...catalog.values()].map(providerInfo), LOCAL_PROVIDER_INFO];
     },
 
     accounts,
@@ -374,9 +353,9 @@ export function createLlm(deps: LlmDeps): Llm {
         seen.add(info.ref);
         out.push(info);
       };
-      for (const [id, { provider }] of catalog) {
+      for (const [id, provider] of catalog) {
         if (!providers.has(id)) continue;
-        for (const m of provider.getModels()) {
+        for (const m of provider.models()) {
           add({
             ref: `${id}/${m.id}`,
             provider: id,
@@ -387,42 +366,32 @@ export function createLlm(deps: LlmDeps): Llm {
           });
         }
       }
-      const locals = usable.filter((a) => a.provider === LOCAL_PROVIDER);
-      for (const ids of await Promise.all(locals.map(localModelIds))) {
+      const localAccounts = usable.filter((a) => a.provider === LOCAL_PROVIDER);
+      for (const ids of await Promise.all(localAccounts.map(localModelIds))) {
         for (const id of ids) add({ ref: `${LOCAL_PROVIDER}/${id}`, provider: LOCAL_PROVIDER, id, name: id });
       }
       return out;
     },
 
     async addApiKey({ provider, label, key }) {
-      const entry = requireCatalog(provider);
-      const apiKey = entry.provider.auth.apiKey;
-      if (!apiKey?.login) throw new Error(`${entry.provider.name} does not take API keys; sign in instead.`);
+      const entry = requireProvider(provider);
+      const keyName = entry.apiKeyName;
+      if (!keyName) throw new Error(`${entry.name} does not take API keys; sign in instead.`);
       const trimmed = key.trim();
-      if (trimmed.length === 0) throw new Error(`The ${apiKey.name} is empty; paste the key.`);
+      if (trimmed.length === 0) throw new Error(`The ${keyName} is empty; paste the key.`);
       if (/\s/.test(trimmed))
-        throw new Error(`The ${apiKey.name} contains spaces or line breaks; paste only the key.`);
+        throw new Error(`The ${keyName} contains spaces or line breaks; paste only the key.`);
       const account: Account = {
         id: crypto.randomUUID(),
         provider,
-        label: label.trim() || entry.provider.name,
+        label: label.trim() || entry.name,
         kind: "api_key",
         order: nextOrder(provider),
         createdAt: new Date().toISOString(),
       };
-      const credential: ApiKeyCredential = { type: "api_key", key: trimmed };
-      await secrets.set(account.id, JSON.stringify(credential));
-      try {
-        // pi-ai's check is local (it confirms the stored key resolves); a wrong key surfaces on the first call.
-        const check = await newCollection(account).checkAuth(provider);
-        if (!check)
-          throw new Error(`${entry.provider.name} did not accept the stored ${apiKey.name}; add it again.`);
-        meta.upsert(account);
-      } catch (error) {
-        await secrets.delete(account.id);
-        forget(account.id);
-        throw error;
-      }
+      // The key is not checked against the provider here; a wrong key surfaces on the first call.
+      await vault.save(account.id, { type: "api_key", key: trimmed });
+      meta.upsert(account);
       return account;
     },
 
@@ -449,39 +418,33 @@ export function createLlm(deps: LlmDeps): Llm {
           `"${existing.label}" is a ${providerName(existing.provider)} account, not ${providerName(provider)}.`,
         );
       }
-      const entry = requireCatalog(provider);
-      const oauth = entry.provider.auth.oauth;
-      if (!oauth) throw new Error(`${entry.provider.name} has no sign-in; add an API key instead.`);
-      // OpenRouter's OAuth mints a billed API key; only subscription logins have estimated cost.
-      const kind = oauth.isSubscription ? "oauth" : "api_key";
-      const account: Account = existing ?? {
-        id: crypto.randomUUID(),
-        provider,
-        label: label.trim() || entry.provider.name,
-        kind,
-        order: nextOrder(provider),
-        createdAt: new Date().toISOString(),
-      };
-      try {
-        await newCollection(account).login(provider, "oauth", interaction);
-      } catch (error) {
-        if (!existing) {
-          await secrets.delete(account.id);
-          forget(account.id);
-        }
-        throw error;
-      }
-      collections.delete(account.id);
+      const entry = requireProvider(provider);
+      const oauth = entry.oauth;
+      if (!oauth) throw new Error(`${entry.name} has no sign-in; add an API key instead.`);
+      interaction.signal.throwIfAborted();
+      // OpenRouter's sign-in mints a billed API key; only subscription logins have estimated cost.
+      const kind = oauth.subscription ? "oauth" : "api_key";
+      const id = existing?.id ?? crypto.randomUUID();
+      const credential = await oauth.login(interaction, id);
+      interaction.signal.throwIfAborted();
+      await vault.save(id, credential);
       const saved: Account = existing
         ? { ...(find(existing.id) ?? existing), kind, needsLogin: undefined }
-        : account;
+        : {
+            id,
+            provider,
+            label: label.trim() || entry.name,
+            kind,
+            order: nextOrder(provider),
+            createdAt: new Date().toISOString(),
+          };
       meta.upsert(saved);
       return saved;
     },
 
     async remove(accountId) {
-      await secrets.delete(accountId);
-      forget(accountId);
+      await vault.delete(accountId);
+      locals.delete(accountId);
       meta.remove(accountId);
     },
 
@@ -499,29 +462,25 @@ export function createLlm(deps: LlmDeps): Llm {
     rotation: (provider) => meta.rotation(provider),
 
     call(request): ModelCall {
-      const out = createAssistantMessageEventStream();
+      const out = new EventChannel();
       let used: Account | undefined;
       drive(request, out, (account) => {
         used = account;
       }).catch((error: unknown) => {
         const text = `The model call failed inside cockpit: ${error instanceof Error ? error.message : String(error)}`;
-        out.push({ type: "error", reason: "error", error: errorMessage("unknown", request.model, text) });
+        const message = errorMessage("unknown", request.model, text);
+        out.push({ type: "error", reason: "error", error: message });
+        out.end(message);
       });
       return { events: out, result: () => out.result(), account: () => used };
     },
 
     price(provider, modelId, tokens) {
-      const model = catalog
+      const model: ModelSpec | undefined = catalog
         .get(provider)
-        ?.provider.getModels()
+        ?.models()
         .find((m) => m.id === modelId);
-      if (!model) return undefined;
-      const usage = {
-        ...tokens,
-        totalTokens: tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      };
-      return calculateCost(model, usage).total;
+      return model ? costOf(model.prices, tokens).total : undefined;
     },
   };
 }

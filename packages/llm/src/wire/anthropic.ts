@@ -1,0 +1,264 @@
+/**
+ * Anthropic's Messages API (`POST /v1/messages`, streamed). Also spoken by OpenRouter and GitHub Copilot for
+ * Claude models. Docs: https://docs.anthropic.com/en/api/messages-streaming
+ */
+import type { AssistantMessageEvent, Message, Tool } from "../messages.ts";
+import {
+  cleanHistory,
+  json,
+  num,
+  outputBudget,
+  record,
+  runStream,
+  type StreamHandler,
+  sameSource,
+  str,
+  toolId,
+  visibleContent,
+  type WireRequest,
+} from "./common.ts";
+
+export interface AnthropicRequest extends WireRequest {
+  /**
+   * A Claude subscription login: Anthropic serves these only to requests shaped like Claude Code's, so the system
+   * prompt starts with its identity line and tools that Claude Code also has use its spelling.
+   */
+  claudeCode?: boolean;
+}
+
+export const ANTHROPIC_VERSION = "2023-06-01";
+const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
+const CLAUDE_CODE_TOOLS = [
+  "Bash",
+  "Edit",
+  "Glob",
+  "Grep",
+  "LS",
+  "MultiEdit",
+  "Read",
+  "Task",
+  "TodoWrite",
+  "WebFetch",
+  "WebSearch",
+  "Write",
+];
+const CACHE = { type: "ephemeral" } as const;
+
+type Block = Record<string, unknown>;
+interface Turn {
+  role: "user" | "assistant";
+  content: Block[];
+}
+
+function wireToolName(name: string, claudeCode: boolean): string {
+  if (!claudeCode) return name;
+  return CLAUDE_CODE_TOOLS.find((known) => known.toLowerCase() === name.toLowerCase()) ?? name;
+}
+
+/** Maps a tool name the model used back to the caller's spelling. */
+function callerToolName(name: string, tools: readonly Tool[] | undefined): string {
+  return tools?.find((tool) => tool.name.toLowerCase() === name.toLowerCase())?.name ?? name;
+}
+
+function userBlocks(content: Parameters<typeof visibleContent>[0], request: AnthropicRequest): Block[] {
+  return visibleContent(content, request.model).flatMap((block): Block[] => {
+    if (block.type === "image") {
+      return [{ type: "image", source: { type: "base64", media_type: block.mimeType, data: block.data } }];
+    }
+    return block.text.trim() ? [{ type: "text", text: block.text }] : [];
+  });
+}
+
+function convertMessage(message: Message, request: AnthropicRequest): Turn | undefined {
+  const claudeCode = request.claudeCode === true;
+  if (message.role === "user") {
+    const content = userBlocks(message.content, request);
+    return content.length > 0 ? { role: "user", content } : undefined;
+  }
+  if (message.role === "toolResult") {
+    const content = userBlocks(message.content, request);
+    return {
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: toolId(message.toolCallId),
+          content: content.length > 0 ? content : [{ type: "text", text: "(no output)" }],
+          is_error: message.isError,
+        },
+      ],
+    };
+  }
+  const own = sameSource(message, request);
+  const content: Block[] = [];
+  for (const block of message.content) {
+    if (block.type === "thinking") {
+      // Reasoning goes back only to the model that signed it; without a signature Anthropic rejects it.
+      if (!own || !block.thinkingSignature) continue;
+      content.push(
+        block.redacted
+          ? { type: "redacted_thinking", data: block.thinkingSignature }
+          : { type: "thinking", thinking: block.thinking, signature: block.thinkingSignature },
+      );
+    } else if (block.type === "text") {
+      if (block.text.trim()) content.push({ type: "text", text: block.text });
+    } else {
+      content.push({
+        type: "tool_use",
+        id: toolId(block.id),
+        name: wireToolName(block.name, claudeCode),
+        input: block.arguments,
+      });
+    }
+  }
+  return content.length > 0 ? { role: "assistant", content } : undefined;
+}
+
+/** The request body. Exported for tests. */
+export function anthropicBody(request: AnthropicRequest): Record<string, unknown> {
+  const { context, model } = request;
+  const turns: Turn[] = [];
+  for (const message of cleanHistory(context.messages)) {
+    const turn = convertMessage(message, request);
+    if (!turn) continue;
+    const last = turns.at(-1);
+    // Consecutive turns of one role merge, e.g. tool results followed by the user's next message.
+    if (last?.role === turn.role) last.content.push(...turn.content);
+    else turns.push(turn);
+  }
+  // Cache everything up to the newest user turn, so the next call of this run reads it back cheaply.
+  const lastUser = turns.findLast((turn) => turn.role === "user");
+  const lastBlock = lastUser?.content.at(-1);
+  if (lastBlock) lastBlock.cache_control = CACHE;
+
+  const system: Block[] = [];
+  if (request.claudeCode) system.push({ type: "text", text: CLAUDE_CODE_IDENTITY });
+  if (context.systemPrompt?.trim()) system.push({ type: "text", text: context.systemPrompt });
+  const lastSystem = system.at(-1);
+  if (lastSystem) lastSystem.cache_control = CACHE;
+
+  return {
+    model: model.id,
+    max_tokens: outputBudget(model, context),
+    stream: true,
+    ...(system.length > 0 ? { system } : {}),
+    messages: turns,
+    ...(context.tools && context.tools.length > 0
+      ? {
+          tools: context.tools.map((tool) => ({
+            name: wireToolName(tool.name, request.claudeCode === true),
+            description: tool.description,
+            input_schema: tool.parameters,
+          })),
+        }
+      : {}),
+  };
+}
+
+const STOP_REASONS: Record<string, "stop" | "length" | "toolUse"> = {
+  end_turn: "stop",
+  stop_sequence: "stop",
+  pause_turn: "stop",
+  tool_use: "toolUse",
+  max_tokens: "length",
+  model_context_window_exceeded: "length",
+};
+
+export function streamAnthropic(request: AnthropicRequest): AsyncIterable<AssistantMessageEvent> {
+  const url = `${request.baseUrl}/v1/messages`;
+  const body = anthropicBody(request);
+  return runStream(
+    {
+      ...request,
+      headers: { accept: "text/event-stream", "anthropic-version": ANTHROPIC_VERSION, ...request.headers },
+    },
+    url,
+    body,
+    (out): StreamHandler => {
+      const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 };
+      let stopReason: string | undefined;
+      const readUsage = (usage: Record<string, unknown> | undefined) => {
+        if (!usage) return;
+        if (usage.input_tokens != null) tokens.input = num(usage.input_tokens);
+        if (usage.output_tokens != null) tokens.output = num(usage.output_tokens);
+        if (usage.cache_read_input_tokens != null) tokens.cacheRead = num(usage.cache_read_input_tokens);
+        if (usage.cache_creation_input_tokens != null)
+          tokens.cacheWrite = num(usage.cache_creation_input_tokens);
+        const creation = record(usage.cache_creation);
+        if (creation?.ephemeral_1h_input_tokens != null)
+          tokens.cacheWrite1h = num(creation.ephemeral_1h_input_tokens);
+        out.setUsage(tokens);
+      };
+      return {
+        event(event) {
+          if (event.event === "ping") return;
+          const data = json(event);
+          const key = String(data.index ?? "");
+          switch (data.type) {
+            case "message_start": {
+              const message = record(data.message);
+              const id = str(message?.id);
+              if (id) out.message.responseId = id;
+              readUsage(record(message?.usage));
+              break;
+            }
+            case "content_block_start": {
+              const block = record(data.content_block);
+              if (block?.type === "text") out.text(key, str(block.text) ?? "");
+              else if (block?.type === "thinking") {
+                const thinking = out.thinking(key, str(block.thinking) ?? "");
+                const signature = str(block.signature);
+                if (signature) thinking.thinkingSignature = signature;
+              } else if (block?.type === "redacted_thinking") {
+                const thinking = out.thinking(key, "");
+                thinking.redacted = true;
+                thinking.thinkingSignature = str(block.data) ?? "";
+              } else if (block?.type === "tool_use") {
+                out.toolCall(
+                  key,
+                  str(block.id) ?? key,
+                  callerToolName(str(block.name) ?? "", request.context.tools),
+                );
+              }
+              break;
+            }
+            case "content_block_delta": {
+              const delta = record(data.delta);
+              if (delta?.type === "text_delta") out.text(key, str(delta.text) ?? "");
+              else if (delta?.type === "thinking_delta") out.thinking(key, str(delta.thinking) ?? "");
+              else if (delta?.type === "signature_delta") {
+                const thinking = out.thinking(key, "");
+                thinking.thinkingSignature =
+                  (thinking.thinkingSignature ?? "") + (str(delta.signature) ?? "");
+              } else if (delta?.type === "input_json_delta")
+                out.toolArguments(key, str(delta.partial_json) ?? "");
+              break;
+            }
+            case "content_block_stop":
+              out.close(key);
+              break;
+            case "message_delta":
+              stopReason = str(record(data.delta)?.stop_reason) ?? stopReason;
+              readUsage(record(data.usage));
+              break;
+            case "message_stop":
+              this.end();
+              break;
+            case "error":
+              out.fail(event.data, false);
+              break;
+          }
+        },
+        end() {
+          if (stopReason === undefined) {
+            out.fail("The Anthropic stream ended before the answer was complete.", false);
+          } else if (stopReason === "refusal") {
+            out.fail("The model declined to answer (stop reason: refusal).", false);
+          } else {
+            out.finish(STOP_REASONS[stopReason] ?? (out.hasToolCalls() ? "toolUse" : "stop"));
+          }
+        },
+      };
+    },
+  );
+}
