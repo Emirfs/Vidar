@@ -1,0 +1,10 @@
+{
+  "name": "@cockpit/gateways",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/telegram/testing.ts"
+  }
+}

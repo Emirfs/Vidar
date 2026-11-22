@@ -6,6 +6,7 @@
     { "path": "packages/llm" },
     { "path": "packages/ledger" },
     { "path": "packages/harness" },
+    { "path": "packages/gateways" },
     { "path": "apps/service" },
     { "path": "apps/desktop" }
   ]

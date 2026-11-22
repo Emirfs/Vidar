@@ -96,3 +96,17 @@ approved write, and undo of that turn. Real providers and logins still need a ru
 4. ✓ Reach: `web_search`, `fetch`, `lsp` (definitions, references, hover, symbols, diagnostics through installed language servers).
 5. ✓ Learn notes: "How cockpit talks to providers", "How the agent reads and edits files", "How the agent plans and remembers", "How the agent reaches the web and code intelligence".
 6. ✓ Chats with tools (added at the user's request): a chat runs cockpit's agent loop with every tool a run has (files, shell, web, `lsp`, plan, questions, checkpoints with undo, helper agents, skills and project rules, compaction) in a folder of its own, home by default and changeable per chat. Reads run freely; writes, moves, deletes and shell commands wait for Allow/Deny in the chat. Tool calls show as collapsible cards; the stored conversation, tool calls and results included, replays to the model after a restart. Protocol v9, schema v8. Learn note: "How does a chat work?" (rewritten).
+
+## Built: F4 Telegram and autopilot timer (exit demo pending)
+
+Every item below is built and tested against a fake Telegram Bot API (a local server) and a scripted model.
+Still to show: a "run waiting for you" message on a real phone through a real bot, and a schedule firing on
+its own time.
+
+Delivery decision: long polling and one paired chat (ADR 0011). Protocol v10, schema v9.
+
+1. ✓ `packages/gateways`: own Telegram Bot API client over `fetch` (injectable address), a bot that long-polls `getUpdates` with backoff, stores how far it read, pairs with the first private chat that sends the one-time code and ignores every other chat, plain-text messages split under 4096 characters, and replies streamed into one message edited at most every 1.5 s. The token never reaches logs or frames.
+2. ✓ Service: the bot token in the OS credential store (`gateway:telegram`); notifications to the paired chat for approvals and questions (with buttons that answer them like the app does), finished and failed runs, chat answers, budgets crossing 80% and 100%, and schedule results, each switchable; commands `/status`, `/runs`, `/stop <id>`, `/ask`, `/new`, and plain text to a chat of Telegram's own with the full agent. The service starts and works without a token.
+3. ✓ Schedules: own parser for `every N minutes/hours`, `daily HH:MM`, `weekdays`/`weekends`/day lists, and five-field cron lines, in local time with daylight-saving rules (a skipped time fires at the jump, a repeated one once); each starts a run or writes to a chat (an existing one or a new one each time); next fire time stored, one timer, missed fires fired once at start, "Run now", the last fires with their results. A scheduled run ends after its turn.
+4. ✓ UI: Schedules page (list, switch, Run now, edit dialog, next fire, last fires) and Gateways page (token, pairing code with a Telegram link, test message, status, what to be told about); both in the sidebar and Ctrl+K, with "New schedule…", "Run schedule now", "Turn schedule on/off" and the Telegram actions.
+5. ✓ Learn notes: "How does the Telegram gateway work?", "How do schedules fire?".

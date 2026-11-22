@@ -1,5 +1,5 @@
 import type { Engine } from "@cockpit/engines";
-import type { Llm } from "@cockpit/llm";
+import type { Llm, SecretStore } from "@cockpit/llm";
 import {
   ClientMessage,
   type ClientRequest,
@@ -17,6 +17,8 @@ import type { ServiceDatabase } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { RequestError, RunManager } from "./runs.ts";
+import { Scheduler } from "./scheduler.ts";
+import { TelegramChannel } from "./telegram.ts";
 
 export interface ServiceOptions {
   /** 0 picks a free port (tests). */
@@ -31,6 +33,10 @@ export interface ServiceOptions {
   /** Where runs start when no folder is chosen: the user's home folder (a temp folder in tests). */
   homeDir: string;
   ledger: Ledger;
+  /** Where the Telegram bot token is kept: the OS credential store (memory in tests). */
+  secrets: SecretStore;
+  /** Telegram Bot API address and long-poll timeout; tests point them at a local fake. */
+  telegram?: { apiBase?: string; pollSeconds?: number };
 }
 
 export interface RunningService {
@@ -63,6 +69,8 @@ export function startService({
   llm,
   homeDir,
   ledger,
+  secrets,
+  telegram: telegramOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
@@ -81,7 +89,7 @@ export function startService({
     uptimeMs: Date.now() - startedAt.getTime(),
     database: { schemaVersion: db.schemaVersion, workspaces: db.countWorkspaces() },
     clients: greetedClients,
-    gateways: [],
+    gateways: telegram.configured ? ["telegram"] : [],
   });
 
   /** Kept in memory: every state frame carries it, and only `layout_set` changes it. */
@@ -102,6 +110,8 @@ export function startService({
       ...(layout === undefined ? {} : { layout }),
       budgets: ledger.budgets(),
       spendToday: ledger.spendToday(),
+      schedules: scheduler.views(),
+      telegram: telegram.view(),
     };
   };
   const logins = new LoginRelay(llm);
@@ -142,7 +152,12 @@ export function startService({
     db,
     engines,
     {
-      event: (runId, stored) => publish({ type: "run_event", runId, ...stored }),
+      event: (runId, stored) => {
+        publish({ type: "run_event", runId, ...stored });
+        // Telegram first: it asks the scheduler whether a run's result is a schedule's to report.
+        telegram.runEvent(runId, stored.event);
+        scheduler.runEvent(runId, stored.event);
+      },
       raw: (runId, line) => {
         for (const ws of sockets) if (ws.data.rawRuns.has(runId)) send(ws, { type: "run_raw", runId, line });
       },
@@ -155,15 +170,61 @@ export function startService({
     db,
     llm,
     {
-      message: (chatId, message) => publish({ type: "chat_message", chatId, message }),
-      delta: (chatId, text) => publish({ type: "chat_delta", chatId, text }),
+      message: (chatId, message) => {
+        publish({ type: "chat_message", chatId, message });
+        telegram.chatMessage(chatId, message);
+        scheduler.chatMessage(chatId, message);
+      },
+      delta: (chatId, text) => {
+        publish({ type: "chat_delta", chatId, text });
+        telegram.chatDelta(chatId, text);
+      },
       deleted: (chatId) => publish({ type: "chat_deleted", chatId }),
+      status: (chatId, chatStatus) => {
+        telegram.chatStatus(chatId, chatStatus);
+        scheduler.chatStatus(chatId, chatStatus);
+      },
       changed: publishState,
     },
     homeDir,
   );
 
-  ledger.onChange = publishState;
+  const scheduler = new Scheduler(
+    db,
+    {
+      startRun: (params) => runs.start(params),
+      stopRun: (runId) => runs.stop(runId),
+      createChat: (params) => chats.create(params),
+      sendChat: (chatId, text) => chats.send({ chatId, text }),
+    },
+    {
+      changed: publishState,
+      result: (schedule, fire) => telegram.scheduleResult(schedule, fire),
+    },
+  );
+
+  const telegram = new TelegramChannel({
+    db,
+    secrets,
+    llm,
+    runs,
+    chats,
+    ledger,
+    scheduler,
+    homeDir,
+    version,
+    startedAt,
+    changed: () => {
+      publishState();
+      publish({ type: "status", status: status() });
+    },
+    ...telegramOptions,
+  });
+
+  ledger.onChange = () => {
+    publishState();
+    telegram.budgetsChanged(ledger.budgets());
+  };
   ledger.start();
 
   const interrupted = db.interruptLiveRuns(startedAt.toISOString());
@@ -308,6 +369,32 @@ export function startService({
       case "budget_remove":
         ledger.removeBudget(request.budgetId);
         return undefined;
+      case "telegram_set_token":
+        await telegram.setToken(request.token);
+        return undefined;
+      case "telegram_remove":
+        await telegram.remove();
+        return undefined;
+      case "telegram_pair":
+        telegram.pair();
+        return undefined;
+      case "telegram_unpair":
+        telegram.unpair();
+        return undefined;
+      case "telegram_test":
+        await telegram.test();
+        return undefined;
+      case "telegram_notify":
+        telegram.setNotify(request.notify);
+        return undefined;
+      case "schedule_set":
+        scheduler.set(request.schedule);
+        return undefined;
+      case "schedule_remove":
+        scheduler.remove(request.scheduleId);
+        return undefined;
+      case "schedule_run_now":
+        return scheduler.runNow(request.scheduleId);
     }
   };
 
@@ -376,10 +463,16 @@ export function startService({
     },
   });
 
+  // Started once the server exists: both may publish frames at once.
+  scheduler.start();
+  void telegram.start();
+
   return {
     port: server.port ?? port,
     stop: async () => {
       logins.cancelAll();
+      scheduler.stop();
+      await telegram.stop();
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
       await server.stop(true);
     },

@@ -1,0 +1,259 @@
+/**
+ * Create or edit a schedule: a name, when it fires, and what it does (start a run, or write to a chat).
+ * The service reads the timing and refuses what it cannot read; the error shows next to Save.
+ */
+import type { EngineId, Schedule, ScheduleTarget } from "@cockpit/protocol";
+import { useEffect, useId, useRef, useState } from "react";
+import { FolderInput } from "./FolderInput.tsx";
+import { useStore } from "./store.tsx";
+import { useAction } from "./ui.tsx";
+
+/** Timing examples offered under the field; a click fills it in. */
+const EXAMPLES = ["every 30 minutes", "daily 09:00", "weekdays 08:30", "mon,thu 18:00", "0 */2 * * *"];
+
+export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onClose: () => void }) {
+  const { workspace, models, request } = useStore();
+  const engines = workspace?.engines ?? [];
+  const chats = workspace?.chats ?? [];
+  const target = schedule?.target;
+  const [name, setName] = useState(schedule?.name ?? "");
+  const [spec, setSpec] = useState(schedule?.spec ?? "");
+  const [kind, setKind] = useState<ScheduleTarget["kind"]>(target?.kind ?? "run");
+  const [engine, setEngine] = useState<EngineId>(
+    target?.kind === "run"
+      ? target.engine
+      : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude"),
+  );
+  const [folder, setFolder] = useState(target?.cwd ?? "~");
+  const [model, setModel] = useState(target?.model ?? "");
+  const [chatId, setChatId] = useState(target?.kind === "chat" ? (target.chatId ?? "") : "");
+  const [prompt, setPrompt] = useState(target?.prompt ?? "");
+  const [enabled, setEnabled] = useState(schedule?.enabled ?? true);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const modelListId = useId();
+
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    nameRef.current?.focus();
+    return () => previous?.focus();
+  }, []);
+
+  const needsModel = (kind === "run" && engine === "cockpit") || (kind === "chat" && chatId === "");
+  const modelOk = !needsModel || models.some((m) => m.ref === model.trim());
+  const valid = name.trim() && spec.trim() && prompt.trim() && modelOk;
+
+  const build = (): Schedule => {
+    const cwd = folder.trim() && folder.trim() !== "~" ? { cwd: folder.trim() } : {};
+    const chosenModel = model.trim() ? { model: model.trim() } : {};
+    return {
+      id: schedule?.id ?? crypto.randomUUID(),
+      name: name.trim(),
+      spec: spec.trim(),
+      enabled,
+      target:
+        kind === "run"
+          ? { kind: "run", engine, prompt: prompt.trim(), ...cwd, ...chosenModel }
+          : chatId
+            ? { kind: "chat", chatId, prompt: prompt.trim() }
+            : { kind: "chat", prompt: prompt.trim(), ...cwd, ...chosenModel },
+    };
+  };
+
+  const save = useAction(() => request({ type: "schedule_set", schedule: build() }), onClose);
+  const submit = () => {
+    if (valid && !save.busy) void save.trigger();
+  };
+
+  return (
+    <div className="palette-layer">
+      <button
+        type="button"
+        className="palette-backdrop"
+        aria-label="Close schedule"
+        tabIndex={-1}
+        onClick={onClose}
+      />
+      <form
+        className="dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="schedule-title"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose();
+          if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            submit();
+          }
+        }}
+      >
+        <h2 id="schedule-title" className="dialog-title">
+          {schedule ? "Edit schedule" : "New schedule"}
+        </h2>
+
+        <div className="field-row">
+          <label className="field">
+            <span className="field-label">Name</span>
+            <input
+              ref={nameRef}
+              value={name}
+              placeholder="e.g. Morning report"
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">When</span>
+            <input
+              value={spec}
+              spellCheck={false}
+              placeholder="daily 09:00"
+              onChange={(event) => setSpec(event.target.value)}
+            />
+          </label>
+        </div>
+        <p className="field-hint schedule-examples">
+          In this computer's time. Try{" "}
+          {EXAMPLES.map((example) => (
+            <button key={example} type="button" className="chip" onClick={() => setSpec(example)}>
+              {example}
+            </button>
+          ))}{" "}
+          or any five-field cron line.
+        </p>
+
+        <fieldset className="field">
+          <legend className="field-label">Does</legend>
+          <div className="segmented">
+            <label className="segment">
+              <input
+                type="radio"
+                name="schedule-kind"
+                checked={kind === "run"}
+                onChange={() => setKind("run")}
+              />
+              Start a run
+            </label>
+            <label className="segment">
+              <input
+                type="radio"
+                name="schedule-kind"
+                checked={kind === "chat"}
+                onChange={() => setKind("chat")}
+              />
+              Write to a chat
+            </label>
+          </div>
+        </fieldset>
+
+        {kind === "run" ? (
+          <>
+            <fieldset className="field">
+              <legend className="field-label">Engine</legend>
+              <div className="segmented">
+                {engines.map((e) => (
+                  <label key={e.id} className="segment" data-disabled={!e.ok || undefined} title={e.reason}>
+                    <input
+                      type="radio"
+                      name="schedule-engine"
+                      checked={engine === e.id}
+                      disabled={!e.ok}
+                      onChange={() => {
+                        setEngine(e.id);
+                        setModel("");
+                      }}
+                    />
+                    {e.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="field">
+              <span className="field-label" aria-hidden="true">
+                Folder
+              </span>
+              <FolderInput value={folder} onChange={setFolder} />
+            </div>
+          </>
+        ) : (
+          <label className="field">
+            <span className="field-label">Chat</span>
+            <select value={chatId} onChange={(event) => setChatId(event.target.value)}>
+              <option value="">A new chat each time</option>
+              {chats.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        {kind === "chat" && chatId === "" && (
+          <div className="field">
+            <span className="field-label" aria-hidden="true">
+              Folder
+            </span>
+            <FolderInput value={folder} onChange={setFolder} />
+          </div>
+        )}
+
+        {(needsModel || (kind === "run" && engine !== "cockpit")) && (
+          <label className="field">
+            <span className="field-label">Model</span>
+            <input
+              value={model}
+              list={needsModel ? modelListId : undefined}
+              placeholder={needsModel ? "Type to search, e.g. anthropic/claude" : "The engine's default"}
+              onChange={(event) => setModel(event.target.value)}
+            />
+            {needsModel && (
+              <datalist id={modelListId}>
+                {models.map((m) => (
+                  <option key={m.ref} value={m.ref}>
+                    {m.name}
+                  </option>
+                ))}
+              </datalist>
+            )}
+            {needsModel && model.trim() && !modelOk && (
+              <span className="inline-error">Pick a model from the list.</span>
+            )}
+          </label>
+        )}
+
+        <label className="field">
+          <span className="field-label">{kind === "run" ? "Prompt" : "Message"}</span>
+          <textarea
+            value={prompt}
+            rows={4}
+            placeholder="What should the agent do each time?"
+            onChange={(event) => setPrompt(event.target.value)}
+          />
+        </label>
+
+        <label className="check">
+          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+          On: fire at its times
+        </label>
+
+        <div className="dialog-actions">
+          {save.error && (
+            <span className="inline-error" role="alert">
+              {save.error}
+            </span>
+          )}
+          <button type="button" className="button button-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="button button-primary" disabled={!valid || save.busy}>
+            {save.busy ? "Saving…" : "Save"}
+            <kbd className="kbd-on-primary">Ctrl ↵</kbd>
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

@@ -5,17 +5,21 @@
  */
 import { z } from "zod";
 import { ChatMessage, ChatSummary } from "./chats.ts";
+import { TelegramNotify, TelegramView } from "./gateways.ts";
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { EngineId, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
+import { Schedule, ScheduleView } from "./schedules.ts";
 
 export * from "./chats.ts";
+export * from "./gateways.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
 export * from "./runs.ts";
+export * from "./schedules.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -167,6 +171,25 @@ export const LedgerQuery = request("ledger_query", { from: LocalDay, to: LocalDa
 /** Adds a budget, or replaces the one with the same id. */
 export const BudgetSet = request("budget_set", { budget: Budget });
 export const BudgetRemove = request("budget_remove", { budgetId: z.string() });
+/**
+ * Stores a Telegram bot token (from @BotFather) in the OS credential store after Telegram confirmed it, and
+ * starts the gateway. A token of another bot forgets the paired chat.
+ */
+export const TelegramSetToken = request("telegram_set_token", { token: z.string().trim().min(1) });
+/** Stops the gateway and deletes the token and the pairing. */
+export const TelegramRemove = request("telegram_remove", {});
+/** Opens a one-time pairing code, shown in `state.telegram`; the first private chat that sends it is paired. */
+export const TelegramPair = request("telegram_pair", {});
+/** Forgets the paired chat. */
+export const TelegramUnpair = request("telegram_unpair", {});
+/** Sends a test message to the paired chat. */
+export const TelegramTest = request("telegram_test", {});
+export const TelegramNotifySet = request("telegram_notify", { notify: TelegramNotify });
+/** Adds a schedule, or replaces the one with the same id. A spec the service cannot read is refused. */
+export const ScheduleSet = request("schedule_set", { schedule: Schedule });
+export const ScheduleRemove = request("schedule_remove", { scheduleId: z.string() });
+/** Fires a schedule now, on or off; the ack's `createdId` is the run or chat it started. */
+export const ScheduleRunNow = request("schedule_run_now", { scheduleId: z.string() });
 
 export const ClientMessage = z.discriminatedUnion("type", [
   HelloMessage,
@@ -203,6 +226,15 @@ export const ClientMessage = z.discriminatedUnion("type", [
   LedgerQuery,
   BudgetSet,
   BudgetRemove,
+  TelegramSetToken,
+  TelegramRemove,
+  TelegramPair,
+  TelegramUnpair,
+  TelegramTest,
+  TelegramNotifySet,
+  ScheduleSet,
+  ScheduleRemove,
+  ScheduleRunNow,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -219,7 +251,7 @@ export const ServiceStatus = z.object({
     workspaces: z.number().int().nonnegative(),
   }),
   clients: z.number().int().nonnegative(),
-  /** Messaging gateways that are configured; empty until F3. */
+  /** Messaging gateways that have a token configured, e.g. `telegram`. */
   gateways: z.array(z.string()),
 });
 export type ServiceStatus = z.infer<typeof ServiceStatus>;
@@ -350,6 +382,9 @@ export const WorkspaceState = z.object({
   budgets: z.array(BudgetView),
   /** Today's spend over every source, for the status bar. */
   spendToday: z.object({ billedUsd: z.number().nonnegative(), estimatedUsd: z.number().nonnegative() }),
+  /** Every schedule with its next fire time and last fires, ordered by name. */
+  schedules: z.array(ScheduleView),
+  telegram: TelegramView,
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 

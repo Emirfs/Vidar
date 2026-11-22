@@ -11,6 +11,7 @@
     { "path": "../../packages/engines" },
     { "path": "../../packages/llm" },
     { "path": "../../packages/ledger" },
-    { "path": "../../packages/harness" }
+    { "path": "../../packages/harness" },
+    { "path": "../../packages/gateways" }
   ]
 }

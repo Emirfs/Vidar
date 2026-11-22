@@ -1,10 +1,12 @@
-import type { AccountView, Layout, LayoutTab, PaneLeaf, PaneView } from "@cockpit/protocol";
+import type { AccountView, Layout, LayoutTab, PaneLeaf, PaneView, Schedule } from "@cockpit/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
 import {
+  AutopilotIcon,
   FolderIcon,
+  GatewayIcon,
   KeyIcon,
   Mark,
   MenuIcon,
@@ -38,6 +40,7 @@ import {
 import { MenuProvider } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
+import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { ServiceProvider, useStore } from "./store.tsx";
 import { folderLabel, isLive, needsYou } from "./ui.tsx";
 import { CLOSE_COMBO, NEW_TAB_COMBO, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
@@ -135,15 +138,17 @@ export function App() {
 }
 
 const PAGES: {
-  page: "overview" | "runs" | "spend" | "projects" | "accounts";
+  page: "overview" | "runs" | "spend" | "schedules" | "projects" | "accounts" | "gateways";
   label: string;
   icon: ReactNode;
 }[] = [
   { page: "overview", label: "Overview", icon: <OverviewIcon /> },
   { page: "runs", label: "Runs", icon: <RunsIcon /> },
   { page: "spend", label: "Spend", icon: <SpendIcon /> },
+  { page: "schedules", label: "Schedules", icon: <AutopilotIcon /> },
   { page: "projects", label: "Projects", icon: <FolderIcon /> },
   { page: "accounts", label: "Accounts", icon: <KeyIcon /> },
+  { page: "gateways", label: "Gateways", icon: <GatewayIcon /> },
 ];
 
 const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
@@ -170,6 +175,8 @@ function Shell() {
   const [accountDialog, setAccountDialog] = useState<{ relogin?: AccountView }>();
   /** The chat whose title is being edited in the conversation list. */
   const [renamingChat, setRenamingChat] = useState<string>();
+  /** The schedule dialog: `{}` creates a schedule, `{ schedule }` edits one. */
+  const [scheduleDialog, setScheduleDialog] = useState<{ schedule?: Schedule }>();
 
   const activeTab = layout.tabs.find((t) => t.id === activeTabId) ?? (layout.tabs[0] as LayoutTab);
   const panes = leaves(activeTab.root);
@@ -235,6 +242,7 @@ function Shell() {
       addAccount: () => setAccountDialog({}),
       reloginAccount: (account) => setAccountDialog({ relogin: account }),
       renameChat: (chatId) => setRenamingChat(chatId),
+      editSchedule: (schedule) => setScheduleDialog({ schedule }),
     }),
     [update, openView],
   );
@@ -407,7 +415,46 @@ function Shell() {
       .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
     for (const { page, label } of PAGES)
       list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
-    list.push({ id: "add-account", title: "Add account", run: () => setAccountDialog({}) });
+    list.push(
+      { id: "add-account", title: "Add account", run: () => setAccountDialog({}) },
+      { id: "new-schedule", title: "New schedule…", run: () => setScheduleDialog({}) },
+    );
+    for (const { schedule } of workspace?.schedules ?? []) {
+      list.push(
+        {
+          id: `schedule-run-${schedule.id}`,
+          title: `Run schedule now: ${schedule.name}`,
+          run: () => void request({ type: "schedule_run_now", scheduleId: schedule.id }),
+        },
+        {
+          id: `schedule-toggle-${schedule.id}`,
+          title: `${schedule.enabled ? "Turn off" : "Turn on"} schedule: ${schedule.name}`,
+          run: () =>
+            void request({ type: "schedule_set", schedule: { ...schedule, enabled: !schedule.enabled } }),
+        },
+        {
+          id: `schedule-edit-${schedule.id}`,
+          title: `Edit schedule: ${schedule.name}`,
+          run: () => setScheduleDialog({ schedule }),
+        },
+      );
+    }
+    const telegram = workspace?.telegram;
+    if (telegram?.state === "connected")
+      list.push({
+        id: "telegram-pair",
+        title: telegram.owner ? "Telegram: pair another chat" : "Telegram: pair a chat",
+        run: () => {
+          void request({ type: "telegram_pair" });
+          openView({ page: "gateways" }, here);
+        },
+      });
+    if (telegram?.owner)
+      list.push({
+        id: "telegram-test",
+        title: "Telegram: send a test message",
+        run: () => void request({ type: "telegram_test" }),
+      });
     if (currentRun) {
       const pending = currentRun.pendingApprovals[0];
       if (pending) {
@@ -641,6 +688,9 @@ function Shell() {
 
         {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
         {newRunFor && <NewRunDialog cwd={newRunFor.cwd} onClose={() => setNewRunFor(undefined)} />}
+        {scheduleDialog && (
+          <ScheduleDialog schedule={scheduleDialog.schedule} onClose={() => setScheduleDialog(undefined)} />
+        )}
         {accountDialog && (
           <AccountDialog
             relogin={

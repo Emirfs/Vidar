@@ -17,7 +17,9 @@ mkdirSync(dataDir, { recursive: true });
 
 const port = Number(process.env.COCKPIT_PORT ?? DEFAULT_SERVICE_PORT);
 const db = openDatabase(join(dataDir, "cockpit.db"));
-const accounts = createLlm({ meta: db.accounts, secrets: osSecretStore() });
+// Account secrets and the Telegram bot token, in the OS credential store under service "cockpit".
+const secrets = osSecretStore();
+const accounts = createLlm({ meta: db.accounts, secrets });
 const ledger = new Ledger(db, accounts, defaultLogRoots(homedir()));
 // Every model call goes through the ledger: counted when it finishes, held back by a full budget.
 const llm = ledger.meter(accounts);
@@ -30,6 +32,7 @@ const service = startService({
   llm,
   homeDir: homedir(),
   ledger,
+  secrets,
 });
 console.log(
   `cockpit service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,

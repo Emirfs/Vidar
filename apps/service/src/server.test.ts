@@ -10,175 +10,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Engine, RunSink } from "@cockpit/engines";
-import type { Account, AssistantMessage, CallRequest, Llm, ModelCall } from "@cockpit/llm";
+import type { AssistantMessage, CallRequest } from "@cockpit/llm";
 import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
-import { type Layout, PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
+import { type Layout, PROTOCOL_VERSION } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
-import { Ledger } from "./ledger.ts";
-import { type RunningService, startService } from "./server.ts";
-
-/**
- * A scripted engine: every prompt asks for one approval, then answers "ok" after it is granted.
- * Lets the tests drive the full run lifecycle without a real agent.
- */
-function fakeEngine(): Engine {
-  return {
-    id: "claude",
-    label: "Fake",
-    available: async () => ({ ok: true, version: "test" }),
-    start(run, sink: RunSink) {
-      let turn = 0;
-      const ask = () => {
-        turn++;
-        sink.emit({ kind: "status", status: "working" });
-        sink.emit({ kind: "approval", approvalId: `a${turn}`, tool: "Bash", summary: "echo hi", input: {} });
-        sink.emit({ kind: "status", status: "waiting" });
-      };
-      queueMicrotask(() => {
-        sink.emit({ kind: "status", status: "starting" });
-        ask();
-      });
-      return {
-        send: () => ask(),
-        answer: (approvalId, decision) => {
-          sink.emit({ kind: "approval_resolved", approvalId, allowed: decision.allow });
-          sink.emit({
-            kind: "message",
-            role: "assistant",
-            text: decision.allow ? `ok in ${run.cwd}` : "denied",
-          });
-          sink.emit({
-            kind: "usage",
-            model: "fake-1",
-            inputTokens: 10,
-            outputTokens: 5,
-            cacheReadTokens: 0,
-            cacheWriteTokens: 0,
-            costUsd: 0.01,
-            costIsEstimate: true,
-          });
-          sink.emit({ kind: "status", status: "idle" });
-        },
-        stop: async () => sink.emit({ kind: "status", status: "done" }),
-      };
-    },
-  };
-}
-
-/**
- * A scripted engine with questions and checkpoints, like cockpit's own: it asks one question, and the
- * answer ends the turn with a checkpoint that `undo` can take back once.
- */
-function askingEngine(): Engine {
-  return {
-    id: "cockpit",
-    label: "Fake cockpit",
-    available: async () => ({ ok: true }),
-    start(_run, sink: RunSink) {
-      let undone = false;
-      queueMicrotask(() => {
-        sink.emit({ kind: "status", status: "starting" });
-        sink.emit({ kind: "status", status: "working" });
-        sink.emit({ kind: "status", status: "waiting" });
-        sink.emit({
-          kind: "question",
-          questionId: "q1",
-          question: "Which one?",
-          options: ["A", "B"],
-          allowText: false,
-        });
-      });
-      return {
-        send: () => {},
-        answer: () => {},
-        reply: (questionId, answer) => {
-          sink.emit({ kind: "question_answered", questionId, answer });
-          sink.emit({ kind: "status", status: "working" });
-          sink.emit({
-            kind: "checkpoint",
-            checkpointId: "cp1",
-            turn: 1,
-            files: [{ path: "a.txt", change: "modified" }],
-          });
-          sink.emit({ kind: "status", status: "idle" });
-        },
-        undo: async (checkpointId) => {
-          if (checkpointId !== "cp1" || undone) throw new Error("These changes were already undone.");
-          undone = true;
-          sink.emit({ kind: "checkpoint_undone", checkpointId });
-        },
-        stop: async () => sink.emit({ kind: "status", status: "done" }),
-      };
-    },
-  };
-}
-
-/**
- * Accounts without a real provider. `login` asks for one code and creates an account from the
- * answer, so the tests can drive a full login round trip through the WebSocket. `call` answers with
- * the next message queued in `script`, else with "echo: <last user message> (<messages sent>)".
- */
-function fakeLlm(): Llm {
-  const accounts: Account[] = [];
-  const unsupported = () => {
-    throw new Error("not used in these tests");
-  };
-  return {
-    providers: () => [{ id: "anthropic", name: "Anthropic", methods: ["api_key", "oauth"] }],
-    accounts: () => accounts,
-    models: async () => [],
-    addApiKey: unsupported,
-    addLocal: unsupported,
-    async login(params, interaction) {
-      interaction.notify({ type: "auth_url", url: "https://example.com/authorize" });
-      const code = await interaction.prompt({ type: "manual_code", message: "Paste the code" });
-      if (code !== "good") throw new Error("That code was rejected.");
-      const account: Account = {
-        id: `acc-${accounts.length + 1}`,
-        provider: params.provider,
-        label: params.label,
-        kind: "oauth",
-        order: accounts.length,
-        createdAt: new Date().toISOString(),
-      };
-      accounts.push(account);
-      return account;
-    },
-    remove: async () => {},
-    reorder: () => {},
-    setRotation: () => {},
-    rotation: () => "failover",
-    price: () => undefined,
-    call(request): ModelCall {
-      calls.push(request);
-      const last = request.context.messages.at(-1);
-      const text = `echo: ${typeof last?.content === "string" ? last.content : ""} (${request.context.messages.length})`;
-      const message: AssistantMessage = script.shift() ?? {
-        role: "assistant",
-        content: [{ type: "text", text }],
-        api: "openai-completions",
-        provider: "fake",
-        model: "echo-1",
-        usage: {
-          input: 10,
-          output: 5,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 15,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.01 },
-        },
-        stopReason: "stop",
-        timestamp: Date.now(),
-      };
-      return {
-        events: (async function* () {})(),
-        result: async () => message,
-        account: () => undefined,
-      };
-    },
-  };
-}
+import type { Ledger } from "./ledger.ts";
+import type { RunningService } from "./server.ts";
+import { connect as connectTo, hello, startTestService } from "./testing.ts";
 
 let dir: string;
 let db: ServiceDatabase;
@@ -191,21 +29,9 @@ let script: AssistantMessage[];
 
 /** A service on the test database whose ledger reads logs from `dir/claude` and `dir/omp`. */
 function serve(): RunningService {
-  const accounts = fakeLlm();
-  ledger = new Ledger(db, accounts, [
-    { kind: "claude-code", root: join(dir, "claude") },
-    { kind: "omp", root: join(dir, "omp") },
-  ]);
-  return startService({
-    port: 0,
-    db,
-    version: "0.0.0-test",
-    engines: [fakeEngine(), askingEngine()],
-    projectRoots: [],
-    llm: ledger.meter(accounts),
-    homeDir: dir,
-    ledger,
-  });
+  const started = startTestService(db, dir, { calls, script });
+  ledger = started.ledger;
+  return started.service;
 }
 
 beforeEach(() => {
@@ -222,63 +48,14 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A test client that queues every frame so assertions can await the next one of a given type. */
-async function connect() {
-  const socket = new WebSocket(`ws://127.0.0.1:${service.port}`);
-  const inbox: ServiceMessage[] = [];
-  let wake: (() => void) | undefined;
-  socket.addEventListener("message", (event) => {
-    inbox.push(JSON.parse(String(event.data)) as ServiceMessage);
-    wake?.();
-  });
-  const closed = Promise.withResolvers<number>();
-  socket.addEventListener("close", (event) => closed.resolve(event.code));
-  const opened = Promise.withResolvers<void>();
-  socket.addEventListener("open", () => opened.resolve());
-  await opened.promise;
-  let nextId = 0;
-  const client = {
-    send: (frame: unknown) => socket.send(typeof frame === "string" ? frame : JSON.stringify(frame)),
-    /** Resolves with the next queued frame of `type` that matches `where`, dropping earlier frames of that type. */
-    async next<T extends ServiceMessage["type"]>(
-      type: T,
-      where: (m: Extract<ServiceMessage, { type: T }>) => boolean = () => true,
-    ): Promise<Extract<ServiceMessage, { type: T }>> {
-      for (;;) {
-        const index = inbox.findIndex(
-          (m) => m.type === type && where(m as Extract<ServiceMessage, { type: T }>),
-        );
-        if (index >= 0) {
-          const found = inbox[index] as Extract<ServiceMessage, { type: T }>;
-          // Earlier frames of this type are stale by now: a later wait must not match them.
-          for (let i = index; i >= 0; i--) if (inbox[i]?.type === type) inbox.splice(i, 1);
-          return found;
-        }
-        const { promise, resolve } = Promise.withResolvers<void>();
-        wake = resolve;
-        await promise;
-      }
-    },
-    /** Sends a request and returns its ack. */
-    async request(frame: Record<string, unknown>) {
-      const id = String(++nextId);
-      client.send({ ...frame, id });
-      return client.next("ack", (a) => a.id === id);
-    },
-    close: () => socket.close(),
-    closed: closed.promise,
-  };
-  return client;
-}
-
-const hello = { type: "hello", protocolVersion: PROTOCOL_VERSION, client: "web" };
+const connect = () => connectTo(service.port);
 
 test("hello is answered with welcome and the workspace state", async () => {
   const client = await connect();
   client.send(hello);
   expect(await client.next("welcome")).toMatchObject({
     protocolVersion: PROTOCOL_VERSION,
-    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 8, workspaces: 1 } },
+    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 9, workspaces: 1 } },
   });
   expect((await client.next("state")).state).toMatchObject({ projects: [], runs: [] });
   client.close();

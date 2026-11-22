@@ -55,6 +55,14 @@ export const AutopilotIcon = () => (
   </Icon>
 );
 
+/** A paper plane: messages leaving for another app (gateways). */
+export const GatewayIcon = () => (
+  <Icon>
+    <path d="M14 2L2 6.5l5 2 2 5.5z" />
+    <path d="M14 2L7 8.5" />
+  </Icon>
+);
+
 export const MenuIcon = () => (
   <Icon>
     <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />

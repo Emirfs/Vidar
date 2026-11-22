@@ -13,6 +13,8 @@ import {
   type Project,
   RunEvent,
   type RunStatus,
+  Schedule,
+  ScheduleFire,
   type StoredRunEvent,
 } from "@cockpit/protocol";
 
@@ -170,10 +172,44 @@ export const MIGRATIONS: readonly string[] = [
   // events (tool calls, approvals, plan, checkpoints) as `event` rows, with the run event JSON in `event`.
   `ALTER TABLE chats ADD COLUMN cwd TEXT;
    ALTER TABLE chat_messages ADD COLUMN event TEXT;`,
+  // 9: messaging gateways (settings as JSON: the paired chat, how far updates were read, what to notify; the
+  // bot token stays in the OS credential store) and schedules with the history of their fires.
+  `CREATE TABLE gateways (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     config TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   ) WITHOUT ROWID;
+   CREATE TABLE schedules (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     schedule TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     last_fire_at TEXT,
+     next_fire_at TEXT
+   ) WITHOUT ROWID;
+   CREATE TABLE schedule_fires (
+     id TEXT PRIMARY KEY,
+     schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+     at TEXT NOT NULL,
+     fire TEXT NOT NULL
+   ) WITHOUT ROWID;
+   CREATE INDEX schedule_fires_by_schedule ON schedule_fires(schedule_id, at DESC);`,
 ];
 
 /** The workspace every v1 record belongs to. */
 export const PERSONAL_WORKSPACE = "personal";
+
+/** How many fires of each schedule are kept. */
+export const SCHEDULE_FIRES_KEPT = 20;
+
+export interface ScheduleRow {
+  schedule: Schedule;
+  createdAt: string;
+  lastFireAt?: string;
+  /** Undefined while the schedule is off. */
+  nextFireAt?: string;
+}
 
 export interface RunRow {
   id: string;
@@ -295,6 +331,20 @@ export interface ServiceDatabase {
   listBudgets(): Budget[];
   setBudget(budget: Budget): void;
   removeBudget(id: string): void;
+  /** A gateway's stored settings (JSON), undefined until it was first configured. */
+  getGatewayConfig(id: string): unknown;
+  setGatewayConfig(id: string, config: unknown): void;
+  /** Ordered by name. */
+  listSchedules(): ScheduleRow[];
+  getSchedule(id: string): ScheduleRow | undefined;
+  /** Inserts or replaces a schedule and its fire times. */
+  saveSchedule(row: ScheduleRow): void;
+  /** Deletes the schedule and its fires. */
+  removeSchedule(id: string): void;
+  /** Adds or updates one fire; keeps the newest `SCHEDULE_FIRES_KEPT` per schedule. */
+  saveScheduleFire(scheduleId: string, fire: ScheduleFire): void;
+  /** Newest first. */
+  listScheduleFires(scheduleId: string, limit: number): ScheduleFire[];
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
   close(): void;
@@ -544,6 +594,46 @@ export function openDatabase(path: string): ServiceDatabase {
      ON CONFLICT(id) DO UPDATE SET budget = $budget`,
   );
   const deleteBudget = db.query("DELETE FROM budgets WHERE id = $id");
+  const getGateway = db.query<{ config: string }, [string]>("SELECT config FROM gateways WHERE id = ?");
+  const setGateway = db.query(
+    `INSERT INTO gateways (id, workspace_id, config, updated_at) VALUES ($id, $workspace, $config, $at)
+     ON CONFLICT(id) DO UPDATE SET config = $config, updated_at = $at`,
+  );
+  interface ScheduleRecord {
+    schedule: string;
+    created_at: string;
+    last_fire_at: string | null;
+    next_fire_at: string | null;
+  }
+  const toScheduleRow = (r: ScheduleRecord): ScheduleRow | undefined => {
+    const parsed = Schedule.safeParse(JSON.parse(r.schedule));
+    if (!parsed.success) return undefined;
+    return {
+      schedule: parsed.data,
+      createdAt: r.created_at,
+      ...(r.last_fire_at === null ? {} : { lastFireAt: r.last_fire_at }),
+      ...(r.next_fire_at === null ? {} : { nextFireAt: r.next_fire_at }),
+    };
+  };
+  const listSchedules = db.query<ScheduleRecord, []>("SELECT * FROM schedules");
+  const getSchedule = db.query<ScheduleRecord, [string]>("SELECT * FROM schedules WHERE id = ?");
+  const saveSchedule = db.query(
+    `INSERT INTO schedules (id, workspace_id, schedule, created_at, last_fire_at, next_fire_at)
+     VALUES ($id, $workspace, $schedule, $createdAt, $lastFireAt, $nextFireAt)
+     ON CONFLICT(id) DO UPDATE SET schedule = $schedule, last_fire_at = $lastFireAt, next_fire_at = $nextFireAt`,
+  );
+  const deleteSchedule = db.query("DELETE FROM schedules WHERE id = $id");
+  const saveFire = db.query(
+    `INSERT INTO schedule_fires (id, schedule_id, at, fire) VALUES ($id, $scheduleId, $at, $fire)
+     ON CONFLICT(id) DO UPDATE SET fire = $fire`,
+  );
+  const pruneFires = db.query(
+    `DELETE FROM schedule_fires WHERE schedule_id = $scheduleId AND id NOT IN
+       (SELECT id FROM schedule_fires WHERE schedule_id = $scheduleId ORDER BY at DESC LIMIT $keep)`,
+  );
+  const listFires = db.query<{ fire: string }, [string, number]>(
+    "SELECT fire FROM schedule_fires WHERE schedule_id = ? ORDER BY at DESC LIMIT ?",
+  );
   const runParams = (run: RunRow) => ({
     ...run,
     model: run.model ?? null,
@@ -723,6 +813,46 @@ export function openDatabase(path: string): ServiceDatabase {
         at: new Date().toISOString(),
       }),
     removeBudget: (id) => deleteBudget.run({ id }),
+    getGatewayConfig: (id) => {
+      const row = getGateway.get(id);
+      return row ? JSON.parse(row.config) : undefined;
+    },
+    setGatewayConfig: (id, config) =>
+      setGateway.run({
+        id,
+        workspace: PERSONAL_WORKSPACE,
+        config: JSON.stringify(config),
+        at: new Date().toISOString(),
+      }),
+    listSchedules: () =>
+      listSchedules
+        .all()
+        .flatMap((r) => toScheduleRow(r) ?? [])
+        .sort((a, b) => a.schedule.name.localeCompare(b.schedule.name)),
+    getSchedule: (id) => {
+      const record = getSchedule.get(id);
+      return record ? toScheduleRow(record) : undefined;
+    },
+    saveSchedule: (row) =>
+      saveSchedule.run({
+        id: row.schedule.id,
+        workspace: PERSONAL_WORKSPACE,
+        schedule: JSON.stringify(row.schedule),
+        createdAt: row.createdAt,
+        lastFireAt: row.lastFireAt ?? null,
+        nextFireAt: row.nextFireAt ?? null,
+      }),
+    removeSchedule: (id) => deleteSchedule.run({ id }),
+    saveScheduleFire: (scheduleId, fire) =>
+      db.transaction(() => {
+        saveFire.run({ id: fire.id, scheduleId, at: fire.at, fire: JSON.stringify(fire) });
+        pruneFires.run({ scheduleId, keep: SCHEDULE_FIRES_KEPT });
+      })(),
+    listScheduleFires: (scheduleId, limit) =>
+      listFires.all(scheduleId, limit).flatMap((row) => {
+        const parsed = ScheduleFire.safeParse(JSON.parse(row.fire));
+        return parsed.success ? [parsed.data] : [];
+      }),
     accounts,
     close: () => db.close(),
   };

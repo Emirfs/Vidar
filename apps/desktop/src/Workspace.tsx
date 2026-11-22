@@ -6,10 +6,13 @@ import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { ChatPane, NewConversation } from "./Conversations.tsx";
+import { GatewaysPage } from "./GatewaysPage.tsx";
 import {
+  AutopilotIcon,
   ChatIcon,
   CloseIcon,
   FolderIcon,
+  GatewayIcon,
   KeyIcon,
   NewTabIcon,
   OverviewIcon,
@@ -30,6 +33,7 @@ import { Overview } from "./Overview.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
 import { RunsPage } from "./RunsPage.tsx";
 import { RunView } from "./RunView.tsx";
+import { SchedulesPage } from "./SchedulesPage.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
 import { type Connection, useStore } from "./store.tsx";
 import {
@@ -84,6 +88,10 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Accounts", icon: <KeyIcon /> };
     case "spend":
       return { title: "Spend", icon: <SpendIcon /> };
+    case "schedules":
+      return { title: "Schedules", icon: <AutopilotIcon /> };
+    case "gateways":
+      return { title: "Gateways", icon: <GatewayIcon /> };
   }
 }
 
@@ -143,6 +151,18 @@ function PaneBody({ view }: { view: PaneView }) {
       return (
         <div className="pane-scroll pane-page">
           <SpendPage />
+        </div>
+      );
+    case "schedules":
+      return (
+        <div className="pane-scroll pane-page">
+          <SchedulesPage />
+        </div>
+      );
+    case "gateways":
+      return (
+        <div className="pane-scroll pane-page">
+          <GatewaysPage />
         </div>
       );
   }
