@@ -15,7 +15,7 @@ export * from "./ledger.ts";
 export * from "./runs.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -70,6 +70,17 @@ export const RunStop = request("run_stop", { runId: z.string() });
 export const RunOpen = request("run_open", { runId: z.string() });
 /** Turns the raw frame stream of one run on or off for this client. */
 export const RawWatch = request("raw_watch", { runId: z.string(), on: z.boolean() });
+/** Answers a run's `question` event: one of its options or the user's own words. */
+export const RunReplyQuestion = request("run_reply_question", {
+  runId: z.string(),
+  questionId: z.string(),
+  answer: z.string().trim().min(1),
+});
+/**
+ * Puts back the files of a `checkpoint` event (and of every later checkpoint of the run) as they were
+ * before that turn. Only while the run is idle.
+ */
+export const RunUndo = request("run_undo", { runId: z.string(), checkpointId: z.string() });
 
 export const RotationMode = z.enum(["failover", "spread"]);
 export type RotationMode = z.infer<typeof RotationMode>;
@@ -145,6 +156,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   RunStop,
   RunOpen,
   RawWatch,
+  RunReplyQuestion,
+  RunUndo,
   AccountAddKey,
   AccountAddLocal,
   AccountLogin,
@@ -228,6 +241,14 @@ export type Project = z.infer<typeof Project>;
 export const PendingApproval = z.object({ approvalId: z.string(), tool: z.string(), summary: z.string() });
 export type PendingApproval = z.infer<typeof PendingApproval>;
 
+export const PendingQuestion = z.object({
+  questionId: z.string(),
+  question: z.string(),
+  options: z.array(z.string()),
+  allowText: z.boolean(),
+});
+export type PendingQuestion = z.infer<typeof PendingQuestion>;
+
 export const RunSummary = z.object({
   id: z.string(),
   /** The folder the engine works in (canonical path). */
@@ -242,6 +263,8 @@ export const RunSummary = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   pendingApprovals: z.array(PendingApproval),
+  /** Questions the run asked the user that have no answer yet. */
+  pendingQuestions: z.array(PendingQuestion),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative(),

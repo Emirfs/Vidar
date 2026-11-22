@@ -1,10 +1,8 @@
 /**
  * One answer in a chat: the stored conversation goes to the model, the reply streams back. No tools,
- * no project. The service owns storage; this file owns the pi-ai message shapes (CONTEXT: only
- * packages/llm and packages/harness import pi-ai).
+ * no project. The service owns storage; this file owns turning it into model messages.
  */
-import type { Account, Llm, ModelCall } from "@cockpit/llm";
-import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import type { Account, AssistantMessage, Llm, Message, ModelCall } from "@cockpit/llm";
 
 /** A stored chat message as the turn needs it. Only `user` and `assistant` messages reach the model. */
 export interface ChatHistoryItem {

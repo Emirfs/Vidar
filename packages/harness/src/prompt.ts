@@ -1,47 +1,85 @@
-import { readFile } from "node:fs/promises";
 import { release } from "node:os";
-import { join } from "node:path";
+import type { RuleFile, Skill } from "./context.ts";
 import { SHELL_NAME } from "./shell.ts";
 
-/** Project instruction files, read from the project root in this order. */
-const INSTRUCTION_FILES = ["AGENTS.md", "CLAUDE.md"];
-const INSTRUCTIONS_CHARS = 20_000;
-
-async function projectInstructions(root: string): Promise<string[]> {
-  const sections: string[] = [];
-  let room = INSTRUCTIONS_CHARS;
-  for (const name of INSTRUCTION_FILES) {
-    const text = await readFile(join(root, name), "utf8").catch(() => undefined);
-    if (text === undefined || text.trim() === "" || room <= 0) continue;
-    const kept = text.length <= room ? text : `${text.slice(0, room)}\n… [${name} cut at ${room} characters]`;
-    room -= text.length;
-    sections.push(`<${name}>\n${kept.trim()}\n</${name}>`);
-  }
-  return sections;
+/** What the folder contributes to the prompt; found once when the run starts (context.ts). */
+export interface PromptContext {
+  rules: readonly RuleFile[];
+  skills: readonly Skill[];
 }
 
-/** The system prompt of one run; built once when the run starts. */
-export async function systemPrompt(root: string, now: Date): Promise<string> {
-  const lines = [
-    "You are cockpit's coding agent. You work in one project directory on the user's computer and change it with tools.",
-    "",
+function environment(root: string, now: Date): string[] {
+  return [
     `Project directory: ${root}`,
     `Operating system: ${process.platform} ${release()}`,
     `Shell used by the shell tool: ${SHELL_NAME}`,
     `Today's date: ${now.toISOString().slice(0, 10)}`,
-    "",
-    "Rules for tools:",
-    "- Paths are relative to the project directory. Paths outside it are refused.",
-    "- Read a file before you edit it, and copy old_text from what read returned, without the line numbers.",
-    "- Prefer edit for changes to existing files; use write only for new files or full rewrites.",
-    "- Keep changes minimal: change only what the task needs, keep the existing style.",
-    "- write, edit and shell wait for the user's approval. A denied call comes back with the user's reason: adapt to it, do not repeat the same call.",
-    "- A tool error explains what went wrong; fix the call instead of retrying it unchanged.",
-    "- Finish with a short answer for the user: what you did and anything they must check.",
   ];
-  const instructions = await projectInstructions(root);
-  if (instructions.length > 0) {
-    lines.push("", "The project's own instructions for agents:", "", ...instructions);
+}
+
+const TOOL_RULES = [
+  "Rules for tools:",
+  "- Paths are relative to the project directory. Paths outside it are refused.",
+  "- Read a file before you edit it. Edit with the tag and line anchors (`12#a3f`) that read or grep returned; when an edit is refused as stale, read the lines again and retry with the fresh anchors.",
+  "- Prefer edit for changes to existing files; use write only for new files or full rewrites.",
+  "- Keep changes minimal: change only what the task needs, keep the existing style.",
+  "- Tools that change files or run commands wait for the user's approval. A denied call comes back with the user's reason: adapt to it, do not repeat the same call.",
+  "- A tool error explains what went wrong; fix the call instead of retrying it unchanged.",
+];
+
+function contextSections({ rules, skills }: PromptContext): string[] {
+  const lines: string[] = [];
+  if (rules.length > 0) {
+    lines.push(
+      "",
+      "Rules people wrote for agents working here, nearest folder first (a nearer file wins when two disagree):",
+    );
+    for (const rule of rules) lines.push("", `<rules path="${rule.path}">`, rule.text, "</rules>");
   }
-  return lines.join("\n");
+  if (skills.length > 0) {
+    lines.push(
+      "",
+      "Skills: instructions for particular kinds of work. When a task matches a skill, load it with the skill tool first and follow it.",
+    );
+    for (const skill of skills) lines.push(`- ${skill.name}: ${skill.description || "(no description)"}`);
+  }
+  return lines;
+}
+
+/** The system prompt of a run's own agent; built once when the run starts. */
+export function systemPrompt(root: string, now: Date, context: PromptContext): string {
+  return [
+    "You are cockpit's coding agent. You work in one project directory on the user's computer and change it with tools.",
+    "",
+    ...environment(root, now),
+    "",
+    ...TOOL_RULES,
+    "- For work with several steps, keep a plan with the todo tool: set it first, mark each step in_progress when you start it and done when it is finished.",
+    "- When you cannot go on without a decision only the user can make, ask with the ask tool instead of guessing. Ask rarely, and offer options when there are clear choices.",
+    "- The task tool runs helper agents in parallel, each with its own fresh context. Use it for independent research (finding code, reading many files) and give each helper a complete, self-contained prompt: helpers cannot see this conversation.",
+    "- In a long session, earlier messages may be replaced by a summary. Trust it, and read files again when you need their exact content.",
+    "- Finish with a short answer for the user: what you did and anything they must check.",
+    ...contextSections(context),
+  ].join("\n");
+}
+
+/** The system prompt of a helper agent started by the `task` tool. */
+export function helperPrompt(
+  root: string,
+  now: Date,
+  context: PromptContext,
+  helper: { name: string; write: boolean },
+): string {
+  return [
+    `You are "${helper.name}", a helper agent of cockpit's coding agent. The main agent gave you one task; nobody else reads your messages until you finish.`,
+    "",
+    ...environment(root, now),
+    "",
+    ...TOOL_RULES,
+    helper.write
+      ? "- You may change files when the task asks for it; every change waits for the user's approval."
+      : "- You can only read and search; you cannot change files or run commands.",
+    "- Work on your task only, then end with one answer for the main agent: your findings with file paths and line numbers, or what you changed. That answer is all the main agent sees.",
+    ...contextSections(context),
+  ].join("\n");
 }
