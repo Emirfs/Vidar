@@ -1,0 +1,132 @@
+/**
+ * Context compaction: when a conversation nears the model's context window, its older part is replaced
+ * by a structured summary the model writes in one extra call. The cut always falls right before a user
+ * or assistant message, so a tool call and its result are never separated.
+ */
+import type { Message, Usage, UserMessage } from "@cockpit/llm";
+
+/** Used when the model list does not say how large the model's context is. */
+export const DEFAULT_CONTEXT_WINDOW = 128_000;
+/** Share of the context window the prompt may fill before the next call compacts. */
+export const COMPACT_AT = 0.75;
+/** Share of the context window the newest messages may keep verbatim after compaction. */
+export const KEEP_SHARE = 0.25;
+const TOOL_RESULT_CHARS = 2_000;
+const TOOL_ARGUMENTS_CHARS = 500;
+
+/** Tokens the call's prompt used: everything it read, cached or not. */
+export function promptTokens(usage: Usage): number {
+  return usage.input + usage.cacheRead + usage.cacheWrite;
+}
+
+/** Rough tokens of one message: about four characters per token, which is what matters for a cut. */
+function estimateTokens(message: Message): number {
+  return Math.ceil(JSON.stringify(message.content).length / 4);
+}
+
+/**
+ * Index of the first message to keep: the earliest boundary whose tail fits in `keepTokens`, or the latest
+ * boundary when even the last exchange is larger. Undefined when nothing could be summarised.
+ */
+export function compactionCut(messages: readonly Message[], keepTokens: number): number | undefined {
+  let tail = 0;
+  let cut: number | undefined;
+  for (let index = messages.length - 1; index >= 1; index--) {
+    const message = messages[index] as Message;
+    tail += estimateTokens(message);
+    // A tool result belongs to the assistant message before it; cutting here would orphan it.
+    if (message.role === "toolResult") continue;
+    if (tail > keepTokens && cut !== undefined) break;
+    cut = index;
+  }
+  return cut;
+}
+
+function clip(text: string, limit: number): string {
+  return text.length <= limit ? text : `${text.slice(0, limit)}… [${text.length - limit} more characters]`;
+}
+
+function userText(message: UserMessage): string {
+  return typeof message.content === "string"
+    ? message.content
+    : message.content.map((block) => (block.type === "text" ? block.text : "[image]")).join("\n");
+}
+
+/** The older messages as plain text for the summary call; long tool output is clipped. */
+export function transcript(messages: readonly Message[], maxChars: number): string {
+  const parts = messages.map((message) => {
+    switch (message.role) {
+      case "user":
+        return `### User\n${userText(message)}`;
+      case "assistant":
+        return `### Assistant\n${message.content
+          .flatMap((block) => {
+            if (block.type === "text") return [block.text];
+            if (block.type === "toolCall")
+              return [`[calls ${block.name} ${clip(JSON.stringify(block.arguments), TOOL_ARGUMENTS_CHARS)}]`];
+            return [];
+          })
+          .join("\n")}`;
+      case "toolResult":
+        return `### Result of ${message.toolName}${message.isError ? " (error)" : ""}\n${clip(
+          message.content.map((block) => (block.type === "text" ? block.text : "[image]")).join("\n"),
+          TOOL_RESULT_CHARS,
+        )}`;
+    }
+    return "";
+  });
+  const text = parts.join("\n\n");
+  if (text.length <= maxChars) return text;
+  // The start holds the original request, the end the latest state: keep both, drop the middle.
+  const head = Math.floor(maxChars * 0.2);
+  return `${text.slice(0, head)}\n\n[… ${text.length - maxChars} characters left out …]\n\n${text.slice(-(maxChars - head))}`;
+}
+
+export const SUMMARY_SYSTEM_PROMPT = [
+  "You compress the earlier part of a coding agent's session into a summary that replaces it. The agent continues from your summary alone, so keep everything it needs and drop the rest.",
+  "Write Markdown with exactly these sections:",
+  "## Goal — what the user wants overall, in their words where it matters.",
+  "## Instructions and preferences — rules and wishes the user stated.",
+  "## Done so far — what was completed, with file paths.",
+  "## Files and facts — paths, names, commands, error messages and findings that will be needed again.",
+  "## Decisions — what was decided and why.",
+  "## Open work — what remains, the next step first.",
+  "Be specific and short. Never invent anything that is not in the transcript.",
+].join("\n");
+
+export function summaryRequest(older: string): string {
+  return `<transcript>\n${older}\n</transcript>\n\nWrite the summary of this transcript now.`;
+}
+
+/**
+ * The messages that replace the conversation: the summary first, then the kept messages. When the kept
+ * part starts with a user message the summary joins it, so user and assistant messages still alternate.
+ */
+export function compactedMessages(
+  summary: string,
+  older: readonly Message[],
+  kept: readonly Message[],
+  plan: string | undefined,
+): Message[] {
+  const lines = [
+    "[The earlier part of this session was summarised to save context. Summary:]",
+    "",
+    summary.trim(),
+  ];
+  if (plan !== undefined) lines.push("", "Your plan (todo) as it is now:", plan);
+  if (!kept.some((message) => message.role === "user")) {
+    // The user's request of this turn was summarised away; the agent needs it word for word.
+    const request = older.findLast((message): message is UserMessage => message.role === "user");
+    if (request !== undefined) lines.push("", "The user's latest message, word for word:", userText(request));
+  }
+  const text = lines.join("\n");
+  const [first, ...rest] = kept;
+  if (first?.role === "user") {
+    const content =
+      typeof first.content === "string"
+        ? `${text}\n\n${first.content}`
+        : [{ type: "text" as const, text }, ...first.content];
+    return [{ ...first, content }, ...rest];
+  }
+  return [{ role: "user", content: text, timestamp: Date.now() }, ...kept];
+}

@@ -3,17 +3,12 @@ import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunHandle } from "@cockpit/engines";
-import type { Account, CallRequest, Llm } from "@cockpit/llm";
+import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMessage } from "@cockpit/llm";
+import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
 import type { RunEvent } from "@cockpit/protocol";
-import {
-  type AssistantMessage,
-  fauxAssistantMessage,
-  fauxText,
-  fauxToolCall,
-  type Message,
-  type ToolResultMessage,
-} from "@earendil-works/pi-ai";
+import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
 import { createCockpitEngine, MAX_CALLS_PER_TURN } from "./engine.ts";
+import { lineHash, textTag } from "./files/text.ts";
 
 type Step = AssistantMessage | ((request: CallRequest) => AssistantMessage | Promise<AssistantMessage>);
 
@@ -134,22 +129,36 @@ describe("cockpit engine", () => {
   test("read → edit → answer: the file changes only after approval", async () => {
     await setup();
     const { handle, rec, requests } = startRun([
-      fauxAssistantMessage([
-        fauxText("Reading it."),
-        fauxToolCall("read", { path: "note.txt" }, { id: "c1" }),
-      ]),
-      fauxAssistantMessage(
-        fauxToolCall("edit", { path: "note.txt", old_text: "beta", new_text: "BETA" }, { id: "c2" }),
+      scriptedAnswer([textBlock("Reading it."), toolCallBlock("read", { path: "note.txt" }, { id: "c1" })]),
+      scriptedAnswer(
+        toolCallBlock(
+          "edit",
+          {
+            path: "note.txt",
+            tag: textTag("alpha\nbeta\ngamma\n"),
+            ops: [{ op: "replace", start: `2#${lineHash("beta")}`, lines: ["BETA"] }],
+          },
+          { id: "c2" },
+        ),
       ),
-      fauxAssistantMessage("Changed beta to BETA."),
+      scriptedAnswer("Changed beta to BETA."),
     ]);
 
     const approval = await rec.next(isKind("approval"));
-    expect(approval).toMatchObject({ approvalId: "c2", tool: "edit", summary: "note.txt (-1 +1 lines)" });
+    expect(approval).toMatchObject({
+      approvalId: "c2",
+      tool: "edit",
+      summary: "note.txt (-1 +1 lines)\n@@ line 2\n-beta\n+BETA",
+    });
     expect(await readFile(join(project, "note.txt"), "utf8")).toBe("alpha\nbeta\ngamma\n");
-    // The read result the model got is numbered.
+    // The read result the model got is anchored: line number, line hash, text.
     expect(resultText(lastToolResult(requests[1]?.context.messages ?? []))).toBe(
-      "1\talpha\n2\tbeta\n3\tgamma",
+      [
+        `[note.txt · 3 lines · tag ${textTag("alpha\nbeta\ngamma\n")}]`,
+        `1#${lineHash("alpha")}:alpha`,
+        `2#${lineHash("beta")}:beta`,
+        `3#${lineHash("gamma")}:gamma`,
+      ].join("\n"),
     );
 
     handle.answer("c2", { allow: true });
@@ -170,9 +179,10 @@ describe("cockpit engine", () => {
       "status",
       "tool_result",
       "message",
+      "checkpoint",
       "status",
     ]);
-    expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Changed beta to BETA." });
+    expect(rec.events.at(-3)).toEqual({ kind: "message", role: "assistant", text: "Changed beta to BETA." });
     expect(rec.events.some((event) => event.kind === "message" && event.role === "user")).toBe(false);
     expect(
       requests.every((request) => request.sessionId === "run-1" && request.model === "faux/faux-1"),
@@ -182,8 +192,8 @@ describe("cockpit engine", () => {
   test("deny leaves the file untouched and the model sees the user's reason", async () => {
     await setup();
     const { handle, rec, requests } = startRun([
-      fauxAssistantMessage(fauxToolCall("write", { path: "note.txt", content: "gone\n" }, { id: "w1" })),
-      fauxAssistantMessage("Understood, leaving it."),
+      scriptedAnswer(toolCallBlock("write", { path: "note.txt", content: "gone\n" }, { id: "w1" })),
+      scriptedAnswer("Understood, leaving it."),
     ]);
     await rec.next(isKind("approval"));
     handle.answer("w1", { allow: false, message: "Keep the file as it is" });
@@ -200,11 +210,11 @@ describe("cockpit engine", () => {
     await setup();
     await writeFile(join(project, "twice.txt"), "same\nsame\n");
     const { rec, requests } = startRun([
-      fauxAssistantMessage([
-        fauxToolCall("edit", { path: "note.txt", old_text: "delta", new_text: "x" }, { id: "e0" }),
-        fauxToolCall("edit", { path: "twice.txt", old_text: "same", new_text: "x" }, { id: "e2" }),
+      scriptedAnswer([
+        toolCallBlock("edit", { path: "note.txt", old_text: "delta", new_text: "x" }, { id: "e0" }),
+        toolCallBlock("edit", { path: "twice.txt", old_text: "same", new_text: "x" }, { id: "e2" }),
       ]),
-      fauxAssistantMessage("I will read the files first."),
+      scriptedAnswer("I will read the files first."),
     ]);
     await rec.next(isStatus("idle"));
 
@@ -222,13 +232,13 @@ describe("cockpit engine", () => {
     await setup();
     await symlink(outside, join(project, "link"), "junction");
     const { rec, requests } = startRun([
-      fauxAssistantMessage([
-        fauxToolCall("read", { path: "../outside/secret.txt" }, { id: "p1" }),
-        fauxToolCall("read", { path: join(outside, "secret.txt") }, { id: "p2" }),
-        fauxToolCall("read", { path: "link/secret.txt" }, { id: "p3" }),
-        fauxToolCall("write", { path: "../outside/new.txt", content: "x" }, { id: "p4" }),
+      scriptedAnswer([
+        toolCallBlock("read", { path: "../outside/secret.txt" }, { id: "p1" }),
+        toolCallBlock("read", { path: join(outside, "secret.txt") }, { id: "p2" }),
+        toolCallBlock("read", { path: "link/secret.txt" }, { id: "p3" }),
+        toolCallBlock("write", { path: "../outside/new.txt", content: "x" }, { id: "p4" }),
       ]),
-      fauxAssistantMessage("Those are outside the project."),
+      scriptedAnswer("Those are outside the project."),
     ]);
     await rec.next(isStatus("idle"));
 
@@ -248,8 +258,8 @@ describe("cockpit engine", () => {
   test("a follow-up continues the same conversation", async () => {
     await setup();
     const { handle, rec, requests } = startRun([
-      fauxAssistantMessage("First answer."),
-      fauxAssistantMessage("Second answer."),
+      scriptedAnswer("First answer."),
+      scriptedAnswer("Second answer."),
     ]);
     await rec.next(isStatus("idle"));
     const mark = rec.events.length;
@@ -268,7 +278,7 @@ describe("cockpit engine", () => {
   test("stop during a pending approval ends cancelled and denies the approval", async () => {
     await setup();
     const { handle, rec } = startRun([
-      fauxAssistantMessage(fauxToolCall("write", { path: "new.txt", content: "x" }, { id: "w1" })),
+      scriptedAnswer(toolCallBlock("write", { path: "new.txt", content: "x" }, { id: "w1" })),
     ]);
     await rec.next(isKind("approval"));
     await handle.stop();
@@ -284,8 +294,8 @@ describe("cockpit engine", () => {
     const script = "require('fs').writeFileSync('started.txt', '1'); setTimeout(() => {}, 60000)";
     const command = `& '${process.execPath}' -e "${script}" ${marker}`;
     const { handle, rec } = startRun([
-      fauxAssistantMessage(
-        fauxToolCall(
+      scriptedAnswer(
+        toolCallBlock(
           "shell",
           { command: process.platform === "win32" ? command : command.slice(2) },
           { id: "s1" },
@@ -322,8 +332,8 @@ describe("cockpit engine", () => {
   test("a failed model call reports an error and leaves the run ready for a retry", async () => {
     await setup();
     const { handle, rec } = startRun([
-      fauxAssistantMessage([], { stopReason: "error", errorMessage: "Every account is limited" }),
-      fauxAssistantMessage("Back again."),
+      scriptedAnswer([], { stopReason: "error", errorMessage: "Every account is limited" }),
+      scriptedAnswer("Back again."),
     ]);
     await rec.next(isStatus("idle"));
     expect(rec.events).toContainEqual({ kind: "error", message: "Every account is limited" });
@@ -336,7 +346,7 @@ describe("cockpit engine", () => {
   test(`a turn stops after ${MAX_CALLS_PER_TURN} model calls`, async () => {
     await setup();
     const steps: Step[] = Array.from({ length: MAX_CALLS_PER_TURN + 5 }, () =>
-      fauxAssistantMessage(fauxToolCall("list", {})),
+      scriptedAnswer(toolCallBlock("read", { path: "." })),
     );
     const { rec, requests } = startRun(steps);
     await rec.next(isStatus("idle"));
@@ -366,14 +376,14 @@ describe("cockpit engine", () => {
         (request) => {
           request.onSwitch?.(apiAccount, personal, "rate limit");
           current = personal;
-          return withUsage(fauxAssistantMessage("Hello."));
+          return withUsage(scriptedAnswer("Hello."));
         },
       ],
       { account: () => current },
     );
     await rec.next(isStatus("idle"));
     const model = rec.events.find(isKind("model"));
-    expect(model).toMatchObject({ model: "faux-1", provider: "faux" });
+    expect(model).toMatchObject({ model: "scripted-1", provider: "scripted" });
     expect(model?.kind === "model" ? model.reason : "").toContain('switched to "Personal Max"');
     expect(rec.events.find(isKind("usage"))).toMatchObject({
       inputTokens: 100,
@@ -401,3 +411,208 @@ async function processesWithMarker(marker: string): Promise<number> {
   await proc.exited;
   return Number.parseInt(out.trim(), 10) || 0;
 }
+
+describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", () => {
+  test("the todo tool emits the whole plan and returns it to the model", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock("todo", {
+          items: [{ text: "Read note.txt", status: "in_progress" }, { text: "Change beta" }],
+        }),
+      ),
+      scriptedAnswer(toolCallBlock("todo", { mark: [{ item: 1, status: "done" }] })),
+      scriptedAnswer("Planned."),
+    ]);
+    await rec.next(isStatus("idle"));
+    const plans = rec.events.filter(isKind("todo"));
+    expect(plans).toEqual([
+      {
+        kind: "todo",
+        items: [
+          { text: "Read note.txt", status: "in_progress" },
+          { text: "Change beta", status: "pending" },
+        ],
+      },
+      {
+        kind: "todo",
+        items: [
+          { text: "Read note.txt", status: "done" },
+          { text: "Change beta", status: "pending" },
+        ],
+      },
+    ]);
+    expect(resultText(lastToolResult(requests[2]?.context.messages ?? []))).toBe(
+      "1. [x] Read note.txt\n2. [ ] Change beta",
+    );
+    expect(rec.events.some(isKind("approval"))).toBe(false);
+  });
+
+  test("ask waits for the user's answer, and the model gets it", async () => {
+    await setup();
+    const { handle, rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("ask", { question: "Which colour?", options: ["Red", "Blue"] })),
+      scriptedAnswer("Blue it is."),
+    ]);
+    const question = await rec.next(isKind("question"));
+    expect(question).toMatchObject({ question: "Which colour?", options: ["Red", "Blue"], allowText: true });
+    expect(statuses(rec.events).at(-1)).toBe("waiting");
+    if (question.kind !== "question") throw new Error("not a question");
+
+    handle.reply?.(question.questionId, "Blue");
+    await rec.next(isStatus("idle"));
+    expect(rec.events).toContainEqual({
+      kind: "question_answered",
+      questionId: question.questionId,
+      answer: "Blue",
+    });
+    expect(statuses(rec.events)).toEqual(["starting", "working", "waiting", "working", "idle"]);
+    expect(resultText(lastToolResult(requests[1]?.context.messages ?? []))).toBe("The user answered: Blue");
+  });
+
+  test("stop cancels an open question", async () => {
+    await setup();
+    const { handle, rec } = startRun([scriptedAnswer(toolCallBlock("ask", { question: "Go on?" }))]);
+    const question = await rec.next(isKind("question"));
+    await handle.stop();
+    expect(rec.events).toContainEqual({
+      kind: "question_answered",
+      questionId: question.kind === "question" ? question.questionId : "",
+    });
+    expect(statuses(rec.events).at(-1)).toBe("cancelled");
+  });
+
+  test("a turn that changed files ends with a checkpoint, and undo puts the files back", async () => {
+    await setup();
+    const { handle, rec, requests } = startRun([
+      scriptedAnswer([
+        toolCallBlock("write", { path: "note.txt", content: "changed\n" }, { id: "w1" }),
+        toolCallBlock("write", { path: "sub/fresh.txt", content: "new\n" }, { id: "w2" }),
+      ]),
+      scriptedAnswer("Wrote both."),
+      scriptedAnswer("Understood."),
+    ]);
+    await rec.next((event) => event.kind === "approval" && event.approvalId === "w1");
+    handle.answer("w1", { allow: true });
+    await rec.next((event) => event.kind === "approval" && event.approvalId === "w2");
+    handle.answer("w2", { allow: true });
+    await rec.next(isStatus("idle"));
+
+    const checkpoint = rec.events.find(isKind("checkpoint"));
+    expect(checkpoint).toMatchObject({
+      turn: 1,
+      files: [
+        { path: "note.txt", change: "modified" },
+        { path: "sub/fresh.txt", change: "added" },
+      ],
+    });
+    // The checkpoint goes out before the run reports idle.
+    expect(rec.events.at(-2)).toBe(checkpoint as RunEvent);
+    const checkpointId = checkpoint?.kind === "checkpoint" ? checkpoint.checkpointId : "";
+    expect(await readFile(join(project, "note.txt"), "utf8")).toBe("changed\n");
+
+    await handle.undo?.(checkpointId);
+    expect(await readFile(join(project, "note.txt"), "utf8")).toBe("alpha\nbeta\ngamma\n");
+    expect(await Bun.file(join(project, "sub", "fresh.txt")).exists()).toBe(false);
+    expect(rec.events.at(-1)).toEqual({ kind: "checkpoint_undone", checkpointId });
+    await expect(handle.undo?.(checkpointId)).rejects.toThrow("already undone");
+
+    // The model learns about the undo with the next message.
+    const mark = rec.events.length;
+    handle.send("Thanks");
+    await rec.next(isStatus("idle"), mark);
+    const last = requests[2]?.context.messages.at(-1);
+    expect(last?.role).toBe("user");
+    expect(String(last?.content)).toContain(
+      "The user undid your earlier file changes: note.txt, sub/fresh.txt",
+    );
+    expect(String(last?.content)).toEndWith("Thanks");
+  });
+
+  test("a call past 75% of the context window compacts older messages before the next call", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("read", { path: "." }, { id: "l1" }), {
+        usage: {
+          input: 100_000,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 100_000,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      }),
+      scriptedAnswer("## Goal\nChange beta in note.txt."),
+      scriptedAnswer("Done."),
+    ]);
+    await rec.next(isStatus("idle"));
+
+    // Call 2 writes the summary: no tools, the summary prompt, the older messages as a transcript.
+    expect(requests[1]?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
+    expect(requests[1]?.context.tools).toBeUndefined();
+    expect(String(requests[1]?.context.messages[0]?.content)).toContain("### User\nChange beta");
+
+    // Call 3 continues from the summary; the tool call and its result stay together.
+    const messages = requests[2]?.context.messages ?? [];
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult"]);
+    const summary = String(messages[0]?.content);
+    expect(summary).toContain("## Goal\nChange beta in note.txt.");
+    expect(summary).toContain("The user's latest message, word for word:\nChange beta");
+    expect(rec.events).toContainEqual({ kind: "compacted", messages: 1, tokens: 100_000 });
+    expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
+  });
+
+  test("task runs helpers in parallel with their own history and returns each answer", async () => {
+    await setup();
+    const arrived: string[] = [];
+    const bothArrived = Promise.withResolvers<void>();
+    const helper = async (request: CallRequest): Promise<AssistantMessage> => {
+      const prompt = String(request.context.messages[0]?.content);
+      if (request.context.messages.length === 1) {
+        // Each helper's first call waits for the other's: sequential helpers would never get past this.
+        arrived.push(prompt);
+        if (arrived.length === 2) bothArrived.resolve();
+        await bothArrived.promise;
+        return prompt === "Find alpha"
+          ? scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "h1" }))
+          : scriptedAnswer("Beta answer");
+      }
+      return scriptedAnswer(`Alpha answer after ${request.context.messages.length} messages`);
+    };
+    const { rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock("task", {
+          tasks: [
+            { name: "alpha", prompt: "Find alpha" },
+            { name: "beta", prompt: "Find beta" },
+          ],
+        }),
+      ),
+      helper,
+      helper,
+      helper,
+      scriptedAnswer("Both helpers answered."),
+    ]);
+    await rec.next(isStatus("idle"));
+
+    expect(arrived.sort()).toEqual(["Find alpha", "Find beta"]);
+    const output = resultText(lastToolResult(requests[4]?.context.messages ?? []));
+    expect(output).toBe("## alpha\nAlpha answer after 3 messages\n\n## beta\nBeta answer");
+    // Helpers read only and cannot start helpers or ask the user.
+    const helperTools = requests[1]?.context.tools?.map((tool) => tool.name) ?? [];
+    expect(helperTools).toContain("read");
+    for (const name of ["write", "edit", "shell", "task", "ask", "todo"])
+      expect(helperTools).not.toContain(name);
+    expect(rec.events).toContainEqual({
+      kind: "tool_call",
+      callId: "alpha:h1",
+      name: "read",
+      input: { path: "note.txt" },
+      agent: "alpha",
+    });
+    // Only the run's own agent talks to the user.
+    expect(
+      rec.events.filter(isKind("message")).map((event) => event.kind === "message" && event.text),
+    ).toEqual(["Both helpers answered."]);
+  });
+});

@@ -22,6 +22,14 @@ export interface RunHandle {
   /** A follow-up message. Valid when the run is idle; engines may queue it while working. */
   send(text: string): void;
   answer(approvalId: string, decision: ApprovalDecision): void;
+  /** Answers a `question` event. Only engines that ask questions (cockpit's own) implement it. */
+  reply?(questionId: string, answer: string): void;
+  /**
+   * Puts back the files of a `checkpoint` event and of every later one, newest first, and emits
+   * `checkpoint_undone` for each. Rejects with a message for the user (unknown, already undone, run busy).
+   * Only engines that keep checkpoints (cockpit's own) implement it.
+   */
+  undo?(checkpointId: string): Promise<void>;
   /**
    * Ends the run and its process. Emits a final status (`cancelled` while working, `done` while idle)
    * unless the run already reached a final status. Resolves once the process has exited.

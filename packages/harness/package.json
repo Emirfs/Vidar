@@ -7,9 +7,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@ast-grep/napi": "0.51.3",
     "@cockpit/engines": "workspace:*",
     "@cockpit/llm": "workspace:*",
     "@cockpit/protocol": "workspace:*",
-    "@earendil-works/pi-ai": "1.6.0"
+    "unpdf": "2.2.1"
   }
 }

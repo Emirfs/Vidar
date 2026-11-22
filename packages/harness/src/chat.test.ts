@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
-import type { Account, CallRequest, Llm, ModelCall } from "@cockpit/llm";
-import {
-  type AssistantMessage,
-  type AssistantMessageEvent,
-  fauxAssistantMessage,
-} from "@earendil-works/pi-ai";
+import type {
+  Account,
+  AssistantMessage,
+  AssistantMessageEvent,
+  CallRequest,
+  Llm,
+  ModelCall,
+} from "@cockpit/llm";
+import { scriptedAnswer } from "@cockpit/llm/testing";
 import { chatTurn } from "./chat.ts";
 
 const oauthAccount: Account = {
@@ -36,7 +39,7 @@ function fakeLlm(deltas: string[], result: AssistantMessage | "never") {
     price: () => undefined,
     call(request): ModelCall {
       requests.push(request);
-      const partial = fauxAssistantMessage("");
+      const partial = scriptedAnswer("");
       const events = (async function* (): AsyncGenerator<AssistantMessageEvent> {
         for (const delta of deltas) yield { type: "text_delta", contentIndex: 0, delta, partial };
       })();
@@ -52,10 +55,10 @@ function fakeLlm(deltas: string[], result: AssistantMessage | "never") {
 }
 
 test("a turn sends the whole conversation, streams the answer and returns it for replay", async () => {
-  const answer = fauxAssistantMessage("Hello there");
+  const answer = scriptedAnswer("Hello there");
   answer.usage = { ...answer.usage, input: 12, output: 3, cost: { ...answer.usage.cost, total: 0.002 } };
   const { llm, requests } = fakeLlm(["Hello", " there"], answer);
-  const earlier = fauxAssistantMessage("Earlier answer");
+  const earlier = scriptedAnswer("Earlier answer");
   const deltas: string[] = [];
 
   const result = await chatTurn({
