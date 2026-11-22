@@ -1,0 +1,145 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AssistantMessage, CallRequest } from "@cockpit/llm";
+import type { Schedule } from "@cockpit/protocol";
+import { openDatabase, type ServiceDatabase } from "./db.ts";
+import type { RunningService } from "./server.ts";
+import { connect, hello, startTestService } from "./testing.ts";
+
+let dir: string;
+let db: ServiceDatabase;
+let service: RunningService;
+const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
+
+const serve = () => startTestService(db, dir, model).service;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "cockpit-schedules-"));
+  // A file, not memory: one test restarts the service on the same database.
+  db = openDatabase(join(dir, "cockpit.db"));
+  model.calls = [];
+  model.script = [];
+  service = serve();
+});
+
+afterEach(async () => {
+  await service.stop();
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const nightly: Schedule = {
+  id: "s1",
+  name: "Nightly check",
+  spec: "daily 03:00",
+  target: { kind: "run", engine: "claude", prompt: "Check the build" },
+  enabled: true,
+};
+
+test("a schedule is stored with its next fire time, and specs the service cannot read are refused", async () => {
+  const client = await connect(service.port);
+  client.send(hello);
+  expect(
+    await client.request({ type: "schedule_set", schedule: { ...nightly, spec: "sometimes" } }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("is not a schedule") });
+  expect(
+    await client.request({
+      type: "schedule_set",
+      schedule: { ...nightly, target: { kind: "chat", prompt: "Hi" } },
+    }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("model") });
+
+  expect(await client.request({ type: "schedule_set", schedule: nightly })).toMatchObject({ ok: true });
+  const view = (await client.next("state", (s) => s.state.schedules.length === 1)).state.schedules[0];
+  expect(view).toMatchObject({ schedule: nightly, description: "Every day at 03:00", fires: [] });
+  const next = new Date(view?.nextFireAt ?? "");
+  expect(next.getTime()).toBeGreaterThan(Date.now());
+  expect([next.getHours(), next.getMinutes()]).toEqual([3, 0]);
+
+  // Off: no next time.
+  await client.request({ type: "schedule_set", schedule: { ...nightly, enabled: false } });
+  const off = (await client.next("state", (s) => s.state.schedules[0]?.schedule.enabled === false)).state;
+  expect(off.schedules[0]?.nextFireAt).toBeUndefined();
+
+  expect(await client.request({ type: "schedule_remove", scheduleId: "s1" })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.schedules.length === 0);
+  client.close();
+});
+
+test("'Run now' starts the run, records the fire, and the run ends after its turn with the answer kept", async () => {
+  const client = await connect(service.port);
+  client.send(hello);
+  await client.request({ type: "schedule_set", schedule: { ...nightly, enabled: false } });
+  const ack = await client.request({ type: "schedule_run_now", scheduleId: "s1" });
+  expect(ack.ok).toBe(true);
+  const runId = ack.createdId;
+
+  const started = await client.next(
+    "state",
+    (s) => s.state.runs[0]?.status === "waiting" && (s.state.schedules[0]?.fires.length ?? 0) > 0,
+  );
+  expect(started.state.runs[0]).toMatchObject({ id: runId, title: "Check the build" });
+  const view = started.state.schedules[0];
+  expect(view?.fires[0]).toMatchObject({ trigger: "manual", status: "started", runId });
+  // Run now leaves an off schedule off.
+  expect(view?.nextFireAt).toBeUndefined();
+
+  await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true });
+  // The turn's answer is the fire's result, and the run is closed instead of idling on.
+  const done = await client.next(
+    "state",
+    (s) => s.state.schedules[0]?.fires[0]?.status === "ok" && s.state.runs[0]?.status === "done",
+  );
+  expect(done.state.schedules[0]?.fires[0]?.detail).toBe(`ok in ${realpathSync.native(dir)}`);
+
+  expect(await client.request({ type: "schedule_run_now", scheduleId: "gone" })).toMatchObject({ ok: false });
+  client.close();
+});
+
+test("a chat schedule writes to its chat and keeps the answer", async () => {
+  const client = await connect(service.port);
+  client.send(hello);
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "hello" }))
+    .createdId;
+  await client.next("state", (s) => s.state.chats[0]?.status === "idle");
+  await client.request({
+    type: "schedule_set",
+    schedule: { ...nightly, target: { kind: "chat", chatId, prompt: "Daily summary" } },
+  });
+  expect(await client.request({ type: "schedule_run_now", scheduleId: "s1" })).toMatchObject({
+    ok: true,
+    createdId: chatId,
+  });
+  const done = await client.next("state", (s) => s.state.schedules[0]?.fires[0]?.status === "ok");
+  expect(done.state.schedules[0]?.fires[0]).toMatchObject({ chatId, detail: "echo: Daily summary (3)" });
+  client.close();
+});
+
+test("a fire missed while the service was down fires exactly once at start", async () => {
+  await service.stop();
+  const threeHoursAgo = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  db.saveSchedule({
+    schedule: { ...nightly, spec: "every 30 minutes" },
+    createdAt: threeHoursAgo,
+    lastFireAt: threeHoursAgo,
+    nextFireAt: new Date(Date.now() - 150 * 60_000).toISOString(),
+  });
+
+  service = serve();
+  const client = await connect(service.port);
+  client.send(hello);
+  const fired = await client.next("state", (s) => (s.state.schedules[0]?.fires.length ?? 0) > 0);
+  const view = fired.state.schedules[0];
+  expect(view?.fires).toHaveLength(1);
+  expect(view?.fires[0]).toMatchObject({ trigger: "missed", status: "started" });
+  // The next time counts from now, not from the missed one.
+  const next = Date.parse(view?.nextFireAt ?? "");
+  expect(next).toBeGreaterThan(Date.now() + 29 * 60_000);
+
+  // The missed half-hours are not made up: one run, one fire.
+  expect(db.listRuns(10)).toHaveLength(1);
+  expect(db.listScheduleFires("s1", 10)).toHaveLength(1);
+  client.close();
+});

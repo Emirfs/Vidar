@@ -24,6 +24,14 @@ _Avoid_: issue, ticket, card, job
 A task that starts by itself, on a schedule or when a trigger fires.
 _Avoid_: cron job, automation, scheduled job
 
+**Schedule**:
+A timer that starts a run or writes to a chat at set times (every N minutes or hours, daily, on weekdays, or a cron line), with its next fire time and the results of its last fires. F4's autopilot timer; autopilots build on it.
+_Avoid_: cron job, scheduled job, timer (as the feature's name)
+
+**Fire**:
+One time a schedule went off: on time, late (missed while the service was off), or by "Run now", and what it did.
+_Avoid_: execution, trigger (a trigger is what makes it fire)
+
 **Inbox**:
 The list of things waiting for the user: approvals, finished runs, budget alerts.
 _Avoid_: notifications, feed
@@ -109,6 +117,10 @@ _Avoid_: backup model, failover
 **Gateway**:
 A connection between the service and a messaging platform, such as Telegram or WhatsApp.
 _Avoid_: bot, bridge, integration
+
+**Pairing**:
+Binding a gateway to the one chat that may command cockpit, by sending a one-time code from that chat. Messages from any other chat are ignored.
+_Avoid_: login, linking, registration
 
 ## Agent toolkit
 

@@ -2700,3 +2700,273 @@ h1 {
   color: var(--muted);
   font-size: var(--fs-small);
 }
+
+/* Schedules */
+
+.schedule-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.schedule-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.schedule-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.schedule-main .muted {
+  font-size: 13px;
+}
+
+.schedule-prompt {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schedule-next {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.schedule-row[data-enabled="false"] .schedule-main,
+.schedule-row[data-enabled="false"] .schedule-next {
+  color: var(--muted);
+}
+
+.schedule-error,
+.fire-list {
+  grid-column: 2 / -1;
+}
+
+.fire-list {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fire-row {
+  display: grid;
+  grid-template-columns: 84px 150px 64px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  font-size: var(--fs-small);
+}
+
+.fire-row .link-button {
+  margin: 0;
+}
+
+.fire-when {
+  color: var(--muted);
+}
+
+.fire-status {
+  font-weight: 500;
+}
+
+.fire-row[data-status="failed"] .fire-status {
+  color: var(--negative);
+}
+
+.fire-row[data-status="started"] .fire-status {
+  color: var(--signal);
+}
+
+.fire-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A checkbox drawn as a small switch. */
+.switch input {
+  appearance: none;
+  position: relative;
+  width: 30px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--control);
+  border-radius: 999px;
+  background: var(--raised);
+  cursor: pointer;
+  transition: background 120ms ease-out;
+}
+
+.switch input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 120ms ease-out;
+}
+
+.switch input:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.switch input:checked::after {
+  background: var(--on-primary);
+  transform: translateX(12px);
+}
+
+.switch input:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-body);
+  cursor: pointer;
+}
+
+.check input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.schedule-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: -8px;
+}
+
+.chip {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--raised);
+  font: 12px var(--font-mono);
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: var(--active);
+}
+
+.inline-link {
+  margin: 0;
+  text-decoration: underline;
+}
+
+/* Gateways */
+
+.steps {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding-left: 20px;
+}
+
+.token-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.token-form .field {
+  flex: 1 1 260px;
+}
+
+.pairing {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.pairing p {
+  margin: 0;
+}
+
+.pairing-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--control);
+  border-radius: var(--radius-card);
+}
+
+.pairing-code .field-label {
+  flex-basis: 100%;
+}
+
+.pairing-command {
+  font-size: 15px;
+  font-weight: 500;
+  user-select: all;
+}
+
+.notify-list {
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.token-details {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.token-details summary {
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+@media (max-width: 860px) {
+  .schedule-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .schedule-next,
+  .schedule-row .row-actions {
+    grid-column: 2;
+  }
+
+  .fire-row {
+    grid-template-columns: 84px 64px minmax(0, 1fr);
+  }
+
+  .fire-row > .muted,
+  .fire-row .link-button {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch input,
+  .switch input::after {
+    transition: none;
+  }
+}

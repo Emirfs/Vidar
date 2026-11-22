@@ -23,6 +23,8 @@ export interface ChatListener {
   message(chatId: string, message: ChatMessage): void;
   delta(chatId: string, text: string): void;
   deleted(chatId: string): void;
+  /** The chat's agent changed status (working, waiting, idle…), e.g. to tell when a turn ended. */
+  status(chatId: string, status: RunStatus): void;
   /** The chat list (titles, statuses, approvals, totals) changed. */
   changed(): void;
 }
@@ -307,6 +309,7 @@ export class ChatManager {
     switch (event.kind) {
       case "status":
         session.status = event.status;
+        this.listener.status(row.id, event.status);
         if (FINAL_STATUSES.includes(event.status) && this.#sessions.get(row.id) === session) {
           this.#sessions.delete(row.id);
         }

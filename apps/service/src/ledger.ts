@@ -41,7 +41,8 @@ function daysBetween(from: string, to: string): string[] {
   return days;
 }
 
-function scopeLabel(budget: Budget, llm: Llm): string {
+/** What a budget covers, in words: "all spend", a provider's name, or an account's label in quotes. */
+export function scopeLabel(budget: Budget, llm: Llm): string {
   switch (budget.scope.kind) {
     case "total":
       return "all spend";
