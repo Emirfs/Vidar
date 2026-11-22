@@ -15,8 +15,9 @@ import {
 import { IconButton } from "./keys.tsx";
 import { dragViewProps, type MenuEntry, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
+import { CARD_EVENTS, type CardHost, EventCard, type EventIndex, indexEvents, Plan } from "./RunView.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
-import { ENGINE_LABEL, runPlace, StatusMark, useAction } from "./ui.tsx";
+import { ENGINE_LABEL, folderLabel, runPlace, StatusMark, useAction } from "./ui.tsx";
 
 /** The model the last chat was started or continued with, offered first for a new chat. */
 const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
@@ -175,7 +176,7 @@ function ChatListItem({
         onContextMenu={menu.onContextMenu(entries)}
         {...dragViewProps(target)}
       >
-        {chat.status === "working" && <StatusMark status="working" />}
+        {chat.status !== "idle" && <StatusMark status={chat.status} />}
         <span className="chat-item-title">{chat.title}</span>
         {unseen && <span className="unseen-dot" title="New since you last looked" />}
       </button>
@@ -335,7 +336,17 @@ export function ConversationList({
   );
 }
 
-function MessageView({ message, components }: { message: ChatMessage; components: Components }) {
+function MessageView({
+  message,
+  components,
+  host,
+  index,
+}: {
+  message: ChatMessage;
+  components: Components;
+  host: CardHost;
+  index: EventIndex;
+}) {
   switch (message.role) {
     case "user":
       return (
@@ -344,6 +355,8 @@ function MessageView({ message, components }: { message: ChatMessage; components
         </li>
       );
     case "assistant":
+      // An answer that only called tools has no text: its tool cards follow.
+      if (message.text === "") return null;
       return (
         <li className="chat-msg chat-msg-assistant">
           <div className="chat-markdown">
@@ -363,6 +376,12 @@ function MessageView({ message, components }: { message: ChatMessage; components
           </div>
         </li>
       );
+    case "event":
+      return message.event && CARD_EVENTS[message.event.kind] ? (
+        <li className="chat-event">
+          <EventCard host={host} event={message.event} index={index} />
+        </li>
+      ) : null;
     case "error":
       return (
         <li className="timeline-error" role="alert">
@@ -434,7 +453,8 @@ function Composer({
   const [model, setModel] = useState(initialModel);
   const [accountId, setAccountId] = useState(chat?.accountId ?? "");
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const working = chat?.status === "working";
+  // Waiting on an approval or a question counts too: the agent's turn is not over.
+  const working = chat !== undefined && chat.status !== "idle";
 
   const provider = models.find((m) => m.ref === model)?.provider;
   const accounts = (workspace?.accounts ?? []).filter((a) => a.provider === provider);
@@ -538,17 +558,26 @@ function Composer({
 }
 
 function Conversation({ chat }: { chat: ChatSummary }) {
-  const { chatMessages, drafts, openChat } = useStore();
+  const { chatMessages, drafts, openChat, workspace } = useStore();
   const components = useMarkdownComponents();
   const messages = chatMessages.get(chat.id);
   const draft = drafts.get(chat.id);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const home = workspace?.homeDir;
+  const [folder, setFolder] = useState(() => folderLabel(chat.cwd, home));
+  const host: CardHost = { kind: "chat", chat };
+  const events = useMemo(() => (messages ?? []).flatMap((m) => (m.event ? [m.event] : [])), [messages]);
+  const index = useMemo(() => indexEvents(events), [events]);
+  const plan = events.findLast((event) => event.kind === "todo");
 
   useEffect(() => {
     openChat(chat.id);
     stick.current = true;
   }, [chat.id, openChat]);
+
+  // The folder the chat moved to (by this window or another) replaces what was typed.
+  useEffect(() => setFolder(folderLabel(chat.cwd, home)), [chat.cwd, home]);
 
   // Follows the answer while the reader is at the bottom; leaves them alone once they scroll up.
   // biome-ignore lint/correctness/useExhaustiveDependencies: follow new messages and draft text.
@@ -567,10 +596,17 @@ function Conversation({ chat }: { chat: ChatSummary }) {
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
       >
+        {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
         <ol className="chat-thread">
           {messages === undefined && <li className="muted">Loading the chat…</li>}
           {messages?.map((message) => (
-            <MessageView key={message.seq} message={message} components={components} />
+            <MessageView
+              key={message.seq}
+              message={message}
+              components={components}
+              host={host}
+              index={index}
+            />
           ))}
           {chat.status === "working" && (
             <li className="chat-msg chat-msg-assistant" aria-live="polite">
@@ -583,7 +619,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
               ) : (
                 <p className="working-line">
                   <StatusMark status="working" />
-                  Thinking…
+                  Working…
                 </p>
               )}
             </li>
@@ -594,27 +630,32 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         key={chat.id}
         chat={chat}
         initialModel={chat.model}
+        leading={<FolderInput className="chat-folder-input" value={folder} onChange={setFolder} />}
         placeholder="Reply…"
-        onSend={(text, model, accountId) => ({
-          type: "chat_send",
-          chatId: chat.id,
-          text,
-          ...(model === chat.model ? {} : { model }),
-          ...(accountId === (chat.accountId ?? "") ? {} : { accountId }),
-        })}
+        onSend={(text, model, accountId) => {
+          const cwd = folder.trim() || "~";
+          return {
+            type: "chat_send",
+            chatId: chat.id,
+            text,
+            ...(model === chat.model ? {} : { model }),
+            ...(accountId === (chat.accountId ?? "") ? {} : { accountId }),
+            ...(cwd === folderLabel(chat.cwd, home) ? {} : { cwd }),
+          };
+        }}
       />
     </>
   );
 }
 
-/** What a new conversation starts: a plain chat, or an engine working in a folder. */
+/** What a new conversation starts: a chat with cockpit's assistant, or an engine's run. Both work in a folder. */
 type StartMode = "chat" | EngineId;
 const START_MODE_KEY = "cockpit.startMode";
 const START_MODES: readonly StartMode[] = ["chat", "cockpit", "claude", "omp"];
 
 /**
- * The start screen. Like opening a terminal: type, and it starts. A chat needs only a model; an
- * agent works in a folder (the last one used, else home). No project has to exist first.
+ * The start screen. Like opening a terminal: type, and it starts. Chats and agents work in a folder (the
+ * last one used, else home). No project has to exist first.
  */
 export function NewConversation() {
   const { models, workspace } = useStore();
@@ -647,7 +688,7 @@ export function NewConversation() {
           </option>
         ))}
       </select>
-      {mode !== "chat" && <FolderInput className="chat-folder-input" value={folder} onChange={setFolder} />}
+      <FolderInput className="chat-folder-input" value={folder} onChange={setFolder} />
     </>
   );
 
@@ -671,7 +712,7 @@ export function NewConversation() {
           <h1>{mode === "chat" ? "What's on your mind?" : "What should the agent do?"}</h1>
           <p className="muted">
             {mode === "chat"
-              ? "A chat only talks. Pick an agent to work on files."
+              ? "cockpit's assistant reads and searches this folder by itself; it asks before it changes files or runs commands."
               : `${mode === "cockpit" ? "cockpit's agent" : ENGINE_LABEL[mode]} works in this folder, like a terminal opened there.`}
           </p>
         </div>
@@ -687,25 +728,25 @@ export function NewConversation() {
         withModel={usesModels}
         leading={leading}
         placeholder={mode === "chat" ? "Ask anything…" : "Describe the task…"}
-        onSend={(text, model, accountId): Request =>
-          mode === "chat"
-            ? { type: "chat_create", text, model, ...(accountId ? { accountId } : {}) }
+        onSend={(text, model, accountId): Request => {
+          const cwd = folder.trim() || "~";
+          return mode === "chat"
+            ? { type: "chat_create", text, model, cwd, ...(accountId ? { accountId } : {}) }
             : {
                 type: "run_start",
                 engine: mode,
-                cwd: folder.trim() || "~",
+                cwd,
                 prompt: text,
                 ...(mode === "cockpit" ? { model, ...(accountId ? { accountId } : {}) } : {}),
-              }
-        }
+              };
+        }}
         onSent={(ack) => {
           localStorage.setItem(START_MODE_KEY, mode);
           if (!ack.createdId) return;
-          if (mode === "chat") go({ page: "chat", chatId: ack.createdId });
-          else {
-            rememberFolder(folder.trim() || "~");
-            go({ page: "run", runId: ack.createdId });
-          }
+          rememberFolder(folder.trim() || "~");
+          go(
+            mode === "chat" ? { page: "chat", chatId: ack.createdId } : { page: "run", runId: ack.createdId },
+          );
         }}
       />
     </div>

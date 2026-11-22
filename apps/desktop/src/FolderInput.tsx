@@ -2,14 +2,14 @@ import { useId } from "react";
 import { useStore } from "./store.tsx";
 import { folderLabel } from "./ui.tsx";
 
-/** The folder the last run started in, offered first next time, like a terminal opening where you left it. */
+/** The folder the last run or chat started in, offered first next time, like a terminal opening where you left it. */
 const LAST_FOLDER_KEY = "cockpit.lastFolder";
 
 export const lastFolder = (): string => localStorage.getItem(LAST_FOLDER_KEY) ?? "~";
 export const rememberFolder = (folder: string): void => localStorage.setItem(LAST_FOLDER_KEY, folder);
 
 /**
- * Where a run works. Any folder: type a path (`~` is the home folder) or pick one of the recent run
+ * Where a run or chat works. Any folder: type a path (`~` is the home folder) or pick one of the recent run
  * folders, projects and repositories the service found. Nothing has to be registered first.
  */
 export function FolderInput({

@@ -151,12 +151,17 @@ export function startService({
     homeDir,
   );
 
-  const chats = new ChatManager(db, llm, {
-    message: (chatId, message) => publish({ type: "chat_message", chatId, message }),
-    delta: (chatId, text) => publish({ type: "chat_delta", chatId, text }),
-    deleted: (chatId) => publish({ type: "chat_deleted", chatId }),
-    changed: publishState,
-  });
+  const chats = new ChatManager(
+    db,
+    llm,
+    {
+      message: (chatId, message) => publish({ type: "chat_message", chatId, message }),
+      delta: (chatId, text) => publish({ type: "chat_delta", chatId, text }),
+      deleted: (chatId) => publish({ type: "chat_deleted", chatId }),
+      changed: publishState,
+    },
+    homeDir,
+  );
 
   ledger.onChange = publishState;
   ledger.start();
@@ -265,7 +270,7 @@ export function startService({
       case "chat_create":
         return chats.create(request);
       case "chat_send":
-        chats.send(request);
+        await chats.send(request);
         return undefined;
       case "chat_stop":
         await chats.stop(request.chatId);
@@ -278,6 +283,15 @@ export function startService({
         return undefined;
       case "chat_delete":
         await chats.delete(request.chatId);
+        return undefined;
+      case "chat_answer":
+        chats.answer(request.chatId, request.approvalId, { allow: request.allow, message: request.message });
+        return undefined;
+      case "chat_reply_question":
+        chats.reply(request.chatId, request.questionId, request.answer);
+        return undefined;
+      case "chat_undo":
+        await chats.undo(request.chatId, request.checkpointId);
         return undefined;
       case "layout_set":
         db.setLayout(request.layout);

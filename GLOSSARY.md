@@ -59,11 +59,11 @@ The part of a run from one user message until the agent hands control back (idle
 _Avoid_: step, iteration
 
 **Chat**:
-A conversation with a model through cockpit's accounts, without a project or tools. It never ends; it can be continued, with any model, at any time.
+A conversation with cockpit's agent through cockpit's accounts. It works in a folder (home unless the user picks another) with the same tools, approvals, questions, plan and checkpoints as a run of the `cockpit` engine. It never ends; it can be continued, with any model, at any time.
 _Avoid_: thread, conversation (as the feature's name), session
 
 **Approval**:
-A run's request for the user to allow an action before the run continues.
+A run's or chat's request for the user to allow an action before its agent continues.
 _Avoid_: permission prompt, confirmation
 
 **Raw drawer**:

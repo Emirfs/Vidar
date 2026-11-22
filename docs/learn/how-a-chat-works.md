@@ -1,44 +1,67 @@
 # How does a chat work?
 
-A **chat** is a conversation with a model, without a project and without tools: you ask, it answers,
-and you can come back to it days later. A **run** is an agent working in a project; a chat only talks.
-This note follows one chat through the code.
+A **chat** is a conversation with cockpit's agent: you ask, it answers, and you can come back to it days
+later with any model. It works in a folder (your home folder unless you pick another) and has every tool
+a run of the `cockpit` engine has: it reads, searches, edits and runs commands there, asks before it
+changes anything, and keeps a plan. This note follows one chat through the code.
 
 ## 1. You press Enter
-The Chats page (`apps/desktop/src/ChatsPage.tsx`) sends the first message with the model you picked:
+The start screen (`NewConversation` in `apps/desktop/src/Conversations.tsx`) sends the first message
+with the model and the folder you picked:
 
 ```json
-{ "type": "chat_create", "id": "r3", "model": "anthropic/claude-sonnet-4-5", "text": "Explain WAL mode" }
+{ "type": "chat_create", "id": "r3", "model": "anthropic/claude-sonnet-4-5", "cwd": "~", "text": "What is in notes.md?" }
 ```
 
-The `ack` carries the new chat's id (`createdId`), and the page opens it. Later messages in the same
-chat are `chat_send`; they can carry another `model` or `accountId`, which the chat keeps from then on.
+The `ack` carries the new chat's id (`createdId`), and the window opens it. Later messages are
+`chat_send`; they can carry another `model`, `accountId` or `cwd`, which the chat keeps from then on.
 
-## 2. The service stores, then asks
-`ChatManager` (`apps/service/src/chats.ts`) saves your message in the `chat_messages` table and calls
-`chatTurn` (`packages/harness/src/chat.ts`) with **the whole conversation so far**. A model remembers
-nothing between calls: every answer is computed from the full history sent with the question. That is
-why a long chat costs more per message than a short one.
+## 2. One agent per chat
+`ChatManager` (`apps/service/src/chats.ts`) saves your message in `chat_messages` and hands it to the
+chat's **agent session**: `startChat` (`packages/harness/src/chat.ts`), which is the same loop as a run
+(`startAgent` in `engine.ts`, see "How does the agent loop work?") with a chat's system prompt. The
+session starts on the chat's first message after the service started and stays alive while the service
+runs, so the conversation, the plan and the checkpoints stay in memory between your messages. Moving
+the chat to another folder starts a new session there.
 
-`chatTurn` goes through `packages/llm`, so a chat uses the same accounts, rotation and limit handling
-as the `cockpit` engine.
+A model remembers nothing between calls: every call carries the whole conversation. That is why a long
+chat costs more per message than a short one, and why it gets compacted (summarised) when it nears the
+model's context window.
 
-## 3. The answer streams
-While the model writes, every piece of text goes out as a `chat_delta` frame. Windows add the pieces
-to a **draft** and show it with a blinking cursor. Deltas are not stored: when the answer is complete
-the service saves it and sends it once more as a `chat_message`, which replaces the draft. A window
-that opens the chat halfway through gets the draft so far in `chat_history`.
+## 3. Tools and approvals
+`read`, `grep`, `glob`, `web_search` and the other reading tools just run. `write`, `edit`, `move`,
+`delete` and `shell` wait: the chat shows an approval card with the command or the diff and *Allow* /
+*Deny* (`chat_answer`). Questions from the agent show their options as buttons (`chat_reply_question`).
+The agent's latest plan is pinned above the thread. A turn that changed files ends with a checkpoint
+card; *Undo changes of this turn* (`chat_undo`) puts the files back. The cards are the run view's own
+(`EventCard` in `RunView.tsx`).
 
-## 4. What is stored
-| Column | For |
-| --- | --- |
-| `text` | What you see in the chat |
-| `role` | `user`, `assistant`, plus `error` and `note` lines that are never sent to the model |
-| `payload` | The provider's full answer (including hidden thinking and its signatures), sent back unchanged with the next question |
+Each tool call shows as one line, its name and main argument, that opens to show the output.
 
-An answer you stopped has no `payload`; it is sent back as plain text, so the model sees what it had
-already said.
+## 4. The answer streams
+While the model writes, every piece of text goes out as a `chat_delta` frame. Windows add the pieces to
+a **draft**. Deltas are not stored: when a model call is complete the service saves its message and sends
+it as a `chat_message`, which replaces the draft. A window that opens the chat halfway through gets the
+draft so far in `chat_history`. *Stop* ends the turn (open approvals are denied); the part already
+written is kept.
 
-## 5. Statuses
-A chat is `working` while an answer is being written and `idle` otherwise. It never ends: there is no
-*done*. You can rename it, delete it, or continue it with another model at any time.
+## 5. What is stored
+| `role` | What it is | Sent to clients |
+| --- | --- | --- |
+| `user` | your message; `payload` holds it as the model got it when the agent put a note in front (e.g. that files were undone) | yes, without `payload` |
+| `assistant` | the model's text; `payload` holds the provider's full message (thinking, signatures, tool calls) | yes, without `payload` |
+| `event` | what the agent did: tool calls and results, approvals, questions, plan, checkpoints, compaction (`event` column) | yes |
+| `context` | what only the model needs: tool results in full, and the conversation after a compaction | no |
+| `error`, `note` | a failed turn, a stopped one | yes |
+
+After a restart the next message starts a new session, which rebuilds the conversation from these rows
+(`toModelMessages`): your messages, the provider's messages exactly as they came, the tool results, and
+from the latest compaction on only what it kept. A tool call whose result never arrived (the service
+stopped mid-turn) gets a result that says so, because providers refuse a call without one. Checkpoints
+are kept only by the live session, so changes from before a restart can no longer be undone.
+
+## 6. Statuses and accounting
+A chat is `working` while its agent works, `waiting` while an approval or a question needs you, and
+`idle` otherwise. It never ends: you can rename it, delete it, or continue it with another model or in
+another folder at any time. Every model call goes through the ledger's metered `Llm`, filed under the
+chat's id and folder; the chat's own token and cost totals come from the agent's `usage` events.

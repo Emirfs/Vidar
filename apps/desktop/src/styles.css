@@ -1570,6 +1570,11 @@ h1 {
   list-style: none;
 }
 
+/* The agent's work in a chat: tool calls sit close together, approvals and checkpoints among them. */
+.chat-event + .chat-event {
+  margin-top: -12px;
+}
+
 .chat-msg-user {
   display: flex;
   justify-content: flex-end;
@@ -2549,6 +2554,12 @@ h1 {
   border-radius: var(--radius-card);
   background: var(--surface);
   border: 1px solid var(--border);
+}
+
+/* The plan pinned above a chat's thread, as wide as the thread. */
+.chat-scroll > .plan {
+  max-width: 772px;
+  margin: 8px auto 0;
 }
 
 .plan summary {

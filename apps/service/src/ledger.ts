@@ -165,7 +165,8 @@ export class Ledger {
       provider: account?.provider ?? message.provider,
       model: message.model,
       accountId: account?.id,
-      cwd: run?.cwd,
+      // A chat works in a folder too; one from before chat folders has none (its home folder).
+      cwd: run?.cwd ?? this.db.getChat(request.sessionId)?.cwd,
       inputTokens: usage.input,
       outputTokens: usage.output,
       cacheReadTokens: usage.cacheRead,

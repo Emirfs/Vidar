@@ -46,6 +46,14 @@ function contextSections({ rules, skills }: PromptContext): string[] {
   return lines;
 }
 
+/** How the main agent uses the loop's own tools: plan, questions, helpers, and what compaction means. */
+const LOOP_RULES = [
+  "- For work with several steps, keep a plan with the todo tool: set it first, mark each step in_progress when you start it and done when it is finished.",
+  "- When you cannot go on without a decision only the user can make, ask with the ask tool instead of guessing. Ask rarely, and offer options when there are clear choices.",
+  "- The task tool runs helper agents in parallel, each with its own fresh context. Use it for independent research (finding code, reading many files) and give each helper a complete, self-contained prompt: helpers cannot see this conversation.",
+  "- In a long session, earlier messages may be replaced by a summary. Trust it, and read files again when you need their exact content.",
+];
+
 /** The system prompt of a run's own agent; built once when the run starts. */
 export function systemPrompt(root: string, now: Date, context: PromptContext): string {
   return [
@@ -54,11 +62,25 @@ export function systemPrompt(root: string, now: Date, context: PromptContext): s
     ...environment(root, now),
     "",
     ...TOOL_RULES,
-    "- For work with several steps, keep a plan with the todo tool: set it first, mark each step in_progress when you start it and done when it is finished.",
-    "- When you cannot go on without a decision only the user can make, ask with the ask tool instead of guessing. Ask rarely, and offer options when there are clear choices.",
-    "- The task tool runs helper agents in parallel, each with its own fresh context. Use it for independent research (finding code, reading many files) and give each helper a complete, self-contained prompt: helpers cannot see this conversation.",
-    "- In a long session, earlier messages may be replaced by a summary. Trust it, and read files again when you need their exact content.",
+    ...LOOP_RULES,
     "- Finish with a short answer for the user: what you did and anything they must check.",
+    ...contextSections(context),
+  ].join("\n");
+}
+
+/** The system prompt of a chat: the same agent and tools, talking with the user in the chat's folder. */
+export function chatPrompt(root: string, now: Date, context: PromptContext): string {
+  return [
+    "You are cockpit's assistant, chatting with its user on their own computer.",
+    "You can work on their computer through your tools, inside this chat's folder (the project directory below): read and search files, edit, write, move and delete them, run shell commands, search the web and fetch pages, and ask language servers about code.",
+    "Use tools when the request needs them; answer directly when it does not. When the user needs files outside the folder, tell them to pick that folder for this chat.",
+    "Answer in the language the user writes in. Be direct and concise unless asked for depth.",
+    "Format with Markdown when it helps: lists, tables, fenced code blocks with a language.",
+    "",
+    ...environment(root, now),
+    "",
+    ...TOOL_RULES,
+    ...LOOP_RULES,
     ...contextSections(context),
   ].join("\n");
 }
