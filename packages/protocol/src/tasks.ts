@@ -1,0 +1,94 @@
+/**
+ * Tasks and the inbox (F5). A task is a unit of work the user wants done: it names the engine, folder and
+ * prompt, sits in one column of the board, and owns the runs started for it. The inbox lists what waits
+ * for the user: task results, schedule results, approvals and questions, budget alerts.
+ */
+import { z } from "zod";
+import { EngineId, RunStatus } from "./runs.ts";
+
+/** The board's columns, left to right. */
+export const TaskStatus = z.enum(["backlog", "todo", "in_progress", "review", "done"]);
+export type TaskStatus = z.infer<typeof TaskStatus>;
+
+export const TaskPriority = z.enum(["low", "normal", "high", "urgent"]);
+export type TaskPriority = z.infer<typeof TaskPriority>;
+
+export const Task = z.object({
+  id: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
+  /** What the agent should do, beyond the title; the run's prompt is the title and this. */
+  description: z.string().max(20_000),
+  /** The folder the runs work in; `~` is the home folder, the home folder when omitted. */
+  cwd: z.string().min(1).optional(),
+  engine: EngineId,
+  /** The engine's model: a `provider/modelId` for cockpit's own engine (required there), else optional. */
+  model: z.string().min(1).optional(),
+  /** cockpit's own engine only: one account instead of the provider's rotation. */
+  accountId: z.string().optional(),
+  status: TaskStatus,
+  priority: TaskPriority,
+  labels: z.array(z.string().trim().min(1).max(40)).max(20),
+});
+export type Task = z.infer<typeof Task>;
+
+/** One run started for a task, as the board shows it. */
+export const TaskRun = z.object({
+  runId: z.string(),
+  startedAt: z.iso.datetime(),
+  status: RunStatus,
+  costUsd: z.number().nonnegative(),
+  costIsEstimate: z.boolean(),
+});
+export type TaskRun = z.infer<typeof TaskRun>;
+
+export const TaskView = z.object({
+  task: Task,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  /** The project whose folder holds the task's folder, if any (derived, like a run's). */
+  projectId: z.string().optional(),
+  /** The schedule (autopilot) that created the task. */
+  scheduleId: z.string().optional(),
+  /** Newest first. */
+  runs: z.array(TaskRun),
+  /** Over every run of the task. */
+  costUsd: z.number().nonnegative(),
+  costIsEstimate: z.boolean(),
+});
+export type TaskView = z.infer<typeof TaskView>;
+
+/**
+ * task: a task's run finished its turn or failed · schedule: a schedule's run or chat finished, or the
+ * schedule could not start · approval: a run or chat waits for an approval or an answer · budget: a daily
+ * budget passed 80% or 100%.
+ */
+export const InboxKind = z.enum(["task", "schedule", "approval", "budget"]);
+export type InboxKind = z.infer<typeof InboxKind>;
+
+/** ok: finished · failed: ended with an error · waiting: needs an answer · warning: a budget alert. */
+export const InboxTone = z.enum(["ok", "failed", "waiting", "warning"]);
+export type InboxTone = z.infer<typeof InboxTone>;
+
+export const InboxItem = z.object({
+  id: z.string(),
+  kind: InboxKind,
+  at: z.iso.datetime(),
+  tone: InboxTone,
+  /** One line, e.g. `Task "Fix the login" is ready for review`. */
+  title: z.string(),
+  /** The start of the answer, why it failed, the approval's action, or the budget's numbers. */
+  detail: z.string().optional(),
+  /** Files the turn changed (from its checkpoints), relative to the run's folder. */
+  files: z.array(z.string()).optional(),
+  /** What the turn cost. */
+  costUsd: z.number().nonnegative().optional(),
+  costIsEstimate: z.boolean().optional(),
+  taskId: z.string().optional(),
+  runId: z.string().optional(),
+  chatId: z.string().optional(),
+  scheduleId: z.string().optional(),
+  readAt: z.iso.datetime().optional(),
+  /** Archived items leave the inbox; an answered approval is archived by itself. */
+  archivedAt: z.iso.datetime().optional(),
+});
+export type InboxItem = z.infer<typeof InboxItem>;

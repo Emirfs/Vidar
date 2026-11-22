@@ -41,6 +41,15 @@ export const InboxIcon = () => (
   </Icon>
 );
 
+/** Three columns of cards: the task board. */
+export const BoardIcon = () => (
+  <Icon>
+    <rect x="2" y="2.5" width="3.5" height="11" rx="1" />
+    <rect x="6.25" y="2.5" width="3.5" height="7" rx="1" />
+    <rect x="10.5" y="2.5" width="3.5" height="9" rx="1" />
+  </Icon>
+);
+
 export const SpendIcon = () => (
   <Icon>
     <path d="M2 13h12" />

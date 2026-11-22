@@ -110,3 +110,31 @@ Delivery decision: long polling and one paired chat (ADR 0011). Protocol v10, sc
 3. ✓ Schedules: own parser for `every N minutes/hours`, `daily HH:MM`, `weekdays`/`weekends`/day lists, and five-field cron lines, in local time with daylight-saving rules (a skipped time fires at the jump, a repeated one once); each starts a run or writes to a chat (an existing one or a new one each time); next fire time stored, one timer, missed fires fired once at start, "Run now", the last fires with their results. A scheduled run ends after its turn.
 4. ✓ UI: Schedules page (list, switch, Run now, edit dialog, next fire, last fires) and Gateways page (token, pairing code with a Telegram link, test message, status, what to be told about); both in the sidebar and Ctrl+K, with "New schedule…", "Run schedule now", "Turn schedule on/off" and the Telegram actions.
 5. ✓ Learn notes: "How does the Telegram gateway work?", "How do schedules fire?".
+
+## Built: F5 Work (exit demo pending)
+
+Every item below is built and tested against the scripted engines and model of the service's tests. Still to
+show: a real task assigned to a real engine (Claude Code, omp or cockpit's own with a real account) whose
+result lands in the inbox, and an autopilot firing on its own time.
+
+Design decision: tasks drive runs, the inbox is stored, and Telegram follows the inbox (ADR 0012). Protocol
+v11, schema v10.
+
+1. ✓ Tasks: title, description, folder, engine (cockpit, Claude Code, omp) with model and, for cockpit's own
+   engine, account; columns Backlog, Todo, In progress, Review, Done; priority, labels, created and updated
+   times, linked runs with their status and cost. Stored in `tasks` and `task_runs`.
+2. ✓ Assigning: Start runs the task's engine in its folder with the title and description as the prompt and
+   moves the task to In progress. When the run's turn ends the task moves to Review and the inbox gets the
+   result (last answer, files the turn changed, cost); a failed or interrupted run goes to Review with the
+   reason; a run the user stopped puts the task back in Todo. A follow-up to the run is a new turn of the
+   task. Approvals stay as they are: reads run, writes and commands wait.
+3. ✓ Inbox: task results, schedule results, approvals and questions waiting (they leave by themselves once
+   answered), budget alerts; read and unread, archive and back, open the task, run or chat; unread count in
+   the sidebar. Every new item reaches Telegram when its switch is on; tasks have a switch of their own.
+4. ✓ Board: five columns with HTML drag and drop (and the same moves in each card's right-click menu),
+   create and edit dialog with "Create and start", filters by project, label and engine; cards show the
+   engine, the latest run's status, cost, priority and labels. Task page with its results and runs.
+5. ✓ Autopilots: a schedule's new target "Create a task" creates the task, starts it, and its result lands in
+   the inbox as the task's item; the scheduled run ends after its turn like any scheduled run.
+6. ✓ Ctrl+K: "New task…", "Open task", "Start task", "Mark the inbox read", Board and Inbox.
+7. ✓ Learn note: "How do tasks and the inbox work?".

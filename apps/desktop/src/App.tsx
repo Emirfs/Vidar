@@ -1,12 +1,14 @@
-import type { AccountView, Layout, LayoutTab, PaneLeaf, PaneView, Schedule } from "@cockpit/protocol";
+import type { AccountView, Layout, LayoutTab, PaneLeaf, PaneView, Schedule, Task } from "@cockpit/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
 import {
   AutopilotIcon,
+  BoardIcon,
   FolderIcon,
   GatewayIcon,
+  InboxIcon,
   KeyIcon,
   Mark,
   MenuIcon,
@@ -42,7 +44,8 @@ import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { ServiceProvider, useStore } from "./store.tsx";
-import { folderLabel, isLive, needsYou } from "./ui.tsx";
+import { TaskDialog } from "./TaskDialog.tsx";
+import { folderLabel, isLive, needsYou, TASK_STATUS_LABEL } from "./ui.tsx";
 import { CLOSE_COMBO, NEW_TAB_COMBO, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
 type Theme = "light" | "dark";
@@ -138,11 +141,22 @@ export function App() {
 }
 
 const PAGES: {
-  page: "overview" | "runs" | "spend" | "schedules" | "projects" | "accounts" | "gateways";
+  page:
+    | "overview"
+    | "inbox"
+    | "board"
+    | "runs"
+    | "spend"
+    | "schedules"
+    | "projects"
+    | "accounts"
+    | "gateways";
   label: string;
   icon: ReactNode;
 }[] = [
   { page: "overview", label: "Overview", icon: <OverviewIcon /> },
+  { page: "inbox", label: "Inbox", icon: <InboxIcon /> },
+  { page: "board", label: "Board", icon: <BoardIcon /> },
   { page: "runs", label: "Runs", icon: <RunsIcon /> },
   { page: "spend", label: "Spend", icon: <SpendIcon /> },
   { page: "schedules", label: "Schedules", icon: <AutopilotIcon /> },
@@ -177,6 +191,8 @@ function Shell() {
   const [renamingChat, setRenamingChat] = useState<string>();
   /** The schedule dialog: `{}` creates a schedule, `{ schedule }` edits one. */
   const [scheduleDialog, setScheduleDialog] = useState<{ schedule?: Schedule }>();
+  /** The task dialog: `{}` creates a task (in `status`'s column), `{ task }` edits one. */
+  const [taskDialog, setTaskDialog] = useState<{ task?: Task; status?: Task["status"] }>();
 
   const activeTab = layout.tabs.find((t) => t.id === activeTabId) ?? (layout.tabs[0] as LayoutTab);
   const panes = leaves(activeTab.root);
@@ -243,6 +259,7 @@ function Shell() {
       reloginAccount: (account) => setAccountDialog({ relogin: account }),
       renameChat: (chatId) => setRenamingChat(chatId),
       editSchedule: (schedule) => setScheduleDialog({ schedule }),
+      editTask: (task, status) => setTaskDialog({ task, status }),
     }),
     [update, openView],
   );
@@ -418,7 +435,34 @@ function Shell() {
     list.push(
       { id: "add-account", title: "Add account", run: () => setAccountDialog({}) },
       { id: "new-schedule", title: "New schedule…", run: () => setScheduleDialog({}) },
+      { id: "new-task", title: "New task…", run: () => setTaskDialog({}) },
     );
+    const unreadIds = (workspace?.inbox ?? []).filter((i) => !i.readAt && !i.archivedAt).map((i) => i.id);
+    if (unreadIds.length > 0)
+      list.push({
+        id: "inbox-read-all",
+        title: `Mark the inbox read (${unreadIds.length})`,
+        run: () => void request({ type: "inbox_read", itemIds: unreadIds, read: true }),
+      });
+    for (const { task, runs: taskRuns } of workspace?.tasks ?? []) {
+      const working = taskRuns.some(
+        (r) => r.status === "starting" || r.status === "working" || r.status === "waiting",
+      );
+      list.push({
+        id: `task-open-${task.id}`,
+        title: `Open task: ${task.title} (${TASK_STATUS_LABEL[task.status]})`,
+        run: () => openView({ page: "task", taskId: task.id }, here),
+      });
+      if (!working && task.status !== "done")
+        list.push({
+          id: `task-start-${task.id}`,
+          title: `${taskRuns.length > 0 ? "Start again" : "Start"} task: ${task.title}`,
+          run: () =>
+            void request({ type: "task_start", taskId: task.id }).then((ack) => {
+              if (ack.createdId) openView({ page: "run", runId: ack.createdId }, here, "right");
+            }),
+        });
+    }
     for (const { schedule } of workspace?.schedules ?? []) {
       list.push(
         {
@@ -647,6 +691,9 @@ function Shell() {
                 {page === "runs" && waitingCount > 0 ? (
                   <span className="nav-badge">{waitingCount}</span>
                 ) : null}
+                {page === "inbox" && (workspace?.inboxUnread ?? 0) > 0 ? (
+                  <span className="nav-badge nav-badge-quiet">{workspace?.inboxUnread}</span>
+                ) : null}
               </button>
             ))}
             <button
@@ -690,6 +737,13 @@ function Shell() {
         {newRunFor && <NewRunDialog cwd={newRunFor.cwd} onClose={() => setNewRunFor(undefined)} />}
         {scheduleDialog && (
           <ScheduleDialog schedule={scheduleDialog.schedule} onClose={() => setScheduleDialog(undefined)} />
+        )}
+        {taskDialog && (
+          <TaskDialog
+            task={taskDialog.task}
+            status={taskDialog.status}
+            onClose={() => setTaskDialog(undefined)}
+          />
         )}
         {accountDialog && (
           <AccountDialog

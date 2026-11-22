@@ -1,6 +1,7 @@
 /**
- * Schedules: timers that start a run or write to a chat at set times. Each row shows when it fires next,
- * what it does, its last fires with their results, and the switch, Run now, Edit and Remove.
+ * Schedules: timers that start a run, write to a chat, or create a task and start it at set times. Each row
+ * shows when it fires next, what it does, its last fires with their results, and the switch, Run now, Edit
+ * and Remove.
  */
 import type { ScheduleFire, ScheduleView, WorkspaceState } from "@cockpit/protocol";
 import { useNav } from "./nav.tsx";
@@ -26,6 +27,10 @@ function targetLine(view: ScheduleView, workspace: WorkspaceState | undefined): 
     const model = target.model ? ` · ${target.model}` : "";
     return `Run · ${ENGINE_LABEL[target.engine]} · ${folderLabel(target.cwd ?? home ?? "~", home)}${model}`;
   }
+  if (target.kind === "task") {
+    const model = target.model ? ` · ${target.model}` : "";
+    return `Task · ${ENGINE_LABEL[target.engine]} · ${folderLabel(target.cwd ?? home ?? "~", home)}${model}`;
+  }
   if (target.chatId) {
     const chat = workspace?.chats.find((c) => c.id === target.chatId);
     return `Chat · ${chat?.title ?? "deleted chat"}`;
@@ -41,11 +46,13 @@ const TRIGGER_LABEL: Record<ScheduleFire["trigger"], string> = {
 
 function FireRow({ fire }: { fire: ScheduleFire }) {
   const { open } = useNav();
-  const target = fire.runId
-    ? { page: "run" as const, runId: fire.runId }
-    : fire.chatId
-      ? { page: "chat" as const, chatId: fire.chatId }
-      : undefined;
+  const target = fire.taskId
+    ? { page: "task" as const, taskId: fire.taskId }
+    : fire.runId
+      ? { page: "run" as const, runId: fire.runId }
+      : fire.chatId
+        ? { page: "chat" as const, chatId: fire.chatId }
+        : undefined;
   return (
     <li className="fire-row" data-status={fire.status}>
       <span className="fire-when" title={new Date(fire.at).toLocaleString()}>
@@ -78,7 +85,8 @@ function ScheduleRow({ view, now }: { view: ScheduleView; now: number }) {
     () => request({ type: "schedule_run_now", scheduleId: schedule.id }),
     (ack) => {
       if (!ack.createdId) return;
-      if (schedule.target.kind === "run") open({ page: "run", runId: ack.createdId }, "right");
+      if (schedule.target.kind === "run" || schedule.target.kind === "task")
+        open({ page: "run", runId: ack.createdId }, "right");
       else open({ page: "chat", chatId: ack.createdId }, "right");
     },
   );
@@ -100,7 +108,9 @@ function ScheduleRow({ view, now }: { view: ScheduleView; now: number }) {
         <span className="muted">
           {view.description} · {targetLine(view, workspace)}
         </span>
-        <span className="schedule-prompt">{schedule.target.prompt}</span>
+        <span className="schedule-prompt">
+          {schedule.target.kind === "task" ? schedule.target.title : schedule.target.prompt}
+        </span>
       </div>
       <span className="schedule-next num">
         {schedule.enabled && view.nextFireAt ? fireTime(view.nextFireAt, now) : "Off"}
@@ -163,7 +173,7 @@ export function SchedulesPage() {
           <h1>Schedules</h1>
           <p className="title-line">
             {schedules.length === 0
-              ? "Start runs or write to chats at set times, even while you are away."
+              ? "Start runs, write to chats or start tasks (autopilots) at set times, even while you are away."
               : next?.nextFireAt
                 ? `Next: ${next.schedule.name}, ${fireTime(next.nextFireAt, now).toLowerCase()}.`
                 : "Every schedule is off."}
@@ -180,7 +190,8 @@ export function SchedulesPage() {
             <strong>No schedules yet.</strong>
             <span className="muted">
               A schedule fires at its times: every few minutes or hours, daily, on weekdays, or by a cron
-              line. It starts a run in a folder or writes to a chat, and keeps what came back.
+              line. It starts a run in a folder, writes to a chat, or creates a task and starts it (an
+              autopilot), and keeps what came back.
             </span>
             <div>
               <button type="button" className="button button-primary" onClick={() => editSchedule()}>
@@ -198,8 +209,8 @@ export function SchedulesPage() {
           </ul>
           <p className="field-hint">
             Times missed while the service was off fire once when it starts again. A scheduled run ends after
-            its turn; open it from its fire to read it.
-            {telegram?.owner ? " Results also go to Telegram." : ""}
+            its turn; open it from its fire to read it. Results also land in the inbox
+            {telegram?.owner ? " and go to Telegram." : "."}
           </p>
         </section>
       )}

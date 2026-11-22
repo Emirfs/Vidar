@@ -1,6 +1,7 @@
 /**
- * Create or edit a schedule: a name, when it fires, and what it does (start a run, or write to a chat).
- * The service reads the timing and refuses what it cannot read; the error shows next to Save.
+ * Create or edit a schedule: a name, when it fires, and what it does (start a run, write to a chat, or
+ * create a task and start it: an autopilot). The service reads the timing and refuses what it cannot read;
+ * the error shows next to Save.
  */
 import type { EngineId, Schedule, ScheduleTarget } from "@cockpit/protocol";
 import { useEffect, useId, useRef, useState } from "react";
@@ -20,14 +21,15 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
   const [spec, setSpec] = useState(schedule?.spec ?? "");
   const [kind, setKind] = useState<ScheduleTarget["kind"]>(target?.kind ?? "run");
   const [engine, setEngine] = useState<EngineId>(
-    target?.kind === "run"
+    target?.kind === "run" || target?.kind === "task"
       ? target.engine
       : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude"),
   );
   const [folder, setFolder] = useState(target?.cwd ?? "~");
   const [model, setModel] = useState(target?.model ?? "");
   const [chatId, setChatId] = useState(target?.kind === "chat" ? (target.chatId ?? "") : "");
-  const [prompt, setPrompt] = useState(target?.prompt ?? "");
+  const [taskTitle, setTaskTitle] = useState(target?.kind === "task" ? target.title : "");
+  const [prompt, setPrompt] = useState(target?.kind === "task" ? target.description : (target?.prompt ?? ""));
   const [enabled, setEnabled] = useState(schedule?.enabled ?? true);
   const nameRef = useRef<HTMLInputElement>(null);
   const modelListId = useId();
@@ -38,9 +40,10 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
     return () => previous?.focus();
   }, []);
 
-  const needsModel = (kind === "run" && engine === "cockpit") || (kind === "chat" && chatId === "");
+  const startsAgent = kind === "run" || kind === "task";
+  const needsModel = (startsAgent && engine === "cockpit") || (kind === "chat" && chatId === "");
   const modelOk = !needsModel || models.some((m) => m.ref === model.trim());
-  const valid = name.trim() && spec.trim() && prompt.trim() && modelOk;
+  const valid = name.trim() && spec.trim() && (kind === "task" ? taskTitle.trim() : prompt.trim()) && modelOk;
 
   const build = (): Schedule => {
     const cwd = folder.trim() && folder.trim() !== "~" ? { cwd: folder.trim() } : {};
@@ -53,9 +56,18 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
       target:
         kind === "run"
           ? { kind: "run", engine, prompt: prompt.trim(), ...cwd, ...chosenModel }
-          : chatId
-            ? { kind: "chat", chatId, prompt: prompt.trim() }
-            : { kind: "chat", prompt: prompt.trim(), ...cwd, ...chosenModel },
+          : kind === "task"
+            ? {
+                kind: "task",
+                engine,
+                title: taskTitle.trim(),
+                description: prompt.trim(),
+                ...cwd,
+                ...chosenModel,
+              }
+            : chatId
+              ? { kind: "chat", chatId, prompt: prompt.trim() }
+              : { kind: "chat", prompt: prompt.trim(), ...cwd, ...chosenModel },
     };
   };
 
@@ -145,10 +157,19 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
               />
               Write to a chat
             </label>
+            <label className="segment">
+              <input
+                type="radio"
+                name="schedule-kind"
+                checked={kind === "task"}
+                onChange={() => setKind("task")}
+              />
+              Create a task
+            </label>
           </div>
         </fieldset>
 
-        {kind === "run" ? (
+        {startsAgent ? (
           <>
             <fieldset className="field">
               <legend className="field-label">Engine</legend>
@@ -200,7 +221,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
           </div>
         )}
 
-        {(needsModel || (kind === "run" && engine !== "cockpit")) && (
+        {(needsModel || (startsAgent && engine !== "cockpit")) && (
           <label className="field">
             <span className="field-label">Model</span>
             <input
@@ -224,12 +245,30 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
           </label>
         )}
 
+        {kind === "task" && (
+          <label className="field">
+            <span className="field-label">Task title</span>
+            <input
+              value={taskTitle}
+              maxLength={200}
+              placeholder="e.g. Check for outdated dependencies"
+              onChange={(event) => setTaskTitle(event.target.value)}
+            />
+          </label>
+        )}
+
         <label className="field">
-          <span className="field-label">{kind === "run" ? "Prompt" : "Message"}</span>
+          <span className="field-label">
+            {kind === "run" ? "Prompt" : kind === "task" ? "Description" : "Message"}
+          </span>
           <textarea
             value={prompt}
             rows={4}
-            placeholder="What should the agent do each time?"
+            placeholder={
+              kind === "task"
+                ? "What the agent should do each time. The task lands on the board, its result in the inbox."
+                : "What should the agent do each time?"
+            }
             onChange={(event) => setPrompt(event.target.value)}
           />
         </label>

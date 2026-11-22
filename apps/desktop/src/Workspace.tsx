@@ -5,14 +5,18 @@
 import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
+import { BoardPage } from "./BoardPage.tsx";
 import { ChatPane, NewConversation } from "./Conversations.tsx";
 import { GatewaysPage } from "./GatewaysPage.tsx";
+import { InboxPage } from "./InboxPage.tsx";
 import {
   AutopilotIcon,
+  BoardIcon,
   ChatIcon,
   CloseIcon,
   FolderIcon,
   GatewayIcon,
+  InboxIcon,
   KeyIcon,
   NewTabIcon,
   OverviewIcon,
@@ -36,6 +40,7 @@ import { RunView } from "./RunView.tsx";
 import { SchedulesPage } from "./SchedulesPage.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
 import { type Connection, useStore } from "./store.tsx";
+import { TaskPage } from "./TaskPage.tsx";
 import {
   ENGINE_LABEL,
   folderLabel,
@@ -44,6 +49,7 @@ import {
   needsYou,
   runPlace,
   StatusMark,
+  TASK_STATUS_LABEL,
 } from "./ui.tsx";
 
 /** How a pane presents itself in its header and in the tab bar. */
@@ -92,6 +98,22 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Schedules", icon: <AutopilotIcon /> };
     case "gateways":
       return { title: "Gateways", icon: <GatewayIcon /> };
+    case "board":
+      return { title: "Board", icon: <BoardIcon /> };
+    case "inbox":
+      return { title: "Inbox", icon: <InboxIcon /> };
+    case "task": {
+      const task = workspace?.tasks.find((t) => t.task.id === view.taskId);
+      const run = task?.runs[0];
+      return {
+        title: task?.task.title ?? "Task",
+        icon: <BoardIcon />,
+        ...(run && run.status !== "idle" && run.status !== "done" ? { status: run.status } : {}),
+        ...(task
+          ? { meta: `${ENGINE_LABEL[task.task.engine]} · ${TASK_STATUS_LABEL[task.task.status]}` }
+          : {}),
+      };
+    }
   }
 }
 
@@ -163,6 +185,24 @@ function PaneBody({ view }: { view: PaneView }) {
       return (
         <div className="pane-scroll pane-page">
           <GatewaysPage />
+        </div>
+      );
+    case "board":
+      return (
+        <div className="pane-scroll pane-page">
+          <BoardPage />
+        </div>
+      );
+    case "inbox":
+      return (
+        <div className="pane-scroll pane-page">
+          <InboxPage />
+        </div>
+      );
+    case "task":
+      return (
+        <div className="pane-scroll pane-page">
+          <TaskPage taskId={view.taskId} />
         </div>
       );
   }

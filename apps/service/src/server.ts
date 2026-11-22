@@ -14,10 +14,12 @@ import type { Server, ServerWebSocket } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
 import { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
+import { Inbox } from "./inbox.ts";
 import type { Ledger } from "./ledger.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { RequestError, RunManager } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
+import { TaskManager } from "./tasks.ts";
 import { TelegramChannel } from "./telegram.ts";
 
 export interface ServiceOptions {
@@ -112,6 +114,9 @@ export function startService({
       spendToday: ledger.spendToday(),
       schedules: scheduler.views(),
       telegram: telegram.view(),
+      tasks: tasks.views(),
+      inbox: inbox.items(),
+      inboxUnread: inbox.unread(),
     };
   };
   const logins = new LoginRelay(llm);
@@ -157,6 +162,8 @@ export function startService({
         // Telegram first: it asks the scheduler whether a run's result is a schedule's to report.
         telegram.runEvent(runId, stored.event);
         scheduler.runEvent(runId, stored.event);
+        tasks.runEvent(runId, stored.event);
+        inbox.runEvent(runId, stored.event);
       },
       raw: (runId, line) => {
         for (const ws of sockets) if (ws.data.rawRuns.has(runId)) send(ws, { type: "run_raw", runId, line });
@@ -174,18 +181,40 @@ export function startService({
         publish({ type: "chat_message", chatId, message });
         telegram.chatMessage(chatId, message);
         scheduler.chatMessage(chatId, message);
+        inbox.chatMessage(chatId, message);
       },
       delta: (chatId, text) => {
         publish({ type: "chat_delta", chatId, text });
         telegram.chatDelta(chatId, text);
       },
-      deleted: (chatId) => publish({ type: "chat_deleted", chatId }),
+      deleted: (chatId) => {
+        publish({ type: "chat_deleted", chatId });
+        inbox.chatDeleted(chatId);
+      },
       status: (chatId, chatStatus) => {
         telegram.chatStatus(chatId, chatStatus);
         scheduler.chatStatus(chatId, chatStatus);
       },
       changed: publishState,
     },
+    homeDir,
+  );
+
+  const inbox = new Inbox(
+    db,
+    llm,
+    {
+      changed: publishState,
+      added: (item) => telegram.inboxItem(item),
+    },
+    ledger.budgets(),
+  );
+
+  const tasks = new TaskManager(
+    db,
+    { startRun: (params) => runs.start(params) },
+    inbox,
+    { changed: publishState },
     homeDir,
   );
 
@@ -196,10 +225,11 @@ export function startService({
       stopRun: (runId) => runs.stop(runId),
       createChat: (params) => chats.create(params),
       sendChat: (chatId, text) => chats.send({ chatId, text }),
+      startTask: (params, scheduleId) => tasks.create(params, scheduleId),
     },
     {
       changed: publishState,
-      result: (schedule, fire) => telegram.scheduleResult(schedule, fire),
+      result: (schedule, fire) => inbox.scheduleResult(schedule, fire),
     },
   );
 
@@ -223,13 +253,14 @@ export function startService({
 
   ledger.onChange = () => {
     publishState();
-    telegram.budgetsChanged(ledger.budgets());
+    inbox.budgetsChanged(ledger.budgets());
   };
   ledger.start();
 
   const interrupted = db.interruptLiveRuns(startedAt.toISOString());
   if (interrupted.length > 0)
     console.log(`Marked ${interrupted.length} run(s) from the last session as interrupted.`);
+  tasks.interrupted(interrupted);
 
   void Promise.all(
     engines.map(async (engine): Promise<EngineInfo> => {
@@ -395,6 +426,23 @@ export function startService({
         return undefined;
       case "schedule_run_now":
         return scheduler.runNow(request.scheduleId);
+      case "task_set":
+        tasks.set(request.task);
+        return undefined;
+      case "task_move":
+        tasks.move(request.taskId, request.status);
+        return undefined;
+      case "task_remove":
+        tasks.remove(request.taskId);
+        return undefined;
+      case "task_start":
+        return tasks.start(request.taskId);
+      case "inbox_read":
+        inbox.read(request.itemIds, request.read);
+        return undefined;
+      case "inbox_archive":
+        inbox.archive(request.itemIds, request.archived);
+        return undefined;
     }
   };
 

@@ -1,4 +1,4 @@
-import type { AccountView, PaneView, Schedule } from "@cockpit/protocol";
+import type { AccountView, PaneView, Schedule, Task } from "@cockpit/protocol";
 import { createContext, useContext } from "react";
 
 /** Modifier keys of the click that opened something: Ctrl/⌘ opens a new tab, Shift splits to the right. */
@@ -35,6 +35,8 @@ export interface Nav {
   renameChat(chatId: string): void;
   /** Opens the schedule dialog: a new schedule, or the given one to edit. */
   editSchedule(schedule?: Schedule): void;
+  /** Opens the task dialog: a new task (optionally in a column), or the given one to edit. */
+  editTask(task?: Task, status?: Task["status"]): void;
 }
 
 export const NavContext = createContext<Nav | undefined>(undefined);

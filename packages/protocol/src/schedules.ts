@@ -1,9 +1,11 @@
 /**
- * Schedules: timers that start a run or send a chat message at set times (F4's autopilot timer). The
+ * Schedules: timers that start a run, send a chat message, or create a task and start it at set times. A
+ * schedule with a task target is an autopilot: its recurring work lands on the board and in the inbox. The
  * service parses the timing (`spec`), keeps the next fire time, and records what each fire did.
  */
 import { z } from "zod";
 import { EngineId } from "./runs.ts";
+import { TaskPriority } from "./tasks.ts";
 
 /** What a schedule does when it fires. */
 export const ScheduleTarget = z.discriminatedUnion("kind", [
@@ -26,6 +28,21 @@ export const ScheduleTarget = z.discriminatedUnion("kind", [
     accountId: z.string().optional(),
     cwd: z.string().min(1).optional(),
     prompt: z.string().trim().min(1),
+  }),
+  /**
+   * An autopilot: creates a task (in progress, on the board) and starts it like the task's Start button.
+   * The task goes to Review and its result to the inbox when the run's turn ends; the run then ends.
+   */
+  z.object({
+    kind: z.literal("task"),
+    engine: EngineId,
+    cwd: z.string().min(1).optional(),
+    title: z.string().trim().min(1).max(200),
+    description: z.string().max(20_000),
+    model: z.string().min(1).optional(),
+    accountId: z.string().optional(),
+    priority: TaskPriority.optional(),
+    labels: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   }),
 ]);
 export type ScheduleTarget = z.infer<typeof ScheduleTarget>;
@@ -63,6 +80,8 @@ export const ScheduleFire = z.object({
   detail: z.string().optional(),
   runId: z.string().optional(),
   chatId: z.string().optional(),
+  /** The task a task target created. */
+  taskId: z.string().optional(),
 });
 export type ScheduleFire = z.infer<typeof ScheduleFire>;
 
