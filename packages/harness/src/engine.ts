@@ -500,11 +500,27 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   const runHelper = async (task: HelperTask, write: boolean): Promise<string> => {
+    const available = write ? helperTools.write : helperTools.read;
+    const requested = task.tools && new Set(task.tools);
+    const tools = requested ? available.filter((tool) => requested.has(tool.definition.name)) : available;
+    if (requested && tools.length !== requested.size)
+      throw new Error(
+        `Unavailable helper tool. Allowed: ${available.map((tool) => tool.definition.name).join(", ")}.`,
+      );
+    const context = await prepare();
     const helper: Agent = {
       name: task.name,
-      system: helperPrompt(cwd, new Date(), await prepare(), { name: task.name, write }),
+      system: helperPrompt(
+        cwd,
+        new Date(),
+        tools.includes(loadSkill) ? context : { rules: context.rules, skills: [] },
+        {
+          name: task.name,
+          write: tools.some((tool) => tool.needsApproval),
+        },
+      ),
       messages: [{ role: "user", content: task.prompt, timestamp: Date.now() }],
-      tools: write ? helperTools.write : helperTools.read,
+      tools,
       maxCalls: MAX_HELPER_CALLS,
     };
     const answer = await runTurn(helper);

@@ -6,6 +6,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 - [x] Delegate independent slices together and express real prerequisites. Batch validation precedes helper calls; failed prerequisites block descendants, not siblings. Verified with `subagents.test.ts` and the existing parallel helper engine scenario.
 - [ ] Reduce helper token spend: restrict each assignment's tools, pass only needed results, avoid redundant calls; compare actual input, cache, output, success and total cost on the same tasks. Never report a token saving based solely on character counts.
+  - [x] Restrict schemas per helper, omit unusable skill catalogs and refuse permission expansion before calling the model. Remaining: compare real consumption on matched tasks.
 - [ ] Show a live, keyboard-readable agent diagram with parent/child, prerequisites, blocked/running/finished/failed states, and attributable usage. Restore it from events in both chats and runs.
 
 ## Source control

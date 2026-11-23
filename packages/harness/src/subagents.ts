@@ -12,6 +12,7 @@ const MAX_TASKS = 8;
 export interface HelperTask {
   name: string;
   prompt: string;
+  tools?: string[];
 }
 
 /** Runs one helper to its end and returns its final answer. */
@@ -38,7 +39,7 @@ async function runBatch(
       const prompt = context.length
         ? `${task.prompt}\n\nPrerequisite results:\n${context.join("\n\n")}`
         : task.prompt;
-      results.set(index, { ok: true, output: await runHelper({ name: task.name, prompt }, write) });
+      results.set(index, { ok: true, output: await runHelper({ ...task, prompt }, write) });
     } catch (error) {
       results.set(index, { ok: false, output: error instanceof Error ? error.message : String(error) });
     }
@@ -82,6 +83,12 @@ export function taskTool(runHelper: RunHelper): HarnessTool {
               properties: {
                 name: { type: "string", minLength: 1, description: "A short name, e.g. find-config." },
                 prompt: { type: "string", minLength: 1, description: "The complete task for this helper." },
+                tools: {
+                  type: "array",
+                  items: { type: "string", minLength: 1 },
+                  description:
+                    "Send only these tool schemas to this helper. Use [] for reasoning without tools. Never grants permissions.",
+                },
                 dependsOn: {
                   type: "array",
                   items: { type: "string", minLength: 1 },
@@ -112,7 +119,7 @@ export function taskTool(runHelper: RunHelper): HarnessTool {
           return found;
         });
         names.set(name, index);
-        return { name, prompt: task.prompt, dependsOn };
+        return { ...task, name, dependsOn };
       });
       return {
         summary: `${tasks.length} helper(s)${write ? " that may change files" : ""}: ${tasks.map((t) => t.name).join(", ")}`,

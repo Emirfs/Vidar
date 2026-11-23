@@ -93,3 +93,8 @@ list any prerequisites in `dependsOn`, naming earlier entries. For example, `rev
 history or the findings from `docs`. It starts as soon as the answer and a worker slot are available.
 A failed prerequisite blocks its descendants without making a model call; independent work continues.
 Unknown, duplicate helper names and forward references are rejected before any helper starts.
+
+An assignment may specify `tools: ["read", "grep"]` to send just those schemas or `tools: []` to reason
+without tools. The child cannot invoke tools outside that set. Asking for an unavailable tool (for
+example `shell` without write access) fails that assignment before it makes a model call. A child
+without the `skill` tool still sees the project's rules, but not a catalog of skills it cannot load.

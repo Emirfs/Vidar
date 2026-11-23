@@ -50,7 +50,7 @@ function contextSections({ rules, skills }: PromptContext): string[] {
 const LOOP_RULES = [
   "- For work with several steps, keep a plan with the todo tool: set it first, mark each step in_progress when you start it and done when it is finished.",
   "- When you cannot go on without a decision only the user can make, ask with the ask tool instead of guessing. Ask rarely, and offer options when there are clear choices.",
-  "- Keep small work inline. Split substantial work into distinct assignments in one task call. Give each helper its scope and expected evidence, not the whole conversation. Use dependsOn only for actual prerequisites; request concise findings, not repeated logs.",
+  "- Keep small work inline. Split substantial work into distinct assignments in one task call. Give each helper its scope and expected evidence, not the whole conversation. Set tools to the smallest useful list (include skill for specialized workflows). Use dependsOn only for actual prerequisites; request concise findings, not repeated logs.",
   "- In a long session, earlier messages may be replaced by a summary. Trust it, and read files again when you need their exact content.",
 ];
 

@@ -634,6 +634,27 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
   });
 
+  test("delegation sends just the requested tools and refuses a read-only helper's shell request", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock("task", {
+          tasks: [
+            { name: "lookup", prompt: "Find the note", tools: ["read"] },
+            { name: "command", prompt: "Start a process", tools: ["shell"] },
+          ],
+        }),
+      ),
+      scriptedAnswer("Found the note."),
+      scriptedAnswer("The process was not started."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(requests[1]?.context.tools?.map((tool) => tool.name)).toEqual(["read"]);
+    const report = lastToolResult(requests[2]?.context.messages ?? []);
+    expect(report.isError).toBe(true);
+    expect(resultText(report)).toContain("Unavailable helper tool");
+  });
+
   test("task runs helpers in parallel with their own history and returns each answer", async () => {
     await setup();
     const arrived: string[] = [];
