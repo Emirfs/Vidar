@@ -14,6 +14,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Engine, RunHandle, RunSink, RunStart } from "@cockpit/engines";
 import {
   type EngineId,
+  type MachineFolder,
   type MachineInfo,
   type MachinesView,
   type MainToWorker,
@@ -22,6 +23,7 @@ import {
   WorkerToMain,
 } from "@cockpit/protocol";
 import type { ServerWebSocket } from "bun";
+import type { Consultations } from "./consultations.ts";
 import type { ServiceDatabase, WorkerRow } from "./db.ts";
 import { PairingCode } from "./gateway.ts";
 import { type MachineEngines, RequestError } from "./runs.ts";
@@ -66,6 +68,7 @@ interface Forwarded {
 
 export class Machines implements MachineEngines {
   readonly #db: ServiceDatabase;
+  readonly #consultations: Consultations;
   readonly #changed: () => void;
   readonly #heartbeatMs: number;
   readonly #rows = new Map<string, WorkerRow>();
@@ -79,8 +82,14 @@ export class Machines implements MachineEngines {
   readonly #answers = new Map<string, { workerId: string; done: (error?: string) => void }>();
   #timer: ReturnType<typeof setInterval> | undefined;
 
-  constructor(db: ServiceDatabase, changed: () => void, options: MachinesOptions = {}) {
+  constructor(
+    db: ServiceDatabase,
+    changed: () => void,
+    consultations: Consultations,
+    options: MachinesOptions = {},
+  ) {
     this.#db = db;
+    this.#consultations = consultations;
     this.#changed = changed;
     this.#heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
     this.#pairing = new PairingCode(changed);
@@ -110,6 +119,7 @@ export class Machines implements MachineEngines {
           pairedAt: row.pairedAt,
           ...(row.lastSeenAt ? { lastSeenAt: row.lastSeenAt } : {}),
           ...(info ? { info } : {}),
+          consultProjectIds: row.consultProjects,
         };
       }),
       ...(local && "pairingCode" in pairing
@@ -148,6 +158,7 @@ export class Machines implements MachineEngines {
           .slice(0, NAME_CHARS) || "Second PC",
       tokenHash: hashToken(token),
       pairedAt: new Date().toISOString(),
+      consultProjects: [],
     };
     this.#db.addWorker(row);
     this.#rows.set(row.id, row);
@@ -198,6 +209,64 @@ export class Machines implements MachineEngines {
     return { engine, homeDir: link.info.homeDir };
   }
 
+  /** The other computers as a consulting agent here sees them: each with the folders it offers. */
+  peers(): { id: string; name: string; online: boolean; folders: MachineFolder[] }[] {
+    return [...this.#rows.values()].map((row) => {
+      const link = this.#links.get(row.id);
+      return {
+        id: row.id,
+        name: row.name,
+        online: link?.greeted === true,
+        folders: (link?.info ?? row.info)?.projects ?? [],
+      };
+    });
+  }
+
+  /** Asks a worker's agent one question about one of its projects. */
+  consult(
+    workerId: string,
+    request: { folder: string; question: string; model: string },
+    signal: AbortSignal,
+  ): Promise<string> {
+    const row = this.#rows.get(workerId);
+    const link = this.#links.get(workerId);
+    if (!row || !link?.greeted)
+      return Promise.reject(new Error(`${row?.name ?? "That machine"} is offline.`));
+    return this.#consultations.ask(workerId, (frame) => this.#send(link.ws, frame), request, signal);
+  }
+
+  /** Which projects of this computer a worker's agents may consult; it learns the change at once. */
+  setConsult(workerId: string, projectIds: readonly string[]): void {
+    const row = this.#rows.get(workerId);
+    if (!row) throw new RequestError("This machine is no longer joined.");
+    const known = new Set(this.#db.listProjects().map((p) => p.id));
+    const ids = [...new Set(projectIds)];
+    if (ids.some((id) => !known.has(id))) throw new RequestError("One of those projects no longer exists.");
+    row.consultProjects = ids;
+    this.#db.setWorkerConsult(workerId, ids);
+    this.#announceConsultable(workerId);
+    this.#changed();
+  }
+
+  /** Projects changed: every online worker learns which folders it may still consult. */
+  projectsChanged(): void {
+    for (const workerId of this.#links.keys()) this.#announceConsultable(workerId);
+  }
+
+  /** The folders a worker may consult here, from the projects that still exist. */
+  #consultable(workerId: string): MachineFolder[] {
+    const allowed = new Set(this.#rows.get(workerId)?.consultProjects ?? []);
+    return this.#db
+      .listProjects()
+      .filter((p) => allowed.has(p.id))
+      .map(({ name, path }) => ({ name, path }));
+  }
+
+  #announceConsultable(workerId: string): void {
+    const link = this.#links.get(workerId);
+    if (link?.greeted) this.#send(link.ws, { type: "consultable", folders: this.#consultable(workerId) });
+  }
+
   // The worker's WebSocket on the remote listener.
 
   open(ws: ServerWebSocket<Connection>): void {
@@ -229,6 +298,7 @@ export class Machines implements MachineEngines {
         this.#offer(workerId, link, message.info, now, true);
         const row = this.#rows.get(workerId);
         this.#send(ws, { type: "welcome", workerId, name: row?.name ?? "", heartbeatMs: this.#heartbeatMs });
+        this.#announceConsultable(workerId);
         return;
       }
       case "heartbeat":
@@ -254,6 +324,18 @@ export class Machines implements MachineEngines {
         waiting.done(message.ok ? undefined : (message.error ?? "The machine refused."));
         return;
       }
+      case "consult":
+      case "consult_reply":
+      case "consult_cancel":
+        // Checked against this computer's current projects on every question.
+        if (link.greeted)
+          this.#consultations.receive(
+            workerId,
+            message,
+            (frame) => this.#send(ws, frame),
+            this.#consultable(workerId),
+          );
+        return;
     }
   }
 
@@ -293,6 +375,7 @@ export class Machines implements MachineEngines {
       this.#answers.delete(requestId);
       waiting.done(reason);
     }
+    this.#consultations.drop(workerId, reason);
     if (link?.greeted) this.#changed();
   }
 

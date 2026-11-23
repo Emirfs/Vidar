@@ -22,6 +22,7 @@ import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
 import { CallManager } from "./calls.ts";
 import { ChatManager } from "./chats.ts";
+import { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { Devices } from "./devices.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
@@ -42,7 +43,7 @@ import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
 import { VoiceService } from "./voice.ts";
 import { WhatsAppChannel } from "./whatsapp.ts";
-import { WorkerLink } from "./worker.ts";
+import { MAIN_PEER, WorkerLink } from "./worker.ts";
 
 export interface ServiceOptions {
   /** 0 picks a free port (tests). */
@@ -303,7 +304,8 @@ export function startService({
   };
 
   const team = new Team(db, publishState);
-  const machines = new Machines(db, publishState, machinesOptions);
+  const consultations = new Consultations(llm);
+  const machines = new Machines(db, publishState, consultations, machinesOptions);
 
   const runs = new RunManager(
     db,
@@ -407,13 +409,27 @@ export function startService({
     },
     homeDir,
     () => forwardByDefault,
-    // Devices are the owner's: only the owner's chats get the device tools, once a device exists.
+    // Devices and other computers are the owner's: only the owner's chats get their tools.
     (row) => {
-      if (row.ownerUserId !== OWNER_USER_ID || espDevices.count === 0) return {};
-      const device = espDevices.deviceOfChat(row.id);
+      if (row.ownerUserId !== OWNER_USER_ID) return {};
+      const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
+      const linked = machines.peers().length > 0 || worker.peers().length > 0;
       return {
-        devices: espDevices.access(),
+        ...(espDevices.count === 0 ? {} : { devices: espDevices.access() }),
         ...(device ? { context: espDevices.chatContext(device.id) } : {}),
+        ...(linked
+          ? {
+              peers: {
+                list: () => [...machines.peers(), ...worker.peers()],
+                ask: (peerId, folder, question, signal) => {
+                  const request = { folder, question, model: row.model };
+                  return peerId === MAIN_PEER
+                    ? worker.consult(request, signal)
+                    : machines.consult(peerId, request, signal);
+                },
+              },
+            }
+          : {}),
       };
     },
   );
@@ -502,6 +518,7 @@ export function startService({
     db,
     secrets,
     runs,
+    consultations,
     changed: publishState,
     info: (): MachineInfo => ({
       version,
@@ -612,6 +629,7 @@ export function startService({
         const project = newProject(request.path, db.listProjects());
         db.addProject(project);
         repositories = findRepositories(projectRoots);
+        machines.projectsChanged();
         publishState();
         return project.id;
       }
@@ -631,6 +649,7 @@ export function startService({
       case "project_remove":
         // A project is a saved folder: removing it ungroups its runs and leaves them, and their folder, alone.
         db.removeProject(request.projectId);
+        machines.projectsChanged();
         publishState();
         return undefined;
       case "run_start":
@@ -891,6 +910,9 @@ export function startService({
       case "worker_remove":
         machines.remove(request.workerId);
         return undefined;
+      case "machine_consult_set":
+        machines.setConsult(request.machineId, request.projectIds);
+        return undefined;
       case "worker_join":
         await worker.join(request.url, request.code, request.name ?? hostname());
         return undefined;
@@ -1064,6 +1086,7 @@ export function startService({
     port: server.port ?? port,
     stop: async () => {
       memorySelector.stop();
+      consultations.stop();
       logins.cancelAll();
       calls.stopAll();
       scheduler.stop();

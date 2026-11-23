@@ -13,6 +13,7 @@
  */
 import type { SecretStore } from "@cockpit/llm";
 import {
+  type MachineFolder,
   type MachineInfo,
   MainToWorker,
   PROTOCOL_VERSION,
@@ -24,6 +25,7 @@ import {
   type WorkerLinkView,
   type WorkerToMain,
 } from "@cockpit/protocol";
+import type { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { errorText } from "./gateway.ts";
 import { CLOSE_PROTOCOL_MISMATCH, CLOSE_REMOVED } from "./machines.ts";
@@ -33,6 +35,8 @@ const SETTINGS_ID = "worker";
 const SECRET_ID = "worker:main";
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
+/** How this computer's consultations name the main computer (one link, so one peer). */
+export const MAIN_PEER = "main";
 
 interface Settings {
   url: string;
@@ -43,6 +47,7 @@ export interface WorkerLinkDeps {
   db: ServiceDatabase;
   secrets: SecretStore;
   runs: RunManager;
+  consultations: Consultations;
   /** What this computer offers right now. */
   info(): MachineInfo;
   changed(): void;
@@ -61,6 +66,8 @@ export class WorkerLink {
   #stopped = false;
   /** Runs the main service forwarded over the current connection; their events go back. */
   readonly #forwarded = new Set<string>();
+  /** Folders of the main computer this computer's agents may consult, as it last said. */
+  #consultable: MachineFolder[] = [];
 
   constructor(deps: WorkerLinkDeps) {
     this.#deps = deps;
@@ -85,7 +92,30 @@ export class WorkerLink {
       state: this.#state,
       ...(this.#settings ? { url: this.#settings.url, name: this.#settings.name } : {}),
       ...(this.#error ? { error: this.#error } : {}),
+      ...(this.#state === "online" ? { consultable: this.#consultable } : {}),
     };
+  }
+
+  /** The main computer as a consulting agent here sees it; empty when this computer is no worker. */
+  peers(): { id: string; name: string; online: boolean; folders: MachineFolder[] }[] {
+    if (!this.#settings) return [];
+    return [
+      {
+        id: MAIN_PEER,
+        name: `Main computer (${new URL(this.#settings.url).host})`,
+        online: this.#state === "online",
+        folders: this.#consultable,
+      },
+    ];
+  }
+
+  /** Asks the main computer's agent one question about one of the folders it opened for this computer. */
+  consult(
+    request: { folder: string; question: string; model: string },
+    signal: AbortSignal,
+  ): Promise<string> {
+    if (this.#state !== "online") return Promise.reject(new Error("The main computer is not connected."));
+    return this.#deps.consultations.ask(MAIN_PEER, (frame) => this.#send(frame), request, signal);
   }
 
   /** Joins the main service at `url` with its one-time code; replaces an earlier join. */
@@ -198,6 +228,8 @@ export class WorkerLink {
     for (const runId of forwarded) {
       void this.#deps.runs.release(runId, "The main service disconnected during this turn.").catch(() => {});
     }
+    this.#consultable = [];
+    this.#deps.consultations.drop(MAIN_PEER, "The main computer disconnected.");
   }
 
   async #handle(message: MainToWorker): Promise<void> {
@@ -269,6 +301,21 @@ export class WorkerLink {
         }
         return;
       }
+      case "consultable":
+        this.#consultable = message.folders;
+        this.#deps.changed();
+        return;
+      case "consult":
+      case "consult_reply":
+      case "consult_cancel":
+        // The main computer may consult this computer's own projects: it already runs work here.
+        this.#deps.consultations.receive(
+          MAIN_PEER,
+          message,
+          (frame) => this.#send(frame),
+          this.#deps.info().projects,
+        );
+        return;
     }
   }
 

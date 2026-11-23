@@ -9,7 +9,12 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from "@cockpit/llm";
-import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
+import {
+  type ApprovalDecision,
+  CONSULT_ANSWER_CHARS,
+  type RunEvent,
+  type RunStatus,
+} from "@cockpit/protocol";
 import { Checkpoints } from "./checkpoints.ts";
 import {
   COMPACT_AT,
@@ -26,7 +31,8 @@ import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./cont
 import { closeOpenToolCalls, plainAssistant, toModelMessages } from "./conversation.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { ToolError } from "./paths.ts";
-import { chatPrompt, helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
+import { CONSULT_CALLS, CONSULT_TOOLS, type PeerAccess, peerTools } from "./consult.ts";
+import { chatPrompt, consultPrompt, helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
 import { createTodo, renderTodo } from "./todo.ts";
@@ -51,14 +57,19 @@ export interface AgentStart {
   model?: string;
   /** A specific account, or undefined for the provider's rotation. */
   accountId?: string;
-  /** run: cockpit's coding agent · chat: the chat assistant. Only the system prompt differs. */
-  mode: "run" | "chat";
+  /**
+   * run: cockpit's coding agent · chat: the chat assistant · consult: a read-only session answering another
+   * computer's question (consultation.ts), with read/search tools only.
+   */
+  mode: "run" | "chat" | "consult";
   /** The first message: the session starts working on it at once. Without it the session starts idle. */
   prompt?: string;
   /** Earlier conversation the session continues, e.g. a chat's after the service restarted. */
   history?: readonly Message[];
   /** The user's ESP devices, offered to the session's own agent through the device_* tools. */
   devices?: DeviceAccess;
+  /** Other joined computers the session may consult, through the peer_* tools; only the owner's chats. */
+  peers?: PeerAccess;
   /** Added to the system prompt, e.g. which device a device's chat is about. */
   context?: string;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
@@ -484,8 +495,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     report(
       agent,
       agent.name === undefined
-        ? `Stopped after ${MAX_CALLS_PER_TURN} model calls in one turn. Send a follow-up to let it continue.`
-        : `Stopped after ${MAX_HELPER_CALLS} model calls without an answer.`,
+        ? `Stopped after ${agent.maxCalls} model calls in one turn. Send a follow-up to let it continue.`
+        : `Stopped after ${agent.maxCalls} model calls without an answer.`,
     );
     return undefined;
   };
@@ -539,18 +550,23 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   const todo = createTodo((items) => emit({ kind: "todo", items: [...items] }));
+  const consulting = session.mode === "consult";
   const main: Agent = {
     system: "",
     messages: [...(session.history ?? [])],
-    tools: [
-      ...TOOLS,
-      ...(session.devices ? deviceTools(session.devices) : []),
-      todo.tool,
-      askTool(askQuestion),
-      taskTool(runHelper, emit),
-      loadSkill,
-    ],
-    maxCalls: MAX_CALLS_PER_TURN,
+    // An answering session gets read/search tools only: never a consult tool, so it cannot ask in turn.
+    tools: consulting
+      ? TOOLS.filter((tool) => CONSULT_TOOLS.includes(tool.definition.name))
+      : [
+          ...TOOLS,
+          ...(session.devices ? deviceTools(session.devices) : []),
+          ...(session.peers ? peerTools(session.peers) : []),
+          todo.tool,
+          askTool(askQuestion),
+          taskTool(runHelper, emit),
+          loadSkill,
+        ],
+    maxCalls: consulting ? CONSULT_CALLS : MAX_CALLS_PER_TURN,
   };
 
   /** Ends a turn: when it changed files, its checkpoint goes out so the user can undo them. */
@@ -573,7 +589,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       await undoing;
       const context = await prepare();
       if (main.system === "") {
-        const base = (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, new Date(), context);
+        const base = consulting
+          ? consultPrompt(cwd, new Date(), context, CONSULT_ANSWER_CHARS)
+          : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, new Date(), context);
         main.system = [
           base,
           ...(session.devices ? DEVICE_RULES : []),
@@ -582,7 +600,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       }
       for (let text = inbox.shift(); text !== undefined && !halted(); text = inbox.shift()) {
         turn++;
-        const name = /^\/([a-z\d][\w-]*)(?:\s|$)/i.exec(text)?.[1];
+        const name = consulting ? undefined : /^\/([a-z\d][\w-]*)(?:\s|$)/i.exec(text)?.[1];
         if (name && manualSkills.some((skill) => skill.name === name)) {
           const loaded = await (await explicitSkill.prepare({ name }, toolContext)).run();
           if (!loaded.ok) throw new Error(loaded.output);

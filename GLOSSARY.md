@@ -227,6 +227,10 @@ _Avoid_: host, node, server
 A second PC whose cockpit joined this one with a one-time code. It keeps a connection out to remote access, says which engines and folders it has, sends a heartbeat, and runs what this computer sends it; offline, its live runs are interrupted.
 _Avoid_: agent, runner, node, helper agent (a helper agent is a short-lived agent inside a run)
 
+**Consultation**:
+One bounded question that an owner's chat agent sends, after the user approves it, to the agent of a linked machine about one of that machine's project folders. A read-only session there answers it within a deadline. It carries only the question, never the chat, and an answering session can never start another consultation. A worker may consult only the main computer's projects that its owner opened for it.
+_Avoid_: delegation (a helper agent takes a delegated task inside a run), remote run (a run forwarded to a worker can change files)
+
 **Call**:
 Talking with a chat's agent by voice in the app: microphone audio streams to the service, whisper writes it down, the chat's agent answers with all its tools and approvals, and the answer is spoken back sentence by sentence. Push to talk or hands-free.
 _Avoid_: voice chat, phone call (a phone call over the telephone network is a later phase), conversation

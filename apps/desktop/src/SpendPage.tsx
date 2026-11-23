@@ -23,6 +23,7 @@ export const SOURCE_LABEL: Record<LedgerSource, string> = {
   cockpit: "cockpit agent",
   chat: "Chats",
   memory: "Memory selection",
+  consult: "Consultations answered",
   "claude-code": "Claude Code",
   omp: "omp",
 };

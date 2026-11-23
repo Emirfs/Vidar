@@ -344,6 +344,7 @@ export const MIGRATIONS: readonly string[] = [
    END;`,
   "ALTER TABLE users ADD COLUMN memory_route TEXT;",
   ROOM_MIGRATION,
+  "ALTER TABLE workers ADD COLUMN consult_projects TEXT NOT NULL DEFAULT '[]';",
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -383,6 +384,8 @@ export interface WorkerRow {
   lastSeenAt?: string;
   /** What it offered when it was last online. */
   info?: MachineInfo;
+  /** Ids of this computer's projects the worker's agents may consult, read only. */
+  consultProjects: string[];
 }
 
 /** A device's topic in Telegram: the paired chat it was opened in, and its thread. */
@@ -678,6 +681,7 @@ export interface ServiceDatabase {
   removeWorker(id: string): boolean;
   /** Notes when a worker was seen, and what it offers when that changed. */
   setWorkerSeen(id: string, at: string, info?: MachineInfo): void;
+  setWorkerConsult(id: string, projectIds: readonly string[]): void;
   /** By label. */
   listEspDevices(): EspDeviceRow[];
   /** Adds the device, or replaces every field of the one with its id. */
@@ -1035,9 +1039,11 @@ export function openDatabase(path: string): ServiceDatabase {
     paired_at: string;
     last_seen_at: string | null;
     info: string | null;
+    consult_projects: string;
   }
   const toWorkerRow = (r: WorkerRecord): WorkerRow => {
     const info = r.info === null ? undefined : MachineInfo.safeParse(JSON.parse(r.info));
+    const consult: unknown = JSON.parse(r.consult_projects);
     return {
       id: r.id,
       name: r.name,
@@ -1045,10 +1051,13 @@ export function openDatabase(path: string): ServiceDatabase {
       pairedAt: r.paired_at,
       ...(r.last_seen_at === null ? {} : { lastSeenAt: r.last_seen_at }),
       ...(info?.success ? { info: info.data } : {}),
+      consultProjects: Array.isArray(consult)
+        ? consult.filter((id): id is string => typeof id === "string")
+        : [],
     };
   };
   const listWorkers = db.query<WorkerRecord, []>(
-    "SELECT id, name, token_hash, paired_at, last_seen_at, info FROM workers ORDER BY paired_at",
+    "SELECT id, name, token_hash, paired_at, last_seen_at, info, consult_projects FROM workers ORDER BY paired_at",
   );
   const addWorker = db.query(
     `INSERT INTO workers (id, workspace_id, name, token_hash, paired_at)
@@ -1099,6 +1108,7 @@ export function openDatabase(path: string): ServiceDatabase {
   const removeWorker = db.query("DELETE FROM workers WHERE id = ?");
   const setWorkerSeen = db.query("UPDATE workers SET last_seen_at = $at WHERE id = $id");
   const setWorkerInfo = db.query("UPDATE workers SET last_seen_at = $at, info = $info WHERE id = $id");
+  const setWorkerConsult = db.query("UPDATE workers SET consult_projects = $projects WHERE id = $id");
   interface ScheduleRecord {
     schedule: string;
     created_at: string;
@@ -1653,6 +1663,7 @@ export function openDatabase(path: string): ServiceDatabase {
       if (info === undefined) setWorkerSeen.run({ id, at });
       else setWorkerInfo.run({ id, at, info: JSON.stringify(info) });
     },
+    setWorkerConsult: (id, projectIds) => setWorkerConsult.run({ id, projects: JSON.stringify(projectIds) }),
     listEspDevices: () => listEspDevices.all().map(toEspDeviceRow),
     saveEspDevice: (device) =>
       saveEspDevice.run({

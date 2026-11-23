@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { memorySecretStore } from "@cockpit/llm";
+import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
 import { type MachineInfo, PROTOCOL_VERSION, type WorkerJoined } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { CLOSE_SILENT } from "./machines.ts";
@@ -23,6 +24,8 @@ const model: FakeModel = { calls: [], script: [] };
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "cockpit-machines-"));
+  model.calls.length = 0;
+  model.script.length = 0;
   workerHome = join(dir, "worker");
   mkdirSync(join(dir, "main"), { recursive: true });
   mkdirSync(workerHome, { recursive: true });
@@ -292,4 +295,110 @@ test("removing a worker ends its token and tells the second PC", async () => {
   expect((await second.next("state", (s) => s.state.worker.state === "off")).state.worker).toEqual({
     state: "off",
   });
+});
+
+/** The model calls of answering sessions (consultations.ts), told apart by their session id. */
+const consultCalls = () => model.calls.filter((call) => call.sessionId.startsWith("consult:"));
+
+test("a chat here consults a worker's project: the approved question alone crosses, the answer comes back", async () => {
+  const { local, base } = await mainOn();
+  const { second } = await joinWorker(local, base);
+  writeFileSync(join(workerHome, "notes.txt"), "The lab port is 7071.\n");
+  expect(await second.request({ type: "project_add", path: workerHome })).toMatchObject({ ok: true });
+  const folder = (
+    await local.next("state", (s) => (s.state.machines.list[0]?.info?.projects.length ?? 0) === 1)
+  ).state.machines.list[0]?.info?.projects[0]?.path as string;
+
+  const question = "Which port does the lab use?";
+  model.script.push(
+    scriptedAnswer(toolCallBlock("consult_peer", { peer: "Lab PC", folder, question }, { id: "c1" })),
+    // The worker's answering session reads, then answers with the fake model's echo.
+    scriptedAnswer(toolCallBlock("read", { path: "notes.txt" }, { id: "r1" })),
+  );
+  const chatId = (
+    await local.request({
+      type: "chat_create",
+      model: "fake/echo-1",
+      cwd: join(dir, "main"),
+      text: "Private plan: ask the lab PC which port it uses",
+    })
+  ).createdId as string;
+  const waiting = (await local.next("state", (s) => s.state.chats[0]?.status === "waiting")).state.chats[0];
+  expect(waiting?.pendingApprovals).toEqual([
+    expect.objectContaining({
+      approvalId: "c1",
+      tool: "consult_peer",
+      summary: expect.stringContaining(question),
+    }),
+  ]);
+  // Nothing crossed before the approval.
+  expect(consultCalls()).toEqual([]);
+  expect(await local.request({ type: "chat_answer", chatId, approvalId: "c1", allow: true })).toMatchObject({
+    ok: true,
+  });
+  await local.next("state", (s) => s.state.chats[0]?.status === "idle");
+
+  const [first, last] = [consultCalls()[0], consultCalls().at(-1)];
+  expect(first?.context.systemPrompt).toContain("answering one question");
+  expect(first?.context.tools?.map((tool) => tool.name).sort()).toEqual(["ast_grep", "glob", "grep", "read"]);
+  expect(first?.context.messages).toEqual([expect.objectContaining({ role: "user", content: question })]);
+  // The answering session saw the file, never the asking chat.
+  expect(JSON.stringify(last?.context.messages)).toContain("The lab port is 7071.");
+  expect(JSON.stringify(consultCalls())).not.toContain("Private plan");
+  const answered = model.calls.at(-1);
+  expect(answered?.sessionId).toBe(chatId);
+  expect(JSON.stringify(answered?.context.messages)).toContain("Answer from Lab PC");
+  // The worker's ledger files the answer under consultations, on the worker's own accounts.
+  const day = new Date().toLocaleDateString("sv");
+  expect(workerDb.ledgerRows(day, day)).toEqual([expect.objectContaining({ source: "consult", calls: 1 })]);
+});
+
+test("a worker consults the main computer only in the projects its owner opened, until they are closed", async () => {
+  const mainFolder = join(dir, "main");
+  const { local, base } = await mainOn();
+  const projectId = (await local.request({ type: "project_add", path: mainFolder })).createdId as string;
+  const path = (await local.next("state", (s) => s.state.projects.length === 1)).state.projects[0]
+    ?.path as string;
+  const { second, machineId } = await joinWorker(local, base);
+  const ask = toolCallBlock(
+    "consult_peer",
+    { peer: "main", folder: path, question: "What is here?" },
+    { id: "w1" },
+  );
+
+  // Not opened: refused on this side before anyone is asked.
+  model.script.push(scriptedAnswer(ask));
+  const chatId = (
+    await second.request({ type: "chat_create", model: "fake/echo-1", cwd: workerHome, text: "Ask main" })
+  ).createdId as string;
+  await second.next("state", (s) => s.state.chats[0]?.status === "idle");
+  expect(JSON.stringify(model.calls.at(-1)?.context.messages)).toContain("does not let you consult");
+  expect(consultCalls()).toEqual([]);
+
+  // Opened by the main computer's owner: the worker learns it and may ask.
+  expect(
+    await local.request({ type: "machine_consult_set", machineId, projectIds: [projectId] }),
+  ).toMatchObject({
+    ok: true,
+  });
+  expect(
+    (await second.next("state", (s) => (s.state.worker.consultable?.length ?? 0) === 1)).state.worker
+      .consultable,
+  ).toEqual([{ name: "main", path }]);
+  model.script.push(scriptedAnswer(ask));
+  await second.request({ type: "chat_send", chatId, text: "Ask main again" });
+  await second.next("state", (s) => s.state.chats[0]?.status === "waiting");
+  await second.request({ type: "chat_answer", chatId, approvalId: "w1", allow: true });
+  await second.next("state", (s) => s.state.chats[0]?.status === "idle" && consultCalls().length === 1);
+  expect(JSON.stringify(model.calls.at(-1)?.context.messages)).toContain("Answer from Main computer");
+  const day = new Date().toLocaleDateString("sv");
+  expect(mainDb.ledgerRows(day, day).filter((row) => row.source === "consult")).toEqual([
+    expect.objectContaining({ calls: 1, userId: "owner" }),
+  ]);
+
+  // Closed again: the worker is told at once.
+  await local.request({ type: "machine_consult_set", machineId, projectIds: [] });
+  expect(
+    (await second.next("state", (s) => s.state.worker.consultable?.length === 0)).state.worker.consultable,
+  ).toEqual([]);
 });

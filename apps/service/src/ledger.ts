@@ -190,7 +190,14 @@ export class Ledger {
     const { usage } = message;
     if (usage.input + usage.output + usage.cacheRead + usage.cacheWrite === 0) return;
     const run = memory ? undefined : this.db.getRun(request.sessionId);
-    const source = memory ? "memory" : run ? "cockpit" : "chat";
+    // Answers to another computer's consultation run under `consult:<id>` (consultations.ts).
+    const source = memory
+      ? "memory"
+      : run
+        ? "cockpit"
+        : request.sessionId.startsWith("consult:")
+          ? "consult"
+          : "chat";
     const record: UserUsageRecord = {
       id: `${source}:${request.sessionId}:${crypto.randomUUID()}`,
       at: new Date().toISOString(),

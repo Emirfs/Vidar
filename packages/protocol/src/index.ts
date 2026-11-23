@@ -53,7 +53,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -365,6 +365,11 @@ export const TeamShareEngines = request("team_share_engines", { engines: z.array
 export const WorkerPair = request("worker_pair", { baseUrl: z.url({ protocol: /^https?$/ }).optional() });
 /** Forgets a worker: its token stops working, its connection closes, its live runs are interrupted. */
 export const WorkerRemove = request("worker_remove", { workerId: z.string() });
+/** Which of this computer's projects a worker's agents may consult, read only (owner, this computer only). */
+export const MachineConsultSet = request("machine_consult_set", {
+  machineId: z.string(),
+  projectIds: z.array(z.string()).max(50),
+});
 /**
  * On the second PC: joins the main service at `url` (its remote address) with the code it showed, then
  * keeps a connection to it. Replaces an earlier join.
@@ -494,6 +499,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   TeamShareEngines,
   WorkerPair,
   WorkerRemove,
+  MachineConsultSet,
   WorkerJoin,
   WorkerLeave,
   CallStart,

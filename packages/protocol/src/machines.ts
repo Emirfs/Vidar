@@ -42,6 +42,8 @@ export const MachineView = z.object({
   lastSeenAt: z.iso.datetime().optional(),
   /** What it offered when it was last online. */
   info: MachineInfo.optional(),
+  /** Projects of this computer the machine's agents may consult (read only), by project id. */
+  consultProjectIds: z.array(z.string()),
 });
 export type MachineView = z.infer<typeof MachineView>;
 
@@ -72,8 +74,46 @@ export const WorkerLinkView = z.object({
   /** The name the main service knows this computer by. */
   name: z.string().optional(),
   error: z.string().optional(),
+  /** Folders of the main computer this computer's agents may consult; the main computer's owner opens them. */
+  consultable: z.array(MachineFolder).optional(),
 });
 export type WorkerLinkView = z.infer<typeof WorkerLinkView>;
+
+// Consultations, both directions (docs/learn/how-do-two-computers-consult.md).
+
+/** Longest question an agent may send to another computer. */
+export const CONSULT_QUESTION_CHARS = 2_000;
+/** Longest answer that comes back. */
+export const CONSULT_ANSWER_CHARS = 4_000;
+/**
+ * Longest a consultation may run before the asker cancels it. A 4B local model on a CPU took 231 s for a
+ * one-file answer, so two minutes would refuse local models outright.
+ */
+export const CONSULT_DEADLINE_MS = 300_000;
+/**
+ * One bounded question to the other computer's agent about one of its folders. The answering agent reads
+ * and searches that folder only and has no consult tools, so a consultation can never start another one.
+ */
+export const ConsultAsk = z.object({
+  type: z.literal("consult"),
+  consultId: z.uuid(),
+  folder: z.string().min(1),
+  question: z.string().trim().min(1).max(CONSULT_QUESTION_CHARS),
+  model: z.string().regex(/^[^/\s]+\/\S+$/),
+  deadlineMs: z.number().int().min(1_000).max(CONSULT_DEADLINE_MS),
+});
+export type ConsultAsk = z.infer<typeof ConsultAsk>;
+export const ConsultReply = z.object({
+  type: z.literal("consult_reply"),
+  consultId: z.uuid(),
+  ok: z.boolean(),
+  answer: z.string().max(CONSULT_ANSWER_CHARS).optional(),
+  error: z.string().max(500).optional(),
+});
+export type ConsultReply = z.infer<typeof ConsultReply>;
+/** The asker gave up (stopped, deadline): the answering agent stops. */
+export const ConsultCancel = z.object({ type: z.literal("consult_cancel"), consultId: z.uuid() });
+export type ConsultCancel = z.infer<typeof ConsultCancel>;
 
 // Worker → main
 
@@ -101,6 +141,9 @@ export const WorkerToMain = z.discriminatedUnion("type", [
   WorkerRunEvent,
   WorkerRunRaw,
   WorkerResult,
+  ConsultAsk,
+  ConsultReply,
+  ConsultCancel,
 ]);
 export type WorkerToMain = z.infer<typeof WorkerToMain>;
 
@@ -152,6 +195,8 @@ export const MainRunStop = z.object({
   requestId: z.string(),
   runId: z.string(),
 });
+/** The main computer's folders this worker may consult; sent after `welcome` and whenever they change. */
+export const MainConsultable = z.object({ type: z.literal("consultable"), folders: z.array(MachineFolder) });
 
 export const MainToWorker = z.discriminatedUnion("type", [
   MainWelcome,
@@ -161,5 +206,9 @@ export const MainToWorker = z.discriminatedUnion("type", [
   MainRunReply,
   MainRunUndo,
   MainRunStop,
+  MainConsultable,
+  ConsultAsk,
+  ConsultReply,
+  ConsultCancel,
 ]);
 export type MainToWorker = z.infer<typeof MainToWorker>;

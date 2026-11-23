@@ -4,6 +4,7 @@
  * chat goes on after the service restarted.
  */
 import type { Llm } from "@cockpit/llm";
+import type { PeerAccess } from "./consult.ts";
 import { type ChatHistoryItem, toModelMessages } from "./conversation.ts";
 import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
@@ -19,6 +20,8 @@ export interface ChatStart {
   history: readonly ChatHistoryItem[];
   /** The user's ESP devices, for the device_* tools; only the owner's chats get them. */
   devices?: DeviceAccess;
+  /** Other joined computers, for the peer_* tools; only the owner's chats get them. */
+  peers?: PeerAccess;
   /** Added to the system prompt (a device chat says which device it is about). */
   context?: string;
 }
@@ -35,6 +38,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       mode: "chat",
       history: toModelMessages(chat.history),
       ...(chat.devices ? { devices: chat.devices } : {}),
+      ...(chat.peers ? { peers: chat.peers } : {}),
       ...(chat.context ? { context: chat.context } : {}),
     },
     sink,

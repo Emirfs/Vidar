@@ -1,8 +1,8 @@
 /** The ledger: what every model call cost, by day, engine, model, account and folder; and daily budgets. */
 import { z } from "zod";
 
-/** Where usage was counted: cockpit's own engine, a chat, or another engine's session logs. */
-export const LedgerSource = z.enum(["cockpit", "chat", "memory", "claude-code", "omp"]);
+/** Where usage was counted: cockpit's own engine, a chat, memory selection, answering another computer's consultation, or another engine's session logs. */
+export const LedgerSource = z.enum(["cockpit", "chat", "memory", "consult", "claude-code", "omp"]);
 export type LedgerSource = z.infer<typeof LedgerSource>;
 
 /** What a budget limits: all spend, one provider, one account, or one user's spend. */

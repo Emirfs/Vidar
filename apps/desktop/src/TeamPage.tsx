@@ -285,6 +285,9 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
   const { machines } = workspace;
   const pair = useAction(() => request({ type: "worker_pair" }));
   const remove = useAction((workerId: string) => request({ type: "worker_remove", workerId }));
+  const consult = useAction(({ machineId, projectIds }: { machineId: string; projectIds: string[] }) =>
+    request({ type: "machine_consult_set", machineId, projectIds }),
+  );
   const listening = workspace.remote.listening !== undefined;
   return (
     <section className="panel" aria-labelledby="machines-title">
@@ -301,6 +304,11 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
         tunnel too, no open port on it), tells which engines and folders it has, and runs the runs and tasks
         you start on it; their events and approvals show here. When it goes offline, its live runs are marked
         interrupted.
+      </p>
+      <p className="field-hint">
+        Agents in your chats can ask a joined computer one question at a time about one of its projects, after
+        you approve the exact question. The answering agent only reads and searches that folder. A second PC
+        may consult this computer only in the projects you tick for it below.
       </p>
       {machines.list.length > 0 && (
         <ul className="device-list">
@@ -323,6 +331,32 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
                       } · ${machine.info.projects.length} projects`
                     : ""}
                 </span>
+                {workspace.projects.length > 0 && (
+                  <details>
+                    <summary>
+                      Projects it may consult here ({machine.consultProjectIds.length} of{" "}
+                      {workspace.projects.length})
+                    </summary>
+                    {workspace.projects.map((project) => (
+                      <label key={project.id} className="check">
+                        <input
+                          type="checkbox"
+                          checked={machine.consultProjectIds.includes(project.id)}
+                          disabled={consult.busy || servedRemotely}
+                          onChange={(event) =>
+                            void consult.trigger({
+                              machineId: machine.id,
+                              projectIds: event.target.checked
+                                ? [...machine.consultProjectIds, project.id]
+                                : machine.consultProjectIds.filter((id) => id !== project.id),
+                            })
+                          }
+                        />
+                        {project.name} <span className="muted mono">{project.path}</span>
+                      </label>
+                    ))}
+                  </details>
+                )}
               </div>
               <button
                 type="button"
@@ -354,7 +388,7 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
           {machines.pairing ? "New code" : "Add a second PC"}
         </button>
         {!listening && <span className="muted">Turn remote access on first.</span>}
-        <ErrorLine error={pair.error ?? remove.error} />
+        <ErrorLine error={pair.error ?? remove.error ?? consult.error} />
       </div>
     </section>
   );
@@ -447,6 +481,13 @@ function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
             Works for <code className="mono">{view.url}</code> as <strong>{view.name}</strong>. Runs it sends
             show in this computer's run list too.
           </p>
+          {view.state === "online" && (
+            <p className="field-hint">
+              {view.consultable?.length
+                ? `Agents in your chats here may consult the main computer about: ${view.consultable.map((f) => f.name).join(", ")}.`
+                : "The main computer has not opened any project for consultation from here."}
+            </p>
+          )}
           {view.error && (
             <p className="inline-error" role="alert">
               {view.error}
