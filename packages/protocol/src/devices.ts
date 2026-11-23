@@ -91,6 +91,11 @@ export const DeviceRename = request("device_rename", {
 });
 /** Sends one command from the firmware's allowed list; the ack's `reply` is what the board answered. */
 export const DeviceCommand = request("device_command", { deviceId: z.string(), cmd: z.string().min(1) });
+/**
+ * The device's own chat (the one its Telegram topic talks to): the existing one, or a new empty one with the
+ * model of the latest chat. The ack's `createdId` is the chat.
+ */
+export const DeviceChat = request("device_chat", { deviceId: z.string() });
 
 /** A device event, sent to the owner's clients as it happens. */
 export const DeviceEventMessage = z.object({

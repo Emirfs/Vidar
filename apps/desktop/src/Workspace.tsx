@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { BoardPage } from "./BoardPage.tsx";
 import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
+import { DevicesPage } from "./DevicesPage.tsx";
 import { DocPane } from "./DocView.tsx";
 import { docFolder, docName } from "./docPath.ts";
 import { GatewaysPage } from "./GatewaysPage.tsx";
@@ -15,6 +16,7 @@ import {
   AutopilotIcon,
   BoardIcon,
   ChatIcon,
+  ChipIcon,
   CloseIcon,
   DocIcon,
   FolderIcon,
@@ -114,6 +116,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Remote access", icon: <RemoteIcon /> };
     case "team":
       return { title: "Team", icon: <TeamIcon /> };
+    case "devices":
+      return { title: "Devices", icon: <ChipIcon /> };
     case "task": {
       const task = workspace?.tasks.find((t) => t.task.id === view.taskId);
       const run = task?.runs[0];
@@ -226,6 +230,12 @@ function PaneBody({ view }: { view: PaneView }) {
       return (
         <Page>
           <InboxPage />
+        </Page>
+      );
+    case "devices":
+      return (
+        <Page>
+          <DevicesPage />
         </Page>
       );
     case "task":

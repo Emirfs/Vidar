@@ -129,6 +129,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   device_remove: "owner",
   device_rename: "owner",
   device_command: "owner",
+  device_chat: "owner",
 };
 
 /** Requests taken only from the computer's own app, with what a device is told instead. */

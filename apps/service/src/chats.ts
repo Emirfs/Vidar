@@ -103,13 +103,14 @@ export class ChatManager {
   /**
    * Starts a chat for `ownerUserId` (the owner when omitted); returns its id. `context` goes into its
    * agent's system prompt, and `linked` hears the id before the agent starts, so whoever owns the chat (a
-   * device) is known when its first events arrive.
+   * device) is known when its first events arrive. Without `text` the chat is only created (it needs a
+   * `title`); its agent starts with the first message sent to it.
    */
   create(params: {
     model: string;
     accountId?: string;
     cwd?: string;
-    text: string;
+    text?: string;
     ownerUserId?: string;
     forward?: boolean;
     title?: string;
@@ -122,7 +123,7 @@ export class ChatManager {
     const now = new Date().toISOString();
     const row: ChatRow = {
       id: crypto.randomUUID(),
-      title: params.title ?? (params.text.trim().split("\n")[0]?.slice(0, 120) || "New chat"),
+      title: params.title ?? (params.text?.trim().split("\n")[0]?.slice(0, 120) || "New chat"),
       ownerUserId: params.ownerUserId ?? OWNER_USER_ID,
       model,
       ...(params.accountId ? { accountId: params.accountId } : {}),
@@ -137,7 +138,8 @@ export class ChatManager {
     };
     this.db.insertChat(row);
     params.linked?.(row.id);
-    this.#ask(this.#start(row, params.context), params.text);
+    if (params.text) this.#ask(this.#start(row, params.context), params.text);
+    else this.listener.changed();
     return row.id;
   }
 

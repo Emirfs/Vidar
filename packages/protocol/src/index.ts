@@ -7,6 +7,7 @@ import { z } from "zod";
 import { ChatMessage, ChatSummary } from "./chats.ts";
 import {
   DeviceAdd,
+  DeviceChat,
   DeviceCommand,
   DeviceEventMessage,
   DeviceGenerate,
@@ -438,6 +439,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceRemove,
   DeviceRename,
   DeviceCommand,
+  DeviceChat,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;

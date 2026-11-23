@@ -12,10 +12,12 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
+import { requestAddDevice } from "./DevicesPage.tsx";
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
 import {
   BoardIcon,
+  ChipIcon,
   InboxIcon,
   Mark,
   MenuIcon,
@@ -164,6 +166,8 @@ const NAV_ITEMS: {
   current: (view: PaneView) => boolean;
   /** A count worth a badge, e.g. unread inbox items. */
   badge?: (workspace: WorkspaceState | undefined) => number;
+  /** Shown to the owner only, like the owner's settings sections. */
+  ownerOnly?: true;
 }[] = [
   {
     id: "inbox",
@@ -179,6 +183,14 @@ const NAV_ITEMS: {
     icon: <BoardIcon />,
     view: () => ({ page: "board" }),
     current: (view) => view.page === "board" || view.page === "task",
+  },
+  {
+    id: "devices",
+    label: "Devices",
+    icon: <ChipIcon />,
+    view: () => ({ page: "devices" }),
+    current: (view) => view.page === "devices",
+    ownerOnly: true,
   },
   {
     id: "settings",
@@ -482,7 +494,7 @@ function Shell() {
       .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
     for (const { page, label } of OTHER_PAGES)
       list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
-    for (const item of NAV_ITEMS)
+    for (const item of NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly))
       list.push({
         id: `go-${item.id}`,
         title: `Open ${item.label}`,
@@ -497,7 +509,24 @@ function Shell() {
         { id: "team-invite", title: "Team: invite someone", run: () => openView({ page: "team" }, here) },
         // Documents are read from the service's disk, which only the owner may do.
         { id: "open-doc", title: "Open a Markdown file…", run: () => setDocDialog(true) },
+        {
+          id: "device-add",
+          title: "Add an ESP device…",
+          run: () => {
+            requestAddDevice();
+            openView({ page: "devices" }, here);
+          },
+        },
       );
+    for (const device of owner ? (workspace?.devices.list ?? []) : [])
+      list.push({
+        id: `device-chat-${device.id}`,
+        title: `Open device chat: ${device.label}`,
+        run: () =>
+          void request({ type: "device_chat", deviceId: device.id }).then((ack) => {
+            if (ack.ok && ack.createdId) openView({ page: "chat", chatId: ack.createdId }, here);
+          }),
+      });
     if (panes.some((leaf) => leaf.view.page === "doc"))
       list.push({ id: "reload-docs", title: "Reload documents", run: reloadDocs });
     if (workspace?.team.me.role !== "viewer")
@@ -822,7 +851,7 @@ function Shell() {
             onRenameDone={() => setRenamingChat(undefined)}
           />
           <div className="sidebar-pages">
-            {NAV_ITEMS.map((item) => {
+            {NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly).map((item) => {
               const count = item.badge?.(workspace) ?? 0;
               return (
                 <button

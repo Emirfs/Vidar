@@ -215,6 +215,11 @@ test("each device gets a Telegram topic whose messages go to the device's own ch
   const linked = await client.next("state", (s) => s.state.devices.list[0]?.chatId !== undefined);
   const deviceChat = linked.state.devices.list[0]?.chatId as string;
   expect(linked.state.chats.find((c) => c.id === deviceChat)?.title).toBe("📟 Klima");
+  // The Devices page's "Open device chat" opens the same chat.
+  expect(await client.request({ type: "device_chat", deviceId: DEVICE })).toMatchObject({
+    ok: true,
+    createdId: deviceChat,
+  });
   const system = model.calls.at(-1)?.context.systemPrompt ?? "";
   expect(system).toContain(`ESP device "Klima" (id ${DEVICE})`);
   expect(device.received.map((m) => m.cmd)).toEqual(["STATUS", "STM STATUS"]);
@@ -300,6 +305,21 @@ test("devices are imported from a devices.json or generated, keys never leave th
   expect(await secrets.get(keySecret(createdId as string))).toBe(deviceKey as string);
   const listed = await client.next("state", (s) => s.state.devices.list.length === 3);
   expect(JSON.stringify(listed)).not.toContain(deviceKey as string);
+
+  // Without any chat there is no model for a device chat yet.
+  expect(await client.request({ type: "device_chat", deviceId: DEVICE })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("No model"),
+  });
+  await client.request({ type: "chat_create", model: "fake/echo-1", text: "hi" });
+  await client.next("chat_message", (m) => m.message.role === "assistant");
+  const opened = await client.request({ type: "device_chat", deviceId: DEVICE });
+  expect(opened.ok).toBe(true);
+  const empty = await client.next("state", (s) =>
+    s.state.devices.list.some((d) => d.chatId === opened.createdId),
+  );
+  expect(empty.state.chats.find((c) => c.id === opened.createdId)).toMatchObject({ title: "📟 Klima (MHI)" });
+  expect(model.calls).toHaveLength(1);
 
   expect(await client.request({ type: "device_remove", deviceId: DEVICE })).toMatchObject({ ok: true });
   expect(await secrets.get(keySecret(DEVICE))).toBeNull();

@@ -338,10 +338,14 @@ export function startService({
       removed: (deviceId) => telegram.forgetDevice(deviceId),
     },
   });
-  /** A device's own chat, started by the first message in its topic, with the model of the latest chat. */
-  const startDeviceChat = (deviceId: string, text: string): string => {
+  /**
+   * A device's own chat, with the model of the latest chat: started by the first message in its topic, or
+   * opened empty from the Devices page (`text` undefined), which reuses the one it already has.
+   */
+  const startDeviceChat = (deviceId: string, text?: string): string => {
     const device = espDevices.get(deviceId);
     if (!device) throw new RequestError("This device was removed from cockpit.");
+    if (text === undefined && device.chatId && db.getChat(device.chatId)) return device.chatId;
     const source = db.listChats(1, OWNER_USER_ID)[0];
     if (!source)
       throw new RequestError(
@@ -350,7 +354,7 @@ export function startService({
     return chats.create({
       model: source.model,
       ...(source.accountId ? { accountId: source.accountId } : {}),
-      text,
+      ...(text === undefined ? {} : { text }),
       title: `📟 ${device.label}`,
       context: espDevices.chatContext(deviceId),
       linked: (chatId) => espDevices.setChat(deviceId, chatId),
@@ -816,6 +820,8 @@ export function startService({
       case "device_rename":
         espDevices.rename(request);
         return undefined;
+      case "device_chat":
+        return startDeviceChat(request.deviceId);
       case "device_command":
         return { reply: await espDevices.command(request.deviceId, request.cmd) };
     }

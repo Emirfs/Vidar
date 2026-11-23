@@ -3780,6 +3780,157 @@ h1 {
   font-size: var(--fs-small);
 }
 
+/* ESP devices: a row per board, its actions beside it, its reply and events under it. Folds to one column
+   in a narrow pane; nothing in a row may be wider than the pane. */
+.esp-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.esp-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--space-3);
+}
+
+.esp-warning {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+}
+
+.esp-key {
+  overflow-wrap: anywhere;
+}
+
+.esp-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.esp-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.esp-row:last-child {
+  border-bottom: 0;
+}
+
+.esp-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.esp-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+
+/* Live data takes the signal hue; an offline board is only an outline. */
+.esp-dot[data-online] {
+  border-color: var(--signal);
+  background: var(--signal);
+}
+
+.esp-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.esp-label {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.esp-meta {
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.esp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.esp-rename {
+  display: grid;
+  gap: var(--space-2);
+  width: min(100%, 420px);
+}
+
+.esp-rename input {
+  width: 100%;
+}
+
+.esp-wide {
+  grid-column: 1 / -1;
+  margin: 0;
+  min-width: 0;
+}
+
+.esp-reply summary {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.esp-reply pre {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3);
+  max-width: 100%;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  font-size: var(--fs-small);
+}
+
+.esp-events {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0 0 0 calc(8px + var(--space-3));
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.esp-events li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.esp-empty-actions {
+  margin-top: var(--space-2);
+}
+
+@container pane (max-width: 560px) {
+  .esp-row,
+  .esp-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .esp-actions {
+    justify-content: flex-start;
+  }
+}
+
 /* Team: a person's row, then their devices indented under it. */
 .team-person .device-row > .device-text {
   flex: 1;

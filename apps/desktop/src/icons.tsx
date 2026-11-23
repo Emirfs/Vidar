@@ -225,6 +225,15 @@ export const TeamIcon = () => (
   </Icon>
 );
 
+/** A chip with pins on two sides: an ESP device. */
+export const ChipIcon = () => (
+  <Icon>
+    <rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.25" />
+    <rect x="6.5" y="6.5" width="3" height="3" rx="0.5" />
+    <path d="M6.5 1.75v2.5M9.5 1.75v2.5M6.5 11.75v2.5M9.5 11.75v2.5M1.75 6.5h2.5M1.75 9.5h2.5M11.75 6.5h2.5M11.75 9.5h2.5" />
+  </Icon>
+);
+
 /** A cog: the Settings place. */
 export const SettingsIcon = () => (
   <Icon>
