@@ -393,3 +393,9 @@ reached again, and found the boxed run view uglier than chats.
 7. ✓ Checked in a browser against a throwaway copy of the service's data: the run view in both themes, a
    narrow split, and an old `done` run reading "Ready" with its composer. Sending a resumed turn against a
    real engine was not part of that check (its network was blocked); the tests cover resume per engine.
+
+## Current: Agent workspace
+
+Track the requested capabilities, phase gates and verification in the
+[agent workspace implementation checklist](agent-workspace.md). Start with bounded delegation in the
+native harness; keep new work isolated from the running service. Existing pending exit demos stay open.

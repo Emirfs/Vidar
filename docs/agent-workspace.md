@@ -1,0 +1,49 @@
+# Agent workspace implementation checklist
+
+Branch: `feat/agent-workspace`. Build from the active application's `feat/continuable-runs` snapshot in an isolated worktree. Do not migrate or restart the user's live installation. A checked box means the stated behavior was exercised, not merely designed. Commit each verified slice locally. Nothing in this checklist authorizes publishing, sending a message, sharing credentials, or running tests on live devices.
+
+## Agent work (current)
+
+- [ ] Delegate independent slices together and express real prerequisites. Reject ambiguous graphs before spending tokens. A blocked helper must not run as though its prerequisite succeeded.
+- [ ] Reduce helper token spend: restrict each assignment's tools, pass only needed results, avoid redundant calls; compare actual input, cache, output, success and total cost on the same tasks. Never report a token saving based solely on character counts.
+- [ ] Show a live, keyboard-readable agent diagram with parent/child, prerequisites, blocked/running/finished/failed states, and attributable usage. Restore it from events in both chats and runs.
+
+## Source control
+
+- [ ] Connect authorized GitHub repositories: issues, PRs, reviews, checks, changed files and links to local work; show rate limits and offline/unauthorized states. External writes require an explicit user action.
+- [ ] Inventory Fork's views and actions by platform and publish a parity matrix. Implement history graph, refs/remotes, working tree/index, file and hunk diffs, blame, search, stashes, worktrees, conflicts, submodules and operation history; verify state against Git in disposable repos. Do not call a partial browser Fork parity.
+
+## Workspace
+
+- [ ] Modernize the workspace using existing design tokens; verify narrow splits, light/dark themes and actual keyboard navigation.
+- [ ] Improve reading: scalable type, readable line lengths, contrast, selectable output and an accessible text alternative to diagrams.
+- [ ] Persist user-specific layout, density, fonts, colors and shortcuts with export/import and reset; no arbitrary privileged scripts.
+- [ ] Add a private notebook with search, editing, save status, crash recovery and export. Separate explicit team sharing from private drafts.
+
+## Accounts and scheduling
+
+- [ ] Show every connected account's short (hourly/five-hour as reported) and weekly quota, reset, source and last observation; label unsupported, stale, estimated and unknown. Spend is not a provider quota.
+- [ ] Plan real queued work across opted-in working hours, time zones, five-hour windows and week resets. Preserve chat context locally between windows, without artificial paid keep-alives.
+- [ ] Forecast weekly use from observed consumption; reserve headroom, explain schedule changes and avoid duplicate launches after restart. Display uncertainty when evidence is thin.
+- [ ] Enable opt-in organization-funded usage only where provider terms and delegated credentials permit it. Enforce per-member budgets and revocation; do not transfer personal session tokens, cookies or unsupported subscription allowances.
+
+## Memory and team
+
+- [ ] Introduce Cockpit-native personal/project memory with sources, update/forget, retention, and access checks at retrieval.
+- [ ] Route memory selection and summarization to a chosen local or low-cost model. Track its cost, respect offline-only mode and avoid guessing when unavailable.
+- [ ] Implement team messages and explicit sharing of tasks, notes and results. Verify sender, recipient, project membership, delivery and revocation for two and three users.
+- [ ] Let paired worker agents consult one another using bounded questions and replies, scoped project access, correlation IDs, cancel/deadline and cycle prevention. Never export an entire private chat implicitly.
+- [ ] Add a company memory pool with reviewed contributions, provenance, project/organization permissions, audit and deletion. A personal fact is never silently promoted.
+
+## Test surfaces
+
+- [ ] Open a mobile application in an isolated emulator/device pane and let an agent execute a bounded test with visible actions and evidence; detect unavailable Android/iOS hosts, do not simulate a pass.
+- [ ] Open a desktop application in an isolated test session, scope input to its window, collect assertion and screenshot evidence, and let the user stop immediately. Never take over the user's active desktop.
+
+## Inherited product commitments
+
+- [ ] Versioned Cockpit artifacts, safe HTML preview and export; optional Grill Me skill; affordable file navigation, history compaction, and approval-based promotion of repeated work to skills. See each capability through the same real-task comparison before claiming superiority over omp.
+
+## Resume
+
+Start with `packages/harness/src/subagents.ts` and the helper integration scenarios in `packages/harness/src/engine.test.ts`. The existing scheduler, ledger, team and worker protocols are integration points, not evidence that the new behavior exists. New client-visible events must land in `packages/protocol` and all consumers together. Every finished slice needs its narrow verification and a component learn note before its commit.
