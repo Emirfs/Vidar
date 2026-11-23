@@ -1,12 +1,11 @@
-import {
-  type ChatSummary,
-  type EngineId,
-  FINAL_STATUSES,
-  type RunStatus,
-  type RunSummary,
-  type TaskPriority,
-  type TaskStatus,
-  type WorkspaceState,
+import type {
+  ChatSummary,
+  EngineId,
+  RunStatus,
+  RunSummary,
+  TaskPriority,
+  TaskStatus,
+  WorkspaceState,
 } from "@cockpit/protocol";
 import { useCallback, useEffect, useState } from "react";
 import type { Ack, Request } from "./store.tsx";
@@ -17,15 +16,19 @@ export const ENGINE_LABEL: Record<EngineId, string> = {
   omp: "omp",
 };
 
+/**
+ * A run never ends (ADR 0018): every status at rest takes the next message, so none of them reads as
+ * finished. `done` only comes from runs of before that and means the same as `idle`.
+ */
 export const STATUS_LABEL: Record<RunStatus, string> = {
   starting: "Starting",
   working: "Working",
-  waiting: "Needs approval",
-  idle: "Your turn",
-  done: "Done",
+  waiting: "Needs you",
+  idle: "Ready",
+  done: "Ready",
   failed: "Failed",
   cancelled: "Stopped",
-  interrupted: "Interrupted",
+  interrupted: "Paused",
 };
 
 /** The board's columns, left to right. */
@@ -44,9 +47,11 @@ export const PRIORITY_LABEL: Record<TaskPriority, string> = {
   low: "Low",
 };
 
-/** A run needs the user when it is blocked on an approval or has finished its turn. */
-export const needsYou = (run: RunSummary) => run.status === "waiting" || run.status === "idle";
-export const isLive = (run: RunSummary) => !FINAL_STATUSES.includes(run.status);
+/**
+ * A run needs the user while it is blocked on an approval or a question. A run whose turn is over is not
+ * news by itself: runs never end, so it takes the next message whenever the user comes back.
+ */
+export const needsYou = (run: RunSummary) => run.status === "waiting";
 
 export function StatusMark({ status }: { status: RunStatus }) {
   return <span className="status-mark" data-status={status} aria-hidden="true" />;

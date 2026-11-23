@@ -6,8 +6,10 @@ import type {
   RunSummary,
   WorkspaceState,
 } from "@cockpit/protocol";
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { isBusy } from "@cockpit/protocol";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { CallView } from "./CallView.tsx";
+import { Composer, LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
 import { FolderPicker, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import {
@@ -15,15 +17,11 @@ import {
   ChatIcon,
   CodeIcon,
   EditIcon,
-  MicIcon,
   MoreIcon,
   NewTabIcon,
-  PhoneIcon,
   SendIcon,
-  SparkIcon,
   SplitDownIcon,
   SplitRightIcon,
-  StopIcon,
   TerminalIcon,
   TrashIcon,
 } from "./icons.tsx";
@@ -31,8 +29,17 @@ import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { dragViewProps, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
-import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
-import { CARD_EVENTS, type CardHost, EventCard, type EventIndex, indexEvents, Plan } from "./RunView.tsx";
+import {
+  AgentMessage,
+  CARD_EVENTS,
+  type CardHost,
+  EventCard,
+  type EventIndex,
+  indexEvents,
+  Plan,
+  ThreadScroll,
+  UserMessage,
+} from "./RunView.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
 import {
   ENGINE_LABEL,
@@ -49,10 +56,7 @@ import {
   useAction,
   useScope,
 } from "./ui.tsx";
-import { type Speaker, useRecorder, useSpeaker } from "./voice.ts";
-
-/** The model the last chat was started or continued with, offered first for a new chat. */
-const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
+import { type Speaker, useSpeaker } from "./voice.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -309,16 +313,13 @@ export function ConversationList({
 
   const isUnseen = ({ kind, item }: Session) => {
     // Work in progress is not news yet, and a run waiting on you already shows its amber mark.
-    const busy =
-      kind === "run"
-        ? !["idle", "done", "failed", "interrupted"].includes(item.status)
-        : item.status === "working";
+    const busy = kind === "run" ? isBusy(item.status) : item.status === "working";
     return !busy && !visibleIds.has(item.id) && item.updatedAt > (seen.at[item.id] ?? seen.since);
   };
 
   const now = new Date();
   const needle = query.trim().toLocaleLowerCase();
-  // Runs waiting on an answer or a follow-up are pinned on top, with their count: what used to be the
+  // Runs waiting on an approval or an answer are pinned on top, with their count: what used to be the
   // badge on Runs. The rest is grouped by day.
   const waiting: Session[] = [];
   const groups = new Map<string, Session[]>();
@@ -360,7 +361,7 @@ export function ConversationList({
             <h2 className="nav-group-label">
               {label}
               {pinned && (
-                <span className="nav-badge" title={`${items.length} waiting for an answer or a follow-up`}>
+                <span className="nav-badge" title={`${items.length} waiting for an approval or an answer`}>
                   {items.length}
                 </span>
               )}
@@ -404,40 +405,12 @@ function MessageView({
 }) {
   switch (message.role) {
     case "user":
-      return (
-        <li className="chat-msg chat-msg-user">
-          <div className="chat-bubble">{message.text}</div>
-        </li>
-      );
+      return <UserMessage text={message.text} />;
     case "assistant":
       // An answer that only called tools has no text: its tool cards follow.
       if (message.text === "") return null;
       return (
-        <li className="chat-msg chat-msg-assistant">
-          <MarkdownText text={message.text} />
-          <div className="chat-msg-meta">
-            {message.model && <span>{message.model}</span>}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => void navigator.clipboard.writeText(message.text)}
-            >
-              Copy
-            </button>
-            <button
-              type="button"
-              className="link-button"
-              disabled={speaker.loading === String(message.seq)}
-              onClick={() => void speaker.speak(String(message.seq), message.text)}
-            >
-              {speaker.playing === String(message.seq)
-                ? "Stop reading"
-                : speaker.loading === String(message.seq)
-                  ? "Preparing…"
-                  : "Read aloud"}
-            </button>
-          </div>
-        </li>
+        <AgentMessage id={String(message.seq)} text={message.text} model={message.model} speaker={speaker} />
       );
     case "event":
       return message.event && CARD_EVENTS[message.event.kind] ? (
@@ -456,268 +429,10 @@ function MessageView({
   }
 }
 
-/**
- * The model chip: the model's name (and the account, when one is chosen), opening a searchable list grouped
- * by provider with the last used model first. A model the accounts no longer offer stays visible as
- * unavailable; a provider whose every account needs a login or is rate-limited is marked. When the model's
- * provider has more than one account, the account choice sits under the list.
- */
-function ModelPicker({
-  value,
-  accountId,
-  onChange,
-  onAccount,
-}: {
-  value: string;
-  accountId: string;
-  onChange: (ref: string) => void;
-  onAccount: (accountId: string) => void;
-}) {
-  const { models, workspace } = useStore();
-  const accountsOf = (provider: string | undefined) =>
-    (workspace?.accounts ?? []).filter((a) => a.provider === provider);
-  const providerName = (id: string) => workspace?.providers.find((p) => p.id === id)?.name ?? id;
-  const now = new Date().toISOString();
-  /** Why a provider's models may not answer now, when every one of its accounts is held up. */
-  const held = (provider: string): string | undefined => {
-    const list = accountsOf(provider);
-    if (list.length === 0) return undefined;
-    if (list.every((a) => a.needsLogin)) return "Needs login";
-    if (list.every((a) => a.needsLogin || (a.limitedUntil !== undefined && a.limitedUntil > now)))
-      return "Rate-limited";
-    return undefined;
-  };
-  const current = models.find((m) => m.ref === value);
-  const accounts = accountsOf(current?.provider);
-  const account = accounts.find((a) => a.id === accountId);
-  const last = localStorage.getItem(LAST_CHAT_MODEL_KEY);
-  const radioName = useId();
-
-  return (
-    <Picker
-      label="Model"
-      chip={
-        current ? (account ? `${current.name} · ${account.label}` : current.name) : value || "Pick a model"
-      }
-      chipTitle={current ? `${providerName(current.provider)} · ${current.name}` : "Pick a model"}
-      icon={<SparkIcon />}
-      placeholder="Search models"
-      current={value}
-      options={(query) => {
-        const list: PickerOption[] = [];
-        if (value && !current)
-          list.push({
-            id: `gone:${value}`,
-            value,
-            label: value,
-            hint: "Unavailable",
-            group: "Chosen",
-            disabled: true,
-          });
-        const lastModel = models.find((m) => m.ref === last);
-        if (lastModel)
-          list.push({
-            id: `last:${lastModel.ref}`,
-            value: lastModel.ref,
-            label: lastModel.name,
-            hint: held(lastModel.provider) ?? providerName(lastModel.provider),
-            group: "Last used",
-          });
-        for (const model of models)
-          list.push({
-            id: model.ref,
-            value: model.ref,
-            label: model.name,
-            ...(held(model.provider) ? { hint: held(model.provider) } : {}),
-            group: providerName(model.provider),
-          });
-        const typed = query.trim();
-        return typed ? list.filter((o) => matchesQuery(`${o.label} ${o.group} ${o.value}`, typed)) : list;
-      }}
-      onPick={(option) => {
-        if (option.value && option.value !== value) onChange(option.value);
-      }}
-      footer={(close) =>
-        accounts.length > 1 && (
-          <fieldset className="picker-accounts">
-            <legend>Account for {providerName(current?.provider ?? "")}</legend>
-            {[{ id: "", label: "Any account" }, ...accounts].map((a) => (
-              <label key={a.id || "any"} className="chip chip-choice">
-                <input
-                  type="radio"
-                  className="visually-hidden"
-                  name={radioName}
-                  checked={accountId === a.id}
-                  onChange={() => onAccount(a.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      close();
-                    }
-                  }}
-                />
-                {a.label}
-              </label>
-            ))}
-          </fieldset>
-        )
-      }
-    />
-  );
-}
-
-function Composer({
-  chat,
-  initialModel,
-  withModel = true,
-  modes,
-  leading,
-  placeholder,
-  onSend,
-  onSent,
-  onCall,
-}: {
-  chat?: ChatSummary;
-  initialModel: string;
-  /** False for engines that pick their own model (Claude Code, omp). */
-  withModel?: boolean;
-  /** A row under the text, e.g. the start screen's mode chips. */
-  modes?: ReactNode;
-  /** Chips shown first in the bar, before the model, e.g. the folder. */
-  leading?: ReactNode;
-  placeholder: string;
-  /** Builds the request for the text and the chosen model and account; the composer clears on success. */
-  onSend: (text: string, model: string, accountId: string) => Request;
-  onSent?: (ack: Ack) => void;
-  /** Starts a call with the chat's agent (chats only). */
-  onCall?: () => void;
-}) {
-  const { request } = useStore();
-  const [text, setText] = useState("");
-  const [model, setModel] = useState(initialModel);
-  const [accountId, setAccountId] = useState(chat?.accountId ?? "");
-  const textRef = useRef<HTMLTextAreaElement>(null);
-  const recorder = useRecorder((heard) => {
-    setText((now) => (now.trim() ? `${now.trimEnd()} ${heard}` : heard));
-    textRef.current?.focus();
-  });
-  // Waiting on an approval or a question counts too: the agent's turn is not over.
-  const working = chat !== undefined && chat.status !== "idle";
-
-  const send = useAction(
-    () => request(onSend(text.trim(), model, accountId)),
-    (ack) => {
-      setText("");
-      if (model) localStorage.setItem(LAST_CHAT_MODEL_KEY, model);
-      onSent?.(ack);
-    },
-  );
-  const stop = useAction(() => request({ type: "chat_stop", chatId: chat?.id ?? "" }));
-
-  // Grows with its text up to a cap, like chat apps.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measure on every text change.
-  useEffect(() => {
-    const area = textRef.current;
-    if (!area) return;
-    area.style.height = "auto";
-    area.style.height = `${Math.min(area.scrollHeight, 240)}px`;
-  }, [text]);
-
-  const canSend = Boolean(text.trim() && (model || !withModel) && !working && !send.busy);
-  const submit = () => {
-    if (canSend) void send.trigger();
-  };
-
-  return (
-    <form
-      className="chat-composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <textarea
-        ref={textRef}
-        value={text}
-        rows={1}
-        placeholder={placeholder}
-        aria-label="Message"
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
-      {modes}
-      <div className="chat-composer-bar">
-        {leading}
-        {withModel && (
-          <ModelPicker
-            value={model}
-            accountId={accountId}
-            onChange={(ref) => {
-              setModel(ref);
-              setAccountId("");
-            }}
-            onAccount={setAccountId}
-          />
-        )}
-        {(send.error ?? stop.error ?? recorder.error) && (
-          <span className="inline-error" role="alert">
-            {send.error ?? stop.error ?? recorder.error}
-          </span>
-        )}
-        <span className="chat-composer-hint muted">
-          {recorder.state === "recording"
-            ? "Listening… press the square to stop"
-            : recorder.state === "transcribing"
-              ? "Turning speech into text on this computer…"
-              : "Enter to send · Shift+Enter for a new line"}
-        </span>
-        <IconButton
-          label={recorder.state === "recording" ? "Stop recording" : "Speak instead of typing"}
-          tipSide="above"
-          className={recorder.state === "recording" ? "mic-button mic-recording" : "mic-button"}
-          pressed={recorder.state === "recording"}
-          onClick={() => {
-            if (recorder.state === "recording") recorder.stop();
-            else if (recorder.state === "idle") void recorder.start();
-          }}
-        >
-          {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
-        </IconButton>
-        {onCall && (
-          <IconButton label="Call: talk with the agent" tipSide="above" onClick={onCall}>
-            <PhoneIcon />
-          </IconButton>
-        )}
-        {working ? (
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={stop.busy}
-            onClick={() => void stop.trigger()}
-          >
-            Stop
-          </button>
-        ) : (
-          <button type="submit" className="button button-primary" disabled={!canSend}>
-            Send
-          </button>
-        )}
-      </div>
-    </form>
-  );
-}
-
 function Conversation({ chat }: { chat: ChatSummary }) {
   const { chatMessages, drafts, openChat, workspace, request, onCallEvent } = useStore();
   const messages = chatMessages.get(chat.id);
   const draft = drafts.get(chat.id);
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
   const home = workspace?.homeDir;
   const [folder, setFolder] = useState(() => folderLabel(chat.cwd, home));
   const host: CardHost = { kind: "chat", chat };
@@ -732,29 +447,14 @@ function Conversation({ chat }: { chat: ChatSummary }) {
 
   useEffect(() => {
     openChat(chat.id);
-    stick.current = true;
   }, [chat.id, openChat]);
 
   // The folder the chat moved to (by this window or another) replaces what was typed.
   useEffect(() => setFolder(folderLabel(chat.cwd, home)), [chat.cwd, home]);
 
-  // Follows the answer while the reader is at the bottom; leaves them alone once they scroll up.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: follow new messages and draft text.
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages?.length, draft]);
-
   return (
     <>
-      <div
-        ref={scroller}
-        className="chat-scroll"
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        }}
-      >
+      <ThreadScroll id={chat.id} follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}>
         {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
         <ol className="chat-thread">
           {messages === undefined && <li className="muted">Loading the chat…</li>}
@@ -779,11 +479,14 @@ function Conversation({ chat }: { chat: ChatSummary }) {
             </li>
           )}
         </ol>
-      </div>
+      </ThreadScroll>
       <Composer
         key={chat.id}
-        chat={chat}
         initialModel={chat.model}
+        initialAccountId={chat.accountId ?? ""}
+        // Waiting on an approval or a question counts too: the agent's turn is not over.
+        busy={chat.status !== "idle"}
+        stop={{ type: "chat_stop", chatId: chat.id }}
         leading={<FolderPicker value={folder} onChange={setFolder} />}
         placeholder="Reply…"
         onSend={(text, model, accountId) => {

@@ -1,33 +1,37 @@
-import type { ChatSummary, RunEvent, RunSummary, StoredRunEvent, TodoItem } from "@cockpit/protocol";
-import { useEffect, useRef, useState } from "react";
+import {
+  type ChatSummary,
+  isBusy,
+  type RunEvent,
+  type RunSummary,
+  type StoredRunEvent,
+  type TodoItem,
+} from "@cockpit/protocol";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Composer } from "./Composer.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { type Request, useStore } from "./store.tsx";
-import {
-  ENGINE_LABEL,
-  formatCost,
-  formatTokens,
-  isLive,
-  runPlace,
-  StatusMark,
-  StatusPill,
-  useAction,
-  useNow,
-} from "./ui.tsx";
+import { StatusMark, useAction, useNow } from "./ui.tsx";
+import { type Speaker, useSpeaker } from "./voice.ts";
 
 type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;
 
 /**
- * Whose agent the cards belong to: a run's timeline or a chat's thread. Answers and undos go back to it
- * with the matching request.
+ * Whose agent the cards belong to: a run's thread or a chat's. Answers and undos go back to it with the
+ * matching request.
  */
 export type CardHost = { kind: "run"; run: RunSummary } | { kind: "chat"; chat: ChatSummary };
 
 const summaryOf = (host: CardHost): RunSummary | ChatSummary => (host.kind === "run" ? host.run : host.chat);
-/** How a card says its agent stopped before the user answered. */
-const endedText = (host: CardHost): string =>
-  host.kind === "run" ? "Not answered before the run ended" : "Not answered before the turn ended";
+
+/** The agent's turn is over (an approval or a question still open counts as part of it). */
+const atRest = (host: CardHost): boolean =>
+  host.kind === "run" ? !isBusy(host.run.status) : host.chat.status === "idle";
+
+/** Why an expired card shows no buttons, in its tooltip. */
+const EXPIRED_TITLE =
+  "The agent was restarted before this was answered, so it no longer waits for it. Send a message to go on.";
 
 function toolInputLine(input: unknown): string {
   if (input && typeof input === "object") {
@@ -58,16 +62,43 @@ function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_r
   );
 }
 
+/**
+ * An approval or a question nobody answered whose agent was released (a service restart, say): it blocks
+ * nothing any more, so it is one muted line without buttons.
+ */
+function ExpiredCard({ kind, text }: { kind: string; text: string }) {
+  return (
+    <div className="expired-card" title={EXPIRED_TITLE}>
+      <strong>{kind}</strong>
+      <span className="expired-text">{text.split("\n", 1)[0]}</span>
+      <span className="expired-tag">Expired</span>
+    </div>
+  );
+}
+
+/**
+ * An approval or a question nobody answered that is not pending is expired once its agent is at rest or
+ * the run moved on since (a later status). A fresh one can arrive before the summary lists it as pending:
+ * engines send `status: waiting` before the approval, so no later status follows it yet.
+ */
+const isExpired = (host: CardHost, index: EventIndex, id: string): boolean =>
+  atRest(host) || index.passed.has(id);
+
 function ApprovalCard({
   host,
   approval,
   resolution,
+  index,
 }: {
   host: CardHost;
   approval: Of<"approval">;
   resolution?: Of<"approval_resolved">;
+  index: EventIndex;
 }) {
-  const pending = summaryOf(host).pendingApprovals.find((p) => p.approvalId === approval.approvalId);
+  const listed = summaryOf(host).pendingApprovals.some((p) => p.approvalId === approval.approvalId);
+  const expired = !listed && !resolution && isExpired(host, index, approval.approvalId);
+  if (expired) return <ExpiredCard kind="Approval" text={`${approval.tool} · ${approval.summary}`} />;
+  const pending = listed || !resolution;
   const answer = (allow: boolean): Request =>
     host.kind === "run"
       ? { type: "run_answer", runId: host.run.id, approvalId: approval.approvalId, allow }
@@ -83,9 +114,7 @@ function ApprovalCard({
       {pending ? (
         <ApprovalButtons answer={answer} />
       ) : (
-        <span className="muted">
-          {resolution ? (resolution.allowed ? "Allowed" : "Denied") : endedText(host)}
-        </span>
+        <span className="muted">{resolution?.allowed ? "Allowed" : "Denied"}</span>
       )}
     </div>
   );
@@ -98,7 +127,7 @@ const PLAN_LABEL: Record<TodoItem["status"], string> = {
   done: "Done",
 };
 
-/** The agent's latest plan, pinned above the timeline; collapsible so it never hides the run. */
+/** The agent's latest plan, pinned above the thread; collapsible so it never hides the conversation. */
 export function Plan({ items }: { items: readonly TodoItem[] }) {
   const done = items.filter((item) => item.status === "done").length;
   return (
@@ -128,10 +157,12 @@ function QuestionCard({
   host,
   question,
   answer,
+  index,
 }: {
   host: CardHost;
   question: Of<"question">;
   answer?: Of<"question_answered">;
+  index: EventIndex;
 }) {
   const { request } = useStore();
   const [text, setText] = useState("");
@@ -143,7 +174,10 @@ function QuestionCard({
         : { type: "chat_reply_question", chatId: host.chat.id, questionId, answer: value },
     ),
   );
-  const pending = summaryOf(host).pendingQuestions.some((p) => p.questionId === questionId);
+  const listed = summaryOf(host).pendingQuestions.some((p) => p.questionId === questionId);
+  if (!listed && !answer && isExpired(host, index, questionId))
+    return <ExpiredCard kind="Question" text={question.question} />;
+  const pending = listed || !answer;
   return (
     <div className="approval-card question-card" data-pending={pending ? "true" : undefined}>
       <div className="approval-head">
@@ -198,7 +232,7 @@ function QuestionCard({
         </>
       ) : (
         <span className="muted">
-          {answer?.answer !== undefined ? `Answered: ${answer.answer}` : endedText(host)}
+          {answer?.answer !== undefined ? `Answered: ${answer.answer}` : "Not answered: the turn was stopped"}
         </span>
       )}
     </div>
@@ -236,9 +270,9 @@ function CheckpointCard({
       ),
     () => setConfirming(false),
   );
-  // A run's agent keeps its checkpoints while the run lives; a chat's, until its agent restarts.
-  const undoable = host.kind === "run" ? isLive(host.run) : host.chat.undoable.includes(checkpointId);
-  const idle = summaryOf(host).status === "idle";
+  // The agent keeps its checkpoints in memory: those of an agent that was released or restarted are gone.
+  const undoable = summaryOf(host).undoable.includes(checkpointId);
+  const idle = atRest(host);
   const count = checkpoint.files.length;
   const label = laterKept > 0 ? "Undo changes of this turn and later ones" : "Undo changes of this turn";
   return (
@@ -296,11 +330,7 @@ function CheckpointCard({
         </div>
       )}
       {!undone && !undoable && (
-        <span className="muted">
-          {host.kind === "run"
-            ? "The run has ended, so its changes can no longer be undone here."
-            : "The chat's agent has restarted since, so these changes can no longer be undone here."}
-        </span>
+        <span className="muted">These changes can no longer be undone: the agent has restarted since.</span>
       )}
       {undo.error && (
         <span className="inline-error" role="alert">
@@ -319,6 +349,8 @@ export interface EventIndex {
   undone: ReadonlySet<string>;
   /** Every checkpoint in order, to count the later ones an undo takes along. */
   checkpointIds: readonly string[];
+  /** Approvals and questions a later `status` event follows: the run moved on since they were asked. */
+  passed: ReadonlySet<string>;
 }
 
 export function indexEvents(events: Iterable<RunEvent>): EventIndex {
@@ -327,14 +359,22 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
   const answers = new Map<string, Of<"question_answered">>();
   const undone = new Set<string>();
   const checkpointIds: string[] = [];
+  const passed = new Set<string>();
+  let asked: string[] = [];
   for (const event of events) {
     if (event.kind === "tool_result") results.set(event.callId, event);
     if (event.kind === "approval_resolved") resolutions.set(event.approvalId, event);
     if (event.kind === "question_answered") answers.set(event.questionId, event);
     if (event.kind === "checkpoint_undone") undone.add(event.checkpointId);
     if (event.kind === "checkpoint") checkpointIds.push(event.checkpointId);
+    if (event.kind === "approval") asked.push(event.approvalId);
+    if (event.kind === "question") asked.push(event.questionId);
+    if (event.kind === "status") {
+      for (const id of asked) passed.add(id);
+      asked = [];
+    }
   }
-  return { results, resolutions, answers, undone, checkpointIds };
+  return { results, resolutions, answers, undone, checkpointIds, passed };
 }
 
 /** Events shown as a card of their own; the others only update one (results, answers, undos) or show elsewhere. */
@@ -346,17 +386,29 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   compacted: true,
 };
 
-/** The card of one of the `CARD_EVENTS`, the same in a run's timeline and a chat's thread. */
+/** The card of one of the `CARD_EVENTS`, the same in a run's thread and a chat's. */
 export function EventCard({ host, event, index }: { host: CardHost; event: RunEvent; index: EventIndex }) {
   switch (event.kind) {
     case "tool_call":
       return <ToolCall call={event} result={index.results.get(event.callId)} />;
     case "approval":
       return (
-        <ApprovalCard host={host} approval={event} resolution={index.resolutions.get(event.approvalId)} />
+        <ApprovalCard
+          host={host}
+          approval={event}
+          resolution={index.resolutions.get(event.approvalId)}
+          index={index}
+        />
       );
     case "question":
-      return <QuestionCard host={host} question={event} answer={index.answers.get(event.questionId)} />;
+      return (
+        <QuestionCard
+          host={host}
+          question={event}
+          answer={index.answers.get(event.questionId)}
+          index={index}
+        />
+      );
     case "checkpoint": {
       const later = index.checkpointIds.slice(index.checkpointIds.indexOf(event.checkpointId) + 1);
       return (
@@ -382,34 +434,116 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
   }
 }
 
-function Timeline({ run, events }: { run: RunSummary; events: readonly StoredRunEvent[] }) {
+/** The user's words as typed, in a bubble on the right. */
+export function UserMessage({ text }: { text: string }) {
+  return (
+    <li className="chat-msg chat-msg-user">
+      <div className="chat-bubble">{text}</div>
+    </li>
+  );
+}
+
+/** The agent's answer as Markdown, without a box, with copy and read aloud under it on hover. */
+export function AgentMessage({
+  id,
+  text,
+  model,
+  speaker,
+}: {
+  /** Tells this answer apart for the speaker. */
+  id: string;
+  text: string;
+  model?: string | undefined;
+  speaker: Speaker;
+}) {
+  return (
+    <li className="chat-msg chat-msg-assistant">
+      <MarkdownText text={text} />
+      <div className="chat-msg-meta">
+        {model && <span>{model}</span>}
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => void navigator.clipboard.writeText(text)}
+        >
+          Copy
+        </button>
+        <button
+          type="button"
+          className="link-button"
+          disabled={speaker.loading === id}
+          onClick={() => void speaker.speak(id, text)}
+        >
+          {speaker.playing === id ? "Stop reading" : speaker.loading === id ? "Preparing…" : "Read aloud"}
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * The scrolling part of a conversation. It follows what arrives while the reader is at the bottom and
+ * leaves them alone once they scroll up; `follow` changes whenever something arrived.
+ */
+export function ThreadScroll({ id, follow, children }: { id: string; follow: unknown; children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another conversation starts at its end.
+  useEffect(() => {
+    stick.current = true;
+  }, [id]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follow what arrives.
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [id, follow]);
+  return (
+    <div
+      ref={scroller}
+      className="chat-scroll"
+      onScroll={(event) => {
+        const el = event.currentTarget;
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function RunThread({
+  run,
+  events,
+  working,
+  speaker,
+}: {
+  run: RunSummary;
+  events: readonly StoredRunEvent[];
+  /** The line that shows the turn in progress, last in the thread. */
+  working?: ReactNode;
+  speaker: Speaker;
+}) {
   const host: CardHost = { kind: "run", run };
   const index = indexEvents(events.map((stored) => stored.event));
   // The first model event names what the run uses; later ones are switches (fallback, account limit).
   const firstModelSeq = events.find((e) => e.event.kind === "model")?.seq;
 
   return (
-    <ol className="timeline">
+    <ol className="chat-thread">
       {events.map(({ seq, event }) => {
         if (CARD_EVENTS[event.kind]) {
           return (
-            <li key={seq}>
+            <li key={seq} className="chat-event">
               <EventCard host={host} event={event} index={index} />
             </li>
           );
         }
         switch (event.kind) {
           case "message":
-            return (
-              <li key={seq} className={`msg msg-${event.role}`}>
-                <div className="msg-who">{event.role === "user" ? "You" : "Agent"}</div>
-                {/* The user's words stay as typed; the agent writes Markdown. */}
-                {event.role === "user" ? (
-                  <div className="msg-text">{event.text}</div>
-                ) : (
-                  <MarkdownText text={event.text} />
-                )}
-              </li>
+            return event.role === "user" ? (
+              <UserMessage key={seq} text={event.text} />
+            ) : event.text === "" ? null : (
+              <AgentMessage key={seq} id={String(seq)} text={event.text} speaker={speaker} />
             );
           case "error":
             return (
@@ -433,62 +567,13 @@ function Timeline({ run, events }: { run: RunSummary; events: readonly StoredRun
             return null;
         }
       })}
+      {working}
+      {speaker.error && (
+        <li className="timeline-error" role="alert">
+          {speaker.error}
+        </li>
+      )}
     </ol>
-  );
-}
-
-function Composer({ run }: { run: RunSummary }) {
-  const { request } = useStore();
-  const [text, setText] = useState("");
-  const send = useAction(
-    () => request({ type: "run_send", runId: run.id, text: text.trim() }),
-    () => setText(""),
-  );
-  const ready = run.status === "idle";
-  const submit = () => {
-    if (ready && text.trim() && !send.busy) void send.trigger();
-  };
-  return (
-    <form
-      className="composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <textarea
-        value={text}
-        rows={2}
-        placeholder={
-          ready
-            ? "Reply to the agent (Enter to send, Shift+Enter for a new line)"
-            : "You can reply when the agent finishes its turn"
-        }
-        aria-label="Reply"
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          // Same keys as a chat: Enter sends, Shift+Enter breaks the line.
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
-      <div className="composer-actions">
-        {send.error && (
-          <span className="inline-error" role="alert">
-            {send.error}
-          </span>
-        )}
-        <button
-          type="submit"
-          className="button button-primary"
-          disabled={!ready || !text.trim() || send.busy}
-        >
-          Send
-        </button>
-      </div>
-    </form>
   );
 }
 
@@ -548,18 +633,25 @@ function WorkingLine({
   const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
   const elapsed = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
   return (
-    <p className="working-line" aria-live="off">
-      <StatusMark status="working" />
-      Working · {elapsed} since the last step
-      {!rawOpen && (
-        <button type="button" className="link-button" onClick={onOpenRaw}>
-          Watch it write
-        </button>
-      )}
-    </p>
+    <li className="chat-msg chat-msg-assistant" aria-live="off">
+      <p className="working-line">
+        <StatusMark status="working" />
+        Working · {elapsed} since the last step
+        {!rawOpen && (
+          <button type="button" className="link-button" onClick={onOpenRaw}>
+            Watch it write
+          </button>
+        )}
+      </p>
+    </li>
   );
 }
 
+/**
+ * A run as a conversation, the same as a chat: the thread, then the message box, which is always there
+ * because a run takes the next message whenever its turn is over. Its title, place and status are in the
+ * pane header; the raw engine output opens beside the thread.
+ */
 export function RunView({
   runId,
   rawOpen,
@@ -569,86 +661,67 @@ export function RunView({
   rawOpen: boolean;
   onToggleRaw: () => void;
 }) {
-  const { workspace, events, openRun, request } = useStore();
+  const { workspace, events, openRun } = useStore();
   const { go } = useNav();
   const run = workspace?.runs.find((r) => r.id === runId);
   const runEvents = events.get(runId);
   const plan = runEvents?.findLast((stored) => stored.event.kind === "todo")?.event;
-  const stop = useAction(() => request({ type: "run_stop", runId }));
-  const bottom = useRef<HTMLDivElement>(null);
+  const speaker = useSpeaker();
 
   useEffect(() => {
     openRun(runId);
   }, [runId, openRun]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: follow new events.
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [runEvents?.length]);
 
   if (!run) {
     return (
-      <div className="canvas-inner">
-        <h1>Run not found</h1>
-        <p className="title-line">It may be older than the 50 runs the service lists.</p>
-        <div>
+      <div className="chat-start">
+        <p className="chat-welcome muted">
+          {workspace ? "This run is older than the 50 the service lists." : "Connecting…"}
+        </p>
+        {workspace && (
           <button type="button" className="button button-secondary" onClick={() => go({ page: "runs" })}>
             Back to runs
           </button>
-        </div>
+        )}
       </div>
     );
   }
 
+  const busy = isBusy(run.status);
   return (
-    <div className={rawOpen ? "run-layout with-raw" : "run-layout"}>
-      <div className="canvas-inner run-main">
-        <div className="title-row">
-          <div className="run-heading">
-            <h1 className="run-h1">{run.title}</h1>
-            <p className="title-line">
-              <span title={run.cwd}>{runPlace(run, workspace)}</span> · {ENGINE_LABEL[run.engine]}
-              {run.model ? ` · ${run.model}` : ""} · {formatTokens(run.inputTokens + run.outputTokens)} tokens
-              · {formatCost(run)}
-            </p>
-          </div>
-          <div className="title-actions">
-            <StatusPill status={run.status} />
-            <button
-              type="button"
-              className="button button-secondary"
-              aria-pressed={rawOpen}
-              onClick={onToggleRaw}
-            >
-              {rawOpen ? "Hide raw" : "Raw output"}
-            </button>
-            {isLive(run) && (
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={stop.busy}
-                onClick={() => stop.trigger()}
-              >
-                {run.status === "idle" ? "Finish run" : "Stop"}
-              </button>
-            )}
-          </div>
-        </div>
-        {stop.error && (
-          <p className="inline-error" role="alert">
-            {stop.error}
-          </p>
-        )}
-        {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
-        {runEvents ? <Timeline run={run} events={runEvents} /> : <p className="muted">Loading the run…</p>}
-        {(run.status === "working" || run.status === "starting") && runEvents && (
-          <WorkingLine
-            since={runEvents.at(-1)?.at ?? run.updatedAt}
-            rawOpen={rawOpen}
-            onOpenRaw={onToggleRaw}
-          />
-        )}
-        <div ref={bottom} />
-        {isLive(run) && <Composer run={run} />}
+    <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
+      <div className="run-convo">
+        <ThreadScroll id={run.id} follow={runEvents?.length ?? 0}>
+          {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
+          {runEvents ? (
+            <RunThread
+              run={run}
+              events={runEvents}
+              speaker={speaker}
+              working={
+                (run.status === "working" || run.status === "starting") && (
+                  <WorkingLine
+                    since={runEvents.at(-1)?.at ?? run.updatedAt}
+                    rawOpen={rawOpen}
+                    onOpenRaw={onToggleRaw}
+                  />
+                )
+              }
+            />
+          ) : (
+            <ol className="chat-thread">
+              <li className="muted">Loading the conversation…</li>
+            </ol>
+          )}
+        </ThreadScroll>
+        <Composer
+          key={run.id}
+          withModel={false}
+          busy={busy}
+          stop={{ type: "run_stop", runId: run.id }}
+          placeholder="Message the agent…"
+          onSend={(text) => ({ type: "run_send", runId: run.id, text })}
+        />
       </div>
       {rawOpen && <RawDrawer runId={runId} onClose={onToggleRaw} />}
     </div>

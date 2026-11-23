@@ -3,6 +3,7 @@
  * Layout changes go through `Workspace` callbacks; the shell owns the state and the keys.
  */
 import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@cockpit/protocol";
+import { isBusy } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { BoardPage } from "./BoardPage.tsx";
@@ -34,6 +35,7 @@ import {
   SplitDownIcon,
   SplitRightIcon,
   TeamIcon,
+  TerminalIcon,
   ZoomIcon,
 } from "./icons.tsx";
 import { IconButton, Keys } from "./keys.tsx";
@@ -58,6 +60,7 @@ import {
   formatTokens,
   needsYou,
   runPlace,
+  STATUS_LABEL,
   StatusMark,
   TASK_STATUS_LABEL,
 } from "./ui.tsx";
@@ -91,7 +94,7 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
         title: run.title,
         icon: <RunsIcon />,
         status: run.status,
-        meta: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}`,
+        meta: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}${run.model ? ` · ${run.model}` : ""} · ${formatTokens(run.inputTokens + run.outputTokens)} tokens · ${formatCost(run)}`,
       };
     }
     case "overview":
@@ -124,7 +127,7 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return {
         title: task?.task.title ?? "Task",
         icon: <BoardIcon />,
-        ...(run && run.status !== "idle" && run.status !== "done" ? { status: run.status } : {}),
+        ...(run && isBusy(run.status) ? { status: run.status } : {}),
         ...(task
           ? { meta: `${ENGINE_LABEL[task.task.engine]} · ${TASK_STATUS_LABEL[task.task.status]}` }
           : {}),
@@ -150,11 +153,19 @@ function tabStatus(tab: LayoutTab, workspace: WorkspaceState | undefined): RunSt
   return status;
 }
 
-function RunPane({ runId }: { runId: string }) {
-  const [rawOpen, setRawOpen] = useState(false);
+/** A run fills its pane like a chat; its thread scrolls by itself, so the pane does not. */
+function RunPane({
+  runId,
+  rawOpen,
+  onToggleRaw,
+}: {
+  runId: string;
+  rawOpen: boolean;
+  onToggleRaw: () => void;
+}) {
   return (
-    <div className="pane-scroll pane-run">
-      <RunView runId={runId} rawOpen={rawOpen} onToggleRaw={() => setRawOpen((open) => !open)} />
+    <div className="pane-run">
+      <RunView runId={runId} rawOpen={rawOpen} onToggleRaw={onToggleRaw} />
     </div>
   );
 }
@@ -192,7 +203,16 @@ function SettingsBody({ page }: { page: SettingsPage }) {
   );
 }
 
-function PaneBody({ view }: { view: PaneView }) {
+function PaneBody({
+  view,
+  rawOpen,
+  onToggleRaw,
+}: {
+  view: PaneView;
+  /** A run pane's raw engine output, switched from the pane header. */
+  rawOpen: boolean;
+  onToggleRaw: () => void;
+}) {
   switch (view.page) {
     case "accounts":
     case "gateways":
@@ -207,7 +227,7 @@ function PaneBody({ view }: { view: PaneView }) {
     case "chat":
       return <ChatPane chatId={view.chatId} />;
     case "run":
-      return <RunPane runId={view.runId} />;
+      return <RunPane runId={view.runId} rawOpen={rawOpen} onToggleRaw={onToggleRaw} />;
     case "overview":
       return (
         <Page>
@@ -291,6 +311,11 @@ function Pane({
   const menu = useMenu();
   const [drop, setDrop] = useState<Exclude<Placement, "tab">>();
   const multiple = !single || zoomed;
+  // Which run's raw output is open: switching the pane to another run closes it.
+  const [rawRunId, setRawRunId] = useState<string>();
+  const runId = leaf.view.page === "run" ? leaf.view.runId : undefined;
+  const rawOpen = runId !== undefined && rawRunId === runId;
+  const toggleRaw = () => setRawRunId(rawOpen ? undefined : runId);
 
   const entries: MenuEntry[] = [
     {
@@ -371,10 +396,25 @@ function Pane({
           if (multiple && !(event.target as HTMLElement).closest("button")) actions.zoom(tab, leaf.id);
         }}
       >
-        <span className="pane-icon">{info.status ? <StatusMark status={info.status} /> : info.icon}</span>
+        <span className="pane-icon">{info.icon}</span>
         <span className="pane-title">{info.title}</span>
+        {info.status && (
+          <span className="pane-status" data-status={info.status}>
+            <StatusMark status={info.status} />
+            {STATUS_LABEL[info.status]}
+          </span>
+        )}
         {info.meta && <span className="pane-meta">{info.meta}</span>}
         <div className="pane-actions">
+          {runId !== undefined && (
+            <IconButton
+              label={rawOpen ? "Hide raw engine output" : "Raw engine output"}
+              pressed={rawOpen}
+              onClick={toggleRaw}
+            >
+              <TerminalIcon />
+            </IconButton>
+          )}
           <ForwardButton view={leaf.view} />
           <IconButton label="Split right" combo="mod+d" onClick={() => actions.split(tab, leaf.id, "row")}>
             <SplitRightIcon />
@@ -403,7 +443,7 @@ function Pane({
       </header>
       <div className="pane-body">
         <NavContext.Provider value={actions.navFor(tab, leaf)}>
-          <PaneBody view={leaf.view} />
+          <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
         </NavContext.Provider>
       </div>
       {drop && <div className="drop-zone" data-place={drop} aria-hidden="true" />}
@@ -664,9 +704,8 @@ export function StatusBar({
 }) {
   const { connection, workspace } = useStore();
   const runs = workspace?.runs ?? [];
-  const waiting = runs.filter((r) => r.status === "waiting").length;
-  const working = runs.filter((r) => r.status === "working" || r.status === "starting").length;
-  const yourTurn = runs.filter(needsYou).length - waiting;
+  const waiting = runs.filter(needsYou).length;
+  const working = runs.filter((r) => isBusy(r.status) && !needsYou(r)).length;
   const budgets = workspace?.budgets ?? [];
   const budgetState = budgets.some((b) => b.state === "reached")
     ? "reached"
@@ -686,10 +725,9 @@ export function StatusBar({
         {waiting > 0 && (
           <>
             {" "}
-            · <StatusMark status="waiting" /> {waiting} need approval
+            · <StatusMark status="waiting" /> {waiting} need you
           </>
         )}
-        {yourTurn > 0 && ` · ${yourTurn} your turn`}
       </button>
       <button
         type="button"

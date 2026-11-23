@@ -24,7 +24,7 @@ import { playAudio } from "./voice.ts";
 
 const NOTIFY_LABEL: Record<keyof GatewayNotify, string> = {
   approvals: "Approvals and questions, with choices to answer (from every conversation)",
-  finished: "Finished runs and chat answers (for conversations set to forward)",
+  finished: "Agent answers when a turn ends or fails (for conversations set to forward)",
   budgets: "Daily budgets at 80% and 100%",
   schedules: "Schedule results",
   tasks: "Task results: ready for review or failed",

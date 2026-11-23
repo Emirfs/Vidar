@@ -1,21 +1,23 @@
-import type { Project } from "@cockpit/protocol";
+import { isBusy, type Project } from "@cockpit/protocol";
 import { useState } from "react";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
-import { isLive, useAction } from "./ui.tsx";
+import { useAction } from "./ui.tsx";
 
 function ProjectRow({ project }: { project: Project }) {
   const { workspace, request } = useStore();
   const { newRun } = useNav();
   const remove = useAction(() => request({ type: "project_remove", projectId: project.id }));
-  const live = (workspace?.runs ?? []).filter((r) => r.projectId === project.id && isLive(r)).length;
+  const working = (workspace?.runs ?? []).filter(
+    (r) => r.projectId === project.id && isBusy(r.status),
+  ).length;
   return (
     <li className="project-row">
       <div className="project-text">
         <span className="project-name">{project.name}</span>
         <span className="mono muted project-path">{project.path}</span>
       </div>
-      <span className="muted">{live > 0 ? `${live} live` : ""}</span>
+      <span className="muted">{working > 0 ? `${working} working` : ""}</span>
       <div className="row-actions">
         <button
           type="button"

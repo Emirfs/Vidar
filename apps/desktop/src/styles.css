@@ -661,7 +661,9 @@ h1 {
   background: var(--warning);
 }
 
-.status-mark[data-status="idle"] {
+/* `done` is a run of before ADR 0018 that the user finished: at rest, like idle. */
+.status-mark[data-status="idle"],
+.status-mark[data-status="done"] {
   background: var(--text);
 }
 
@@ -694,7 +696,8 @@ h1 {
   font-weight: 500;
 }
 
-.run-status-text[data-status="idle"] {
+.run-status-text[data-status="idle"],
+.run-status-text[data-status="done"] {
   font-weight: 500;
 }
 
@@ -902,67 +905,54 @@ h1 {
   text-overflow: ellipsis;
 }
 
-/* Run view */
+/*
+ * Run view: a conversation like a chat (the chat's thread and composer), with the raw engine output
+ * beside it.
+ */
 
 .run-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 
-.run-layout.with-raw {
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 40%);
-}
-
-.run-main {
-  max-width: 860px;
-  width: 100%;
-}
-
-.run-heading {
+.run-convo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
 
-.run-heading .link-button {
-  margin: 0 0 8px;
-}
-
-.run-h1 {
-  overflow-wrap: anywhere;
-}
-
-.timeline {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.msg {
-  padding: 14px 16px;
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.msg-user {
-  background: var(--raised);
-  border-color: transparent;
-}
-
-.msg-who {
-  margin-bottom: 4px;
+/* An approval or a question whose agent was released before anyone answered: it blocks nothing. */
+.expired-card {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-control);
   color: var(--muted);
-  font-size: var(--fs-small);
+  font-size: 13px;
+}
+
+.expired-card strong {
+  flex: none;
   font-weight: 500;
 }
 
-.msg-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.6;
+.expired-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.expired-tag {
+  flex: none;
+  font-size: var(--fs-small);
 }
 
 .tool {
@@ -1059,25 +1049,6 @@ h1 {
   color: var(--pill-negative-ink);
 }
 
-.composer {
-  position: sticky;
-  bottom: 0;
-  display: grid;
-  gap: 8px;
-  margin-top: 8px;
-  padding: 12px;
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.composer textarea {
-  border: 0;
-  padding: 4px;
-  outline: none;
-}
-
-.composer-actions,
 .dialog-actions {
   display: flex;
   align-items: center;
@@ -1085,17 +1056,16 @@ h1 {
   gap: 8px;
 }
 
-.composer-actions .inline-error,
 .dialog-actions .inline-error {
   margin-right: auto;
 }
 
 .raw-drawer {
-  position: sticky;
-  top: 0;
   display: grid;
+  flex: 0 0 40%;
   grid-template-rows: auto minmax(0, 1fr);
-  height: calc(100vh - 80px);
+  min-width: 280px;
+  margin: 8px 8px 20px 0;
   border-radius: var(--radius-card);
   background: var(--surface);
   border: 1px solid var(--border);
@@ -2579,6 +2549,25 @@ h1 {
   white-space: nowrap;
 }
 
+/* The pane's status as a dot and its word, next to the title. */
+.pane-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pane-status[data-status="waiting"] {
+  color: var(--warning);
+  font-weight: 500;
+}
+
+.pane-status[data-status="failed"] {
+  color: var(--negative);
+}
+
 .pane-meta {
   flex: 0 1 auto;
   min-width: 0;
@@ -2626,17 +2615,25 @@ h1 {
   padding: 24px 28px 40px;
 }
 
+/* A run is laid out like a chat: its thread scrolls, the composer stays under it. */
 .pane-run {
-  padding: 16px 24px 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  container: pane / inline-size;
 }
 
-/* The pane header already names the run. */
-.pane-run .run-h1 {
-  display: none;
-}
-
-.pane-run .title-row {
-  align-items: center;
+/* In a narrow pane the raw output goes under the conversation instead of beside it. */
+@container pane (max-width: 640px) {
+  .run-layout {
+    flex-direction: column;
+  }
+  .raw-drawer {
+    flex-basis: 45%;
+    min-width: 0;
+    margin: 0 8px 8px;
+  }
 }
 
 /* The Markdown reader: about 72 characters a line, centred, with room between sections. */

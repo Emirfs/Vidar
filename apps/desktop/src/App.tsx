@@ -8,6 +8,7 @@ import type {
   Task,
   WorkspaceState,
 } from "@cockpit/protocol";
+import { isBusy } from "@cockpit/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
@@ -53,7 +54,7 @@ import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
 import { ServiceProvider, useStore } from "./store.tsx";
 import { TaskDialog } from "./TaskDialog.tsx";
-import { folderLabel, gatewayPaired, isLive, needsYou, TASK_STATUS_LABEL, toggleForward } from "./ui.tsx";
+import { folderLabel, gatewayPaired, needsYou, TASK_STATUS_LABEL, toggleForward } from "./ui.tsx";
 import { CLOSE_COMBO, NEW_TAB_COMBO, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
 type Theme = "light" | "dark";
@@ -545,9 +546,7 @@ function Shell() {
         run: () => void request({ type: "inbox_read", itemIds: unreadIds, read: true }),
       });
     for (const { task, runs: taskRuns } of workspace?.tasks ?? []) {
-      const working = taskRuns.some(
-        (r) => r.status === "starting" || r.status === "working" || r.status === "waiting",
-      );
+      const working = taskRuns.some((r) => isBusy(r.status));
       list.push({
         id: `task-open-${task.id}`,
         title: `Open task: ${task.title} (${TASK_STATUS_LABEL[task.status]})`,
@@ -692,7 +691,11 @@ function Shell() {
       const checkpoint = runEvents.findLast(
         ({ event }) => event.kind === "checkpoint" && !undone.has(event.checkpointId),
       )?.event;
-      if (checkpoint?.kind === "checkpoint" && currentRun.status === "idle")
+      if (
+        checkpoint?.kind === "checkpoint" &&
+        !isBusy(currentRun.status) &&
+        currentRun.undoable.includes(checkpoint.checkpointId)
+      )
         list.push({
           id: "undo-turn",
           title: `Undo the changes of turn ${checkpoint.turn} (${checkpoint.files.length} files)`,
@@ -707,10 +710,10 @@ function Shell() {
             : "Send this run to Telegram/WhatsApp",
           run: () => void request(toggleForward({ kind: "run", item: currentRun })),
         });
-      if (isLive(currentRun))
+      if (isBusy(currentRun.status))
         list.push({
           id: "stop",
-          title: currentRun.status === "idle" ? "Finish this run" : "Stop this run",
+          title: "Stop this turn",
           run: () => void request({ type: "run_stop", runId: currentRun.id }),
         });
     }
