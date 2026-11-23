@@ -1,0 +1,5 @@
+# How do five-hour work slots run?
+
+In **Settings → Schedules**, choose **New schedule** and the `workdays` example. Pick a real task, run or existing chat, enter the work, then save. For `workdays 09:00-18:00 Europe/Istanbul`, starts are 09:00 and 14:00, Monday through Friday. The closing time is exclusive. This is a service-side timer, independent of which computer or phone has the UI open. Named-zone slots require a Bun runtime with Temporal (tested on 1.4.2).
+
+The service stores the next instant in SQLite before dispatch. If the machine wakes more than a minute after a slot starts, the scheduler advances to the next slot instead of catching up outside working hours. A missing wall-clock time at a clock change is skipped and a repeated time fires only once. **Run now** is an explicit request independent of the timer. Existing `daily` and cron schedules keep their previous catch-up behavior. A scheduled chat can continue from its stored conversation without keep-alive messages; five hours between starts is not proof the provider opened or reset a quota window.

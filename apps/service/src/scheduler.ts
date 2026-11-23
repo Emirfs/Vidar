@@ -295,8 +295,18 @@ export class Scheduler {
       const iso = now.toISOString();
       for (const row of this.db.listSchedules()) {
         if (this.#stopped) return;
-        if (row.schedule.enabled && row.nextFireAt !== undefined && row.nextFireAt <= iso)
-          await this.#fire(row, trigger, now);
+        if (!row.schedule.enabled || !row.nextFireAt || row.nextFireAt > iso) continue;
+        const spec = parseSpec(row.schedule.spec);
+        if (spec.kind === "workdays" && now.getTime() - Date.parse(row.nextFireAt) >= 60_000) {
+          // An old work slot is never a reason to start a billed call outside the chosen time.
+          const next = nextFire(spec, now);
+          if (next) row.nextFireAt = next.toISOString();
+          else delete row.nextFireAt;
+          this.db.saveSchedule(row);
+          this.listener.changed();
+          continue;
+        }
+        await this.#fire(row, trigger, now);
       }
     } finally {
       this.#ticking = false;

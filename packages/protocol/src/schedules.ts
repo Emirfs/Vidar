@@ -53,6 +53,7 @@ export const Schedule = z.object({
   /**
    * When it fires, in the service's local time: `every 15 minutes`, `every 2 hours`, `daily 09:00`,
    * `weekdays 09:00`, `mon,wed,fri 18:30`, or a five-field cron line (`0 9 * * 1-5`).
+   * `workdays 09:00-18:00 Europe/Istanbul` uses five-hour slots in the named time zone and skips missed slots.
    */
   spec: z.string().trim().min(1).max(200),
   target: ScheduleTarget,

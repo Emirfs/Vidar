@@ -208,7 +208,7 @@ export function SchedulesPage() {
             ))}
           </ul>
           <p className="field-hint">
-            Times missed while the service was off fire once when it starts again. A scheduled run ends after
+            Missed work slots are skipped. Other schedules catch up once after restart. A scheduled run ends after
             its turn; open it from its fire to read it. Results also land in the inbox
             {telegram?.owner ? " and go to Telegram." : "."}
           </p>

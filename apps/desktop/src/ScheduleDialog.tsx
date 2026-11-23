@@ -10,7 +10,13 @@ import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
 /** Timing examples offered under the field; a click fills it in. */
-const EXAMPLES = ["every 30 minutes", "daily 09:00", "weekdays 08:30", "mon,thu 18:00", "0 */2 * * *"];
+const EXAMPLES = [
+  "every 30 minutes",
+  "daily 09:00",
+  "weekdays 08:30",
+  `workdays 09:00-18:00 ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
+  "0 */2 * * *",
+];
 
 export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onClose: () => void }) {
   const { workspace, models, request } = useStore();
@@ -127,7 +133,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
           </label>
         </div>
         <p className="field-hint schedule-examples">
-          In this computer's time. Try{" "}
+          Work slots use their named time zone; other schedules use the service computer's time. Try{" "}
           {EXAMPLES.map((example) => (
             <button key={example} type="button" className="chip" onClick={() => setSpec(example)}>
               {example}
@@ -135,6 +141,12 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
           ))}{" "}
           or any five-field cron line.
         </p>
+        {spec.trim().toLowerCase().startsWith("workdays ") && (
+          <p className="field-hint">
+            Runs the work below every five hours from opening on weekdays, never at closing. Missed slots are
+            skipped. This does not open or extend a provider's quota window.
+          </p>
+        )}
 
         <fieldset className="field">
           <legend className="field-label">Does</legend>

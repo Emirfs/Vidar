@@ -70,6 +70,14 @@ test("daily, weekday and day-list forms fire on the right days", () => {
   expect(parseSpec("09:00").description).toBe("Every day at 09:00");
 });
 
+test("five-hour work slots follow the selected zone's weekdays, exclusive close and DST", () => {
+  const spec = "workdays 09:15-19:15 America/New_York";
+  expect(next(spec, new Date("2026-03-06T14:15:00Z"))?.toISOString()).toBe("2026-03-06T19:15:00.000Z");
+  expect(next(spec, new Date("2026-03-06T19:15:00Z"))?.toISOString()).toBe("2026-03-09T13:15:00.000Z");
+  expect(() => checkSpec("workdays 18:00-09:00 UTC")).toThrow(SpecError);
+  expect(() => checkSpec("workdays 09:00-18:00 Moon/Base")).toThrow(SpecError);
+});
+
 test("five-field cron lines: steps, ranges, names, and day-of-month OR day-of-week", () => {
   expect(fires("*/20 9-10 * * mon-fri", local(2026, 5, 1, 10, 30), 3)).toEqual([
     "2026-05-01 10:40 +2",

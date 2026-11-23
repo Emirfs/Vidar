@@ -151,3 +151,21 @@ test("a fire missed while the service was down fires exactly once at start", asy
   expect(db.listScheduleFires("s1", 10)).toHaveLength(1);
   client.close();
 });
+
+test("restarting after an old work slot advances its due time without launching a catch-up model call", async () => {
+  await service.stop();
+  const old = "2020-01-06T09:00:00.000Z";
+  db.saveSchedule({
+    schedule: { ...nightly, spec: "workdays 09:00-18:00 UTC" },
+    createdAt: old,
+    nextFireAt: old,
+  });
+  service = serve();
+  const client = await connect(service.port);
+  client.send(hello);
+  const view = (await client.next("state")).state.schedules[0];
+  expect(Date.parse(view?.nextFireAt ?? "")).toBeGreaterThan(Date.now());
+  expect(starts).toEqual([]);
+  expect(model.calls).toEqual([]);
+  client.close();
+});
