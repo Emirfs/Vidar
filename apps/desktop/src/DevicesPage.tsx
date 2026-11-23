@@ -49,6 +49,22 @@ function takeAddRequest(): boolean {
   return asked;
 }
 
+/** Errors of actions run elsewhere (Ctrl+K), by device, until that device's row shows them. */
+const pendingErrors = new Map<string, string>();
+const ERROR_EVENT = "cockpit:device-error";
+
+/** Shows `error` on the device's row of the Devices page that is (or is about to be) shown. */
+export function showDeviceError(deviceId: string, error: string): void {
+  pendingErrors.set(deviceId, error);
+  window.dispatchEvent(new Event(ERROR_EVENT));
+}
+
+function takeDeviceError(deviceId: string): string | undefined {
+  const error = pendingErrors.get(deviceId);
+  pendingErrors.delete(deviceId);
+  return error;
+}
+
 function AddForm({ onDone }: { onDone: () => void }) {
   const { request } = useStore();
   const [form, setForm] = useState({ deviceId: "", label: "", keyHex: "" });
@@ -236,6 +252,15 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
   const [names, setNames] = useState({ label: device.label, aliases: device.aliases.join(", ") });
   const [confirming, setConfirming] = useState(false);
   const [reply, setReply] = useState<Record<string, unknown>>();
+  const [notice, setNotice] = useState(() => takeDeviceError(device.id));
+  useEffect(() => {
+    const onError = () => {
+      const error = takeDeviceError(device.id);
+      if (error) setNotice(error);
+    };
+    window.addEventListener(ERROR_EVENT, onError);
+    return () => window.removeEventListener(ERROR_EVENT, onError);
+  }, [device.id]);
   const rename = useAction(
     () =>
       request({
@@ -261,7 +286,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
     },
   );
   const events = (deviceEvents.get(device.id) ?? []).filter((event) => !LIVENESS.has(event.name));
-  const error = rename.error ?? remove.error ?? status.error ?? chat.error;
+  const error = rename.error ?? remove.error ?? status.error ?? chat.error ?? notice;
   const facts = [
     device.info?.firmware && `firmware ${device.info.firmware}`,
     device.info?.ssid && `Wi-Fi ${device.info.ssid}`,
@@ -333,7 +358,10 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
             type="button"
             className="button button-secondary button-small"
             disabled={chat.busy}
-            onClick={() => void chat.trigger()}
+            onClick={() => {
+              setNotice(undefined);
+              void chat.trigger();
+            }}
           >
             Open device chat
           </button>
@@ -341,7 +369,10 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
             type="button"
             className="button button-secondary button-small"
             disabled={status.busy}
-            onClick={() => void status.trigger()}
+            onClick={() => {
+              setNotice(undefined);
+              void status.trigger();
+            }}
           >
             {status.busy ? "Reading…" : "Status"}
           </button>

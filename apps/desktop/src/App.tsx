@@ -12,7 +12,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
-import { requestAddDevice } from "./DevicesPage.tsx";
+import { requestAddDevice, showDeviceError } from "./DevicesPage.tsx";
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
 import {
@@ -524,7 +524,13 @@ function Shell() {
         title: `Open device chat: ${device.label}`,
         run: () =>
           void request({ type: "device_chat", deviceId: device.id }).then((ack) => {
-            if (ack.ok && ack.createdId) openView({ page: "chat", chatId: ack.createdId }, here);
+            if (ack.ok && ack.createdId) {
+              openView({ page: "chat", chatId: ack.createdId }, here);
+              return;
+            }
+            // The palette has closed; the device's row on the Devices page says why.
+            showDeviceError(device.id, ack.error ?? "The device chat could not open.");
+            openView({ page: "devices" }, here);
           }),
       });
     if (panes.some((leaf) => leaf.view.page === "doc"))
