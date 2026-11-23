@@ -634,6 +634,35 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
   });
 
+  test("a cut-off helper answer blocks dependants instead of spending their tokens", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock("task", {
+          tasks: [
+            { name: "outline", prompt: "List requirements", tools: [] },
+            { name: "review", prompt: "Review the complete requirements", tools: [], dependsOn: ["outline"] },
+          ],
+        }),
+      ),
+      { ...scriptedAnswer("The requirements are: (1)"), stopReason: "length" },
+      scriptedAnswer("The outline is incomplete."),
+      scriptedAnswer("Review finished."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(
+      requests.some((r) =>
+        r.context.messages[0]?.content.toString().includes("Review the complete requirements"),
+      ),
+    ).toBe(false);
+    const report = lastToolResult(requests.at(-1)?.context.messages ?? []);
+    expect(report.isError).toBe(true);
+    expect(resultText(report)).toContain("Blocked by outline");
+    expect(rec.events).toContainEqual(
+      expect.objectContaining({ kind: "helper_state", name: "outline", state: "failed" }),
+    );
+  });
+
   test("delegation sends just the requested tools and refuses a read-only helper's shell request", async () => {
     await setup();
     const { rec, requests } = startRun([

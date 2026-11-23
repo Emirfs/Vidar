@@ -465,6 +465,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const text = textOf(message);
       // A helper's text goes back to the agent that started it, not to the user.
       if (text !== "" && agent.name === undefined) emit({ kind: "message", role: "assistant", text });
+      // Partial output is visible to the user in the main conversation, never a completed prerequisite.
+      if (!live && message.stopReason === "length")
+        throw new Error("The helper hit its output limit before completing the assignment.");
       const toolCalls = message.content.filter((block): block is ToolCall => block.type === "toolCall");
       if (toolCalls.length === 0) {
         if (message.stopReason === "length") {
