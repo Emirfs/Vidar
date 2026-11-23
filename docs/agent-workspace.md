@@ -30,7 +30,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Accounts and scheduling
 
-- [ ] Show every connected account's short (hourly/five-hour as reported) and weekly quota, reset, source and last observation; label unsupported, stale, estimated and unknown. Spend is not a provider quota.
+- [x] Account quota visibility: read explicit short/weekly plan windows from ordinary provider responses, persist the observation on its account, show source, reset, age, and unsupported/unknown states. No estimates or background quota probes. Validated parser units, real SQLite reopen, and the browser using provider-header fixtures; no live paid account was exercised.
 - [ ] Plan real queued work across opted-in working hours, time zones, five-hour windows and week resets. Preserve chat context locally between windows, without artificial paid keep-alives.
 - [ ] Forecast weekly use from observed consumption; reserve headroom, explain schedule changes and avoid duplicate launches after restart. Display uncertainty when evidence is thin.
 - [ ] Enable opt-in organization-funded usage only where provider terms and delegated credentials permit it. Enforce per-member budgets and revocation; do not transfer personal session tokens, cookies or unsupported subscription allowances.

@@ -15,6 +15,7 @@ import {
   MachineInfo,
   type Notebook,
   OWNER_USER_ID,
+  PlanQuota,
   type Project,
   type Role,
   RunEvent,
@@ -314,6 +315,7 @@ export const MIGRATIONS: readonly string[] = [
      revision INTEGER NOT NULL,
      text TEXT NOT NULL
    ) WITHOUT ROWID;`,
+  `ALTER TABLE accounts ADD COLUMN plan_quota TEXT;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -831,8 +833,10 @@ export function openDatabase(path: string): ServiceDatabase {
     created_at: string;
     limited_until: string | null;
     needs_login: number;
+    plan_quota: string | null;
   }
   const listAccounts = db.query<AccountRecord, []>("SELECT * FROM accounts ORDER BY provider, position");
+  const recordQuota = db.query("UPDATE accounts SET plan_quota = ? WHERE id = ? AND kind = 'oauth'");
   const upsertAccount = db.query(
     `INSERT INTO accounts (id, workspace_id, provider, label, kind, position, base_url, created_at, limited_until, needs_login)
      VALUES ($id, $workspace, $provider, $label, $kind, $position, $baseUrl, $createdAt, $limitedUntil, $needsLogin)
@@ -859,6 +863,7 @@ export function openDatabase(path: string): ServiceDatabase {
         createdAt: a.created_at,
         limitedUntil: a.limited_until ?? undefined,
         needsLogin: a.needs_login === 1 || undefined,
+        ...(a.plan_quota ? { quota: PlanQuota.parse(JSON.parse(a.plan_quota)) } : {}),
       })),
     upsert: (a) =>
       upsertAccount.run({
@@ -874,6 +879,9 @@ export function openDatabase(path: string): ServiceDatabase {
         needsLogin: a.needsLogin ? 1 : 0,
       }),
     remove: (id) => deleteAccount.run({ id }),
+    recordQuota: (id, snapshot) => {
+      recordQuota.run(snapshot === null ? null : JSON.stringify(snapshot), id);
+    },
     rotation: (provider) => getRotation.get(provider)?.rotation ?? "failover",
     setRotation: (provider, rotation) => setRotation.run({ provider, rotation }),
   };

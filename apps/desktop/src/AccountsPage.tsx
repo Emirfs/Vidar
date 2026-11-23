@@ -1,7 +1,7 @@
 import type { AccountView, ProviderView, RotationMode } from "@cockpit/protocol";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
-import { useAction } from "./ui.tsx";
+import { useAction, useNow } from "./ui.tsx";
 
 const KIND_LABEL: Record<AccountView["kind"], string> = {
   api_key: "API key",
@@ -24,7 +24,59 @@ function accountStatus(
   return { text: "Ready" };
 }
 
-function AccountRow({ account, index, count }: { account: AccountView; index: number; count: number }) {
+function Quota({ account, now }: { account: AccountView; now: number }) {
+  const snap = account.quota;
+  const supported =
+    account.kind === "oauth" && (account.provider === "anthropic" || account.provider === "openai");
+  if (!snap)
+    return (
+      <small className="muted">
+        {account.kind === "local"
+          ? "Plan quota: not applicable (local endpoint)."
+          : supported
+            ? "Plan quota: unknown until the provider reports a window."
+            : "Plan quota: short and weekly windows are not supported for this connection."}
+      </small>
+    );
+  return (
+    <details>
+      <summary>Provider quota · {new Date(snap.observedAt).toLocaleString()}</summary>
+      <ul>
+        {snap.windows.map((w, index) => {
+          const stale =
+            now - Date.parse(snap.observedAt) >= 900_000 || (w.resetAt && Date.parse(w.resetAt) <= now);
+          const label =
+            w.minutes === 10_080
+              ? "Weekly"
+              : w.minutes % 60 === 0
+                ? `${w.minutes / 60}-hour`
+                : `${w.minutes}-minute`;
+          return (
+            <li key={`${w.minutes}:${index}`}>
+              {label}: {Number(w.usedPercent.toFixed(2))}% used{stale ? " (stale)" : ""} ·{" "}
+              {w.resetAt ? `resets ${new Date(w.resetAt).toLocaleString()}` : "reset unknown"}
+            </li>
+          );
+        })}
+      </ul>
+      {!snap.windows.some((w) => w.minutes <= 300) && <small>Short window not reported. </small>}
+      {!snap.windows.some((w) => w.minutes === 10080) && <small>Weekly window not reported. </small>}
+      <small>Source: provider response headers; no background model calls.</small>
+    </details>
+  );
+}
+
+function AccountRow({
+  account,
+  index,
+  count,
+  now,
+}: {
+  account: AccountView;
+  index: number;
+  count: number;
+  now: number;
+}) {
   const { request } = useStore();
   const { reloginAccount } = useNav();
   const move = useAction((position: number) =>
@@ -34,7 +86,7 @@ function AccountRow({ account, index, count }: { account: AccountView; index: nu
   const share = useAction(() =>
     request({ type: "account_share", accountId: account.id, shared: !account.shared }),
   );
-  const status = accountStatus(account);
+  const status = accountStatus(account, now);
   return (
     <li className="account-row">
       <span className="account-order num">{index + 1}</span>
@@ -44,6 +96,7 @@ function AccountRow({ account, index, count }: { account: AccountView; index: nu
           {KIND_LABEL[account.kind]}
           {account.baseUrl ? ` · ${account.baseUrl}` : ""}
         </span>
+        <Quota account={account} now={now} />
       </div>
       <span className="account-status" data-tone={status.tone}>
         {status.text}
@@ -118,7 +171,15 @@ function AccountRow({ account, index, count }: { account: AccountView; index: nu
   );
 }
 
-function ProviderPanel({ provider, accounts }: { provider: ProviderView; accounts: AccountView[] }) {
+function ProviderPanel({
+  provider,
+  accounts,
+  now,
+}: {
+  provider: ProviderView;
+  accounts: AccountView[];
+  now: number;
+}) {
   const { request } = useStore();
   const rotation = useAction((mode: RotationMode) =>
     request({ type: "rotation_set", provider: provider.id, mode }),
@@ -156,7 +217,7 @@ function ProviderPanel({ provider, accounts }: { provider: ProviderView; account
       </div>
       <ul className="account-list">
         {accounts.map((account, index) => (
-          <AccountRow key={account.id} account={account} index={index} count={accounts.length} />
+          <AccountRow key={account.id} account={account} index={index} count={accounts.length} now={now} />
         ))}
       </ul>
       {accounts.length > 1 && (
@@ -173,6 +234,7 @@ function ProviderPanel({ provider, accounts }: { provider: ProviderView; account
 export function AccountsPage() {
   const { workspace } = useStore();
   const { addAccount } = useNav();
+  const now = useNow(60_000);
   const accounts = workspace?.accounts ?? [];
   const providers = (workspace?.providers ?? []).filter((p) => accounts.some((a) => a.provider === p.id));
 
@@ -211,6 +273,7 @@ export function AccountsPage() {
           <ProviderPanel
             key={provider.id}
             provider={provider}
+            now={now}
             accounts={accounts.filter((a) => a.provider === provider.id).sort((a, b) => a.order - b.order)}
           />
         ))

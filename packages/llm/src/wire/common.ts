@@ -30,6 +30,7 @@ export interface WireRequest {
   sessionId: string;
   /** See `SendOptions.maxRetryDelayMs`. */
   maxRetryDelayMs: number;
+  observeHeaders?(headers: Headers): void;
 }
 
 export interface StreamHandler {
@@ -63,6 +64,7 @@ export async function* runStream(
       body,
       signal: request.signal,
       maxRetryDelayMs: request.maxRetryDelayMs,
+      observeHeaders: request.observeHeaders,
     });
     assembler.start();
     yield* drain();

@@ -600,6 +600,18 @@ export const RunSummary = z.object({
 });
 export type RunSummary = z.infer<typeof RunSummary>;
 
+export const PlanQuota = z.object({
+  observedAt: z.iso.datetime(),
+  windows: z
+    .array(
+      z.object({
+        minutes: z.number().int().positive(),
+        usedPercent: z.number().min(0).max(100),
+        resetAt: z.iso.datetime().optional(),
+      }),
+    )
+    .max(2),
+});
 /** An account as clients see it: never the secret. Mirrors `Account` in packages/llm, plus `shared`. */
 export const AccountView = z.object({
   id: z.string(),
@@ -611,6 +623,7 @@ export const AccountView = z.object({
   createdAt: z.string(),
   limitedUntil: z.string().optional(),
   needsLogin: z.boolean().optional(),
+  quota: PlanQuota.optional(),
   /** Members may use it for their own runs and chats. */
   shared: z.boolean(),
 });
