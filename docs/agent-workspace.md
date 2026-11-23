@@ -19,7 +19,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 - [ ] Inventory Fork's views and actions by platform and publish a parity matrix. Implement history graph, refs/remotes, working tree/index, file and hunk diffs, blame, search, stashes, worktrees, conflicts, submodules and operation history; verify state against Git in disposable repos. Do not call a partial browser Fork parity.
   - [x] Read-only working tree/index status, refs and paginated commit history with parent IDs. Verified local output and history pagination through the browser.
   - [x] Read-only worktrees (including detached/locked/prunable), stash list and reference updates. Verified a named stash and detached worktree in a disposable repository and worktrees, paged reflog and empty stashes in the desktop web client.
-  - Reference: [Fork's feature inventory](https://git-fork.com/). Visual commit lanes, file tree at revision, text/image diffs, blame, conflict resolution, stash operations, submodule management, LFS and history rewriting are not delivered by these read-only views.
+  - [x] Published the [Mac/Windows Fork comparison](fork-parity.md) against the vendor's platform-specific inventories. This documents outstanding behavior, not tested equivalence with an installed Fork edition.
 
 ## Workspace
 
