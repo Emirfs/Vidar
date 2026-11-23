@@ -93,6 +93,7 @@ export interface AgentHandle extends Required<RunHandle> {
 interface Agent {
   /** A helper's name, which tags its events; undefined for the session's own agent. */
   name?: string;
+  batchId?: string;
   system: string;
   messages: Message[];
   tools: readonly HarnessTool[];
@@ -372,6 +373,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     if (usage.input + usage.output + usage.cacheRead + usage.cacheWrite > 0 || usage.cost.total > 0) {
       emit({
         kind: "usage",
+        ...(agent.name && agent.batchId ? { helper: { name: agent.name, batchId: agent.batchId } } : {}),
         model: message.model,
         provider: message.provider,
         inputTokens: usage.input,
@@ -499,7 +501,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     write: [...TOOLS, loadSkill],
   };
 
-  const runHelper = async (task: HelperTask, write: boolean): Promise<string> => {
+  const runHelper = async (task: HelperTask, write: boolean, batchId: string): Promise<string> => {
     const available = write ? helperTools.write : helperTools.read;
     const requested = task.tools && new Set(task.tools);
     const tools = requested ? available.filter((tool) => requested.has(tool.definition.name)) : available;
@@ -510,6 +512,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const context = await prepare();
     const helper: Agent = {
       name: task.name,
+      batchId,
       system: helperPrompt(
         cwd,
         new Date(),
@@ -538,7 +541,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ...(session.devices ? deviceTools(session.devices) : []),
       todo.tool,
       askTool(askQuestion),
-      taskTool(runHelper),
+      taskTool(runHelper, emit),
       loadSkill,
     ],
     maxCalls: MAX_CALLS_PER_TURN,

@@ -7,7 +7,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 - [x] Delegate independent slices together and express real prerequisites. Batch validation precedes helper calls; failed prerequisites block descendants, not siblings. Verified with `subagents.test.ts` and the existing parallel helper engine scenario.
 - [ ] Reduce helper token spend: restrict each assignment's tools, pass only needed results, avoid redundant calls; compare actual input, cache, output, success and total cost on the same tasks. Never report a token saving based solely on character counts.
   - [x] Restrict schemas per helper, omit unusable skill catalogs and refuse permission expansion before calling the model. Remaining: compare real consumption on matched tasks.
-- [ ] Show a live, keyboard-readable agent diagram with parent/child, prerequisites, blocked/running/finished/failed states, and attributable usage. Restore it from events in both chats and runs.
+- [x] Show the helper dependency diagram, execution state and reported token totals in the shared chat/run event card. Verified the protocol and harness, then rendered scheduler events in a 390 px browser and operated the disclosure with Enter.
 
 ## Source control
 
@@ -47,4 +47,4 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Resume
 
-Dependency scheduling is implemented in `packages/harness/src/subagents.ts`. Next: restrict helper tool schemas, record attributable usage and render persisted execution state. The existing scheduler, ledger, team and worker protocols are integration points, not evidence that the new behavior exists. Client-visible contracts must land in `packages/protocol` and all consumers together.
+Dependency scheduling, helper tool selection and the execution diagram are implemented. Next: compare helper spending and task success with real accounts before making savings claims. Then proceed to source control, workspace, quotas, memory, collaboration and test surfaces above. The running installation has not been switched to this branch.

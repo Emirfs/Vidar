@@ -645,7 +645,7 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
           ],
         }),
       ),
-      scriptedAnswer("Found the note."),
+      scriptedAnswer("Found the note.", { usage: { ...scriptedAnswer("").usage, input: 43, output: 7 } }),
       scriptedAnswer("The process was not started."),
     ]);
     await rec.next(isStatus("idle"));
@@ -653,6 +653,22 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
     const report = lastToolResult(requests[2]?.context.messages ?? []);
     expect(report.isError).toBe(true);
     expect(resultText(report)).toContain("Unavailable helper tool");
+    const batch = rec.events.find((event) => event.kind === "helper_batch");
+    expect(batch?.assignments.map((assignment) => assignment.name)).toEqual(["lookup", "command"]);
+    expect(rec.events).toContainEqual({
+      kind: "helper_state",
+      batchId: batch?.batchId,
+      name: "command",
+      state: "failed",
+    });
+    expect(rec.events).toContainEqual(
+      expect.objectContaining({
+        kind: "usage",
+        helper: { batchId: batch?.batchId, name: "lookup" },
+        inputTokens: 43,
+        outputTokens: 7,
+      }),
+    );
   });
 
   test("task runs helpers in parallel with their own history and returns each answer", async () => {

@@ -426,6 +426,7 @@ export class ChatManager {
         row.costUsd += event.costUsd ?? 0;
         row.costIsEstimate ||= event.costIsEstimate;
         this.db.updateChat(row);
+        if (event.helper) this.#append(session, "event", "", { event });
         this.listener.changed();
         return;
       case "error":

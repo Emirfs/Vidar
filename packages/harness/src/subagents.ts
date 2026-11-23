@@ -3,6 +3,7 @@
  * loop with its own messages (the engine runs it); up to `MAX_PARALLEL_HELPERS` run at the same time, and
  * the tool returns every helper's final answer.
  */
+import type { RunEvent } from "@cockpit/protocol";
 import { ToolError } from "./paths.ts";
 import type { HarnessTool, ToolOutcome } from "./tools.ts";
 
@@ -16,7 +17,7 @@ export interface HelperTask {
 }
 
 /** Runs one helper to its end and returns its final answer. */
-export type RunHelper = (task: HelperTask, write: boolean) => Promise<string>;
+export type RunHelper = (task: HelperTask, write: boolean, batchId: string) => Promise<string>;
 
 interface Assignment extends HelperTask {
   dependsOn: number[];
@@ -27,21 +28,40 @@ async function runBatch(
   write: boolean,
   runHelper: RunHelper,
   signal: AbortSignal,
+  emit?: (event: RunEvent) => void,
 ): Promise<ToolOutcome> {
+  const batchId = crypto.randomUUID();
+  emit?.({
+    kind: "helper_batch",
+    batchId,
+    assignments: tasks.map(({ name, dependsOn }) => ({
+      name,
+      dependsOn: dependsOn.map((i) => (tasks[i] as Assignment).name),
+    })),
+  });
   const results = new Map<number, ToolOutcome>();
   const running = new Map<number, Promise<void>>();
   const execute = async (task: Assignment, index: number): Promise<void> => {
+    const state = (value: Extract<RunEvent, { kind: "helper_state" }>["state"]) =>
+      emit?.({ kind: "helper_state", batchId, name: task.name, state: value });
     try {
       const blocked = task.dependsOn.find((dep) => !results.get(dep)?.ok);
-      if (blocked !== undefined) throw new Error(`Blocked by ${tasks[blocked]?.name}.`);
+      if (blocked !== undefined) {
+        results.set(index, { ok: false, output: `Blocked by ${tasks[blocked]?.name}.` });
+        state("blocked");
+        return;
+      }
       signal.throwIfAborted();
+      state("working");
       const context = task.dependsOn.map((dep) => `${tasks[dep]?.name}: ${results.get(dep)?.output}`);
       const prompt = context.length
         ? `${task.prompt}\n\nPrerequisite results:\n${context.join("\n\n")}`
         : task.prompt;
-      results.set(index, { ok: true, output: await runHelper({ ...task, prompt }, write) });
+      results.set(index, { ok: true, output: await runHelper({ ...task, prompt }, write, batchId) });
+      state("done");
     } catch (error) {
       results.set(index, { ok: false, output: error instanceof Error ? error.message : String(error) });
+      state("failed");
     }
   };
   while (results.size < tasks.length) {
@@ -62,7 +82,7 @@ async function runBatch(
   };
 }
 
-export function taskTool(runHelper: RunHelper): HarnessTool {
+export function taskTool(runHelper: RunHelper, emit?: (event: RunEvent) => void): HarnessTool {
   return {
     definition: {
       name: "task",
@@ -123,7 +143,7 @@ export function taskTool(runHelper: RunHelper): HarnessTool {
       });
       return {
         summary: `${tasks.length} helper(s)${write ? " that may change files" : ""}: ${tasks.map((t) => t.name).join(", ")}`,
-        run: () => runBatch(tasks, write, runHelper, context.signal),
+        run: () => runBatch(tasks, write, runHelper, context.signal, emit),
       };
     },
   };

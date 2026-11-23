@@ -8,6 +8,7 @@ import {
 } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Composer } from "./Composer.tsx";
+import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
@@ -343,6 +344,7 @@ function CheckpointCard({
 
 /** What later events say about earlier ones: tool results, answers and undos. */
 export interface EventIndex {
+  helpers: ReadonlyMap<string, ReadonlyMap<string, HelperActivity>>;
   results: ReadonlyMap<string, Of<"tool_result">>;
   resolutions: ReadonlyMap<string, Of<"approval_resolved">>;
   answers: ReadonlyMap<string, Of<"question_answered">>;
@@ -354,6 +356,7 @@ export interface EventIndex {
 }
 
 export function indexEvents(events: Iterable<RunEvent>): EventIndex {
+  const helpers = new Map<string, Map<string, HelperActivity>>();
   const results = new Map<string, Of<"tool_result">>();
   const resolutions = new Map<string, Of<"approval_resolved">>();
   const answers = new Map<string, Of<"question_answered">>();
@@ -362,6 +365,21 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
   const passed = new Set<string>();
   let asked: string[] = [];
   for (const event of events) {
+    if (event.kind === "helper_batch") {
+      helpers.set(event.batchId, new Map(event.assignments.map(({ name }) => [name, {}])));
+    } else if (event.kind === "helper_state") {
+      const activity = helpers.get(event.batchId)?.get(event.name);
+      if (activity) activity.state = event.state;
+    } else if (event.kind === "usage" && event.helper) {
+      const activity = helpers.get(event.helper.batchId)?.get(event.helper.name);
+      if (activity)
+        activity.tokens =
+          (activity.tokens ?? 0) +
+          event.inputTokens +
+          event.outputTokens +
+          event.cacheReadTokens +
+          event.cacheWriteTokens;
+    }
     if (event.kind === "tool_result") results.set(event.callId, event);
     if (event.kind === "approval_resolved") resolutions.set(event.approvalId, event);
     if (event.kind === "question_answered") answers.set(event.questionId, event);
@@ -374,11 +392,12 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
       asked = [];
     }
   }
-  return { results, resolutions, answers, undone, checkpointIds, passed };
+  return { helpers, results, resolutions, answers, undone, checkpointIds, passed };
 }
 
 /** Events shown as a card of their own; the others only update one (results, answers, undos) or show elsewhere. */
 export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
+  helper_batch: true,
   tool_call: true,
   approval: true,
   question: true,
@@ -389,6 +408,8 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
 /** The card of one of the `CARD_EVENTS`, the same in a run's thread and a chat's. */
 export function EventCard({ host, event, index }: { host: CardHost; event: RunEvent; index: EventIndex }) {
   switch (event.kind) {
+    case "helper_batch":
+      return <HelperGraph batch={event} activity={index.helpers.get(event.batchId)} atRest={atRest(host)} />;
     case "tool_call":
       return <ToolCall call={event} result={index.results.get(event.callId)} />;
     case "approval":

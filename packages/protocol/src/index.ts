@@ -48,7 +48,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;

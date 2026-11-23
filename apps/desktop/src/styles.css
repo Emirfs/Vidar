@@ -4365,3 +4365,59 @@ h1 {
     display: none;
   }
 }
+
+.helper-graph {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+}
+.helper-graph summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.helper-graph-count,
+.helper-graph small {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+.helper-graph-count {
+  margin-inline-start: var(--space-2);
+}
+.helper-graph-body {
+  margin-top: var(--space-2);
+  display: flex;
+  gap: var(--space-2);
+}
+.helper-graph-body svg {
+  flex: none;
+}
+.helper-graph-nodes {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.helper-graph-body li {
+  height: 52px;
+  display: flex;
+  flex-flow: column;
+  justify-content: center;
+}
+.helper-graph-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.helper-graph-body [data-state="working"] {
+  color: var(--signal);
+}
+.helper-graph-body [data-state="failed"] {
+  color: var(--negative);
+}
+.helper-graph-body [data-state="blocked"] {
+  color: var(--warning);
+}

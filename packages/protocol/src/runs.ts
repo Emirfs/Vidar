@@ -63,6 +63,17 @@ const agent = z.string().optional();
 
 export const RunEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("status"), status: RunStatus, detail: z.string().optional() }),
+  z.object({
+    kind: z.literal("helper_batch"),
+    batchId: z.string(),
+    assignments: z.array(z.object({ name: z.string(), dependsOn: z.array(z.string()) })),
+  }),
+  z.object({
+    kind: z.literal("helper_state"),
+    batchId: z.string(),
+    name: z.string(),
+    state: z.enum(["working", "done", "failed", "blocked"]),
+  }),
   /** A complete message. `user` messages are the prompts the user sent. */
   z.object({ kind: z.literal("message"), role: z.enum(["user", "assistant"]), text: z.string() }),
   z.object({ kind: z.literal("tool_call"), callId: z.string(), name: z.string(), input: z.unknown(), agent }),
@@ -86,6 +97,7 @@ export const RunEvent = z.discriminatedUnion("kind", [
   /** Token usage of one model call (or one turn when the engine only reports per turn). */
   z.object({
     kind: z.literal("usage"),
+    helper: z.object({ batchId: z.string(), name: z.string() }).optional(),
     model: z.string(),
     provider: z.string().optional(),
     inputTokens: z.number().int().nonnegative(),

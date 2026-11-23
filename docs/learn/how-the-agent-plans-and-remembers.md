@@ -98,3 +98,9 @@ An assignment may specify `tools: ["read", "grep"]` to send just those schemas o
 without tools. The child cannot invoke tools outside that set. Asking for an unavailable tool (for
 example `shell` without write access) fails that assignment before it makes a model call. A child
 without the `skill` tool still sees the project's rules, but not a catalog of skills it cannot load.
+
+The **Agent work** diagram in chats and runs shows one row per helper. Follow the lines from
+the main agent or earlier rows to see the handoffs. The state is reported by the scheduler; it
+is not guessed from tool activity. Token counts include input, cache reads/writes and output
+reported by that helper's model calls. They are not billed spend. The batch ID keeps two calls
+with identically named helpers apart when the desktop reconstructs the graph from stored events.
