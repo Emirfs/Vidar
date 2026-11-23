@@ -7,6 +7,7 @@ import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { ToolError } from "./paths.ts";
 import type { HarnessTool } from "./tools.ts";
 
@@ -54,17 +55,20 @@ export async function findRules(folder: string, limit = RULES_CHARS): Promise<Ru
 export interface Skill {
   name: string;
   description: string;
+  /** Loaded only when the user explicitly invokes /name, never advertised to the model. */
+  manual?: true;
   /** Absolute path of the skill's folder; its SKILL.md is inside. */
   dir: string;
 }
 
-/** Where skills are looked for, in order: the folder's own first, then the user's. The first name wins. */
+/** Project overrides user overrides bundled skills; the first name wins. */
 export function skillRoots(folder: string, home = homedir()): string[] {
   return [
     join(folder, ".cockpit", "skills"),
     join(folder, ".claude", "skills"),
     join(home, ".cockpit", "skills"),
     join(home, ".claude", "skills"),
+    fileURLToPath(new URL("../skills/", import.meta.url)),
   ];
 }
 
@@ -122,6 +126,7 @@ export async function findSkills(roots: readonly string[]): Promise<Skill[]> {
       const description = fields.description ?? "";
       skills.push({
         name,
+        ...(fields["disable-model-invocation"] === "true" ? { manual: true as const } : {}),
         description:
           description.length <= SKILL_DESCRIPTION_CHARS
             ? description

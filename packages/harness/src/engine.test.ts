@@ -126,6 +126,33 @@ function startRun(steps: Step[], options: { account?: () => Account; model?: str
 }
 
 describe("cockpit engine", () => {
+  test("manual workflows are invisible to the model until invoked, and project instructions win", async () => {
+    await setup();
+    const dir = join(project, ".cockpit", "skills", "grill-me");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "SKILL.md"),
+      "---\nname: grill-me\ndisable-model-invocation: true\n---\nAsk for a latency target.",
+    );
+    const { handle, rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("skill", { name: "grill-me" })),
+      scriptedAnswer("Continuing normally."),
+      scriptedAnswer("What latency target would work?"),
+      scriptedAnswer("Recorded."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(requests[0]?.context.systemPrompt).not.toContain("grill-me");
+    expect(lastToolResult(requests[1]?.context.messages ?? []).isError).toBe(true);
+    let from = rec.events.length;
+    await handle.send?.("/grill-me Design offline search");
+    await rec.next(isStatus("idle"), from);
+    expect(requests[2]?.context.messages.at(-1)?.content).toContain("Ask for a latency target.");
+    from = rec.events.length;
+    await handle.send?.("Under 250 milliseconds.");
+    await rec.next(isStatus("idle"), from);
+    expect(requests[3]?.context.messages.at(-1)?.content).toBe("Under 250 milliseconds.");
+  });
+
   test("read → edit → answer: the file changes only after approval", async () => {
     await setup();
     const { handle, rec, requests } = startRun([

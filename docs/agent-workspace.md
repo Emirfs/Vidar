@@ -52,6 +52,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 ## Inherited product commitments
 
 - [ ] Versioned Cockpit artifacts, safe HTML preview and export; optional Grill Me skill; affordable file navigation, history compaction, and approval-based promotion of repeated work to skills. See each capability through the same real-task comparison before claiming superiority over omp.
+  - [x] `/grill-me` manual workflow and project overrides. Engine tests verified explicit activation without a discovery call or inclusion in the ordinary catalog. The real `qwen3:4b` interview did not deliver a question within 160 seconds; model quality/latency acceptance remains open.
 
 ## Resume
 

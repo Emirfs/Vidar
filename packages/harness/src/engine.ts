@@ -151,6 +151,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let lastModel: string | undefined;
   let turn = session.turns ?? 0;
   let skills: readonly Skill[] = [];
+  let manualSkills: readonly Skill[] = [];
   let promptContext: Promise<PromptContext> | undefined;
   let windowSize: Promise<number> | undefined;
   let undoing: Promise<unknown> = Promise.resolve();
@@ -492,13 +493,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   /** Rules and skills of the folder, found once per session. */
   const prepare = (): Promise<PromptContext> => {
     promptContext ??= Promise.all([findRules(cwd), findSkills(skillRoots(cwd))]).then(([rules, found]) => {
-      skills = found;
-      return { rules, skills: found };
+      manualSkills = found.filter((skill) => skill.manual);
+      skills = found.filter((skill) => !skill.manual);
+      return { rules, skills };
     });
     return promptContext;
   };
 
   const loadSkill = skillTool(() => skills);
+  const explicitSkill = skillTool(() => manualSkills);
   const helperTools = {
     read: [...TOOLS.filter((tool) => !tool.needsApproval), loadSkill],
     write: [...TOOLS, loadSkill],
@@ -579,6 +582,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       }
       for (let text = inbox.shift(); text !== undefined && !halted(); text = inbox.shift()) {
         turn++;
+        const name = /^\/([a-z\d][\w-]*)(?:\s|$)/i.exec(text)?.[1];
+        if (name && manualSkills.some((skill) => skill.name === name)) {
+          const loaded = await (await explicitSkill.prepare({ name }, toolContext)).run();
+          if (!loaded.ok) throw new Error(loaded.output);
+          notes.push(`User-invoked workflow /${name}:\n${loaded.output}`);
+        }
         const content = notes.length > 0 ? `${notes.splice(0).join("\n")}\n\n${text}` : text;
         // A turn stopped mid-tools (or a replayed history) may leave calls without results.
         main.messages = closeOpenToolCalls(main.messages);
