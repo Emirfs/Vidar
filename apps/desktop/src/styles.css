@@ -4421,3 +4421,38 @@ h1 {
 .helper-graph-body [data-state="blocked"] {
   color: var(--warning);
 }
+
+.repo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+.repo-controls select {
+  max-width: 100%;
+}
+.repo-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.repo-entries > li {
+  display: grid;
+  grid-template-columns: minmax(5ch, 11ch) minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+}
+.repo-kind,
+.repo-entries small {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.repo-kind {
+  white-space: pre-wrap;
+}
+.repo-entries small {
+  display: block;
+}

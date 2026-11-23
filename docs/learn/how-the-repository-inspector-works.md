@@ -1,0 +1,7 @@
+# How does Cockpit inspect a repository?
+
+Open **Settings → Projects**, add a working folder, and choose **Inspect**. Changes shows the Git index and working tree separately; History lists commits across refs, including short parent IDs. Branches and tags also lists remote-tracking refs. Navigate with Previous and Next. Refresh asks Git again; no network fetch or index write is requested.
+
+The GitHub view is a separate read. It resolves `origin` as a GitHub.com HTTPS or SSH repository, then asks the service computer's `gh` client for issues and pull requests, including closed ones. It does not copy login credentials into the app or send raw Git remotes or command errors to clients. Log in with `gh` on the service computer to see private repositories you may access. Only the workspace owner can inspect a saved project. Nothing in this inspector stages, commits, pushes or publishes anything.
+
+`project_inspect` in `packages/protocol` selects a project ID, a view and a page. `apps/service/src/repository.ts` uses fixed argument lists, deadlines and output limits; `apps/desktop/src/RepositoryInspector.tsx` ignores obsolete replies when switching views. A 30-entry page is a window on the current repository, not a frozen snapshot: new commits or issues may change later pages.

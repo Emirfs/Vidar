@@ -79,6 +79,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
 
   project_add: "owner",
   project_remove: "owner",
+  project_inspect: "owner",
   account_add_key: "owner",
   account_add_local: "owner",
   account_login: "owner",

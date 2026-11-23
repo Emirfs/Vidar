@@ -32,6 +32,7 @@ import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
+import { inspectRepository } from "./repository.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { TaskManager } from "./tasks.ts";
@@ -541,6 +542,11 @@ export function startService({
         repositories = findRepositories(projectRoots);
         publishState();
         return project.id;
+      }
+      case "project_inspect": {
+        const project = db.listProjects().find((entry) => entry.id === request.projectId);
+        if (!project) throw new RequestError("This project no longer exists.");
+        return { repository: await inspectRepository(project.path, request.view, request.page) };
       }
       case "project_remove":
         // A project is a saved folder: removing it ungroups its runs and leaves them, and their folder, alone.

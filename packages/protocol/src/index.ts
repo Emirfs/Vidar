@@ -74,6 +74,27 @@ export const PingMessage = z.object({
 
 export const ProjectAdd = request("project_add", { path: z.string().min(1) });
 export const ProjectRemove = request("project_remove", { projectId: z.string() });
+const RepositoryView = z.enum(["changes", "history", "refs", "github"]);
+export const RepositoryPage = z.object({
+  view: RepositoryView,
+  more: z.boolean(),
+  rows: z.array(
+    z.object({
+      label: z.string(),
+      title: z.string(),
+      detail: z.string(),
+      url: z
+        .string()
+        .regex(/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)\/\d+$/i)
+        .optional(),
+    }),
+  ),
+});
+const ProjectInspect = request("project_inspect", {
+  projectId: z.string(),
+  view: RepositoryView,
+  page: z.number().int().min(0).max(100_000),
+});
 /**
  * Starts a run in a folder, like opening a terminal there. `cwd` wins; without it the run uses the
  * project's folder, and without either the user's home folder. A project is never required.
@@ -364,6 +385,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   PingMessage,
   ProjectAdd,
   ProjectRemove,
+  ProjectInspect,
   RunStart,
   RunSend,
   RunAnswer,
@@ -496,6 +518,7 @@ export const AckMessage = z.object({
   error: z.string().optional(),
   /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start` and `team_invite`: the id of what was created. */
   createdId: z.string().optional(),
+  repository: RepositoryPage.optional(),
   /** Set by `voice_transcribe` and `voice_test`: what was heard. */
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */

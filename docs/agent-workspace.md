@@ -12,7 +12,10 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 ## Source control
 
 - [ ] Connect authorized GitHub repositories: issues, PRs, reviews, checks, changed files and links to local work; show rate limits and offline/unauthorized states. External writes require an explicit user action.
+  - [x] Owner-only, paginated GitHub.com issues and pull requests, via an explicitly selected project and the service computer's `gh` login. Verified real links in the desktop web client. PR reviews, checks and file details remain open.
 - [ ] Inventory Fork's views and actions by platform and publish a parity matrix. Implement history graph, refs/remotes, working tree/index, file and hunk diffs, blame, search, stashes, worktrees, conflicts, submodules and operation history; verify state against Git in disposable repos. Do not call a partial browser Fork parity.
+  - [x] Read-only working tree/index status, refs and paginated commit history with parent IDs. Verified local output and history pagination through the browser.
+  - Reference: [Fork's feature inventory](https://git-fork.com/). Its visual commit lanes, file tree at revision, reflog, text/image diffs, blame, conflict resolution, stash, submodules, LFS and history rewriting are not delivered by the inspector.
 
 ## Workspace
 
@@ -47,4 +50,4 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Resume
 
-Dependency scheduling, helper tool selection and the execution diagram are implemented. Next: compare helper spending and task success with real accounts before making savings claims. Then proceed to source control, workspace, quotas, memory, collaboration and test surfaces above. The running installation has not been switched to this branch.
+The helper graph and repository inspector are committed slices. The local model comparison reduced input but failed the task in both arms; paid-account savings are not established. See the unchecked items above for remaining product work. The running installation has not been switched to this branch.
