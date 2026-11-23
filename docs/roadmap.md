@@ -390,5 +390,6 @@ reached again, and found the boxed run view uglier than chats.
 5. ✓ Run view in the chat design with one shared `Composer` (always shown, Stop while busy), slim pane
    header with a status dot, raw output behind an icon, expired approval/question cards; Finish run removed.
 6. ✓ ADR 0018, learn note "How does a run work?", CONTEXT, GLOSSARY.
-7. Not done: the browser screenshots against a throwaway service (both themes, a narrow split, an old
-   finished run) are still to be taken.
+7. ✓ Checked in a browser against a throwaway copy of the service's data: the run view in both themes, a
+   narrow split, and an old `done` run reading "Ready" with its composer. Sending a resumed turn against a
+   real engine was not part of that check (its network was blocked); the tests cover resume per engine.
