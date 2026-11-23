@@ -35,7 +35,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -106,6 +106,11 @@ export const RunReplyQuestion = request("run_reply_question", {
  * before that turn. Only while the run is idle.
  */
 export const RunUndo = request("run_undo", { runId: z.string(), checkpointId: z.string() });
+/**
+ * Sends the run's answers and finish to the paired Telegram and WhatsApp chats, or stops doing so. Its
+ * approvals and questions are sent either way while the gateway's approvals switch is on.
+ */
+export const RunForward = request("run_forward", { runId: z.string(), forward: z.boolean() });
 
 export const RotationMode = z.enum(["failover", "spread"]);
 export type RotationMode = z.infer<typeof RotationMode>;
@@ -168,6 +173,8 @@ export const ChatStop = request("chat_stop", { chatId: z.string() });
 export const ChatOpen = request("chat_open", { chatId: z.string() });
 export const ChatRename = request("chat_rename", { chatId: z.string(), title: z.string().trim().min(1) });
 export const ChatDelete = request("chat_delete", { chatId: z.string() });
+/** Sends the chat's answers to the paired Telegram and WhatsApp chats, or stops doing so, like `run_forward`. */
+export const ChatForward = request("chat_forward", { chatId: z.string(), forward: z.boolean() });
 /** Answers an `approval` event of a chat, like `run_answer`. */
 export const ChatAnswer = request("chat_answer", {
   chatId: z.string(),
@@ -210,6 +217,8 @@ export const GatewayTest = request("gateway_test", { gateway: GatewayId });
 export const GatewayNotifySet = request("gateway_notify", { gateway: GatewayId, notify: GatewayNotify });
 /** Answers to messages from the gateway also come as voice notes, or stop doing so. */
 export const GatewayVoiceReplies = request("gateway_voice_replies", { gateway: GatewayId, on: z.boolean() });
+/** Whether new runs and chats are sent to the gateways (`forward`) unless changed; shared by every gateway. */
+export const GatewayForwardDefault = request("gateway_forward_default", { forward: z.boolean() });
 /**
  * Connects WhatsApp with an adapter. Baileys starts linking (a QR code appears in `state.whatsapp`); the
  * Cloud API is checked with Meta first, then its secrets go to the credential store.
@@ -351,6 +360,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   RawWatch,
   RunReplyQuestion,
   RunUndo,
+  RunForward,
   AccountAddKey,
   AccountAddLocal,
   AccountLogin,
@@ -367,6 +377,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatOpen,
   ChatRename,
   ChatDelete,
+  ChatForward,
   ChatAnswer,
   ChatReplyQuestion,
   ChatUndo,
@@ -381,6 +392,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   GatewayTest,
   GatewayNotifySet,
   GatewayVoiceReplies,
+  GatewayForwardDefault,
   WhatsAppConnectRequest,
   WhatsAppRemove,
   VoiceSet,
@@ -508,6 +520,8 @@ export const RunSummary = z.object({
   outputTokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative(),
   costIsEstimate: z.boolean(),
+  /** Its answers and finish are sent to the paired gateways (`run_forward`); approvals go either way. */
+  forward: z.boolean(),
 });
 export type RunSummary = z.infer<typeof RunSummary>;
 
@@ -572,6 +586,8 @@ export const WorkspaceState = z.object({
   telegram: TelegramView,
   whatsapp: WhatsAppView,
   voice: VoiceView,
+  /** New runs and chats start with this `forward` (`gateway_forward_default`); on unless the owner turned it off. */
+  forwardByDefault: z.boolean(),
   /** Every task with its runs, newest change first. */
   tasks: z.array(TaskView),
   /** Items still in the inbox, newest first, then the most recently archived ones. */

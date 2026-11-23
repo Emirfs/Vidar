@@ -1,4 +1,12 @@
-import type { ChatMessage, ChatSummary, EngineId, ModelView, PaneView, RunSummary } from "@cockpit/protocol";
+import type {
+  ChatMessage,
+  ChatSummary,
+  EngineId,
+  ModelView,
+  PaneView,
+  RunSummary,
+  WorkspaceState,
+} from "@cockpit/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CallView } from "./CallView.tsx";
 import { CallClient } from "./call.ts";
@@ -10,6 +18,7 @@ import {
   MoreIcon,
   NewTabIcon,
   PhoneIcon,
+  SendIcon,
   SplitDownIcon,
   SplitRightIcon,
   StopIcon,
@@ -17,17 +26,21 @@ import {
 } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
-import { dragViewProps, type MenuEntry, useMenu } from "./menu.tsx";
+import { dragViewProps, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
 import { CARD_EVENTS, type CardHost, EventCard, type EventIndex, indexEvents, Plan } from "./RunView.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
 import {
   ENGINE_LABEL,
+  FORWARD_LABEL,
   folderLabel,
+  gatewayPaired,
   isTeam,
   runPlace,
   ScopeFilter,
+  type Session,
   StatusMark,
+  toggleForward,
   useAction,
   useScope,
 } from "./ui.tsx";
@@ -75,6 +88,47 @@ function RowButtons({ view, entries }: { view: PaneView; entries: MenuEntry[] })
   );
 }
 
+/** The row menu's forward switch, while a Telegram or WhatsApp chat is paired. */
+function forwardEntries(
+  session: Session,
+  workspace: WorkspaceState | undefined,
+  request: (request: Request) => Promise<Ack>,
+): MenuItem[] {
+  if (!gatewayPaired(workspace)) return [];
+  return [
+    {
+      label: session.item.forward ? "Stop sending to Telegram/WhatsApp" : FORWARD_LABEL,
+      icon: <SendIcon />,
+      run: () => void request(toggleForward(session)),
+    },
+  ];
+}
+
+/**
+ * The header switch that sends a chat's or run's answers to the paired Telegram and WhatsApp chats. Shown
+ * only while one is paired: without one it would change nothing.
+ */
+export function ForwardButton({ view }: { view: PaneView }) {
+  const { workspace, request } = useStore();
+  const chat = view.page === "chat" ? workspace?.chats.find((c) => c.id === view.chatId) : undefined;
+  const run = view.page === "run" ? workspace?.runs.find((r) => r.id === view.runId) : undefined;
+  const session: Session | undefined = chat
+    ? { kind: "chat", item: chat }
+    : run
+      ? { kind: "run", item: run }
+      : undefined;
+  if (!session || !gatewayPaired(workspace)) return null;
+  return (
+    <IconButton
+      label={FORWARD_LABEL}
+      pressed={session.item.forward}
+      onClick={() => void request(toggleForward(session))}
+    >
+      <SendIcon />
+    </IconButton>
+  );
+}
+
 function ChatListItem({
   chat,
   active,
@@ -88,7 +142,7 @@ function ChatListItem({
   renaming: boolean;
   onRenameDone: () => void;
 }) {
-  const { request } = useStore();
+  const { request, workspace } = useStore();
   const { view, go, open, renameChat } = useNav();
   const menu = useMenu();
   const target: PaneView = { page: "chat", chatId: chat.id };
@@ -96,6 +150,7 @@ function ChatListItem({
     ...openEntries(target, open),
     null,
     { label: "Rename", icon: <EditIcon />, run: () => renameChat(chat.id) },
+    ...forwardEntries({ kind: "chat", item: chat }, workspace, request),
     { label: "Delete", icon: <TrashIcon />, danger: true, run: () => setConfirming(true) },
   ];
   const [title, setTitle] = useState(chat.title);
@@ -178,11 +233,15 @@ function ChatListItem({
 
 /** An agent run in the list: its status, title and where it works. */
 function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean; unseen: boolean }) {
-  const { workspace } = useStore();
+  const { workspace, request } = useStore();
   const { open } = useNav();
   const menu = useMenu();
   const target: PaneView = { page: "run", runId: run.id };
-  const entries = openEntries(target, open);
+  const forward = forwardEntries({ kind: "run", item: run }, workspace, request);
+  const entries: MenuEntry[] = [
+    ...openEntries(target, open),
+    ...(forward.length > 0 ? [null, ...forward] : []),
+  ];
   return (
     <div className="chat-item" aria-current={active ? "page" : undefined}>
       <button
@@ -202,8 +261,6 @@ function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean
     </div>
   );
 }
-
-type Session = { kind: "chat"; item: ChatSummary } | { kind: "run"; item: RunSummary };
 
 /**
  * Every conversation in one list, newest activity first: chats and agent runs side by side, the way

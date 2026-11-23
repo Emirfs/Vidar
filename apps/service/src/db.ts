@@ -273,6 +273,10 @@ export const MIGRATIONS: readonly string[] = [
      last_seen_at TEXT,
      info TEXT
    ) WITHOUT ROWID;`,
+  // 13: whether a run's or chat's answers and finish are sent to the paired gateways. Everything from before
+  // was sent, so existing rows keep doing so.
+  `ALTER TABLE runs ADD COLUMN forward INTEGER NOT NULL DEFAULT 1;
+   ALTER TABLE chats ADD COLUMN forward INTEGER NOT NULL DEFAULT 1;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -361,6 +365,8 @@ export interface RunRow {
   outputTokens: number;
   costUsd: number;
   costIsEstimate: boolean;
+  /** Its answers and finish are sent to the paired gateways. */
+  forward: boolean;
 }
 
 export interface ChatRow {
@@ -378,6 +384,8 @@ export interface ChatRow {
   outputTokens: number;
   costUsd: number;
   costIsEstimate: boolean;
+  /** Its answers are sent to the paired gateways. */
+  forward: boolean;
 }
 
 /**
@@ -405,6 +413,7 @@ interface RunRecord {
   output_tokens: number;
   cost_usd: number;
   cost_is_estimate: number;
+  forward: number;
 }
 
 const toRunRow = (r: RunRecord): RunRow => ({
@@ -422,6 +431,7 @@ const toRunRow = (r: RunRecord): RunRow => ({
   outputTokens: r.output_tokens,
   costUsd: r.cost_usd,
   costIsEstimate: r.cost_is_estimate === 1,
+  forward: r.forward === 1,
 });
 
 export interface ServiceDatabase {
@@ -431,6 +441,7 @@ export interface ServiceDatabase {
   addProject(project: Project): void;
   removeProject(id: string): void;
   insertRun(run: RunRow): void;
+  /** Writes status, model, update time, totals and forwarding. */
   updateRun(run: RunRow): void;
   /**
    * Newest first. With `visibleTo`, only that user's runs and the runs of tasks (the board is shared);
@@ -448,7 +459,7 @@ export interface ServiceDatabase {
    */
   interruptLiveRuns(at: string): string[];
   insertChat(chat: ChatRow): void;
-  /** Writes title, model, account, folder, update time and totals. */
+  /** Writes title, model, account, folder, update time, totals and forwarding. */
   updateChat(chat: ChatRow): void;
   getChat(id: string): ChatRow | undefined;
   /** Newest message first; with `userId`, only that user's chats. */
@@ -599,12 +610,13 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const deleteProject = db.query("DELETE FROM projects WHERE id = $id");
   const insertRun = db.query(
-    `INSERT INTO runs (id, workspace_id, cwd, engine, owner_user_id, machine_id, title, status, model, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
+    `INSERT INTO runs (id, workspace_id, cwd, engine, owner_user_id, machine_id, title, status, model, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward)
+     VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward)`,
   );
   const updateRun = db.query(
     `UPDATE runs SET status = $status, model = $model, updated_at = $updatedAt, input_tokens = $inputTokens,
-       output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate WHERE id = $id`,
+       output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate, forward = $forward
+     WHERE id = $id`,
   );
   const listRuns = db.query<RunRecord, [number]>("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?");
   const listVisibleRuns = db.query<RunRecord, [string, number]>(
@@ -646,6 +658,7 @@ export function openDatabase(path: string): ServiceDatabase {
     output_tokens: number;
     cost_usd: number;
     cost_is_estimate: number;
+    forward: number;
   }
   const toChatRow = (c: ChatRecord): ChatRow => ({
     id: c.id,
@@ -660,20 +673,23 @@ export function openDatabase(path: string): ServiceDatabase {
     outputTokens: c.output_tokens,
     costUsd: c.cost_usd,
     costIsEstimate: c.cost_is_estimate === 1,
+    forward: c.forward === 1,
   });
   const chatParams = (chat: ChatRow) => ({
     ...chat,
     accountId: chat.accountId ?? null,
     cwd: chat.cwd ?? null,
     costIsEstimate: chat.costIsEstimate ? 1 : 0,
+    forward: chat.forward ? 1 : 0,
   });
   const insertChat = db.query(
-    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
+    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward)
+     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward)`,
   );
   const updateChat = db.query(
     `UPDATE chats SET title = $title, model = $model, account_id = $accountId, cwd = $cwd, updated_at = $updatedAt,
-       input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate
+       input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate,
+       forward = $forward
      WHERE id = $id`,
   );
   const getChat = db.query<ChatRecord, [string]>("SELECT * FROM chats WHERE id = ?");
@@ -938,6 +954,7 @@ export function openDatabase(path: string): ServiceDatabase {
     machineId: run.machineId ?? null,
     model: run.model ?? null,
     costIsEstimate: run.costIsEstimate ? 1 : 0,
+    forward: run.forward ? 1 : 0,
   });
 
   interface TaskRecord {

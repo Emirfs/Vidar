@@ -55,10 +55,12 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   run_reply_question: "member",
   run_undo: "member",
   run_stop: "member",
+  run_forward: "member",
   chat_create: "member",
   chat_send: "member",
   chat_stop: "member",
   chat_rename: "member",
+  chat_forward: "member",
   chat_delete: "member",
   chat_answer: "member",
   chat_reply_question: "member",
@@ -96,6 +98,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   gateway_test: "owner",
   gateway_notify: "owner",
   gateway_voice_replies: "owner",
+  gateway_forward_default: "owner",
   whatsapp_connect: "owner",
   whatsapp_remove: "owner",
   voice_set: "owner",
@@ -253,6 +256,7 @@ export class Team {
       case "run_answer":
       case "run_reply_question":
       case "run_undo":
+      case "run_forward":
       case "run_stop": {
         const run = this.#db.getRun(request.runId);
         if (run && run.ownerUserId !== actor.userId)
@@ -272,6 +276,7 @@ export class Team {
       case "chat_open":
       case "chat_stop":
       case "chat_rename":
+      case "chat_forward":
       case "chat_delete":
       case "chat_answer":
       case "chat_reply_question":

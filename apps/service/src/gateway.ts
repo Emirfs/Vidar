@@ -1,11 +1,11 @@
 /**
  * What a gateway says and hears, whatever the platform. The service hands every gateway each run event,
  * chat message and new inbox item; `Gateway` decides what the owner is told (approvals and questions with
- * choices, finished and failed runs and chats, task and schedule results, budgets) and what the owner's
- * messages do (`/status`, `/runs`, `/stop`, `/ask`, `/new`, plain text and voice notes to a chat of the
- * gateway's own). The platform behind it is a `Messenger` (packages/gateways): Telegram shows choices as
- * buttons and edits a growing answer in place; WhatsApp numbers the choices ("1 = Allow, 2 = Deny") and sends
- * the answer once it is done.
+ * choices, finished and failed runs and chats that are forwarded, task and schedule results, budgets) and
+ * what the owner's messages do (`/status`, `/runs`, `/stop`, `/ask`, `/new`, plain text and voice notes to a
+ * chat of the gateway's own). The platform behind it is a `Messenger` (packages/gateways): Telegram shows
+ * choices as buttons and edits a growing answer in place; WhatsApp numbers the choices ("1 = Allow, 2 =
+ * Deny") and sends the answer once it is done.
  */
 import { type Choices, excerpt, type Messenger, StreamedReply } from "@cockpit/gateways";
 import {
@@ -52,6 +52,19 @@ const ITEM_SWITCH: Record<InboxKind, keyof GatewayNotify | undefined> = {
   budget: "budgets",
   approval: undefined,
 };
+
+/** The `gateways` row of the one setting every gateway shares: whether new runs and chats are forwarded. */
+const FORWARDING_ID = "forwarding";
+
+/** Whether new runs and chats are sent to the gateways; on until the owner turns it off. */
+export function readForwardByDefault(db: ServiceDatabase): boolean {
+  const stored = (db.getGatewayConfig(FORWARDING_ID) ?? {}) as { byDefault?: unknown };
+  return stored.byDefault !== false;
+}
+
+export function saveForwardByDefault(db: ServiceDatabase, forward: boolean): void {
+  db.setGatewayConfig(FORWARDING_ID, { byDefault: forward });
+}
 
 export const COMMANDS = [
   { command: "status", description: "Service, live runs and chats, today's spend" },
@@ -363,6 +376,8 @@ export class Gateway {
     if (!turn) return;
     this.#turns.delete(chatId);
     if (stream || !this.#settings.notify.finished || this.#services.scheduler.watches(chatId)) return;
+    // The gateway's own chat is its conversation: its answers come here whatever its flag says.
+    if (chatId !== this.#settings.chatId && !this.#services.chats.forwards(chatId)) return;
     const title = this.#services.db.getChat(chatId)?.title ?? "Chat";
     void this.send(
       turn.error
@@ -495,8 +510,13 @@ export class Gateway {
     if (FINAL_STATUSES.includes(status)) this.#settleAll("run", runId, "The run ended.");
     if (status === "done" || status === "cancelled" || status === "interrupted") return;
     // A schedule's or a task's run is reported by that schedule's or task's inbox item.
-    const { scheduler, db } = this.#services;
-    if (!this.#settings.notify.finished || scheduler.watches(runId) || db.taskForRun(runId) !== undefined)
+    const { scheduler, db, runs } = this.#services;
+    if (
+      !this.#settings.notify.finished ||
+      !runs.forwards(runId) ||
+      scheduler.watches(runId) ||
+      db.taskForRun(runId) !== undefined
+    )
       return;
     const title = db.getRun(runId)?.title ?? "Run";
     void this.send(
@@ -673,6 +693,8 @@ export class Gateway {
         model: source.model,
         text,
         ...(source.accountId ? { accountId: source.accountId } : {}),
+        // What is written from the gateway is answered there, whatever the default for new chats.
+        forward: true,
       });
       // The new chat started working inside `create`.
       stream.working = true;

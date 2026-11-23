@@ -25,7 +25,7 @@ import { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { Devices } from "./devices.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
-import type { GatewayServices } from "./gateway.ts";
+import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
 import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
@@ -144,6 +144,8 @@ export function startService({
     reason: "Checking…",
   }));
   let repositories = findRepositories(projectRoots);
+  /** What new runs and chats start with: sent to the gateways or not (`gateway_forward_default`). */
+  let forwardByDefault = readForwardByDefault(db);
 
   const status = (): ServiceStatus => ({
     serviceVersion: version,
@@ -203,6 +205,7 @@ export function startService({
         ? whatsappView
         : { state: whatsappView.state, selfChat: false, notify: whatsappView.notify, voiceReplies: false },
       voice: voice.view(),
+      forwardByDefault,
       tasks: tasks.views(),
       inbox: inbox.items(actor.userId),
       inboxUnread: inbox.unread(actor.userId),
@@ -306,6 +309,7 @@ export function startService({
       changed: publishState,
     },
     homeDir,
+    () => forwardByDefault,
     machines,
   );
 
@@ -339,6 +343,7 @@ export function startService({
       changed: publishState,
     },
     homeDir,
+    () => forwardByDefault,
   );
 
   const inbox = new Inbox(
@@ -481,6 +486,9 @@ export function startService({
       case "run_undo":
         await runs.undo(request.runId, request.checkpointId);
         return undefined;
+      case "run_forward":
+        runs.setForward(request.runId, request.forward);
+        return undefined;
       case "run_stop":
         await runs.stop(request.runId);
         return undefined;
@@ -553,6 +561,9 @@ export function startService({
       case "chat_rename":
         chats.rename(request.chatId, request.title);
         return undefined;
+      case "chat_forward":
+        chats.setForward(request.chatId, request.forward);
+        return undefined;
       case "chat_delete":
         await chats.delete(request.chatId);
         return undefined;
@@ -603,6 +614,11 @@ export function startService({
         return undefined;
       case "gateway_voice_replies":
         channel(request.gateway).setVoiceReplies(request.on);
+        return undefined;
+      case "gateway_forward_default":
+        forwardByDefault = request.forward;
+        saveForwardByDefault(db, forwardByDefault);
+        publishState();
         return undefined;
       case "whatsapp_connect":
         await whatsapp.connect(request.connect);

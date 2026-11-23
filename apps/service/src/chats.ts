@@ -85,6 +85,8 @@ export class ChatManager {
     private readonly listener: ChatListener,
     /** Where a chat works when no folder is chosen. */
     private readonly homeDir: string,
+    /** Whether a new chat is sent to the gateways when its creator does not say. */
+    private readonly forwardByDefault: () => boolean,
   ) {}
 
   /** Starts a chat for `ownerUserId` (the owner when omitted); returns its id. */
@@ -94,6 +96,7 @@ export class ChatManager {
     cwd?: string;
     text: string;
     ownerUserId?: string;
+    forward?: boolean;
   }): string {
     const model = params.model.trim();
     checkModel(model);
@@ -112,6 +115,7 @@ export class ChatManager {
       outputTokens: 0,
       costUsd: 0,
       costIsEstimate: false,
+      forward: params.forward ?? this.forwardByDefault(),
     };
     this.db.insertChat(row);
     this.#ask(this.#start(row), params.text);
@@ -209,6 +213,14 @@ export class ChatManager {
     this.listener.changed();
   }
 
+  /** Sends the chat's answers to the gateways, or stops doing so. */
+  setForward(chatId: string, forward: boolean): void {
+    const row = this.#row(chatId);
+    row.forward = forward;
+    this.db.updateChat(row);
+    this.listener.changed();
+  }
+
   async delete(chatId: string): Promise<void> {
     this.#row(chatId);
     const session = this.#sessions.get(chatId);
@@ -240,6 +252,11 @@ export class ChatManager {
   /** Whose chat it is; undefined for an unknown id. */
   ownerOf(chatId: string): string | undefined {
     return (this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId))?.ownerUserId;
+  }
+
+  /** Whether the chat's answers go to the gateways; false for an unknown id. */
+  forwards(chatId: string): boolean {
+    return (this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId))?.forward ?? false;
   }
 
   /** A removed user's live chats pass to `to`, as their stored rows already did. */

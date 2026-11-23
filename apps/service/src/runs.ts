@@ -40,7 +40,10 @@ export interface MachineEngines {
   engine(machineId: string, engineId: EngineId): { engine: Engine; homeDir: string };
 }
 
-/** What a new run needs; `ownerUserId` is the owner when omitted, `machineId` this computer. */
+/**
+ * What a new run needs; `ownerUserId` is the owner when omitted, `machineId` this computer, `forward` the
+ * gateways' default for new conversations.
+ */
 export interface RunParams {
   cwd?: string;
   projectId?: string;
@@ -50,6 +53,7 @@ export interface RunParams {
   accountId?: string;
   ownerUserId?: string;
   machineId?: string;
+  forward?: boolean;
 }
 
 /**
@@ -66,6 +70,8 @@ export class RunManager {
     private readonly listener: RunListener,
     /** Where a run starts when neither a folder nor a project is given. */
     private readonly homeDir: string,
+    /** Whether a new run is sent to the gateways when its starter does not say. */
+    private readonly forwardByDefault: () => boolean,
     private readonly machines?: MachineEngines,
   ) {
     this.#engines = new Map(engines.map((engine) => [engine.id, engine]));
@@ -109,6 +115,7 @@ export class RunManager {
       outputTokens: 0,
       costUsd: 0,
       costIsEstimate: false,
+      forward: params.forward ?? this.forwardByDefault(),
     };
     this.db.insertRun(row);
     const live: LiveRun = {
@@ -200,6 +207,20 @@ export class RunManager {
   /** Who started a run, live or stored; undefined for an unknown id. */
   ownerOf(runId: string): string | undefined {
     return (this.#live.get(runId)?.row ?? this.db.getRun(runId))?.ownerUserId;
+  }
+
+  /** Whether the run's answers and finish go to the gateways; false for an unknown id. */
+  forwards(runId: string): boolean {
+    return (this.#live.get(runId)?.row ?? this.db.getRun(runId))?.forward ?? false;
+  }
+
+  /** Sends the run's answers and finish to the gateways, or stops doing so; live or ended. */
+  setForward(runId: string, forward: boolean): void {
+    const row = this.#live.get(runId)?.row ?? this.db.getRun(runId);
+    if (!row) throw new RequestError("This run no longer exists.");
+    row.forward = forward;
+    this.db.updateRun(row);
+    this.listener.changed();
   }
 
   /** A removed user's live runs pass to `to`, as their stored rows already did. */

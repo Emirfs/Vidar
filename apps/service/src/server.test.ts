@@ -55,7 +55,7 @@ test("hello is answered with welcome and the workspace state", async () => {
   client.send(hello);
   expect(await client.next("welcome")).toMatchObject({
     protocolVersion: PROTOCOL_VERSION,
-    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 12, workspaces: 1 } },
+    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 13, workspaces: 1 } },
   });
   expect((await client.next("state")).state).toMatchObject({ projects: [], runs: [] });
   client.close();
@@ -261,6 +261,7 @@ test("runs that were live when the service stopped come back as interrupted", ()
     outputTokens: 0,
     costUsd: 0,
     costIsEstimate: false,
+    forward: true,
   });
   first.close();
 

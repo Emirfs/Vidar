@@ -6,7 +6,7 @@ import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { BoardPage } from "./BoardPage.tsx";
-import { ChatPane, NewConversation } from "./Conversations.tsx";
+import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
 import { DocPane } from "./DocView.tsx";
 import { docFolder, docName } from "./docPath.ts";
 import { GatewaysPage } from "./GatewaysPage.tsx";
@@ -365,6 +365,7 @@ function Pane({
         <span className="pane-title">{info.title}</span>
         {info.meta && <span className="pane-meta">{info.meta}</span>}
         <div className="pane-actions">
+          <ForwardButton view={leaf.view} />
           <IconButton label="Split right" combo="mod+d" onClick={() => actions.split(tab, leaf.id, "row")}>
             <SplitRightIcon />
           </IconButton>

@@ -1,4 +1,5 @@
 import {
+  type ChatSummary,
   type EngineId,
   FINAL_STATUSES,
   type RunStatus,
@@ -8,7 +9,7 @@ import {
   type WorkspaceState,
 } from "@cockpit/protocol";
 import { useCallback, useEffect, useState } from "react";
-import type { Ack } from "./store.tsx";
+import type { Ack, Request } from "./store.tsx";
 
 export const ENGINE_LABEL: Record<EngineId, string> = {
   cockpit: "cockpit",
@@ -120,6 +121,26 @@ export function userName(userId: string | undefined, workspace: WorkspaceState |
 
 /** More than one person uses this cockpit: owners and assignees are worth showing. */
 export const isTeam = (workspace: WorkspaceState | undefined) => (workspace?.team.users.length ?? 0) > 1;
+
+/** A chat or an agent run: what the conversation list shows side by side. */
+export type Session = { kind: "chat"; item: ChatSummary } | { kind: "run"; item: RunSummary };
+
+/** The forward toggle's name, in its tooltip: the same words in the header, menus and Ctrl+K. */
+export const FORWARD_LABEL = "Send to Telegram/WhatsApp";
+
+/**
+ * A Telegram or WhatsApp chat is paired, so forwarding a conversation changes something. Gateway owners
+ * are shown to the computer's owner only, which suits: gateways hear only the owner's conversations.
+ */
+export const gatewayPaired = (workspace: WorkspaceState | undefined) =>
+  Boolean(workspace?.telegram.owner || workspace?.whatsapp.owner || workspace?.whatsapp.selfChat);
+
+/** Turns sending a chat's or run's answers to the paired gateways on when it is off, and off when on. */
+export function toggleForward({ kind, item }: Session): Request {
+  return kind === "chat"
+    ? { type: "chat_forward", chatId: item.id, forward: !item.forward }
+    : { type: "run_forward", runId: item.id, forward: !item.forward };
+}
 
 /**
  * The machine a run or task works on: this computer or a joined worker. Only the owner picks one, and only

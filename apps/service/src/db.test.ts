@@ -79,7 +79,8 @@ test("upgrading to team mode makes everything so far the owner's, and removing a
   expect(db.listUsers()).toEqual([
     { id: "owner", name: "Owner", role: "owner", createdAt: expect.any(String) },
   ]);
-  expect(db.listRuns(10)).toMatchObject([{ id: "r", ownerUserId: "owner" }]);
+  // Runs from before forwarding keep reaching the gateways.
+  expect(db.listRuns(10)).toMatchObject([{ id: "r", ownerUserId: "owner", forward: true }]);
   expect(db.listDevices()).toMatchObject([{ id: "d", userId: "owner" }]);
 
   db.addUser({ id: "ana", name: "Ana", role: "member", createdAt: "2026-11-02T00:00:00.000Z" });
@@ -103,6 +104,7 @@ test("upgrading to team mode makes everything so far the owner's, and removing a
     outputTokens: 0,
     costUsd: 0,
     costIsEstimate: false,
+    forward: false,
   });
   expect(db.listRuns(10, "ana").map((r) => r.id)).toEqual(["r2"]);
   expect(db.removeUser("ana")).toEqual(["d2"]);

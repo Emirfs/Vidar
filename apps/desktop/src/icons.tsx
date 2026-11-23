@@ -202,6 +202,13 @@ export const PhoneIcon = () => (
   </Icon>
 );
 
+/** A paper plane: the conversation is sent on to Telegram and WhatsApp. */
+export const SendIcon = () => (
+  <Icon>
+    <path d="M14 2L2 6.5 7 9l2.5 5zM14 2L7 9" />
+  </Icon>
+);
+
 export const RemoteIcon = () => (
   <Icon>
     <rect x="4.5" y="1.75" width="7" height="12.5" rx="1.5" />

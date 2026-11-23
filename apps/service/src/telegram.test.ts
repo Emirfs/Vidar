@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeTelegram } from "@cockpit/gateways/testing";
 import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@cockpit/llm";
+import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
+import type { WorkspaceState } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { TOKEN_SECRET } from "./telegram.ts";
@@ -58,6 +60,23 @@ async function paired() {
 
 const sentTo = (chatId: number, find: (text: string) => boolean) => () =>
   telegram.sentTo(chatId).find((m) => find(m.text));
+
+const chatIn = (frame: { state: WorkspaceState }, chatId: string) =>
+  frame.state.chats.find((c) => c.id === chatId);
+
+/** The chat finished a turn: idle with that turn's tokens counted (an agent coming up is idle before it works). */
+const answered = (frame: { state: WorkspaceState }, chatId: string, tokensBefore = 0) => {
+  const chat = chatIn(frame, chatId);
+  return chat?.status === "idle" && chat.outputTokens > tokensBefore;
+};
+
+/** Sends the test message and waits for it: anything the gateway sent before it has arrived by then. */
+async function barrier(client: { request(frame: Record<string, unknown>): Promise<unknown> }) {
+  const isTest = (m: { text: string }) => m.text.startsWith("Test message from cockpit");
+  const before = telegram.sentTo(owner.id).filter(isTest).length;
+  await client.request({ type: "gateway_test", gateway: "telegram" });
+  await telegram.waitFor(() => (telegram.sentTo(owner.id).filter(isTest).length > before ? true : undefined));
+}
 
 test("the token is checked with Telegram, kept in the credential store, never in the state", async () => {
   const client = await connect(service.port);
@@ -232,5 +251,107 @@ test("a task's result reaches the paired chat instead of the run's own message, 
   await client.request({ type: "gateway_test", gateway: "telegram" });
   await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Test message from cockpit")));
   expect(telegram.sentTo(owner.id).filter((m) => m.text.includes("Quiet one"))).toHaveLength(0);
+  client.close();
+});
+
+test("new chats and runs take the gateways' default for forwarding", async () => {
+  const client = await connect(service.port);
+  client.send(hello);
+  expect((await client.next("state")).state.forwardByDefault).toBe(true);
+  const on = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "on" }))
+    .createdId as string;
+  expect(chatIn(await client.next("state", (s) => chatIn(s, on) !== undefined), on)?.forward).toBe(true);
+
+  expect(await client.request({ type: "gateway_forward_default", forward: false })).toMatchObject({
+    ok: true,
+  });
+  await client.next("state", (s) => !s.state.forwardByDefault);
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "off" }))
+    .createdId as string;
+  const runId = (await client.request({ type: "run_start", engine: "claude", prompt: "off" })).createdId;
+  const state = await client.next(
+    "state",
+    (s) => chatIn(s, chatId) !== undefined && s.state.runs.some((r) => r.id === runId),
+  );
+  expect(chatIn(state, chatId)?.forward).toBe(false);
+  expect(state.state.runs.find((r) => r.id === runId)?.forward).toBe(false);
+  // Chats from before keep theirs.
+  expect(chatIn(state, on)?.forward).toBe(true);
+  client.close();
+});
+
+test("a chat's answers reach Telegram only while the chat is forwarded", async () => {
+  const client = await paired();
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "first" }))
+    .createdId as string;
+  await telegram.waitFor(sentTo(owner.id, (t) => t === 'Chat "first" answered:\n\necho: first (1)'));
+
+  expect(await client.request({ type: "chat_forward", chatId, forward: false })).toMatchObject({ ok: true });
+  const off = chatIn(await client.next("state", (s) => chatIn(s, chatId)?.forward === false), chatId);
+  await client.request({ type: "chat_send", chatId, text: "second" });
+  await client.next("state", (s) => answered(s, chatId, off?.outputTokens));
+  await barrier(client);
+  expect(telegram.sentTo(owner.id).filter((m) => m.text.includes("echo: second"))).toEqual([]);
+
+  await client.request({ type: "chat_forward", chatId, forward: true });
+  await client.request({ type: "chat_send", chatId, text: "third" });
+  await telegram.waitFor(sentTo(owner.id, (t) => t === 'Chat "first" answered:\n\necho: third (5)'));
+  client.close();
+});
+
+test("the gateway's own chat is answered on Telegram even when it is not forwarded", async () => {
+  const client = await paired();
+  await client.request({ type: "gateway_forward_default", forward: false });
+  // A chat to take the model from.
+  await client.request({ type: "chat_create", model: "fake/echo-1", text: "first" });
+  telegram.say(owner, "hello");
+  const frame = await client.next("state", (s) =>
+    s.state.chats.some((c) => c.title === "hello" && answered(s, c.id)),
+  );
+  const own = frame.state.chats.find((c) => c.title === "hello");
+  // Written from Telegram, so forwarded whatever the default.
+  expect(own?.forward).toBe(true);
+  const chatId = own?.id as string;
+
+  await client.request({ type: "chat_forward", chatId, forward: false });
+  await client.next("state", (s) => chatIn(s, chatId)?.forward === false);
+  await client.request({ type: "chat_send", chatId, text: "From the app" });
+  await telegram.waitFor(sentTo(owner.id, (t) => t === 'Chat "hello" answered:\n\necho: From the app (3)'));
+  client.close();
+});
+
+test("approvals of conversations that are not forwarded still reach Telegram, their answers do not", async () => {
+  const client = await paired();
+  await client.request({ type: "gateway_forward_default", forward: false });
+  model.script.push(
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "x\n" }, { id: "w1" })),
+  );
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "Write it" }))
+    .createdId as string;
+  const chatCard = await telegram.waitFor(() =>
+    telegram.sentTo(owner.id).find((m) => m.keyboard.length > 0 && m.text.startsWith('Chat "Write it"')),
+  );
+  expect(chatCard.text).toStartWith('Chat "Write it" needs approval:\nwrite: ');
+  const waiting = await client.next("state", (s) => chatIn(s, chatId)?.status === "waiting");
+  expect(chatIn(waiting, chatId)?.forward).toBe(false);
+  telegram.press(owner, chatCard.messageId, chatCard.keyboard[0]?.[0]?.callback_data ?? "");
+  await client.next("state", (s) => answered(s, chatId));
+
+  const runId = (await client.request({ type: "run_start", engine: "claude", prompt: "Deploy it" }))
+    .createdId;
+  const runCard = await telegram.waitFor(() =>
+    telegram.sentTo(owner.id).find((m) => m.keyboard.length > 0 && m.text.startsWith('Run "Deploy it"')),
+  );
+  expect(runCard.text).toBe('Run "Deploy it" needs approval:\nBash: echo hi');
+  await client.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "waiting");
+  telegram.press(owner, runCard.messageId, runCard.keyboard[0]?.[0]?.callback_data ?? "");
+  await client.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");
+
+  await barrier(client);
+  expect(
+    telegram
+      .sentTo(owner.id)
+      .filter((m) => m.text.includes("answered:") || m.text.includes("finished its turn")),
+  ).toEqual([]);
   client.close();
 });

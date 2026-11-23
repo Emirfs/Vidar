@@ -49,7 +49,7 @@ import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf }
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { ServiceProvider, useStore } from "./store.tsx";
 import { TaskDialog } from "./TaskDialog.tsx";
-import { folderLabel, isLive, needsYou, TASK_STATUS_LABEL } from "./ui.tsx";
+import { folderLabel, gatewayPaired, isLive, needsYou, TASK_STATUS_LABEL, toggleForward } from "./ui.tsx";
 import { CLOSE_COMBO, NEW_TAB_COMBO, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
 type Theme = "light" | "dark";
@@ -565,6 +565,15 @@ function Shell() {
         title: "WhatsApp: send a test message",
         run: () => void request({ type: "gateway_test", gateway: "whatsapp" }),
       });
+    const paired = gatewayPaired(workspace);
+    if (paired)
+      list.push({
+        id: "forward-default",
+        title: workspace?.forwardByDefault
+          ? "Gateways: stop sending new conversations to Telegram/WhatsApp"
+          : "Gateways: send new conversations to Telegram/WhatsApp",
+        run: () => void request({ type: "gateway_forward_default", forward: !workspace?.forwardByDefault }),
+      });
     if (workspace?.voice.speechToText.state === "not_downloaded")
       list.push({
         id: "voice-download",
@@ -634,6 +643,14 @@ function Shell() {
           run: () =>
             void request({ type: "run_undo", runId: currentRun.id, checkpointId: checkpoint.checkpointId }),
         });
+      if (paired)
+        list.push({
+          id: "forward",
+          title: currentRun.forward
+            ? "Stop sending this run to Telegram/WhatsApp"
+            : "Send this run to Telegram/WhatsApp",
+          run: () => void request(toggleForward({ kind: "run", item: currentRun })),
+        });
       if (isLive(currentRun))
         list.push({
           id: "stop",
@@ -661,6 +678,14 @@ function Shell() {
           id: "chat-stop",
           title: "Stop this turn",
           run: () => void request({ type: "chat_stop", chatId: currentChat.id }),
+        });
+      if (paired)
+        list.push({
+          id: "forward",
+          title: currentChat.forward
+            ? "Stop sending this chat to Telegram/WhatsApp"
+            : "Send this chat to Telegram/WhatsApp",
+          run: () => void request(toggleForward({ kind: "chat", item: currentChat })),
         });
       list.push(
         { id: "chat-rename", title: "Rename this chat", run: () => setRenamingChat(currentChat.id) },

@@ -25,6 +25,8 @@ export const ChatSummary = z.object({
   cwd: z.string(),
   /** The user whose chat it is; nobody else sees it, except the owner. */
   ownerUserId: z.string(),
+  /** Its answers are sent to the paired gateways (`chat_forward`); approvals and questions go either way. */
+  forward: z.boolean(),
   status: ChatStatus,
   createdAt: z.iso.datetime(),
   /** Time of the last message; the chat list is ordered by it. */
