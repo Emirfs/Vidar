@@ -186,7 +186,7 @@ _Avoid_: server mode, public mode
 
 **Device**:
 A phone, tablet or other computer paired for remote access with a one-time code. It belongs to one user and acts with that user's role. It holds its own token (the service keeps only a hash), appears in the device list with when it was last seen, and can be revoked. It can do what its user's role allows except manage remote access, the team or machines.
-_Avoid_: client (a client is any connection, the desktop app included), session, user
+_Avoid_: client (a client is any connection, the desktop app included), session, user. Not an ESP device.
 
 **Device token**:
 The long random secret a device got when it paired, sent with every request to remote access (a cookie in browsers).
@@ -250,3 +250,21 @@ Replacing older messages of a long run with a summary so it fits the model's con
 
 **Anchor**:
 A line number plus a short hash of the line (`12#a3f`) that `read` shows and `edit` uses, so an edit never lands on a line that changed.
+
+## Devices
+
+**ESP device**:
+An internet-connected board (an ESP32, e.g. a field-device) that cockpit reads and controls through public MQTT brokers with end-to-end encrypted messages (device protocol v1). It has an id, a label and aliases, a 32-byte key kept in the credential store, and is online while it sent anything in the last 150 s. Called just "device" on the Devices page and in the agent's tools.
+_Avoid_: box, board (in UI text), IoT device; "device" alone where it could mean a paired phone
+
+**Device protocol v1**:
+How an ESP device and cockpit talk: field-device's wire protocol, unchanged (`docs/devices/protocol-v1.md`).
+_Avoid_: field protocol, MQTT protocol
+
+**Device topic**:
+An ESP device's own topic in the paired Telegram chat. What the owner writes there goes to the device's chat; that chat's answers, approvals and the device's news come back there.
+_Avoid_: thread, device group
+
+**Device chat**:
+The cockpit chat that belongs to one ESP device: started by the first message in its device topic, its agent told which device it is about.
+_Avoid_: device session

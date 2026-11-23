@@ -326,3 +326,37 @@ section field. A new page kind would have needed a protocol change and a layout 
    keyboard. The model picker lists the last used model first and holds the account choice. The same
    chips appear in a chat's composer. localStorage keys and request shapes did not change.
 5. ✓ Learn note: "How is the app's navigation organised?".
+
+## Built: ESP devices over MQTT (added at the user's request; real-board demo pending)
+
+Every item below is built and tested against a fake MQTT broker on a local port, a fake board that speaks
+the firmware's side of the envelope, the scripted model and the fake Telegram API. Not checked against the
+user's real boards: nothing was sent to them, and listening needs their keys. Still to show: a real
+field-device board online in cockpit through the public brokers, a status read, an approved write, and its
+Telegram topic answering from the phone.
+
+Design decision: cockpit speaks field-device's cloud protocol as device protocol v1, over the same public
+brokers with end-to-end AES-GCM, instead of a connection to cockpit's remote listener (ADR 0017). Protocol
+v17, schema v14 (`esp_devices`).
+
+1. ✓ `packages/devices`: own MQTT 3.1.1 client over `node:tls` (CONNECT, SUBSCRIBE, PUBLISH QoS 0, PINGREQ,
+   reconnect with backoff), connections to both brokers at once, the v1 envelope (AES-256-GCM, topic as
+   additional data) byte for byte with the Python host (tested against a vector its `seal` produced),
+   freshness (±300 s, strictly increasing `seq`, persisted across restarts), request/reply by `id` with a
+   timeout, the firmware's command list and which commands only read.
+2. ✓ `DeviceManager` (`apps/service/src/esp-devices.ts`): devices in `esp_devices`, keys in the credential
+   store under `device:<id>`; add with a key, import a field-device `devices.json` (keys straight to the
+   credential store), generate a new id and key (shown once), rename, remove, send a command; online while
+   a message arrived within 150 s, a watchdog for offline; `state.devices` and `device_event` for the
+   owner. Connects only while a device exists.
+3. ✓ Agent tools (cockpit's own engine, owner's chats): `device_list`, `device_status`, `device_command`,
+   `device_display`; reads run freely, anything else asks for approval in the app or on Telegram.
+4. ✓ Telegram topics: `createForumTopic` and `message_thread_id` in `packages/gateways`; one topic per device
+   in the paired chat, each its own gateway on the device's chat (created by the first message there, its
+   system prompt naming the device); online, offline and USB news posted there and noted in that chat.
+   Without the bot's threaded mode, news goes to the main chat with a `[label]` prefix and the Gateways
+   view says why. WhatsApp: no topics, no device news.
+5. ✓ Desktop: the store keeps `state.devices` and recent `device_event`s, and the Telegram card says when
+   device topics are unavailable; the Devices page comes with the redesigned sidebar.
+6. ✓ ADR 0017; `docs/devices/protocol-v1.md`; learn note "How does an ESP board talk to cockpit?".
+7. Out of scope this round: OTA updates, the camera, the arm, Wi-Fi changes and STM bootloader updates.
