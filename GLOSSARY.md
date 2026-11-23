@@ -51,8 +51,11 @@ A pluggable agent implementation that executes runs: Claude Code, omp, or cockpi
 _Avoid_: runtime, backend, agent (when the implementation is meant)
 
 **Run**:
-One execution of an engine on a prompt in a folder, from start to finish. Its events and usage belong to it.
+A conversation with one engine in one folder, started by a prompt. It never ends (ADR 0018): every status but the busy ones (starting, working, waiting) takes the next message, and the service resumes the run's engine when it was released. Its events and usage belong to it. In the app it reads as a conversation with an agent.
 _Avoid_: session, job, execution
+
+**Release (a run's engine)**:
+Ending a run's engine process while the run stays: after ten minutes at rest, when its turn fails, when the service stops, or after a scheduled run's turn. The next message resumes the run with a new engine.
 
 **Conversation**:
 Anything in the conversation list: a chat or a run. Not a stored entity of its own.

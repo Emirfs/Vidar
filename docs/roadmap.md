@@ -370,3 +370,25 @@ v17, schema v14 (`esp_devices`).
    a split pane.
 7. ✓ ADR 0017; `docs/devices/protocol-v1.md`; learn note "How does an ESP board talk to cockpit?".
 8. Out of scope this round: OTA updates, the camera, the arm, Wi-Fi changes and STM bootloader updates.
+
+## Built: Runs never end, and a run reads like a chat (added at the user's request)
+
+The user asked why runs could be finished at all and why a finished or restarted run could never be
+reached again, and found the boxed run view uglier than chats.
+
+1. ✓ Protocol v18: `FINAL_STATUSES` gives way to `BUSY_STATUSES`/`isBusy`; every other status takes
+   `run_send`. `run_stop` ends only a turn. `RunSummary.undoable`; worker `run_start` gains `resume`.
+2. ✓ `RunManager` keeps engines loaded while they work and ten minutes at rest, releases them on failure,
+   on service stop and after a scheduled run's turn, and resumes the run on the next message (ADR 0018).
+   Schema v15: `runs.requested_model`, `account_id`, `session`, table `run_context`.
+3. ✓ Resume per engine: Claude Code via the SDK's `resume` and its `session_id`; omp keeps its session and
+   starts with `--resume <sessionFile>`; cockpit's engine rebuilds its history from `run_context`. Runs from
+   before get their messages retold. Forwarded runs resume on their worker under the same id; sending while
+   it is offline is refused with a clear message.
+4. ✓ Tasks keep their run (a follow-up is the task's next turn), schedules release instead of finishing,
+   gateways `/runs` and `/stop` work on turns, the inbox settles asks when a turn ends.
+5. ✓ Run view in the chat design with one shared `Composer` (always shown, Stop while busy), slim pane
+   header with a status dot, raw output behind an icon, expired approval/question cards; Finish run removed.
+6. ✓ ADR 0018, learn note "How does a run work?", CONTEXT, GLOSSARY.
+7. Not done: the browser screenshots against a throwaway service (both themes, a narrow split, an old
+   finished run) are still to be taken.

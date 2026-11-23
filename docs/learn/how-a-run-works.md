@@ -1,7 +1,8 @@
 # How does a run work?
 
-A **run** is one agent working on one prompt in one folder, from the moment you press Enter until you
-finish or stop it. This note follows one run through the code.
+A **run** is a conversation with one agent (Claude Code, omp or cockpit's own) in one folder. It starts
+with your first prompt and never ends: you can always write to it again, days later or after a restart.
+This note follows one run through the code.
 
 ## 1. You start it
 On the Conversations page you pick an engine (cockpit agent, Claude Code, omp) and a folder, or use the
@@ -56,15 +57,35 @@ stateDiagram-v2
   working --> waiting: needs approval
   waiting --> working: you answer
   working --> idle: turn finished
-  idle --> working: you reply
-  idle --> done: Finish run
   working --> cancelled: Stop
   working --> failed: error
   working --> interrupted: service stopped
+  idle --> starting: you write again
+  cancelled --> starting: you write again
+  failed --> starting: you write again
+  interrupted --> starting: you write again
 ```
-*Waiting* and *idle* both mean "your turn"; that is what the Runs badge and the window title count.
+Only *starting*, *working* and *waiting* are busy (`BUSY_STATUSES`); every other status takes your next
+message. The app shows them as Ready (idle, and `done` in runs from before ADR 0018), Stopped, Failed
+(the last turn) and Paused. Stop ends only the turn in progress; there is no "finish".
 
-## 6. What if the window closes?
-Nothing happens to the run: it belongs to the service. If the **service** stops, the agent
-processes stop with it; on the next start the service marks those runs `interrupted` so the list
-never shows a run as working when nothing is running.
+## 6. The engine comes and goes; the run stays
+An agent process costs memory, so `RunManager` releases a run's engine once it has been at rest for ten
+minutes, when its turn fails, when the service stops, and right after a scheduled run's turn. The run
+itself stays. When you write again, `RunManager.send` sees no loaded engine and starts a new one with
+`resume` filled in (`RunStart.resume` in `packages/engines/src/types.ts`):
+
+| Engine | How it goes on |
+| --- | --- |
+| Claude Code | The SDK's `session_id` was saved in `runs.session`; the new `query()` gets `resume: <id>` and Claude Code reloads its own transcript |
+| omp | The adapter asked omp for its `sessionFile` after `ready`; the new process starts with `omp --resume <file>` |
+| cockpit | Every change to the agent's conversation was stored in `run_context`; `toModelMessages` rebuilds it, as for chats |
+
+A run on a second PC resumes there, under the same run id; while that PC is offline the service refuses
+the message and says so. What only the old engine knew is gone: an approval or question it was waiting on
+shows as expired, and checkpoints can no longer be undone (`RunSummary.undoable` lists the ones that can).
+
+## 7. What if the window closes?
+Nothing happens to the run: it belongs to the service. If the **service** stops, the agent processes stop
+with it; a turn that was in progress becomes `interrupted` (on the next start if the service died
+without saying so), and your next message picks the conversation up again.
