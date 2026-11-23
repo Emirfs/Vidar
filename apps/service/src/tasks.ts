@@ -9,9 +9,9 @@
 import { excerpt } from "@cockpit/gateways";
 import {
   type EngineId,
+  isBusy,
   OWNER_USER_ID,
   type RunEvent,
-  type RunStatus,
   type Task,
   type TaskPriority,
   type TaskStatus,
@@ -21,9 +21,6 @@ import type { ServiceDatabase, TaskRow } from "./db.ts";
 import { DETAIL_CHARS, type Inbox } from "./inbox.ts";
 import { projectFor, resolveFolder } from "./projects.ts";
 import { RequestError, type RunParams } from "./runs.ts";
-
-/** Run statuses in which a run is still on its turn: a second one is not started next to it. */
-const BUSY: readonly RunStatus[] = ["starting", "working", "waiting"];
 
 /** What a task can do: the service's run manager. */
 export interface TaskActions {
@@ -150,7 +147,8 @@ export class TaskManager {
    */
   start(taskId: string, startedBy?: string): string {
     const row = this.#require(taskId);
-    const busy = this.db.listTaskRuns().find((r) => r.taskId === taskId && BUSY.includes(r.status));
+    // A run still on its turn: a second one is not started next to it.
+    const busy = this.db.listTaskRuns().find((r) => r.taskId === taskId && isBusy(r.status));
     if (busy) throw new RequestError("This task's run is still working; open it to follow along.");
     const { task } = row;
     const runId = this.actions.startRun({
@@ -190,7 +188,7 @@ export class TaskManager {
     return { taskId, runId: this.start(taskId) };
   }
 
-  /** Runs that were live when the service last stopped: their tasks go to Review with the reason. */
+  /** Runs that were on a turn when the service last stopped without saying so: their tasks go to Review. */
   interrupted(runIds: readonly string[]): void {
     for (const runId of runIds) {
       const taskId = this.db.taskForRun(runId);
@@ -198,7 +196,7 @@ export class TaskManager {
       if (row?.task.status !== "in_progress") continue;
       this.#report(row, runId, "failed", {
         ...newTurn(row.task.id),
-        error: "The service stopped while this run was live.",
+        error: "The service stopped during this turn.",
       });
     }
   }
@@ -222,7 +220,7 @@ export class TaskManager {
         } else if (turn && (event.status === "failed" || event.status === "interrupted")) {
           if (event.detail && !turn.error) turn.error = event.detail;
           this.#end(runId, turn, "failed");
-        } else if (turn && (event.status === "done" || event.status === "cancelled")) {
+        } else if (turn && event.status === "cancelled") {
           // Stopped by the user before the turn ended: back to Todo, nothing to review.
           this.#turns.delete(runId);
           const row = this.db.getTask(turn.taskId);

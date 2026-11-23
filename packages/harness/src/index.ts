@@ -4,6 +4,7 @@
  * same loop for a chat.
  */
 
-export { type ChatHistoryItem, type ChatStart, startChat, toModelMessages } from "./chat.ts";
+export { type ChatStart, startChat } from "./chat.ts";
+export { type ChatHistoryItem, toModelMessages } from "./conversation.ts";
 export type { DeviceAccess, DeviceListing } from "./devices.ts";
 export { type AgentHandle, type AgentSink, type ConversationChange, createCockpitEngine } from "./engine.ts";

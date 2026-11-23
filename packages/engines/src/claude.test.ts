@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { approvalSummary, ClaudeTranslator, truncate } from "./claude.ts";
+import type { Options, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { RunEvent } from "@cockpit/protocol";
+import {
+  approvalSummary,
+  ClaudeTranslator,
+  createClaudeEngine,
+  type QueryFunction,
+  truncate,
+} from "./claude.ts";
 
 // Trimmed frames recorded from Claude Code 2.1.329 (SDK 0.3.329) on Windows; only the fields the adapter reads.
 const frame = (value: unknown) => value as SDKMessage;
@@ -147,4 +154,120 @@ describe("approvalSummary", () => {
 test("truncate caps tool output", () => {
   expect(truncate("abc", 5)).toBe("abc");
   expect(truncate("abcdefgh", 5)).toBe("abcde\n… [3 more characters]");
+});
+
+/**
+ * A scripted `query`: answers every prompt with init, one text block and a result, under one session id,
+ * and records the options and prompts it got.
+ */
+function scriptedQuery(sessionId: string) {
+  const calls: { options: Options | undefined; prompts: string[] }[] = [];
+  const runQuery = ((params: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
+    const call = { options: params.options, prompts: [] as string[] };
+    calls.push(call);
+    async function* messages(): AsyncGenerator<SDKMessage> {
+      for await (const prompt of params.prompt) {
+        const text = prompt.message.content;
+        call.prompts.push(typeof text === "string" ? text : JSON.stringify(text));
+        yield frame({ ...init, session_id: sessionId });
+        yield frame({
+          type: "assistant",
+          parent_tool_use_id: null,
+          session_id: sessionId,
+          message: { content: [{ type: "text", text: "Done." }] },
+        });
+        yield frame({ ...result({}), session_id: sessionId });
+      }
+    }
+    return Object.assign(messages(), {
+      interrupt: async () => {},
+      close: () => {},
+    }) as unknown as Query;
+  }) as QueryFunction;
+  return { runQuery, calls };
+}
+
+function sinkRecorder() {
+  const events: RunEvent[] = [];
+  const sessions: string[] = [];
+  let idle: (() => void) | undefined;
+  return {
+    events,
+    sessions,
+    sink: {
+      emit(event: RunEvent) {
+        events.push(event);
+        if (event.kind === "status" && event.status === "idle") idle?.();
+      },
+      raw() {},
+      session: (ref: string) => sessions.push(ref),
+    },
+    idle: () => new Promise<void>((resolve) => (idle = resolve)),
+  };
+}
+
+describe("Claude Code engine: resume", () => {
+  test("reports the session id, resumes with it, and stops without a status of its own", async () => {
+    const { runQuery, calls } = scriptedQuery("sess-1");
+    const engine = createClaudeEngine(runQuery);
+    const first = sinkRecorder();
+    const idle = first.idle();
+    const handle = engine.start({ runId: "r", cwd: ".", prompt: "Fix it" }, first.sink);
+    await idle;
+    await handle.stop();
+    expect(first.sessions).toEqual(["sess-1"]);
+    expect(calls[0]?.options?.resume).toBeUndefined();
+    expect(first.events.filter((e) => e.kind === "status").map((e) => e.status)).toEqual([
+      "starting",
+      "working",
+      "idle",
+    ]);
+
+    const second = sinkRecorder();
+    const resumedIdle = second.idle();
+    const resumed = engine.start(
+      {
+        runId: "r",
+        cwd: ".",
+        prompt: "And the tests?",
+        resume: { session: "sess-1", context: [], transcript: [{ role: "user", text: "Fix it" }], turns: 1 },
+      },
+      second.sink,
+    );
+    await resumedIdle;
+    await resumed.stop();
+    expect(calls[1]?.options?.resume).toBe("sess-1");
+    // Claude Code reloads the conversation itself: the prompt goes as it is.
+    expect(calls[1]?.prompts).toEqual(["And the tests?"]);
+    // The same session goes on, so nothing new is reported.
+    expect(second.sessions).toEqual([]);
+  });
+
+  test("a run without a session (from before ADR 0018) retells its messages in front of the new one", async () => {
+    const { runQuery, calls } = scriptedQuery("sess-2");
+    const rec = sinkRecorder();
+    const idle = rec.idle();
+    const handle = createClaudeEngine(runQuery).start(
+      {
+        runId: "old",
+        cwd: ".",
+        prompt: "Go on",
+        resume: {
+          context: [],
+          transcript: [
+            { role: "user", text: "Fix it" },
+            { role: "assistant", text: "Fixed." },
+          ],
+          turns: 1,
+        },
+      },
+      rec.sink,
+    );
+    await idle;
+    await handle.stop();
+    expect(calls[0]?.options?.resume).toBeUndefined();
+    expect(calls[0]?.prompts[0]).toContain("User: Fix it\n\nAgent: Fixed.");
+    expect(calls[0]?.prompts[0]?.endsWith("Go on")).toBe(true);
+    expect(rec.sessions).toEqual(["sess-2"]);
+  });
 });

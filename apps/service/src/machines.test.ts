@@ -61,10 +61,17 @@ async function workerCode(local: Awaited<ReturnType<typeof connect>>) {
   return { code: pairing?.code ?? "", command: pairing?.command ?? "" };
 }
 
-/** A second cockpit service that joins the main one, as `bun run cockpit worker join` makes it do. */
-async function joinWorker(local: Awaited<ReturnType<typeof connect>>, base: string) {
+/**
+ * A second cockpit service that joins the main one, as `bun run cockpit worker join` makes it do. Its
+ * credential store is `secrets`, so a test can start it again with the same token.
+ */
+async function joinWorker(
+  local: Awaited<ReturnType<typeof connect>>,
+  base: string,
+  secrets = memorySecretStore(),
+) {
   const { code, command } = await workerCode(local);
-  worker = startTestService(workerDb, workerHome, model, { secrets: memorySecretStore() }).service;
+  worker = startTestService(workerDb, workerHome, model, { secrets }).service;
   const second = await connect(worker.port);
   second.send(hello);
   await second.next("state");
@@ -127,7 +134,8 @@ test("a run on the second PC streams back, and an approval answered here goes th
   expect(summary).toMatchObject({ machineId, cwd: workerHome, pendingApprovals: [{ approvalId: "a1" }] });
   // The second PC shows the run too: it is a run there as well.
   const there = (await second.next("state", (s) => s.state.runs.length === 1)).state.runs[0];
-  expect(there).toMatchObject({ title: "Build it", status: "waiting" });
+  // Under the same id, so the main service can resume it there later.
+  expect(there).toMatchObject({ id: runId, title: "Build it", status: "waiting" });
 
   expect(await local.request({ type: "run_answer", runId, approvalId: "a1", allow: true })).toMatchObject({
     ok: true,
@@ -169,9 +177,10 @@ test("a run on the second PC streams back, and an approval answered here goes th
   await second.next("state", (s) => s.state.runs.length === 2);
 });
 
-test("a run on a second PC that goes offline is interrupted, and the PC shows offline", async () => {
+test("a run on a second PC that goes offline is interrupted; a message waits for the PC, then resumes there", async () => {
   const { local, base } = await mainOn();
-  const { machineId } = await joinWorker(local, base);
+  const secrets = memorySecretStore();
+  const { machineId } = await joinWorker(local, base, secrets);
   const runId = (await local.request({ type: "run_start", engine: "claude", prompt: "Wait", machineId }))
     .createdId as string;
   await local.next("run_event", (m) => m.runId === runId && m.event.kind === "approval");
@@ -182,7 +191,7 @@ test("a run on a second PC that goes offline is interrupted, and the PC shows of
     "run_event",
     (m) => m.runId === runId && m.event.kind === "status" && m.event.status === "interrupted",
   );
-  expect(ended.event).toMatchObject({ detail: "Lab PC went offline while this run was live." });
+  expect(ended.event).toMatchObject({ detail: "Lab PC went offline." });
   const offline = (await local.next("state", (s) => s.state.machines.list[0]?.online === false)).state;
   expect(offline.runs.find((r) => r.id === runId)).toMatchObject({
     status: "interrupted",
@@ -194,6 +203,22 @@ test("a run on a second PC that goes offline is interrupted, and the PC shows of
     ok: false,
     error: "Lab PC is offline.",
   });
+  // A message to the run is refused, not lost: the run lives on the machine that is offline.
+  expect(await local.request({ type: "run_send", runId, text: "Still there?" })).toMatchObject({
+    ok: false,
+    error: "Lab PC is offline. This conversation goes on there once it is back.",
+  });
+
+  // The second PC comes back with its token; the next message resumes the run there.
+  worker = startTestService(workerDb, workerHome, model, { secrets }).service;
+  await local.next("state", (s) => s.state.machines.list[0]?.online === true);
+  expect(await local.request({ type: "run_send", runId, text: "Go on" })).toMatchObject({ ok: true });
+  const resumed = await local.next("run_event", (m) => m.runId === runId && m.event.kind === "approval");
+  expect(resumed.event).toMatchObject({ approvalId: "a2" });
+  // The second PC went on with its own stored run under the same id.
+  expect(
+    workerDb.listEvents(runId).flatMap((e) => (e.event.kind === "message" ? [e.event.text] : [])),
+  ).toEqual(["Wait", "Go on"]);
 });
 
 test("a worker that stops sending heartbeats is offline; worker and device tokens open only their own door", async () => {

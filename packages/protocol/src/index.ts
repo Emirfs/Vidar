@@ -48,7 +48,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -89,6 +89,11 @@ export const RunStart = request("run_start", {
   /** A joined worker to run on (owner only); this computer when omitted. `cwd` is then a folder there. */
   machineId: z.string().optional(),
 });
+/**
+ * The next message of a run at rest (any status but the busy ones). A run whose engine was released (idle
+ * for a while, the service restarted) resumes its engine first; a run on a worker that is offline is
+ * refused with a message saying so.
+ */
 export const RunSend = request("run_send", { runId: z.string(), text: z.string().min(1) });
 export const RunAnswer = request("run_answer", {
   runId: z.string(),
@@ -96,6 +101,7 @@ export const RunAnswer = request("run_answer", {
   allow: z.boolean(),
   message: z.string().optional(),
 });
+/** Stops the run's current turn (status `cancelled`); the run stays and takes the next message. */
 export const RunStop = request("run_stop", { runId: z.string() });
 /** Asks for a run's stored events; answered with `run_history`. */
 export const RunOpen = request("run_open", { runId: z.string() });
@@ -109,7 +115,7 @@ export const RunReplyQuestion = request("run_reply_question", {
 });
 /**
  * Puts back the files of a `checkpoint` event (and of every later checkpoint of the run) as they were
- * before that turn. Only while the run is idle.
+ * before that turn. Only while the run is at rest, and only for checkpoints in its `undoable` list.
  */
 export const RunUndo = request("run_undo", { runId: z.string(), checkpointId: z.string() });
 /**
@@ -532,9 +538,15 @@ export const RunSummary = z.object({
   model: z.string().optional(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  /**
+   * Approvals the run waits for. An `approval` event that is neither resolved nor listed here expired: the
+   * engine that asked was released (e.g. the service restarted); it blocks nothing.
+   */
   pendingApprovals: z.array(PendingApproval),
-  /** Questions the run asked the user that have no answer yet. */
+  /** Questions the run asked the user that have no answer yet; unanswered ones not listed here expired. */
   pendingQuestions: z.array(PendingQuestion),
+  /** Checkpoints `run_undo` still accepts: the engine keeps them only while it is loaded. */
+  undoable: z.array(z.string()),
   inputTokens: z.number().int().nonnegative(),
   outputTokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative(),

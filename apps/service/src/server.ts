@@ -32,7 +32,7 @@ import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
-import { RequestError, RunManager } from "./runs.ts";
+import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { TaskManager } from "./tasks.ts";
 import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
@@ -71,6 +71,8 @@ export interface ServiceOptions {
   remote?: RemoteOptions;
   /** How often joined workers send a heartbeat (tests use a short one). */
   machines?: MachinesOptions;
+  /** When an idle run's engine is released (tests use a short delay). */
+  runs?: RunManagerOptions;
   /** Brokers and watchdog timing for ESP devices (tests use a local fake broker and short times). */
   devices?: DeviceManagerOptions;
 }
@@ -135,6 +137,7 @@ export function startService({
   remote: remoteOptions,
   machines: machinesOptions,
   devices: devicesOptions,
+  runs: runsOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
@@ -316,6 +319,7 @@ export function startService({
     homeDir,
     () => forwardByDefault,
     machines,
+    runsOptions,
   );
 
   /** ESP devices (ADR 0017): owner-only, told to the owner's clients, the device's chat and its topic. */
@@ -429,7 +433,7 @@ export function startService({
     db,
     {
       startRun: (params) => runs.start(params),
-      stopRun: (runId) => runs.stop(runId),
+      releaseRun: (runId) => runs.release(runId),
       createChat: (params) => chats.create(params),
       sendChat: (chatId, text) => chats.send({ chatId, text }),
       startTask: (params, scheduleId) => tasks.create(params, scheduleId),

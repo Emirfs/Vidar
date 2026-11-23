@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RunStart } from "@cockpit/engines";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
 import type { Schedule } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
@@ -12,14 +13,17 @@ let dir: string;
 let db: ServiceDatabase;
 let service: RunningService;
 const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
+/** Every engine start of the current test, resumes included. */
+let starts: RunStart[] = [];
 
-const serve = () => startTestService(db, dir, model).service;
+const serve = () => startTestService(db, dir, model, { starts }).service;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "cockpit-schedules-"));
   // A file, not memory: one test restarts the service on the same database.
   db = openDatabase(join(dir, "cockpit.db"));
   model.calls = [];
+  starts = [];
   model.script = [];
   service = serve();
 });
@@ -68,7 +72,7 @@ test("a schedule is stored with its next fire time, and specs the service cannot
   client.close();
 });
 
-test("'Run now' starts the run, records the fire, and the run ends after its turn with the answer kept", async () => {
+test("'Run now' starts the run, records the fire, and releases the run's engine after its turn", async () => {
   const client = await connect(service.port);
   client.send(hello);
   await client.request({ type: "schedule_set", schedule: { ...nightly, enabled: false } });
@@ -87,12 +91,16 @@ test("'Run now' starts the run, records the fire, and the run ends after its tur
   expect(view?.nextFireAt).toBeUndefined();
 
   await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true });
-  // The turn's answer is the fire's result, and the run is closed instead of idling on.
+  // The turn's answer is the fire's result.
   const done = await client.next(
     "state",
-    (s) => s.state.schedules[0]?.fires[0]?.status === "ok" && s.state.runs[0]?.status === "done",
+    (s) => s.state.schedules[0]?.fires[0]?.status === "ok" && s.state.runs[0]?.status === "idle",
   );
   expect(done.state.schedules[0]?.fires[0]?.detail).toBe(`ok in ${realpathSync.native(dir)}`);
+  // Its engine went right after the turn, so scheduled runs do not pile up, yet the run takes a follow-up.
+  expect(await client.request({ type: "run_send", runId, text: "And now?" })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  expect(starts.map((start) => start.resume?.session)).toEqual([undefined, `session-${runId}`]);
 
   expect(await client.request({ type: "schedule_run_now", scheduleId: "gone" })).toMatchObject({ ok: false });
   client.close();

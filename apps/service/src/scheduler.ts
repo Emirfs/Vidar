@@ -12,8 +12,8 @@ import { excerpt } from "@cockpit/gateways";
 import {
   type ChatMessage,
   type EngineId,
-  FINAL_STATUSES,
   type FireTrigger,
+  isBusy,
   type RunEvent,
   type RunStatus,
   type Schedule,
@@ -41,7 +41,8 @@ export interface ScheduleActions {
     model?: string;
     accountId?: string;
   }): string;
-  stopRun(runId: string): Promise<void>;
+  /** Ends a run's engine and keeps the run (`RunManager.release`). */
+  releaseRun(runId: string): Promise<void>;
   createChat(params: { model: string; accountId?: string; cwd?: string; text: string }): string;
   sendChat(chatId: string, text: string): Promise<void>;
   /** Creates a task, starts it, and returns both ids. */
@@ -176,12 +177,13 @@ export class Scheduler {
     if (event.kind === "message" && event.role === "assistant" && event.text.trim())
       watch.answer = event.text;
     else if (event.kind === "error") watch.error = event.message;
-    else if (event.kind === "status") {
-      if (event.status === "idle" || event.status === "done") {
+    else if (event.kind === "status" && !isBusy(event.status)) {
+      if (event.status === "idle") {
         this.#finish(runId, watch, "ok");
-        // Its turn is the job: the run ends so scheduled runs do not pile up as idle processes.
-        if (event.status === "idle") queueMicrotask(() => void this.actions.stopRun(runId).catch(() => {}));
-      } else if (FINAL_STATUSES.includes(event.status)) {
+        // Its turn is the job: the engine goes so scheduled runs do not pile up as idle processes. The
+        // run stays and takes a follow-up like any other.
+        queueMicrotask(() => void this.actions.releaseRun(runId).catch(() => {}));
+      } else {
         this.#finish(runId, watch, "failed", event.detail);
       }
     }
@@ -200,7 +202,7 @@ export class Scheduler {
     // A chat's agent reports `starting` and `idle` when it comes up, before the turn works.
     if (status === "working") watch.working = true;
     else if (status === "idle" && watch.working) this.#finish(chatId, watch, watch.error ? "failed" : "ok");
-    else if (FINAL_STATUSES.includes(status)) this.#finish(chatId, watch, "failed");
+    else if (status === "failed") this.#finish(chatId, watch, "failed");
   }
 
   #describe(spec: string): string {

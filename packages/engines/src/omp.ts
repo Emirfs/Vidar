@@ -7,8 +7,9 @@
  * The adapter stays on protocol v1. v2 only adds chunking for frames over 1 MiB; in v1 such frames
  * arrive with large fields elided, and tool output is truncated to a few KiB here anyway.
  */
-import { type ApprovalDecision, FINAL_STATUSES, type RunEvent, type RunStatus } from "@cockpit/protocol";
+import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
 import type { Subprocess } from "bun";
+import { promptWithTranscript } from "./resume.ts";
 import type { Engine, EngineAvailability, RunHandle, RunSink, RunStart } from "./types.ts";
 
 const OMP = "omp";
@@ -268,7 +269,8 @@ class OmpRun implements RunHandle {
   private proc: OmpProcess | undefined;
   private finished: Promise<void> = Promise.resolve();
   private stopping: Promise<void> | undefined;
-  private finalOnStop: RunStatus = "cancelled";
+  /** Failed or stopped: nothing is emitted any more. */
+  private ended = false;
   private ready = false;
   private stdinClosed = false;
   private stderrTail = "";
@@ -291,12 +293,18 @@ class OmpRun implements RunHandle {
   constructor(
     private readonly run: RunStart,
     private readonly sink: RunSink,
+    /** The program and its first arguments: `omp`, or a scripted stand-in in tests. */
+    private readonly command: readonly string[],
   ) {}
 
   start(): void {
     this.sink.emit({ kind: "status", status: "starting" });
     // A project in the home directory is an explicit choice; without this flag omp moves to a temp dir.
-    const args = [OMP, "--mode", "rpc", "--no-session", "--allow-home"];
+    // omp keeps the session in its own session folder (which the ledger reads, ADR 0008); `--resume`
+    // loads it again in a later process.
+    const args = [...this.command, "--mode", "rpc", "--allow-home"];
+    const session = this.run.resume?.session;
+    if (session !== undefined) args.push("--resume", session);
     if (this.run.model !== undefined) args.push("--model", this.run.model);
     try {
       this.proc = Bun.spawn(args, { cwd: this.run.cwd, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
@@ -312,7 +320,7 @@ class OmpRun implements RunHandle {
   }
 
   send(text: string): void {
-    if (this.stopping !== undefined || this.isFinal()) return;
+    if (this.stopping !== undefined || this.ended) return;
     if (!this.ready) {
       this.queued.push(text);
       return;
@@ -336,13 +344,15 @@ class OmpRun implements RunHandle {
   stop(): Promise<void> {
     if (this.stopping !== undefined) return this.stopping;
     const proc = this.proc;
-    if (proc === undefined || this.isFinal()) return this.finished;
-    this.finalOnStop = this.status === "idle" ? "done" : "cancelled";
+    if (proc === undefined || this.ended) return this.finished;
     if (this.status === "working" || this.status === "waiting")
       this.write({ id: this.id("a"), type: "abort" });
     this.closeStdin();
     const killTimer = setTimeout(() => this.kill(proc), EXIT_GRACE_MS);
-    this.stopping = this.finished.finally(() => clearTimeout(killTimer));
+    this.stopping = this.finished.finally(() => {
+      clearTimeout(killTimer);
+      this.ended = true;
+    });
     return this.stopping;
   }
 
@@ -368,16 +378,8 @@ class OmpRun implements RunHandle {
       this.sink.emit({ kind: "approval_resolved", approvalId, allowed: false });
     }
     this.approvals.clear();
-    if (this.isFinal()) return;
-    if (this.stopping !== undefined) {
-      this.setFinal(this.finalOnStop);
-      return;
-    }
-    this.sink.emit({
-      kind: "error",
-      message: `omp exited unexpectedly with code ${code}.${this.stderrHint()}`,
-    });
-    this.setFinal("failed");
+    if (this.ended || this.stopping !== undefined) return;
+    this.fail(`omp exited unexpectedly with code ${code}.${this.stderrHint()}`);
   }
 
   private onLine(line: string): void {
@@ -407,7 +409,7 @@ class OmpRun implements RunHandle {
   }
 
   private async handle(frame: Frame): Promise<void> {
-    if (this.isFinal()) return;
+    if (this.ended) return;
     switch (frame.type) {
       case "ready":
         this.onReady();
@@ -449,8 +451,16 @@ class OmpRun implements RunHandle {
     this.ready = true;
     // Full `message_update` snapshots grow with every token; deltas keep the stdout volume linear.
     this.write({ id: this.id("f"), type: "set_event_filter", events: null, messageUpdates: "delta" });
-    this.prompt(this.run.prompt);
+    void this.reportSession();
+    this.prompt(promptWithTranscript(this.run));
     for (const text of this.queued.splice(0)) this.prompt(text);
+  }
+
+  /** omp's session file: a later process loads the conversation from it with `--resume`. */
+  private async reportSession(): Promise<void> {
+    const state = await this.request({ type: "get_state" });
+    const file = isRecord(state?.data) ? str(state.data.sessionFile) : undefined;
+    if (file !== undefined && !this.ended) this.sink.session?.(file);
   }
 
   private onResponse(frame: Frame): void {
@@ -590,27 +600,19 @@ class OmpRun implements RunHandle {
   }
 
   private fail(message: string): void {
-    if (this.isFinal()) return;
+    if (this.ended) return;
     this.sink.emit({ kind: "error", message });
-    this.setFinal("failed");
+    this.status = "failed";
+    this.sink.emit({ kind: "status", status: "failed" });
+    this.ended = true;
     this.closeStdin();
     if (this.proc !== undefined) this.kill(this.proc);
   }
 
   private setStatus(status: RunStatus): void {
-    if (this.status === status || this.isFinal() || this.stopping !== undefined) return;
+    if (this.status === status || this.ended || this.stopping !== undefined) return;
     this.status = status;
     this.sink.emit({ kind: "status", status });
-  }
-
-  private setFinal(status: RunStatus): void {
-    if (this.isFinal()) return;
-    this.status = status;
-    this.sink.emit({ kind: "status", status });
-  }
-
-  private isFinal(): boolean {
-    return FINAL_STATUSES.includes(this.status);
   }
 
   private stderrHint(): string {
@@ -624,35 +626,40 @@ class OmpRun implements RunHandle {
   }
 }
 
-export const ompEngine: Engine = {
-  id: "omp",
-  label: "omp",
-  async available(): Promise<EngineAvailability> {
-    let proc: Subprocess<"ignore", "pipe", "pipe">;
-    try {
-      proc = Bun.spawn([OMP, "--version"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    } catch {
-      return { ok: false, reason: `omp was not found. ${INSTALL_HINT}` };
-    }
-    const timer = setTimeout(() => proc.kill(), VERSION_TIMEOUT_MS);
-    const [out, err, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    clearTimeout(timer);
-    if (code !== 0) {
-      const detail = oneLine(err || out);
-      return {
-        ok: false,
-        reason: `\`omp --version\` failed with code ${code}${detail === "" ? "" : `: ${detail}`}. ${INSTALL_HINT}`,
-      };
-    }
-    return { ok: true, version: out.trim().replace(/^omp\//, "") };
-  },
-  start(run: RunStart, sink: RunSink): RunHandle {
-    const handle = new OmpRun(run, sink);
-    handle.start();
-    return handle;
-  },
-};
+/** The omp engine; `command` replaces `omp` (a scripted stand-in in tests). */
+export function createOmpEngine(command: readonly string[] = [OMP]): Engine {
+  return {
+    id: "omp",
+    label: "omp",
+    async available(): Promise<EngineAvailability> {
+      let proc: Subprocess<"ignore", "pipe", "pipe">;
+      try {
+        proc = Bun.spawn([...command, "--version"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      } catch {
+        return { ok: false, reason: `omp was not found. ${INSTALL_HINT}` };
+      }
+      const timer = setTimeout(() => proc.kill(), VERSION_TIMEOUT_MS);
+      const [out, err, code] = await Promise.all([
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+        proc.exited,
+      ]);
+      clearTimeout(timer);
+      if (code !== 0) {
+        const detail = oneLine(err || out);
+        return {
+          ok: false,
+          reason: `\`omp --version\` failed with code ${code}${detail === "" ? "" : `: ${detail}`}. ${INSTALL_HINT}`,
+        };
+      }
+      return { ok: true, version: out.trim().replace(/^omp\//, "") };
+    },
+    start(run: RunStart, sink: RunSink): RunHandle {
+      const handle = new OmpRun(run, sink, command);
+      handle.start();
+      return handle;
+    },
+  };
+}
+
+export const ompEngine: Engine = createOmpEngine();

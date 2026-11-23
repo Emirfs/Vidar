@@ -10,10 +10,10 @@
 import { type Choices, excerpt, type Messenger, StreamedReply } from "@cockpit/gateways";
 import {
   type ChatMessage,
-  FINAL_STATUSES,
   type GatewayNotify,
   type InboxItem,
   type InboxKind,
+  isBusy,
   type RunEvent,
   type RunStatus,
 } from "@cockpit/protocol";
@@ -67,9 +67,9 @@ export function saveForwardByDefault(db: ServiceDatabase, forward: boolean): voi
 }
 
 export const COMMANDS = [
-  { command: "status", description: "Service, live runs and chats, today's spend" },
-  { command: "runs", description: "Live runs and busy chats with their ids" },
-  { command: "stop", description: "Stop a run or a chat's turn: /stop <id>" },
+  { command: "status", description: "Service, working runs and chats, today's spend" },
+  { command: "runs", description: "Runs and chats on a turn, with their ids" },
+  { command: "stop", description: "Stop the turn of a run or a chat: /stop <id>" },
   { command: "ask", description: "Write to cockpit's agent: /ask <text>" },
   { command: "new", description: "Start a new chat with the next message" },
   { command: "help", description: "What cockpit can do here" },
@@ -371,7 +371,7 @@ export class Gateway {
       if (stream) stream.working = true;
       return;
     }
-    if (status !== "idle" && !FINAL_STATUSES.includes(status)) return;
+    if (status !== "idle" && status !== "failed") return;
     if (stream?.working) {
       this.#streams.delete(chatId);
       const answer = this.#render(stream, "(No answer.)");
@@ -379,7 +379,7 @@ export class Gateway {
         if (this.#settings.voiceReplies && stream.done) return this.#speak(stream.done);
       });
     }
-    if (FINAL_STATUSES.includes(status)) this.#settleAll("chat", chatId, "The chat stopped.");
+    if (status === "failed") this.#settleAll("chat", chatId, "The chat's turn failed.");
     const turn = this.#turns.get(chatId);
     if (!turn) return;
     this.#turns.delete(chatId);
@@ -515,11 +515,12 @@ export class Gateway {
 
   #runStatus(runId: string, status: RunStatus, detail?: string): void {
     const answers = this.#runAnswers.get(runId);
-    const ended = status === "idle" || FINAL_STATUSES.includes(status);
-    if (!ended) return;
+    if (isBusy(status)) return;
     this.#runAnswers.delete(runId);
-    if (FINAL_STATUSES.includes(status)) this.#settleAll("run", runId, "The run ended.");
-    if (status === "done" || status === "cancelled" || status === "interrupted") return;
+    // At rest nothing waits for an answer any more (an engine released mid-turn leaves its asks open).
+    this.#settleAll("run", runId, "The turn ended.");
+    // Stopped by the user or cut off (service stopped, worker offline): nothing to report.
+    if (status === "cancelled" || status === "interrupted") return;
     // A schedule's or a task's run is reported by that schedule's or task's inbox item.
     const { scheduler, db, runs } = this.#services;
     if (
@@ -741,14 +742,14 @@ export class Gateway {
 
   #statusText(): string {
     const { runs, chats, ledger, scheduler, version, startedAt } = this.#services;
-    const live = runs.summaries().filter((r) => !FINAL_STATUSES.includes(r.status));
+    const live = runs.summaries().filter((r) => isBusy(r.status));
     const waiting = live.filter((r) => r.status === "waiting").length;
     const busyChats = chats.summaries().filter((c) => c.status !== "idle");
     const spend = ledger.spendToday();
     const next = scheduler.upcoming();
     return [
       `cockpit service ${version}, up ${duration(Date.now() - startedAt.getTime())}.`,
-      `Runs: ${live.length} live${waiting > 0 ? `, ${waiting} waiting for you` : ""}.`,
+      `Runs: ${live.length} working${waiting > 0 ? `, ${waiting} waiting for you` : ""}.`,
       `Chats: ${busyChats.length} working${busyChats.some((c) => c.status === "waiting") ? " (some wait for you)" : ""}.`,
       `Today: ${money(spend.billedUsd)} billed, ≈${money(spend.estimatedUsd)} estimated.`,
       next
@@ -759,14 +760,14 @@ export class Gateway {
 
   #runsText(): string {
     const { runs, chats } = this.#services;
-    const live = runs.summaries().filter((r) => !FINAL_STATUSES.includes(r.status));
+    const live = runs.summaries().filter((r) => isBusy(r.status));
     const busy = chats.summaries().filter((c) => c.status !== "idle");
-    if (live.length === 0 && busy.length === 0) return "No live runs and no busy chats.";
+    if (live.length === 0 && busy.length === 0) return "No run or chat is on a turn.";
     const lines = [
       ...live.map((r) => `${shortId(r.id)} · ${r.status} · ${r.title} · ${this.#folder(r.cwd)}`),
       ...busy.map((c) => `${shortId(c.id)} · chat ${c.status} · ${c.title}`),
     ];
-    return `${lines.join("\n")}\n\n/stop <id> stops one.`;
+    return `${lines.join("\n")}\n\n/stop <id> stops one's turn.`;
   }
 
   async #stopCommand(prefix: string): Promise<string> {
@@ -776,7 +777,7 @@ export class Gateway {
     const matches = [
       ...runs
         .summaries()
-        .filter((r) => !FINAL_STATUSES.includes(r.status) && r.id.startsWith(key))
+        .filter((r) => isBusy(r.status) && r.id.startsWith(key))
         .map((r) => ({ kind: "run" as const, id: r.id, title: r.title })),
       ...chats
         .summaries()
@@ -784,7 +785,7 @@ export class Gateway {
         .map((c) => ({ kind: "chat" as const, id: c.id, title: c.title })),
     ];
     const [match] = matches;
-    if (!match) return `No live run or busy chat has an id starting with ${prefix}.`;
+    if (!match) return `No run or chat on a turn has an id starting with ${prefix}.`;
     if (matches.length > 1) return `${matches.length} match ${prefix}; give more of the id.`;
     try {
       if (match.kind === "run") await runs.stop(match.id);
@@ -792,6 +793,6 @@ export class Gateway {
     } catch (error) {
       return errorText(error);
     }
-    return `Stopped ${match.kind} "${match.title}".`;
+    return `Stopped the turn of ${match.kind} "${match.title}".`;
   }
 }

@@ -6,14 +6,14 @@
  *
  * A run on a worker is an ordinary run of this service whose engine forwards to the worker: the
  * `RunManager` stores its events, the board and inbox follow it, and approvals answered here go back. The
- * worker runs the real engine and streams the events back. A worker that closes its socket or misses three
- * heartbeats is offline, and its live runs are marked interrupted.
+ * worker runs the real engine under the same run id and streams the events back. A worker that closes its
+ * socket or misses three heartbeats is offline: its loaded runs are marked interrupted, and sending to one
+ * is refused until the worker is back, when the worker resumes the run itself (ADR 0018).
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { Engine, RunHandle, RunSink, RunStart } from "@cockpit/engines";
 import {
   type EngineId,
-  FINAL_STATUSES,
   type MachineInfo,
   type MachinesView,
   type MainToWorker,
@@ -170,7 +170,7 @@ export class Machines implements MachineEngines {
     this.#rows.delete(workerId);
     this.#db.removeWorker(workerId);
     const link = this.#links.get(workerId);
-    this.#offline(workerId, `${row.name} was removed while this run was live.`);
+    this.#offline(workerId, `${row.name} was removed from this service.`);
     link?.ws.close(CLOSE_REMOVED, "worker removed");
     this.#changed();
   }
@@ -205,7 +205,7 @@ export class Machines implements MachineEngines {
     const old = this.#links.get(workerId);
     if (old) {
       // The same worker connected again (a network change): the old socket is done.
-      this.#offline(workerId, `${this.name(workerId) ?? "The machine"} reconnected; this run was lost.`);
+      this.#offline(workerId, `${this.name(workerId) ?? "The machine"} reconnected.`);
       old.ws.close(CLOSE_REPLACED, "replaced by a new connection");
     }
     this.#links.set(workerId, { ws, greeted: false, lastBeat: Date.now() });
@@ -238,8 +238,7 @@ export class Machines implements MachineEngines {
         const run = this.#runs.get(message.runId);
         // A worker reports only the runs it was given: never another machine's.
         if (run?.workerId !== workerId) return;
-        if (message.event.kind === "status" && FINAL_STATUSES.includes(message.event.status))
-          this.#runs.delete(message.runId);
+        // Events flow until this service stops the run's engine here (released, failed, interrupted).
         run.sink.emit(message.event);
         return;
       }
@@ -261,7 +260,7 @@ export class Machines implements MachineEngines {
   close(ws: ServerWebSocket<Connection>): void {
     const workerId = ws.data.workerId as string;
     if (this.#links.get(workerId)?.ws !== ws) return;
-    this.#offline(workerId, `${this.name(workerId) ?? "The machine"} went offline while this run was live.`);
+    this.#offline(workerId, `${this.name(workerId) ?? "The machine"} went offline.`);
   }
 
   #offer(workerId: string, link: Link, info: MachineInfo, now: number, hello: boolean): void {
@@ -277,7 +276,10 @@ export class Machines implements MachineEngines {
     this.#changed();
   }
 
-  /** Drops a worker's link: its forwarded runs are interrupted and its pending answers fail. */
+  /**
+   * Drops a worker's link: its forwarded runs are interrupted (here; the worker releases its side) and its
+   * pending answers fail.
+   */
   #offline(workerId: string, reason: string): void {
     const link = this.#links.get(workerId);
     this.#links.delete(workerId);
@@ -298,10 +300,7 @@ export class Machines implements MachineEngines {
     const now = Date.now();
     for (const [workerId, link] of this.#links) {
       if (now - link.lastBeat <= this.#heartbeatMs * MISSED_BEATS) continue;
-      this.#offline(
-        workerId,
-        `${this.name(workerId) ?? "The machine"} stopped answering while this run was live.`,
-      );
+      this.#offline(workerId, `${this.name(workerId) ?? "The machine"} stopped answering.`);
       link.ws.close(CLOSE_SILENT, "heartbeat missed");
     }
   }
@@ -320,6 +319,8 @@ export class Machines implements MachineEngines {
       engine,
       prompt: run.prompt,
       ...(run.model === undefined ? {} : { model: run.model }),
+      // The worker keeps the run's own session; it only needs to know the run goes on.
+      ...(run.resume === undefined ? {} : { resume: true }),
     });
     return {
       send: (text) => send({ type: "run_send", runId, text }),
@@ -335,13 +336,12 @@ export class Machines implements MachineEngines {
       undo: (checkpointId) => this.#ask(workerId, { type: "run_undo", requestId: "", runId, checkpointId }),
       stop: async () => {
         try {
+          // Ends the turn there if one is in progress; at rest the worker releases its engine by itself.
           await this.#ask(workerId, { type: "run_stop", requestId: "", runId });
         } catch {
-          // The worker is gone or no longer has the run: end it here.
-          const forwarded = this.#runs.get(runId);
-          this.#runs.delete(runId);
-          forwarded?.sink.emit({ kind: "status", status: "cancelled" });
+          // The worker is gone or no longer has the run: nothing runs there to stop.
         }
+        if (this.#runs.get(runId)?.sink === sink) this.#runs.delete(runId);
       },
     };
   }

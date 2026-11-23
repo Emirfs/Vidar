@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { OmpTranslator, parseModelSelector } from "./omp.ts";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { RunEvent } from "@cockpit/protocol";
+import { createOmpEngine, OmpTranslator, parseModelSelector } from "./omp.ts";
+import type { RunStart } from "./types.ts";
 
 // Frames recorded from omp 19.0.1 (`omp --mode rpc`), trimmed to the fields the adapter reads.
 const usage = {
@@ -218,5 +223,95 @@ describe("OmpTranslator.approval", () => {
     expect(
       translator.approval({ type: "extension_ui_request", id: "9", method: "input", title: "Name?" }),
     ).toBeUndefined();
+  });
+});
+
+/**
+ * A stand-in for `omp --mode rpc`: writes the arguments omp would get to the file named by its first
+ * argument, says ready, reports a session file, and answers each prompt with one assistant message.
+ */
+const FAKE_OMP = `
+const { writeFileSync } = require("node:fs");
+const [argsFile, ...args] = process.argv.slice(2);
+writeFileSync(argsFile, JSON.stringify(args));
+const out = (frame) => process.stdout.write(JSON.stringify(frame) + "\\n");
+out({ type: "ready", protocolVersion: 1 });
+let buffer = "";
+process.stdin.on("data", (chunk) => {
+  buffer += chunk;
+  for (let i = buffer.indexOf("\\n"); i >= 0; i = buffer.indexOf("\\n")) {
+    const line = buffer.slice(0, i);
+    buffer = buffer.slice(i + 1);
+    const frame = JSON.parse(line);
+    if (frame.type === "get_state") {
+      out({ id: frame.id, type: "response", command: "get_state", success: true, data: { sessionFile: "C:/sessions/s1.jsonl" } });
+    } else if (frame.type === "prompt") {
+      out({ id: frame.id, type: "response", command: "prompt", success: true, data: {} });
+      out({ type: "agent_start" });
+      out({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "echo: " + frame.message }] } });
+      out({ type: "prompt_result", id: frame.id, status: "ok", sessionSettled: true });
+    }
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+`;
+
+describe("omp engine: sessions", () => {
+  test("keeps the session, reports its file, resumes it with --resume, and stops without a status", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cockpit-omp-"));
+    try {
+      const script = join(dir, "fake-omp.cjs");
+      await writeFile(script, FAKE_OMP);
+      const argsFile = join(dir, "args.json");
+      const engine = createOmpEngine([process.execPath, script, argsFile]);
+
+      const run = async (start: RunStart) => {
+        const events: RunEvent[] = [];
+        const sessions: string[] = [];
+        const { promise: idle, resolve } = Promise.withResolvers<void>();
+        const handle = engine.start(start, {
+          emit(event) {
+            events.push(event);
+            if (event.kind === "status" && event.status === "idle") resolve();
+          },
+          raw() {},
+          session: (ref) => sessions.push(ref),
+        });
+        await idle;
+        await handle.stop();
+        const args = JSON.parse(await readFile(argsFile, "utf8")) as string[];
+        return { events, sessions, args };
+      };
+
+      const first = await run({ runId: "r", cwd: dir, prompt: "Hi" });
+      expect(first.args).toEqual(["--mode", "rpc", "--allow-home"]);
+      expect(first.sessions).toEqual(["C:/sessions/s1.jsonl"]);
+      expect(first.events).toContainEqual({ kind: "message", role: "assistant", text: "echo: Hi" });
+      expect(first.events.filter((e) => e.kind === "status").map((e) => e.status)).toEqual([
+        "starting",
+        "working",
+        "idle",
+      ]);
+
+      const second = await run({
+        runId: "r",
+        cwd: dir,
+        prompt: "Again",
+        model: "anthropic/claude-haiku-4-5",
+        resume: { session: "C:/sessions/s1.jsonl", context: [], transcript: [], turns: 1 },
+      });
+      expect(second.args).toEqual([
+        "--mode",
+        "rpc",
+        "--allow-home",
+        "--resume",
+        "C:/sessions/s1.jsonl",
+        "--model",
+        "anthropic/claude-haiku-4-5",
+      ]);
+      expect(second.events).toContainEqual({ kind: "message", role: "assistant", text: "echo: Again" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

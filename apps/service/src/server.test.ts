@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RunStart } from "@cockpit/engines";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
 import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
 import { type Layout, PROTOCOL_VERSION } from "@cockpit/protocol";
@@ -55,7 +56,7 @@ test("hello is answered with welcome and the workspace state", async () => {
   client.send(hello);
   expect(await client.next("welcome")).toMatchObject({
     protocolVersion: PROTOCOL_VERSION,
-    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 14, workspaces: 1 } },
+    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 15, workspaces: 1 } },
   });
   expect((await client.next("state")).state).toMatchObject({ projects: [], runs: [] });
   client.close();
@@ -144,7 +145,7 @@ test("a run waits on its approval, finishes after it, and keeps its history", as
   });
   expect(await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true })).toMatchObject({
     ok: false,
-    error: "This approval was already answered.",
+    error: "This approval was already answered, or it expired when the agent was restarted.",
   });
 
   client.send({ type: "run_open", runId, id: "h" });
@@ -184,7 +185,10 @@ test("a run's question is answered once, and its checkpoint is undone only when 
   expect(idle.state.runs[0]?.pendingQuestions).toEqual([]);
   expect(
     await client.request({ type: "run_reply_question", runId, questionId: "q1", answer: "A" }),
-  ).toMatchObject({ ok: false, error: "This question was already answered." });
+  ).toMatchObject({
+    ok: false,
+    error: "This question was already answered, or it expired when the agent was restarted.",
+  });
 
   expect(await client.request({ type: "run_undo", runId, checkpointId: "cp1" })).toMatchObject({ ok: true });
   expect((await client.next("run_event", (e) => e.event.kind === "checkpoint_undone")).event).toEqual({
@@ -193,11 +197,14 @@ test("a run's question is answered once, and its checkpoint is undone only when 
   });
   expect(await client.request({ type: "run_undo", runId, checkpointId: "cp1" })).toMatchObject({
     ok: false,
-    error: "These changes were already undone.",
+    error: "These changes were already undone, or the agent was restarted since and no longer holds them.",
   });
 
   // Engines without checkpoints say so instead of failing silently.
   const other = (await client.request({ type: "run_start", engine: "claude", prompt: "Hi" })).createdId;
+  await client.next("state", (s) => s.state.runs.find((r) => r.id === other)?.status === "waiting");
+  await client.request({ type: "run_answer", runId: other, approvalId: "a1", allow: true });
+  await client.next("state", (s) => s.state.runs.find((r) => r.id === other)?.status === "idle");
   expect(await client.request({ type: "run_undo", runId: other, checkpointId: "cp1" })).toMatchObject({
     ok: false,
     error: "This engine keeps no checkpoints.",
@@ -244,17 +251,15 @@ test("a login the user cancels ends with a cancelled result", async () => {
   client.close();
 });
 
-test("runs that were live when the service stopped come back as interrupted", () => {
+test("runs that were on a turn when the service died come back as interrupted; runs at rest stay", () => {
   const path = join(dir, "cockpit.db");
   const first = openDatabase(path);
   const now = new Date().toISOString();
-  first.insertRun({
-    id: "r",
+  const row = {
     cwd: dir,
-    engine: "claude",
+    engine: "claude" as const,
     ownerUserId: "owner",
     title: "t",
-    status: "working",
     createdAt: now,
     updatedAt: now,
     inputTokens: 0,
@@ -262,14 +267,159 @@ test("runs that were live when the service stopped come back as interrupted", ()
     costUsd: 0,
     costIsEstimate: false,
     forward: true,
-  });
+  };
+  first.insertRun({ ...row, id: "r", status: "working" });
+  first.insertRun({ ...row, id: "rested", status: "idle" });
   first.close();
 
   const reopened = openDatabase(path);
   expect(reopened.interruptLiveRuns(new Date().toISOString())).toEqual(["r"]);
-  expect(reopened.listRuns(10)[0]?.status).toBe("interrupted");
+  expect(reopened.getRun("r")?.status).toBe("interrupted");
+  expect(reopened.getRun("rested")?.status).toBe("idle");
   expect(reopened.listEvents("r").at(-1)?.event).toMatchObject({ kind: "status", status: "interrupted" });
   reopened.close();
+});
+
+test("Stop leaves an idle run as it is and ends only a turn; either way the run takes the next message", async () => {
+  const client = await connect();
+  client.send(hello);
+  const runId = (await client.request({ type: "run_start", engine: "claude", prompt: "Hi" })).createdId;
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true });
+  await client.next("state", (s) => s.state.runs[0]?.status === "idle");
+
+  expect(await client.request({ type: "run_stop", runId })).toMatchObject({ ok: true });
+  client.send({ type: "run_open", runId, id: "h" });
+  expect((await client.next("run_history")).events.at(-1)?.event).toEqual({ kind: "status", status: "idle" });
+
+  expect(await client.request({ type: "run_send", runId, text: "Again" })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.runs[0]?.pendingApprovals[0]?.approvalId === "a2");
+  expect(await client.request({ type: "run_stop", runId })).toMatchObject({ ok: true });
+  const stopped = await client.next("state", (s) => s.state.runs[0]?.status === "cancelled");
+  expect(stopped.state.runs[0]?.pendingApprovals).toEqual([]);
+
+  // The stopped turn's engine is gone; the next message resumes the run with a new one.
+  expect(await client.request({ type: "run_send", runId, text: "Once more" })).toMatchObject({ ok: true });
+  const resumed = await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  expect(resumed.state.runs[0]?.pendingApprovals).toEqual([
+    { approvalId: "a3", tool: "Bash", summary: "echo hi" },
+  ]);
+  client.close();
+});
+
+test("after a restart a message resumes the run with its engine session, and the open approval expired", async () => {
+  const starts: RunStart[] = [];
+  await service.stop();
+  service = startTestService(db, dir, { calls, script }, { starts }).service;
+  let client = await connect();
+  client.send(hello);
+  const runId = (await client.request({ type: "run_start", engine: "claude", prompt: "Hi" })).createdId;
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  client.close();
+
+  // The service stops while the run waits on its approval.
+  await service.stop();
+  service = startTestService(db, dir, { calls, script }, { starts }).service;
+  client = await connect();
+  client.send(hello);
+  const restarted = await client.next("state");
+  expect(restarted.state.runs[0]).toMatchObject({ id: runId, status: "interrupted", pendingApprovals: [] });
+  expect(await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true })).toMatchObject({
+    ok: false,
+  });
+
+  expect(await client.request({ type: "run_send", runId, text: "Go on" })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  expect(starts).toHaveLength(2);
+  expect(starts[1]).toMatchObject({
+    runId,
+    prompt: "Go on",
+    resume: { session: `session-${runId}`, transcript: [{ role: "user", text: "Hi" }], turns: 1 },
+  });
+  expect(await client.request({ type: "run_answer", runId, approvalId: "a2", allow: true })).toMatchObject({
+    ok: true,
+  });
+  await client.next("state", (s) => s.state.runs[0]?.status === "idle");
+  client.close();
+});
+
+test("a run from before runs could be resumed (status done, no session) takes a follow-up", async () => {
+  const starts: RunStart[] = [];
+  await service.stop();
+  const now = new Date().toISOString();
+  db.insertRun({
+    id: "old",
+    cwd: dir,
+    engine: "claude",
+    ownerUserId: "owner",
+    title: "Old one",
+    status: "done",
+    model: "claude-old",
+    createdAt: now,
+    updatedAt: now,
+    inputTokens: 0,
+    outputTokens: 0,
+    costUsd: 0,
+    costIsEstimate: false,
+    forward: false,
+  });
+  db.appendEvent("old", { seq: 1, at: now, event: { kind: "message", role: "user", text: "Fix it" } });
+  db.appendEvent("old", { seq: 2, at: now, event: { kind: "message", role: "assistant", text: "Fixed." } });
+  db.appendEvent("old", { seq: 3, at: now, event: { kind: "status", status: "done" } });
+  service = startTestService(db, dir, { calls, script }, { starts }).service;
+  const client = await connect();
+  client.send(hello);
+
+  expect(await client.request({ type: "run_send", runId: "old", text: "And the tests?" })).toMatchObject({
+    ok: true,
+  });
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  expect(starts[0]).toMatchObject({
+    runId: "old",
+    prompt: "And the tests?",
+    model: "claude-old",
+    resume: {
+      context: [],
+      transcript: [
+        { role: "user", text: "Fix it" },
+        { role: "assistant", text: "Fixed." },
+      ],
+      turns: 1,
+    },
+  });
+  expect(starts[0]?.resume?.session).toBeUndefined();
+  client.send({ type: "run_open", runId: "old", id: "h" });
+  const events = (await client.next("run_history")).events;
+  expect(events[3]).toMatchObject({
+    seq: 4,
+    event: { kind: "message", role: "user", text: "And the tests?" },
+  });
+  client.close();
+});
+
+test("an idle run's engine is released after a while and the next message resumes it", async () => {
+  const starts: RunStart[] = [];
+  await service.stop();
+  service = startTestService(db, dir, { calls, script }, { starts, runs: { releaseAfterMs: 20 } }).service;
+  const client = await connect();
+  client.send(hello);
+  const runId = (await client.request({ type: "run_start", engine: "claude", prompt: "Hi" })).createdId;
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true });
+  await client.next("state", (s) => s.state.runs[0]?.status === "idle");
+  // A real wait: the release timer runs inside the service, which shows no sign of it over the socket.
+  await Bun.sleep(60);
+
+  expect(await client.request({ type: "run_send", runId, text: "Next" })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  expect(starts.map((start) => start.resume?.session)).toEqual([undefined, `session-${runId}`]);
+  // Released, not ended: no status of its own was recorded for it.
+  client.send({ type: "run_open", runId, id: "h" });
+  const statuses = (await client.next("run_history")).events.flatMap((e) =>
+    e.event.kind === "status" ? [e.event.status] : [],
+  );
+  expect(statuses).toEqual(["starting", "working", "waiting", "idle", "starting", "working", "waiting"]);
+  client.close();
 });
 
 test("a run starts without a project, in the home folder by default, and joins a project added later", async () => {

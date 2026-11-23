@@ -13,7 +13,8 @@ import type {
 } from "@cockpit/llm";
 import { eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
 import type { RunEvent } from "@cockpit/protocol";
-import { type ChatHistoryItem, startChat, toModelMessages } from "./chat.ts";
+import { startChat } from "./chat.ts";
+import { type ChatHistoryItem, toModelMessages } from "./conversation.ts";
 import type { AgentHandle, ConversationChange } from "./engine.ts";
 
 const oauthAccount: Account = {

@@ -1,4 +1,4 @@
-import type { Engine, RunHandle, RunSink } from "@cockpit/engines";
+import type { Engine, RunHandle, RunResume, RunSink } from "@cockpit/engines";
 import type {
   Account,
   AssistantMessage,
@@ -9,7 +9,7 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from "@cockpit/llm";
-import { type ApprovalDecision, FINAL_STATUSES, type RunEvent, type RunStatus } from "@cockpit/protocol";
+import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
 import { Checkpoints } from "./checkpoints.ts";
 import {
   COMPACT_AT,
@@ -23,7 +23,7 @@ import {
   transcript,
 } from "./compaction.ts";
 import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./context.ts";
-import { closeOpenToolCalls, plainAssistant } from "./conversation.ts";
+import { closeOpenToolCalls, plainAssistant, toModelMessages } from "./conversation.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { ToolError } from "./paths.ts";
 import { chatPrompt, helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
@@ -61,6 +61,8 @@ export interface AgentStart {
   devices?: DeviceAccess;
   /** Added to the system prompt, e.g. which device a device's chat is about. */
   context?: string;
+  /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
+  turns?: number;
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -146,24 +148,27 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let model = session.model?.trim() ?? "";
   let accountId = session.accountId;
   let lastModel: string | undefined;
-  let turn = 0;
+  let turn = session.turns ?? 0;
   let skills: readonly Skill[] = [];
   let promptContext: Promise<PromptContext> | undefined;
   let windowSize: Promise<number> | undefined;
   let undoing: Promise<unknown> = Promise.resolve();
   /** Text the main agent has written in the current model call; kept as its answer when interrupted. */
   let liveText = "";
-  const stoppedOutput = (): string => (interrupting ? "The user stopped this turn." : "The run was stopped.");
-  const isFinal = (): boolean => FINAL_STATUSES.includes(status);
+  const stoppedOutput = (): string =>
+    interrupting ? "The user stopped this turn." : "The turn was stopped.";
+  /** Failed or stopped: nothing is emitted any more, and the session takes no more messages. */
+  let ended = false;
 
   const setStatus = (next: RunStatus, detail?: string): void => {
-    if (isFinal() || next === status) return;
+    if (ended || next === status) return;
     status = next;
     sink.emit(detail === undefined ? { kind: "status", status } : { kind: "status", status, detail });
+    if (status === "failed") ended = true;
   };
 
   const emit = (event: RunEvent): void => {
-    if (!stopping && !isFinal()) sink.emit(event);
+    if (!stopping && !ended) sink.emit(event);
   };
 
   /** Errors of a helper carry its name: the timeline shows them among the run's own. */
@@ -181,7 +186,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     approvals.set(approvalId, (decision) => {
       if (!approvals.delete(approvalId)) return;
       // Resolved even while stopping, so no approval card outlives its run.
-      if (!isFinal()) sink.emit({ kind: "approval_resolved", approvalId, allowed: decision.allow });
+      if (!ended) sink.emit({ kind: "approval_resolved", approvalId, allowed: decision.allow });
       resumeIfAnswered();
       resolve(decision);
     });
@@ -196,7 +201,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const { promise, resolve } = Promise.withResolvers<string | undefined>();
     questions.set(questionId, (answer) => {
       if (!questions.delete(questionId)) return;
-      if (!isFinal()) {
+      if (!ended) {
         sink.emit({ kind: "question_answered", questionId, ...(answer === undefined ? {} : { answer }) });
       }
       resumeIfAnswered();
@@ -590,7 +595,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 
   return {
     send(text) {
-      if (stopping || isFinal() || !modelOk) return;
+      if (stopping || ended || !modelOk) return;
       inbox.push(text);
       // While working the text waits in the inbox; the running drive picks it up after the turn.
       if (status === "idle") {
@@ -618,7 +623,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       );
     },
     async interrupt() {
-      if (isFinal() || stopping || interrupting || status === "idle") {
+      if (ended || stopping || interrupting || status === "idle") {
         await driving;
         return;
       }
@@ -644,20 +649,33 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       notes.push(text);
     },
     async stop() {
-      if (isFinal() || stopping) {
+      if (ended || stopping) {
         await driving;
         return;
       }
       stopping = true;
-      const final: RunStatus = status === "idle" ? "done" : "cancelled";
-      for (const settle of [...approvals.values()]) settle({ allow: false, message: "The run was stopped." });
+      for (const settle of [...approvals.values()])
+        settle({ allow: false, message: "The turn was stopped." });
       for (const settle of [...questions.values()]) settle(undefined);
       abort.abort();
       await driving;
+      ended = true;
       stopping = false;
-      setStatus(final);
     },
   };
+}
+
+/**
+ * The conversation a resumed run goes on with: the changes its agent reported (`sink.context`), or for a
+ * run from before those were kept, its messages as plain text.
+ */
+function resumedHistory(resume: RunResume | undefined): Message[] {
+  if (resume === undefined) return [];
+  if (resume.context.length > 0) {
+    return toModelMessages(resume.context.map((payload) => ({ role: "context", text: "", at: "", payload })));
+  }
+  const at = new Date().toISOString();
+  return toModelMessages(resume.transcript.map((message) => ({ ...message, at })));
 }
 
 export function createCockpitEngine(llm: Llm): Engine {
@@ -676,8 +694,15 @@ export function createCockpitEngine(llm: Llm): Engine {
           accountId: run.accountId,
           mode: "run",
           prompt: run.prompt,
+          history: resumedHistory(run.resume),
+          turns: run.resume?.turns ?? 0,
         },
-        sink,
+        {
+          emit: (event) => sink.emit(event),
+          raw: (line) => sink.raw(line),
+          // The service stores the conversation for the run, so a later agent can go on with it.
+          conversation: (change) => sink.context?.(change),
+        },
       ),
   };
 }

@@ -9,6 +9,7 @@ import {
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
+import { promptWithTranscript } from "./resume.ts";
 import type { Engine, EngineAvailability, RunHandle, RunSink, RunStart } from "./types.ts";
 
 const TOOL_OUTPUT_LIMIT = 4096;
@@ -163,28 +164,40 @@ class PromptQueue implements AsyncIterable<SDKUserMessage> {
   }
 }
 
-const FINAL: readonly RunStatus[] = ["done", "failed", "cancelled", "interrupted"];
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function start(run: RunStart, sink: RunSink): RunHandle {
+/** The SDK's `query`; tests pass a scripted one. */
+export type QueryFunction = typeof query;
+
+function start(run: RunStart, sink: RunSink, runQuery: QueryFunction): RunHandle {
   let status: RunStatus = "starting";
+  /** `stop()` is ending the session: only approval settlements are still emitted. */
   let stopping = false;
+  /** Stopped or failed: nothing is emitted any more. */
+  let ended = false;
+  let sessionId = run.resume?.session;
   const translator = new ClaudeTranslator();
   const prompts = new PromptQueue();
   const abort = new AbortController();
   const approvals = new Map<string, (decision: ApprovalDecision) => void>();
 
   const setStatus = (next: RunStatus, detail?: string): void => {
-    if (FINAL.includes(status) || next === status) return;
+    if (ended || stopping || next === status) return;
     status = next;
     sink.emit(detail === undefined ? { kind: "status", status } : { kind: "status", status, detail });
   };
 
   const emit = (event: RunEvent): void => {
-    if (!stopping && !FINAL.includes(status)) sink.emit(event);
+    if (!stopping && !ended) sink.emit(event);
+  };
+
+  const fail = (detail: string, error?: string): void => {
+    if (stopping || ended) return;
+    if (error !== undefined) emit({ kind: "error", message: error });
+    setStatus("failed", detail);
+    ended = true;
   };
 
   const canUseTool: CanUseTool = (toolName, input, { signal, toolUseID }) => {
@@ -192,10 +205,9 @@ function start(run: RunStart, sink: RunSink): RunHandle {
     const approvalId = toolUseID;
     const settle = (decision: ApprovalDecision): void => {
       if (!approvals.delete(approvalId)) return;
-      // Resolved even while stopping, so no approval card outlives its run.
-      if (!FINAL.includes(status))
-        sink.emit({ kind: "approval_resolved", approvalId, allowed: decision.allow });
-      if (approvals.size === 0 && status === "waiting" && !stopping) setStatus("working");
+      // Resolved even while stopping, so no approval card outlives its engine.
+      if (!ended) sink.emit({ kind: "approval_resolved", approvalId, allowed: decision.allow });
+      if (approvals.size === 0 && status === "waiting") setStatus("working");
       resolve(
         decision.allow
           ? { behavior: "allow", updatedInput: input }
@@ -203,30 +215,33 @@ function start(run: RunStart, sink: RunSink): RunHandle {
       );
     };
     approvals.set(approvalId, settle);
-    signal.addEventListener("abort", () => settle({ allow: false, message: "The run was interrupted." }), {
+    signal.addEventListener("abort", () => settle({ allow: false, message: "The turn was interrupted." }), {
       once: true,
     });
     // Waiting goes out first: an answer can arrive synchronously from inside the approval emit.
-    if (!stopping) setStatus("waiting");
+    setStatus("waiting");
     emit({ kind: "approval", approvalId, tool: toolName, summary: approvalSummary(input), input });
     return promise;
   };
 
   const send = (text: string): void => {
-    if (stopping || FINAL.includes(status)) return;
+    if (stopping || ended) return;
     prompts.push(text);
     if (status === "idle") setStatus("working");
   };
 
   sink.emit({ kind: "status", status });
   let session: Query | undefined;
+  let initialized = false;
   const finished = (async () => {
     try {
-      session = query({
+      session = runQuery({
         prompt: prompts,
         options: {
           cwd: run.cwd,
           ...(run.model === undefined ? {} : { model: run.model }),
+          // Claude Code reloads the conversation from its transcript in ~/.claude/projects.
+          ...(sessionId === undefined ? {} : { resume: sessionId }),
           permissionMode: "default",
           canUseTool,
           abortController: abort,
@@ -237,23 +252,31 @@ function start(run: RunStart, sink: RunSink): RunHandle {
           },
         },
       });
-      send(run.prompt);
+      send(promptWithTranscript(run));
       for await (const message of session) {
         sink.raw(JSON.stringify(message));
         if (stopping) continue;
+        if ("session_id" in message && message.session_id && message.session_id !== sessionId) {
+          sessionId = message.session_id;
+          sink.session?.(sessionId);
+        }
         const { events, turnEnded } = translator.translate(message);
-        if (message.type === "system" && message.subtype === "init" && status === "starting") {
-          setStatus("working");
+        if (message.type === "system" && message.subtype === "init") {
+          initialized = true;
+          if (status === "starting") setStatus("working");
         }
         for (const event of events) emit(event);
         if (turnEnded) setStatus("idle");
       }
-      if (!stopping) setStatus("failed", "Claude Code ended the session unexpectedly.");
+      fail("Claude Code ended the session unexpectedly.");
     } catch (error) {
-      if (!stopping) {
-        emit({ kind: "error", message: errorMessage(error) });
-        setStatus("failed", errorMessage(error));
-      }
+      const reason = errorMessage(error);
+      // A resumed session that does not load usually lost its transcript (Claude Code cleans old ones up).
+      const hint =
+        run.resume?.session !== undefined && !initialized
+          ? ` Claude Code could not reload this conversation; its transcript in ~/.claude/projects may have been cleaned up (Claude Code's cleanupPeriodDays).`
+          : "";
+      fail(reason + hint, reason + hint);
     }
   })();
 
@@ -263,29 +286,27 @@ function start(run: RunStart, sink: RunSink): RunHandle {
       approvals.get(approvalId)?.(decision);
     },
     async stop() {
-      if (!FINAL.includes(status) && !stopping) {
-        stopping = true;
-        const final: RunStatus = status === "idle" ? "done" : "cancelled";
-        for (const settle of [...approvals.values()])
-          settle({ allow: false, message: "The run was stopped." });
-        if (final === "cancelled" && session) {
-          // Interrupt first: it ends the running tool's process tree, which an abort leaves orphaned on Windows.
-          await Promise.race([session.interrupt().catch(() => undefined), Bun.sleep(STOP_GRACE_MS)]);
-        }
-        // With its input closed an idle session exits on its own; the abort covers a CLI that does not.
-        prompts.close();
-        const exited = await Promise.race([
-          finished.then(() => true),
-          Bun.sleep(STOP_GRACE_MS).then(() => false),
-        ]);
-        if (!exited) abort.abort();
+      if (ended || stopping) {
         await finished;
-        session?.close();
-        stopping = false;
-        setStatus(final);
         return;
       }
+      stopping = true;
+      for (const settle of [...approvals.values()])
+        settle({ allow: false, message: "The turn was stopped." });
+      if (status !== "idle" && session) {
+        // Interrupt first: it ends the running tool's process tree, which an abort leaves orphaned on Windows.
+        await Promise.race([session.interrupt().catch(() => undefined), Bun.sleep(STOP_GRACE_MS)]);
+      }
+      // With its input closed an idle session exits on its own; the abort covers a CLI that does not.
+      prompts.close();
+      const exited = await Promise.race([
+        finished.then(() => true),
+        Bun.sleep(STOP_GRACE_MS).then(() => false),
+      ]);
+      if (!exited) abort.abort();
       await finished;
+      session?.close();
+      ended = true;
     },
   };
 }
@@ -324,9 +345,14 @@ async function available(): Promise<EngineAvailability> {
   }
 }
 
-export const claudeEngine: Engine = {
-  id: "claude",
-  label: "Claude Code",
-  available,
-  start,
-};
+/** The Claude Code engine; `runQuery` replaces the SDK's `query` in tests. */
+export function createClaudeEngine(runQuery: QueryFunction = query): Engine {
+  return {
+    id: "claude",
+    label: "Claude Code",
+    available,
+    start: (run, sink) => start(run, sink, runQuery),
+  };
+}
+
+export const claudeEngine: Engine = createClaudeEngine();

@@ -8,16 +8,16 @@
  * created it), an approval or question to whoever started the run or chat, a user's budget to that user,
  * everything else to the owner. Each user sees only their own items.
  *
- * Approval and question items archive themselves once answered, or when their run ends: they only say
- * "this waits for you" while it does.
+ * Approval and question items archive themselves once answered, or when their run's turn ends: they only
+ * say "this waits for you" while it does.
  */
 import { excerpt } from "@cockpit/gateways";
 import type { Llm } from "@cockpit/llm";
 import {
   type BudgetView,
   type ChatMessage,
-  FINAL_STATUSES,
   type InboxItem,
+  isBusy,
   OWNER_USER_ID,
   type RunEvent,
   type Schedule,
@@ -102,7 +102,7 @@ export class Inbox {
         this.#resolve({ exact: `run:${runId}:${event.questionId}` });
         return;
       case "status":
-        if (FINAL_STATUSES.includes(event.status)) this.#resolve({ prefix: `run:${runId}:` });
+        if (!isBusy(event.status)) this.#resolve({ prefix: `run:${runId}:` });
         return;
     }
   }

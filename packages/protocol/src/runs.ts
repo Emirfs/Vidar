@@ -18,9 +18,14 @@ export const EngineInfo = z.object({
 export type EngineInfo = z.infer<typeof EngineInfo>;
 
 /**
- * starting: process spawning · working: the model or a tool is busy · waiting: an approval or a question
- * needs an answer · idle: the turn finished, the run takes a follow-up · done: closed by the user ·
- * failed / cancelled: ended early · interrupted: the service stopped while the run was live.
+ * A run never ends (ADR 0018): every status but the busy ones takes the next message, which resumes the
+ * run's engine if it was released.
+ *
+ * Busy, a turn is in progress: starting (the engine is loading) · working (the model or a tool is busy) ·
+ * waiting (an approval or a question needs an answer).
+ * At rest: idle (the turn finished) · cancelled (the user stopped the turn) · failed (the turn failed) ·
+ * interrupted (the turn or the engine was cut off: the service stopped, a worker went offline) · done
+ * (only in runs from before ADR 0018, which the user could finish; read like idle).
  */
 export const RunStatus = z.enum([
   "starting",
@@ -34,8 +39,10 @@ export const RunStatus = z.enum([
 ]);
 export type RunStatus = z.infer<typeof RunStatus>;
 
-/** Statuses after which the run accepts nothing more. */
-export const FINAL_STATUSES: readonly RunStatus[] = ["done", "failed", "cancelled", "interrupted"];
+/** Statuses during a turn: the run takes no new message until it is at rest again. */
+export const BUSY_STATUSES: readonly RunStatus[] = ["starting", "working", "waiting"];
+
+export const isBusy = (status: RunStatus): boolean => BUSY_STATUSES.includes(status);
 
 /** One step of the agent's plan (the cockpit engine's `todo` tool). */
 export const TodoItem = z.object({

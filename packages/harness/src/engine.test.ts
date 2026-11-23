@@ -271,11 +271,83 @@ describe("cockpit engine", () => {
     expect(requests[1]?.context.messages[2]).toMatchObject({ role: "user", content: "And now?" });
     expect(statuses(rec.events)).toEqual(["starting", "working", "idle", "working", "idle"]);
 
+    // Stopping ends the agent without a status: the service decides what the run's status is.
     await handle.stop();
-    expect(statuses(rec.events).at(-1)).toBe("done");
+    expect(statuses(rec.events).at(-1)).toBe("idle");
   });
 
-  test("stop during a pending approval ends cancelled and denies the approval", async () => {
+  test("a resumed run goes on with the conversation its earlier agent reported", async () => {
+    await setup();
+    const { llm, requests } = fakeLlm([
+      scriptedAnswer([textBlock("Reading."), toolCallBlock("read", { path: "note.txt" }, { id: "r1" })]),
+      scriptedAnswer("It says alpha, beta, gamma."),
+      scriptedAnswer("Still the same."),
+    ]);
+    const engine = createCockpitEngine(llm);
+    const context: unknown[] = [];
+    const first = recorder();
+    const handle = engine.start(
+      { runId: "run-1", cwd: project, prompt: "What is in note.txt?", model: "faux/faux-1" },
+      { ...first.sink, context: (entry) => context.push(entry) },
+    );
+    await first.next(isStatus("idle"));
+    await handle.stop();
+    // The question, the call, its result and the answer: what a later agent needs.
+    expect(context).toHaveLength(4);
+
+    const second = recorder();
+    const resumed = engine.start(
+      {
+        runId: "run-1",
+        cwd: project,
+        prompt: "And now?",
+        model: "faux/faux-1",
+        resume: { context, transcript: [], turns: 1 },
+      },
+      second.sink,
+    );
+    handles.push(resumed);
+    await second.next(isStatus("idle"));
+    expect(requests[2]?.context.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+      "assistant",
+      "user",
+    ]);
+    expect(requests[2]?.context.messages[0]).toMatchObject({ role: "user", content: "What is in note.txt?" });
+    expect(requests[2]?.context.messages[4]).toMatchObject({ role: "user", content: "And now?" });
+  });
+
+  test("a run from before its conversation was kept goes on from its messages", async () => {
+    await setup();
+    const { llm, requests } = fakeLlm([scriptedAnswer("Sure.")]);
+    const rec = recorder();
+    const handle = createCockpitEngine(llm).start(
+      {
+        runId: "old",
+        cwd: project,
+        prompt: "Again, please",
+        model: "faux/faux-1",
+        resume: {
+          context: [],
+          transcript: [
+            { role: "user", text: "Say hi" },
+            { role: "assistant", text: "Hi!" },
+          ],
+          turns: 1,
+        },
+      },
+      rec.sink,
+    );
+    handles.push(handle);
+    await rec.next(isStatus("idle"));
+    const messages = requests[0]?.context.messages ?? [];
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+    expect(messages[1]).toMatchObject({ role: "assistant", content: [{ type: "text", text: "Hi!" }] });
+  });
+
+  test("stop during a pending approval denies it and emits no status of its own", async () => {
     await setup();
     const { handle, rec } = startRun([
       scriptedAnswer(toolCallBlock("write", { path: "new.txt", content: "x" }, { id: "w1" })),
@@ -284,11 +356,11 @@ describe("cockpit engine", () => {
     await handle.stop();
 
     expect(rec.events).toContainEqual({ kind: "approval_resolved", approvalId: "w1", allowed: false });
-    expect(statuses(rec.events)).toEqual(["starting", "working", "waiting", "cancelled"]);
+    expect(statuses(rec.events)).toEqual(["starting", "working", "waiting"]);
     expect(await Bun.file(join(project, "new.txt")).exists()).toBe(false);
   });
 
-  test("stop during a long shell command ends cancelled and leaves no process behind", async () => {
+  test("stop during a long shell command ends it and leaves no process behind", async () => {
     await setup();
     const marker = `cockpit-test-${crypto.randomUUID()}`;
     const script = "require('fs').writeFileSync('started.txt', '1'); setTimeout(() => {}, 60000)";
@@ -315,7 +387,7 @@ describe("cockpit engine", () => {
     const stopping = Date.now();
     await handle.stop();
     expect(Date.now() - stopping).toBeLessThan(10_000);
-    expect(statuses(rec.events).at(-1)).toBe("cancelled");
+    expect(statuses(rec.events).at(-1)).toBe("working");
     expect(await processesWithMarker(marker)).toBe(0);
   }, 30_000);
 
@@ -470,7 +542,7 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
     expect(resultText(lastToolResult(requests[1]?.context.messages ?? []))).toBe("The user answered: Blue");
   });
 
-  test("stop cancels an open question", async () => {
+  test("stop settles an open question", async () => {
     await setup();
     const { handle, rec } = startRun([scriptedAnswer(toolCallBlock("ask", { question: "Go on?" }))]);
     const question = await rec.next(isKind("question"));
@@ -479,7 +551,7 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
       kind: "question_answered",
       questionId: question.kind === "question" ? question.questionId : "",
     });
-    expect(statuses(rec.events).at(-1)).toBe("cancelled");
+    expect(statuses(rec.events).at(-1)).toBe("waiting");
   });
 
   test("a turn that changed files ends with a checkpoint, and undo puts the files back", async () => {

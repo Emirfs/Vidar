@@ -128,7 +128,7 @@ test("cockpit's engine needs a model, and a turn's checkpoints become the item's
   client.close();
 });
 
-test("a run stopped before its turn ends puts the task back in Todo without an inbox item", async () => {
+test("a turn stopped before it ends puts the task back in Todo, and a follow-up continues the same run", async () => {
   const client = await connect(service.port);
   client.send(hello);
   await client.request({ type: "task_set", task: fixLogin });
@@ -137,6 +137,12 @@ test("a run stopped before its turn ends puts the task back in Todo without an i
   await client.request({ type: "run_stop", runId });
   const back = await client.next("state", (s) => s.state.tasks[0]?.task.status === "todo");
   expect(back.state.inbox.filter((i) => i.kind === "task")).toEqual([]);
+  expect(back.state.runs[0]).toMatchObject({ id: runId, status: "cancelled" });
+
+  // The stopped run stays the task's: a message to it is the task's next turn.
+  expect(await client.request({ type: "run_send", runId, text: "Try again" })).toMatchObject({ ok: true });
+  const again = await client.next("state", (s) => s.state.tasks[0]?.task.status === "in_progress");
+  expect(again.state.tasks[0]?.runs).toMatchObject([{ runId }]);
   client.close();
 });
 
@@ -176,7 +182,7 @@ test("a schedule with a task target creates the task, starts it, and reports thr
   await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true });
   const done = await client.next(
     "state",
-    (s) => s.state.schedules[0]?.fires[0]?.status === "ok" && s.state.runs[0]?.status === "done",
+    (s) => s.state.schedules[0]?.fires[0]?.status === "ok" && s.state.runs[0]?.status === "idle",
   );
   expect(done.state.tasks[0]?.task.status).toBe("review");
   // One item for the fire: the task's.

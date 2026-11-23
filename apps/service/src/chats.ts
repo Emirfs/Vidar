@@ -11,7 +11,6 @@ import {
   type ChatMessage,
   type ChatStatus,
   type ChatSummary,
-  FINAL_STATUSES,
   OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
@@ -409,7 +408,8 @@ export class ChatManager {
       case "status":
         session.status = event.status;
         this.listener.status(row.id, event.status);
-        if (FINAL_STATUSES.includes(event.status) && this.#sessions.get(row.id) === session) {
+        // A failed agent is spent; the next message starts a new one with the stored conversation.
+        if (event.status === "failed" && this.#sessions.get(row.id) === session) {
           this.#sessions.delete(row.id);
         }
         this.listener.changed();

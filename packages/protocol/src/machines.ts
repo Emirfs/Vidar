@@ -113,7 +113,11 @@ export const MainWelcome = z.object({
   /** How often the worker sends a heartbeat. */
   heartbeatMs: z.number().int().positive(),
 });
-/** Starts a run on the worker. `cwd` is a folder on the worker; its home folder when omitted. */
+/**
+ * Starts a run on the worker under the main service's run id. `cwd` is a folder on the worker; its home
+ * folder when omitted. With `resume`, the worker's run with that id goes on instead (its engine was
+ * released; ADR 0018) and `prompt` is its next message.
+ */
 export const MainRunStart = z.object({
   type: z.literal("run_start"),
   runId: z.string(),
@@ -121,6 +125,7 @@ export const MainRunStart = z.object({
   engine: EngineId,
   prompt: z.string(),
   model: z.string().optional(),
+  resume: z.boolean().optional(),
 });
 export const MainRunSend = z.object({ type: z.literal("run_send"), runId: z.string(), text: z.string() });
 export const MainRunAnswer = z.object({

@@ -6,13 +6,13 @@
  *
  * Over it the worker says what it offers (engines, home folder, projects, recent folders), sends a heartbeat,
  * and runs what the main service forwards with its own `RunManager`: a forwarded run is an ordinary run here
- * too, so it shows in this computer's app. Its events go back by the main service's run id; the prompts are
- * not sent back, since the main service records them itself. When the connection drops, the forwarded runs
- * are stopped: the main service has marked them interrupted.
+ * too, under the main service's run id, so it shows in this computer's app and the main service can resume
+ * it later (ADR 0018). Its events go back; the prompts are not sent back, since the main service records
+ * them itself. When the connection drops, the forwarded runs' engines are released here: the main service
+ * has marked them interrupted, and the next message it forwards resumes them.
  */
 import type { SecretStore } from "@cockpit/llm";
 import {
-  FINAL_STATUSES,
   type MachineInfo,
   MainToWorker,
   PROTOCOL_VERSION,
@@ -59,9 +59,8 @@ export class WorkerLink {
   #retry: ReturnType<typeof setTimeout> | undefined;
   #heartbeat: ReturnType<typeof setInterval> | undefined;
   #stopped = false;
-  /** Forwarded runs: the main service's run id and this service's, both ways. */
-  readonly #local = new Map<string, string>();
-  readonly #main = new Map<string, string>();
+  /** Runs the main service forwarded over the current connection; their events go back. */
+  readonly #forwarded = new Set<string>();
 
   constructor(deps: WorkerLinkDeps) {
     this.#deps = deps;
@@ -132,22 +131,15 @@ export class WorkerLink {
     this.#deps.changed();
   }
 
-  /** An event of a run here: sent back when the main service started it. */
+  /** An event of a run here: sent back when the main service forwarded it. */
   runEvent(runId: string, event: RunEvent): void {
-    const mainId = this.#main.get(runId);
-    if (mainId === undefined) return;
+    if (!this.#forwarded.has(runId)) return;
     // The main service records the prompts it sent itself.
-    if (event.kind !== "message" || event.role !== "user")
-      this.#send({ type: "run_event", runId: mainId, event });
-    if (event.kind === "status" && FINAL_STATUSES.includes(event.status)) {
-      this.#main.delete(runId);
-      this.#local.delete(mainId);
-    }
+    if (event.kind !== "message" || event.role !== "user") this.#send({ type: "run_event", runId, event });
   }
 
   runRaw(runId: string, line: string): void {
-    const mainId = this.#main.get(runId);
-    if (mainId !== undefined) this.#send({ type: "run_raw", runId: mainId, line });
+    if (this.#forwarded.has(runId)) this.#send({ type: "run_raw", runId, line });
   }
 
   #connect(): void {
@@ -197,14 +189,15 @@ export class WorkerLink {
     this.#dropped();
   }
 
-  /** The connection is gone: the main service marked the forwarded runs interrupted, so they stop here. */
+  /** The connection is gone: the main service marked the forwarded runs interrupted, so they rest here too. */
   #dropped(): void {
     clearInterval(this.#heartbeat);
     this.#heartbeat = undefined;
-    const local = [...this.#main.keys()];
-    this.#main.clear();
-    this.#local.clear();
-    for (const runId of local) void this.#deps.runs.stop(runId).catch(() => {});
+    const forwarded = [...this.#forwarded];
+    this.#forwarded.clear();
+    for (const runId of forwarded) {
+      void this.#deps.runs.release(runId, "The main service disconnected during this turn.").catch(() => {});
+    }
   }
 
   async #handle(message: MainToWorker): Promise<void> {
@@ -221,15 +214,21 @@ export class WorkerLink {
         this.#setState("online");
         return;
       case "run_start":
+        // Added first: the run reports while it starts.
+        this.#forwarded.add(message.runId);
         try {
-          const runId = runs.start({
-            engine: message.engine,
-            prompt: message.prompt,
-            ...(message.cwd === undefined ? {} : { cwd: message.cwd }),
-            ...(message.model === undefined ? {} : { model: message.model }),
-          });
-          this.#local.set(message.runId, runId);
-          this.#main.set(runId, message.runId);
+          if (message.resume) {
+            // The run is stored here under the main service's id; this computer resumes its own engine.
+            runs.send(message.runId, message.prompt);
+          } else {
+            runs.start({
+              id: message.runId,
+              engine: message.engine,
+              prompt: message.prompt,
+              ...(message.cwd === undefined ? {} : { cwd: message.cwd }),
+              ...(message.model === undefined ? {} : { model: message.model }),
+            });
+          }
         } catch (error) {
           this.#send({
             type: "run_event",
@@ -259,11 +258,11 @@ export class WorkerLink {
         return;
       case "run_undo":
       case "run_stop": {
-        const runId = this.#local.get(message.runId);
         try {
-          if (runId === undefined) throw new RequestError("This run has ended on this computer.");
-          if (message.type === "run_undo") await runs.undo(runId, message.checkpointId);
-          else await runs.stop(runId);
+          if (!this.#forwarded.has(message.runId))
+            throw new RequestError("This conversation is not running on this computer.");
+          if (message.type === "run_undo") await runs.undo(message.runId, message.checkpointId);
+          else await runs.stop(message.runId);
           this.#send({ type: "result", requestId: message.requestId, ok: true });
         } catch (error) {
           this.#send({ type: "result", requestId: message.requestId, ok: false, error: errorText(error) });
@@ -274,13 +273,12 @@ export class WorkerLink {
   }
 
   /** Runs a step on a forwarded run; a refusal goes back as the run's error. */
-  #try(mainId: string, step: (runId: string) => void): void {
-    const runId = this.#local.get(mainId);
-    if (runId === undefined) return;
+  #try(runId: string, step: (runId: string) => void): void {
+    if (!this.#forwarded.has(runId)) return;
     try {
       step(runId);
     } catch (error) {
-      this.#send({ type: "run_event", runId: mainId, event: { kind: "error", message: errorText(error) } });
+      this.#send({ type: "run_event", runId, event: { kind: "error", message: errorText(error) } });
     }
   }
 
