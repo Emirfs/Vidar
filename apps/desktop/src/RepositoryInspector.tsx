@@ -6,6 +6,7 @@ type Page = NonNullable<Ack["repository"]>;
 const labels: Record<Page["view"], string> = {
   changes: "Changes",
   history: "History",
+  tree: "Revision file tree",
   refs: "Branches and tags",
   worktrees: "Worktrees",
   stashes: "Stashes",
@@ -22,7 +23,9 @@ const isPullView = (view: string) =>
 
 export function RepositoryInspector({ project, close }: { project: Project; close: () => void }) {
   const { request } = useStore();
-  const [query, setQuery] = useState<{ view: Page["view"]; page: number; pullNumber?: number }>({
+  type Query = { view: Page["view"]; page: number; pullNumber?: number; treeId?: string };
+  const [trail, setTrail] = useState<{ from: Query; name: string }[]>([]);
+  const [query, setQuery] = useState<Query>({
     view: "changes",
     page: 0,
   });
@@ -38,7 +41,19 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
   }, [request, project.id, query]);
   const select = (view: Page["view"], page: number, pullNumber = query.pullNumber) => {
     setResult(undefined);
-    setQuery(pullNumber && isPullView(view) ? { view, page, pullNumber } : { view, page });
+    if (view !== "tree") setTrail([]);
+    setQuery(
+      view === "tree"
+        ? { view, page, treeId: query.treeId }
+        : pullNumber && isPullView(view)
+          ? { view, page, pullNumber }
+          : { view, page },
+    );
+  };
+  const descend = (id: string, name: string) => {
+    setTrail([...trail, { from: query, name }]);
+    setResult(undefined);
+    setQuery({ view: "tree", treeId: id, page: 0 });
   };
   const rows = result?.repository?.rows;
   return (
@@ -51,11 +66,31 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
       </div>
       <div className="repo-controls">
         {query.pullNumber && <strong>Pull request #{query.pullNumber}</strong>}
+        {query.view === "tree" && trail.length > 0 && (
+          <>
+            <strong>{trail.map((item) => item.name).join(" / ")}</strong>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => {
+                const last = trail.at(-1);
+                if (last) {
+                  setResult(undefined);
+                  setQuery(last.from);
+                  setTrail(trail.slice(0, -1));
+                }
+              }}
+            >
+              Back
+            </button>
+          </>
+        )}
         <label>
           View{" "}
           <select value={query.view} onChange={(e) => select(e.target.value as Page["view"], 0)}>
             {Object.entries(labels)
               .filter(([key]) => query.pullNumber || !isPullView(key))
+              .filter(([key]) => key !== "tree" || query.view === "tree")
               .map(([key, label]) => (
                 <option key={key} value={key}>
                   {label}
@@ -96,6 +131,17 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                   <strong>{row.title}</strong>
                 )}
                 <small>{row.detail}</small>
+                {row.treeId && (
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() =>
+                      row.treeId && descend(row.treeId, query.view === "history" ? row.label : row.title)
+                    }
+                  >
+                    {query.view === "history" ? `Browse ${row.label}` : `Open ${row.title}`}
+                  </button>
+                )}
                 {row.pullNumber && (
                   <button
                     type="button"

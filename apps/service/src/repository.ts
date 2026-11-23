@@ -56,6 +56,7 @@ export async function inspectRepository(
   view: Page["view"],
   page: number,
   pullNumber?: number,
+  treeId?: string,
 ): Promise<Page> {
   const git = (...args: string[]) =>
     command("git", [
@@ -67,6 +68,31 @@ export async function inspectRepository(
       folder,
       ...args,
     ]);
+  if (view === "tree") {
+    if (!treeId || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(treeId))
+      throw new Error("Select a folder from repository history.");
+    const fields = (await git("ls-tree", "-z", treeId)).split("\0");
+    if (fields.at(-1) === "") fields.pop();
+    const rows = fields.slice(page * PAGE, (page + 1) * PAGE).map((field) => {
+      const tab = field.indexOf("\t");
+      const [mode, type, id] = field.slice(0, tab).split(" ");
+      if (tab < 0 || !mode || !type || !id) throw new Error("Incomplete Git tree entry.");
+      return {
+        label:
+          type === "tree"
+            ? "folder"
+            : mode === "120000"
+              ? "symlink"
+              : type === "commit"
+                ? "submodule"
+                : "file",
+        title: field.slice(tab + 1),
+        detail: `${mode} · ${id}`,
+        ...(type === "tree" ? { treeId: id } : {}),
+      };
+    });
+    return { view, rows, more: fields.length > (page + 1) * PAGE };
+  }
   if (view === "worktrees") {
     const records = (await git("worktree", "list", "--porcelain", "-z")).split("\0\0").filter(Boolean);
     const rows = records.slice(page * PAGE, (page + 1) * PAGE).map((record) => {
@@ -178,15 +204,20 @@ export async function inspectRepository(
       "-z",
       `--skip=${page * PAGE}`,
       `--max-count=${PAGE + 1}`,
-      "--format=%h%x00%s%x00%as%x00%p",
+      "--format=%h%x00%s%x00%as%x00%p%x00%T",
     );
     const parts = log.split("\0");
     const rows = [];
-    for (let i = 0; i + 3 < parts.length; i += 4) {
+    for (let i = 0; i + 4 < parts.length; i += 5) {
       const label = parts[i];
       const title = parts[i + 1];
       if (label === undefined || title === undefined) throw new Error("Incomplete Git history entry.");
-      rows.push({ label, title, detail: `${parts[i + 2]} · ${parts[i + 3] || "root"}` });
+      rows.push({
+        label,
+        title,
+        detail: `${parts[i + 2]} · ${parts[i + 3] || "root"}`,
+        treeId: parts[i + 4],
+      });
     }
     return { view, rows: rows.slice(0, PAGE), more: rows.length > PAGE };
   }

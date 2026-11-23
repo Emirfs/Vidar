@@ -570,7 +570,13 @@ export function startService({
         const project = db.listProjects().find((entry) => entry.id === request.projectId);
         if (!project) throw new RequestError("This project no longer exists.");
         return {
-          repository: await inspectRepository(project.path, request.view, request.page, request.pullNumber),
+          repository: await inspectRepository(
+            project.path,
+            request.view,
+            request.page,
+            request.pullNumber,
+            request.treeId,
+          ),
         };
       }
       case "project_remove":

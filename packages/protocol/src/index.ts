@@ -79,9 +79,11 @@ export const ProjectAdd = request("project_add", { path: z.string().min(1) });
 export const ProjectRemove = request("project_remove", { projectId: z.string() });
 export const Notebook = z.object({ revision: z.number().int().nonnegative(), text: z.string().max(100_000) });
 export type Notebook = z.infer<typeof Notebook>;
+const GitTreeId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 const RepositoryView = z.enum([
   "changes",
   "history",
+  "tree",
   "refs",
   "worktrees",
   "stashes",
@@ -100,6 +102,7 @@ export const RepositoryPage = z.object({
     z.object({
       label: z.string(),
       pullNumber: z.number().int().positive().optional(),
+      treeId: GitTreeId.optional(),
       title: z.string(),
       detail: z.string(),
       url: z
@@ -114,6 +117,7 @@ const ProjectInspect = request("project_inspect", {
   view: RepositoryView,
   page: z.number().int().min(0).max(100_000),
   pullNumber: z.number().int().positive().optional(),
+  treeId: GitTreeId.optional(),
 });
 /**
  * Starts a run in a folder, like opening a terminal there. `cwd` wins; without it the run uses the

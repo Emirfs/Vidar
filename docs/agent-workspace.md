@@ -20,6 +20,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
   - [x] Read-only working tree/index status, refs and paginated commit history with parent IDs. Verified local output and history pagination through the browser.
   - [x] Read-only worktrees (including detached/locked/prunable), stash list and reference updates. Verified a named stash and detached worktree in a disposable repository and worktrees, paged reflog and empty stashes in the desktop web client.
   - [x] Published the [Mac/Windows Fork comparison](fork-parity.md) against the vendor's platform-specific inventories. This documents outstanding behavior, not tested equivalence with an installed Fork edition.
+  - [x] Browse any listed commit's file tree, descend into a folder and return to the original history page without checkout. Verified against `git ls-tree` and WebKit. Object names and mode are shown; blob contents and blame remain open.
 
 ## Workspace
 
