@@ -430,3 +430,23 @@ writes (ADR 0019). Protocol v19, schema v16 (`jira_issues`, `task_runs.quiet`).
    mapping, ADF ↔ Markdown, one/several/no transitions, comments only after approval, the token never in
    frames, the database or the logs, the token file import.
 7. ✓ ADR 0019; learn note "How does the Board talk to Jira?".
+
+## Built: Dropping Markdown files on the window (added at the user's request; real Explorer drop pending)
+
+Checked on the development machine: a debug build of the shell (a temporary identifier, so the installed
+app's single instance was not involved) against a throwaway service on a copy of the database. Drops were
+driven inside the webview through the DevTools protocol (`Input.dispatchDragEvent` with real file paths):
+the overlay appeared while files hovered, an `.md` and an upper-case `.MARKDOWN` opened as tabs, a `.txt`
+was skipped with the note, dropping an open file again focused its tab, and an internal view drag (DOM drag
+events carrying cockpit's view type) onto a pane still split it. Still to show: a real drag from Explorer by
+hand, and a real internal drag in the built app.
+
+No protocol change.
+
+1. ✓ `apps/desktop/src/FileDrop.tsx`: capture-phase listeners that act only on drags carrying files, the
+   drop overlay, the skipped-files note; posts Markdown files with `postMessageWithAdditionalObjects`.
+   Inert outside the Windows desktop app.
+2. ✓ Desktop shell: a WebView2 `WebMessageReceived` listener (`accept_dropped_files`) that takes the
+   `cockpit:files-dropped` message from the app's own origin, reads each `ICoreWebView2File` path and
+   queues existing `.md`/`.markdown` files for `take_open_files`. Tauri's native drop stays off.
+3. ✓ Learn note "How does the Markdown reader open a file?" explains the drop path.
