@@ -654,17 +654,18 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
     expect(report.isError).toBe(true);
     expect(resultText(report)).toContain("Unavailable helper tool");
     const batch = rec.events.find((event) => event.kind === "helper_batch");
-    expect(batch?.assignments.map((assignment) => assignment.name)).toEqual(["lookup", "command"]);
+    if (!batch) throw new Error("The task did not declare its helper batch.");
+    expect(batch.assignments.map((assignment) => assignment.name)).toEqual(["lookup", "command"]);
     expect(rec.events).toContainEqual({
       kind: "helper_state",
-      batchId: batch?.batchId,
+      batchId: batch.batchId,
       name: "command",
       state: "failed",
     });
     expect(rec.events).toContainEqual(
       expect.objectContaining({
         kind: "usage",
-        helper: { batchId: batch?.batchId, name: "lookup" },
+        helper: { batchId: batch.batchId, name: "lookup" },
         inputTokens: 43,
         outputTokens: 7,
       }),
