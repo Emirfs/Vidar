@@ -116,6 +116,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   worker_remove: "owner",
   worker_join: "owner",
   worker_leave: "owner",
+  // A path can name any file the service can read.
+  doc_read: "owner",
+  doc_asset: "owner",
 };
 
 /** Requests taken only from the computer's own app, with what a device is told instead. */

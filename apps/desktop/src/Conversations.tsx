@@ -1,7 +1,5 @@
 import type { ChatMessage, ChatSummary, EngineId, ModelView, PaneView, RunSummary } from "@cockpit/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Markdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { CallView } from "./CallView.tsx";
 import { CallClient } from "./call.ts";
 import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
@@ -18,6 +16,7 @@ import {
   TrashIcon,
 } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
+import { MarkdownText } from "./markdown.tsx";
 import { dragViewProps, type MenuEntry, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
 import { CARD_EVENTS, type CardHost, EventCard, type EventIndex, indexEvents, Plan } from "./RunView.tsx";
@@ -48,50 +47,6 @@ function groupLabel(iso: string, now: Date): string {
   if (at >= startOfToday - 7 * DAY_MS) return "Previous 7 days";
   if (at >= startOfToday - 30 * DAY_MS) return "Previous 30 days";
   return new Date(at).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-}
-
-/** Links open in the system browser: navigating the app's own window would leave cockpit. */
-function useMarkdownComponents(): Components {
-  const { request } = useStore();
-  return useMemo<Components>(
-    () => ({
-      a: ({ href, children }) => (
-        <a
-          href={href}
-          onClick={(event) => {
-            event.preventDefault();
-            if (href && /^https?:/i.test(href)) void request({ type: "open_external", url: href });
-          }}
-        >
-          {children}
-        </a>
-      ),
-      pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-    }),
-    [request],
-  );
-}
-
-function CodeBlock({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="code-block">
-      <button
-        type="button"
-        className="code-copy"
-        onClick={() => {
-          void navigator.clipboard.writeText(ref.current?.textContent ?? "").then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-          });
-        }}
-      >
-        {copied ? "Copied" : "Copy"}
-      </button>
-      <pre ref={ref}>{children}</pre>
-    </div>
-  );
 }
 
 /** The ways to open a conversation, for its menu: each matches a click modifier or a drop zone. */
@@ -358,13 +313,11 @@ export function ConversationList({
 
 function MessageView({
   message,
-  components,
   host,
   index,
   speaker,
 }: {
   message: ChatMessage;
-  components: Components;
   host: CardHost;
   index: EventIndex;
   speaker: Speaker;
@@ -381,11 +334,7 @@ function MessageView({
       if (message.text === "") return null;
       return (
         <li className="chat-msg chat-msg-assistant">
-          <div className="chat-markdown">
-            <Markdown remarkPlugins={[remarkGfm]} components={components}>
-              {message.text}
-            </Markdown>
-          </div>
+          <MarkdownText text={message.text} />
           <div className="chat-msg-meta">
             {message.model && <span>{message.model}</span>}
             <button
@@ -623,7 +572,6 @@ function Composer({
 
 function Conversation({ chat }: { chat: ChatSummary }) {
   const { chatMessages, drafts, openChat, workspace, request, onCallEvent } = useStore();
-  const components = useMarkdownComponents();
   const messages = chatMessages.get(chat.id);
   const draft = drafts.get(chat.id);
   const scroller = useRef<HTMLDivElement>(null);
@@ -669,23 +617,12 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         <ol className="chat-thread">
           {messages === undefined && <li className="muted">Loading the chat…</li>}
           {messages?.map((message) => (
-            <MessageView
-              key={message.seq}
-              message={message}
-              components={components}
-              host={host}
-              index={index}
-              speaker={speaker}
-            />
+            <MessageView key={message.seq} message={message} host={host} index={index} speaker={speaker} />
           ))}
           {chat.status === "working" && (
             <li className="chat-msg chat-msg-assistant" aria-live="polite">
               {draft ? (
-                <div className="chat-markdown chat-draft">
-                  <Markdown remarkPlugins={[remarkGfm]} components={components}>
-                    {draft}
-                  </Markdown>
-                </div>
+                <MarkdownText text={draft} className="chat-draft" />
               ) : (
                 <p className="working-line">
                   <StatusMark status="working" />

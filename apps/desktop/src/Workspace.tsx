@@ -7,6 +7,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { BoardPage } from "./BoardPage.tsx";
 import { ChatPane, NewConversation } from "./Conversations.tsx";
+import { DocPane } from "./DocView.tsx";
+import { docFolder, docName } from "./docPath.ts";
 import { GatewaysPage } from "./GatewaysPage.tsx";
 import { InboxPage } from "./InboxPage.tsx";
 import {
@@ -14,6 +16,7 @@ import {
   BoardIcon,
   ChatIcon,
   CloseIcon,
+  DocIcon,
   FolderIcon,
   GatewayIcon,
   InboxIcon,
@@ -122,6 +125,12 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
           : {}),
       };
     }
+    case "doc":
+      return {
+        title: docName(view.path),
+        icon: <DocIcon />,
+        meta: folderLabel(docFolder(view.path), workspace?.homeDir),
+      };
   }
 }
 
@@ -225,6 +234,8 @@ function PaneBody({ view }: { view: PaneView }) {
           <TaskPage taskId={view.taskId} />
         </div>
       );
+    case "doc":
+      return <DocPane path={view.path} />;
   }
 }
 

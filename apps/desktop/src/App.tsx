@@ -3,6 +3,8 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
+import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
+import { onOpenFiles } from "./desktop.ts";
 import {
   AutopilotIcon,
   BoardIcon,
@@ -203,6 +205,7 @@ function Shell() {
   const [scheduleDialog, setScheduleDialog] = useState<{ schedule?: Schedule }>();
   /** The task dialog: `{}` creates a task (in `status`'s column), `{ task }` edits one. */
   const [taskDialog, setTaskDialog] = useState<{ task?: Task; status?: Task["status"] }>();
+  const [docDialog, setDocDialog] = useState(false);
 
   const activeTab = layout.tabs.find((t) => t.id === activeTabId) ?? (layout.tabs[0] as LayoutTab);
   const panes = leaves(activeTab.root);
@@ -230,6 +233,30 @@ function Shell() {
     },
     [update, activeTab.id, selectTab],
   );
+
+  /** Shows a document in a tab of its own, or the tab that already shows it. */
+  const openDoc = useCallback(
+    (path: string) => {
+      const view: PaneView = { page: "doc", path };
+      const existing = findView(layout, (v) => sameView(v, view));
+      if (!existing) return openTab(view);
+      update((current) => focusPane(current, existing.tabId, existing.paneId));
+      selectTab(existing.tabId);
+    },
+    [layout, openTab, update, selectTab],
+  );
+
+  // Files the OS hands the desktop app open once the service's layout is here, so no tab is added to a
+  // layout the service would then replace.
+  const openDocRef = useRef(openDoc);
+  openDocRef.current = openDoc;
+  const connected = workspace !== undefined;
+  useEffect(() => {
+    if (!connected) return;
+    return onOpenFiles((paths) => {
+      for (const path of paths) openDocRef.current(path);
+    });
+  }, [connected]);
 
   /**
    * Shows a view. A conversation already in a pane is only focused after a plain click, so it is never
@@ -447,7 +474,11 @@ function Shell() {
         { id: "add-account", title: "Add account", run: () => setAccountDialog({}) },
         { id: "new-schedule", title: "New schedule…", run: () => setScheduleDialog({}) },
         { id: "team-invite", title: "Team: invite someone", run: () => openView({ page: "team" }, here) },
+        // Documents are read from the service's disk, which only the owner may do.
+        { id: "open-doc", title: "Open a Markdown file…", run: () => setDocDialog(true) },
       );
+    if (panes.some((leaf) => leaf.view.page === "doc"))
+      list.push({ id: "reload-docs", title: "Reload documents", run: reloadDocs });
     if (workspace?.team.me.role !== "viewer")
       list.push({ id: "new-task", title: "New task…", run: () => setTaskDialog({}) });
     const unreadIds = (workspace?.inbox ?? []).filter((i) => !i.readAt && !i.archivedAt).map((i) => i.id);
@@ -700,6 +731,7 @@ function Shell() {
     focusedNav,
     owner,
     pages,
+    panes,
   ]);
 
   return (
@@ -812,6 +844,7 @@ function Shell() {
             onClose={() => setTaskDialog(undefined)}
           />
         )}
+        {docDialog && <OpenDocDialog onOpen={openDoc} onClose={() => setDocDialog(false)} />}
         {accountDialog && (
           <AccountDialog
             relogin={

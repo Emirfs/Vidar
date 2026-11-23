@@ -483,6 +483,42 @@ test("the tab and pane layout is shared with every window, kept across restarts,
   later.close();
 });
 
+test("the reader gets a document's text at its canonical path and its images as data URLs, and nothing else", async () => {
+  const client = await connect();
+  client.send(hello);
+  const docs = join(dir, "Docs");
+  mkdirSync(docs);
+  writeFileSync(join(docs, "guide.md"), "\uFEFF# Guide\n\n![logo](logo.png)\n");
+  writeFileSync(join(docs, "logo.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  writeFileSync(join(docs, "notes.txt"), "not an image");
+
+  // Another spelling of the path (dot segments, a short name for the temp folder) still names one document.
+  const ack = await client.request({ type: "doc_read", path: `${docs}/./../Docs/guide.md` });
+  expect(ack).toMatchObject({
+    ok: true,
+    doc: { path: realpathSync.native(join(docs, "guide.md")), text: "# Guide\n\n![logo](logo.png)\n" },
+  });
+  expect(Date.parse(ack.doc?.mtime ?? "")).toBeGreaterThan(0);
+
+  expect(await client.request({ type: "doc_asset", path: join(docs, "logo.png") })).toMatchObject({
+    ok: true,
+    dataUrl: "data:image/png;base64,iVBORw==",
+  });
+  expect(await client.request({ type: "doc_asset", path: join(docs, "notes.txt") })).toMatchObject({
+    ok: false,
+    error: "Only png, jpg, gif, svg and webp images can be shown.",
+  });
+  expect(await client.request({ type: "doc_read", path: docs })).toMatchObject({
+    ok: false,
+    error: `${docs} is not a file.`,
+  });
+  expect(await client.request({ type: "doc_read", path: join(docs, "missing.md") })).toMatchObject({
+    ok: false,
+    error: `No file at ${join(docs, "missing.md")}.`,
+  });
+  client.close();
+});
+
 test("chat calls are counted in the ledger, and full budgets block or fall back", async () => {
   const client = await connect();
   client.send(hello);

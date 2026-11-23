@@ -24,6 +24,7 @@ import { CallManager } from "./calls.ts";
 import { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { Devices } from "./devices.ts";
+import { readDoc, readDocAsset } from "./docs.ts";
 import type { GatewayServices } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
 import type { Ledger } from "./ledger.ts";
@@ -446,12 +447,12 @@ export function startService({
     publishState();
   });
 
-  /** Runs one request for `actor`; returns the id of what it created, or what a voice request answers. */
+  /** Runs one request for `actor`; returns the id of what it created, or what a voice or doc request answers. */
   const handle = async (
     ws: ServerWebSocket<Connection>,
     actor: Actor,
     request: ClientRequest,
-  ): Promise<string | Pick<Ack, "text" | "audio"> | undefined> => {
+  ): Promise<string | Pick<Ack, "text" | "audio" | "doc" | "dataUrl"> | undefined> => {
     team.authorize(actor, request);
     switch (request.type) {
       case "project_add": {
@@ -713,6 +714,10 @@ export function startService({
       case "call_end":
         calls.end(request.callId, ws);
         return undefined;
+      case "doc_read":
+        return { doc: readDoc(request.path) };
+      case "doc_asset":
+        return { dataUrl: readDocAsset(request.path) };
     }
   };
 

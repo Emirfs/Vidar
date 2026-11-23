@@ -293,6 +293,8 @@ test("viewers change nothing, members manage no team, and team changes come only
     { type: "budget_set", budget: { id: "b", scope: { kind: "total" }, dailyUsd: 1, action: "alert" } },
     { type: "schedule_run_now", scheduleId: "s" },
     { type: "project_add", path: dir },
+    { type: "doc_read", path: dir },
+    { type: "doc_asset", path: dir },
   ])
     expect(await ana.client.request(request)).toMatchObject(ownerOnly);
 

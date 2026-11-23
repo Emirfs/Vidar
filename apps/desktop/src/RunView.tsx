@@ -1,5 +1,6 @@
 import type { ChatSummary, RunEvent, RunSummary, StoredRunEvent, TodoItem } from "@cockpit/protocol";
 import { useEffect, useRef, useState } from "react";
+import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { type Request, useStore } from "./store.tsx";
@@ -402,7 +403,12 @@ function Timeline({ run, events }: { run: RunSummary; events: readonly StoredRun
             return (
               <li key={seq} className={`msg msg-${event.role}`}>
                 <div className="msg-who">{event.role === "user" ? "You" : "Agent"}</div>
-                <div className="msg-text">{event.text}</div>
+                {/* The user's words stay as typed; the agent writes Markdown. */}
+                {event.role === "user" ? (
+                  <div className="msg-text">{event.text}</div>
+                ) : (
+                  <MarkdownText text={event.text} />
+                )}
               </li>
             );
           case "error":

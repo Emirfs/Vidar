@@ -35,7 +35,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -325,6 +325,18 @@ export const CallAudio = request("call_audio", {
 /** The user talks over the answer: the rest of it is not spoken. */
 export const CallBarge = request("call_barge", { callId: z.string() });
 export const CallEnd = request("call_end", { callId: z.string() });
+/**
+ * Reads a document for the Markdown reader: a file on the service's machine (`~` is the home folder) of at
+ * most `DOC_MAX_BYTES`. The ack's `doc` holds its canonical path, text and modification time. Owner only.
+ */
+export const DocRead = request("doc_read", { path: z.string().trim().min(1) });
+/**
+ * Reads an image a document shows (png, jpg, gif, svg, webp) of at most `DOC_ASSET_MAX_BYTES`; the ack's
+ * `dataUrl` holds it, because the desktop app may only show `data:` images. Owner only.
+ */
+export const DocAsset = request("doc_asset", { path: z.string().trim().min(1) });
+export const DOC_MAX_BYTES = 5 * 1024 * 1024;
+export const DOC_ASSET_MAX_BYTES = 5 * 1024 * 1024;
 
 export const ClientMessage = z.discriminatedUnion("type", [
   HelloMessage,
@@ -401,6 +413,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   CallAudio,
   CallBarge,
   CallEnd,
+  DocRead,
+  DocAsset,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -455,6 +469,10 @@ export const AckMessage = z.object({
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */
   audio: z.object({ mime: z.string(), data: z.string() }).optional(),
+  /** Set by `doc_read`: the document, at its canonical path. */
+  doc: z.object({ path: z.string(), text: z.string(), mtime: z.iso.datetime() }).optional(),
+  /** Set by `doc_asset`: the image as a `data:` URL. */
+  dataUrl: z.string().optional(),
 });
 export type Ack = z.infer<typeof AckMessage>;
 

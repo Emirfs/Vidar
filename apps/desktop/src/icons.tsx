@@ -84,6 +84,14 @@ export const FolderIcon = () => (
   </Icon>
 );
 
+/** A page with a folded corner and lines of text: a document in the reader. */
+export const DocIcon = () => (
+  <Icon>
+    <path d="M4 1.5h5.5L12.5 4.5V14a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V2a.5.5 0 0 1 .5-.5z" />
+    <path d="M9.5 1.5v3h3M5.5 8h5M5.5 10.5h5M5.5 13h3" />
+  </Icon>
+);
+
 export const KeyIcon = () => (
   <Icon>
     <circle cx="5.5" cy="10.5" r="3" />
