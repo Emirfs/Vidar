@@ -57,7 +57,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 27;
+export const PROTOCOL_VERSION = 28;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -86,6 +86,18 @@ export const ProjectRemove = request("project_remove", { projectId: z.string() }
 export const Notebook = z.object({ revision: z.number().int().nonnegative(), text: z.string().max(100_000) });
 export type Notebook = z.infer<typeof Notebook>;
 const GitTreeId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
+/**
+ * A path inside the repository, as Git prints it: relative, forward slashes, never absolute, never `..`
+ * and never starting with `-`, so it cannot become an option or leave the work tree.
+ */
+const RepositoryPath = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine(
+    (path) => !/^[-/]|^[a-z]:|\\|(?:^|\/)\.\.(?:\/|$)|\0/i.test(path),
+    "A repository-relative path without '..'.",
+  );
 const RepositoryView = z.enum([
   "changes",
   "history",
@@ -100,6 +112,14 @@ const RepositoryView = z.enum([
   "checks",
   "statuses",
   "apiQuota",
+  /** A file's changes in the working tree and index against HEAD (`path`). */
+  "diff",
+  /** One commit's message and patch (`commit`). */
+  "commit",
+  /** Who last changed each line of a file at a commit (`commit`, `path`). */
+  "blame",
+  /** Lines of tracked files at HEAD that contain `text`, literally. */
+  "search",
 ]);
 export const RepositoryPage = z.object({
   view: RepositoryView,
@@ -109,6 +129,11 @@ export const RepositoryPage = z.object({
       label: z.string(),
       pullNumber: z.number().int().positive().optional(),
       treeId: GitTreeId.optional(),
+      /** Full commit id: opens the commit; with `path`, blames that file there. */
+      commit: GitTreeId.optional(),
+      /** Full parent ids of a history row, for its lane in the graph. */
+      parents: z.array(GitTreeId).optional(),
+      path: RepositoryPath.optional(),
       title: z.string(),
       detail: z.string(),
       url: z
@@ -124,6 +149,9 @@ const ProjectInspect = request("project_inspect", {
   page: z.number().int().min(0).max(100_000),
   pullNumber: z.number().int().positive().optional(),
   treeId: GitTreeId.optional(),
+  commit: GitTreeId.optional(),
+  path: RepositoryPath.optional(),
+  text: z.string().min(2).max(200).optional(),
 });
 /**
  * Starts a run in a folder, like opening a terminal there. `cwd` wins; without it the run uses the

@@ -22,7 +22,8 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
   - [x] Read-only working tree/index status, refs and paginated commit history with parent IDs. Verified local output and history pagination through the browser.
   - [x] Read-only worktrees (including detached/locked/prunable), stash list and reference updates. Verified a named stash and detached worktree in a disposable repository and worktrees, paged reflog and empty stashes in the desktop web client.
   - [x] Published the [Mac/Windows Fork comparison](fork-parity.md) against the vendor's platform-specific inventories. This documents outstanding behavior, not tested equivalence with an installed Fork edition.
-  - [x] Browse any listed commit's file tree, descend into a folder and return to the original history page without checkout. Verified against `git ls-tree` and WebKit. Object names and mode are shown; blob contents and blame remain open.
+  - [x] Browse any listed commit's file tree, descend into a folder and return to the original history page without checkout. Verified against `git ls-tree` and WebKit.
+  - [x] Unified file diff against HEAD, commit message and patch, per-line blame at a revision, literal search at HEAD, and a per-page lane graph in history. Paths are schema-checked against `..`, absolute paths and option-like `-` before reaching Git. Disposable-repo tests compared merge parents, diff line numbers, blame commits and search results with `git rev-parse`. They also covered no-match search and option-like patterns. WebKit, on a branched repo with a merge, drew the expected lanes, showed the numbered diff of an uncommitted line, blamed three lines to their commits through Browse, and rejected one-character search. Still open: staging, conflicts, submodule operations, writes and cross-page lanes.
 
 ## Workspace
 

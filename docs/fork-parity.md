@@ -4,11 +4,12 @@ Baseline: Fork's [published Mac and Windows feature overviews and screenshots](h
 
 | Surface | Fork for Mac | Fork for Windows | Cockpit inspector | Missing to match |
 | --- | --- | --- | --- | --- |
-| Commit list, history and graph | Listed | Listed | Paginated commits, parent IDs and tree navigation | Branch lanes, file/folder history and search |
-| Working directory and commit view | Listed | Listed | Index vs. working tree status | Side-by-side text and image diffs; line/hunk staging and unstaging; commit, amend, recent messages |
+| Commit list, history and graph | Listed | Listed | Paginated commits with full parent IDs, a text lane graph (● commit, ◆ merge, │ open branch) per page, commit message and patch | Lanes across page boundaries, file/folder history |
+| Working directory and commit view | Listed | Listed | Index vs. working tree status; per-file unified diff against HEAD with old/new line numbers | Side-by-side text and image diffs; line/hunk staging and unstaging; commit, amend, recent messages |
 | Branches, tags, remote refs | Listed | Listed | Local and remote-tracking refs | Checkout, create/delete refs and remotes, fetch/pull/push |
 | Integration and rewriting | Listed | Listed | No operations | Merge, conflict resolver, cherry-pick, revert, interactive rebase and squash |
-| Blame and revision tree | Listed | Listed | Browse a commit's folders and object IDs without checkout | File content at revision and line attribution |
+| Blame and revision tree | Listed | Listed | Browse a commit's folders without checkout; blame any file there with commit, author, date and summary per line, opening the line's commit | File content view without blame |
+| Search | Listed | Listed | Literal text search in tracked files at HEAD, opening blame at the match | Commit message/author search, regex, other revisions |
 | Stashes and reflog | Listed | Listed | Separate lists, subject and ref transitions | Stash changes in graph, preview/apply/drop, recover a commit |
 | Submodules | Listed | Listed | Dirty state in status | Inspect nested repo, initialize/update and change tracked commit |
 | Repository manager | Listed | Listed | Register a folder and inspect it | Recent repository manager with statistics and workspace overview |
