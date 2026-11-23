@@ -338,6 +338,22 @@ kbd {
   background: var(--surface);
 }
 
+/* At large text sizes the sidebar keeps its width: labels shorten with an ellipsis and keys stay whole. */
+.new-button > span:not(.keys),
+.palette-trigger > span:not(.keys) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.new-button > span:not(.keys) {
+  flex: 1;
+}
+.new-button .keys,
+.palette-trigger .keys {
+  flex: none;
+}
+
 .nav-group-label {
   display: flex;
   align-items: center;
@@ -2703,6 +2719,68 @@ h1 {
   }
 }
 
+/*
+ * A pane split three ways (about 250 px, more with large text): page headers, list rows and their
+ * actions wrap onto new lines instead of running past the pane's edge.
+ */
+@container pane (max-width: 440px) {
+  .title-row,
+  .device-row,
+  .row-actions {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .title-row > *,
+  .device-row > * {
+    min-width: 0;
+  }
+  .project-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .segmented {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .project-path,
+  .device-text .muted,
+  .account-status,
+  .pane-page code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .title-actions,
+  .title-actions select {
+    min-width: 0;
+    max-width: 100%;
+  }
+  /* `.fire-list` raises specificity over the 640 px rule further down, which keeps two fixed columns. */
+  .fire-list .fire-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .fire-row > *,
+  .project-name,
+  .field-hint {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .board-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .panel-head {
+    flex-wrap: wrap;
+  }
+  .pane-page select {
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Wide tables scroll inside their own region instead of widening the page. */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 /* The Markdown reader: about 72 characters a line, centred, with room between sections. */
 .doc-pane {
   --doc-measure: var(--reading-measure);
@@ -2813,6 +2891,9 @@ h1 {
   align-items: center;
   gap: 14px;
   height: 28px;
+  /* With large text in a phone-width window the items would run off screen; clip instead. */
+  overflow: hidden;
+  white-space: nowrap;
   padding: 0 12px;
   color: var(--muted);
   font-size: calc(12px * var(--text-scale));
@@ -2862,6 +2943,7 @@ h1 {
 @media (max-width: 860px) {
   .tabbar-actions,
   .status-hints,
+  .statusbar .status-spacer + .status-item,
   .sidebar-head {
     display: none;
   }
@@ -4592,6 +4674,8 @@ h1 {
 
 .notebook {
   display: grid;
+  /* A grid track's default minimum is its content's min-content: one wide field would widen the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 .notebook textarea {
@@ -4622,6 +4706,8 @@ h1 {
   border: 0;
   margin: 0;
   padding: 0;
+  /* Fieldsets default to min-width: min-content, which stops their options from wrapping. */
+  min-width: 0;
 }
 .appearance-group legend {
   font-weight: 600;
@@ -4664,6 +4750,14 @@ h1 {
 .shortcut-table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
+}
+.shortcut-table td {
+  overflow-wrap: anywhere;
+}
+.appearance input[type="range"] {
+  width: 100%;
+  min-width: 0;
 }
 .shortcut-table th,
 .shortcut-table td {

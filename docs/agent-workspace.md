@@ -27,7 +27,10 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Workspace
 
-- [ ] Modernize the workspace using existing design tokens; verify narrow splits, light/dark themes and actual keyboard navigation.
+- [x] Modernize the workspace using existing design tokens; verify narrow splits, light/dark themes and actual keyboard navigation.
+  - Narrow splits: with three panes of 507/251/251 px at 125% text in WebKit, 12 of 13 settings and work pages scrolled sideways in a 251 px pane (Spend by 310 px). A 440 px pane container rule now wraps headers, rows, actions, segmented controls and selects. The ledger table scrolls in its own keyboard-focusable region, and sidebar labels ellipsize at large text. Afterwards all 13 pages, a real chat and the repository inspector measured zero horizontal overflow. The Appearance page also fit a 390 px window in both light and dark.
+  - Themes: the text, muted, warning and negative tokens were checked against the ground, surface and raised backgrounds in both themes; all 24 pairs are at 4.5:1 or better. The six accents were checked earlier.
+  - Keyboard: an 18-stop Tab walk from the top showed a focus ring on every stop. Ctrl+K focused the palette input; typing and Enter opened Appearance and Esc closed the palette. The conversation scope filter's radios were not grouped and are now one named group. The Appearance theme radios moved with the arrow keys. Rebinding showed the user's keys in the status bar ("Alt Shift R Split").
 - [x] Improve reading: scalable type, readable line lengths, contrast, selectable output and an accessible text alternative to diagrams.
   - Text size (85–150%) now scales every font size, including the 53 fixed sizes. Reading width sets conversation and document measure (about 62, 72 or 92 characters). Six accents were checked at 4.5:1 or better against both surfaces in each theme. WebKit measured body text at 17.5 px at 125% and a 1080 px thread at wide.
   - Selectable output: in a real chat with tool calls and an approval, none of the 43 text elements in the pane had `user-select: none`. Only the composer's chips and the call microphone opt out, and they are controls.

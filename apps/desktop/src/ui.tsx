@@ -7,7 +7,7 @@ import type {
   TaskStatus,
   WorkspaceState,
 } from "@cockpit/protocol";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import type { Ack, Request } from "./store.tsx";
 
 export const ENGINE_LABEL: Record<EngineId, string> = {
@@ -206,6 +206,7 @@ export function ScopeFilter({
   scope: Scope;
   onChange: (scope: Scope) => void;
 }) {
+  const name = useId();
   if (!isTeam(workspace)) return null;
   return (
     <div className="segmented scope-filter" role="radiogroup" aria-label="Whose">
@@ -216,7 +217,8 @@ export function ScopeFilter({
         ] as const
       ).map(([value, text]) => (
         <label key={value} className="segment">
-          <input type="radio" checked={scope === value} onChange={() => onChange(value)} />
+          {/* One name per filter: a radio group takes one Tab stop and moves with the arrow keys. */}
+          <input type="radio" name={name} checked={scope === value} onChange={() => onChange(value)} />
           {text}
         </label>
       ))}
