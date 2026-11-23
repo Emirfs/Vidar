@@ -245,3 +245,32 @@ schema v11 (`devices`).
    machine's own engines and folders; assignee picker on tasks; machine and person on run and task cards;
    "mine / everyone" on Runs, the Board and the conversation list.
 10. ✓ Learn notes: "How does team mode decide who may do what?", "How does a second PC run work?".
+
+## Built: Markdown everywhere and the Markdown reader (added at the user's request)
+
+Checked for real on the development machine: a throwaway service on spare ports (on a copy of the
+database, with gateways and schedules removed) answered `doc_read` for this repo's `docs/roadmap.md` over a
+WebSocket script with its canonical path, text and modification time, and refused a folder; a headless
+browser on the dev UI, pointed at that service, opened documents through Ctrl+K, followed `#anchor` and
+relative `.md` links, showed a relative image, reloaded on window focus, and measured no pane wider than its
+content box with every page in a vertical split at 1400 and 1240 pixels (panes of about 570 and 490 pixels).
+`cargo check` builds the shell with the single-instance plugin. Still to show: the installed app opening a
+double-clicked `.md`, first launch and while running.
+
+Protocol v15 (`doc_read`, `doc_asset`, the `doc` pane view).
+
+1. ✓ Run output as Markdown: the agent's messages in a run render like a chat's (headings, tables, lists,
+   code blocks with Copy); the user's own messages stay plain text. One renderer and one `.markdown` style
+   for chats, runs and documents (`apps/desktop/src/markdown.tsx`).
+2. ✓ No sideways scrolling in panes: single-column lists and pages use `minmax(0, 1fr)` so a long line
+   cannot widen them; pages fold by their pane's width (`.pane-scroll` is a CSS size container) instead of
+   the window's; prose wraps anywhere; code blocks and wide tables scroll inside their own box; the board's
+   columns wrap onto more rows in a narrow pane.
+3. ✓ Document view (`apps/desktop/src/DocView.tsx`): reader layout (about 72 characters a line), file name
+   as the tab title, path and modification time, Reload; reads again when the window gets the focus back.
+   Service side `apps/service/src/docs.ts`: files up to 5 MB, images as `data:` URLs up to 5 MB, owner only.
+4. ✓ Ctrl+K: "Open a Markdown file…" (path checked before the tab opens), "Reload documents".
+5. ✓ Desktop shell: `.md` and `.markdown` registered (role Viewer); one instance, a second launch hands its
+   files to the running window and focuses it; the UI takes waiting paths with `take_open_files` at startup
+   and on each `open-files` event. Inert in a browser and the phone app.
+6. ✓ Learn note: "How does the Markdown reader open a file?".

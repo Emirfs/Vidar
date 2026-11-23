@@ -70,6 +70,10 @@ _Avoid_: panel (a panel is a card inside a page), split, frame
 The tabs and the tree of panes in each; kept by the service and shared by every window (ADR 0007).
 _Avoid_: session, arrangement
 
+**Document**:
+A Markdown file on the service's computer shown in a pane by the reader, read from disk each time it opens, on Reload and when the window gets the focus back. cockpit only reads it; editing happens elsewhere.
+_Avoid_: note, page (a page is one of cockpit's own views), file (in the UI)
+
 **Turn**:
 The part of a run from one user message until the agent hands control back (idle): any number of model calls and tool calls.
 _Avoid_: step, iteration
