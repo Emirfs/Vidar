@@ -70,6 +70,14 @@ _Avoid_: panel (a panel is a card inside a page), split, frame
 The tabs and the tree of panes in each; kept by the service and shared by every window (ADR 0007).
 _Avoid_: session, arrangement
 
+**Settings**:
+The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Schedules, Projects, Spend, Remote access, Team. Each is a settings section: still its own page in the layout, shown beside the list of sections.
+_Avoid_: preferences, options, admin
+
+**Chip**:
+A small pill control in the composer: a mode chip picks what a new conversation starts, the folder and model chips open a searchable picker.
+_Avoid_: pill (a pill shows a status), tag, badge
+
 **Document**:
 A Markdown file on the service's computer shown in a pane by the reader, read from disk each time it opens, on Reload and when the window gets the focus back. cockpit only reads it; editing happens elsewhere.
 _Avoid_: note, page (a page is one of cockpit's own views), file (in the UI)

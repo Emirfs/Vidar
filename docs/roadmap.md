@@ -299,3 +299,30 @@ v16, schema v13.
    conversations by default", and the "finished" switch relabelled "Finished runs and chat answers (for
    conversations set to forward)".
 4. ✓ Learn note updated: "How does the Telegram gateway work?" (which conversations are forwarded).
+
+## Built: Simpler navigation and start screen (added at the user's request)
+
+The user found the UI tiring and unclear. The sidebar now holds the conversations and three places, the
+settings pages share one frame, the theme is calmer, and the composer uses chips instead of drop-downs. No
+protocol change: every existing page kind stays valid in a stored layout.
+
+Design decision: Settings is a frame around the existing page kinds, not a new `settings` page with a
+section field. A new page kind would have needed a protocol change and a layout migration, and links to
+`{ page: "accounts" }` and the others would have broken.
+
+1. ✓ Sidebar: New conversation, Search and commands, the conversation list, then Inbox (unread badge),
+   Board and Settings, kept as one small array (`NAV_ITEMS`). Runs waiting on you are pinned above the days
+   in "Waiting for you" with their count. Overview and Runs moved to Ctrl+K and the status bar. The theme
+   switch is an icon beside Settings and stays in Ctrl+K.
+2. ✓ Settings: Accounts, Telegram & WhatsApp, Schedules, Projects, Spend, Remote access and Team each render
+   inside `SettingsFrame`, with a list of sections and a one-line description of each. In a narrow pane
+   the list becomes chips above the page. The frame remembers the last section; owner-only sections stay
+   hidden from members and viewers.
+3. ✓ Theme ("quiet ledger"): neutral greys, panes as sheets on the ground with no dividers in the chrome, a
+   4px spacing scale, four type sizes, hover and current states as one and two tone steps. Shadows only
+   on what floats. The same signal hue marks live data.
+4. ✓ Composer: mode chips (Chat, cockpit agent, Claude Code, omp, with the reason as a tooltip when one
+   is unavailable), and folder and model chips that open a searchable picker (`Picker`) usable from the
+   keyboard. The model picker lists the last used model first and holds the account choice. The same
+   chips appear in a chat's composer. localStorage keys and request shapes did not change.
+5. ✓ Learn note: "How is the app's navigation organised?".
