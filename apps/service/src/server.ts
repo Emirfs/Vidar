@@ -689,7 +689,7 @@ export function startService({
       }
       case "chat_send": {
         const row = db.getChat(request.chatId);
-        if (!row) throw new RequestError("Chat is unavailable.");
+        if (!row) throw new RequestError("This chat no longer exists.");
         const text = recallMessage(request.text, row.forward, row.ownerUserId === actor.userId, (query) =>
           db.listMemory(
             actor.userId,

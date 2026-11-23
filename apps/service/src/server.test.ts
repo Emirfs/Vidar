@@ -14,7 +14,7 @@ import type { RunStart } from "@cockpit/engines";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
 import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
 import { type Layout, PROTOCOL_VERSION } from "@cockpit/protocol";
-import { openDatabase, type ServiceDatabase } from "./db.ts";
+import { MIGRATIONS, openDatabase, type ServiceDatabase } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import type { RunningService } from "./server.ts";
 import { connect as connectTo, hello, startTestService } from "./testing.ts";
@@ -56,7 +56,11 @@ test("hello is answered with welcome and the workspace state", async () => {
   client.send(hello);
   expect(await client.next("welcome")).toMatchObject({
     protocolVersion: PROTOCOL_VERSION,
-    status: { serviceVersion: "0.0.0-test", clients: 1, database: { schemaVersion: 15, workspaces: 1 } },
+    status: {
+      serviceVersion: "0.0.0-test",
+      clients: 1,
+      database: { schemaVersion: MIGRATIONS.length, workspaces: 1 },
+    },
   });
   expect((await client.next("state")).state).toMatchObject({ projects: [], runs: [] });
   client.close();
