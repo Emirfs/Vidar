@@ -47,6 +47,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   ledger_query: "read",
   // Each user has their own layout; saving it changes nobody else's view.
   layout_set: "read",
+  notebook_read: "read",
+  notebook_save: "member",
   voice_speak: "read",
 
   run_start: "member",

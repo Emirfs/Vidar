@@ -19,6 +19,7 @@ import { onOpenFiles } from "./desktop.ts";
 import {
   BoardIcon,
   ChipIcon,
+  DocIcon,
   InboxIcon,
   Mark,
   MenuIcon,
@@ -177,6 +178,13 @@ const NAV_ITEMS: {
     view: () => ({ page: "inbox" }),
     current: (view) => view.page === "inbox",
     badge: (workspace) => workspace?.inboxUnread ?? 0,
+  },
+  {
+    id: "notebook",
+    label: "Notebook",
+    icon: <DocIcon />,
+    view: () => ({ page: "notebook" }),
+    current: (view) => view.page === "notebook",
   },
   {
     id: "board",

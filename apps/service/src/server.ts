@@ -536,6 +536,14 @@ export function startService({
   ): Promise<string | Omit<Ack, "type" | "id" | "ok" | "error"> | undefined> => {
     team.authorize(actor, request);
     switch (request.type) {
+      case "notebook_read":
+        return { notebook: db.getNotebook(actor.userId) };
+      case "notebook_save": {
+        const saved = db.saveNotebook(actor.userId, request.revision, request.text);
+        return saved
+          ? { notebook: { revision: request.revision + 1, text: request.text } }
+          : { notebook: db.getNotebook(actor.userId), notebookConflict: true };
+      }
       case "project_add": {
         const project = newProject(request.path, db.listProjects());
         db.addProject(project);

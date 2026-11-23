@@ -42,6 +42,7 @@ import { IconButton, Keys } from "./keys.tsx";
 import { leaves, type SplitPath } from "./layout.ts";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
+import { NotebookPage } from "./NotebookPage.tsx";
 import { Overview } from "./Overview.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
 import { RemotePage } from "./RemotePage.tsx";
@@ -115,6 +116,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Board", icon: <BoardIcon /> };
     case "inbox":
       return { title: "Inbox", icon: <InboxIcon /> };
+    case "notebook":
+      return { title: "Notebook", icon: <DocIcon /> };
     case "remote":
       return { title: "Remote access", icon: <RemoteIcon /> };
     case "team":
@@ -204,10 +207,12 @@ function SettingsBody({ page }: { page: SettingsPage }) {
 }
 
 function PaneBody({
+  paneId,
   view,
   rawOpen,
   onToggleRaw,
 }: {
+  paneId: string;
   view: PaneView;
   /** A run pane's raw engine output, switched from the pane header. */
   rawOpen: boolean;
@@ -244,6 +249,12 @@ function PaneBody({
       return (
         <Page>
           <BoardPage />
+        </Page>
+      );
+    case "notebook":
+      return (
+        <Page>
+          <NotebookPage paneId={paneId} />
         </Page>
       );
     case "inbox":
@@ -443,7 +454,7 @@ function Pane({
       </header>
       <div className="pane-body">
         <NavContext.Provider value={actions.navFor(tab, leaf)}>
-          <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
+          <PaneBody paneId={leaf.id} view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
         </NavContext.Provider>
       </div>
       {drop && <div className="drop-zone" data-place={drop} aria-hidden="true" />}

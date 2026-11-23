@@ -13,6 +13,7 @@ import {
   type LedgerRow,
   type LedgerSource,
   MachineInfo,
+  type Notebook,
   OWNER_USER_ID,
   type Project,
   type Role,
@@ -308,6 +309,11 @@ export const MIGRATIONS: readonly string[] = [
      payload TEXT NOT NULL,
      PRIMARY KEY (run_id, seq)
    ) WITHOUT ROWID;`,
+  `CREATE TABLE notebooks (
+     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+     revision INTEGER NOT NULL,
+     text TEXT NOT NULL
+   ) WITHOUT ROWID;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -500,6 +506,8 @@ const toRunRow = (r: RunRecord): RunRow => ({
 export interface ServiceDatabase {
   readonly schemaVersion: number;
   countWorkspaces(): number;
+  getNotebook(userId: string): Notebook;
+  saveNotebook(userId: string, revision: number, text: string): boolean;
   listProjects(): Project[];
   addProject(project: Project): void;
   removeProject(id: string): void;
@@ -675,6 +683,13 @@ export function openDatabase(path: string): ServiceDatabase {
   db.run("PRAGMA foreign_keys = ON");
 
   const countWorkspaces = db.query<{ count: number }, []>("SELECT count(*) AS count FROM workspaces");
+  const notebook = db.query<Notebook, [string]>("SELECT text, revision FROM notebooks WHERE user_id = ?");
+  const createNotebook = db.query(
+    "INSERT OR IGNORE INTO notebooks (user_id, revision, text) VALUES (?, 1, ?)",
+  );
+  const updateNotebook = db.query(
+    "UPDATE notebooks SET revision = revision + 1, text = ? WHERE user_id = ? AND revision = ?",
+  );
   const listProjects = db.query<{ id: string; name: string; path: string; added_at: string }, []>(
     "SELECT id, name, path, added_at FROM projects ORDER BY name COLLATE NOCASE",
   );
@@ -1181,6 +1196,9 @@ export function openDatabase(path: string): ServiceDatabase {
   return {
     schemaVersion: MIGRATIONS.length,
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
+    getNotebook: (id) => notebook.get(id) ?? { text: "", revision: 0 },
+    saveNotebook: (id, revision, text) =>
+      (revision === 0 ? createNotebook.run(id, text) : updateNotebook.run(text, id, revision)).changes === 1,
     listProjects: () =>
       listProjects.all().map((p) => ({ id: p.id, name: p.name, path: p.path, addedAt: p.added_at })),
     addProject: (p) => insertProject.run({ ...p, workspace: PERSONAL_WORKSPACE }),

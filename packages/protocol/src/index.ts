@@ -48,7 +48,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -74,6 +74,8 @@ export const PingMessage = z.object({
 
 export const ProjectAdd = request("project_add", { path: z.string().min(1) });
 export const ProjectRemove = request("project_remove", { projectId: z.string() });
+export const Notebook = z.object({ revision: z.number().int().nonnegative(), text: z.string().max(100_000) });
+export type Notebook = z.infer<typeof Notebook>;
 const RepositoryView = z.enum(["changes", "history", "refs", "github"]);
 export const RepositoryPage = z.object({
   view: RepositoryView,
@@ -386,6 +388,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ProjectAdd,
   ProjectRemove,
   ProjectInspect,
+  request("notebook_read", {}),
+  request("notebook_save", Notebook.shape),
   RunStart,
   RunSend,
   RunAnswer,
@@ -519,6 +523,8 @@ export const AckMessage = z.object({
   /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start` and `team_invite`: the id of what was created. */
   createdId: z.string().optional(),
   repository: RepositoryPage.optional(),
+  notebook: Notebook.optional(),
+  notebookConflict: z.literal(true).optional(),
   /** Set by `voice_transcribe` and `voice_test`: what was heard. */
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */

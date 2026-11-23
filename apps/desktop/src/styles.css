@@ -4456,3 +4456,22 @@ h1 {
 .repo-entries small {
   display: block;
 }
+
+.notebook {
+  display: grid;
+  gap: var(--space-3);
+}
+.notebook textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 12rem;
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  resize: vertical;
+  font: inherit;
+  line-height: 1.55;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--rule);
+}

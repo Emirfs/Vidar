@@ -113,3 +113,22 @@ test("upgrading to team mode makes everything so far the owner's, and removing a
   expect(db.listDevices().map((d) => d.id)).toEqual(["d"]);
   db.close();
 });
+
+test("notebook revisions survive restart, reject stale writes and never cross users", () => {
+  const path = tempDbPath();
+  const db = openDatabase(path);
+  db.addUser({ id: "member", name: "Member", role: "member", createdAt: new Date().toISOString() });
+  expect(db.saveNotebook("member", 0, "private")).toBe(true);
+  expect(db.saveNotebook("member", 0, "stale")).toBe(false);
+  expect(db.saveNotebook("owner", 1, "overwrite")).toBe(false);
+  expect(db.getNotebook("owner")).toEqual({ revision: 0, text: "" });
+  db.close();
+  const again = openDatabase(path);
+  expect(again.getNotebook("member")).toEqual({ revision: 1, text: "private" });
+  expect(again.saveNotebook("member", 1, "new")).toBe(true);
+  expect(again.saveNotebook("member", 1, "old")).toBe(false);
+  expect(again.getNotebook("member")).toEqual({ revision: 2, text: "new" });
+  again.removeUser("member");
+  expect(again.getNotebook("member")).toEqual({ revision: 0, text: "" });
+  again.close();
+});

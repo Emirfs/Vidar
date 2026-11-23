@@ -23,7 +23,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 - [ ] Modernize the workspace using existing design tokens; verify narrow splits, light/dark themes and actual keyboard navigation.
 - [ ] Improve reading: scalable type, readable line lengths, contrast, selectable output and an accessible text alternative to diagrams.
 - [ ] Persist user-specific layout, density, fonts, colors and shortcuts with export/import and reset; no arbitrary privileged scripts.
-- [ ] Add a private notebook with search, editing, save status, crash recovery and export. Separate explicit team sharing from private drafts.
+- [x] Private Markdown notebook with literal find, editing, save status, tab-scoped draft recovery and export. Verified recovery on reload, selected match, conflicting saves in separate WebKit windows, explicit merge and downloaded file contents. Saved data survives a service restart. Closing a tab can discard an unsaved draft; it never becomes team memory.
 
 ## Accounts and scheduling
 
@@ -51,4 +51,4 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Resume
 
-The helper graph and repository inspector are committed slices. The local model comparison reduced input but failed the task in both arms; paid-account savings are not established. See the unchecked items above for remaining product work. The running installation has not been switched to this branch.
+The helper graph, read-only repository inspector and private notebook are implemented. The initial local model comparison reduced input but failed the lookup in both arms. Measured successful-task costs, GitHub PR details, team features and other unchecked items above remain open. The running installation has not been switched to this branch.
