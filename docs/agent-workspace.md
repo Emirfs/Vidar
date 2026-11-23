@@ -7,6 +7,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 - [x] Delegate independent slices together and express real prerequisites. Batch validation precedes helper calls; failed prerequisites block descendants, not siblings. Verified with `subagents.test.ts` and the existing parallel helper engine scenario.
 - [ ] Reduce helper token spend: restrict each assignment's tools, pass only needed results, avoid redundant calls; compare actual input, cache, output, success and total cost on the same tasks. Never report a token saving based solely on character counts.
   - [x] Restrict schemas per helper, omit unusable skill catalogs and refuse permission expansion before calling the model. Remaining: compare real consumption on matched tasks.
+  - [x] Local Ollama comparison: `qwen3:4b`, identical temporary-file lookup, temperature 0, seed 11, 256 output tokens per call. All read-only schemas: 2,199 input / 256 output. Only `read`: 840 input / 256 output. Neither condition completed the lookup. Ollama did not separate cache usage; there was no provider charge. This is not a successful-task savings claim.
 - [x] Show the helper dependency diagram, execution state and reported token totals in the shared chat/run event card. Verified the protocol and harness, then rendered scheduler events in a 390 px browser and operated the disclosure with Enter.
 
 ## Source control
