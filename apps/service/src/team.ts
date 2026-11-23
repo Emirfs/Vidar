@@ -45,8 +45,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   raw_watch: "read",
   chat_open: "read",
   ledger_query: "read",
-  // Each user has their own layout; saving it changes nobody else's view.
+  // Each user has their own layout and preferences; saving them changes nobody else's view.
   layout_set: "read",
+  preferences_set: "read",
   notebook_read: "read",
   notebook_save: "member",
   memory_list: "read",

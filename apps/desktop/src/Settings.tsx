@@ -6,6 +6,7 @@
 import type { PaneView } from "@cockpit/protocol";
 import { type ReactNode, useEffect } from "react";
 import {
+  AppearanceIcon,
   AutopilotIcon,
   FolderIcon,
   GatewayIcon,
@@ -16,7 +17,15 @@ import {
 } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
 
-export type SettingsPage = "accounts" | "gateways" | "schedules" | "projects" | "spend" | "remote" | "team";
+export type SettingsPage =
+  | "accounts"
+  | "gateways"
+  | "schedules"
+  | "projects"
+  | "spend"
+  | "remote"
+  | "team"
+  | "appearance";
 
 export interface SettingsSection {
   page: SettingsPage;
@@ -75,6 +84,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "Team",
     description: "People who use this cockpit, and the PCs that work for it",
     icon: <TeamIcon />,
+  },
+  {
+    page: "appearance",
+    label: "Appearance",
+    description: "Theme, text size, reading width, fonts and shortcuts, for you only",
+    icon: <AppearanceIcon />,
   },
 ];
 

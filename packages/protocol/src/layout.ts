@@ -23,6 +23,8 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("memory") }),
   z.object({ page: z.literal("remote") }),
   z.object({ page: z.literal("team") }),
+  /** The asker's own theme, text, reading width, fonts and shortcuts. */
+  z.object({ page: z.literal("appearance") }),
   /** ESP devices (ADR 0017); the owner's. */
   z.object({ page: z.literal("devices") }),
   z.object({ page: z.literal("task"), taskId: z.string() }),

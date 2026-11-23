@@ -74,8 +74,12 @@ The tabs and the tree of panes in each; kept by the service and shared by every 
 _Avoid_: session, arrangement
 
 **Settings**:
-The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Schedules, Projects, Spend, Remote access, Team. Each is a settings section: still its own page in the layout, shown beside the list of sections.
-_Avoid_: preferences, options, admin
+The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Schedules, Projects, Spend, Remote access, Team, Appearance. Each is a settings section: still its own page in the layout, shown beside the list of sections.
+_Avoid_: options, admin; preferences (those are one user's own look and keys, the Appearance section)
+
+**Preferences**:
+One user's own look and keys: theme, text size, density, reading width, accent, fonts and shortcut overrides. Each value is chosen from a fixed list. The service keeps them for each user, and the user changes them in Settings → Appearance. They can be exported, imported and reset.
+_Avoid_: settings (settings set up the cockpit for everyone), theme (one of the preferences), user CSS
 
 **Chip**:
 A small pill control in the composer: a mode chip picks what a new conversation starts, the folder and model chips open a searchable picker.

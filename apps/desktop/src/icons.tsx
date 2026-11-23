@@ -19,6 +19,14 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
+/** Text size and colour: a large and a small "A". */
+export const AppearanceIcon = () => (
+  <Icon>
+    <path d="M1.5 13l3.5-10 3.5 10M2.8 9.5h4.4" />
+    <path d="M10 13l2.25-6 2.25 6M10.8 11h2.9" />
+  </Icon>
+);
+
 export const OverviewIcon = () => (
   <Icon>
     <rect x="2" y="2" width="5" height="5" rx="1" />

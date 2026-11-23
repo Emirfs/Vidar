@@ -52,34 +52,16 @@ import { MenuProvider } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
+import { usePreferences } from "./preferences.ts";
 import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
+import { combosFor, SHORTCUTS, type ShortcutId, shortcutCapture } from "./shortcuts.ts";
 import { ServiceProvider, useStore } from "./store.tsx";
 import { TaskDialog } from "./TaskDialog.tsx";
 import { folderLabel, gatewayPaired, needsYou, TASK_STATUS_LABEL, toggleForward } from "./ui.tsx";
-import { CLOSE_COMBO, NEW_TAB_COMBO, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
+import { type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
-type Theme = "light" | "dark";
-const THEME_KEY = "cockpit.theme";
 const ACTIVE_TAB_KEY = "cockpit.activeTab";
 const SIDEBAR_KEY = "cockpit.sidebar";
-
-function useTheme(): [Theme, (theme: Theme) => void] {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem(THEME_KEY);
-    if (stored === "light" || stored === "dark") return stored;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-  return [
-    theme,
-    (next) => {
-      localStorage.setItem(THEME_KEY, next);
-      setTheme(next);
-    },
-  ];
-}
 
 function useNarrow(): boolean {
   const query = "(max-width: 860px)";
@@ -223,13 +205,17 @@ interface Binding {
   id: string;
   title: string;
   /** The first combo is the one shown; the others are alternatives (a browser keeps some for itself). */
-  combos: string[];
+  combos: readonly string[];
   run: () => void;
 }
 
 function Shell() {
   const { workspace, events, request, reconnect } = useStore();
-  const [theme, setTheme] = useTheme();
+  const { preferences, theme, save: savePreferences } = usePreferences();
+  const setTheme = useCallback(
+    (next: "light" | "dark") => void savePreferences({ ...preferences, theme: next }),
+    [preferences, savePreferences],
+  );
   const narrow = useNarrow();
   const [layout, update] = useSharedLayout();
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
@@ -408,62 +394,32 @@ function Shell() {
 
   /** Every shortcut, once: the key handler and the palette both read this list. */
   const bindings = useMemo<Binding[]>(() => {
-    const list: Binding[] = [
-      { id: "palette", title: "Command palette", combos: ["mod+k"], run: () => setPaletteOpen((o) => !o) },
-      { id: "new-tab", title: "New tab", combos: [NEW_TAB_COMBO, "mod+t", "alt+t"], run: () => openTab() },
-      {
-        id: "close-pane",
-        title: "Close pane",
-        combos: [CLOSE_COMBO, "mod+w", "alt+w"],
-        run: () => actions.close(activeTab, focused.id),
-      },
-      {
-        id: "split-right",
-        title: "Split right",
-        combos: ["mod+d", "mod+\\"],
-        run: () => actions.split(activeTab, focused.id, "row"),
-      },
-      {
-        id: "split-down",
-        title: "Split down",
-        combos: ["mod+shift+d", "mod+shift+\\"],
-        run: () => actions.split(activeTab, focused.id, "column"),
-      },
-      {
-        id: "zoom",
-        title: activeTab.zoomed ? "Restore panes" : "Zoom pane",
-        combos: ["mod+shift+enter"],
-        run: () => actions.zoom(activeTab, focused.id),
-      },
-      { id: "focus-left", title: "Focus pane left", combos: ["alt+arrowleft"], run: () => moveFocus("left") },
-      {
-        id: "focus-right",
-        title: "Focus pane right",
-        combos: ["alt+arrowright"],
-        run: () => moveFocus("right"),
-      },
-      { id: "focus-up", title: "Focus pane above", combos: ["alt+arrowup"], run: () => moveFocus("up") },
-      {
-        id: "focus-down",
-        title: "Focus pane below",
-        combos: ["alt+arrowdown"],
-        run: () => moveFocus("down"),
-      },
-      { id: "next-tab", title: "Next tab", combos: ["ctrl+tab", "alt+]"], run: () => cycleTab(1) },
-      {
-        id: "prev-tab",
-        title: "Previous tab",
-        combos: ["ctrl+shift+tab", "alt+["],
-        run: () => cycleTab(-1),
-      },
-      {
-        id: "sidebar",
-        title: sidebarOpen ? "Hide sidebar" : "Show sidebar",
-        combos: ["mod+b"],
-        run: toggleSidebar,
-      },
-      { id: "new-run", title: "New run…", combos: ["mod+n", "alt+n"], run: () => setNewRunFor({}) },
-    ];
+    const runs: Record<ShortcutId, () => void> = {
+      palette: () => setPaletteOpen((o) => !o),
+      "new-tab": () => openTab(),
+      "close-pane": () => actions.close(activeTab, focused.id),
+      "split-right": () => actions.split(activeTab, focused.id, "row"),
+      "split-down": () => actions.split(activeTab, focused.id, "column"),
+      zoom: () => actions.zoom(activeTab, focused.id),
+      "focus-left": () => moveFocus("left"),
+      "focus-right": () => moveFocus("right"),
+      "focus-up": () => moveFocus("up"),
+      "focus-down": () => moveFocus("down"),
+      "next-tab": () => cycleTab(1),
+      "prev-tab": () => cycleTab(-1),
+      sidebar: toggleSidebar,
+      "new-run": () => setNewRunFor({}),
+    };
+    const titles: Partial<Record<ShortcutId, string>> = {
+      zoom: activeTab.zoomed ? "Restore panes" : "Zoom pane",
+      sidebar: sidebarOpen ? "Hide sidebar" : "Show sidebar",
+    };
+    const list: Binding[] = SHORTCUTS.map(({ id, title }) => ({
+      id,
+      title: titles[id] ?? title,
+      combos: combosFor(id, preferences.shortcuts),
+      run: runs[id],
+    }));
     for (let n = 1; n <= 9; n++) {
       const tab = layout.tabs[n - 1];
       if (tab)
@@ -486,10 +442,12 @@ function Shell() {
     selectTab,
     sidebarOpen,
     toggleSidebar,
+    preferences.shortcuts,
   ]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (shortcutCapture.active) return;
       for (const binding of bindings) {
         if (binding.combos.some((combo) => matchesCombo(event, combo))) {
           event.preventDefault();
@@ -855,18 +813,23 @@ function Shell() {
           <div className="sidebar-head">
             <Mark size={22} />
             <span className="product-name">cockpit</span>
-            <IconButton label="Hide sidebar" combo="mod+b" onClick={toggleSidebar} className="sidebar-hide">
+            <IconButton
+              label="Hide sidebar"
+              combo={combosFor("sidebar", preferences.shortcuts)[0]}
+              onClick={toggleSidebar}
+              className="sidebar-hide"
+            >
               <SidebarIcon />
             </IconButton>
           </div>
           <button type="button" className="new-button" onClick={() => openTab()}>
             <PlusIcon />
             <span>New conversation</span>
-            <Keys combo={NEW_TAB_COMBO} />
+            <Keys combo={combosFor("new-tab", preferences.shortcuts)[0] ?? ""} />
           </button>
           <button type="button" className="palette-trigger" onClick={() => setPaletteOpen(true)}>
             <span>Search and commands</span>
-            <Keys combo="mod+k" />
+            <Keys combo={combosFor("palette", preferences.shortcuts)[0] ?? ""} />
           </button>
           <ConversationList
             visibleIds={visibleIds}

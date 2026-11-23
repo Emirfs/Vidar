@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
-import { type AccountView, OWNER_USER_ID } from "@cockpit/protocol";
+import { type AccountView, DEFAULT_PREFERENCES, OWNER_USER_ID } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
@@ -605,4 +605,38 @@ test("the team pool shows a memory to others only after the owner approves its e
   ]);
   expect((await pool(local))?.items).toEqual([]);
   expect(bo.client.holds("state", (s) => (s.state.team.poolRevision ?? 0) > 0)).toBe(true);
+});
+
+test("preferences are each person's own, are stored and refuse keys that would hijack typing", async () => {
+  const { local, invite } = await team();
+  const cy = await invite("Cy", "viewer");
+  expect(cy.state.preferences).toEqual(DEFAULT_PREFERENCES);
+  const mine = {
+    ...DEFAULT_PREFERENCES,
+    theme: "dark",
+    textScale: 1.25,
+    lineLength: "wide",
+    accent: "green",
+    shortcuts: { "split-right": "alt+shift+r" },
+  } as const;
+  // A viewer may change their own look; it changes nobody else's.
+  expect(await cy.client.request({ type: "preferences_set", preferences: mine })).toMatchObject({ ok: true });
+  expect(
+    (await cy.client.next("state", (s) => s.state.preferences.theme === "dark")).state.preferences,
+  ).toEqual(mine);
+  expect((await local.next("state")).state.preferences).toEqual(DEFAULT_PREFERENCES);
+  // The protocol schema refuses the frame outright: a bare key, Shift alone, an unknown key, an out-of-range size.
+  for (const bad of [
+    { ...mine, shortcuts: { palette: "k" } },
+    { ...mine, shortcuts: { palette: "shift+k" } },
+    { ...mine, shortcuts: { palette: "mod+f13" } },
+    { ...mine, textScale: 3 },
+  ]) {
+    cy.client.send({ type: "preferences_set", id: "bad", preferences: bad });
+    expect(await cy.client.next("error")).toMatchObject({ code: "bad_frame" });
+  }
+
+  // Stored in the database, not just cached; the owner never saved any, so they get the defaults.
+  expect(db.getPreferences(cy.userId)).toEqual(mine);
+  expect(db.getPreferences(OWNER_USER_ID)).toBeUndefined();
 });

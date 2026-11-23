@@ -6,6 +6,7 @@ import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState
 import { isBusy } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
+import { AppearancePage } from "./AppearancePage.tsx";
 import { BoardPage } from "./BoardPage.tsx";
 import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
@@ -14,6 +15,7 @@ import { docFolder, docName } from "./docPath.ts";
 import { GatewaysPage } from "./GatewaysPage.tsx";
 import { InboxPage } from "./InboxPage.tsx";
 import {
+  AppearanceIcon,
   AutopilotIcon,
   BoardIcon,
   ChatIcon,
@@ -52,6 +54,7 @@ import { RunView } from "./RunView.tsx";
 import { SchedulesPage } from "./SchedulesPage.tsx";
 import { SettingsFrame, type SettingsPage } from "./Settings.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
+import { useShortcut } from "./shortcuts.ts";
 import { type Connection, useStore } from "./store.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
@@ -125,6 +128,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Remote access", icon: <RemoteIcon /> };
     case "team":
       return { title: "Team", icon: <TeamIcon /> };
+    case "appearance":
+      return { title: "Appearance", icon: <AppearanceIcon /> };
     case "devices":
       return { title: "Devices", icon: <ChipIcon /> };
     case "task": {
@@ -197,6 +202,8 @@ function SettingsBody({ page }: { page: SettingsPage }) {
       <SpendPage />
     ) : page === "remote" ? (
       <RemotePage />
+    ) : page === "appearance" ? (
+      <AppearancePage />
     ) : (
       <TeamPage />
     );
@@ -229,6 +236,7 @@ function PaneBody({
     case "spend":
     case "remote":
     case "team":
+    case "appearance":
       return <SettingsBody page={view.page} />;
     case "new":
       return <NewConversation />;
@@ -337,6 +345,10 @@ function Pane({
   const rawOpen = runId !== undefined && rawRunId === runId;
   const toggleRaw = () => setRawRunId(rawOpen ? undefined : runId);
 
+  const closeKeys = useShortcut("close-pane");
+  const zoomKeys = useShortcut("zoom");
+  const splitRightKeys = useShortcut("split-right");
+  const splitDownKeys = useShortcut("split-down");
   const entries: MenuEntry[] = [
     {
       label: "Split right",
@@ -355,14 +367,14 @@ function Pane({
           {
             label: zoomed ? "Restore panes" : "Zoom pane",
             icon: <ZoomIcon />,
-            combo: "mod+shift+enter",
+            combo: zoomKeys,
             run: () => actions.zoom(tab, leaf.id),
           },
           { label: "Move to new tab", icon: <NewTabIcon />, run: () => actions.toTab(tab, leaf.id) },
         ]
       : []),
     null,
-    { label: "Close pane", icon: <CloseIcon />, combo: CLOSE_COMBO, run: () => actions.close(tab, leaf.id) },
+    { label: "Close pane", icon: <CloseIcon />, combo: closeKeys, run: () => actions.close(tab, leaf.id) },
   ];
 
   // Keys go where the focus is, like in a terminal: a pane that becomes focused (by a shortcut, a
@@ -436,12 +448,16 @@ function Pane({
             </IconButton>
           )}
           <ForwardButton view={leaf.view} />
-          <IconButton label="Split right" combo="mod+d" onClick={() => actions.split(tab, leaf.id, "row")}>
+          <IconButton
+            label="Split right"
+            combo={splitRightKeys}
+            onClick={() => actions.split(tab, leaf.id, "row")}
+          >
             <SplitRightIcon />
           </IconButton>
           <IconButton
             label="Split down"
-            combo="mod+shift+d"
+            combo={splitDownKeys}
             onClick={() => actions.split(tab, leaf.id, "column")}
           >
             <SplitDownIcon />
@@ -449,14 +465,14 @@ function Pane({
           {multiple ? (
             <IconButton
               label={zoomed ? "Restore panes" : "Zoom pane"}
-              combo="mod+shift+enter"
+              combo={zoomKeys}
               pressed={zoomed}
               onClick={() => actions.zoom(tab, leaf.id)}
             >
               <ZoomIcon />
             </IconButton>
           ) : null}
-          <IconButton label="Close pane" combo={CLOSE_COMBO} onClick={() => actions.close(tab, leaf.id)}>
+          <IconButton label="Close pane" combo={closeKeys} onClick={() => actions.close(tab, leaf.id)}>
             <CloseIcon />
           </IconButton>
         </div>
@@ -566,11 +582,6 @@ export function TabBody({ tab, actions, narrow }: { tab: LayoutTab; actions: Pan
   );
 }
 
-/** Tauri lets the app have Ctrl+T/W; a browser keeps them, so the web build shows the Alt variants. */
-export const IN_TAURI = "__TAURI_INTERNALS__" in window;
-export const NEW_TAB_COMBO = IN_TAURI ? "mod+t" : "alt+t";
-export const CLOSE_COMBO = IN_TAURI ? "mod+w" : "alt+w";
-
 export function TabBar({
   tabs,
   activeId,
@@ -599,6 +610,10 @@ export function TabBar({
   const dragged = useRef<string | undefined>(undefined);
   const menu = useMenu();
   const [dropping, setDropping] = useState(false);
+  const sidebarKeys = useShortcut("sidebar");
+  const newTabKeys = useShortcut("new-tab");
+  const splitRightKeys = useShortcut("split-right");
+  const splitDownKeys = useShortcut("split-down");
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: dropping a conversation here and double-clicking are mouse shortcuts for "New tab".
     <div
@@ -625,7 +640,7 @@ export function TabBar({
       }}
     >
       {!sidebarOpen && (
-        <IconButton label="Show sidebar" combo="mod+b" onClick={onToggleSidebar}>
+        <IconButton label="Show sidebar" combo={sidebarKeys} onClick={onToggleSidebar}>
           <SidebarIcon />
         </IconButton>
       )}
@@ -658,7 +673,7 @@ export function TabBar({
                 if (event.button === 1) onClose(tab.id);
               }}
               onContextMenu={menu.onContextMenu([
-                { label: "New tab", icon: <PlusIcon />, combo: NEW_TAB_COMBO, run: () => onNew() },
+                { label: "New tab", icon: <PlusIcon />, combo: newTabKeys, run: () => onNew() },
                 null,
                 { label: "Close tab", icon: <CloseIcon />, run: () => onClose(tab.id) },
                 ...(tabs.length > 1
@@ -687,14 +702,14 @@ export function TabBar({
           );
         })}
       </div>
-      <IconButton label="New tab" combo={NEW_TAB_COMBO} onClick={() => onNew()}>
+      <IconButton label="New tab" combo={newTabKeys} onClick={() => onNew()}>
         <PlusIcon />
       </IconButton>
       <div className="tabbar-actions">
-        <IconButton label="Split right" combo="mod+d" onClick={() => onSplit("row")}>
+        <IconButton label="Split right" combo={splitRightKeys} onClick={() => onSplit("row")}>
           <SplitRightIcon />
         </IconButton>
-        <IconButton label="Split down" combo="mod+shift+d" onClick={() => onSplit("column")}>
+        <IconButton label="Split down" combo={splitDownKeys} onClick={() => onSplit("column")}>
           <SplitDownIcon />
         </IconButton>
       </div>
@@ -723,6 +738,9 @@ export function StatusBar({
   onOpenSpend: () => void;
 }) {
   const { connection, workspace } = useStore();
+  const paletteKeys = useShortcut("palette");
+  const splitKeys = useShortcut("split-right");
+  const moveKeys = useShortcut("focus-right");
   const runs = workspace?.runs ?? [];
   const waiting = runs.filter(needsYou).length;
   const working = runs.filter((r) => isBusy(r.status) && !needsYou(r)).length;
@@ -764,9 +782,9 @@ export function StatusBar({
         Tab {tabIndex + 1}/{tabCount} · {paneCount} {paneCount === 1 ? "pane" : "panes"}
       </span>
       <span className="status-item status-hints">
-        <Keys combo="mod+k" /> Commands
-        <Keys combo="mod+d" /> Split
-        <Keys combo="alt+arrowright" /> Move
+        <Keys combo={paletteKeys} /> Commands
+        <Keys combo={splitKeys} /> Split
+        <Keys combo={moveKeys} /> Move
       </span>
     </footer>
   );

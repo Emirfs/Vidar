@@ -62,11 +62,16 @@
 
   --font: "Geist Variable", Inter, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
-  --fs-title: 22px;
-  --fs-section: 15px;
-  --fs-figure: 24px;
-  --fs-body: 14px;
-  --fs-small: 12px;
+  /* Appearance → Text size multiplies every size; set on <html> by preferences.ts. */
+  --text-scale: 1;
+  --fs-title: calc(22px * var(--text-scale));
+  --fs-section: calc(15px * var(--text-scale));
+  --fs-figure: calc(24px * var(--text-scale));
+  --fs-body: calc(14px * var(--text-scale));
+  --fs-small: calc(12px * var(--text-scale));
+  /* Appearance → Reading width: conversations and the Markdown reader. */
+  --thread-width: 820px;
+  --reading-measure: 72ch;
 }
 
 :root[data-theme="dark"] {
@@ -94,6 +99,68 @@
   --float-shadow: 0 16px 40px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
   --composer-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
   --selection: color-mix(in srgb, var(--signal) 32%, transparent);
+}
+
+/* Appearance (packages/protocol/src/preferences.ts): fixed choices mapped to tokens, never user CSS. */
+:root[data-density="compact"] {
+  --space-5: 18px;
+  --gap: 8px;
+  --pad: 16px;
+  --card-pad: 14px;
+  --nav-row: 28px;
+  --control-height: 28px;
+  --row-height: 36px;
+}
+:root[data-measure="narrow"] {
+  --thread-width: 680px;
+  --reading-measure: 62ch;
+}
+:root[data-measure="wide"] {
+  --thread-width: 1080px;
+  --reading-measure: 92ch;
+}
+:root[data-ui-font="system"] {
+  --font: system-ui, "Segoe UI", Roboto, sans-serif;
+}
+:root[data-ui-font="legible"] {
+  --font: Verdana, "Atkinson Hyperlegible", Tahoma, sans-serif;
+}
+:root[data-ui-font="serif"] {
+  --font: Charter, "Iowan Old Style", Georgia, serif;
+}
+:root[data-code-font="system"] {
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, "SF Mono", monospace;
+}
+/* The one hue (--signal). Each pair keeps at least 4.5:1 against its theme's surface. */
+:root[data-accent="green"] {
+  --signal: #15803d;
+}
+:root[data-accent="violet"] {
+  --signal: #6d28d9;
+}
+:root[data-accent="orange"] {
+  --signal: #c2410c;
+}
+:root[data-accent="rose"] {
+  --signal: #be123c;
+}
+:root[data-accent="graphite"] {
+  --signal: #475569;
+}
+:root[data-theme="dark"][data-accent="green"] {
+  --signal: #4ade80;
+}
+:root[data-theme="dark"][data-accent="violet"] {
+  --signal: #b197fc;
+}
+:root[data-theme="dark"][data-accent="orange"] {
+  --signal: #fb923c;
+}
+:root[data-theme="dark"][data-accent="rose"] {
+  --signal: #fb7185;
+}
+:root[data-theme="dark"][data-accent="graphite"] {
+  --signal: #a3aec2;
 }
 
 *,
@@ -226,7 +293,7 @@ textarea {
 
 .product-name {
   font-weight: 600;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
   line-height: 1.2;
 }
 
@@ -260,7 +327,7 @@ textarea {
 }
 
 kbd {
-  font: 500 11px / 1 var(--font);
+  font: 500 calc(11px * var(--text-scale)) / 1 var(--font);
   color: var(--muted);
   padding: 3px 5px;
   border-radius: 4px;
@@ -602,7 +669,7 @@ h1 {
   border-bottom: 1px solid var(--border);
   background: transparent;
   color: var(--text);
-  font: 400 15px var(--font);
+  font: 400 calc(15px * var(--text-scale)) var(--font);
   outline: none;
 }
 
@@ -756,7 +823,7 @@ h1 {
 .button-small {
   height: 28px;
   padding: 0 10px;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .link-button {
@@ -775,7 +842,7 @@ h1 {
 
 .inline-error {
   color: var(--negative);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .empty-line {
@@ -835,7 +902,7 @@ h1 {
 
 .run-meta {
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -845,7 +912,7 @@ h1 {
 .run-row-side {
   display: grid;
   justify-items: end;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   white-space: nowrap;
 }
 
@@ -871,7 +938,7 @@ h1 {
 
 .approval-line code {
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .approval-actions {
@@ -934,7 +1001,7 @@ h1 {
   border: 1px dashed var(--border);
   border-radius: var(--radius-control);
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .expired-card strong {
@@ -983,7 +1050,7 @@ h1 {
   min-width: 0;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: calc(12.5px * var(--text-scale));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1005,7 +1072,7 @@ h1 {
   max-height: 320px;
   overflow: auto;
   border-top: 1px solid var(--rule);
-  font: 12.5px / 1.5 var(--font-mono);
+  font: calc(12.5px * var(--text-scale)) / 1.5 var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1039,7 +1106,7 @@ h1 {
 
 .timeline-note {
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .timeline-error {
@@ -1091,7 +1158,7 @@ h1 {
 .raw-body {
   overflow: auto;
   padding: 8px 12px;
-  font: 11.5px / 1.5 var(--font-mono);
+  font: calc(11.5px * var(--text-scale)) / 1.5 var(--font-mono);
 }
 
 .raw-line {
@@ -1120,7 +1187,7 @@ h1 {
 
 .dialog-title {
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -1136,7 +1203,7 @@ h1 {
 .field-label {
   padding: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 500;
 }
 
@@ -1238,7 +1305,7 @@ h1 {
 }
 
 .account-status {
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   white-space: nowrap;
 }
 
@@ -1286,7 +1353,7 @@ h1 {
 }
 
 .device-code {
-  font: 600 24px / 1.2 var(--font-mono);
+  font: 600 calc(24px * var(--text-scale)) / 1.2 var(--font-mono);
   letter-spacing: 0.08em;
 }
 
@@ -1294,7 +1361,7 @@ h1 {
   margin: 0;
   padding-left: 18px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .login-result {
@@ -1333,7 +1400,7 @@ h1 {
 }
 
 .project-path {
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1381,7 +1448,7 @@ h1 {
   padding: 0 10px;
   border-color: transparent;
   background: transparent;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .chat-search:hover {
@@ -1417,14 +1484,14 @@ h1 {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   line-height: 18px;
 }
 
 .chat-list-empty {
   padding: 8px;
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .chat-item {
@@ -1621,7 +1688,7 @@ h1 {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 20px;
-  max-width: 820px;
+  max-width: var(--thread-width);
   margin: 0 auto;
   padding: 8px 24px 24px;
   list-style: none;
@@ -1772,7 +1839,7 @@ h1 {
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
-  font: 12.5px / 1.55 var(--font-mono);
+  font: calc(12.5px * var(--text-scale)) / 1.55 var(--font-mono);
   overflow-wrap: normal;
 }
 
@@ -1842,14 +1909,14 @@ h1 {
 }
 
 .chat-welcome h1 {
-  font-size: 20px;
+  font-size: calc(20px * var(--text-scale));
   font-weight: 500;
   letter-spacing: -0.012em;
 }
 
 .chat-welcome p {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   text-wrap: balance;
 }
 
@@ -1858,7 +1925,7 @@ h1 {
   display: grid;
   gap: var(--space-2);
   width: calc(100% - 48px);
-  max-width: 772px;
+  max-width: calc(var(--thread-width) - 48px);
   margin: 0 auto 20px;
   padding: 10px 10px 8px 12px;
   border: 1px solid var(--border);
@@ -1886,7 +1953,7 @@ h1 {
   outline: none;
   resize: none;
   background: transparent;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 .chat-composer-bar {
@@ -1913,7 +1980,7 @@ h1 {
   border-radius: 999px;
   background: none;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -2034,7 +2101,7 @@ h1 {
   border-bottom: 1px solid var(--border);
   border-radius: 0;
   background: transparent;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale));
   outline: none;
 }
 
@@ -2224,7 +2291,7 @@ h1 {
   border-radius: 6px;
   background: var(--primary);
   color: var(--on-primary);
-  font: 500 12px / 1.2 var(--font);
+  font: 500 calc(12px * var(--text-scale)) / 1.2 var(--font);
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
@@ -2393,7 +2460,7 @@ h1 {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2403,7 +2470,7 @@ h1 {
   border-radius: 4px;
   background: var(--raised);
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   line-height: 16px;
 }
 
@@ -2543,7 +2610,7 @@ h1 {
   min-width: 0;
   overflow: hidden;
   color: var(--text);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2555,7 +2622,7 @@ h1 {
   flex: none;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   white-space: nowrap;
 }
 
@@ -2572,7 +2639,7 @@ h1 {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2638,9 +2705,9 @@ h1 {
 
 /* The Markdown reader: about 72 characters a line, centred, with room between sections. */
 .doc-pane {
-  --doc-measure: 72ch;
+  --doc-measure: var(--reading-measure);
   --doc-gutter: 28px;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 .doc-bar,
@@ -2699,25 +2766,25 @@ h1 {
 
 .doc-markdown h1 {
   margin: 8px 0 20px;
-  font-size: 28px;
+  font-size: calc(28px * var(--text-scale));
   letter-spacing: -0.015em;
 }
 
 .doc-markdown h2 {
   margin: 36px 0 14px;
-  font-size: 21px;
+  font-size: calc(21px * var(--text-scale));
 }
 
 .doc-markdown h3 {
   margin: 28px 0 10px;
-  font-size: 17px;
+  font-size: calc(17px * var(--text-scale));
 }
 
 .doc-markdown h4,
 .doc-markdown h5,
 .doc-markdown h6 {
   margin: 22px 0 8px;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
 }
 
 .doc-markdown h6 {
@@ -2748,7 +2815,7 @@ h1 {
   height: 28px;
   padding: 0 12px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
 }
 
 .status-item {
@@ -2785,7 +2852,7 @@ h1 {
 
 .status-hints kbd {
   padding: 2px 4px;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
 }
 
 .status-hints .keys:not(:first-child) {
@@ -2850,7 +2917,7 @@ h1 {
   gap: 8px;
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .working-line .link-button {
@@ -2900,7 +2967,7 @@ h1 {
 
 .spend-label {
   color: var(--muted);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   font-variant-numeric: tabular-nums;
 }
 
@@ -3033,7 +3100,7 @@ h1 {
 
 /* The plan pinned above a chat's thread, as wide as the thread. */
 .chat-scroll > .plan {
-  max-width: 772px;
+  max-width: calc(var(--thread-width) - 48px);
   margin: 8px auto 0;
 }
 
@@ -3137,7 +3204,7 @@ h1 {
 }
 
 .checkpoint-path {
-  font: 12.5px / 1.5 var(--font-mono);
+  font: calc(12.5px * var(--text-scale)) / 1.5 var(--font-mono);
   overflow-wrap: anywhere;
 }
 
@@ -3200,7 +3267,7 @@ h1 {
 }
 
 .schedule-main .muted {
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .schedule-prompt {
@@ -3212,7 +3279,7 @@ h1 {
 }
 
 .schedule-next {
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   white-space: nowrap;
 }
 
@@ -3338,7 +3405,7 @@ h1 {
   padding: 0 8px;
   border-color: var(--border);
   background: var(--raised);
-  font: 12px var(--font-mono);
+  font: calc(12px * var(--text-scale)) var(--font-mono);
 }
 
 .schedule-examples .chip:hover {
@@ -3396,7 +3463,7 @@ h1 {
 }
 
 .pairing-command {
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
   font-weight: 500;
   user-select: all;
 }
@@ -3414,7 +3481,7 @@ h1 {
 
 .token-details summary {
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   cursor: pointer;
 }
 
@@ -3689,7 +3756,7 @@ h1 {
   margin: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   white-space: pre-wrap;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -3992,7 +4059,7 @@ h1 {
 .call-status {
   grid-column: 2;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
 }
 
 .call-status[data-state="talking"],
@@ -4205,7 +4272,7 @@ h1 {
   }
   .settings-item-label {
     color: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     white-space: nowrap;
   }
   .settings-item[aria-current="page"] {
@@ -4230,7 +4297,7 @@ h1 {
   textarea,
   input,
   select {
-    font-size: 16px;
+    font-size: calc(16px * var(--text-scale));
   }
 
   .button {
@@ -4474,4 +4541,83 @@ h1 {
   color: inherit;
   background: transparent;
   border: 1px solid var(--rule);
+}
+
+.panel-subtitle {
+  font-size: var(--fs-section);
+  font-weight: 600;
+  margin: var(--space-4) 0 0;
+}
+/* Appearance page. */
+.appearance-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.appearance-group legend {
+  font-weight: 600;
+  margin-bottom: var(--space-2);
+}
+.accent-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+}
+[data-accent-swatch="blue"] .accent-swatch {
+  background: #2563d9;
+}
+[data-accent-swatch="green"] .accent-swatch {
+  background: #15803d;
+}
+[data-accent-swatch="violet"] .accent-swatch {
+  background: #6d28d9;
+}
+[data-accent-swatch="orange"] .accent-swatch {
+  background: #c2410c;
+}
+[data-accent-swatch="rose"] .accent-swatch {
+  background: #be123c;
+}
+[data-accent-swatch="graphite"] .accent-swatch {
+  background: #475569;
+}
+.appearance-sample {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  border-left: 3px solid var(--signal);
+}
+/* Native range, radio and checkbox controls take the chosen accent too. */
+:root {
+  accent-color: var(--signal);
+}
+.shortcut-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.shortcut-table th,
+.shortcut-table td {
+  text-align: left;
+  padding: var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--rule);
+  font-weight: 400;
+}
+.shortcut-table thead th {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+.shortcut-table .keys + .keys {
+  margin-left: var(--space-2);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

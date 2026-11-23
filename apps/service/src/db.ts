@@ -21,6 +21,7 @@ import {
   type Notebook,
   OWNER_USER_ID,
   PlanQuota,
+  Preferences,
   type Project,
   type Role,
   RunEvent,
@@ -593,6 +594,9 @@ export interface ServiceDatabase {
    */
   getLayout(userId: string): Layout | undefined;
   setLayout(userId: string, layout: Layout): void;
+  /** The user's preferences, or undefined when they never saved any (or the stored ones no longer parse). */
+  getPreferences(userId: string): Preferences | undefined;
+  setPreferences(userId: string, preferences: Preferences): void;
   /** Writes usage records; a record with a known id replaces the old one. */
   recordUsage(records: readonly UserUsageRecord[]): void;
   /**
@@ -698,6 +702,7 @@ export interface ServiceDatabase {
 
 /** The `ui_state` key of a user's layout: the owner keeps the one from before team mode. */
 const layoutKey = (userId: string) => (userId === OWNER_USER_ID ? "layout" : `layout:${userId}`);
+const preferencesKey = (userId: string) => `preferences:${userId}`;
 
 /** Opens (or creates) the database at `path` and brings its schema up to date. `":memory:"` is for tests. */
 export function openDatabase(path: string): ServiceDatabase {
@@ -1432,6 +1437,19 @@ export function openDatabase(path: string): ServiceDatabase {
         workspace: PERSONAL_WORKSPACE,
         key: layoutKey(userId),
         value: JSON.stringify(layout),
+        at: new Date().toISOString(),
+      }),
+    getPreferences: (userId) => {
+      const row = getUi.get(PERSONAL_WORKSPACE, preferencesKey(userId));
+      if (!row) return undefined;
+      const parsed = Preferences.safeParse(JSON.parse(row.value));
+      return parsed.success ? parsed.data : undefined;
+    },
+    setPreferences: (userId, preferences) =>
+      setUi.run({
+        workspace: PERSONAL_WORKSPACE,
+        key: preferencesKey(userId),
+        value: JSON.stringify(preferences),
         at: new Date().toISOString(),
       }),
     recordUsage: (records) =>

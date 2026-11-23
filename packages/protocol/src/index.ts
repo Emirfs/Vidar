@@ -30,6 +30,7 @@ import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
 import { MemoryDraft, MemoryEntry, MemoryRoute, MemoryExcerpt } from "./memory.ts";
 import { PoolPage } from "./pool.ts";
+import { Preferences } from "./preferences.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
 import { RoomSend, RoomPage } from "./rooms.ts";
@@ -46,6 +47,7 @@ export * from "./ledger.ts";
 export * from "./machines.ts";
 export * from "./memory.ts";
 export * from "./pool.ts";
+export * from "./preferences.ts";
 export * from "./quota-pacing.ts";
 export * from "./remote.ts";
 export * from "./rooms.ts";
@@ -55,7 +57,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 26;
+export const PROTOCOL_VERSION = 27;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -256,6 +258,8 @@ export const ChatReplyQuestion = request("chat_reply_question", {
 export const ChatUndo = request("chat_undo", { chatId: z.string(), checkpointId: z.string() });
 /** Replaces the workspace layout (tabs and panes); every window gets it back in `state`. */
 export const LayoutSet = request("layout_set", { layout: Layout });
+/** Replaces the asker's own preferences; every window and device of theirs gets them back in `state`. */
+export const PreferencesSet = request("preferences_set", { preferences: Preferences });
 const LocalDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** Asks for the ledger between two local days (inclusive); answered with `ledger_report` to this client. */
 export const LedgerQuery = request("ledger_query", { from: LocalDay, to: LocalDay });
@@ -477,6 +481,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatReplyQuestion,
   ChatUndo,
   LayoutSet,
+  PreferencesSet,
   LedgerQuery,
   BudgetSet,
   BudgetRemove,
@@ -713,6 +718,8 @@ export const WorkspaceState = z.object({
   chats: z.array(ChatSummary),
   /** Tabs and panes; absent until a window first saves one. */
   layout: Layout.optional(),
+  /** The asker's own look and keys (defaults until they change one). */
+  preferences: Preferences,
   /** Every budget with today's spend. */
   budgets: z.array(BudgetView),
   /** Today's spend over every source, for the status bar. */

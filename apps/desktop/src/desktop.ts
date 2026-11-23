@@ -5,7 +5,7 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { IN_TAURI } from "./Workspace.tsx";
+import { IN_TAURI } from "./shortcuts.ts";
 
 /** Calls `open` with every file waiting now and with each later batch; returns the unsubscribe. */
 export function onOpenFiles(open: (paths: string[]) => void): () => void {

@@ -10,7 +10,9 @@ import {
   type EngineInfo,
   type GatewayId,
   type MachineInfo,
+  DEFAULT_PREFERENCES,
   OWNER_USER_ID,
+  type Preferences,
   PROTOCOL_VERSION,
   parseFrame,
   type ServiceMessage,
@@ -196,6 +198,16 @@ export function startService({
     if (!layouts.has(userId)) layouts.set(userId, db.getLayout(userId));
     return layouts.get(userId);
   };
+  /** Each user's preferences, cached like layouts: only `preferences_set` changes them. */
+  const preferences = new Map<string, Preferences>();
+  const preferencesOf = (userId: string): Preferences => {
+    let found = preferences.get(userId);
+    if (!found) {
+      found = db.getPreferences(userId) ?? DEFAULT_PREFERENCES;
+      preferences.set(userId, found);
+    }
+    return found;
+  };
 
   /**
    * The workspace as `actor` may see it (ADR 0015). The owner sees everything; members and viewers see
@@ -214,6 +226,7 @@ export function startService({
     const whatsappView = whatsapp.view();
     return {
       projects,
+      preferences: preferencesOf(actor.userId),
       runs: runs.summaries(mine),
       engines: engineInfo,
       suggestions: owner ? repositories.filter((path) => !taken.has(pathKey(path))) : [],
@@ -822,6 +835,11 @@ export function startService({
         layouts.set(actor.userId, request.layout);
         publishState();
         return undefined;
+      case "preferences_set":
+        db.setPreferences(actor.userId, request.preferences);
+        preferences.set(actor.userId, request.preferences);
+        publishState();
+        return undefined;
       case "ledger_query":
         if (request.from > request.to) throw new RequestError("The first day comes after the last one.");
         send(ws, {
@@ -940,6 +958,7 @@ export function startService({
         runs.handOver(request.userId, OWNER_USER_ID);
         chats.handOver(request.userId, OWNER_USER_ID);
         layouts.delete(request.userId);
+        preferences.delete(request.userId);
         for (const socket of connected)
           if (socket.data.userId === request.userId) socket.close(CLOSE_REVOKED, "user removed");
         return undefined;
