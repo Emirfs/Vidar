@@ -37,7 +37,7 @@ import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from
 import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
-import { inspectRepository } from "./repository.ts";
+import { changeRepository, inspectRepository } from "./repository.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { TaskManager } from "./tasks.ts";
@@ -704,6 +704,16 @@ export function startService({
         machines.projectsChanged();
         poolChanged();
         return undefined;
+      case "project_git": {
+        const project = db.listProjects().find((entry) => entry.id === request.projectId);
+        if (!project) throw new RequestError("This project no longer exists.");
+        try {
+          await changeRepository(project.path, request.change);
+        } catch (error) {
+          throw new RequestError(error instanceof Error ? error.message : "Git refused the change.");
+        }
+        return undefined;
+      }
       case "run_start":
         return runs.start({ ...request, ownerUserId: actor.userId });
       case "run_send":

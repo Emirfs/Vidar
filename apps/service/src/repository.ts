@@ -86,7 +86,12 @@ function need<T>(value: T | undefined, message: string): T {
  * Do not pass through stderr: remote URLs and credential helpers may include secrets. `noMatchExit` is an
  * exit code that means "nothing found" (1 for `git grep`): its empty output is the answer, not an error.
  */
-async function command(program: "git" | "gh", args: string[], noMatchExit?: number): Promise<string> {
+async function command(
+  program: "git" | "gh",
+  args: string[],
+  noMatchExit?: number,
+  failure?: string,
+): Promise<string> {
   const executable = Bun.which(program);
   if (!executable) throw new Error(`${program} is not installed on the service computer.`);
   try {
@@ -113,9 +118,10 @@ async function command(program: "git" | "gh", args: string[], noMatchExit?: numb
         throw new Error("Cannot reach GitHub. Check the service computer's network.");
     }
     throw new Error(
-      program === "git"
-        ? "Cannot read this repository. Check its path, ownership and output size."
-        : "GitHub is unavailable. Check the service computer's gh login, repository access and rate limit.",
+      failure ??
+        (program === "git"
+          ? "Cannot read this repository. Check its path, ownership and output size."
+          : "GitHub is unavailable. Check the service computer's gh login, repository access and rate limit."),
     );
   }
 }
@@ -132,18 +138,45 @@ function githubSlug(remote: string): string {
   return `${match[1]}/${name}`;
 }
 
+const gitArgs = (folder: string, args: string[]) => [
+  "--no-pager",
+  "--no-optional-locks",
+  "-c",
+  "core.fsmonitor=false",
+  "-C",
+  folder,
+  ...args,
+];
+
+export type RepositoryChange = Extract<ClientRequest, { type: "project_git" }>["change"];
+
+/**
+ * Stages or unstages one file, or commits what is staged, in the project's own repository. Local only:
+ * nothing is fetched, pushed or rewritten, and the repository's hooks run as they would for the user.
+ */
+export async function changeRepository(folder: string, change: RepositoryChange): Promise<void> {
+  const refused =
+    "Git refused the change. Check the repository on the service computer (a hook, a conflict, or a missing user.name or user.email).";
+  const git = (...args: string[]) => command("git", gitArgs(folder, args), undefined, refused);
+  if (change.action === "stage") {
+    await git("add", "--", change.path);
+    return;
+  }
+  if (change.action === "unstage") {
+    // Before the first commit there is no HEAD to restore from: the file just leaves the index.
+    const head = await command("git", gitArgs(folder, ["rev-parse", "--verify", "-q", "HEAD"]), 1, refused);
+    if (head.trim()) await git("restore", "--staged", "--", change.path);
+    else await git("rm", "--cached", "-q", "--", change.path);
+    return;
+  }
+  if (!(await git("diff", "--cached", "--name-only", "-z")))
+    throw new Error("Nothing is staged. Stage a change first.");
+  await git("commit", "-q", "-m", change.message);
+}
+
 export async function inspectRepository(folder: string, query: InspectQuery): Promise<Page> {
   const { view, page, pullNumber, treeId } = query;
-  const gitArgs = (args: string[]) => [
-    "--no-pager",
-    "--no-optional-locks",
-    "-c",
-    "core.fsmonitor=false",
-    "-C",
-    folder,
-    ...args,
-  ];
-  const git = (...args: string[]) => command("git", gitArgs(args));
+  const git = (...args: string[]) => command("git", gitArgs(folder, args));
   if (view === "tree") {
     if (!treeId || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(treeId))
       throw new Error("Select a folder from repository history.");
@@ -259,7 +292,7 @@ export async function inspectRepository(folder: string, query: InspectQuery): Pr
     const head = (await git("rev-parse", "--verify", "HEAD^{commit}")).trim();
     const output = await command(
       "git",
-      gitArgs(["grep", "-n", "-I", "-z", "--no-color", "--full-name", "-F", "-e", text, head, "--"]),
+      gitArgs(folder, ["grep", "-n", "-I", "-z", "--no-color", "--full-name", "-F", "-e", text, head, "--"]),
       1,
     );
     const rows: Row[] = [];
@@ -396,7 +429,7 @@ export async function inspectRepository(folder: string, query: InspectQuery): Pr
     rows.push({
       label,
       title,
-      ...(label === "??" ? {} : { path: title }),
+      path: title,
       detail: previous
         ? `From ${previous}`
         : label === "??"

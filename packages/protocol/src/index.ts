@@ -59,7 +59,7 @@ export * from "./test-hosts.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 29;
+export const PROTOCOL_VERSION = 30;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -154,6 +154,18 @@ const ProjectInspect = request("project_inspect", {
   commit: GitTreeId.optional(),
   path: RepositoryPath.optional(),
   text: z.string().min(2).max(200).optional(),
+});
+/**
+ * Local Git changes from the inspector: stage or unstage one file, or commit what is staged. Nothing leaves
+ * the computer (no push, fetch or rewrite); the repository's own hooks run as with `git commit`.
+ */
+const ProjectGit = request("project_git", {
+  projectId: z.string(),
+  change: z.discriminatedUnion("action", [
+    z.object({ action: z.literal("stage"), path: RepositoryPath }),
+    z.object({ action: z.literal("unstage"), path: RepositoryPath }),
+    z.object({ action: z.literal("commit"), message: z.string().trim().min(1).max(10_000) }),
+  ]),
 });
 /**
  * Starts a run in a folder, like opening a terminal there. `cwd` wins; without it the run uses the
@@ -453,6 +465,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ProjectAdd,
   ProjectRemove,
   ProjectInspect,
+  ProjectGit,
   request("notebook_read", {}),
   request("notebook_save", Notebook.shape),
   request("memory_list", { query: z.string().max(200), projectId: z.string().optional() }),

@@ -1,9 +1,10 @@
-import type { Ack, Project } from "@cockpit/protocol";
+import type { Ack, ClientRequest, Project } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import { useStore } from "./store.tsx";
 
 type Page = NonNullable<Ack["repository"]>;
 type Row = Page["rows"][number];
+type RepositoryChange = Extract<ClientRequest, { type: "project_git" }>["change"];
 const labels: Record<Page["view"], string> = {
   changes: "Changes",
   history: "History",
@@ -75,6 +76,19 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
   const [query, setQuery] = useState<Query>({ view: "changes", page: 0 });
   const [search, setSearch] = useState("");
   const [result, setResult] = useState<Ack>();
+  const [message, setMessage] = useState("");
+  const [gitBusy, setGitBusy] = useState(false);
+  const [gitNotice, setGitNotice] = useState("");
+  /** A local Git change; the Changes page is read again afterwards either way. */
+  const change = async (next: RepositoryChange, done: string) => {
+    setGitBusy(true);
+    const ack = await request({ type: "project_git", projectId: project.id, change: next });
+    setGitBusy(false);
+    setGitNotice(ack.ok ? done : (ack.error ?? "Git refused the change."));
+    if (ack.ok && next.action === "commit") setMessage("");
+    setResult(undefined);
+    setQuery({ ...query });
+  };
   useEffect(() => {
     let active = true;
     const { dir: _dir, ...asked } = query;
@@ -159,6 +173,29 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
           Refresh
         </button>
       </div>
+      {query.view === "changes" && (
+        <form
+          className="repo-controls"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (message.trim()) void change({ action: "commit", message: message.trim() }, "Committed.");
+          }}
+        >
+          <label className="field">
+            <span className="field-label">Commit message for the staged changes</span>
+            <textarea
+              rows={2}
+              maxLength={10_000}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+            />
+          </label>
+          <button type="submit" className="button button-small" disabled={gitBusy || !message.trim()}>
+            Commit staged
+          </button>
+        </form>
+      )}
+      {gitNotice && <p role="status">{gitNotice}</p>}
       {query.view === "search" && (
         <form
           className="repo-controls"
@@ -299,13 +336,38 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                       Blame
                     </button>
                   )}
-                  {query.view === "changes" && row.path && (
+                  {query.view === "changes" && row.path && row.label !== "??" && (
                     <button
                       type="button"
                       className="button button-secondary button-small"
                       onClick={() => row.path && open({ view: "diff", page: 0, path: row.path })}
                     >
                       Show changes
+                    </button>
+                  )}
+                  {query.view === "changes" && row.path && /^(?:\?\?|.[^ ])$/.test(row.label) && (
+                    <button
+                      type="button"
+                      className="button button-secondary button-small"
+                      disabled={gitBusy}
+                      onClick={() =>
+                        row.path && void change({ action: "stage", path: row.path }, `Staged ${row.path}.`)
+                      }
+                    >
+                      Stage
+                    </button>
+                  )}
+                  {query.view === "changes" && row.path && /^[^ ?]/.test(row.label) && (
+                    <button
+                      type="button"
+                      className="button button-secondary button-small"
+                      disabled={gitBusy}
+                      onClick={() =>
+                        row.path &&
+                        void change({ action: "unstage", path: row.path }, `Unstaged ${row.path}.`)
+                      }
+                    >
+                      Unstage
                     </button>
                   )}
                   {query.view === "search" && row.commit && row.path && (

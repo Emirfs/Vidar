@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ClientMessage } from "@cockpit/protocol";
-import { type InspectQuery, inspectRepository } from "./repository.ts";
+import { changeRepository, type InspectQuery, inspectRepository } from "./repository.ts";
 
 let repo: string;
 const env = {
@@ -107,4 +107,47 @@ test("paths that could leave the work tree or act as options never reach git", (
       path: "src/a b.ts",
     }).success,
   ).toBe(true);
+});
+
+test("stage, unstage and commit change the index and HEAD exactly as git would", async () => {
+  const fresh = mkdtempSync(join(tmpdir(), "cockpit-write-"));
+  const run = (...args: string[]) => {
+    const result = Bun.spawnSync(["git", "-C", fresh, ...args]);
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+    return result.stdout.toString().trim();
+  };
+  try {
+    run("init", "-q", "-b", "main");
+    run("config", "user.name", "Ada");
+    run("config", "user.email", "ada@example.invalid");
+    writeFileSync(join(fresh, "a.txt"), "one\n");
+    // Before the first commit, unstaging takes the file out of the index.
+    await changeRepository(fresh, { action: "stage", path: "a.txt" });
+    expect(run("status", "--porcelain")).toBe("A  a.txt");
+    await changeRepository(fresh, { action: "unstage", path: "a.txt" });
+    expect(run("status", "--porcelain")).toBe("?? a.txt");
+    await expect(changeRepository(fresh, { action: "commit", message: "Nothing" })).rejects.toThrow(
+      "Nothing is staged",
+    );
+
+    await changeRepository(fresh, { action: "stage", path: "a.txt" });
+    await changeRepository(fresh, { action: "commit", message: "First file\n\nWith a body." });
+    expect(run("log", "-1", "--format=%B")).toBe("First file\n\nWith a body.");
+    expect(run("status", "--porcelain")).toBe("");
+
+    // With a HEAD, unstaging restores the index and keeps the edit in the working tree.
+    writeFileSync(join(fresh, "a.txt"), "two\n");
+    await changeRepository(fresh, { action: "stage", path: "a.txt" });
+    expect(run("status", "--porcelain")).toBe("M  a.txt");
+    await changeRepository(fresh, { action: "unstage", path: "a.txt" });
+    expect([run("diff", "--cached", "--name-only"), run("diff", "--name-only")]).toEqual(["", "a.txt"]);
+
+    // A refusing hook stops the commit with a message that names the likely cause, not git's output.
+    writeFileSync(join(fresh, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    await changeRepository(fresh, { action: "stage", path: "a.txt" });
+    await expect(changeRepository(fresh, { action: "commit", message: "Blocked" })).rejects.toThrow("a hook");
+    expect(run("log", "-1", "--format=%s")).toBe("First file");
+  } finally {
+    rmSync(fresh, { recursive: true, force: true });
+  }
 });

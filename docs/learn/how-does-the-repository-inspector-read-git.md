@@ -15,3 +15,15 @@ Projects → Inspect sends `project_inspect` with a view and the commit, path or
 **Lanes.** The history graph is drawn in the app (`lanes()` in `RepositoryInspector.tsx`) from each row's parent ids. A lane waits for the commit it points to: ● marks a commit, ◆ a merge, and │ a branch whose next commit is further down. The lanes start again on every page of 30 commits, so a branch that crosses a page boundary begins as a new lane.
 
 **Pages.** Lists come in pages of 30 rows. Diff and blame come in pages of 200 lines.
+
+## The writes it allows
+
+`project_git` (owner only) makes one of three local changes through `changeRepository`:
+
+| Change | Git command |
+| --- | --- |
+| Stage a file | `git add -- <path>` |
+| Unstage a file | `git restore --staged -- <path>`, or `git rm --cached` before the first commit, when there is no HEAD to restore from |
+| Commit what is staged | `git commit -q -m <message>` |
+
+A commit with nothing staged is refused before Git runs. The repository's hooks and identity settings apply as they do for the user, and a refusal is reported in plain words without Git's output. Nothing is fetched, pushed, amended or rebased.
