@@ -45,6 +45,14 @@ The agent reaches boards through four tools in `packages/harness/src/devices.ts`
 (`isAllowedCommand`) and asks for your approval unless it only reads (`isReadOnlyCommand`). `device_display`
 writes to the small screen, also after approval.
 
+## In the app
+
+The Devices page (`apps/desktop/src/DevicesPage.tsx`) lists the boards from `state.devices`: a filled dot
+while a board is online, when it was last seen and the firmware it reported. "Status" sends the read-only
+`STATUS` command (`device_command`) and shows the board's JSON answer; "Open device chat" asks for the
+board's own chat (`device_chat`), the same one its Telegram topic talks to. A key typed into "Add" goes to
+the credential store and never comes back; a generated key is shown once, for flashing.
+
 ## From Telegram
 
 Each board gets a topic in your chat with the bot. What you write there goes to that board's own cockpit

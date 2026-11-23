@@ -357,6 +357,16 @@ v17, schema v14 (`esp_devices`).
    Without the bot's threaded mode, news goes to the main chat with a `[label]` prefix and the Gateways
    view says why. WhatsApp: no topics, no device news.
 5. ✓ Desktop: the store keeps `state.devices` and recent `device_event`s, and the Telegram card says when
-   device topics are unavailable; the Devices page comes with the redesigned sidebar.
-6. ✓ ADR 0017; `docs/devices/protocol-v1.md`; learn note "How does an ESP board talk to cockpit?".
-7. Out of scope this round: OTA updates, the camera, the arm, Wi-Fi changes and STM bootloader updates.
+   device topics are unavailable.
+6. ✓ Devices page (`apps/desktop/src/DevicesPage.tsx`, owner only, in the sidebar between Board and Settings):
+   each device with a live dot, id, last seen, firmware and Wi-Fi from its last `online` event, Telegram
+   topic; add (the key in a password field, never shown back), import a `devices.json` (only from the
+   computer's own app), generate a key (shown once with a copy button and a warning to flash it), rename,
+   remove after a confirmation, "Open device chat" (`device_chat` opens the device's chat, creating an
+   empty one with the latest chat's model), "Status" (a read-only `STATUS` with its reply folded under the
+   row), recent events other than online, offline and heartbeats. An empty state explains what an ESP
+   device is. Ctrl+K: "Open Devices", "Add an ESP device…", "Open device chat: <label>". Folds to one
+   column in a narrow pane. Checked in a browser against a throwaway service with test keys, both themes and
+   a split pane.
+7. ✓ ADR 0017; `docs/devices/protocol-v1.md`; learn note "How does an ESP board talk to cockpit?".
+8. Out of scope this round: OTA updates, the camera, the arm, Wi-Fi changes and STM bootloader updates.
