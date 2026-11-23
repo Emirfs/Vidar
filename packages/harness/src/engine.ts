@@ -525,7 +525,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         tools.includes(loadSkill) ? context : { rules: context.rules, skills: [] },
         {
           name: task.name,
-          write: tools.some((tool) => tool.needsApproval),
+          access: tools.length === 0 ? "none" : tools.some((tool) => tool.needsApproval) ? "write" : "read",
         },
       ),
       messages: [{ role: "user", content: task.prompt, timestamp: Date.now() }],

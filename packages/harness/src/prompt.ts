@@ -90,15 +90,21 @@ export function helperPrompt(
   root: string,
   now: Date,
   context: PromptContext,
-  helper: { name: string; write: boolean },
+  helper: { name: string; access: "none" | "read" | "write" },
 ): string {
+  if (helper.access === "none") {
+    return [
+      `You are "${helper.name}", a Cockpit helper. Answer the assigned task using the supplied evidence only. No tools are available. If evidence is missing, say so. Use the requested answer format.`,
+      ...contextSections({ rules: context.rules, skills: [] }),
+    ].join("\n");
+  }
   return [
     `You are "${helper.name}", a helper agent of cockpit's coding agent. The main agent gave you one task; nobody else reads your messages until you finish.`,
     "",
     ...environment(root, now),
     "",
     ...TOOL_RULES,
-    helper.write
+    helper.access === "write"
       ? "- You may change files when the task asks for it; every change waits for the user's approval."
       : "- You can only read and search; you cannot change files or run commands.",
     "- Work on your task only, then end with one answer for the main agent: your findings with file paths and line numbers, or what you changed. That answer is all the main agent sees.",

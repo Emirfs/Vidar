@@ -98,6 +98,7 @@ An assignment may specify `tools: ["read", "grep"]` to send just those schemas o
 without tools. The child cannot invoke tools outside that set. Asking for an unavailable tool (for
 example `shell` without write access) fails that assignment before it makes a model call. A child
 without the `skill` tool still sees the project's rules, but not a catalog of skills it cannot load.
+A tool-free assignment gets the evidence in its task and the applicable project rules, not the shell environment, file-editing procedure or an instruction to cite lines it cannot read. The parent is still responsible for supplying enough evidence.
 
 The **Agent work** diagram in chats and runs shows one row per helper. Follow the lines from
 the main agent or earlier rows to see the handoffs. The state is reported by the scheduler; it

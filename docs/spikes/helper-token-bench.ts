@@ -8,12 +8,13 @@ const tools = [...TOOLS.filter((tool) => !tool.needsApproval), skillTool(() => [
   type: "function",
   function: definition,
 }));
-const system = helperPrompt(
-  "/fixture",
-  new Date("2026-01-01T12:00:00Z"),
-  { rules: [], skills: [] },
-  { name: "triage", write: false },
-);
+const system = (scoped: boolean) =>
+  helperPrompt(
+    "/fixture",
+    new Date("2026-01-01T12:00:00Z"),
+    { rules: [], skills: [] },
+    { name: "triage", access: scoped ? "none" : "read" },
+  );
 const cases = [
   {
     id: "failed-job",
@@ -31,40 +32,43 @@ const cases = [
 let failed = false;
 for (const [i, task] of cases.entries()) {
   for (const scoped of i === 0 ? [false, true] : [true, false]) {
-    const response = await fetch("http://127.0.0.1:11434/api/chat", {
+    const response = await fetch("http://127.0.0.1:11434/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(180_000),
+      signal: AbortSignal.timeout(420_000),
       body: JSON.stringify({
         model,
         stream: false,
-        think: false,
+        max_tokens: 2048,
         messages: [
-          { role: "system", content: system },
+          { role: "system", content: system(scoped) },
           {
             role: "user",
             content: `${task.prompt}\nAll evidence is in the snapshot; do not call tools. /no_think`,
           },
         ],
-        tools: scoped ? [] : tools,
-        options: { seed: 11, temperature: 0, num_ctx: 8192, num_predict: 1024 },
+        ...(scoped ? {} : { tools }),
+        seed: 11,
+        temperature: 0,
       }),
     });
     if (!response.ok) throw new Error(`Ollama returned ${response.status}`);
     const data = await response.json();
+    const choice = data.choices?.[0];
     const correct =
-      data.done_reason === "stop" &&
-      !data.message.tool_calls?.length &&
-      data.message.content.trim() === task.expected;
+      choice?.finish_reason === "stop" &&
+      !choice.message.tool_calls?.length &&
+      choice.message.content?.trim() === task.expected;
     console.log(
       JSON.stringify({
         task: task.id,
         model: data.model,
         mode: scoped ? "no-tools" : "all-readonly",
         correct,
-        input: data.prompt_eval_count,
-        output: data.eval_count,
-        cache: null,
+        finish: choice?.finish_reason,
+        input: data.usage?.prompt_tokens,
+        output: data.usage?.completion_tokens,
+        cache: data.usage?.prompt_tokens_details?.cached_tokens ?? null,
         providerChargeUsd: 0,
       }),
     );
