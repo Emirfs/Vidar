@@ -138,6 +138,10 @@ _Avoid_: login, registration
 The one chat a gateway obeys: the paired chat, or on WhatsApp linked by QR code without a pairing, the account's own "Message yourself" chat.
 _Avoid_: user, admin
 
+**Forwarded**:
+A conversation whose answers and finish are sent to the paired gateways ("Send to Telegram/WhatsApp"). New conversations take the gateways' shared default; the gateway's own chat is always forwarded. Approvals and questions go to the gateways whether or not a conversation is forwarded.
+_Avoid_: muted, subscribed, synced; not to be confused with a run a worker runs for the main service
+
 **Adapter** (WhatsApp):
 How the WhatsApp gateway reaches WhatsApp: *Baileys* (linked to the user's own number by a QR code, unofficial) or the *Cloud API* (Meta's official API for a business number, messages in through a webhook).
 _Avoid_: driver, provider (a provider serves models)

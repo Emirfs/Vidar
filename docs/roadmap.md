@@ -274,3 +274,28 @@ Protocol v15 (`doc_read`, `doc_asset`, the `doc` pane view).
    files to the running window and focuses it; the UI takes waiting paths with `take_open_files` at startup
    and on each `open-files` event. Inert in a browser and the phone app.
 6. ✓ Learn note: "How does the Markdown reader open a file?".
+
+## Built: Choosing which conversations reach Telegram and WhatsApp (added at the user's request; real-phone demo pending)
+
+The paired chat used to hear about every chat and run. Now each conversation says whether it is forwarded.
+Built and tested against the fake Telegram API with the scripted engines and model. Still to show: a real
+phone where a chat set not to forward stays quiet while its approvals still arrive.
+
+Design decision: one default shared by both gateways (the `forwarding` row of `gateways`), not one per
+platform: a conversation is either worth a message on the phone or not, whichever app the phone uses.
+Approvals and questions ignore the flag because they hold work up and can be answered remotely. Protocol
+v16, schema v13.
+
+1. ✓ `forward` on runs and chats (schema v13; existing rows stay forwarded), on `RunSummary` and
+   `ChatSummary`, changed with `run_forward` and `chat_forward` by whoever may steer the run or rename the
+   chat. New runs and chats take the default (`gateway_forward_default`, on unless turned off); chats created
+   from a gateway always start forwarded.
+2. ✓ `Gateway` sends "finished" and "answered" messages only for forwarded conversations; the gateway's own
+   chat counts as forwarded whatever its flag; approvals and questions still go out for every conversation
+   while their switch is on; task, schedule and budget items, `/runs` and `/status` are unchanged.
+3. ✓ UI: a paper plane toggle ("Send to Telegram/WhatsApp") in the pane header of a chat or run, an entry in
+   the conversation list's right-click menu, and Ctrl+K commands for the focused conversation and the
+   default, all shown only while a Telegram or WhatsApp chat is paired. Gateways page: "Forward new
+   conversations by default", and the "finished" switch relabelled "Finished runs and chat answers (for
+   conversations set to forward)".
+4. ✓ Learn note updated: "How does the Telegram gateway work?" (which conversations are forwarded).

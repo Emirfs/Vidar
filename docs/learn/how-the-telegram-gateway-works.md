@@ -34,18 +34,33 @@ same for Telegram and WhatsApp; `TelegramChannel` (`apps/service/src/telegram.ts
 gives `Gateway` Telegram's side of the conversation, buttons and edits included. `Gateway` turns some
 events into messages:
 
-- **Approvals and questions** come with buttons (Allow / Deny, or the question's options). A press arrives
+- **Approvals and questions** come with buttons (Allow / Deny, or the question's options), from every run
+  and chat, forwarded or not: they hold work up and you can answer them from the phone. A press arrives
   as a `callback_query`; the gateway calls the same `answer`/`reply` as the app's buttons, so the run goes
   on exactly as if you had clicked in the window. When it is answered anywhere, the message loses its
   buttons and says how it was answered.
-- **A run finished its turn or failed** and a **chat answered** (except the chat you write to from
-  Telegram).
+- **A run finished its turn or failed** and a **chat answered**, for conversations that are *forwarded*
+  (below). The chat you write to from Telegram answers you in place instead.
 - **Every new inbox item**: a **task's result** (ready for review or failed, with the files it changed and
   its cost), a **schedule's result**, a **daily budget** passed 80% or 100%. The inbox decides what is news
   (`apps/service/src/inbox.ts`); the gateway only says it. A run that belongs to a task or a schedule is
   reported by that item, not twice.
 
 Each kind can be switched off in Gateways.
+
+### Which conversations are forwarded
+Not every chat or run is worth a message on the phone. Each one has a **forward** flag, stored in its row
+(`forward` in `runs` and `chats`) and shown in the app as the paper plane button in its pane header
+("Send to Telegram/WhatsApp"), in its right-click menu in the conversation list and in Ctrl+K. A new chat
+or run takes the default from **Gateways › Conversations › Forward new conversations by default** (on until
+you turn it off; one setting for Telegram and WhatsApp, the `forwarding` row of `gateways`). The service
+passes the default to `RunManager` and `ChatManager` when they create a row; changing the default later
+leaves existing conversations alone.
+
+`Gateway` checks the flag only for "finished" and "answered" messages (`#runStatus` and `chatStatus` in
+`apps/service/src/gateway.ts`, through `runs.forwards` and `chats.forwards`). Two exceptions keep the phone
+useful: the gateway's own chat (where your plain messages go) is always forwarded, and chats created from
+the gateway start forwarded whatever the default.
 
 cockpit sends plain text, never Markdown, so nothing a model writes can break a message. Text longer than
 Telegram's 4096-character limit is split at a paragraph, line or word break.
