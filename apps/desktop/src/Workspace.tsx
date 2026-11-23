@@ -43,6 +43,7 @@ import { leaves, type SplitPath } from "./layout.ts";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { NotebookPage } from "./NotebookPage.tsx";
+import { MemoryPage } from "./MemoryPage.tsx";
 import { Overview } from "./Overview.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
 import { RemotePage } from "./RemotePage.tsx";
@@ -118,6 +119,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Inbox", icon: <InboxIcon /> };
     case "notebook":
       return { title: "Notebook", icon: <DocIcon /> };
+    case "memory":
+      return { title: "Memory", icon: <DocIcon /> };
     case "remote":
       return { title: "Remote access", icon: <RemoteIcon /> };
     case "team":
@@ -255,6 +258,12 @@ function PaneBody({
       return (
         <Page>
           <NotebookPage paneId={paneId} />
+        </Page>
+      );
+    case "memory":
+      return (
+        <Page>
+          <MemoryPage />
         </Page>
       );
     case "inbox":

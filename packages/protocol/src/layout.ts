@@ -20,6 +20,7 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("board") }),
   z.object({ page: z.literal("inbox") }),
   z.object({ page: z.literal("notebook") }),
+  z.object({ page: z.literal("memory") }),
   z.object({ page: z.literal("remote") }),
   z.object({ page: z.literal("team") }),
   /** ESP devices (ADR 0017); the owner's. */

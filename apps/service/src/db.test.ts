@@ -132,3 +132,37 @@ test("notebook revisions survive restart, reject stale writes and never cross us
   expect(again.getNotebook("member")).toEqual({ revision: 0, text: "" });
   again.close();
 });
+
+test("memory retrieval isolates owners and projects across edits, forget and expiry", () => {
+  const db = openDatabase(tempDbPath());
+  try {
+    const now = new Date().toISOString();
+    db.addUser({ id: "peer", name: "Peer", role: "member", createdAt: now });
+    for (const id of ["a", "b"]) db.addProject({ id, name: id, path: id, addedAt: now });
+    const note = {
+      id: crypto.randomUUID(),
+      revision: 0,
+      title: "Package notes",
+      text: "Basalt",
+      source: "Review",
+    };
+    expect(db.saveMemory("owner", { ...note, projectId: "a" })).toBe(true);
+    expect(db.listMemory("peer", "Basalt", "a")).toEqual([]);
+    expect(db.listMemory("owner", "Basalt", "b")).toEqual([]);
+    expect(db.listMemory("owner", "Basalt")).toEqual([]);
+    expect(db.listMemory("owner", "Basalt", "a")[0]?.source).toBe("Review");
+    expect(db.saveMemory("peer", { ...note, revision: 1 })).toBe(false);
+    expect(db.forgetMemory("peer", note.id, 1)).toBe(false);
+    expect(db.saveMemory("owner", { ...note, revision: 1, text: "Marble" })).toBe(true);
+    expect(db.listMemory("owner", "Basalt", "a")).toEqual([]);
+    expect(db.listMemory("owner", "Marble", "b")[0]?.revision).toBe(2);
+    expect(db.forgetMemory("owner", note.id, 1)).toBe(false);
+    expect(db.forgetMemory("owner", note.id, 2)).toBe(true);
+    expect(db.listMemory("owner", "Marble")).toEqual([]);
+    expect(db.saveMemory("owner", { ...note, expiresAt: "2000-01-01T00:00:00Z" })).toBe(true);
+    expect(db.listMemory("owner", "")).toEqual([]);
+    expect(db.forgetMemory("owner", note.id, 1)).toBe(false);
+  } finally {
+    db.close();
+  }
+});

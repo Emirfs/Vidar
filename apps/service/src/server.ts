@@ -30,7 +30,8 @@ import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from
 import { Inbox } from "./inbox.ts";
 import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
-import { findRepositories, newProject, pathKey } from "./projects.ts";
+import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from "./projects.ts";
+import { recallMessage } from "./memory-recall.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { inspectRepository } from "./repository.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
@@ -536,6 +537,20 @@ export function startService({
   ): Promise<string | Omit<Ack, "type" | "id" | "ok" | "error"> | undefined> => {
     team.authorize(actor, request);
     switch (request.type) {
+      case "memory_list":
+        return { memories: db.listMemory(actor.userId, request.query, request.projectId) };
+      case "memory_save":
+        if (request.draft.projectId && !db.listProjects().some((p) => p.id === request.draft.projectId))
+          throw new RequestError("The selected project no longer exists.");
+        if (request.draft.expiresAt && Date.parse(request.draft.expiresAt) <= Date.now())
+          throw new RequestError("Choose a future expiration.");
+        if (!db.saveMemory(actor.userId, request.draft))
+          throw new RequestError("Memory changed or is unavailable. Reload before editing.");
+        return undefined;
+      case "memory_forget":
+        if (!db.forgetMemory(actor.userId, request.memoryId, request.revision))
+          throw new RequestError("Memory changed or is unavailable. Reload before forgetting.");
+        return undefined;
       case "notebook_read":
         return { notebook: db.getNotebook(actor.userId) };
       case "notebook_save": {
@@ -639,11 +654,29 @@ export function startService({
       case "open_external":
         openExternal(request.url);
         return undefined;
-      case "chat_create":
-        return chats.create({ ...request, ownerUserId: actor.userId });
-      case "chat_send":
-        await chats.send(request);
+      case "chat_create": {
+        const text = recallMessage(request.text, forwardByDefault, true, (query) =>
+          db.listMemory(
+            actor.userId,
+            query,
+            projectFor(resolveFolder(request.cwd ?? homeDir), db.listProjects())?.id,
+          ),
+        );
+        return chats.create({ ...request, text, ownerUserId: actor.userId });
+      }
+      case "chat_send": {
+        const row = db.getChat(request.chatId);
+        if (!row) throw new RequestError("Chat is unavailable.");
+        const text = recallMessage(request.text, row.forward, row.ownerUserId === actor.userId, (query) =>
+          db.listMemory(
+            actor.userId,
+            query,
+            projectFor(resolveFolder(request.cwd ?? row.cwd ?? homeDir), db.listProjects())?.id,
+          ),
+        );
+        await chats.send({ ...request, text });
         return undefined;
+      }
       case "chat_stop":
         await chats.stop(request.chatId);
         return undefined;

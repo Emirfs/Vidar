@@ -28,6 +28,7 @@ import {
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
+import { MemoryDraft, MemoryEntry } from "./memory.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
 import { EngineId, EngineInfo, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
@@ -41,6 +42,7 @@ export * from "./gateways.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
 export * from "./machines.ts";
+export * from "./memory.ts";
 export * from "./quota-pacing.ts";
 export * from "./remote.ts";
 export * from "./runs.ts";
@@ -49,7 +51,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -406,6 +408,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ProjectInspect,
   request("notebook_read", {}),
   request("notebook_save", Notebook.shape),
+  request("memory_list", { query: z.string().max(200), projectId: z.string().optional() }),
+  request("memory_save", { draft: MemoryDraft }),
+  request("memory_forget", { memoryId: z.uuid(), revision: z.number().int().positive() }),
   RunStart,
   RunSend,
   RunAnswer,
@@ -541,6 +546,7 @@ export const AckMessage = z.object({
   repository: RepositoryPage.optional(),
   notebook: Notebook.optional(),
   notebookConflict: z.literal(true).optional(),
+  memories: z.array(MemoryEntry).max(30).optional(),
   /** Set by `voice_transcribe` and `voice_test`: what was heard. */
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */

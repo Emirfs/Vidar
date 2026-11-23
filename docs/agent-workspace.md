@@ -39,7 +39,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Memory and team
 
-- [ ] Introduce Cockpit-native personal/project memory with sources, update/forget, retention, and access checks at retrieval.
+- [x] Cockpit-native personal/project memory: source, revision-checked update/forget, expiry and indexed retrieval scoped to the authenticated author and chat folder. Verified isolation, retention and recall boundaries with tests; WebKit exercised save, reload, search, edit and forget. Explicit `/recall` adds bounded references to chat history; it does not erase prior transcripts or train a model.
 - [ ] Route memory selection and summarization to a chosen local or low-cost model. Track its cost, respect offline-only mode and avoid guessing when unavailable.
 - [ ] Implement team messages and explicit sharing of tasks, notes and results. Verify sender, recipient, project membership, delivery and revocation for two and three users.
 - [ ] Let paired worker agents consult one another using bounded questions and replies, scoped project access, correlation IDs, cancel/deadline and cycle prevention. Never export an entire private chat implicitly.
@@ -57,4 +57,4 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Resume
 
-Completed slices: helper scheduling/graph/tool scoping, read-only Git/GitHub inspection, private notebook, manual workflows, passive account quota visibility, named-zone work slots and opt-in weekly pacing guards. Real local-model comparisons did not establish successful-task savings. Fork parity, reset-aligned dispatch, team/memory/tester features and the other unchecked items remain open. The running installation has not been switched to this branch.
+Completed slices: helper scheduling/graph/tool scoping, read-only Git/GitHub inspection, private notebook and scoped memory, manual workflows, passive account quota visibility, named-zone work slots and opt-in weekly pacing guards. Real local-model comparisons did not establish successful-task savings. Fork parity, reset-aligned dispatch, model-routed memory, team/tester features and the other unchecked items remain open. The running installation has not been switched to this branch.

@@ -13,6 +13,8 @@ import {
   type LedgerRow,
   type LedgerSource,
   MachineInfo,
+  MemoryEntry,
+  type MemoryDraft,
   type Notebook,
   OWNER_USER_ID,
   PlanQuota,
@@ -316,6 +318,28 @@ export const MIGRATIONS: readonly string[] = [
      text TEXT NOT NULL
    ) WITHOUT ROWID;`,
   `ALTER TABLE accounts ADD COLUMN plan_quota TEXT;`,
+  `CREATE TABLE memory_items (
+     id TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+     expires_at TEXT,
+     revision INTEGER NOT NULL,
+     updated_at TEXT NOT NULL,
+     record TEXT NOT NULL
+   );
+   CREATE INDEX memory_owner ON memory_items(user_id, project_id);
+   CREATE INDEX memory_expiration ON memory_items(expires_at) WHERE expires_at IS NOT NULL;
+   CREATE VIRTUAL TABLE memory_search USING fts5(title, text);
+   CREATE TRIGGER memory_added AFTER INSERT ON memory_items BEGIN
+     INSERT INTO memory_search(rowid,title,text) VALUES (new.rowid,json_extract(new.record,'$.title'),json_extract(new.record,'$.text'));
+   END;
+   CREATE TRIGGER memory_updated AFTER UPDATE ON memory_items BEGIN
+     DELETE FROM memory_search WHERE rowid=old.rowid;
+     INSERT INTO memory_search(rowid,title,text) VALUES (new.rowid,json_extract(new.record,'$.title'),json_extract(new.record,'$.text'));
+   END;
+   CREATE TRIGGER memory_removed AFTER DELETE ON memory_items BEGIN
+     DELETE FROM memory_search WHERE rowid=old.rowid;
+   END;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -510,6 +534,9 @@ export interface ServiceDatabase {
   countWorkspaces(): number;
   getNotebook(userId: string): Notebook;
   saveNotebook(userId: string, revision: number, text: string): boolean;
+  listMemory(userId: string, query: string, projectId?: string): MemoryEntry[];
+  saveMemory(userId: string, draft: MemoryDraft): boolean;
+  forgetMemory(userId: string, id: string, revision: number): boolean;
   listProjects(): Project[];
   addProject(project: Project): void;
   removeProject(id: string): void;
@@ -1206,9 +1233,59 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const resolveAll = db.query(`UPDATE inbox_items ${resolved} WHERE waiting_on IS NOT NULL`);
 
+  const memorySelect = "SELECT m.record FROM memory_items m";
+  const memoryWhere =
+    "m.user_id = ?1 AND (m.project_id IS NULL OR m.project_id = ?2) AND (m.expires_at IS NULL OR m.expires_at > ?3)";
+  const memoryList = db.query<{ record: string }, [string, string | null, string]>(
+    `${memorySelect} WHERE ${memoryWhere} ORDER BY m.updated_at DESC, m.id LIMIT 30`,
+  );
+  const memoryFind = db.query<{ record: string }, [string, string | null, string, string]>(
+    `${memorySelect} JOIN memory_search ON memory_search.rowid=m.rowid WHERE ${memoryWhere} AND memory_search MATCH ?4 ORDER BY bm25(memory_search),m.id LIMIT 30`,
+  );
+  const memoryCreate = db.query(
+    "INSERT OR IGNORE INTO memory_items(id,user_id,project_id,expires_at,revision,updated_at,record) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+  );
+  const memoryUpdate = db.query(
+    "UPDATE memory_items SET project_id=?3,expires_at=?4,revision=?5,updated_at=?6,record=?7 WHERE id=?1 AND user_id=?2 AND revision=?8",
+  );
+  const memoryDelete = db.query("DELETE FROM memory_items WHERE user_id=?1 AND id=?2 AND revision=?3");
+  const memoryExpire = db.query("DELETE FROM memory_items WHERE expires_at <= ?1");
   return {
     schemaVersion: MIGRATIONS.length,
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
+    listMemory: (userId, query, projectId) => {
+      const words = query.match(/[\p{L}\p{N}_-]+/gu)?.slice(0, 8);
+      const now = new Date().toISOString();
+      memoryExpire.run(now);
+      const rows = words?.length
+        ? memoryFind.all(userId, projectId ?? null, now, words.map((word) => `"${word}"`).join(" OR "))
+        : query.trim()
+          ? []
+          : memoryList.all(userId, projectId ?? null, now);
+      return rows.map((row) => MemoryEntry.parse(JSON.parse(row.record)));
+    },
+    saveMemory: (userId, draft) => {
+      const next: MemoryEntry = {
+        ...draft,
+        ...(draft.expiresAt ? { expiresAt: new Date(draft.expiresAt).toISOString() } : {}),
+        revision: draft.revision + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      const args = [
+        draft.id,
+        userId,
+        draft.projectId ?? null,
+        next.expiresAt ?? null,
+        next.revision,
+        next.updatedAt,
+        JSON.stringify(next),
+      ] as const;
+      return (
+        (draft.revision === 0 ? memoryCreate.run(...args) : memoryUpdate.run(...args, draft.revision))
+          .changes > 0
+      );
+    },
+    forgetMemory: (userId, id, revision) => memoryDelete.run(userId, id, revision).changes > 0,
     getNotebook: (id) => notebook.get(id) ?? { text: "", revision: 0 },
     saveNotebook: (id, revision, text) =>
       (revision === 0 ? createNotebook.run(id, text) : updateNotebook.run(text, id, revision)).changes === 1,

@@ -187,6 +187,13 @@ const NAV_ITEMS: {
     current: (view) => view.page === "notebook",
   },
   {
+    id: "memory",
+    label: "Memory",
+    icon: <DocIcon />,
+    view: () => ({ page: "memory" }),
+    current: (view) => view.page === "memory",
+  },
+  {
     id: "board",
     label: "Board",
     icon: <BoardIcon />,
