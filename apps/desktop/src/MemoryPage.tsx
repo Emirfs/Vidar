@@ -47,6 +47,7 @@ function Memory({ writable }: { writable: boolean }) {
     );
   }
   const [route, setRoute] = useState<MemoryRoute | null>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is a refresh trigger; a change means read again.
   useEffect(() => {
     let active = true;
     setEntries([]);
@@ -274,7 +275,8 @@ function Memory({ writable }: { writable: boolean }) {
                   </div>
                 )}
                 {offer?.entry.id === e.id && (
-                  <div className="notebook" role="group" aria-label="Offer to team">
+                  <fieldset className="notebook">
+                    <legend>Offer to team</legend>
                     <p>
                       Revision {e.revision} is copied as it is now and sent to the owner for review. Later
                       edits here do not change it.
@@ -305,7 +307,7 @@ function Memory({ writable }: { writable: boolean }) {
                         Cancel
                       </button>
                     </div>
-                  </div>
+                  </fieldset>
                 )}
               </div>
             </li>

@@ -16,6 +16,7 @@ export function TeamPool({ workspace }: { workspace: WorkspaceState }) {
     [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({}),
     [confirm, setConfirm] = useState<string>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `poolRevision` is the service's refresh signal; items never travel in state.
   useEffect(() => {
     let active = true;
     void request({ type: "pool_list", query }).then((ack) => {

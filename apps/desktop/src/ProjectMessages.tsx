@@ -46,6 +46,7 @@ function Room({ projectId, workspace }: { projectId: string; workspace: Workspac
     [taskId, setTask] = useState(""),
     [busy, setBusy] = useState(false),
     [confirm, setConfirm] = useState("");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `roomRevision` is the service's refresh signal; posts never travel in state.
   useEffect(() => {
     let active = true;
     // Refreshes keep the current page on screen so open forms and disclosures survive; a refusal

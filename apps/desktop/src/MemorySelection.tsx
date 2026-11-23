@@ -115,8 +115,8 @@ export function MemorySelection({
       <p role="status">{notice}</p>
       {!!excerpts?.length && (
         <ol>
-          {excerpts.map((e, i) => (
-            <li key={`${i}:${e.title}`}>
+          {excerpts.map((e) => (
+            <li key={`${e.source}:${e.title}:${e.text.slice(0, 80)}`}>
               <strong>{e.title}</strong>
               <blockquote>{e.text}</blockquote>
               <small>Source: {e.source}</small>

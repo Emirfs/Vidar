@@ -210,6 +210,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
       ) : isLineView(query.view) ? (
         <ol className="repo-lines" aria-label={labels[query.view]}>
           {rows.map((row, position) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: patch and blame lines have no identity but their place; a page is replaced whole.
             <li key={`${query.page}:${position}`} data-kind={row.label}>
               <span className="repo-line-meta">
                 {query.view === "blame" ? row.label : row.label === "+" || row.label === "-" ? row.label : ""}
@@ -231,6 +232,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
       ) : (
         <ul className="repo-entries">
           {rows.map((row, position) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: rows can repeat (two stashes with one subject); their place on the page is the identity.
             <li key={`${query.view}:${query.page}:${position}:${row.title}`}>
               <span className="repo-kind">
                 {query.view === "history" && (

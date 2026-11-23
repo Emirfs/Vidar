@@ -69,8 +69,10 @@ test("answers about an open folder only, and a reply counts only from the comput
   const { toB, frames } = link(asker, new Consultations(fakeLlm(model)));
 
   expect(await asker.ask("B", toB, request(), new AbortController().signal)).toStartWith("echo:");
+  const asked = frames[0]?.frame;
+  expect(asked?.type).toBe("consult");
   expect(model.calls.map((call) => call.sessionId)).toEqual([
-    `consult:${(frames[0]?.frame as { consultId: string }).consultId}`,
+    `consult:${asked && "consultId" in asked ? asked.consultId : ""}`,
   ]);
   await expect(
     asker.ask("B", toB, { ...request(), folder: join(dir, "..") }, new AbortController().signal),

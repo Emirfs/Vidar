@@ -22,6 +22,7 @@ function Editor({ draftKey, readOnly }: { draftKey: string; readOnly: boolean })
   const [query, setQuery] = useState("");
   const [found, setFound] = useState("");
   const editor = useRef<HTMLTextAreaElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` is a refresh trigger; a change means read again.
   useEffect(() => {
     let active = true;
     void request({ type: "notebook_read" }).then((ack) => {

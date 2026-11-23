@@ -44,7 +44,7 @@ function Quota({ account, now }: { account: AccountView; now: number }) {
     <details>
       <summary>Provider quota · {new Date(snap.observedAt).toLocaleString()}</summary>
       <ul>
-        {snap.windows.map((w, index) => {
+        {snap.windows.map((w) => {
           const stale =
             now - Date.parse(snap.observedAt) >= 900_000 || (w.resetAt && Date.parse(w.resetAt) <= now);
           const label =
@@ -54,7 +54,7 @@ function Quota({ account, now }: { account: AccountView; now: number }) {
                 ? `${w.minutes / 60}-hour`
                 : `${w.minutes}-minute`;
           return (
-            <li key={`${w.minutes}:${index}`}>
+            <li key={`${w.minutes}:${w.resetAt ?? "unknown"}`}>
               {label}: {Number(w.usedPercent.toFixed(2))}% used{stale ? " (stale)" : ""} ·{" "}
               {w.resetAt ? `resets ${new Date(w.resetAt).toLocaleString()}` : "reset unknown"}
             </li>
