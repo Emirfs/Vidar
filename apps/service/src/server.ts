@@ -41,6 +41,7 @@ import { inspectRepository } from "./repository.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { TaskManager } from "./tasks.ts";
+import { detectTestHosts } from "./test-hosts.ts";
 import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
 import { VoiceService } from "./voice.ts";
@@ -588,6 +589,8 @@ export function startService({
   ): Promise<string | Omit<Ack, "type" | "id" | "ok" | "error"> | undefined> => {
     team.authorize(actor, request);
     switch (request.type) {
+      case "test_hosts":
+        return { testHosts: await detectTestHosts() };
       case "pool_list":
         return {
           pool: db.pool.list(

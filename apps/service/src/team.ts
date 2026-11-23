@@ -140,6 +140,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // A path can name any file the service can read.
   doc_read: "owner",
   doc_asset: "owner",
+  // Lists tools, devices and folders of the service computer.
+  test_hosts: "owner",
   // ESP devices are the owner's: their keys, their commands.
   device_add: "owner",
   device_import: "owner",

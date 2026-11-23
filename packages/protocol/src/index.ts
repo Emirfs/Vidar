@@ -37,6 +37,7 @@ import { RoomSend, RoomPage } from "./rooms.ts";
 import { EngineId, EngineInfo, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
+import { TestHost } from "./test-hosts.ts";
 import { InvitedRole, TeamView } from "./team.ts";
 
 export * from "./chats.ts";
@@ -54,10 +55,11 @@ export * from "./rooms.ts";
 export * from "./runs.ts";
 export * from "./schedules.ts";
 export * from "./tasks.ts";
+export * from "./test-hosts.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -479,6 +481,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
     note: z.string().trim().max(500).optional(),
   }),
   request("pool_delete", { itemId: z.uuid() }),
+  /** Detects app-test hosts on the service computer; answered in the ack's `testHosts` (owner only). */
+  request("test_hosts", {}),
   RunStart,
   RunSend,
   RunAnswer,
@@ -621,6 +625,7 @@ export const AckMessage = z.object({
   memoryDigest: z.array(MemoryExcerpt).max(3).optional(),
   room: RoomPage.optional(),
   pool: PoolPage.optional(),
+  testHosts: z.array(TestHost).optional(),
   /** Set by `voice_transcribe` and `voice_test`: what was heard. */
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */

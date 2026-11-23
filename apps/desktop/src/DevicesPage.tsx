@@ -5,7 +5,7 @@
  * devices, open a device's own chat and read its status. Keys go to the service once and never come back,
  * except a generated one, shown here once to flash into the board.
  */
-import type { DeviceEvent, DeviceSummary } from "@cockpit/protocol";
+import type { DeviceEvent, DeviceSummary, TestHost } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
@@ -536,6 +536,62 @@ export function DevicesPage() {
           </ul>
         </section>
       )}
+      {!servedRemotely && <TestHostsPanel />}
     </div>
+  );
+}
+
+const HOST_LABEL: Record<TestHost["kind"], string> = {
+  "android-device": "Android phone",
+  "android-emulator": "Android emulator",
+  "ios-simulator": "iOS simulator",
+  "desktop-isolated": "Isolated Windows desktop",
+};
+
+/** What this computer has for agent-run app tests; a missing host says exactly what is missing. */
+function TestHostsPanel() {
+  const { request, workspace } = useStore();
+  const [hosts, setHosts] = useState<TestHost[]>();
+  const check = useAction(
+    () => request({ type: "test_hosts" }),
+    (ack) => setHosts(ack.testHosts ?? []),
+  );
+  if (workspace?.team.me.role !== "owner") return null;
+  return (
+    <section className="panel" aria-labelledby="test-hosts-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="test-hosts-title">
+          App test hosts
+        </h2>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={check.busy}
+          onClick={() => void check.trigger()}
+        >
+          {hosts ? "Check again" : "Check this computer"}
+        </button>
+      </div>
+      <p className="field-hint">
+        Where an agent could test a mobile or desktop app on this computer. A missing host is reported as
+        missing; no test runs on your own desktop or is counted as passed without one.
+      </p>
+      {hosts && (
+        <ul className="device-list">
+          {hosts.map((host) => (
+            <li key={host.kind} className="device-row">
+              <div className="device-text">
+                <strong>{HOST_LABEL[host.kind]}</strong>
+                <span className="muted">{host.detail}</span>
+              </div>
+              <span className="account-status" data-tone={host.state === "ready" ? undefined : "negative"}>
+                {host.state === "ready" ? "Ready" : "Missing"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorLine error={check.error} />
+    </section>
   );
 }
