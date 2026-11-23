@@ -7,6 +7,7 @@ import type { AssistantMessage, CallRequest } from "@cockpit/llm";
 import type { Schedule } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
+import { Scheduler } from "./scheduler.ts";
 import { connect, hello, startTestService } from "./testing.ts";
 
 let dir: string;
@@ -168,4 +169,65 @@ test("restarting after an old work slot advances its due time without launching 
   expect(starts).toEqual([]);
   expect(model.calls).toEqual([]);
   client.close();
+});
+
+test("quota-paced work holds unknown or over-budget capacity without dispatch and resumes with fresh headroom", async () => {
+  await service.stop();
+  const launched: string[] = [];
+  const scheduler = new Scheduler(
+    db,
+    {
+      startRun: (params) => {
+        launched.push(params.prompt);
+        return "local-run";
+      },
+      releaseRun: async () => {},
+      createChat: () => {
+        throw Error("unexpected chat");
+      },
+      sendChat: async () => {
+        throw Error("unexpected chat");
+      },
+      startTask: () => {
+        throw Error("unexpected task");
+      },
+    },
+    { changed: () => {}, result: () => {} },
+  );
+  db.accounts.upsert({
+    id: "capacity",
+    provider: "anthropic",
+    kind: "oauth",
+    label: "Capacity",
+    order: 0,
+    createdAt: new Date().toISOString(),
+  });
+  scheduler.set({
+    ...nightly,
+    enabled: false,
+    quotaReserve: 20,
+    target: {
+      kind: "run",
+      engine: "cockpit",
+      model: "anthropic/claude",
+      accountId: "capacity",
+      prompt: "Release review",
+    },
+  });
+  await expect(scheduler.runNow("s1")).rejects.toThrow("unknown");
+  const snapshot = (use: number) => ({
+    observedAt: new Date().toISOString(),
+    windows: [
+      { minutes: 10080, usedPercent: use, resetAt: new Date(Date.now() + 3.5 * 86400000).toISOString() },
+      { minutes: 300, usedPercent: 10, resetAt: new Date(Date.now() + 3600000).toISOString() },
+    ],
+  });
+  db.accounts.recordQuota?.("capacity", snapshot(45));
+  await expect(scheduler.runNow("s1")).rejects.toThrow("projects 90%");
+  expect(launched).toEqual([]);
+  expect(db.listScheduleFires("s1", 10).map((f) => f.status)).toEqual(["held", "held"]);
+  db.accounts.recordQuota?.("capacity", snapshot(20));
+  expect(await scheduler.runNow("s1")).toBe("local-run");
+  expect(launched).toEqual(["Release review"]);
+  scheduler.stop();
 });

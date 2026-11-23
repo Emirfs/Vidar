@@ -1,4 +1,5 @@
 import type { AccountView, ProviderView, RotationMode } from "@cockpit/protocol";
+import { weeklyPace } from "@cockpit/protocol";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { useAction, useNow } from "./ui.tsx";
@@ -38,6 +39,7 @@ function Quota({ account, now }: { account: AccountView; now: number }) {
             : "Plan quota: short and weekly windows are not supported for this connection."}
       </small>
     );
+  const pace = weeklyPace(snap, now);
   return (
     <details>
       <summary>Provider quota · {new Date(snap.observedAt).toLocaleString()}</summary>
@@ -62,6 +64,11 @@ function Quota({ account, now }: { account: AccountView; now: number }) {
       {!snap.windows.some((w) => w.minutes <= 300) && <small>Short window not reported. </small>}
       {!snap.windows.some((w) => w.minutes === 10080) && <small>Weekly window not reported. </small>}
       <small>Source: provider response headers; no background model calls.</small>
+      <p className="field-hint">
+        {"reason" in pace
+          ? `Forecast unavailable: ${pace.reason}`
+          : `At this week's average pace: about ${Math.round(pace.projected)}% demand by reset in ${pace.daysLeft.toFixed(1)} days. Estimate, not a guarantee.`}
+      </p>
     </details>
   );
 }

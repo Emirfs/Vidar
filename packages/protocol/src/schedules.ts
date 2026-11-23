@@ -57,6 +57,8 @@ export const Schedule = z.object({
    */
   spec: z.string().trim().min(1).max(200),
   target: ScheduleTarget,
+  /** Skip a launch if the pinned account cannot retain this share of its reported weekly plan. */
+  quotaReserve: z.number().int().min(1).max(99).optional(),
   enabled: z.boolean(),
 });
 export type Schedule = z.infer<typeof Schedule>;
@@ -69,7 +71,7 @@ export const FireTrigger = z.enum(["timer", "missed", "manual"]);
 export type FireTrigger = z.infer<typeof FireTrigger>;
 
 /** started: the run or chat works on it · ok: it finished its turn · failed: it could not start or failed. */
-export const FireStatus = z.enum(["started", "ok", "failed"]);
+export const FireStatus = z.enum(["started", "ok", "failed", "held"]);
 export type FireStatus = z.infer<typeof FireStatus>;
 
 export const ScheduleFire = z.object({

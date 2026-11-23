@@ -32,8 +32,8 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 - [x] Account quota visibility: read explicit short/weekly plan windows from ordinary provider responses, persist the observation on its account, show source, reset, age, and unsupported/unknown states. No estimates or background quota probes. Validated parser units, real SQLite reopen, and the browser using provider-header fixtures; no live paid account was exercised.
 - [ ] Plan real queued work across opted-in working hours, time zones, five-hour windows and week resets. Preserve chat context locally between windows, without artificial paid keep-alives.
-  - [x] Opt-in `workdays 09:00-18:00 Europe/Istanbul` timing for a real run, task or existing chat. Verified named-zone DST, no fire at closing, skip after sleep/restart, and save through the UI. No dummy calls. Provider reset alignment and weekly headroom decisions are not yet automated.
-- [ ] Forecast weekly use from observed consumption; reserve headroom, explain schedule changes and avoid duplicate launches after restart. Display uncertainty when evidence is thin.
+  - [x] Opt-in `workdays 09:00-18:00 Europe/Istanbul` timing for a real run, task or existing chat. Verified named-zone DST, no fire at closing, skip after sleep/restart, and save through the UI. No dummy calls. Starts remain wall-clock slots, not provider-reset-aligned dispatch.
+- [x] Linear weekly pacing estimate from reported utilization and reset, optional pinned-account reserve, and a visible held reason without a model call. Forecast/guard edge tests, scheduler no-dispatch/resume test and UI unknown-window hold passed. Parallel in-flight work is not reserved; at-most-once dispatch may lose an occurrence on a crash.
 - [ ] Enable opt-in organization-funded usage only where provider terms and delegated credentials permit it. Enforce per-member budgets and revocation; do not transfer personal session tokens, cookies or unsupported subscription allowances.
   - [x] Cockpit Agent excludes OAuth subscriptions even if an old database marked them shared. Verified owner consent, member use and revocation for local capacity; team API keys require owner authorization. Provider contracts are not independently verified; other CLI engines and strict in-flight reservations remain separate.
 
@@ -57,4 +57,4 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Resume
 
-The helper graph, read-only Git/GitHub inspector and private notebook are implemented. The initial local model comparison reduced input but failed the lookup in both arms. Fork parity, successful-task costs, team features and other unchecked items above remain open. The running installation has not been switched to this branch.
+Completed slices: helper scheduling/graph/tool scoping, read-only Git/GitHub inspection, private notebook, manual workflows, passive account quota visibility, named-zone work slots and opt-in weekly pacing guards. Real local-model comparisons did not establish successful-task savings. Fork parity, reset-aligned dispatch, team/memory/tester features and the other unchecked items remain open. The running installation has not been switched to this branch.

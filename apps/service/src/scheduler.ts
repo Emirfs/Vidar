@@ -14,6 +14,7 @@ import {
   type EngineId,
   type FireTrigger,
   isBusy,
+  quotaHold,
   type RunEvent,
   type RunStatus,
   type Schedule,
@@ -122,6 +123,22 @@ export class Scheduler {
       throw error;
     }
     const { target } = schedule;
+    if (schedule.quotaReserve !== undefined) {
+      if (target.kind !== "chat" && target.engine !== "cockpit")
+        throw new RequestError("Quota pacing needs Cockpit Agent.");
+      const account = this.db.accounts.list().find((a) => a.id === target.accountId);
+      const model =
+        target.kind === "chat" && target.chatId ? this.db.getChat(target.chatId)?.model : target.model;
+      if (
+        !account ||
+        account.kind !== "oauth" ||
+        !["openai", "anthropic"].includes(account.provider) ||
+        !model?.startsWith(`${account.provider}/`)
+      )
+        throw new RequestError("Choose a matching subscription account for quota pacing.");
+      if (target.kind === "chat" && target.chatId && this.db.getChat(target.chatId)?.accountId !== account.id)
+        throw new RequestError("The chat must use the pinned quota account.");
+    }
     if (target.kind === "chat") {
       if (target.chatId === undefined && target.model === undefined)
         throw new RequestError("Pick the chat to write to, or a model for a new chat each time.");
@@ -237,6 +254,27 @@ export class Scheduler {
     this.db.saveSchedule(row);
 
     const { target } = schedule;
+    if (schedule.quotaReserve !== undefined) {
+      const chat = target.kind === "chat" && target.chatId ? this.db.getChat(target.chatId) : undefined;
+      const changed =
+        target.kind === "chat" &&
+        target.chatId &&
+        (chat?.accountId !== target.accountId ||
+          !chat?.model.startsWith(
+            `${this.db.accounts.list().find((a) => a.id === target.accountId)?.provider}/`,
+          ));
+      const account = this.db.accounts.list().find((a) => a.id === target.accountId);
+      const reason = changed
+        ? "The chat no longer uses the pinned quota account."
+        : quotaHold(account?.quota, schedule.quotaReserve, now.getTime());
+      if (reason) {
+        fire.status = "held";
+        fire.detail = reason;
+        this.db.saveScheduleFire(schedule.id, fire);
+        this.listener.changed();
+        return fire;
+      }
+    }
     try {
       if (target.kind === "run") {
         fire.runId = this.actions.startRun({

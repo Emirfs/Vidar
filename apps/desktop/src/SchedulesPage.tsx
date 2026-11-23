@@ -60,7 +60,13 @@ function FireRow({ fire }: { fire: ScheduleFire }) {
       </span>
       <span className="muted">{TRIGGER_LABEL[fire.trigger]}</span>
       <span className="fire-status">
-        {fire.status === "started" ? "Working" : fire.status === "ok" ? "Done" : "Failed"}
+        {fire.status === "started"
+          ? "Working"
+          : fire.status === "ok"
+            ? "Done"
+            : fire.status === "held"
+              ? "Held"
+              : "Failed"}
       </span>
       <span className="fire-detail" title={fire.detail}>
         {fire.detail ?? ""}
@@ -208,8 +214,8 @@ export function SchedulesPage() {
             ))}
           </ul>
           <p className="field-hint">
-            Missed work slots are skipped. Other schedules catch up once after restart. A scheduled run ends after
-            its turn; open it from its fire to read it. Results also land in the inbox
+            Missed work slots are skipped. Other schedules catch up once after restart. A scheduled run ends
+            after its turn; open it from its fire to read it. Results also land in the inbox
             {telegram?.owner ? " and go to Telegram." : "."}
           </p>
         </section>

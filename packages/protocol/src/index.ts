@@ -41,6 +41,7 @@ export * from "./gateways.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
 export * from "./machines.ts";
+export * from "./quota-pacing.ts";
 export * from "./remote.ts";
 export * from "./runs.ts";
 export * from "./schedules.ts";
@@ -48,7 +49,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 20;
+export const PROTOCOL_VERSION = 21;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
