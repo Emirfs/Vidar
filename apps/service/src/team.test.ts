@@ -401,3 +401,102 @@ test("each user's spend is their own; the owner sees everyone's by user", async 
   const budgets = (await ana.client.next("state", (s) => s.state.budgets.length === 1)).state.budgets;
   expect(budgets[0]).toMatchObject({ budget: { id: "ana" }, spentUsd: 0.01 });
 });
+
+test("project rooms deliver only to chosen members, and removal revokes access and authored messages", async () => {
+  const { local, invite } = await team();
+  const ana = await invite("Ana", "member");
+  const bo = await invite("Bo", "member");
+  const cy = await invite("Cy", "member");
+  const projectId = (await local.request({ type: "project_add", path: dir })).createdId as string;
+  const read = async (client: Client) => (await client.request({ type: "room_read", projectId })).room;
+  const notMember = { ok: false, error: "You are not a member of this project room." };
+
+  expect(await ana.client.request({ type: "room_read", projectId })).toMatchObject(notMember);
+  expect(
+    await ana.client.request({ type: "room_membership", projectId, userId: ana.userId, join: true }),
+  ).toMatchObject({ ok: false });
+  for (const userId of [ana.userId, bo.userId])
+    expect(await local.request({ type: "room_membership", projectId, userId, join: true })).toMatchObject({
+      ok: true,
+    });
+  expect(
+    await local.request({ type: "room_membership", projectId, userId: OWNER_USER_ID, join: false }),
+  ).toMatchObject({ ok: false, error: "The room owner cannot be removed." });
+
+  const post = {
+    projectId,
+    kind: "message",
+    text: "Bo, the review is ready.",
+    recipients: [bo.userId],
+  } as const;
+  expect(
+    await ana.client.request({ type: "room_send", post: { ...post, recipients: [cy.userId] } }),
+  ).toMatchObject({
+    ok: false,
+    error: "Every recipient must be a member of this project room.",
+  });
+  expect(await cy.client.request({ type: "room_send", post })).toMatchObject(notMember);
+  const bumped = bo.client.next("state", (s) => (s.state.team.roomRevision ?? 0) > 0);
+  expect(await ana.client.request({ type: "room_send", post })).toMatchObject({ ok: true });
+  await bumped;
+  expect((await read(bo.client))?.posts).toEqual([
+    expect.objectContaining({ sender: ana.userId, recipients: [bo.userId], text: post.text }),
+  ]);
+  // The owner is a member but not a recipient; the third person is not a member.
+  expect((await read(local))?.posts).toEqual([]);
+  expect(await cy.client.request({ type: "room_read", projectId })).toMatchObject(notMember);
+
+  // A shared task must be a board task of this project.
+  const task = {
+    id: "room-task",
+    title: "Ship it",
+    description: "",
+    engine: "cockpit",
+    model: "fake/echo-1",
+    status: "todo",
+    priority: "normal",
+    labels: [],
+    cwd: dir,
+  };
+  expect(await ana.client.request({ type: "task_set", task })).toMatchObject({ ok: true });
+  const share = {
+    ...post,
+    kind: "task",
+    recipients: [OWNER_USER_ID, bo.userId],
+    text: "Take this one",
+  } as const;
+  expect(
+    await ana.client.request({ type: "room_send", post: { ...share, taskId: "missing" } }),
+  ).toMatchObject({
+    ok: false,
+    error: "Select a board task from this project.",
+  });
+  expect(await ana.client.request({ type: "room_send", post: { ...share, taskId: task.id } })).toMatchObject({
+    ok: true,
+  });
+  const shared = (await read(local))?.posts[0];
+  expect(shared).toMatchObject({
+    kind: "task",
+    taskId: task.id,
+    recipients: [OWNER_USER_ID, bo.userId].sort(),
+  });
+  expect(
+    await bo.client.request({ type: "room_retract", projectId, seq: shared?.seq as number }),
+  ).toMatchObject({ ok: false, error: "Only the sender can withdraw an available message." });
+
+  // Removing Bo drops his deliveries; rejoining does not bring them back.
+  expect(
+    await local.request({ type: "room_membership", projectId, userId: bo.userId, join: false }),
+  ).toMatchObject({
+    ok: true,
+  });
+  expect(await bo.client.request({ type: "room_read", projectId })).toMatchObject(notMember);
+  expect((await read(ana.client))?.posts.map((p) => p.recipients)).toEqual([[OWNER_USER_ID], []]);
+  await local.request({ type: "room_membership", projectId, userId: bo.userId, join: true });
+  expect((await read(bo.client))?.posts).toEqual([]);
+
+  // Removing the sender withdraws everything she wrote from every recipient.
+  await local.request({ type: "room_membership", projectId, userId: ana.userId, join: false });
+  expect((await read(local))?.posts).toEqual([]);
+  expect(await read(local)).toMatchObject({ members: [OWNER_USER_ID, bo.userId].sort() });
+});

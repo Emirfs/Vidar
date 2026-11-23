@@ -31,6 +31,7 @@ import { MachinesView, WorkerLinkView } from "./machines.ts";
 import { MemoryDraft, MemoryEntry, MemoryRoute, MemoryExcerpt } from "./memory.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
+import { RoomSend, RoomPage } from "./rooms.ts";
 import { EngineId, EngineInfo, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
@@ -45,13 +46,14 @@ export * from "./machines.ts";
 export * from "./memory.ts";
 export * from "./quota-pacing.ts";
 export * from "./remote.ts";
+export * from "./rooms.ts";
 export * from "./runs.ts";
 export * from "./schedules.ts";
 export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 23;
+export const PROTOCOL_VERSION = 24;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -421,6 +423,10 @@ export const ClientMessage = z.discriminatedUnion("type", [
     projectId: z.string().optional(),
     route: MemoryRoute,
   }),
+  request("room_read", { projectId: z.string().min(1), before: z.number().int().positive().optional() }),
+  request("room_membership", { projectId: z.string().min(1), userId: z.string().min(1), join: z.boolean() }),
+  request("room_send", { post: RoomSend }),
+  request("room_retract", { projectId: z.string().min(1), seq: z.number().int().positive() }),
   RunStart,
   RunSend,
   RunAnswer,
@@ -559,6 +565,7 @@ export const AckMessage = z.object({
   memories: z.array(MemoryEntry).max(30).optional(),
   memoryRoute: MemoryRoute.nullable().optional(),
   memoryDigest: z.array(MemoryExcerpt).max(3).optional(),
+  room: RoomPage.optional(),
   /** Set by `voice_transcribe` and `voice_test`: what was heard. */
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */

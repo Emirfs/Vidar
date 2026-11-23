@@ -144,6 +144,11 @@ export function startService({
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   const memorySelector = new MemorySelector(db, ledger);
+  const roomRevisions = new Map<string, number>();
+  const invalidateRooms = (users: Iterable<string>) => {
+    for (const user of new Set(users)) roomRevisions.set(user, (roomRevisions.get(user) ?? 0) + 1);
+    publishState();
+  };
   let greetedClients = 0;
   const sockets = new Set<ServerWebSocket<Connection>>();
   /** Every open WebSocket, greeted or not, so revoking a device closes all of its connections. */
@@ -221,7 +226,7 @@ export function startService({
       inbox: inbox.items(actor.userId),
       inboxUnread: inbox.unread(actor.userId),
       remote: remote.view(actor.local, mine),
-      team: team.view(actor),
+      team: { ...team.view(actor), roomRevision: roomRevisions.get(actor.userId) ?? 0 },
       machines: owner ? machines.view(actor.local) : { list: [] },
       worker: owner ? worker.view() : { state: "off" },
       devices: owner ? espDevices.view() : { list: [], brokers: [] },
@@ -539,6 +544,33 @@ export function startService({
   ): Promise<string | Omit<Ack, "type" | "id" | "ok" | "error"> | undefined> => {
     team.authorize(actor, request);
     switch (request.type) {
+      case "room_read":
+        return { room: db.rooms.read(request.projectId, actor.userId, request.before) };
+      case "room_membership": {
+        if (!team.has(request.userId) || !db.listProjects().some((p) => p.id === request.projectId))
+          throw new RequestError("Project or person no longer exists.");
+        db.rooms.membership(request.projectId, request.userId, request.join);
+        invalidateRooms([...db.rooms.members(request.projectId), request.userId]);
+        return undefined;
+      }
+      case "room_send": {
+        const { post } = request;
+        if (post.kind === "task") {
+          const task = post.taskId ? db.getTask(post.taskId)?.task : undefined;
+          if (
+            !task ||
+            task.machineId ||
+            projectFor(task.cwd ?? homeDir, db.listProjects())?.id !== post.projectId
+          )
+            throw new RequestError("Select a board task from this project.");
+        } else if (post.taskId) throw new RequestError("Only task messages can link a task.");
+        db.rooms.send(actor.userId, post);
+        invalidateRooms([actor.userId, ...post.recipients]);
+        return undefined;
+      }
+      case "room_retract":
+        invalidateRooms(db.rooms.retract(request.projectId, actor.userId, request.seq));
+        return undefined;
       case "memory_list":
         return {
           memories: db.listMemory(actor.userId, request.query, request.projectId),
@@ -841,6 +873,8 @@ export function startService({
         return undefined;
       case "team_remove":
         team.remove(request.userId);
+        roomRevisions.delete(request.userId);
+        invalidateRooms(db.listUsers().map((u) => u.id));
         devices.forgetUser(request.userId);
         runs.handOver(request.userId, OWNER_USER_ID);
         chats.handOver(request.userId, OWNER_USER_ID);

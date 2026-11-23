@@ -33,6 +33,8 @@ export const TeamView = z.object({
   me: z.object({ userId: z.string(), name: z.string(), role: Role }),
   /** Everyone, owner first; names and roles only (devices are in `remote.devices`). */
   users: z.array(UserView),
+  /** Invalidation for this viewer only. Posts themselves never enter broadcast state. */
+  roomRevision: z.number().int().nonnegative().optional(),
   /**
    * Engines members may use with this computer's own logins (Claude Code, omp). cockpit's own engine is
    * shared per account instead (`AccountView.shared`).

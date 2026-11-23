@@ -215,6 +215,10 @@ _Avoid_: signup, account creation
 The user a task is for: its results land in their inbox, and they may change and start it like its creator.
 _Avoid_: owner (the owner is who created it)
 
+**Project room**:
+Where members of one project exchange messages, notes, results and links to that project's board tasks. The owner manages its membership on the service computer. A post reaches only the recipients its sender chose; removing a member deletes their deliveries and every post they wrote.
+_Avoid_: channel (a channel is Telegram, WhatsApp or voice), chat (a chat is a conversation with a model)
+
 **Machine**:
 A computer runs and tasks can work on: this computer, or a worker joined to it.
 _Avoid_: host, node, server

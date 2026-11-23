@@ -54,6 +54,10 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   memory_forget: "member",
   memory_route_set: "member",
   memory_digest: "member",
+  room_read: "read",
+  room_send: "member",
+  room_retract: "member",
+  room_membership: "owner",
   voice_speak: "read",
 
   run_start: "member",
@@ -149,6 +153,7 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   team_invite: "The team is managed only from the computer cockpit runs on.",
   team_set_role: "The team is managed only from the computer cockpit runs on.",
   team_remove: "The team is managed only from the computer cockpit runs on.",
+  room_membership: "Project room membership is managed on the service computer.",
   worker_pair: "Workers are managed only from the computer cockpit runs on.",
   worker_remove: "Workers are managed only from the computer cockpit runs on.",
   worker_join: "Workers are managed only from the computer cockpit runs on.",

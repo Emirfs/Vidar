@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { projectRooms, type ProjectRooms, ROOM_MIGRATION } from "./rooms.ts";
 import { type LogCursor, localDay, type SpendByScope, type UsageRecord } from "@cockpit/ledger";
 import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
 import {
@@ -342,6 +343,7 @@ export const MIGRATIONS: readonly string[] = [
      DELETE FROM memory_search WHERE rowid=old.rowid;
    END;`,
   "ALTER TABLE users ADD COLUMN memory_route TEXT;",
+  ROOM_MIGRATION,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -533,6 +535,7 @@ const toRunRow = (r: RunRecord): RunRow => ({
 
 export interface ServiceDatabase {
   readonly schemaVersion: number;
+  readonly rooms: ProjectRooms;
   countWorkspaces(): number;
   getNotebook(userId: string): Notebook;
   saveNotebook(userId: string, revision: number, text: string): boolean;
@@ -1260,6 +1263,7 @@ export function openDatabase(path: string): ServiceDatabase {
   const writeRoute = db.query("UPDATE users SET memory_route=? WHERE id=?");
   return {
     schemaVersion: MIGRATIONS.length,
+    rooms: projectRooms(db),
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
     memoryRoute: (userId) => {
       const raw = readRoute.get(userId)?.memory_route;
