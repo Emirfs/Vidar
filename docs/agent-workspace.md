@@ -18,7 +18,8 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
   - In the desktop web client, inspected a real 30-file PR page, empty review/check/status views and 15 API quota resources. A separate `cli/cli` PR returned a review and seven checks, including successful and skipped checks. GitHub API quota is not an AI account allowance.
 - [ ] Inventory Fork's views and actions by platform and publish a parity matrix. Implement history graph, refs/remotes, working tree/index, file and hunk diffs, blame, search, stashes, worktrees, conflicts, submodules and operation history; verify state against Git in disposable repos. Do not call a partial browser Fork parity.
   - [x] Read-only working tree/index status, refs and paginated commit history with parent IDs. Verified local output and history pagination through the browser.
-  - Reference: [Fork's feature inventory](https://git-fork.com/). Its visual commit lanes, file tree at revision, reflog, text/image diffs, blame, conflict resolution, stash, submodules, LFS and history rewriting are not delivered by the inspector.
+  - [x] Read-only worktrees (including detached/locked/prunable), stash list and reference updates. Verified a named stash and detached worktree in a disposable repository and worktrees, paged reflog and empty stashes in the desktop web client.
+  - Reference: [Fork's feature inventory](https://git-fork.com/). Visual commit lanes, file tree at revision, text/image diffs, blame, conflict resolution, stash operations, submodule management, LFS and history rewriting are not delivered by these read-only views.
 
 ## Workspace
 

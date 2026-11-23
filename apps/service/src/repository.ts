@@ -67,6 +67,55 @@ export async function inspectRepository(
       folder,
       ...args,
     ]);
+  if (view === "worktrees") {
+    const records = (await git("worktree", "list", "--porcelain", "-z")).split("\0\0").filter(Boolean);
+    const rows = records.slice(page * PAGE, (page + 1) * PAGE).map((record) => {
+      const [location, ...fields] = record.split("\0");
+      if (!location?.startsWith("worktree ")) throw new Error("Incomplete Git worktree record.");
+      const branch = fields
+        .find((field) => field.startsWith("branch "))
+        ?.slice(7)
+        .replace(/^refs\/heads\//, "");
+      const sha = fields.find((field) => field.startsWith("HEAD "))?.slice(5, 17);
+      const detail = [
+        branch,
+        sha && !/^0+$/.test(sha) ? sha : undefined,
+        ...fields.filter((field) => /^(locked|prunable)( |$)/.test(field)),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return {
+        label: fields.includes("bare") ? "Bare" : branch ? "Branch" : "Detached",
+        title: location.slice(9),
+        detail,
+      };
+    });
+    return { view, rows, more: records.length > (page + 1) * PAGE };
+  }
+  if (view === "stashes" || view === "reflog") {
+    const fields = (
+      await git(
+        ...(view === "stashes" ? ["stash", "list"] : ["reflog", "show", "--all"]),
+        `--skip=${page * PAGE}`,
+        `--max-count=${PAGE + 1}`,
+        "--no-show-signature",
+        "-z",
+        "--format=%gd%x00%gs%x00%h",
+      )
+    ).split("\0");
+    const rows = [];
+    for (let i = 0; i + 2 < fields.length; i += 3) {
+      const [label, subject, detail] = [fields[i], fields[i + 1], fields[i + 2]];
+      if (!label || subject === undefined || !detail) throw new Error("Incomplete Git reference update.");
+      // A clone or fetch reflog message can include the original remote URL.
+      const title =
+        view === "reflog" && /^(?:clone|fetch|pull)(?=[: ])/i.test(subject)
+          ? (subject.split(/[: ]/, 1)[0] ?? "Remote update")
+          : subject;
+      rows.push({ label, title, detail });
+    }
+    return { view, rows: rows.slice(0, PAGE), more: rows.length > PAGE };
+  }
   if (view !== "changes" && view !== "history" && view !== "refs") {
     const slug = githubSlug(await git("remote", "get-url", "origin"));
     const api = (path: string, filter: string) =>
@@ -167,7 +216,7 @@ export async function inspectRepository(
     return { view, rows: rows.slice(page * PAGE, (page + 1) * PAGE), more: rows.length > (page + 1) * PAGE };
   }
   const fields = (
-    await git("status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=dirty")
+    await git("status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
   ).split("\0");
   const rows = [];
   for (let i = 0; i < fields.length; i++) {
