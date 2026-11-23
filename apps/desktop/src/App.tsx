@@ -16,6 +16,7 @@ import { ConversationList } from "./Conversations.tsx";
 import { requestAddDevice, showDeviceError } from "./DevicesPage.tsx";
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
+import { FileDrop } from "./FileDrop.tsx";
 import {
   BoardIcon,
   ChipIcon,
@@ -958,6 +959,7 @@ function Shell() {
             onClose={() => setAccountDialog(undefined)}
           />
         )}
+        <FileDrop />
       </div>
     </NavContext.Provider>
   );
