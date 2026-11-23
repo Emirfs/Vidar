@@ -38,6 +38,8 @@ export interface IncomingText {
   messageId: number;
   /** The message it replies to, when the owner used Telegram's reply. */
   replyTo?: number;
+  /** The topic it was written in; absent in the chat's main conversation. */
+  threadId?: number;
 }
 
 /** A button the owner pressed. */
@@ -46,12 +48,15 @@ export interface IncomingCallback {
   data: string;
   /** The message the button belongs to. */
   messageId?: number;
+  /** The topic of that message. */
+  threadId?: number;
 }
 
 /** A voice note (or audio file) from the owner. `load` downloads it. */
 export interface IncomingVoice {
   messageId: number;
   replyTo?: number;
+  threadId?: number;
   mime: string;
   load(): Promise<Uint8Array>;
 }
@@ -125,8 +130,14 @@ export class TelegramBot {
     await this.#loop;
   }
 
-  /** Sends text to the owner, split under Telegram's limit; buttons go under the last part. Returns the message ids. */
-  async send(text: string, options: { keyboard?: InlineKeyboard; replyTo?: number } = {}): Promise<number[]> {
+  /**
+   * Sends text to the owner, split under Telegram's limit; buttons go under the last part. With `threadId`
+   * it goes to that topic of the chat. Returns the message ids.
+   */
+  async send(
+    text: string,
+    options: { keyboard?: InlineKeyboard; replyTo?: number; threadId?: number } = {},
+  ): Promise<number[]> {
     const owner = this.#owner;
     if (!owner) return [];
     const parts = splitText(text);
@@ -136,6 +147,7 @@ export class TelegramBot {
       const sent = await this.api.sendMessage(owner.chatId, part, {
         ...(last && options.keyboard ? { keyboard: options.keyboard } : {}),
         ...(index === 0 && options.replyTo !== undefined ? { replyTo: options.replyTo } : {}),
+        ...(options.threadId === undefined ? {} : { threadId: options.threadId }),
       });
       ids.push(sent.message_id);
     }
@@ -149,8 +161,12 @@ export class TelegramBot {
     await this.api.editMessageText(owner.chatId, messageId, splitText(text)[0] ?? "", keyboard);
   }
 
-  /** The owner's conversation as a gateway sees it: buttons, edits and voice notes. */
-  messenger(): Messenger {
+  /**
+   * The owner's conversation as a gateway sees it: buttons, edits and voice notes; with `threadId`, the
+   * conversation in that topic of the chat.
+   */
+  messenger(threadId?: number): Messenger {
+    const topic = threadId === undefined ? {} : { threadId };
     const keyboard = (choices: Choices | undefined): InlineKeyboard | undefined =>
       choices?.map((row) => row.map((choice) => ({ text: choice.text, callback_data: choice.data })));
     return {
@@ -161,6 +177,7 @@ export class TelegramBot {
         const ids = await this.send(text, {
           ...(markup ? { keyboard: markup } : {}),
           ...(options.replyTo === undefined ? {} : { replyTo: Number(options.replyTo) }),
+          ...topic,
         });
         return ids.map(String);
       },
@@ -170,6 +187,7 @@ export class TelegramBot {
         if (!owner) return;
         await this.api.sendVoice(owner.chatId, ogg, {
           ...(options.replyTo === undefined ? {} : { replyTo: Number(options.replyTo) }),
+          ...topic,
         });
       },
       redact: (text) => this.api.redact(text),
@@ -240,7 +258,7 @@ export class TelegramBot {
       const onVoice = this.#options.onVoice;
       const incoming: IncomingVoice = {
         messageId: message.message_id,
-        ...(message.reply_to_message ? { replyTo: message.reply_to_message.message_id } : {}),
+        ...this.#place(message),
         mime: voice.mime_type ?? "audio/ogg",
         load: () => this.api.download(voice.file_id),
       };
@@ -260,7 +278,7 @@ export class TelegramBot {
       const incoming: IncomingText = {
         text: message.text,
         messageId: message.message_id,
-        ...(message.reply_to_message ? { replyTo: message.reply_to_message.message_id } : {}),
+        ...this.#place(message),
       };
       this.#background(() => this.#options.onText(incoming));
       return;
@@ -274,9 +292,25 @@ export class TelegramBot {
         id: query.id,
         data: query.data,
         ...(query.message ? { messageId: query.message.message_id } : {}),
+        ...(query.message?.message_thread_id === undefined
+          ? {}
+          : { threadId: query.message.message_thread_id }),
       };
       this.#background(() => this.#options.onCallback(incoming));
     }
+  }
+
+  /**
+   * Where a message sits: its topic, and the message it replies to. Inside a topic Telegram marks every
+   * message as a reply to the topic's first message; that is no reply the owner made.
+   */
+  #place(message: TelegramMessage): { replyTo?: number; threadId?: number } {
+    const threadId = message.message_thread_id;
+    const replyTo = message.reply_to_message?.message_id;
+    return {
+      ...(replyTo === undefined || replyTo === threadId ? {} : { replyTo }),
+      ...(threadId === undefined ? {} : { threadId }),
+    };
   }
 
   #background(task: () => void | Promise<void>): void {

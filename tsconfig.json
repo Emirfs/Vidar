@@ -5,6 +5,7 @@
     { "path": "packages/engines" },
     { "path": "packages/llm" },
     { "path": "packages/ledger" },
+    { "path": "packages/devices" },
     { "path": "packages/harness" },
     { "path": "packages/gateways" },
     { "path": "packages/voice" },

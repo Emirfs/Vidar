@@ -27,7 +27,7 @@ export function startTestService(
   db: ServiceDatabase,
   dir: string,
   model: FakeModel,
-  options: Pick<ServiceOptions, "telegram" | "whatsapp" | "voice" | "remote" | "machines"> & {
+  options: Pick<ServiceOptions, "telegram" | "whatsapp" | "voice" | "remote" | "machines" | "devices"> & {
     secrets?: ServiceOptions["secrets"];
   } = {},
 ): { service: RunningService; ledger: Ledger } {
@@ -52,6 +52,7 @@ export function startTestService(
     // No real cloudflared or Tailscale is looked for or run in a test.
     remote: options.remote ?? { tunnels: { cloudflared: null, tailscale: null } },
     ...(options.machines ? { machines: options.machines } : {}),
+    ...(options.devices ? { devices: options.devices } : {}),
     // Without stubs, voice finds nothing: no real PowerShell, ffmpeg or whisper runs in a test.
     voice: options.voice ?? { platform: "linux", which: () => null },
   });

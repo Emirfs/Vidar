@@ -25,6 +25,7 @@ import { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { Devices } from "./devices.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
+import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp-devices.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
 import type { Ledger } from "./ledger.ts";
@@ -70,6 +71,8 @@ export interface ServiceOptions {
   remote?: RemoteOptions;
   /** How often joined workers send a heartbeat (tests use a short one). */
   machines?: MachinesOptions;
+  /** Brokers and watchdog timing for ESP devices (tests use a local fake broker and short times). */
+  devices?: DeviceManagerOptions;
 }
 
 export interface RunningService {
@@ -131,6 +134,7 @@ export function startService({
   voice: voiceOptions,
   remote: remoteOptions,
   machines: machinesOptions,
+  devices: devicesOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
@@ -213,6 +217,7 @@ export function startService({
       team: team.view(actor),
       machines: owner ? machines.view(actor.local) : { list: [] },
       worker: owner ? worker.view() : { state: "off" },
+      devices: owner ? espDevices.view() : { list: [], brokers: [] },
     };
   };
   const logins = new LoginRelay(llm);
@@ -313,6 +318,47 @@ export function startService({
     machines,
   );
 
+  /** ESP devices (ADR 0017): owner-only, told to the owner's clients, the device's chat and its topic. */
+  const espDevices = new DeviceManager({
+    db,
+    secrets,
+    options: devicesOptions ?? {},
+    listener: {
+      changed: publishState,
+      event: (deviceId, event) => {
+        publish({ type: "device_event", deviceId, event }, (actor) => actor.role === "owner");
+        const device = espDevices.get(deviceId);
+        const text = device && deviceEventText(device.label, event);
+        if (!device || !text) return;
+        if (device.chatId && db.getChat(device.chatId)) chats.note(device.chatId, text);
+        void telegram.deviceNews(deviceId, device.label, text);
+      },
+      added: () => void telegram.syncTopics(),
+      renamed: (deviceId) => void telegram.renameTopic(deviceId),
+      removed: (deviceId) => telegram.forgetDevice(deviceId),
+    },
+  });
+  /** A device's own chat, started by the first message in its topic, with the model of the latest chat. */
+  const startDeviceChat = (deviceId: string, text: string): string => {
+    const device = espDevices.get(deviceId);
+    if (!device) throw new RequestError("This device was removed from cockpit.");
+    const source = db.listChats(1, OWNER_USER_ID)[0];
+    if (!source)
+      throw new RequestError(
+        "No model to use yet: start one chat in cockpit first, then this chat uses the same model.",
+      );
+    return chats.create({
+      model: source.model,
+      ...(source.accountId ? { accountId: source.accountId } : {}),
+      text,
+      title: `📟 ${device.label}`,
+      context: espDevices.chatContext(deviceId),
+      linked: (chatId) => espDevices.setChat(deviceId, chatId),
+      // Written from the device's topic, so answered there, like the gateway's own chat.
+      forward: true,
+    });
+  };
+
   const chats = new ChatManager(
     db,
     llm,
@@ -344,6 +390,15 @@ export function startService({
     },
     homeDir,
     () => forwardByDefault,
+    // Devices are the owner's: only the owner's chats get the device tools, once a device exists.
+    (row) => {
+      if (row.ownerUserId !== OWNER_USER_ID || espDevices.count === 0) return {};
+      const device = espDevices.deviceOfChat(row.id);
+      return {
+        devices: espDevices.access(),
+        ...(device ? { context: espDevices.chatContext(device.id) } : {}),
+      };
+    },
   );
 
   const inbox = new Inbox(
@@ -397,7 +452,19 @@ export function startService({
     version,
     startedAt,
   };
-  const telegram = new TelegramChannel({ services, secrets, changed: gatewayChanged, ...telegramOptions });
+  const telegram = new TelegramChannel({
+    services,
+    secrets,
+    changed: gatewayChanged,
+    ...telegramOptions,
+    devices: {
+      list: () => espDevices.list(),
+      topic: (deviceId) => espDevices.telegramTopic(deviceId),
+      setTopic: (deviceId, topic) => espDevices.setTelegramTopic(deviceId, topic),
+      chatOf: (deviceId) => espDevices.get(deviceId)?.chatId,
+      startChat: startDeviceChat,
+    },
+  });
   const whatsapp = new WhatsAppChannel({
     services,
     secrets,
@@ -405,7 +472,7 @@ export function startService({
     changed: gatewayChanged,
     ...whatsappOptions,
   });
-  const gateways = () => [telegram.gateway, whatsapp.gateway];
+  const gateways = () => [...telegram.gateways(), whatsapp.gateway];
   const channel = (id: GatewayId) => (id === "telegram" ? telegram : whatsapp);
 
   const calls = new CallManager({
@@ -457,7 +524,7 @@ export function startService({
     ws: ServerWebSocket<Connection>,
     actor: Actor,
     request: ClientRequest,
-  ): Promise<string | Pick<Ack, "text" | "audio" | "doc" | "dataUrl"> | undefined> => {
+  ): Promise<string | Omit<Ack, "type" | "id" | "ok" | "error"> | undefined> => {
     team.authorize(actor, request);
     switch (request.type) {
       case "project_add": {
@@ -734,6 +801,23 @@ export function startService({
         return { doc: readDoc(request.path) };
       case "doc_asset":
         return { dataUrl: readDocAsset(request.path) };
+      case "device_add":
+        await espDevices.add(request);
+        return undefined;
+      case "device_import":
+        return { deviceIds: await espDevices.import(request.path, homeDir) };
+      case "device_generate": {
+        const { id, key } = await espDevices.generate(request);
+        return { createdId: id, deviceKey: key };
+      }
+      case "device_remove":
+        await espDevices.remove(request.deviceId);
+        return undefined;
+      case "device_rename":
+        espDevices.rename(request);
+        return undefined;
+      case "device_command":
+        return { reply: await espDevices.command(request.deviceId, request.cmd) };
     }
   };
 
@@ -857,6 +941,7 @@ export function startService({
   void telegram.start();
   void whatsapp.start();
   void worker.start();
+  void espDevices.start();
 
   return {
     port: server.port ?? port,
@@ -866,6 +951,7 @@ export function startService({
       scheduler.stop();
       voice.stop();
       machines.stop();
+      espDevices.stop();
       await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
       await Promise.all([remote.stop(), server.stop(true)]);

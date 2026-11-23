@@ -36,6 +36,7 @@
       "name": "@cockpit/service",
       "version": "0.1.0",
       "dependencies": {
+        "@cockpit/devices": "workspace:*",
         "@cockpit/engines": "workspace:*",
         "@cockpit/gateways": "workspace:*",
         "@cockpit/harness": "workspace:*",
@@ -48,6 +49,10 @@
       "devDependencies": {
         "@types/qrcode": "^1.5.6",
       },
+    },
+    "packages/devices": {
+      "name": "@cockpit/devices",
+      "version": "0.1.0",
     },
     "packages/engines": {
       "name": "@cockpit/engines",
@@ -69,6 +74,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@ast-grep/napi": "0.51.3",
+        "@cockpit/devices": "workspace:*",
         "@cockpit/engines": "workspace:*",
         "@cockpit/llm": "workspace:*",
         "@cockpit/protocol": "workspace:*",
@@ -172,6 +178,8 @@
     "@cacheable/utils": ["@cacheable/utils@2.5.0", "", { "dependencies": { "hashery": "^1.5.1", "keyv": "^5.6.0" } }, "sha512-buipgOVDkkPXNR5+xBpDw7Zk2n1EvU7qBJCNUcL7rhQ//kfpOXPAvQ511Os0vpLYJ1pZnvudNytkQt2hst3wqA=="],
 
     "@cockpit/desktop": ["@cockpit/desktop@workspace:apps/desktop"],
+
+    "@cockpit/devices": ["@cockpit/devices@workspace:packages/devices"],
 
     "@cockpit/engines": ["@cockpit/engines@workspace:packages/engines"],
 

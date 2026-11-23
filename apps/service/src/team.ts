@@ -122,6 +122,13 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // A path can name any file the service can read.
   doc_read: "owner",
   doc_asset: "owner",
+  // ESP devices are the owner's: their keys, their commands.
+  device_add: "owner",
+  device_import: "owner",
+  device_generate: "owner",
+  device_remove: "owner",
+  device_rename: "owner",
+  device_command: "owner",
 };
 
 /** Requests taken only from the computer's own app, with what a device is told instead. */
@@ -137,6 +144,8 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   worker_remove: "Workers are managed only from the computer cockpit runs on.",
   worker_join: "Workers are managed only from the computer cockpit runs on.",
   worker_leave: "Workers are managed only from the computer cockpit runs on.",
+  // It reads a file of this computer by its path.
+  device_import: "Device files are imported only from the computer cockpit runs on.",
 };
 
 /** Engines that use this computer's own logins rather than cockpit's accounts. */

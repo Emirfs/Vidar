@@ -5,4 +5,5 @@
  */
 
 export { type ChatHistoryItem, type ChatStart, startChat, toModelMessages } from "./chat.ts";
+export type { DeviceAccess, DeviceListing } from "./devices.ts";
 export { type AgentHandle, type AgentSink, type ConversationChange, createCockpitEngine } from "./engine.ts";

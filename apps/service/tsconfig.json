@@ -8,6 +8,7 @@
   "include": ["src", "package.json"],
   "references": [
     { "path": "../../packages/protocol" },
+    { "path": "../../packages/devices" },
     { "path": "../../packages/engines" },
     { "path": "../../packages/llm" },
     { "path": "../../packages/ledger" },

@@ -316,6 +316,11 @@ function TelegramSection() {
           {view.error}
         </p>
       )}
+      {view?.deviceTopics?.state === "unavailable" && view.deviceTopics.error && (
+        <p className="inline-error" role="status">
+          {view.deviceTopics.error}
+        </p>
+      )}
 
       {!configured ? (
         <>

@@ -24,6 +24,7 @@ import {
 } from "./compaction.ts";
 import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./context.ts";
 import { closeOpenToolCalls, plainAssistant } from "./conversation.ts";
+import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { ToolError } from "./paths.ts";
 import { chatPrompt, helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
@@ -56,6 +57,10 @@ export interface AgentStart {
   prompt?: string;
   /** Earlier conversation the session continues, e.g. a chat's after the service restarted. */
   history?: readonly Message[];
+  /** The user's ESP devices, offered to the session's own agent through the device_* tools. */
+  devices?: DeviceAccess;
+  /** Added to the system prompt, e.g. which device a device's chat is about. */
+  context?: string;
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -78,6 +83,8 @@ export interface AgentHandle extends Required<RunHandle> {
   interrupt(): Promise<void>;
   /** Model and account for the next model calls. */
   setModel(model: string, accountId: string | undefined): void;
+  /** Told to the model in front of the user's next message, e.g. what a device did meanwhile. */
+  note(text: string): void;
 }
 
 /** One conversation the loop drives: the session's own agent, or a helper the `task` tool started. */
@@ -209,7 +216,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     try {
       const args: Record<string, unknown> = validateArguments(tool.definition, call);
       const prepared = await tool.prepare(args, toolContext);
-      if (tool.needsApproval) {
+      if (prepared.needsApproval ?? tool.needsApproval) {
         const decision = await askApproval(id, call, prepared.summary, agent);
         if (!decision.allow) {
           const reason = decision.message?.trim();
@@ -505,7 +512,14 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const main: Agent = {
     system: "",
     messages: [...(session.history ?? [])],
-    tools: [...TOOLS, todo.tool, askTool(askQuestion), taskTool(runHelper), loadSkill],
+    tools: [
+      ...TOOLS,
+      ...(session.devices ? deviceTools(session.devices) : []),
+      todo.tool,
+      askTool(askQuestion),
+      taskTool(runHelper),
+      loadSkill,
+    ],
     maxCalls: MAX_CALLS_PER_TURN,
   };
 
@@ -529,7 +543,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       await undoing;
       const context = await prepare();
       if (main.system === "") {
-        main.system = (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, new Date(), context);
+        const base = (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, new Date(), context);
+        main.system = [
+          base,
+          ...(session.devices ? DEVICE_RULES : []),
+          ...(session.context ? ["", session.context] : []),
+        ].join("\n");
       }
       for (let text = inbox.shift(); text !== undefined && !halted(); text = inbox.shift()) {
         turn++;
@@ -620,6 +639,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       accountId = nextAccount;
       modelOk = MODEL_REF.test(model);
       windowSize = undefined;
+    },
+    note(text) {
+      notes.push(text);
     },
     async stop() {
       if (isFinal() || stopping) {

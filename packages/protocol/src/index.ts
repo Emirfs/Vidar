@@ -6,6 +6,16 @@
 import { z } from "zod";
 import { ChatMessage, ChatSummary } from "./chats.ts";
 import {
+  DeviceAdd,
+  DeviceCommand,
+  DeviceEventMessage,
+  DeviceGenerate,
+  DeviceImport,
+  DeviceRemove,
+  DeviceRename,
+  DevicesView,
+} from "./devices.ts";
+import {
   GatewayId,
   GatewayNotify,
   TelegramView,
@@ -18,12 +28,14 @@ import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
+import { request } from "./request.ts";
 import { EngineId, EngineInfo, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 import { InvitedRole, TeamView } from "./team.ts";
 
 export * from "./chats.ts";
+export * from "./devices.ts";
 export * from "./gateways.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
@@ -35,7 +47,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -58,13 +70,6 @@ export const PingMessage = z.object({
   type: z.literal("ping"),
   id: z.string(),
 });
-
-/**
- * Requests that change state carry an `id`; the service answers each with exactly one `ack`
- * carrying the same id, so a button can show progress and the error in place.
- */
-const request = <Type extends string, Shape extends z.ZodRawShape>(type: Type, shape: Shape) =>
-  z.object({ type: z.literal(type), id: z.string(), ...shape });
 
 export const ProjectAdd = request("project_add", { path: z.string().min(1) });
 export const ProjectRemove = request("project_remove", { projectId: z.string() });
@@ -427,6 +432,12 @@ export const ClientMessage = z.discriminatedUnion("type", [
   CallEnd,
   DocRead,
   DocAsset,
+  DeviceAdd,
+  DeviceImport,
+  DeviceGenerate,
+  DeviceRemove,
+  DeviceRename,
+  DeviceCommand,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -485,6 +496,12 @@ export const AckMessage = z.object({
   doc: z.object({ path: z.string(), text: z.string(), mtime: z.iso.datetime() }).optional(),
   /** Set by `doc_asset`: the image as a `data:` URL. */
   dataUrl: z.string().optional(),
+  /** Set by `device_generate`: the new device's key (64 hex), sent this once and never stored outside the credential store. */
+  deviceKey: z.string().optional(),
+  /** Set by `device_import`: the devices it added or updated. */
+  deviceIds: z.array(z.string()).optional(),
+  /** Set by `device_command`: what the board answered. */
+  reply: z.record(z.string(), z.unknown()).optional(),
 });
 export type Ack = z.infer<typeof AckMessage>;
 
@@ -601,6 +618,8 @@ export const WorkspaceState = z.object({
   machines: MachinesView,
   /** This service as a worker of another one; `off` unless it joined one. */
   worker: WorkerLinkView,
+  /** ESP devices and the broker connections that reach them; the owner's only. */
+  devices: DevicesView,
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -717,6 +736,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   ChatDeletedMessage,
   LedgerReportMessage,
   CallEventMessage,
+  DeviceEventMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

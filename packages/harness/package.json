@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@ast-grep/napi": "0.51.3",
+    "@cockpit/devices": "workspace:*",
     "@cockpit/engines": "workspace:*",
     "@cockpit/llm": "workspace:*",
     "@cockpit/protocol": "workspace:*",

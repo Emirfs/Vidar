@@ -4,6 +4,7 @@ import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
 import {
   Budget,
   ChatMessage,
+  DeviceInfo,
   type EngineId,
   FINAL_STATUSES,
   InboxItem,
@@ -277,6 +278,23 @@ export const MIGRATIONS: readonly string[] = [
   // was sent, so existing rows keep doing so.
   `ALTER TABLE runs ADD COLUMN forward INTEGER NOT NULL DEFAULT 1;
    ALTER TABLE chats ADD COLUMN forward INTEGER NOT NULL DEFAULT 1;`,
+  // 14: ESP devices (ADR 0017), not the devices paired for remote access in `devices`. Keys live in the OS
+  // credential store (`device:<id>`), never here; every device uses the same broker list. `info` is what the
+  // board said in its last online or heartbeat event (JSON); `chat_id` the cockpit chat about it (no foreign
+  // key: deleting that chat only means the next topic message starts a new one); `topics` its topic per
+  // gateway (JSON, e.g. Telegram's chat and thread ids).
+  `CREATE TABLE esp_devices (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     label TEXT NOT NULL,
+     aliases TEXT NOT NULL DEFAULT '[]',
+     created_at TEXT NOT NULL,
+     last_seen_at TEXT,
+     online INTEGER NOT NULL DEFAULT 0,
+     info TEXT,
+     chat_id TEXT,
+     topics TEXT NOT NULL DEFAULT '{}'
+   ) WITHOUT ROWID;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -316,6 +334,25 @@ export interface WorkerRow {
   lastSeenAt?: string;
   /** What it offered when it was last online. */
   info?: MachineInfo;
+}
+
+/** A device's topic in Telegram: the paired chat it was opened in, and its thread. */
+export interface TelegramTopic {
+  chatId: number;
+  threadId: number;
+}
+
+/** An ESP device (ADR 0017); its key is in the credential store, not here. */
+export interface EspDeviceRow {
+  id: string;
+  label: string;
+  aliases: string[];
+  createdAt: string;
+  lastSeenAt?: string;
+  online: boolean;
+  info?: DeviceInfo;
+  chatId?: string;
+  topics: { telegram?: TelegramTopic };
 }
 
 /** A usage record and the user whose run or chat made the call (none: read from another engine's logs). */
@@ -567,6 +604,12 @@ export interface ServiceDatabase {
   removeWorker(id: string): boolean;
   /** Notes when a worker was seen, and what it offers when that changed. */
   setWorkerSeen(id: string, at: string, info?: MachineInfo): void;
+  /** By label. */
+  listEspDevices(): EspDeviceRow[];
+  /** Adds the device, or replaces every field of the one with its id. */
+  saveEspDevice(device: EspDeviceRow): void;
+  /** Deletes the device; false when there was none with that id. */
+  removeEspDevice(id: string): boolean;
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
   close(): void;
@@ -911,6 +954,48 @@ export function openDatabase(path: string): ServiceDatabase {
     `INSERT INTO workers (id, workspace_id, name, token_hash, paired_at)
      VALUES ($id, $workspace, $name, $tokenHash, $pairedAt)`,
   );
+  interface EspDeviceRecord {
+    id: string;
+    label: string;
+    aliases: string;
+    created_at: string;
+    last_seen_at: string | null;
+    online: number;
+    info: string | null;
+    chat_id: string | null;
+    topics: string;
+  }
+  const toEspDeviceRow = (r: EspDeviceRecord): EspDeviceRow => {
+    const info = r.info === null ? undefined : DeviceInfo.safeParse(JSON.parse(r.info));
+    const aliases = JSON.parse(r.aliases) as unknown;
+    const topics = JSON.parse(r.topics) as { telegram?: Partial<TelegramTopic> };
+    const telegram = topics.telegram;
+    return {
+      id: r.id,
+      label: r.label,
+      aliases: Array.isArray(aliases) ? aliases.filter((a): a is string => typeof a === "string") : [],
+      createdAt: r.created_at,
+      ...(r.last_seen_at === null ? {} : { lastSeenAt: r.last_seen_at }),
+      online: r.online === 1,
+      ...(info?.success ? { info: info.data } : {}),
+      ...(r.chat_id === null ? {} : { chatId: r.chat_id }),
+      topics:
+        typeof telegram?.chatId === "number" && typeof telegram.threadId === "number"
+          ? { telegram: { chatId: telegram.chatId, threadId: telegram.threadId } }
+          : {},
+    };
+  };
+  const listEspDevices = db.query<EspDeviceRecord, []>(
+    `SELECT id, label, aliases, created_at, last_seen_at, online, info, chat_id, topics FROM esp_devices
+     ORDER BY label COLLATE NOCASE, id`,
+  );
+  const saveEspDevice = db.query(
+    `INSERT INTO esp_devices (id, workspace_id, label, aliases, created_at, last_seen_at, online, info, chat_id, topics)
+     VALUES ($id, $workspace, $label, $aliases, $createdAt, $lastSeenAt, $online, $info, $chatId, $topics)
+     ON CONFLICT(id) DO UPDATE SET label = $label, aliases = $aliases, last_seen_at = $lastSeenAt,
+       online = $online, info = $info, chat_id = $chatId, topics = $topics`,
+  );
+  const removeEspDevice = db.query("DELETE FROM esp_devices WHERE id = ?");
   const removeWorker = db.query("DELETE FROM workers WHERE id = ?");
   const setWorkerSeen = db.query("UPDATE workers SET last_seen_at = $at WHERE id = $id");
   const setWorkerInfo = db.query("UPDATE workers SET last_seen_at = $at, info = $info WHERE id = $id");
@@ -1396,6 +1481,21 @@ export function openDatabase(path: string): ServiceDatabase {
       if (info === undefined) setWorkerSeen.run({ id, at });
       else setWorkerInfo.run({ id, at, info: JSON.stringify(info) });
     },
+    listEspDevices: () => listEspDevices.all().map(toEspDeviceRow),
+    saveEspDevice: (device) =>
+      saveEspDevice.run({
+        id: device.id,
+        workspace: PERSONAL_WORKSPACE,
+        label: device.label,
+        aliases: JSON.stringify(device.aliases),
+        createdAt: device.createdAt,
+        lastSeenAt: device.lastSeenAt ?? null,
+        online: device.online ? 1 : 0,
+        info: device.info === undefined ? null : JSON.stringify(device.info),
+        chatId: device.chatId ?? null,
+        topics: JSON.stringify(device.topics),
+      }),
+    removeEspDevice: (id) => removeEspDevice.run(id).changes > 0,
     accounts,
     close: () => db.close(),
   };

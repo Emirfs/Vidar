@@ -5,6 +5,7 @@
  */
 import type { Llm, Message, UserMessage } from "@cockpit/llm";
 import { closeOpenToolCalls, plainAssistant } from "./conversation.ts";
+import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, type ConversationChange, startAgent } from "./engine.ts";
 
 /**
@@ -71,6 +72,10 @@ export interface ChatStart {
   accountId?: string;
   /** The stored conversation so far; empty for a new chat. */
   history: readonly ChatHistoryItem[];
+  /** The user's ESP devices, for the device_* tools; only the owner's chats get them. */
+  devices?: DeviceAccess;
+  /** Added to the system prompt (a device chat says which device it is about). */
+  context?: string;
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
@@ -84,6 +89,8 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       accountId: chat.accountId,
       mode: "chat",
       history: toModelMessages(chat.history),
+      ...(chat.devices ? { devices: chat.devices } : {}),
+      ...(chat.context ? { context: chat.context } : {}),
     },
     sink,
   );

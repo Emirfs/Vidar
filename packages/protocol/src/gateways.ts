@@ -50,6 +50,12 @@ export const TelegramView = z.object({
   state: TelegramState,
   /** The bot's @username, once Telegram confirmed the token. */
   botUsername: z.string().optional(),
+  /**
+   * Each ESP device's own topic in the paired chat: `on`, or `unavailable` with why (usually the bot's
+   * threaded mode is off in @BotFather); then device news goes to the main chat with a `[label]` prefix.
+   * Absent until a chat is paired and a device exists.
+   */
+  deviceTopics: z.object({ state: z.enum(["on", "unavailable"]), error: z.string().optional() }).optional(),
   ...GatewayCommon,
 });
 export type TelegramView = z.infer<typeof TelegramView>;
