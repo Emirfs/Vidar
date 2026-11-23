@@ -23,6 +23,7 @@ import {
   FolderIcon,
   GatewayIcon,
   InboxIcon,
+  JiraIcon,
   KeyIcon,
   NewTabIcon,
   OverviewIcon,
@@ -38,6 +39,7 @@ import {
   TerminalIcon,
   ZoomIcon,
 } from "./icons.tsx";
+import { JiraPage } from "./JiraPage.tsx";
 import { IconButton, Keys } from "./keys.tsx";
 import { leaves, type SplitPath } from "./layout.ts";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
@@ -111,6 +113,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Schedules", icon: <AutopilotIcon /> };
     case "gateways":
       return { title: "Telegram & WhatsApp", icon: <GatewayIcon /> };
+    case "jira":
+      return { title: "Jira", icon: <JiraIcon /> };
     case "board":
       return { title: "Board", icon: <BoardIcon /> };
     case "inbox":
@@ -183,6 +187,8 @@ function SettingsBody({ page }: { page: SettingsPage }) {
       <AccountsPage />
     ) : page === "gateways" ? (
       <GatewaysPage />
+    ) : page === "jira" ? (
+      <JiraPage />
     ) : page === "schedules" ? (
       <SchedulesPage />
     ) : page === "projects" ? (
@@ -216,6 +222,7 @@ function PaneBody({
   switch (view.page) {
     case "accounts":
     case "gateways":
+    case "jira":
     case "schedules":
     case "projects":
     case "spend":

@@ -22,6 +22,7 @@ import {
   ScheduleFire,
   type StoredRunEvent,
   Task,
+  TaskJira,
   type TaskRun,
 } from "@cockpit/protocol";
 
@@ -308,6 +309,16 @@ export const MIGRATIONS: readonly string[] = [
      payload TEXT NOT NULL,
      PRIMARY KEY (run_id, seq)
    ) WITHOUT ROWID;`,
+  // 16: Jira tasks (ADR 0019): the task that mirrors each synced Jira issue, by Jira's issue id (the key can
+  // change when an issue moves to another project). `link` is what the task carries from the issue (JSON,
+  // `TaskJira`). The API token lives in the OS credential store (`jira:main`), the settings in `gateways`.
+  // A `quiet` task run (drafting a Jira comment) is listed with the task but never moves it.
+  `CREATE TABLE jira_issues (
+     task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+     issue_id TEXT NOT NULL UNIQUE,
+     link TEXT NOT NULL
+   ) WITHOUT ROWID;
+   ALTER TABLE task_runs ADD COLUMN quiet INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -387,6 +398,16 @@ export interface TaskRow {
 /** A run linked to a task, with the run's current status and cost. */
 export interface TaskRunRow extends TaskRun {
   taskId: string;
+  /** Started beside the task's work (drafting a Jira comment): its turns leave the task's column alone. */
+  quiet: boolean;
+}
+
+/** A Jira task's link to its issue (ADR 0019). */
+export interface JiraLinkRow {
+  taskId: string;
+  /** Jira's issue id: stays when the key changes. */
+  issueId: string;
+  jira: TaskJira;
 }
 
 export interface ScheduleRow {
@@ -581,11 +602,18 @@ export interface ServiceDatabase {
   saveTask(row: TaskRow): void;
   /** Deletes the task and its links to runs; the runs stay. */
   removeTask(id: string): void;
-  linkTaskRun(taskId: string, runId: string, startedAt: string): void;
+  linkTaskRun(taskId: string, runId: string, startedAt: string, quiet?: boolean): void;
   /** Every task's runs with their current status and cost, newest first. */
   listTaskRuns(): TaskRunRow[];
   /** The task a run was started for, if any. */
   taskForRun(runId: string): string | undefined;
+  /** Whether the run was started for a task without moving it (`linkTaskRun(…, quiet)`). */
+  isQuietTaskRun(runId: string): boolean;
+  /** Every Jira task's link to its issue. */
+  listJiraLinks(): JiraLinkRow[];
+  getJiraLink(taskId: string): JiraLinkRow | undefined;
+  /** Inserts or replaces a task's link (by task, or by Jira's issue id). */
+  saveJiraLink(row: JiraLinkRow): void;
   /**
    * Stores a new inbox item and keeps the newest `ARCHIVED_INBOX_KEPT` archived ones. `waitingOn` marks an
    * approval or question (`run:<id>:<approvalId>`) until `resolveInbox` archives it.
@@ -1111,24 +1139,46 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const deleteTask = db.query("DELETE FROM tasks WHERE id = $id");
   const linkTaskRun = db.query(
-    "INSERT OR IGNORE INTO task_runs (task_id, run_id, started_at) VALUES ($taskId, $runId, $startedAt)",
+    `INSERT OR IGNORE INTO task_runs (task_id, run_id, started_at, quiet)
+     VALUES ($taskId, $runId, $startedAt, $quiet)`,
   );
   const listTaskRuns = db.query<
     {
       task_id: string;
       run_id: string;
       started_at: string;
+      quiet: number;
       status: RunStatus;
       cost_usd: number;
       cost_is_estimate: number;
     },
     []
   >(
-    `SELECT t.task_id, t.run_id, t.started_at, r.status, r.cost_usd, r.cost_is_estimate
+    `SELECT t.task_id, t.run_id, t.started_at, t.quiet, r.status, r.cost_usd, r.cost_is_estimate
      FROM task_runs t JOIN runs r ON r.id = t.run_id ORDER BY t.started_at DESC`,
   );
-  const taskForRun = db.query<{ task_id: string }, [string]>(
-    "SELECT task_id FROM task_runs WHERE run_id = ? LIMIT 1",
+  const taskForRun = db.query<{ task_id: string; quiet: number }, [string]>(
+    "SELECT task_id, quiet FROM task_runs WHERE run_id = ? LIMIT 1",
+  );
+  interface JiraLinkRecord {
+    task_id: string;
+    issue_id: string;
+    link: string;
+  }
+  const toJiraLinkRow = (r: JiraLinkRecord): JiraLinkRow[] => {
+    const parsed = TaskJira.safeParse(JSON.parse(r.link));
+    return parsed.success ? [{ taskId: r.task_id, issueId: r.issue_id, jira: parsed.data }] : [];
+  };
+  const listJiraLinks = db.query<JiraLinkRecord, []>("SELECT task_id, issue_id, link FROM jira_issues");
+  const getJiraLink = db.query<JiraLinkRecord, [string]>(
+    "SELECT task_id, issue_id, link FROM jira_issues WHERE task_id = ?",
+  );
+  const deleteJiraLinkOfIssue = db.query(
+    "DELETE FROM jira_issues WHERE issue_id = $issueId AND task_id <> $taskId",
+  );
+  const saveJiraLink = db.query(
+    `INSERT INTO jira_issues (task_id, issue_id, link) VALUES ($taskId, $issueId, $link)
+     ON CONFLICT(task_id) DO UPDATE SET issue_id = $issueId, link = $link`,
   );
 
   interface InboxRecord {
@@ -1430,17 +1480,20 @@ export function openDatabase(path: string): ServiceDatabase {
         updatedAt: row.updatedAt,
       }),
     removeTask: (id) => deleteTask.run({ id }),
-    linkTaskRun: (taskId, runId, startedAt) => linkTaskRun.run({ taskId, runId, startedAt }),
+    linkTaskRun: (taskId, runId, startedAt, quiet = false) =>
+      linkTaskRun.run({ taskId, runId, startedAt, quiet: quiet ? 1 : 0 }),
     listTaskRuns: () =>
       listTaskRuns.all().map((r) => ({
         taskId: r.task_id,
         runId: r.run_id,
         startedAt: r.started_at,
+        quiet: r.quiet === 1,
         status: r.status,
         costUsd: r.cost_usd,
         costIsEstimate: r.cost_is_estimate === 1,
       })),
     taskForRun: (runId) => taskForRun.get(runId)?.task_id,
+    isQuietTaskRun: (runId) => taskForRun.get(runId)?.quiet === 1,
     addInboxItem: (item, userId, waitingOn) =>
       db.transaction(() => {
         const { readAt: _r, archivedAt: _a, ...stored } = item;
@@ -1541,6 +1594,16 @@ export function openDatabase(path: string): ServiceDatabase {
         topics: JSON.stringify(device.topics),
       }),
     removeEspDevice: (id) => removeEspDevice.run(id).changes > 0,
+    listJiraLinks: () => listJiraLinks.all().flatMap(toJiraLinkRow),
+    getJiraLink: (taskId) => {
+      const record = getJiraLink.get(taskId);
+      return record ? toJiraLinkRow(record)[0] : undefined;
+    },
+    saveJiraLink: (row) =>
+      db.transaction(() => {
+        deleteJiraLinkOfIssue.run({ issueId: row.issueId, taskId: row.taskId });
+        saveJiraLink.run({ taskId: row.taskId, issueId: row.issueId, link: JSON.stringify(row.jira) });
+      })(),
     accounts,
     close: () => db.close(),
   };

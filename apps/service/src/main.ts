@@ -10,7 +10,7 @@ import { openDatabase } from "./db.ts";
 import { defaultLogRoots, Ledger } from "./ledger.ts";
 import { dataDir as resolveDataDir } from "./paths.ts";
 import { projectRoots } from "./projects.ts";
-import { startService } from "./server.ts";
+import { type RunningService, startService } from "./server.ts";
 
 const dataDir = resolveDataDir();
 mkdirSync(dataDir, { recursive: true });
@@ -23,11 +23,14 @@ const accounts = createLlm({ meta: db.accounts, secrets });
 const ledger = new Ledger(db, accounts, defaultLogRoots(homedir()));
 // Every model call goes through the ledger: counted when it finishes, held back by a full budget.
 const llm = ledger.meter(accounts);
+// The service decides what each cockpit run gets beyond its folder (the Jira tools). The engine exists
+// before the service, so it asks late; a run started while the service is still starting gets nothing extra.
+let started: RunningService | undefined;
 const service = startService({
   port,
   db,
   version: packageJson.version,
-  engines: [createCockpitEngine(llm), ...ENGINES],
+  engines: [createCockpitEngine(llm, (run) => started?.runExtras(run) ?? {}), ...ENGINES],
   projectRoots: projectRoots(),
   llm,
   homeDir: homedir(),
@@ -35,6 +38,7 @@ const service = startService({
   ledger,
   secrets,
 });
+started = service;
 console.log(
   `cockpit service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,
 );

@@ -3605,6 +3605,154 @@ h1 {
   color: var(--muted);
 }
 
+/* Jira tasks: the issue key as a quiet chip, Jira's own fields beside it. */
+
+.jira-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.jira-key-status {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.title-row .jira-key {
+  margin-bottom: 6px;
+}
+
+.task-card-jira {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.task-card-jira-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jira-sync:disabled {
+  cursor: default;
+}
+
+/* The icon is the button's first child; the tooltip follows it. */
+.jira-sync:disabled > :first-child {
+  animation: jira-spin 1s linear infinite;
+}
+
+@keyframes jira-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jira-sync:disabled > :first-child {
+    animation: none;
+  }
+}
+
+.jira-status-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jira-folder-hint {
+  display: block;
+  margin-top: 4px;
+}
+
+.jira-comments {
+  display: grid;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.jira-comment {
+  min-width: 0;
+  padding: 10px 0;
+}
+
+.jira-comment + .jira-comment {
+  border-top: 1px solid var(--rule);
+}
+
+.jira-comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: var(--fs-small);
+}
+
+.jira-composer {
+  display: grid;
+  gap: 8px;
+}
+
+.jira-composer .row-actions {
+  align-items: center;
+}
+
+.jira-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.jira-folders {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jira-folder-row {
+  padding: 8px 0;
+}
+
+.jira-folder-row + .jira-folder-row {
+  border-top: 1px solid var(--rule);
+}
+
+.jira-folder-form {
+  display: grid;
+  grid-template-columns: minmax(48px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.jira-folder-project {
+  font-weight: 500;
+}
+
+.jira-interval .field {
+  flex: 0 1 200px;
+}
+
 .task-dialog-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

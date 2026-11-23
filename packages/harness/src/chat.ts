@@ -7,6 +7,7 @@ import type { Llm } from "@cockpit/llm";
 import { type ChatHistoryItem, toModelMessages } from "./conversation.ts";
 import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
+import type { JiraAccess } from "./jira.ts";
 
 export interface ChatStart {
   chatId: string;
@@ -19,6 +20,8 @@ export interface ChatStart {
   history: readonly ChatHistoryItem[];
   /** The user's ESP devices, for the device_* tools; only the owner's chats get them. */
   devices?: DeviceAccess;
+  /** The user's Jira issues, for jira_issue and jira_comment; only the owner's chats get them. */
+  jira?: JiraAccess;
   /** Added to the system prompt (a device chat says which device it is about). */
   context?: string;
 }
@@ -35,6 +38,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       mode: "chat",
       history: toModelMessages(chat.history),
       ...(chat.devices ? { devices: chat.devices } : {}),
+      ...(chat.jira ? { jira: chat.jira } : {}),
       ...(chat.context ? { context: chat.context } : {}),
     },
     sink,

@@ -23,6 +23,8 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("team") }),
   /** ESP devices (ADR 0017); the owner's. */
   z.object({ page: z.literal("devices") }),
+  /** Settings › Jira (ADR 0019); the owner's. */
+  z.object({ page: z.literal("jira") }),
   z.object({ page: z.literal("task"), taskId: z.string() }),
   /** A Markdown document from the service's disk, read with `doc_read`. */
   z.object({ page: z.literal("doc"), path: z.string().min(1) }),
