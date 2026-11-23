@@ -76,13 +76,24 @@ export const ProjectAdd = request("project_add", { path: z.string().min(1) });
 export const ProjectRemove = request("project_remove", { projectId: z.string() });
 export const Notebook = z.object({ revision: z.number().int().nonnegative(), text: z.string().max(100_000) });
 export type Notebook = z.infer<typeof Notebook>;
-const RepositoryView = z.enum(["changes", "history", "refs", "github"]);
+const RepositoryView = z.enum([
+  "changes",
+  "history",
+  "refs",
+  "github",
+  "files",
+  "reviews",
+  "checks",
+  "statuses",
+  "apiQuota",
+]);
 export const RepositoryPage = z.object({
   view: RepositoryView,
   more: z.boolean(),
   rows: z.array(
     z.object({
       label: z.string(),
+      pullNumber: z.number().int().positive().optional(),
       title: z.string(),
       detail: z.string(),
       url: z
@@ -96,6 +107,7 @@ const ProjectInspect = request("project_inspect", {
   projectId: z.string(),
   view: RepositoryView,
   page: z.number().int().min(0).max(100_000),
+  pullNumber: z.number().int().positive().optional(),
 });
 /**
  * Starts a run in a folder, like opening a terminal there. `cwd` wins; without it the run uses the

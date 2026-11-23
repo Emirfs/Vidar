@@ -4,6 +4,7 @@ import { type Ack, RepositoryPage } from "@cockpit/protocol";
 
 const exec = promisify(execFile);
 const PAGE = 30;
+type Page = NonNullable<Ack["repository"]>;
 
 /** Do not pass through stderr: remote URLs and credential helpers may include secrets. */
 async function command(program: "git" | "gh", args: string[]): Promise<string> {
@@ -18,7 +19,18 @@ async function command(program: "git" | "gh", args: string[]): Promise<string> {
         env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", GH_PAGER: "cat" },
       })
     ).stdout;
-  } catch {
+  } catch (error) {
+    if (program === "gh" && error instanceof Error && "stderr" in error && typeof error.stderr === "string") {
+      const stderr = error.stderr;
+      if (/rate limit/i.test(stderr))
+        throw new Error("GitHub API rate limit reached. Check API quota before retrying.");
+      if (/HTTP 401|gh auth login|GH_TOKEN/i.test(stderr))
+        throw new Error("Sign in to gh on the service computer.");
+      if (/HTTP (403|404)/i.test(stderr))
+        throw new Error("GitHub denied access or could not find this resource.");
+      if (/connect|resolve host|network|timeout/i.test(stderr))
+        throw new Error("Cannot reach GitHub. Check the service computer's network.");
+    }
     throw new Error(
       program === "git"
         ? "Cannot read this repository. Check its path, ownership and output size."
@@ -41,9 +53,10 @@ function githubSlug(remote: string): string {
 
 export async function inspectRepository(
   folder: string,
-  view: "changes" | "history" | "refs" | "github",
+  view: Page["view"],
   page: number,
-): Promise<NonNullable<Ack["repository"]>> {
+  pullNumber?: number,
+): Promise<Page> {
   const git = (...args: string[]) =>
     command("git", [
       "--no-pager",
@@ -54,18 +67,58 @@ export async function inspectRepository(
       folder,
       ...args,
     ]);
-  if (view === "github") {
+  if (view !== "changes" && view !== "history" && view !== "refs") {
     const slug = githubSlug(await git("remote", "get-url", "origin"));
-    const response = await command("gh", [
-      "api",
-      "--hostname",
-      "github.com",
-      `repos/${slug}/issues?state=all&per_page=${PAGE}&page=${page + 1}`,
-      "--jq",
-      'map({label:(if .pull_request then "Pull request" else "Issue" end), title:("#" + (.number | tostring) + " " + .title), detail:.state, url:.html_url})',
-    ]);
+    const api = (path: string, filter: string) =>
+      command("gh", ["api", "--hostname", "github.com", path, "--jq", filter]);
+    const pagination = `per_page=${PAGE}&page=${page + 1}`;
+    const root = `repos/${slug}`;
+    let response: string;
+    if (view === "apiQuota") {
+      response = await api(
+        "rate_limit",
+        '.resources | to_entries | map({label:"API", title:.key, detail:("\\(.value.remaining) of \\(.value.limit) requests remaining · reset \\(.value.reset | todateiso8601)")})',
+      );
+    } else if (view === "github") {
+      response = await api(
+        `${root}/issues?state=all&${pagination}`,
+        'map({label:(if .pull_request then "Pull request" else "Issue" end), title:("#" + (.number | tostring) + " " + .title), detail:.state, url:.html_url} + (if .pull_request then {pullNumber:.number} else {} end))',
+      );
+    } else {
+      if (!Number.isSafeInteger(pullNumber) || !pullNumber || pullNumber <= 0)
+        throw new Error("Select a pull request first.");
+      const pr = `${root}/pulls/${pullNumber}`;
+      if (view === "files") {
+        response = await api(
+          `${pr}/files?${pagination}`,
+          'map({label:.status,title:.filename,detail:("+\\(.additions) / -\\(.deletions)" + (if .previous_filename then " · from " + .previous_filename else "" end))})',
+        );
+      } else if (view === "reviews") {
+        response = await api(
+          `${pr}/reviews?${pagination}`,
+          'map({label:.state,title:(.user.login // "Deleted account"),detail:((.submitted_at // "Pending") + (if .body != "" and .body != null then " · " + .body[0:400] else "" end))})',
+        );
+      } else {
+        const sha = (await api(pr, ".head.sha")).trim();
+        if (!/^[a-f0-9]{40}$/i.test(sha)) throw new Error("GitHub did not return the pull request head.");
+        response =
+          view === "checks"
+            ? await api(
+                `${root}/commits/${sha}/check-runs?${pagination}`,
+                '.check_runs | map({label:(.conclusion // .status),title:.name,detail:((.app.name // "Check") + " · " + (.completed_at // .started_at // "Queued"))})',
+              )
+            : await api(
+                `${root}/commits/${sha}/statuses?${pagination}`,
+                "map({label:.state,title:.context,detail:(.description // .updated_at)})",
+              );
+      }
+    }
     const rows: unknown = JSON.parse(response);
-    return RepositoryPage.parse({ view, rows, more: Array.isArray(rows) && rows.length === PAGE });
+    return RepositoryPage.parse({
+      view,
+      rows,
+      more: view !== "apiQuota" && Array.isArray(rows) && rows.length === PAGE,
+    });
   }
   if (view === "history") {
     const log = await git(

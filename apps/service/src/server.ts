@@ -554,7 +554,9 @@ export function startService({
       case "project_inspect": {
         const project = db.listProjects().find((entry) => entry.id === request.projectId);
         if (!project) throw new RequestError("This project no longer exists.");
-        return { repository: await inspectRepository(project.path, request.view, request.page) };
+        return {
+          repository: await inspectRepository(project.path, request.view, request.page, request.pullNumber),
+        };
       }
       case "project_remove":
         // A project is a saved folder: removing it ungroups its runs and leaves them, and their folder, alone.

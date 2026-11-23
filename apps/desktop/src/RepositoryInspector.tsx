@@ -8,11 +8,21 @@ const labels: Record<Page["view"], string> = {
   history: "History",
   refs: "Branches and tags",
   github: "GitHub issues and pull requests",
+  files: "Changed files",
+  reviews: "Reviews",
+  checks: "Check runs",
+  statuses: "Commit statuses",
+  apiQuota: "GitHub API quota",
 };
+const isPullView = (view: string) =>
+  view === "files" || view === "reviews" || view === "checks" || view === "statuses";
 
 export function RepositoryInspector({ project, close }: { project: Project; close: () => void }) {
   const { request } = useStore();
-  const [query, setQuery] = useState<{ view: Page["view"]; page: number }>({ view: "changes", page: 0 });
+  const [query, setQuery] = useState<{ view: Page["view"]; page: number; pullNumber?: number }>({
+    view: "changes",
+    page: 0,
+  });
   const [result, setResult] = useState<Ack>();
   useEffect(() => {
     let active = true;
@@ -23,9 +33,9 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
       active = false;
     };
   }, [request, project.id, query]);
-  const select = (view: Page["view"], page: number) => {
+  const select = (view: Page["view"], page: number, pullNumber = query.pullNumber) => {
     setResult(undefined);
-    setQuery({ view, page });
+    setQuery(pullNumber && isPullView(view) ? { view, page, pullNumber } : { view, page });
   };
   const rows = result?.repository?.rows;
   return (
@@ -37,14 +47,17 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
         </button>
       </div>
       <div className="repo-controls">
+        {query.pullNumber && <strong>Pull request #{query.pullNumber}</strong>}
         <label>
           View{" "}
           <select value={query.view} onChange={(e) => select(e.target.value as Page["view"], 0)}>
-            {Object.entries(labels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(labels)
+              .filter(([key]) => query.pullNumber || !isPullView(key))
+              .map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
           </select>
         </label>
         <button
@@ -68,8 +81,8 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
         </p>
       ) : (
         <ul className="repo-entries">
-          {rows.map((row) => (
-            <li key={`${row.label}:${row.title}`}>
+          {rows.map((row, position) => (
+            <li key={`${query.view}:${query.page}:${position}:${row.title}`}>
               <span className="repo-kind">{row.label}</span>
               <div>
                 {row.url ? (
@@ -80,6 +93,15 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                   <strong>{row.title}</strong>
                 )}
                 <small>{row.detail}</small>
+                {row.pullNumber && (
+                  <button
+                    type="button"
+                    className="button button-secondary button-small"
+                    onClick={() => select("files", 0, row.pullNumber)}
+                  >
+                    Inspect PR #{row.pullNumber}
+                  </button>
+                )}
               </div>
             </li>
           ))}

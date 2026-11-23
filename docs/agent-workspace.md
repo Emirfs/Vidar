@@ -12,8 +12,8 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Source control
 
-- [ ] Connect authorized GitHub repositories: issues, PRs, reviews, checks, changed files and links to local work; show rate limits and offline/unauthorized states. External writes require an explicit user action.
-  - [x] Owner-only, paginated GitHub.com issues and pull requests, via an explicitly selected project and the service computer's `gh` login. Verified real links in the desktop web client. PR reviews, checks and file details remain open.
+- [x] Inspect a saved GitHub.com project's issues and PRs, changed files, reviews, check runs and legacy commit statuses; show live API quota and reset, and distinguish network, authorization and rate-limit errors. Links open on GitHub; the inspector performs no external writes.
+  - In the desktop web client, inspected a real 30-file PR page, empty review/check/status views and 15 API quota resources. A separate `cli/cli` PR returned a review and seven checks, including successful and skipped checks. GitHub API quota is not an AI account allowance.
 - [ ] Inventory Fork's views and actions by platform and publish a parity matrix. Implement history graph, refs/remotes, working tree/index, file and hunk diffs, blame, search, stashes, worktrees, conflicts, submodules and operation history; verify state against Git in disposable repos. Do not call a partial browser Fork parity.
   - [x] Read-only working tree/index status, refs and paginated commit history with parent IDs. Verified local output and history pagination through the browser.
   - Reference: [Fork's feature inventory](https://git-fork.com/). Its visual commit lanes, file tree at revision, reflog, text/image diffs, blame, conflict resolution, stash, submodules, LFS and history rewriting are not delivered by the inspector.
@@ -51,4 +51,4 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 
 ## Resume
 
-The helper graph, read-only repository inspector and private notebook are implemented. The initial local model comparison reduced input but failed the lookup in both arms. Measured successful-task costs, GitHub PR details, team features and other unchecked items above remain open. The running installation has not been switched to this branch.
+The helper graph, read-only Git/GitHub inspector and private notebook are implemented. The initial local model comparison reduced input but failed the lookup in both arms. Fork parity, successful-task costs, team features and other unchecked items above remain open. The running installation has not been switched to this branch.
