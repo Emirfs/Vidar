@@ -295,6 +295,13 @@ export function nextFire(spec: ScheduleSpec, after: Date): Date | undefined {
   return at === undefined ? undefined : new Date(at);
 }
 
+/** Whether `at` falls on a weekday inside the working hours of a `workdays` spec, in its time zone. */
+export function withinWorkHours(spec: Extract<ScheduleSpec, { kind: "workdays" }>, at: Date): boolean {
+  const local = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(spec.zone);
+  const minute = local.hour * 60 + local.minute;
+  return local.dayOfWeek <= 5 && minute >= spec.start && minute < spec.end;
+}
+
 /** Parses a spec and checks that it ever fires; throws `SpecError` with a reason the user can act on. */
 export function checkSpec(spec: string, now: Date = new Date()): ScheduleSpec {
   const parsed = parseSpec(spec);

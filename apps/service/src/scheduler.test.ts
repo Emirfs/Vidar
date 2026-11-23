@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -230,4 +230,82 @@ test("quota-paced work holds unknown or over-budget capacity without dispatch an
   expect(await scheduler.runNow("s1")).toBe("local-run");
   expect(launched).toEqual(["Release review"]);
   scheduler.stop();
+});
+
+test("a work slot held by an exhausted five-hour window retries just after the reported reset, inside working hours only", async () => {
+  await service.stop();
+  db.accounts.upsert({
+    id: "capacity",
+    provider: "anthropic",
+    kind: "oauth",
+    label: "Capacity",
+    order: 0,
+    createdAt: "2026-11-01T00:00:00.000Z",
+  });
+  const target = {
+    kind: "run",
+    engine: "cockpit",
+    model: "anthropic/claude",
+    accountId: "capacity",
+    prompt: "Release review",
+  } as const;
+  /** Fires the slot due at `slot` 30 s late, with the five-hour window exhausted until `shortReset`. */
+  const retryAfter = async (slot: string, shortReset: string) => {
+    const now = new Date(Date.parse(slot) + 30_000);
+    setSystemTime(now);
+    db.accounts.recordQuota?.("capacity", {
+      observedAt: now.toISOString(),
+      windows: [
+        { minutes: 10080, usedPercent: 20, resetAt: "2026-11-27T21:00:00.000Z" },
+        { minutes: 300, usedPercent: 100, resetAt: shortReset },
+      ],
+    });
+    db.saveSchedule({
+      schedule: { ...nightly, spec: "workdays 09:00-18:00 UTC", quotaReserve: 20, target },
+      createdAt: now.toISOString(),
+      nextFireAt: slot,
+    });
+    const launched: string[] = [];
+    const changed = Promise.withResolvers<void>();
+    const scheduler = new Scheduler(
+      db,
+      {
+        startRun: (params) => {
+          launched.push(params.prompt);
+          return "run";
+        },
+        releaseRun: async () => {},
+        createChat: () => "chat",
+        sendChat: async () => {},
+        startTask: () => ({ taskId: "t", runId: "r" }),
+      },
+      { changed: () => changed.resolve(), result: () => {} },
+    );
+    scheduler.start();
+    await changed.promise;
+    scheduler.stop();
+    expect(launched).toEqual([]);
+    const fire = db.listScheduleFires("s1", 1)[0];
+    expect(fire?.status).toBe("held");
+    return { next: db.listSchedules()[0]?.nextFireAt, detail: fire?.detail };
+  };
+  try {
+    // Tuesday's 09:00 slot, reset at 11:30: back at 11:31, before the 14:00 slot.
+    expect(await retryAfter("2026-11-24T09:00:00.000Z", "2026-11-24T11:30:00.000Z")).toEqual({
+      next: "2026-11-24T11:31:00.000Z",
+      detail:
+        "The reported short window is exhausted. Retrying at 2026-11-24T11:31:00.000Z, after the reported reset.",
+    });
+    // A reset after the next slot changes nothing: the 14:00 slot comes first.
+    expect((await retryAfter("2026-11-24T09:00:00.000Z", "2026-11-24T14:30:00.000Z")).next).toBe(
+      "2026-11-24T14:00:00.000Z",
+    );
+    // The 14:00 slot with a reset at 18:30 (after closing): no evening retry, Wednesday's 09:00 stands.
+    expect(await retryAfter("2026-11-24T14:00:00.000Z", "2026-11-24T18:30:00.000Z")).toEqual({
+      next: "2026-11-25T09:00:00.000Z",
+      detail: "The reported short window is exhausted.",
+    });
+  } finally {
+    setSystemTime();
+  }
 });

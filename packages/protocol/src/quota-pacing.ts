@@ -35,3 +35,14 @@ export function quotaHold(quota: AccountView["quota"], reserve: number, now: num
   if (short.some((w) => w.usedPercent >= 100)) return "The reported short window is exhausted.";
   return undefined;
 }
+
+/**
+ * When the provider said an exhausted short (≤ 5 h) window resets: the latest such reset still ahead, so a
+ * retry is aimed after every exhausted window. Undefined when none is exhausted or the reset is unknown.
+ */
+export function shortWindowReset(quota: AccountView["quota"], now: number): number | undefined {
+  const resets = (quota?.windows ?? [])
+    .filter((w) => w.minutes <= 300 && w.usedPercent >= 100 && w.resetAt && Date.parse(w.resetAt) > now)
+    .map((w) => Date.parse(w.resetAt as string));
+  return resets.length ? Math.max(...resets) : undefined;
+}

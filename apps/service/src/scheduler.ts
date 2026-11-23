@@ -15,19 +15,22 @@ import {
   type FireTrigger,
   isBusy,
   quotaHold,
+  shortWindowReset,
   type RunEvent,
   type RunStatus,
   type Schedule,
   type ScheduleFire,
   type ScheduleView,
 } from "@cockpit/protocol";
-import { checkSpec, nextFire, parseSpec, type ScheduleSpec, SpecError } from "./cron.ts";
+import { checkSpec, nextFire, parseSpec, type ScheduleSpec, SpecError, withinWorkHours } from "./cron.ts";
 import type { ScheduleRow, ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 import type { NewTask } from "./tasks.ts";
 
 /** How many fires each schedule shows. */
 const SHOWN_FIRES = 5;
+/** How long after a reported window reset a held work slot tries again. */
+const RESET_GRACE_MS = 60_000;
 /** The timer wakes at least this often. */
 const MAX_SLEEP_MS = 60_000;
 /** How much of an answer a fire keeps. */
@@ -270,6 +273,18 @@ export class Scheduler {
       if (reason) {
         fire.status = "held";
         fire.detail = reason;
+        // A work slot held by an exhausted five-hour window comes back one minute after the provider's
+        // reported reset, if that is still within working hours and before the next slot.
+        const spec = parseSpec(schedule.spec);
+        const reset = changed ? undefined : shortWindowReset(account?.quota, now.getTime());
+        if (trigger !== "manual" && spec.kind === "workdays" && reset !== undefined) {
+          const retry = new Date(reset + RESET_GRACE_MS);
+          if (withinWorkHours(spec, retry) && (!row.nextFireAt || retry.toISOString() < row.nextFireAt)) {
+            row.nextFireAt = retry.toISOString();
+            this.db.saveSchedule(row);
+            fire.detail = `${reason} Retrying at ${row.nextFireAt}, after the reported reset.`;
+          }
+        }
         this.db.saveScheduleFire(schedule.id, fire);
         this.listener.changed();
         return fire;
