@@ -86,3 +86,10 @@ that change files, and every change still waits for your approval in the parent 
 appear in the run's timeline tagged with the helper's name. They cannot ask you questions, plan, or start
 helpers of their own. The `task` tool returns each helper's final answer to the main agent, which is the
 only one that talks to you.
+
+One `task` call can include both independent work and handoffs. Give each helper a unique name and
+list any prerequisites in `dependsOn`, naming earlier entries. For example, `review` can depend on
+`locate` while `docs` runs independently. `review` gets the final answer from `locate`, not its tool
+history or the findings from `docs`. It starts as soon as the answer and a worker slot are available.
+A failed prerequisite blocks its descendants without making a model call; independent work continues.
+Unknown, duplicate helper names and forward references are rejected before any helper starts.

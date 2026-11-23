@@ -508,9 +508,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       maxCalls: MAX_HELPER_CALLS,
     };
     const answer = await runTurn(helper);
-    if (halted()) return stoppedOutput();
-    if (answer === undefined) return "The helper stopped without an answer (see the run's errors).";
-    return answer === "" ? "The helper ended without writing an answer." : answer;
+    if (halted()) throw new Error(stoppedOutput());
+    if (!answer) throw new Error("The helper stopped without an answer (see the run's errors).");
+    return answer;
   };
 
   const todo = createTodo((items) => emit({ kind: "todo", items: [...items] }));
