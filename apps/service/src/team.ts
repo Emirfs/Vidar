@@ -58,6 +58,10 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   room_send: "member",
   room_retract: "member",
   room_membership: "owner",
+  pool_list: "read",
+  pool_propose: "member",
+  pool_review: "owner",
+  pool_delete: "member",
   voice_speak: "read",
 
   run_start: "member",

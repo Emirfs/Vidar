@@ -219,6 +219,10 @@ _Avoid_: owner (the owner is who created it)
 Where members of one project exchange messages, notes, results and links to that project's board tasks. The owner manages its membership on the service computer. A post reaches only the recipients its sender chose; removing a member deletes their deliveries and every post they wrote.
 _Avoid_: channel (a channel is Telegram, WhatsApp or voice), chat (a chat is a conversation with a model)
 
+**Team pool**:
+The team's shared memory: copies of single memory revisions that their authors offered and the owner approved. Each copy can be read by the whole team or by one project room, and carries its author, source and origin revision. Every proposal, review and deletion is audited. A private memory never enters the pool by itself.
+_Avoid_: company memory, shared memory (private memory is never shared), knowledge base
+
 **Machine**:
 A computer runs and tasks can work on: this computer, or a worker joined to it.
 _Avoid_: host, node, server

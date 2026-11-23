@@ -150,6 +150,20 @@ export function startService({
     for (const user of new Set(users)) roomRevisions.set(user, (roomRevisions.get(user) ?? 0) + 1);
     publishState();
   };
+  let poolRevision = 0;
+  const poolChanged = () => {
+    poolRevision++;
+    publishState();
+  };
+  /** `/recall` reads the asker's own memories first, then the approved team pool items they may see. */
+  const recallSearch = (userId: string, query: string, projectId: string | undefined) => [
+    ...db.listMemory(userId, query, projectId),
+    ...db.pool.search(userId, query, projectId).map((item) => ({
+      title: item.title,
+      text: item.text,
+      source: `Team pool, by ${item.authorName}, approved: ${item.source}`,
+    })),
+  ];
   let greetedClients = 0;
   const sockets = new Set<ServerWebSocket<Connection>>();
   /** Every open WebSocket, greeted or not, so revoking a device closes all of its connections. */
@@ -227,7 +241,7 @@ export function startService({
       inbox: inbox.items(actor.userId),
       inboxUnread: inbox.unread(actor.userId),
       remote: remote.view(actor.local, mine),
-      team: { ...team.view(actor), roomRevision: roomRevisions.get(actor.userId) ?? 0 },
+      team: { ...team.view(actor), roomRevision: roomRevisions.get(actor.userId) ?? 0, poolRevision },
       machines: owner ? machines.view(actor.local) : { list: [] },
       worker: owner ? worker.view() : { state: "off" },
       devices: owner ? espDevices.view() : { list: [], brokers: [] },
@@ -561,6 +575,33 @@ export function startService({
   ): Promise<string | Omit<Ack, "type" | "id" | "ok" | "error"> | undefined> => {
     team.authorize(actor, request);
     switch (request.type) {
+      case "pool_list":
+        return {
+          pool: db.pool.list(
+            { userId: actor.userId, owner: actor.role === "owner" },
+            request.query,
+            request.projectId,
+          ),
+        };
+      case "pool_propose": {
+        const name = db.listUsers().find((user) => user.id === actor.userId)?.name ?? actor.userId;
+        db.pool.propose(
+          { userId: actor.userId, name },
+          request.memoryId,
+          request.revision,
+          request.projectId,
+        );
+        poolChanged();
+        return undefined;
+      }
+      case "pool_review":
+        db.pool.review(actor.userId, request.itemId, request.approve, request.note);
+        poolChanged();
+        return undefined;
+      case "pool_delete":
+        db.pool.remove({ userId: actor.userId, owner: actor.role === "owner" }, request.itemId);
+        poolChanged();
+        return undefined;
       case "room_read":
         return { room: db.rooms.read(request.projectId, actor.userId, request.before) };
       case "room_membership": {
@@ -648,9 +689,10 @@ export function startService({
       }
       case "project_remove":
         // A project is a saved folder: removing it ungroups its runs and leaves them, and their folder, alone.
+        db.pool.projectRemoved(actor.userId, request.projectId);
         db.removeProject(request.projectId);
         machines.projectsChanged();
-        publishState();
+        poolChanged();
         return undefined;
       case "run_start":
         return runs.start({ ...request, ownerUserId: actor.userId });
@@ -730,7 +772,7 @@ export function startService({
         return undefined;
       case "chat_create": {
         const text = recallMessage(request.text, forwardByDefault, true, (query) =>
-          db.listMemory(
+          recallSearch(
             actor.userId,
             query,
             projectFor(resolveFolder(request.cwd ?? homeDir), db.listProjects())?.id,
@@ -742,7 +784,7 @@ export function startService({
         const row = db.getChat(request.chatId);
         if (!row) throw new RequestError("This chat no longer exists.");
         const text = recallMessage(request.text, row.forward, row.ownerUserId === actor.userId, (query) =>
-          db.listMemory(
+          recallSearch(
             actor.userId,
             query,
             projectFor(resolveFolder(request.cwd ?? row.cwd ?? homeDir), db.listProjects())?.id,

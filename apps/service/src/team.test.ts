@@ -500,3 +500,109 @@ test("project rooms deliver only to chosen members, and removal revokes access a
   expect((await read(local))?.posts).toEqual([]);
   expect(await read(local)).toMatchObject({ members: [OWNER_USER_ID, bo.userId].sort() });
 });
+
+test("the team pool shows a memory to others only after the owner approves its exact revision", async () => {
+  const { local, invite } = await team();
+  const ana = await invite("Ana", "member");
+  const bo = await invite("Bo", "member");
+  const cy = await invite("Cy", "viewer");
+  const projectId = (await local.request({ type: "project_add", path: dir })).createdId as string;
+  await local.request({ type: "room_membership", projectId, userId: ana.userId, join: true });
+  const pool = async (client: Client) => (await client.request({ type: "pool_list", query: "" })).pool;
+
+  const memoryId = crypto.randomUUID();
+  const draft = {
+    id: memoryId,
+    revision: 0,
+    title: "Release window",
+    text: "Releases ship on Tuesdays.",
+    source: "standup",
+  };
+  expect(await ana.client.request({ type: "memory_save", draft })).toMatchObject({ ok: true });
+  expect(await ana.client.request({ type: "pool_propose", memoryId, revision: 2 })).toMatchObject({
+    ok: false,
+    error: "That memory changed, expired or is not yours; reload and try again.",
+  });
+  expect(await bo.client.request({ type: "pool_propose", memoryId, revision: 1 })).toMatchObject({
+    ok: false,
+  });
+  expect(await ana.client.request({ type: "pool_propose", memoryId, revision: 1 })).toMatchObject({
+    ok: true,
+  });
+  expect(await ana.client.request({ type: "pool_propose", memoryId, revision: 1 })).toMatchObject({
+    ok: false,
+    error: "This revision of the memory is already in the pool.",
+  });
+
+  // Pending: its author and the owner see it, nobody else; only the owner reviews.
+  expect((await pool(bo.client))?.items).toEqual([]);
+  expect((await pool(ana.client))?.items).toEqual([expect.objectContaining({ status: "pending" })]);
+  const pending = (await pool(local))?.items[0];
+  expect(pending).toMatchObject({ author: ana.userId, authorName: "Ana", origin: { memoryId, revision: 1 } });
+  const itemId = pending?.id as string;
+  expect(await bo.client.request({ type: "pool_review", itemId, approve: true })).toMatchObject({
+    ok: false,
+  });
+  expect(
+    await local.request({ type: "pool_review", itemId, approve: true, note: "Confirmed" }),
+  ).toMatchObject({
+    ok: true,
+  });
+  expect(await local.request({ type: "pool_review", itemId, approve: false })).toMatchObject({
+    ok: false,
+    error: "Only a pending proposal can be reviewed.",
+  });
+  expect((await pool(cy.client))?.items).toEqual([
+    expect.objectContaining({ status: "approved", reviewer: OWNER_USER_ID, reviewNote: "Confirmed" }),
+  ]);
+
+  // Editing the personal memory later changes nothing in the pool.
+  await ana.client.request({
+    type: "memory_save",
+    draft: { ...draft, revision: 1, text: "Private: maybe Fridays." },
+  });
+  expect((await pool(bo.client))?.items[0]?.text).toBe("Releases ship on Tuesdays.");
+
+  // A project item reaches only that project room's members.
+  expect(await bo.client.request({ type: "pool_propose", memoryId, revision: 2, projectId })).toMatchObject({
+    ok: false,
+  });
+  expect(await ana.client.request({ type: "pool_propose", memoryId, revision: 2, projectId })).toMatchObject({
+    ok: true,
+  });
+  const projectItem = (await pool(local))?.items.find((item) => item.projectId === projectId)?.id as string;
+  await local.request({ type: "pool_review", itemId: projectItem, approve: true });
+  expect((await pool(ana.client))?.items.map((item) => item.projectId ?? "team").sort()).toEqual(
+    [projectId, "team"].sort(),
+  );
+  expect((await pool(bo.client))?.items.map((item) => item.projectId ?? "team")).toEqual(["team"]);
+
+  // /recall brings approved team items into the asker's own chat, labelled as such (recall needs forwarding off).
+  await local.request({ type: "gateway_forward_default", forward: false });
+  expect(
+    await bo.client.request({ type: "chat_create", model: "fake/echo-1", text: "/recall Tuesdays" }),
+  ).toMatchObject({ ok: true });
+  const recalled = await bo.client.next("chat_message", (m) => m.message.role === "user");
+  expect(recalled.message.text).toContain("Team pool, by Ana, approved: standup");
+  expect(recalled.message.text).not.toContain("Fridays");
+
+  // Viewers read but do not propose; deleting is for the author or the owner, and is audited.
+  expect(await cy.client.request({ type: "pool_propose", memoryId, revision: 2 })).toMatchObject({
+    ok: false,
+  });
+  expect(await bo.client.request({ type: "pool_delete", itemId })).toMatchObject({ ok: false });
+  expect(await ana.client.request({ type: "pool_delete", itemId })).toMatchObject({ ok: true });
+  expect((await pool(bo.client))?.items).toEqual([]);
+  await local.request({ type: "project_remove", projectId });
+  const audit = (await pool(local))?.audit ?? [];
+  expect(audit.map((entry) => [entry.action, entry.note ?? null]).reverse()).toEqual([
+    ["proposed", "team"],
+    ["approved", "Confirmed"],
+    ["proposed", `project ${projectId}`],
+    ["approved", null],
+    ["deleted", null],
+    ["deleted", "project removed"],
+  ]);
+  expect((await pool(local))?.items).toEqual([]);
+  expect(bo.client.holds("state", (s) => (s.state.team.poolRevision ?? 0) > 0)).toBe(true);
+});

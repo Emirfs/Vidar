@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
 import { projectRooms, type ProjectRooms, ROOM_MIGRATION } from "./rooms.ts";
 import { type LogCursor, localDay, type SpendByScope, type UsageRecord } from "@cockpit/ledger";
 import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
@@ -345,6 +346,7 @@ export const MIGRATIONS: readonly string[] = [
   "ALTER TABLE users ADD COLUMN memory_route TEXT;",
   ROOM_MIGRATION,
   "ALTER TABLE workers ADD COLUMN consult_projects TEXT NOT NULL DEFAULT '[]';",
+  POOL_MIGRATION,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -539,6 +541,7 @@ const toRunRow = (r: RunRecord): RunRow => ({
 export interface ServiceDatabase {
   readonly schemaVersion: number;
   readonly rooms: ProjectRooms;
+  readonly pool: MemoryPool;
   countWorkspaces(): number;
   getNotebook(userId: string): Notebook;
   saveNotebook(userId: string, revision: number, text: string): boolean;
@@ -1274,6 +1277,7 @@ export function openDatabase(path: string): ServiceDatabase {
   return {
     schemaVersion: MIGRATIONS.length,
     rooms: projectRooms(db),
+    pool: memoryPool(db),
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
     memoryRoute: (userId) => {
       const raw = readRoute.get(userId)?.memory_route;

@@ -2,11 +2,15 @@ import type { MemoryDraft, MemoryEntry, MemoryRoute } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import { useStore } from "./store.tsx";
 import { MemorySelection } from "./MemorySelection.tsx";
+import { TeamPool } from "./TeamPool.tsx";
 
 export function MemoryPage() {
   const { workspace } = useStore();
   return workspace ? (
-    <Memory key={workspace.team.me.userId} writable={workspace.team.me.role !== "viewer"} />
+    <>
+      <Memory key={workspace.team.me.userId} writable={workspace.team.me.role !== "viewer"} />
+      <TeamPool key={`pool-${workspace.team.me.userId}`} workspace={workspace} />
+    </>
   ) : (
     <p role="status">Waiting for service…</p>
   );
@@ -23,6 +27,25 @@ function Memory({ writable }: { writable: boolean }) {
     [remove, setRemove] = useState<string>();
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
+  /** The memory being offered to the team pool, and where it would be readable. */
+  const [offer, setOffer] = useState<{ entry: MemoryEntry; projectId: string }>();
+  async function propose() {
+    if (!offer) return;
+    setBusy(true);
+    const ack = await request({
+      type: "pool_propose",
+      memoryId: offer.entry.id,
+      revision: offer.entry.revision,
+      ...(offer.projectId ? { projectId: offer.projectId } : {}),
+    });
+    setBusy(false);
+    setOffer(undefined);
+    setNotice(
+      ack.ok
+        ? "Sent to the owner for review. Nobody else reads it before approval."
+        : (ack.error ?? "Refused."),
+    );
+  }
   const [route, setRoute] = useState<MemoryRoute | null>();
   useEffect(() => {
     let active = true;
@@ -237,6 +260,51 @@ function Memory({ writable }: { writable: boolean }) {
                         Keep
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={busy}
+                      onClick={() => {
+                        setRemove(undefined);
+                        setOffer({ entry: e, projectId: e.projectId ?? "" });
+                      }}
+                    >
+                      Offer to team…
+                    </button>
+                  </div>
+                )}
+                {offer?.entry.id === e.id && (
+                  <div className="notebook" role="group" aria-label="Offer to team">
+                    <p>
+                      Revision {e.revision} is copied as it is now and sent to the owner for review. Later
+                      edits here do not change it.
+                    </p>
+                    <label>
+                      Readable by{" "}
+                      <select
+                        value={offer.projectId}
+                        onChange={(event) => setOffer({ entry: e, projectId: event.target.value })}
+                      >
+                        <option value="">The whole team</option>
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} room members
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="repo-controls">
+                      <button type="button" className="button" disabled={busy} onClick={() => void propose()}>
+                        Send for review
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => setOffer(undefined)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
