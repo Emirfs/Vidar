@@ -52,6 +52,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   memory_list: "read",
   memory_save: "member",
   memory_forget: "member",
+  memory_route_set: "member",
+  memory_digest: "member",
   voice_speak: "read",
 
   run_start: "member",

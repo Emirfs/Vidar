@@ -2,7 +2,7 @@
 import { z } from "zod";
 
 /** Where usage was counted: cockpit's own engine, a chat, or another engine's session logs. */
-export const LedgerSource = z.enum(["cockpit", "chat", "claude-code", "omp"]);
+export const LedgerSource = z.enum(["cockpit", "chat", "memory", "claude-code", "omp"]);
 export type LedgerSource = z.infer<typeof LedgerSource>;
 
 /** What a budget limits: all spend, one provider, one account, or one user's spend. */

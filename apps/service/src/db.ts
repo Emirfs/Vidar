@@ -15,6 +15,7 @@ import {
   MachineInfo,
   MemoryEntry,
   type MemoryDraft,
+  MemoryRoute,
   type Notebook,
   OWNER_USER_ID,
   PlanQuota,
@@ -340,6 +341,7 @@ export const MIGRATIONS: readonly string[] = [
    CREATE TRIGGER memory_removed AFTER DELETE ON memory_items BEGIN
      DELETE FROM memory_search WHERE rowid=old.rowid;
    END;`,
+  "ALTER TABLE users ADD COLUMN memory_route TEXT;",
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -537,6 +539,8 @@ export interface ServiceDatabase {
   listMemory(userId: string, query: string, projectId?: string): MemoryEntry[];
   saveMemory(userId: string, draft: MemoryDraft): boolean;
   forgetMemory(userId: string, id: string, revision: number): boolean;
+  memoryRoute(userId: string): MemoryRoute | null;
+  setMemoryRoute(userId: string, route: MemoryRoute | null): void;
   listProjects(): Project[];
   addProject(project: Project): void;
   removeProject(id: string): void;
@@ -1250,9 +1254,20 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const memoryDelete = db.query("DELETE FROM memory_items WHERE user_id=?1 AND id=?2 AND revision=?3");
   const memoryExpire = db.query("DELETE FROM memory_items WHERE expires_at <= ?1");
+  const readRoute = db.query<{ memory_route: string | null }, [string]>(
+    "SELECT memory_route FROM users WHERE id=?",
+  );
+  const writeRoute = db.query("UPDATE users SET memory_route=? WHERE id=?");
   return {
     schemaVersion: MIGRATIONS.length,
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
+    memoryRoute: (userId) => {
+      const raw = readRoute.get(userId)?.memory_route;
+      return raw ? MemoryRoute.parse(JSON.parse(raw)) : null;
+    },
+    setMemoryRoute: (userId, route) => {
+      writeRoute.run(route ? JSON.stringify(route) : null, userId);
+    },
     listMemory: (userId, query, projectId) => {
       const words = query.match(/[\p{L}\p{N}_-]+/gu)?.slice(0, 8);
       const now = new Date().toISOString();

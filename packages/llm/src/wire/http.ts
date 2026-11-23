@@ -18,6 +18,7 @@ export interface SendOptions {
    */
   maxRetryDelayMs: number;
   observeHeaders?(headers: Headers): void;
+  disallowRedirects?: boolean;
 }
 
 const MAX_RETRIES = 2;
@@ -78,6 +79,7 @@ export async function send(options: SendOptions): Promise<Response> {
         headers: { "content-type": "application/json", ...options.headers },
         body,
         signal: options.signal,
+        redirect: options.disallowRedirects ? "manual" : "follow",
       });
     } catch (error) {
       if (options.signal.aborted) throw error;

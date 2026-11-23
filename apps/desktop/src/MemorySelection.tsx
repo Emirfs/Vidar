@@ -1,0 +1,129 @@
+import { useId, useState } from "react";
+import type { MemoryRoute, MemoryExcerpt } from "@cockpit/protocol";
+import { useStore } from "./store.tsx";
+
+export function MemorySelection({
+  route,
+  saved,
+  query,
+  projectId,
+}: {
+  route: MemoryRoute | null;
+  saved: (route: MemoryRoute | null) => void;
+  query: string;
+  projectId?: string;
+}) {
+  const { workspace, request, models } = useStore();
+  const id = useId();
+  const [accountId, account] = useState(route?.accountId ?? ""),
+    [model, setModel] = useState(route?.model ?? "");
+  const [busy, setBusy] = useState(false),
+    [notice, setNotice] = useState(""),
+    [excerpts, setExcerpts] = useState<MemoryExcerpt[]>();
+  const accounts = workspace?.accounts.filter((a) => a.kind !== "oauth") ?? [],
+    selected = accounts.find((a) => a.id === accountId);
+  const modified = accountId !== (route?.accountId ?? "") || (!!accountId && model !== route?.model);
+  async function save() {
+    setBusy(true);
+    const next = accountId ? { accountId, model: model.trim() } : null;
+    const ack = await request({ type: "memory_route_set", route: next });
+    setBusy(false);
+    if (ack.ok) saved(next);
+    else setNotice(ack.error ?? "Route was not saved.");
+  }
+  async function digest() {
+    if (!route) return;
+    setBusy(true);
+    setExcerpts(undefined);
+    setNotice("Selecting passages…");
+    const ack = await request({ type: "memory_digest", route, query, projectId });
+    setBusy(false);
+    if (!ack.ok) {
+      setNotice(ack.error ?? "Selection unavailable.");
+      return;
+    }
+    setExcerpts(ack.memoryDigest ?? []);
+    setNotice(ack.memoryDigest?.length ? "Selected passages" : "No matching passages selected.");
+  }
+  return (
+    <details className="notebook">
+      <summary>Memory model · {route?.model ?? "Index only"}</summary>
+      <p className="muted">
+        Search stays offline. Selecting passages sends the query and excerpts from up to six matching memories
+        to the saved account. An API call may be billed. Results quote saved text; nothing is written back.
+      </p>
+      <div className="repo-controls">
+        <label>
+          Selection account{" "}
+          <select
+            value={accountId}
+            disabled={busy}
+            onChange={(e) => {
+              account(e.target.value);
+              setModel("");
+              setExcerpts(undefined);
+            }}
+          >
+            <option value="">Index only · no model</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label} · {a.provider}
+              </option>
+            ))}
+          </select>
+        </label>
+        {accountId && (
+          <label>
+            Selection model{" "}
+            <input
+              value={model}
+              disabled={busy}
+              list={id}
+              placeholder={`${selected?.provider ?? "provider"}/model`}
+              onChange={(e) => setModel(e.target.value)}
+            />
+            <datalist id={id}>
+              {models
+                .filter((m) => m.provider === selected?.provider)
+                .map((m) => (
+                  <option key={m.ref} value={m.ref} />
+                ))}
+            </datalist>
+          </label>
+        )}
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={
+            busy || !modified || (!!accountId && (!selected || !model.startsWith(`${selected.provider}/`)))
+          }
+          onClick={() => void save()}
+        >
+          Save memory route
+        </button>
+      </div>
+      {route && (
+        <button
+          type="button"
+          className="button"
+          disabled={busy || !query.trim() || modified || !selected}
+          onClick={() => void digest()}
+        >
+          Select passages{query.trim() ? ` for “${query}”` : " after searching"}
+        </button>
+      )}
+      <p role="status">{notice}</p>
+      {!!excerpts?.length && (
+        <ol>
+          {excerpts.map((e, i) => (
+            <li key={`${i}:${e.title}`}>
+              <strong>{e.title}</strong>
+              <blockquote>{e.text}</blockquote>
+              <small>Source: {e.source}</small>
+            </li>
+          ))}
+        </ol>
+      )}
+    </details>
+  );
+}

@@ -14,3 +14,15 @@ export const MemoryEntry = MemoryDraft.extend({
 });
 export type MemoryDraft = z.infer<typeof MemoryDraft>;
 export type MemoryEntry = z.infer<typeof MemoryEntry>;
+
+/** Null means index-only: selecting or searching memories sends no model request. */
+export const MemoryRoute = z.object({
+  accountId: z.string().min(1).max(200),
+  model: z
+    .string()
+    .regex(/^[^/\s]+\/\S+$/)
+    .max(250),
+});
+export type MemoryRoute = z.infer<typeof MemoryRoute>;
+export const MemoryExcerpt = z.object({ title: z.string(), text: z.string(), source: z.string() });
+export type MemoryExcerpt = z.infer<typeof MemoryExcerpt>;

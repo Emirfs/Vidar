@@ -1,6 +1,7 @@
-import type { MemoryDraft, MemoryEntry } from "@cockpit/protocol";
+import type { MemoryDraft, MemoryEntry, MemoryRoute } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import { useStore } from "./store.tsx";
+import { MemorySelection } from "./MemorySelection.tsx";
 
 export function MemoryPage() {
   const { workspace } = useStore();
@@ -22,12 +23,14 @@ function Memory({ writable }: { writable: boolean }) {
     [remove, setRemove] = useState<string>();
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
+  const [route, setRoute] = useState<MemoryRoute | null>();
   useEffect(() => {
     let active = true;
     setEntries([]);
     void request({ type: "memory_list", query, ...(project ? { projectId: project } : {}) }).then((a) => {
       if (active) {
         setEntries(a.memories ?? []);
+        setRoute(a.ok ? (a.memoryRoute ?? null) : undefined);
         if (!a.ok) setNotice(a.error ?? "Could not load memory.");
       }
     });
@@ -118,6 +121,15 @@ function Memory({ writable }: { writable: boolean }) {
           </button>
         )}
       </div>
+      {writable && route !== undefined && (
+        <MemorySelection
+          key={JSON.stringify([project, query, version, route])}
+          route={route}
+          saved={setRoute}
+          query={query}
+          projectId={project || undefined}
+        />
+      )}
       {draft && (
         <form
           className="notebook"

@@ -28,7 +28,7 @@ import {
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
-import { MemoryDraft, MemoryEntry } from "./memory.ts";
+import { MemoryDraft, MemoryEntry, MemoryRoute, MemoryExcerpt } from "./memory.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
 import { EngineId, EngineInfo, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
@@ -51,7 +51,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -415,6 +415,12 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("memory_list", { query: z.string().max(200), projectId: z.string().optional() }),
   request("memory_save", { draft: MemoryDraft }),
   request("memory_forget", { memoryId: z.uuid(), revision: z.number().int().positive() }),
+  request("memory_route_set", { route: MemoryRoute.nullable() }),
+  request("memory_digest", {
+    query: z.string().trim().min(1).max(200),
+    projectId: z.string().optional(),
+    route: MemoryRoute,
+  }),
   RunStart,
   RunSend,
   RunAnswer,
@@ -551,6 +557,8 @@ export const AckMessage = z.object({
   notebook: Notebook.optional(),
   notebookConflict: z.literal(true).optional(),
   memories: z.array(MemoryEntry).max(30).optional(),
+  memoryRoute: MemoryRoute.nullable().optional(),
+  memoryDigest: z.array(MemoryExcerpt).max(3).optional(),
   /** Set by `voice_transcribe` and `voice_test`: what was heard. */
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */

@@ -32,6 +32,7 @@ import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from "./projects.ts";
 import { recallMessage } from "./memory-recall.ts";
+import { MemorySelector } from "./memory-selector.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { inspectRepository } from "./repository.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
@@ -142,6 +143,7 @@ export function startService({
   runs: runsOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
+  const memorySelector = new MemorySelector(db, ledger);
   let greetedClients = 0;
   const sockets = new Set<ServerWebSocket<Connection>>();
   /** Every open WebSocket, greeted or not, so revoking a device closes all of its connections. */
@@ -538,7 +540,22 @@ export function startService({
     team.authorize(actor, request);
     switch (request.type) {
       case "memory_list":
-        return { memories: db.listMemory(actor.userId, request.query, request.projectId) };
+        return {
+          memories: db.listMemory(actor.userId, request.query, request.projectId),
+          memoryRoute: db.memoryRoute(actor.userId),
+        };
+      case "memory_route_set":
+        memorySelector.configure(actor.userId, request.route);
+        return { memoryRoute: request.route };
+      case "memory_digest":
+        return {
+          memoryDigest: await memorySelector.digest(
+            actor.userId,
+            request.route,
+            request.query,
+            request.projectId,
+          ),
+        };
       case "memory_save":
         if (request.draft.projectId && !db.listProjects().some((p) => p.id === request.draft.projectId))
           throw new RequestError("The selected project no longer exists.");
@@ -1012,6 +1029,7 @@ export function startService({
   return {
     port: server.port ?? port,
     stop: async () => {
+      memorySelector.stop();
       logins.cancelAll();
       calls.stopAll();
       scheduler.stop();

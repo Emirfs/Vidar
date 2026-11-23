@@ -100,6 +100,10 @@ export interface Context {
   systemPrompt?: string;
   messages: Message[];
   tools?: Tool[];
+  /** Optional application ceiling including reasoning tokens. */
+  outputTokenLimit?: number;
+  /** Private inputs must not be reposted to a location other than the selected endpoint. */
+  disallowRedirects?: boolean;
 }
 
 /** What a call streams while it runs; `done` or `error` comes last and carries the final message. */

@@ -22,6 +22,7 @@ type Group = keyof typeof GROUPS;
 export const SOURCE_LABEL: Record<LedgerSource, string> = {
   cockpit: "cockpit agent",
   chat: "Chats",
+  memory: "Memory selection",
   "claude-code": "Claude Code",
   omp: "omp",
 };

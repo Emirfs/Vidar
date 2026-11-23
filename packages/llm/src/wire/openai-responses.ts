@@ -102,6 +102,9 @@ export function responsesBody(request: WireRequest): Record<string, unknown> {
     ...(context.systemPrompt?.trim() ? { instructions: context.systemPrompt } : {}),
     stream: true,
     store: false,
+    ...(context.outputTokenLimit === undefined
+      ? {}
+      : { max_output_tokens: Math.min(model.maxTokens, context.outputTokenLimit) }),
     prompt_cache_key: request.sessionId.slice(0, 64),
     ...(model.reasoning ? { include: ["reasoning.encrypted_content"] } : {}),
     ...(context.tools && context.tools.length > 0
