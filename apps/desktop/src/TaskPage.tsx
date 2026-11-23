@@ -7,8 +7,9 @@ import { TaskStatus } from "@cockpit/protocol";
 import { useState } from "react";
 import { taskPlace } from "./BoardPage.tsx";
 import { JiraIssuePanel, JiraTaskActions } from "./JiraTask.tsx";
-import { isJiraColumn, JiraKey, pointBelow, useJiraMove } from "./jira.tsx";
+import { JiraKey } from "./jira.tsx";
 import { useNav } from "./nav.tsx";
+import { matchesQuery, Picker } from "./Picker.tsx";
 import { useStore } from "./store.tsx";
 import {
   ENGINE_LABEL,
@@ -24,7 +25,6 @@ import {
 export function TaskPage({ taskId }: { taskId: string }) {
   const { workspace, request } = useStore();
   const { open, go, editTask } = useNav();
-  const jiraMove = useJiraMove();
   const [jiraError, setJiraError] = useState<string>();
   const view = workspace?.tasks.find((t) => t.task.id === taskId);
   const start = useAction(
@@ -76,25 +76,23 @@ export function TaskPage({ taskId }: { taskId: string }) {
           </p>
         </div>
         <div className="title-actions">
-          {jira && <JiraTaskActions taskId={taskId} jira={jira} onError={setJiraError} />}
-          <select
-            aria-label="Column"
-            value={task.status}
-            disabled={move.busy}
-            onChange={(event) => {
-              const status = event.target.value as TaskStatus;
-              if (jira && isJiraColumn(status)) {
-                setJiraError(undefined);
-                void jiraMove(taskId, status, pointBelow(event.currentTarget), setJiraError);
-              } else void move.trigger(status);
-            }}
-          >
-            {TaskStatus.options.map((s) => (
-              <option key={s} value={s}>
-                {TASK_STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
+          {jira ? (
+            <JiraTaskActions taskId={taskId} jira={jira} column={task.status} onError={setJiraError} />
+          ) : (
+            <Picker
+              label="Column"
+              chip={TASK_STATUS_LABEL[task.status]}
+              chipTitle="Move the card to another column"
+              placeholder="Search columns"
+              current={task.status}
+              options={(query) =>
+                TaskStatus.options
+                  .filter((s) => matchesQuery(TASK_STATUS_LABEL[s], query))
+                  .map((s) => ({ id: s, label: TASK_STATUS_LABEL[s], group: "Column", disabled: move.busy }))
+              }
+              onPick={(option) => void move.trigger(TaskStatus.parse(option.id))}
+            />
+          )}
           <button type="button" className="button button-secondary" onClick={() => editTask(task)}>
             Edit
           </button>
@@ -172,7 +170,7 @@ export function TaskPage({ taskId }: { taskId: string }) {
         )}
       </section>
 
-      {jira && <JiraIssuePanel taskId={taskId} jira={jira} fallback={task.description} />}
+      {jira && <JiraIssuePanel taskId={taskId} jira={jira} runs={view.runs} fallback={task.description} />}
 
       <section className="panel" aria-label="Results">
         <div className="panel-head">

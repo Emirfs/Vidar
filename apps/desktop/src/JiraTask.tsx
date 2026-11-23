@@ -1,26 +1,45 @@
 /**
- * A Jira task's own parts of the task page: its status and transitions, links to Jira and the AI comment
- * draft in the header, and the issue as Jira has it now (description and comments, read on open) with a
- * comment composer. Jira owns these; the service talks to Jira on each request.
+ * A Jira task's own parts of the task page: its one status control (Jira's transitions, plus the columns
+ * cockpit keeps for itself), links to Jira and the AI comment draft in the header, and the issue as Jira has
+ * it now (description and comments, read on open) with a comment composer. Jira owns these; the service
+ * talks to Jira on each request.
  */
-import type { JiraIssueDetail, TaskJira } from "@cockpit/protocol";
-import { useCallback, useEffect, useState } from "react";
+import type {
+  JiraIssueDetail,
+  JiraStatusCategory,
+  StoredRunEvent,
+  TaskJira,
+  TaskRun,
+  TaskStatus,
+} from "@cockpit/protocol";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronIcon } from "./icons.tsx";
 import { pointBelow, useJiraMove, useTransitionEntries } from "./jira.tsx";
 import { MarkdownText } from "./markdown.tsx";
-import { useMenu } from "./menu.tsx";
+import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
-import { timeAgo, useAction } from "./ui.tsx";
+import { TASK_STATUS_LABEL, timeAgo, useAction } from "./ui.tsx";
+
+/** The column each Jira status category puts a card in. */
+const JIRA_COLUMN = { new: "todo", indeterminate: "in_progress", done: "done" } as const satisfies Record<
+  JiraStatusCategory,
+  TaskStatus
+>;
+/** Columns cockpit keeps for itself: a Jira task enters and leaves them without Jira knowing. */
+const LOCAL_COLUMNS = ["backlog", "review"] as const satisfies readonly TaskStatus[];
 
 /** The header buttons of a Jira task. Refusals go to `onError`, shown with the page's other errors. */
 export function JiraTaskActions({
   taskId,
   jira,
+  column,
   onError,
 }: {
   taskId: string;
   jira: TaskJira;
+  /** The card's column on the board, which may be one cockpit keeps (Backlog, Review). */
+  column: TaskStatus;
   onError: (error: string | undefined) => void;
 }) {
   const { request } = useStore();
@@ -29,16 +48,46 @@ export function JiraTaskActions({
   const entries = useTransitionEntries();
   const jiraMove = useJiraMove();
   const [busy, setBusy] = useState<"transitions" | "done" | "draft">();
+  const jiraColumn = JIRA_COLUMN[jira.statusCategory];
+  const local = column !== jiraColumn;
 
-  const transitions = async (event: React.MouseEvent<HTMLButtonElement>) => {
+  /** Moves within cockpit only: into Backlog or Review, or back to the column Jira's status gives. */
+  const localEntries = (at: { x: number; y: number }): MenuEntry[] => [
+    ...LOCAL_COLUMNS.filter((c) => c !== column).map(
+      (c): MenuEntry => ({
+        label: `${TASK_STATUS_LABEL[c]} (cockpit only)`,
+        run: () =>
+          void request({ type: "task_move", taskId, status: c }).then((ack) => {
+            if (!ack.ok) onError(ack.error ?? "The card could not move.");
+          }),
+      }),
+    ),
+    ...(local
+      ? [
+          {
+            label: `Back to ${TASK_STATUS_LABEL[jiraColumn]} (as in Jira)`,
+            run: () => void jiraMove(taskId, jiraColumn, at, onError),
+          },
+        ]
+      : []),
+  ];
+
+  const status = async (event: React.MouseEvent<HTMLButtonElement>) => {
     const at = pointBelow(event.currentTarget);
     onError(undefined);
     setBusy("transitions");
     const ack = await request({ type: "jira_transitions", taskId });
     setBusy(undefined);
     if (!ack.ok) onError(ack.error ?? "Jira's transitions could not be read.");
-    else if (!ack.transitions?.length) onError("Jira allows no transition from this status now.");
-    else menu.at(at, entries(taskId, ack.transitions, onError));
+    const jiraEntries = ack.ok ? entries(taskId, ack.transitions ?? [], onError) : [];
+    // Jira's transitions first, then a separator and the columns cockpit keeps.
+    menu.at(at, [
+      ...(ack.ok && jiraEntries.length === 0
+        ? [{ label: "Jira allows no transition now", run: () => {} }]
+        : jiraEntries),
+      null,
+      ...localEntries(at),
+    ]);
   };
   const markDone = async (event: React.MouseEvent<HTMLButtonElement>) => {
     const at = pointBelow(event.currentTarget);
@@ -62,11 +111,11 @@ export function JiraTaskActions({
         type="button"
         className="button button-secondary jira-status-button"
         aria-haspopup="menu"
-        title="Move the issue in Jira"
+        title="Move the card: Jira's transitions, or a column cockpit keeps for itself"
         disabled={busy === "transitions"}
-        onClick={(event) => void transitions(event)}
+        onClick={(event) => void status(event)}
       >
-        {jira.status}
+        {local ? `${TASK_STATUS_LABEL[column]} · ${jira.status}` : jira.status}
         <ChevronIcon />
       </button>
       {jira.statusCategory !== "done" && (
@@ -99,14 +148,43 @@ export function JiraTaskActions({
   );
 }
 
-/** The issue as Jira has it now: read on open, again when a sync sees it change and after posting. */
+/**
+ * How many `jira_comment` calls of these runs went through, from the runs' events: rises when an agent's
+ * approved comment was posted. Live runs are loaded so their events arrive here.
+ */
+function usePostedAgentComments(runs: readonly TaskRun[]): number {
+  const { events, openRun } = useStore();
+  useEffect(() => {
+    for (const run of runs) if (["starting", "working", "waiting"].includes(run.status)) openRun(run.runId);
+  }, [runs, openRun]);
+  let posted = 0;
+  for (const run of runs) {
+    const stored: readonly StoredRunEvent[] = events.get(run.runId) ?? [];
+    const calls = new Set(
+      stored.flatMap(({ event }) =>
+        event.kind === "tool_call" && event.name === "jira_comment" ? [event.callId] : [],
+      ),
+    );
+    for (const { event } of stored)
+      if (event.kind === "tool_result" && event.ok && calls.has(event.callId)) posted++;
+  }
+  return posted;
+}
+
+/**
+ * The issue as Jira has it now: read on open, again when a sync sees it change, after posting, and when an
+ * agent's approved comment was posted by one of the task's runs.
+ */
 export function JiraIssuePanel({
   taskId,
   jira,
+  runs,
   fallback,
 }: {
   taskId: string;
   jira: TaskJira;
+  /** The task's runs: a comment drafted by one of them is read back once it is posted. */
+  runs: readonly TaskRun[];
   /** The description from the last sync, shown until Jira answers. */
   fallback: string;
 }) {
@@ -115,6 +193,8 @@ export function JiraIssuePanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [text, setText] = useState("");
+  const agentComments = usePostedAgentComments(runs);
+  const seenAgentComments = useRef(agentComments);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -130,6 +210,12 @@ export function JiraIssuePanel({
   useEffect(() => {
     void load();
   }, [load, jira.updated]);
+
+  // Only a rise: events of a run loaded later count comments that were already read.
+  useEffect(() => {
+    if (agentComments > seenAgentComments.current) void load();
+    seenAgentComments.current = agentComments;
+  }, [agentComments, load]);
 
   const post = useAction(
     () => request({ type: "jira_comment", taskId, text: text.trim() }),
