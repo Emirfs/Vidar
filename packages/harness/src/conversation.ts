@@ -1,8 +1,65 @@
 /**
- * Small rules that keep a conversation valid for every provider when it was cut short: an answer
- * stopped halfway, or tool calls whose results never arrived (stopped turn, service restart).
+ * Rules that keep a conversation valid for every provider: when it was cut short (an answer stopped
+ * halfway, tool calls whose results never arrived) and when it is rebuilt from what the service stored
+ * (a chat's rows, a run's context entries) after the service restarted or released the agent.
  */
-import type { AssistantMessage, Message, ToolCall, ToolResultMessage } from "@cockpit/llm";
+import type { AssistantMessage, Message, ToolCall, ToolResultMessage, UserMessage } from "@cockpit/llm";
+import type { ConversationChange } from "./engine.ts";
+
+/**
+ * A stored item of a conversation. `user` and `assistant` items are what people see; `context` items hold
+ * the rest of what the model saw: tool results and compactions.
+ */
+export interface ChatHistoryItem {
+  role: "user" | "assistant" | "context";
+  text: string;
+  at: string;
+  /**
+   * user: the message as the model got it, when it differs from `text` (notes in front) · assistant:
+   * the provider's full message, replayed as is (thinking, signatures, tool calls) · context: the
+   * `ConversationChange` the loop reported.
+   */
+  payload?: unknown;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+/** Our own stored payloads, checked before they are replayed: a damaged row must not break the conversation. */
+function isMessage(value: unknown): value is Message {
+  if (!isObject(value)) return false;
+  if (value.role === "user") return typeof value.content === "string" || Array.isArray(value.content);
+  if (value.role === "assistant") return Array.isArray(value.content);
+  return value.role === "toolResult" && typeof value.toolCallId === "string" && Array.isArray(value.content);
+}
+
+function isChange(value: unknown): value is ConversationChange {
+  if (!isObject(value)) return false;
+  if (value.kind === "message") return isMessage(value.message);
+  return value.kind === "compacted" && Array.isArray(value.messages) && value.messages.every(isMessage);
+}
+
+/** The conversation the model saw, rebuilt from the stored items. */
+export function toModelMessages(history: readonly ChatHistoryItem[]): Message[] {
+  let messages: Message[] = [];
+  for (const item of history) {
+    const timestamp = Date.parse(item.at);
+    const { payload } = item;
+    if (item.role === "user") {
+      const stored = isMessage(payload) && payload.role === "user" ? payload : undefined;
+      messages.push(stored ?? ({ role: "user", content: item.text, timestamp } satisfies UserMessage));
+    } else if (item.role === "assistant") {
+      // An answer kept without the provider's message (stopped by an older service) goes back as text.
+      messages.push(
+        isMessage(payload) && payload.role === "assistant" ? payload : plainAssistant(item.text, timestamp),
+      );
+    } else if (isChange(payload)) {
+      if (payload.kind === "compacted") messages = [...payload.messages];
+      else messages.push(payload.message);
+    }
+  }
+  return closeOpenToolCalls(messages);
+}
 
 /**
  * Text kept without the provider's message (a stopped answer), as an answer from a model no provider

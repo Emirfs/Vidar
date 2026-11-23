@@ -22,6 +22,8 @@ type Group = keyof typeof GROUPS;
 export const SOURCE_LABEL: Record<LedgerSource, string> = {
   cockpit: "cockpit agent",
   chat: "Chats",
+  memory: "Memory selection",
+  consult: "Consultations answered",
   "claude-code": "Claude Code",
   omp: "omp",
 };
@@ -361,40 +363,43 @@ export function SpendPage() {
         {sums.length === 0 ? (
           <p className="muted empty-line">No model calls in these days.</p>
         ) : (
-          <table className="ledger-table">
-            <thead>
-              <tr>
-                <th>{GROUPS[group]}</th>
-                <th>Calls</th>
-                <th>Input</th>
-                <th>Output</th>
-                <th>Cache</th>
-                <th>Billed</th>
-                <th>Estimated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sums.map((s) => (
-                <tr key={s.key}>
-                  <td title={s.key}>{keyLabel(s.key, group, workspace)}</td>
-                  <td>{s.calls}</td>
-                  <td>{formatTokens(s.input)}</td>
-                  <td>{formatTokens(s.output)}</td>
-                  <td>{formatTokens(s.cache)}</td>
-                  <td>{money(s.billed)}</td>
-                  <td>
-                    ≈{money(s.estimated)}
-                    {s.unpriced > 0 && (
-                      <span className="muted" title="Calls to models without a known price">
-                        {" "}
-                        +{s.unpriced} unpriced
-                      </span>
-                    )}
-                  </td>
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard to scroll it.
+          <section className="table-scroll" aria-label="Spend by group" tabIndex={0}>
+            <table className="ledger-table">
+              <thead>
+                <tr>
+                  <th>{GROUPS[group]}</th>
+                  <th>Calls</th>
+                  <th>Input</th>
+                  <th>Output</th>
+                  <th>Cache</th>
+                  <th>Billed</th>
+                  <th>Estimated</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {sums.map((s) => (
+                  <tr key={s.key}>
+                    <td title={s.key}>{keyLabel(s.key, group, workspace)}</td>
+                    <td>{s.calls}</td>
+                    <td>{formatTokens(s.input)}</td>
+                    <td>{formatTokens(s.output)}</td>
+                    <td>{formatTokens(s.cache)}</td>
+                    <td>{money(s.billed)}</td>
+                    <td>
+                      ≈{money(s.estimated)}
+                      {s.unpriced > 0 && (
+                        <span className="muted" title="Calls to models without a known price">
+                          {" "}
+                          +{s.unpriced} unpriced
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
         )}
         <p className="field-hint">
           Claude Code and omp are read from their own session logs

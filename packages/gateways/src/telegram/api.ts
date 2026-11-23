@@ -16,6 +16,8 @@ export interface TelegramUser {
   first_name: string;
   last_name?: string;
   username?: string;
+  /** getMe only: the bot's threaded mode (topics in private chats) is on in @BotFather. */
+  has_topics_enabled?: boolean;
 }
 
 export interface TelegramChat {
@@ -34,6 +36,8 @@ export interface TelegramMessage {
   from?: TelegramUser;
   text?: string;
   reply_to_message?: TelegramMessage;
+  /** The topic a message belongs to, in a chat with topics (a private chat with a threaded bot). */
+  message_thread_id?: number;
   /** A voice note recorded in Telegram (OGG/Opus). */
   voice?: TelegramFile & { duration: number; mime_type?: string };
   /** An audio file sent as music; transcribed like a voice note. */
@@ -180,7 +184,7 @@ export class TelegramApi {
   sendMessage(
     chatId: number,
     text: string,
-    options: { keyboard?: InlineKeyboard; replyTo?: number } = {},
+    options: { keyboard?: InlineKeyboard; replyTo?: number; threadId?: number } = {},
   ): Promise<TelegramMessage> {
     return this.call("sendMessage", {
       chat_id: chatId,
@@ -188,6 +192,7 @@ export class TelegramApi {
       link_preview_options: { is_disabled: true },
       ...(options.keyboard ? { reply_markup: { inline_keyboard: options.keyboard } } : {}),
       ...(options.replyTo === undefined ? {} : { reply_parameters: { message_id: options.replyTo } }),
+      ...(options.threadId === undefined ? {} : { message_thread_id: options.threadId }),
     });
   }
 
@@ -252,12 +257,39 @@ export class TelegramApi {
   }
 
   /** Sends an OGG/Opus file as a voice note. */
-  sendVoice(chatId: number, ogg: Uint8Array, options: { replyTo?: number } = {}): Promise<TelegramMessage> {
+  sendVoice(
+    chatId: number,
+    ogg: Uint8Array,
+    options: { replyTo?: number; threadId?: number } = {},
+  ): Promise<TelegramMessage> {
     const form = new FormData();
     form.set("chat_id", String(chatId));
+    if (options.threadId !== undefined) form.set("message_thread_id", String(options.threadId));
     form.set("voice", new Blob([ogg], { type: "audio/ogg" }), "voice.ogg");
     if (options.replyTo !== undefined)
       form.set("reply_parameters", JSON.stringify({ message_id: options.replyTo }));
     return this.call("sendVoice", form);
+  }
+
+  /**
+   * Opens a topic in a chat. In a private chat this needs the bot's threaded mode (@BotFather › Bot
+   * Settings › Threads Settings); without it Telegram answers 400. Returns the topic's thread id.
+   */
+  async createForumTopic(chatId: number, name: string): Promise<number> {
+    const topic = await this.call<{ message_thread_id: number }>("createForumTopic", {
+      chat_id: chatId,
+      name,
+    });
+    return topic.message_thread_id;
+  }
+
+  /** Renames a topic. "Not modified" is not an error. */
+  async editForumTopic(chatId: number, threadId: number, name: string): Promise<void> {
+    try {
+      await this.call("editForumTopic", { chat_id: chatId, message_thread_id: threadId, name });
+    } catch (error) {
+      if (error instanceof TelegramError && /not modified/i.test(error.message)) return;
+      throw error;
+    }
   }
 }

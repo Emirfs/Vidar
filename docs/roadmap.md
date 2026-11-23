@@ -245,3 +245,157 @@ schema v11 (`devices`).
    machine's own engines and folders; assignee picker on tasks; machine and person on run and task cards;
    "mine / everyone" on Runs, the Board and the conversation list.
 10. ✓ Learn notes: "How does team mode decide who may do what?", "How does a second PC run work?".
+
+## Built: Markdown everywhere and the Markdown reader (added at the user's request)
+
+Checked for real on the development machine: a throwaway service on spare ports (on a copy of the
+database, with gateways and schedules removed) answered `doc_read` for this repo's `docs/roadmap.md` over a
+WebSocket script with its canonical path, text and modification time, and refused a folder; a headless
+browser on the dev UI, pointed at that service, opened documents through Ctrl+K, followed `#anchor` and
+relative `.md` links, showed a relative image, reloaded on window focus, and measured no pane wider than its
+content box with every page in a vertical split at 1400 and 1240 pixels (panes of about 570 and 490 pixels).
+`cargo check` builds the shell with the single-instance plugin. Still to show: the installed app opening a
+double-clicked `.md`, first launch and while running.
+
+Protocol v15 (`doc_read`, `doc_asset`, the `doc` pane view).
+
+1. ✓ Run output as Markdown: the agent's messages in a run render like a chat's (headings, tables, lists,
+   code blocks with Copy); the user's own messages stay plain text. One renderer and one `.markdown` style
+   for chats, runs and documents (`apps/desktop/src/markdown.tsx`).
+2. ✓ No sideways scrolling in panes: single-column lists and pages use `minmax(0, 1fr)` so a long line
+   cannot widen them; pages fold by their pane's width (`.pane-scroll` is a CSS size container) instead of
+   the window's; prose wraps anywhere; code blocks and wide tables scroll inside their own box; the board's
+   columns wrap onto more rows in a narrow pane.
+3. ✓ Document view (`apps/desktop/src/DocView.tsx`): reader layout (about 72 characters a line), file name
+   as the tab title, path and modification time, Reload; reads again when the window gets the focus back.
+   Service side `apps/service/src/docs.ts`: files up to 5 MB, images as `data:` URLs up to 5 MB, owner only.
+4. ✓ Ctrl+K: "Open a Markdown file…" (path checked before the tab opens), "Reload documents".
+5. ✓ Desktop shell: `.md` and `.markdown` registered (role Viewer); one instance, a second launch hands its
+   files to the running window and focuses it; the UI takes waiting paths with `take_open_files` at startup
+   and on each `open-files` event. Inert in a browser and the phone app.
+6. ✓ Learn note: "How does the Markdown reader open a file?".
+
+## Built: Choosing which conversations reach Telegram and WhatsApp (added at the user's request; real-phone demo pending)
+
+The paired chat used to hear about every chat and run. Now each conversation says whether it is forwarded.
+Built and tested against the fake Telegram API with the scripted engines and model. Still to show: a real
+phone where a chat set not to forward stays quiet while its approvals still arrive.
+
+Design decision: one default shared by both gateways (the `forwarding` row of `gateways`), not one per
+platform: a conversation is either worth a message on the phone or not, whichever app the phone uses.
+Approvals and questions ignore the flag because they hold work up and can be answered remotely. Protocol
+v16, schema v13.
+
+1. ✓ `forward` on runs and chats (schema v13; existing rows stay forwarded), on `RunSummary` and
+   `ChatSummary`, changed with `run_forward` and `chat_forward` by whoever may steer the run or rename the
+   chat. New runs and chats take the default (`gateway_forward_default`, on unless turned off); chats created
+   from a gateway always start forwarded.
+2. ✓ `Gateway` sends "finished" and "answered" messages only for forwarded conversations; the gateway's own
+   chat counts as forwarded whatever its flag; approvals and questions still go out for every conversation
+   while their switch is on; task, schedule and budget items, `/runs` and `/status` are unchanged.
+3. ✓ UI: a paper plane toggle ("Send to Telegram/WhatsApp") in the pane header of a chat or run, an entry in
+   the conversation list's right-click menu, and Ctrl+K commands for the focused conversation and the
+   default, all shown only while a Telegram or WhatsApp chat is paired. Gateways page: "Forward new
+   conversations by default", and the "finished" switch relabelled "Finished runs and chat answers (for
+   conversations set to forward)".
+4. ✓ Learn note updated: "How does the Telegram gateway work?" (which conversations are forwarded).
+
+## Built: Simpler navigation and start screen (added at the user's request)
+
+The user found the UI tiring and unclear. The sidebar now holds the conversations and three places, the
+settings pages share one frame, the theme is calmer, and the composer uses chips instead of drop-downs. No
+protocol change: every existing page kind stays valid in a stored layout.
+
+Design decision: Settings is a frame around the existing page kinds, not a new `settings` page with a
+section field. A new page kind would have needed a protocol change and a layout migration, and links to
+`{ page: "accounts" }` and the others would have broken.
+
+1. ✓ Sidebar: New conversation, Search and commands, the conversation list, then Inbox (unread badge),
+   Board and Settings, kept as one small array (`NAV_ITEMS`). Runs waiting on you are pinned above the days
+   in "Waiting for you" with their count. Overview and Runs moved to Ctrl+K and the status bar. The theme
+   switch is an icon beside Settings and stays in Ctrl+K.
+2. ✓ Settings: Accounts, Telegram & WhatsApp, Schedules, Projects, Spend, Remote access and Team each render
+   inside `SettingsFrame`, with a list of sections and a one-line description of each. In a narrow pane
+   the list becomes chips above the page. The frame remembers the last section; owner-only sections stay
+   hidden from members and viewers.
+3. ✓ Theme ("quiet ledger"): neutral greys, panes as sheets on the ground with no dividers in the chrome, a
+   4px spacing scale, four type sizes, hover and current states as one and two tone steps. Shadows only
+   on what floats. The same signal hue marks live data.
+4. ✓ Composer: mode chips (Chat, cockpit agent, Claude Code, omp, with the reason as a tooltip when one
+   is unavailable), and folder and model chips that open a searchable picker (`Picker`) usable from the
+   keyboard. The model picker lists the last used model first and holds the account choice. The same
+   chips appear in a chat's composer. localStorage keys and request shapes did not change.
+5. ✓ Learn note: "How is the app's navigation organised?".
+
+## Built: ESP devices over MQTT (added at the user's request; real-board demo pending)
+
+Every item below is built and tested against a fake MQTT broker on a local port, a fake board that speaks
+the firmware's side of the envelope, the scripted model and the fake Telegram API. Not checked against the
+user's real boards: nothing was sent to them, and listening needs their keys. Still to show: a real
+field-device board online in cockpit through the public brokers, a status read, an approved write, and its
+Telegram topic answering from the phone.
+
+Design decision: cockpit speaks field-device's cloud protocol as device protocol v1, over the same public
+brokers with end-to-end AES-GCM, instead of a connection to cockpit's remote listener (ADR 0017). Protocol
+v17, schema v14 (`esp_devices`).
+
+1. ✓ `packages/devices`: own MQTT 3.1.1 client over `node:tls` (CONNECT, SUBSCRIBE, PUBLISH QoS 0, PINGREQ,
+   reconnect with backoff), connections to both brokers at once, the v1 envelope (AES-256-GCM, topic as
+   additional data) byte for byte with the Python host (tested against a vector its `seal` produced),
+   freshness (±300 s, strictly increasing `seq`, persisted across restarts), request/reply by `id` with a
+   timeout, the firmware's command list and which commands only read.
+2. ✓ `DeviceManager` (`apps/service/src/esp-devices.ts`): devices in `esp_devices`, keys in the credential
+   store under `device:<id>`; add with a key, import a field-device `devices.json` (keys straight to the
+   credential store), generate a new id and key (shown once), rename, remove, send a command; online while
+   a message arrived within 150 s, a watchdog for offline; `state.devices` and `device_event` for the
+   owner. Connects only while a device exists.
+3. ✓ Agent tools (cockpit's own engine, owner's chats): `device_list`, `device_status`, `device_command`,
+   `device_display`; reads run freely, anything else asks for approval in the app or on Telegram.
+4. ✓ Telegram topics: `createForumTopic` and `message_thread_id` in `packages/gateways`; one topic per device
+   in the paired chat, each its own gateway on the device's chat (created by the first message there, its
+   system prompt naming the device); online, offline and USB news posted there and noted in that chat.
+   Without the bot's threaded mode, news goes to the main chat with a `[label]` prefix and the Gateways
+   view says why. WhatsApp: no topics, no device news.
+5. ✓ Desktop: the store keeps `state.devices` and recent `device_event`s, and the Telegram card says when
+   device topics are unavailable.
+6. ✓ Devices page (`apps/desktop/src/DevicesPage.tsx`, owner only, in the sidebar between Board and Settings):
+   each device with a live dot, id, last seen, firmware and Wi-Fi from its last `online` event, Telegram
+   topic; add (the key in a password field, never shown back), import a `devices.json` (only from the
+   computer's own app), generate a key (shown once with a copy button and a warning to flash it), rename,
+   remove after a confirmation, "Open device chat" (`device_chat` opens the device's chat, creating an
+   empty one with the latest chat's model), "Status" (a read-only `STATUS` with its reply folded under the
+   row), recent events other than online, offline and heartbeats. An empty state explains what an ESP
+   device is. Ctrl+K: "Open Devices", "Add an ESP device…", "Open device chat: <label>". Folds to one
+   column in a narrow pane. Checked in a browser against a throwaway service with test keys, both themes and
+   a split pane.
+7. ✓ ADR 0017; `docs/devices/protocol-v1.md`; learn note "How does an ESP board talk to cockpit?".
+8. Out of scope this round: OTA updates, the camera, the arm, Wi-Fi changes and STM bootloader updates.
+
+## Built: Runs never end, and a run reads like a chat (added at the user's request)
+
+The user asked why runs could be finished at all and why a finished or restarted run could never be
+reached again, and found the boxed run view uglier than chats.
+
+1. ✓ Protocol v18: `FINAL_STATUSES` gives way to `BUSY_STATUSES`/`isBusy`; every other status takes
+   `run_send`. `run_stop` ends only a turn. `RunSummary.undoable`; worker `run_start` gains `resume`.
+2. ✓ `RunManager` keeps engines loaded while they work and ten minutes at rest, releases them on failure,
+   on service stop and after a scheduled run's turn, and resumes the run on the next message (ADR 0018).
+   Schema v15: `runs.requested_model`, `account_id`, `session`, table `run_context`.
+3. ✓ Resume per engine: Claude Code via the SDK's `resume` and its `session_id`; omp keeps its session and
+   starts with `--resume <sessionFile>`; cockpit's engine rebuilds its history from `run_context`. Runs from
+   before get their messages retold. Forwarded runs resume on their worker under the same id; sending while
+   it is offline is refused with a clear message.
+4. ✓ Tasks keep their run (a follow-up is the task's next turn), schedules release instead of finishing,
+   gateways `/runs` and `/stop` work on turns, the inbox settles asks when a turn ends.
+5. ✓ Run view in the chat design with one shared `Composer` (always shown, Stop while busy), slim pane
+   header with a status dot, raw output behind an icon, expired approval/question cards; Finish run removed.
+6. ✓ ADR 0018, learn note "How does a run work?", CONTEXT, GLOSSARY.
+7. ✓ Checked in a browser against a throwaway copy of the service's data: the run view in both themes, a
+   narrow split, and an old `done` run reading "Ready" with its composer. Sending a resumed turn against a
+   real engine was not part of that check (its network was blocked); the tests cover resume per engine.
+
+## Current: Agent workspace
+
+Track the requested capabilities, phase gates and verification in the
+[agent workspace implementation checklist](agent-workspace.md). Start with bounded delegation in the
+native harness; keep new work isolated from the running service. Existing pending exit demos stay open.

@@ -11,6 +11,8 @@ export interface FakeMessage {
   text: string;
   keyboard: InlineKeyboard;
   replyTo?: number;
+  /** The topic it was sent to; absent for the chat's main conversation. */
+  threadId?: number;
   /** How often it was edited after it was sent. */
   edits: number;
   /** The OGG bytes of a voice note the bot sent. */
@@ -26,6 +28,16 @@ export const FAKE_BOT: TelegramUser = {
 
 type Body = Record<string, unknown>;
 
+/** A method the fake answers with Telegram's error shape (`ok: false`, a code and a description). */
+class Refused extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export class FakeTelegram {
   readonly token: string;
   /** Messages the bot sent, by message id, edits applied. */
@@ -36,10 +48,15 @@ export class FakeTelegram {
   readonly calls: { method: string; body: Body }[] = [];
   /** Files the bot may download (voice notes from `sayVoice`), by file id. */
   readonly files = new Map<string, Uint8Array>();
+  /** Topics the bot opened, by thread id. */
+  readonly topics = new Map<number, { chatId: number; name: string }>();
+  /** The bot's threaded mode: off, `createForumTopic` fails like Telegram's does in a private chat. */
+  topicsEnabled = true;
   readonly #server: Server<undefined>;
   readonly #queue: TelegramUpdate[] = [];
   #nextUpdate = 1;
   #nextMessage = 1;
+  #nextThread = 900;
   #wake: (() => void) | undefined;
   #changed: (() => void) | undefined;
 
@@ -73,9 +90,18 @@ export class FakeTelegram {
     return messageId;
   }
 
-  /** Text from someone in their private chat with the bot; returns the message id. */
-  say(from: { id: number; first_name: string }, text: string, options: { replyTo?: number } = {}): number {
+  /**
+   * Text from someone in their private chat with the bot, in a topic when `threadId` is given; returns the
+   * message id.
+   */
+  say(
+    from: { id: number; first_name: string },
+    text: string,
+    options: { replyTo?: number; threadId?: number } = {},
+  ): number {
     const messageId = this.#nextMessage++;
+    // Inside a topic Telegram makes every message a reply to the topic's first message.
+    const replyTo = options.replyTo ?? options.threadId;
     this.#push({
       message: {
         message_id: messageId,
@@ -83,15 +109,10 @@ export class FakeTelegram {
         chat: { id: from.id, type: "private", first_name: from.first_name },
         from: { ...from, is_bot: false },
         text,
-        ...(options.replyTo === undefined
+        ...(options.threadId === undefined ? {} : { message_thread_id: options.threadId }),
+        ...(replyTo === undefined
           ? {}
-          : {
-              reply_to_message: {
-                message_id: options.replyTo,
-                date: 0,
-                chat: { id: from.id, type: "private" },
-              },
-            }),
+          : { reply_to_message: { message_id: replyTo, date: 0, chat: { id: from.id, type: "private" } } }),
       },
     });
     return messageId;
@@ -110,6 +131,7 @@ export class FakeTelegram {
           message_id: messageId,
           date: 0,
           chat: { id: message?.chatId ?? from.id, type: "private" },
+          ...(message?.threadId === undefined ? {} : { message_thread_id: message.threadId }),
         },
       },
     });
@@ -165,6 +187,12 @@ export class FakeTelegram {
     this.calls.push({ method, body });
     try {
       return Response.json({ ok: true, result: await this.#answer(method, body) });
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return Response.json(
+        { ok: false, error_code: error.status, description: error.message },
+        { status: error.status },
+      );
     } finally {
       this.#changed?.();
     }
@@ -181,7 +209,7 @@ export class FakeTelegram {
   async #answer(method: string, body: Body): Promise<unknown> {
     switch (method) {
       case "getMe":
-        return FAKE_BOT;
+        return { ...FAKE_BOT, has_topics_enabled: this.topicsEnabled };
       case "getUpdates": {
         const offset = Number(body.offset ?? 0);
         const timeoutMs = Math.min(Number(body.timeout ?? 0), 2) * 1000;
@@ -206,6 +234,7 @@ export class FakeTelegram {
           text: String(body.text),
           keyboard: markup?.inline_keyboard ?? [],
           ...(reply?.message_id === undefined ? {} : { replyTo: reply.message_id }),
+          ...(body.message_thread_id === undefined ? {} : { threadId: Number(body.message_thread_id) }),
           edits: 0,
         });
         return { message_id: messageId, date: 0, chat: { id: Number(body.chat_id), type: "private" } };
@@ -231,6 +260,7 @@ export class FakeTelegram {
           keyboard: [],
           edits: 0,
           voice: body.voice as Uint8Array,
+          ...(body.message_thread_id === undefined ? {} : { threadId: Number(body.message_thread_id) }),
         });
         return { message_id: messageId, date: 0, chat: { id: Number(body.chat_id), type: "private" } };
       }
@@ -240,6 +270,17 @@ export class FakeTelegram {
           ...(body.text === undefined ? {} : { text: String(body.text) }),
         });
         return true;
+      case "createForumTopic": {
+        if (!this.topicsEnabled) throw new Refused(400, "Bad Request: the chat is not a forum");
+        const threadId = this.#nextThread++;
+        this.topics.set(threadId, { chatId: Number(body.chat_id), name: String(body.name) });
+        return { message_thread_id: threadId, name: String(body.name), icon_color: 0 };
+      }
+      case "editForumTopic": {
+        const topic = this.topics.get(Number(body.message_thread_id));
+        if (topic) topic.name = String(body.name);
+        return true;
+      }
       default:
         return true;
     }

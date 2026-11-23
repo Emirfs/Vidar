@@ -12,6 +12,7 @@ import {
   type Provider,
   providerInfo,
 } from "./providers.ts";
+import { planQuota } from "./quota.ts";
 import { EventChannel, finalMessage } from "./stream.ts";
 import type {
   Account,
@@ -92,6 +93,7 @@ export function createLlm(deps: LlmDeps): Llm {
   for (const provider of deps.providers ?? builtinProviders()) catalog.set(provider.id, provider);
   /** Each local account's server, as last listed. */
   const locals = new Map<string, Provider>();
+  const loginRevision = new Map<string, number>();
   const spreadNext = new Map<string, number>();
 
   const accounts = () =>
@@ -190,6 +192,7 @@ export function createLlm(deps: LlmDeps): Llm {
       );
       return { committed: false, message, held: [{ type: "error", reason: "error", error: message }] };
     }
+    const identity = loginRevision.get(account.id);
     let credential: Credential | undefined;
     if (account.provider !== LOCAL_PROVIDER) {
       try {
@@ -217,6 +220,14 @@ export function createLlm(deps: LlmDeps): Llm {
       signal: request.signal,
       sessionId: request.sessionId,
       maxRetryDelayMs: canSwitch ? SWITCH_MAX_RETRY_DELAY_MS : ALONE_MAX_RETRY_DELAY_MS,
+      observeHeaders:
+        account.kind === "oauth" && meta.recordQuota
+          ? (headers) => {
+              if (loginRevision.get(account.id) !== identity) return;
+              const snapshot = planQuota(account.provider, headers, new Date());
+              if (snapshot) meta.recordQuota?.(account.id, snapshot);
+            }
+          : undefined,
     });
     const held: AssistantMessageEvent[] = [];
     let committed = false;
@@ -428,8 +439,12 @@ export function createLlm(deps: LlmDeps): Llm {
       const credential = await oauth.login(interaction, id);
       interaction.signal.throwIfAborted();
       await vault.save(id, credential);
+      if (existing) {
+        loginRevision.set(id, (loginRevision.get(id) ?? 0) + 1);
+        meta.recordQuota?.(id, null);
+      }
       const saved: Account = existing
-        ? { ...(find(existing.id) ?? existing), kind, needsLogin: undefined }
+        ? { ...(find(existing.id) ?? existing), kind, needsLogin: undefined, quota: undefined }
         : {
             id,
             provider,
@@ -445,6 +460,7 @@ export function createLlm(deps: LlmDeps): Llm {
     async remove(accountId) {
       await vault.delete(accountId);
       locals.delete(accountId);
+      loginRevision.delete(accountId);
       meta.remove(accountId);
     },
 

@@ -1,19 +1,19 @@
 /**
  * What a gateway says and hears, whatever the platform. The service hands every gateway each run event,
  * chat message and new inbox item; `Gateway` decides what the owner is told (approvals and questions with
- * choices, finished and failed runs and chats, task and schedule results, budgets) and what the owner's
- * messages do (`/status`, `/runs`, `/stop`, `/ask`, `/new`, plain text and voice notes to a chat of the
- * gateway's own). The platform behind it is a `Messenger` (packages/gateways): Telegram shows choices as
- * buttons and edits a growing answer in place; WhatsApp numbers the choices ("1 = Allow, 2 = Deny") and sends
- * the answer once it is done.
+ * choices, finished and failed runs and chats that are forwarded, task and schedule results, budgets) and
+ * what the owner's messages do (`/status`, `/runs`, `/stop`, `/ask`, `/new`, plain text and voice notes to a
+ * chat of the gateway's own). The platform behind it is a `Messenger` (packages/gateways): Telegram shows
+ * choices as buttons and edits a growing answer in place; WhatsApp numbers the choices ("1 = Allow, 2 =
+ * Deny") and sends the answer once it is done.
  */
 import { type Choices, excerpt, type Messenger, StreamedReply } from "@cockpit/gateways";
 import {
   type ChatMessage,
-  FINAL_STATUSES,
   type GatewayNotify,
   type InboxItem,
   type InboxKind,
+  isBusy,
   type RunEvent,
   type RunStatus,
 } from "@cockpit/protocol";
@@ -53,10 +53,23 @@ const ITEM_SWITCH: Record<InboxKind, keyof GatewayNotify | undefined> = {
   approval: undefined,
 };
 
+/** The `gateways` row of the one setting every gateway shares: whether new runs and chats are forwarded. */
+const FORWARDING_ID = "forwarding";
+
+/** Whether new runs and chats are sent to the gateways; on until the owner turns it off. */
+export function readForwardByDefault(db: ServiceDatabase): boolean {
+  const stored = (db.getGatewayConfig(FORWARDING_ID) ?? {}) as { byDefault?: unknown };
+  return stored.byDefault !== false;
+}
+
+export function saveForwardByDefault(db: ServiceDatabase, forward: boolean): void {
+  db.setGatewayConfig(FORWARDING_ID, { byDefault: forward });
+}
+
 export const COMMANDS = [
-  { command: "status", description: "Service, live runs and chats, today's spend" },
-  { command: "runs", description: "Live runs and busy chats with their ids" },
-  { command: "stop", description: "Stop a run or a chat's turn: /stop <id>" },
+  { command: "status", description: "Service, working runs and chats, today's spend" },
+  { command: "runs", description: "Runs and chats on a turn, with their ids" },
+  { command: "stop", description: "Stop the turn of a run or a chat: /stop <id>" },
   { command: "ask", description: "Write to cockpit's agent: /ask <text>" },
   { command: "new", description: "Start a new chat with the next message" },
   { command: "help", description: "What cockpit can do here" },
@@ -171,6 +184,13 @@ export interface GatewayOptions {
   save(): void;
   /** The owner's conversation, while the gateway is connected and paired. */
   messenger(): Messenger | undefined;
+  /**
+   * Makes this gateway one ESP device's topic (ADR 0017): it hears only that device's chat, reports no runs
+   * and no inbox items, and the first message written there starts the device's chat.
+   */
+  device?: { chatId(): string | undefined; startChat(text: string): string };
+  /** Chats a device topic reports: the main conversation leaves them to it. */
+  elsewhere?(chatId: string): boolean;
 }
 
 /** A choice the owner picked from buttons (Telegram). */
@@ -274,7 +294,7 @@ export class Gateway {
   // What the service reports.
 
   runEvent(runId: string, event: RunEvent): void {
-    if (!this.#options.messenger()) return;
+    if (this.#options.device || !this.#options.messenger()) return;
     switch (event.kind) {
       case "approval":
       case "question":
@@ -303,7 +323,7 @@ export class Gateway {
   }
 
   chatMessage(chatId: string, message: ChatMessage): void {
-    if (!this.#options.messenger()) return;
+    if (!this.#mine(chatId) || !this.#options.messenger()) return;
     const stream = this.#streams.get(chatId);
     const turn = this.#turns.get(chatId);
     if (message.role === "assistant" && message.text.trim()) {
@@ -343,6 +363,7 @@ export class Gateway {
   }
 
   chatStatus(chatId: string, status: RunStatus): void {
+    if (!this.#mine(chatId)) return;
     const stream = this.#streams.get(chatId);
     // A chat's agent reports `starting` and `idle` when it comes up, before the turn works.
     if (status === "working") {
@@ -350,7 +371,7 @@ export class Gateway {
       if (stream) stream.working = true;
       return;
     }
-    if (status !== "idle" && !FINAL_STATUSES.includes(status)) return;
+    if (status !== "idle" && status !== "failed") return;
     if (stream?.working) {
       this.#streams.delete(chatId);
       const answer = this.#render(stream, "(No answer.)");
@@ -358,11 +379,15 @@ export class Gateway {
         if (this.#settings.voiceReplies && stream.done) return this.#speak(stream.done);
       });
     }
-    if (FINAL_STATUSES.includes(status)) this.#settleAll("chat", chatId, "The chat stopped.");
+    if (status === "failed") this.#settleAll("chat", chatId, "The chat's turn failed.");
     const turn = this.#turns.get(chatId);
     if (!turn) return;
     this.#turns.delete(chatId);
     if (stream || !this.#settings.notify.finished || this.#services.scheduler.watches(chatId)) return;
+    // The gateway's own chat is its conversation, and a device topic's chat is that topic's: their answers
+    // come here whatever their flag says.
+    if (!this.#options.device && chatId !== this.#settings.chatId && !this.#services.chats.forwards(chatId))
+      return;
     const title = this.#services.db.getChat(chatId)?.title ?? "Chat";
     void this.send(
       turn.error
@@ -373,6 +398,7 @@ export class Gateway {
 
   /** A new inbox item: sent when its switch is on. */
   inboxItem(item: InboxItem): void {
+    if (this.#options.device) return;
     const notify = ITEM_SWITCH[item.kind];
     if (notify === undefined || !this.#settings.notify[notify]) return;
     const lines = [
@@ -489,14 +515,20 @@ export class Gateway {
 
   #runStatus(runId: string, status: RunStatus, detail?: string): void {
     const answers = this.#runAnswers.get(runId);
-    const ended = status === "idle" || FINAL_STATUSES.includes(status);
-    if (!ended) return;
+    if (isBusy(status)) return;
     this.#runAnswers.delete(runId);
-    if (FINAL_STATUSES.includes(status)) this.#settleAll("run", runId, "The run ended.");
-    if (status === "done" || status === "cancelled" || status === "interrupted") return;
+    // At rest nothing waits for an answer any more (an engine released mid-turn leaves its asks open).
+    this.#settleAll("run", runId, "The turn ended.");
+    // Stopped by the user or cut off (service stopped, worker offline): nothing to report.
+    if (status === "cancelled" || status === "interrupted") return;
     // A schedule's or a task's run is reported by that schedule's or task's inbox item.
-    const { scheduler, db } = this.#services;
-    if (!this.#settings.notify.finished || scheduler.watches(runId) || db.taskForRun(runId) !== undefined)
+    const { scheduler, db, runs } = this.#services;
+    if (
+      !this.#settings.notify.finished ||
+      !runs.forwards(runId) ||
+      scheduler.watches(runId) ||
+      db.taskForRun(runId) !== undefined
+    )
       return;
     const title = db.getRun(runId)?.title ?? "Run";
     void this.send(
@@ -622,13 +654,20 @@ export class Gateway {
     else chats.reply(target.id, itemId, answer.text);
   }
 
+  /** Whether this gateway reports a chat: a device topic its device's chat only, the main one the rest. */
+  #mine(chatId: string): boolean {
+    const { device, elsewhere } = this.#options;
+    return device ? device.chatId() === chatId : !elsewhere?.(chatId);
+  }
+
   /** Sends text to the gateway's chat (a cockpit chat), and answers with what the agent says. */
   async #converse(text: string): Promise<void> {
     const messenger = this.#options.messenger();
     if (!messenger) return;
     const { chats, db } = this.#services;
     const settings = this.#settings;
-    const chatId = this.#freshChat ? undefined : settings.chatId;
+    const device = this.#options.device;
+    const chatId = this.#freshChat ? undefined : device ? device.chatId() : settings.chatId;
     const row = chatId === undefined ? undefined : db.getChat(chatId);
     // A chat whose agent is not alive in this service is idle; the list knows the live ones.
     const current = row && {
@@ -662,24 +701,31 @@ export class Gateway {
         await chats.send({ chatId: current.id, text });
         return;
       }
-      const source = (settings.chatId ? db.getChat(settings.chatId) : undefined) ?? db.listChats(1)[0];
-      if (!source) {
-        await stream.reply.finish(
-          "No model to use yet: start one chat in cockpit first, then this chat uses the same model.",
-        );
-        return;
+      let created: string;
+      if (device) {
+        created = device.startChat(text);
+      } else {
+        const source = (settings.chatId ? db.getChat(settings.chatId) : undefined) ?? db.listChats(1)[0];
+        if (!source) {
+          await stream.reply.finish(
+            "No model to use yet: start one chat in cockpit first, then this chat uses the same model.",
+          );
+          return;
+        }
+        created = chats.create({
+          model: source.model,
+          text,
+          ...(source.accountId ? { accountId: source.accountId } : {}),
+          // What is written from the gateway is answered there, whatever the default for new chats.
+          forward: true,
+        });
+        settings.chatId = created;
+        this.#options.save();
       }
-      const created = chats.create({
-        model: source.model,
-        text,
-        ...(source.accountId ? { accountId: source.accountId } : {}),
-      });
       // The new chat started working inside `create`.
       stream.working = true;
       this.#streams.set(created, stream);
-      settings.chatId = created;
       this.#freshChat = false;
-      this.#options.save();
     } catch (error) {
       for (const [id, s] of this.#streams) if (s === stream) this.#streams.delete(id);
       await stream.reply.finish(errorText(error));
@@ -696,14 +742,14 @@ export class Gateway {
 
   #statusText(): string {
     const { runs, chats, ledger, scheduler, version, startedAt } = this.#services;
-    const live = runs.summaries().filter((r) => !FINAL_STATUSES.includes(r.status));
+    const live = runs.summaries().filter((r) => isBusy(r.status));
     const waiting = live.filter((r) => r.status === "waiting").length;
     const busyChats = chats.summaries().filter((c) => c.status !== "idle");
     const spend = ledger.spendToday();
     const next = scheduler.upcoming();
     return [
       `cockpit service ${version}, up ${duration(Date.now() - startedAt.getTime())}.`,
-      `Runs: ${live.length} live${waiting > 0 ? `, ${waiting} waiting for you` : ""}.`,
+      `Runs: ${live.length} working${waiting > 0 ? `, ${waiting} waiting for you` : ""}.`,
       `Chats: ${busyChats.length} working${busyChats.some((c) => c.status === "waiting") ? " (some wait for you)" : ""}.`,
       `Today: ${money(spend.billedUsd)} billed, ≈${money(spend.estimatedUsd)} estimated.`,
       next
@@ -714,14 +760,14 @@ export class Gateway {
 
   #runsText(): string {
     const { runs, chats } = this.#services;
-    const live = runs.summaries().filter((r) => !FINAL_STATUSES.includes(r.status));
+    const live = runs.summaries().filter((r) => isBusy(r.status));
     const busy = chats.summaries().filter((c) => c.status !== "idle");
-    if (live.length === 0 && busy.length === 0) return "No live runs and no busy chats.";
+    if (live.length === 0 && busy.length === 0) return "No run or chat is on a turn.";
     const lines = [
       ...live.map((r) => `${shortId(r.id)} · ${r.status} · ${r.title} · ${this.#folder(r.cwd)}`),
       ...busy.map((c) => `${shortId(c.id)} · chat ${c.status} · ${c.title}`),
     ];
-    return `${lines.join("\n")}\n\n/stop <id> stops one.`;
+    return `${lines.join("\n")}\n\n/stop <id> stops one's turn.`;
   }
 
   async #stopCommand(prefix: string): Promise<string> {
@@ -731,7 +777,7 @@ export class Gateway {
     const matches = [
       ...runs
         .summaries()
-        .filter((r) => !FINAL_STATUSES.includes(r.status) && r.id.startsWith(key))
+        .filter((r) => isBusy(r.status) && r.id.startsWith(key))
         .map((r) => ({ kind: "run" as const, id: r.id, title: r.title })),
       ...chats
         .summaries()
@@ -739,7 +785,7 @@ export class Gateway {
         .map((c) => ({ kind: "chat" as const, id: c.id, title: c.title })),
     ];
     const [match] = matches;
-    if (!match) return `No live run or busy chat has an id starting with ${prefix}.`;
+    if (!match) return `No run or chat on a turn has an id starting with ${prefix}.`;
     if (matches.length > 1) return `${matches.length} match ${prefix}; give more of the id.`;
     try {
       if (match.kind === "run") await runs.stop(match.id);
@@ -747,6 +793,6 @@ export class Gateway {
     } catch (error) {
       return errorText(error);
     }
-    return `Stopped ${match.kind} "${match.title}".`;
+    return `Stopped the turn of ${match.kind} "${match.title}".`;
   }
 }

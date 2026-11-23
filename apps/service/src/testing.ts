@@ -1,10 +1,10 @@
 /** Fakes and a WebSocket client for the service's tests: engines, accounts and models without real agents. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Engine, RunSink } from "@cockpit/engines";
+import type { Engine, RunSink, RunStart } from "@cockpit/engines";
 import type { Account, AssistantMessage, CallRequest, Llm, ModelCall } from "@cockpit/llm";
 import { memorySecretStore } from "@cockpit/llm";
-import { PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
+import { PROTOCOL_VERSION, type RunEvent, type ServiceMessage } from "@cockpit/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { Ledger } from "./ledger.ts";
 import { type RunningService, type ServiceOptions, startService } from "./server.ts";
@@ -27,8 +27,13 @@ export function startTestService(
   db: ServiceDatabase,
   dir: string,
   model: FakeModel,
-  options: Pick<ServiceOptions, "telegram" | "whatsapp" | "voice" | "remote" | "machines"> & {
+  options: Pick<
+    ServiceOptions,
+    "telegram" | "whatsapp" | "voice" | "remote" | "machines" | "devices" | "runs"
+  > & {
     secrets?: ServiceOptions["secrets"];
+    /** Where the fake engines record every start, resumes included. */
+    starts?: RunStart[];
   } = {},
 ): { service: RunningService; ledger: Ledger } {
   const accounts = fakeLlm(model);
@@ -40,7 +45,8 @@ export function startTestService(
     port: 0,
     db,
     version: "0.0.0-test",
-    engines: [fakeEngine(), askingEngine()],
+    engines: [fakeEngine(options.starts), askingEngine(options.starts)],
+    ...(options.runs ? { runs: options.runs } : {}),
     projectRoots: [],
     llm: ledger.meter(accounts),
     homeDir: dir,
@@ -52,6 +58,7 @@ export function startTestService(
     // No real cloudflared or Tailscale is looked for or run in a test.
     remote: options.remote ?? { tunnels: { cloudflared: null, tailscale: null } },
     ...(options.machines ? { machines: options.machines } : {}),
+    ...(options.devices ? { devices: options.devices } : {}),
     // Without stubs, voice finds nothing: no real PowerShell, ffmpeg or whisper runs in a test.
     voice: options.voice ?? { platform: "linux", which: () => null },
   });
@@ -62,33 +69,40 @@ export function startTestService(
  * A scripted engine: every prompt asks for one approval, then answers "ok" after it is granted.
  * Lets the tests drive the full run lifecycle without a real agent.
  */
-export function fakeEngine(): Engine {
+export function fakeEngine(starts: RunStart[] = []): Engine {
   return {
     id: "claude",
     label: "Fake",
     available: async () => ({ ok: true, version: "test" }),
     start(run, sink: RunSink) {
-      let turn = 0;
+      starts.push(run);
+      // A resumed run counts its turns on, like the real engines.
+      let turn = run.resume?.turns ?? 0;
+      let stopped = false;
+      const emit = (event: RunEvent) => {
+        if (!stopped) sink.emit(event);
+      };
       const ask = () => {
         turn++;
-        sink.emit({ kind: "status", status: "working" });
-        sink.emit({ kind: "approval", approvalId: `a${turn}`, tool: "Bash", summary: "echo hi", input: {} });
-        sink.emit({ kind: "status", status: "waiting" });
+        emit({ kind: "status", status: "working" });
+        emit({ kind: "approval", approvalId: `a${turn}`, tool: "Bash", summary: "echo hi", input: {} });
+        emit({ kind: "status", status: "waiting" });
       };
       queueMicrotask(() => {
-        sink.emit({ kind: "status", status: "starting" });
+        emit({ kind: "status", status: "starting" });
+        sink.session?.(`session-${run.runId}`);
         ask();
       });
       return {
         send: () => ask(),
         answer: (approvalId, decision) => {
-          sink.emit({ kind: "approval_resolved", approvalId, allowed: decision.allow });
-          sink.emit({
+          emit({ kind: "approval_resolved", approvalId, allowed: decision.allow });
+          emit({
             kind: "message",
             role: "assistant",
             text: decision.allow ? `ok in ${run.cwd}` : "denied",
           });
-          sink.emit({
+          emit({
             kind: "usage",
             model: "fake-1",
             inputTokens: 10,
@@ -98,9 +112,12 @@ export function fakeEngine(): Engine {
             costUsd: 0.01,
             costIsEstimate: true,
           });
-          sink.emit({ kind: "status", status: "idle" });
+          emit({ kind: "status", status: "idle" });
         },
-        stop: async () => sink.emit({ kind: "status", status: "done" }),
+        // Ends the engine silently: the service decides the run's status.
+        stop: async () => {
+          stopped = true;
+        },
       };
     },
   };
@@ -110,12 +127,13 @@ export function fakeEngine(): Engine {
  * A scripted engine with questions and checkpoints, like cockpit's own: it asks one question, and the
  * answer ends the turn with a checkpoint that `undo` can take back once.
  */
-export function askingEngine(): Engine {
+export function askingEngine(starts: RunStart[] = []): Engine {
   return {
     id: "cockpit",
     label: "Fake cockpit",
     available: async () => ({ ok: true }),
-    start(_run, sink: RunSink) {
+    start(run, sink: RunSink) {
+      starts.push(run);
       let undone = false;
       queueMicrotask(() => {
         sink.emit({ kind: "status", status: "starting" });
@@ -148,7 +166,7 @@ export function askingEngine(): Engine {
           undone = true;
           sink.emit({ kind: "checkpoint_undone", checkpointId });
         },
-        stop: async () => sink.emit({ kind: "status", status: "done" }),
+        stop: async () => {},
       };
     },
   };
@@ -169,7 +187,19 @@ export function fakeLlm(model: FakeModel): Llm {
     accounts: () => accounts,
     models: async () => [],
     addApiKey: unsupported,
-    addLocal: unsupported,
+    async addLocal(params) {
+      const account: Account = {
+        id: `acc-${accounts.length + 1}`,
+        provider: "local",
+        kind: "local",
+        label: params.label,
+        baseUrl: params.baseUrl,
+        order: accounts.length,
+        createdAt: new Date().toISOString(),
+      };
+      accounts.push(account);
+      return account;
+    },
     async login(params, interaction) {
       interaction.notify({ type: "auth_url", url: "https://example.com/authorize" });
       const code = await interaction.prompt({ type: "manual_code", message: "Paste the code" });

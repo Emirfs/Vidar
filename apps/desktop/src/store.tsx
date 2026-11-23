@@ -2,6 +2,7 @@ import {
   type Ack,
   type ChatMessage,
   type ClientRequest,
+  type DeviceEvent,
   type LedgerReport,
   type LoginEvent,
   type ModelView,
@@ -48,6 +49,8 @@ export interface ServiceStore {
   logins: ReadonlyMap<string, LoginState>;
   /** The last ledger report this window asked for (`ledger_query`). */
   ledger?: LedgerReport;
+  /** Recent events of each ESP device since this window connected, newest last (heartbeats included). */
+  deviceEvents: ReadonlyMap<string, readonly DeviceEvent[]>;
   request(request: Request): Promise<Ack>;
   /** Loads a run's history once and keeps it current from then on. */
   openRun(runId: string): void;
@@ -67,6 +70,8 @@ const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
 /** Raw lines kept per run in the drawer. */
 const RAW_LIMIT = 2_000;
+/** Events kept per device. */
+const DEVICE_EVENT_LIMIT = 50;
 
 const Context = createContext<ServiceStore | undefined>(undefined);
 
@@ -94,6 +99,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [models, setModels] = useState<readonly ModelView[]>([]);
   const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
   const [ledger, setLedger] = useState<LedgerReport>();
+  const [deviceEvents, setDeviceEvents] = useState<ReadonlyMap<string, readonly DeviceEvent[]>>(new Map());
   const [generation, setGeneration] = useState(0);
 
   const socket = useRef<WebSocket | undefined>(undefined);
@@ -246,6 +252,14 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
           case "call_event":
             for (const listener of callListeners.current) listener(message);
             break;
+          case "device_event":
+            setDeviceEvents((map) =>
+              new Map(map).set(message.deviceId, [
+                ...(map.get(message.deviceId) ?? []).slice(-(DEVICE_EVENT_LIMIT - 1)),
+                message.event,
+              ]),
+            );
+            break;
         }
       };
       ws.onclose = () => {
@@ -326,6 +340,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         models,
         logins,
         ledger,
+        deviceEvents,
         request,
         openRun,
         openChat,

@@ -3,17 +3,25 @@
  * Layout changes go through `Workspace` callbacks; the shell owns the state and the keys.
  */
 import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@cockpit/protocol";
+import { isBusy } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
+import { AppearancePage } from "./AppearancePage.tsx";
 import { BoardPage } from "./BoardPage.tsx";
-import { ChatPane, NewConversation } from "./Conversations.tsx";
+import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
+import { DevicesPage } from "./DevicesPage.tsx";
+import { DocPane } from "./DocView.tsx";
+import { docFolder, docName } from "./docPath.ts";
 import { GatewaysPage } from "./GatewaysPage.tsx";
 import { InboxPage } from "./InboxPage.tsx";
 import {
+  AppearanceIcon,
   AutopilotIcon,
   BoardIcon,
   ChatIcon,
+  ChipIcon,
   CloseIcon,
+  DocIcon,
   FolderIcon,
   GatewayIcon,
   InboxIcon,
@@ -29,19 +37,24 @@ import {
   SplitDownIcon,
   SplitRightIcon,
   TeamIcon,
+  TerminalIcon,
   ZoomIcon,
 } from "./icons.tsx";
 import { IconButton, Keys } from "./keys.tsx";
 import { leaves, type SplitPath } from "./layout.ts";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
+import { NotebookPage } from "./NotebookPage.tsx";
+import { MemoryPage } from "./MemoryPage.tsx";
 import { Overview } from "./Overview.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
 import { RemotePage } from "./RemotePage.tsx";
 import { RunsPage } from "./RunsPage.tsx";
 import { RunView } from "./RunView.tsx";
 import { SchedulesPage } from "./SchedulesPage.tsx";
+import { SettingsFrame, type SettingsPage } from "./Settings.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
+import { useShortcut } from "./shortcuts.ts";
 import { type Connection, useStore } from "./store.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
@@ -52,6 +65,7 @@ import {
   formatTokens,
   needsYou,
   runPlace,
+  STATUS_LABEL,
   StatusMark,
   TASK_STATUS_LABEL,
 } from "./ui.tsx";
@@ -85,7 +99,7 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
         title: run.title,
         icon: <RunsIcon />,
         status: run.status,
-        meta: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}`,
+        meta: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}${run.model ? ` · ${run.model}` : ""} · ${formatTokens(run.inputTokens + run.outputTokens)} tokens · ${formatCost(run)}`,
       };
     }
     case "overview":
@@ -101,27 +115,41 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
     case "schedules":
       return { title: "Schedules", icon: <AutopilotIcon /> };
     case "gateways":
-      return { title: "Gateways", icon: <GatewayIcon /> };
+      return { title: "Telegram & WhatsApp", icon: <GatewayIcon /> };
     case "board":
       return { title: "Board", icon: <BoardIcon /> };
     case "inbox":
       return { title: "Inbox", icon: <InboxIcon /> };
+    case "notebook":
+      return { title: "Notebook", icon: <DocIcon /> };
+    case "memory":
+      return { title: "Memory", icon: <DocIcon /> };
     case "remote":
       return { title: "Remote access", icon: <RemoteIcon /> };
     case "team":
       return { title: "Team", icon: <TeamIcon /> };
+    case "appearance":
+      return { title: "Appearance", icon: <AppearanceIcon /> };
+    case "devices":
+      return { title: "Devices", icon: <ChipIcon /> };
     case "task": {
       const task = workspace?.tasks.find((t) => t.task.id === view.taskId);
       const run = task?.runs[0];
       return {
         title: task?.task.title ?? "Task",
         icon: <BoardIcon />,
-        ...(run && run.status !== "idle" && run.status !== "done" ? { status: run.status } : {}),
+        ...(run && isBusy(run.status) ? { status: run.status } : {}),
         ...(task
           ? { meta: `${ENGINE_LABEL[task.task.engine]} · ${TASK_STATUS_LABEL[task.task.status]}` }
           : {}),
       };
     }
+    case "doc":
+      return {
+        title: docName(view.path),
+        icon: <DocIcon />,
+        meta: folderLabel(docFolder(view.path), workspace?.homeDir),
+      };
   }
 }
 
@@ -136,95 +164,136 @@ function tabStatus(tab: LayoutTab, workspace: WorkspaceState | undefined): RunSt
   return status;
 }
 
-function RunPane({ runId }: { runId: string }) {
-  const [rawOpen, setRawOpen] = useState(false);
+/** A run fills its pane like a chat; its thread scrolls by itself, so the pane does not. */
+function RunPane({
+  runId,
+  rawOpen,
+  onToggleRaw,
+}: {
+  runId: string;
+  rawOpen: boolean;
+  onToggleRaw: () => void;
+}) {
   return (
-    <div className="pane-scroll pane-run">
-      <RunView runId={runId} rawOpen={rawOpen} onToggleRaw={() => setRawOpen((open) => !open)} />
+    <div className="pane-run">
+      <RunView runId={runId} rawOpen={rawOpen} onToggleRaw={onToggleRaw} />
     </div>
   );
 }
 
-function PaneBody({ view }: { view: PaneView }) {
+/** A page that scrolls inside its pane; the `pane` container its layout folds by. */
+const Page = ({ children }: { children: ReactNode }) => (
+  <div className="pane-scroll pane-page">{children}</div>
+);
+
+function SettingsBody({ page }: { page: SettingsPage }) {
+  const { workspace } = useStore();
+  const owner = (workspace?.team.me.role ?? "owner") === "owner";
+  const body =
+    page === "accounts" ? (
+      <AccountsPage />
+    ) : page === "gateways" ? (
+      <GatewaysPage />
+    ) : page === "schedules" ? (
+      <SchedulesPage />
+    ) : page === "projects" ? (
+      <ProjectsPage />
+    ) : page === "spend" ? (
+      <SpendPage />
+    ) : page === "remote" ? (
+      <RemotePage />
+    ) : page === "appearance" ? (
+      <AppearancePage />
+    ) : (
+      <TeamPage />
+    );
+  return (
+    <Page>
+      <SettingsFrame page={page} owner={owner}>
+        {body}
+      </SettingsFrame>
+    </Page>
+  );
+}
+
+function PaneBody({
+  paneId,
+  view,
+  rawOpen,
+  onToggleRaw,
+}: {
+  paneId: string;
+  view: PaneView;
+  /** A run pane's raw engine output, switched from the pane header. */
+  rawOpen: boolean;
+  onToggleRaw: () => void;
+}) {
   switch (view.page) {
+    case "accounts":
+    case "gateways":
+    case "schedules":
+    case "projects":
+    case "spend":
+    case "remote":
+    case "team":
+    case "appearance":
+      return <SettingsBody page={view.page} />;
     case "new":
       return <NewConversation />;
     case "chat":
       return <ChatPane chatId={view.chatId} />;
     case "run":
-      return <RunPane runId={view.runId} />;
+      return <RunPane runId={view.runId} rawOpen={rawOpen} onToggleRaw={onToggleRaw} />;
     case "overview":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <Overview />
-        </div>
+        </Page>
       );
     case "runs":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <RunsPage />
-        </div>
-      );
-    case "projects":
-      return (
-        <div className="pane-scroll pane-page">
-          <ProjectsPage />
-        </div>
-      );
-    case "accounts":
-      return (
-        <div className="pane-scroll pane-page">
-          <AccountsPage />
-        </div>
-      );
-    case "spend":
-      return (
-        <div className="pane-scroll pane-page">
-          <SpendPage />
-        </div>
-      );
-    case "schedules":
-      return (
-        <div className="pane-scroll pane-page">
-          <SchedulesPage />
-        </div>
-      );
-    case "gateways":
-      return (
-        <div className="pane-scroll pane-page">
-          <GatewaysPage />
-        </div>
+        </Page>
       );
     case "board":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <BoardPage />
-        </div>
+        </Page>
+      );
+    case "notebook":
+      return (
+        <Page>
+          <NotebookPage paneId={paneId} />
+        </Page>
+      );
+    case "memory":
+      return (
+        <Page>
+          <MemoryPage />
+        </Page>
       );
     case "inbox":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <InboxPage />
-        </div>
+        </Page>
       );
-    case "remote":
+    case "devices":
       return (
-        <div className="pane-scroll pane-page">
-          <RemotePage />
-        </div>
-      );
-    case "team":
-      return (
-        <div className="pane-scroll pane-page">
-          <TeamPage />
-        </div>
+        <Page>
+          <DevicesPage />
+        </Page>
       );
     case "task":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <TaskPage taskId={view.taskId} />
-        </div>
+        </Page>
       );
+    case "doc":
+      return <DocPane path={view.path} />;
   }
 }
 
@@ -270,7 +339,16 @@ function Pane({
   const menu = useMenu();
   const [drop, setDrop] = useState<Exclude<Placement, "tab">>();
   const multiple = !single || zoomed;
+  // Which run's raw output is open: switching the pane to another run closes it.
+  const [rawRunId, setRawRunId] = useState<string>();
+  const runId = leaf.view.page === "run" ? leaf.view.runId : undefined;
+  const rawOpen = runId !== undefined && rawRunId === runId;
+  const toggleRaw = () => setRawRunId(rawOpen ? undefined : runId);
 
+  const closeKeys = useShortcut("close-pane");
+  const zoomKeys = useShortcut("zoom");
+  const splitRightKeys = useShortcut("split-right");
+  const splitDownKeys = useShortcut("split-down");
   const entries: MenuEntry[] = [
     {
       label: "Split right",
@@ -289,14 +367,14 @@ function Pane({
           {
             label: zoomed ? "Restore panes" : "Zoom pane",
             icon: <ZoomIcon />,
-            combo: "mod+shift+enter",
+            combo: zoomKeys,
             run: () => actions.zoom(tab, leaf.id),
           },
           { label: "Move to new tab", icon: <NewTabIcon />, run: () => actions.toTab(tab, leaf.id) },
         ]
       : []),
     null,
-    { label: "Close pane", icon: <CloseIcon />, combo: CLOSE_COMBO, run: () => actions.close(tab, leaf.id) },
+    { label: "Close pane", icon: <CloseIcon />, combo: closeKeys, run: () => actions.close(tab, leaf.id) },
   ];
 
   // Keys go where the focus is, like in a terminal: a pane that becomes focused (by a shortcut, a
@@ -350,16 +428,36 @@ function Pane({
           if (multiple && !(event.target as HTMLElement).closest("button")) actions.zoom(tab, leaf.id);
         }}
       >
-        <span className="pane-icon">{info.status ? <StatusMark status={info.status} /> : info.icon}</span>
+        <span className="pane-icon">{info.icon}</span>
         <span className="pane-title">{info.title}</span>
+        {info.status && (
+          <span className="pane-status" data-status={info.status}>
+            <StatusMark status={info.status} />
+            {STATUS_LABEL[info.status]}
+          </span>
+        )}
         {info.meta && <span className="pane-meta">{info.meta}</span>}
         <div className="pane-actions">
-          <IconButton label="Split right" combo="mod+d" onClick={() => actions.split(tab, leaf.id, "row")}>
+          {runId !== undefined && (
+            <IconButton
+              label={rawOpen ? "Hide raw engine output" : "Raw engine output"}
+              pressed={rawOpen}
+              onClick={toggleRaw}
+            >
+              <TerminalIcon />
+            </IconButton>
+          )}
+          <ForwardButton view={leaf.view} />
+          <IconButton
+            label="Split right"
+            combo={splitRightKeys}
+            onClick={() => actions.split(tab, leaf.id, "row")}
+          >
             <SplitRightIcon />
           </IconButton>
           <IconButton
             label="Split down"
-            combo="mod+shift+d"
+            combo={splitDownKeys}
             onClick={() => actions.split(tab, leaf.id, "column")}
           >
             <SplitDownIcon />
@@ -367,21 +465,21 @@ function Pane({
           {multiple ? (
             <IconButton
               label={zoomed ? "Restore panes" : "Zoom pane"}
-              combo="mod+shift+enter"
+              combo={zoomKeys}
               pressed={zoomed}
               onClick={() => actions.zoom(tab, leaf.id)}
             >
               <ZoomIcon />
             </IconButton>
           ) : null}
-          <IconButton label="Close pane" combo={CLOSE_COMBO} onClick={() => actions.close(tab, leaf.id)}>
+          <IconButton label="Close pane" combo={closeKeys} onClick={() => actions.close(tab, leaf.id)}>
             <CloseIcon />
           </IconButton>
         </div>
       </header>
       <div className="pane-body">
         <NavContext.Provider value={actions.navFor(tab, leaf)}>
-          <PaneBody view={leaf.view} />
+          <PaneBody paneId={leaf.id} view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
         </NavContext.Provider>
       </div>
       {drop && <div className="drop-zone" data-place={drop} aria-hidden="true" />}
@@ -484,11 +582,6 @@ export function TabBody({ tab, actions, narrow }: { tab: LayoutTab; actions: Pan
   );
 }
 
-/** Tauri lets the app have Ctrl+T/W; a browser keeps them, so the web build shows the Alt variants. */
-export const IN_TAURI = "__TAURI_INTERNALS__" in window;
-export const NEW_TAB_COMBO = IN_TAURI ? "mod+t" : "alt+t";
-export const CLOSE_COMBO = IN_TAURI ? "mod+w" : "alt+w";
-
 export function TabBar({
   tabs,
   activeId,
@@ -517,6 +610,10 @@ export function TabBar({
   const dragged = useRef<string | undefined>(undefined);
   const menu = useMenu();
   const [dropping, setDropping] = useState(false);
+  const sidebarKeys = useShortcut("sidebar");
+  const newTabKeys = useShortcut("new-tab");
+  const splitRightKeys = useShortcut("split-right");
+  const splitDownKeys = useShortcut("split-down");
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: dropping a conversation here and double-clicking are mouse shortcuts for "New tab".
     <div
@@ -543,7 +640,7 @@ export function TabBar({
       }}
     >
       {!sidebarOpen && (
-        <IconButton label="Show sidebar" combo="mod+b" onClick={onToggleSidebar}>
+        <IconButton label="Show sidebar" combo={sidebarKeys} onClick={onToggleSidebar}>
           <SidebarIcon />
         </IconButton>
       )}
@@ -576,7 +673,7 @@ export function TabBar({
                 if (event.button === 1) onClose(tab.id);
               }}
               onContextMenu={menu.onContextMenu([
-                { label: "New tab", icon: <PlusIcon />, combo: NEW_TAB_COMBO, run: () => onNew() },
+                { label: "New tab", icon: <PlusIcon />, combo: newTabKeys, run: () => onNew() },
                 null,
                 { label: "Close tab", icon: <CloseIcon />, run: () => onClose(tab.id) },
                 ...(tabs.length > 1
@@ -605,14 +702,14 @@ export function TabBar({
           );
         })}
       </div>
-      <IconButton label="New tab" combo={NEW_TAB_COMBO} onClick={() => onNew()}>
+      <IconButton label="New tab" combo={newTabKeys} onClick={() => onNew()}>
         <PlusIcon />
       </IconButton>
       <div className="tabbar-actions">
-        <IconButton label="Split right" combo="mod+d" onClick={() => onSplit("row")}>
+        <IconButton label="Split right" combo={splitRightKeys} onClick={() => onSplit("row")}>
           <SplitRightIcon />
         </IconButton>
-        <IconButton label="Split down" combo="mod+shift+d" onClick={() => onSplit("column")}>
+        <IconButton label="Split down" combo={splitDownKeys} onClick={() => onSplit("column")}>
           <SplitDownIcon />
         </IconButton>
       </div>
@@ -641,10 +738,12 @@ export function StatusBar({
   onOpenSpend: () => void;
 }) {
   const { connection, workspace } = useStore();
+  const paletteKeys = useShortcut("palette");
+  const splitKeys = useShortcut("split-right");
+  const moveKeys = useShortcut("focus-right");
   const runs = workspace?.runs ?? [];
-  const waiting = runs.filter((r) => r.status === "waiting").length;
-  const working = runs.filter((r) => r.status === "working" || r.status === "starting").length;
-  const yourTurn = runs.filter(needsYou).length - waiting;
+  const waiting = runs.filter(needsYou).length;
+  const working = runs.filter((r) => isBusy(r.status) && !needsYou(r)).length;
   const budgets = workspace?.budgets ?? [];
   const budgetState = budgets.some((b) => b.state === "reached")
     ? "reached"
@@ -664,10 +763,9 @@ export function StatusBar({
         {waiting > 0 && (
           <>
             {" "}
-            · <StatusMark status="waiting" /> {waiting} need approval
+            · <StatusMark status="waiting" /> {waiting} need you
           </>
         )}
-        {yourTurn > 0 && ` · ${yourTurn} your turn`}
       </button>
       <button
         type="button"
@@ -684,9 +782,9 @@ export function StatusBar({
         Tab {tabIndex + 1}/{tabCount} · {paneCount} {paneCount === 1 ? "pane" : "panes"}
       </span>
       <span className="status-item status-hints">
-        <Keys combo="mod+k" /> Commands
-        <Keys combo="mod+d" /> Split
-        <Keys combo="alt+arrowright" /> Move
+        <Keys combo={paletteKeys} /> Commands
+        <Keys combo={splitKeys} /> Split
+        <Keys combo={moveKeys} /> Move
       </span>
     </footer>
   );

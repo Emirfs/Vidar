@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
-import { type AccountView, OWNER_USER_ID } from "@cockpit/protocol";
+import { type AccountView, DEFAULT_PREFERENCES, OWNER_USER_ID } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
@@ -293,6 +293,8 @@ test("viewers change nothing, members manage no team, and team changes come only
     { type: "budget_set", budget: { id: "b", scope: { kind: "total" }, dailyUsd: 1, action: "alert" } },
     { type: "schedule_run_now", scheduleId: "s" },
     { type: "project_add", path: dir },
+    { type: "doc_read", path: dir },
+    { type: "doc_asset", path: dir },
   ])
     expect(await ana.client.request(request)).toMatchObject(ownerOnly);
 
@@ -320,7 +322,7 @@ test("viewers change nothing, members manage no team, and team changes come only
   expect(owner.remote.devices.map((d) => d.userId).sort()).toEqual([OWNER_USER_ID, vic.userId].sort());
 });
 
-test("members use only the accounts the owner shares", async () => {
+test("members cannot charge subscription logins, but may use and lose access to shared local capacity", async () => {
   const { local, invite } = await team();
   const ana = await invite("Ana", "member");
   const loginId = (await local.request({ type: "account_login", provider: "anthropic", label: "Work" }))
@@ -345,10 +347,30 @@ test("members use only the accounts the owner shares", async () => {
   });
   expect((await ana.client.next("state")).state.accounts).toEqual([]);
 
-  expect(await local.request({ type: "account_share", accountId, shared: true })).toMatchObject({ ok: true });
+  expect(await local.request({ type: "account_share", accountId, shared: true })).toMatchObject({
+    ok: false,
+  });
+  expect(await ana.client.request(create)).toMatchObject({ ok: false });
+
+  const added = await local.request({
+    type: "account_add_local",
+    label: "Team inference",
+    baseUrl: "http://localhost:11434/v1",
+  });
+  expect(added.ok).toBe(true);
+  const localAccount = (
+    await local.next("state", (s) => s.state.accounts.some((a) => a.kind === "local"))
+  ).state.accounts.find((a) => a.kind === "local");
+  if (!localAccount) throw new Error("No local account");
+  db.accounts.upsert(localAccount);
+  const setShared = (shared: boolean) =>
+    local.request({ type: "account_share", accountId: localAccount.id, shared });
+  expect(await setShared(true)).toMatchObject({ ok: true });
   const shared = (await ana.client.next("state", (s) => s.state.accounts.length === 1)).state.accounts;
-  expect(shared[0]).toMatchObject({ id: accountId, shared: true });
-  expect(await ana.client.request(create)).toMatchObject({ ok: true });
+  expect(shared[0]).toMatchObject({ id: localAccount.id, shared: true });
+  expect(await ana.client.request({ ...create, accountId: localAccount.id })).toMatchObject({ ok: true });
+  expect(await setShared(false)).toMatchObject({ ok: true });
+  expect(await ana.client.request({ ...create, accountId: localAccount.id })).toMatchObject({ ok: false });
 });
 
 test("each user's spend is their own; the owner sees everyone's by user", async () => {
@@ -378,4 +400,243 @@ test("each user's spend is their own; the owner sees everyone's by user", async 
   ).toMatchObject({ ok: true });
   const budgets = (await ana.client.next("state", (s) => s.state.budgets.length === 1)).state.budgets;
   expect(budgets[0]).toMatchObject({ budget: { id: "ana" }, spentUsd: 0.01 });
+});
+
+test("project rooms deliver only to chosen members, and removal revokes access and authored messages", async () => {
+  const { local, invite } = await team();
+  const ana = await invite("Ana", "member");
+  const bo = await invite("Bo", "member");
+  const cy = await invite("Cy", "member");
+  const projectId = (await local.request({ type: "project_add", path: dir })).createdId as string;
+  const read = async (client: Client) => (await client.request({ type: "room_read", projectId })).room;
+  const notMember = { ok: false, error: "You are not a member of this project room." };
+
+  expect(await ana.client.request({ type: "room_read", projectId })).toMatchObject(notMember);
+  expect(
+    await ana.client.request({ type: "room_membership", projectId, userId: ana.userId, join: true }),
+  ).toMatchObject({ ok: false });
+  for (const userId of [ana.userId, bo.userId])
+    expect(await local.request({ type: "room_membership", projectId, userId, join: true })).toMatchObject({
+      ok: true,
+    });
+  expect(
+    await local.request({ type: "room_membership", projectId, userId: OWNER_USER_ID, join: false }),
+  ).toMatchObject({ ok: false, error: "The room owner cannot be removed." });
+
+  const post = {
+    projectId,
+    kind: "message",
+    text: "Bo, the review is ready.",
+    recipients: [bo.userId],
+  } as const;
+  expect(
+    await ana.client.request({ type: "room_send", post: { ...post, recipients: [cy.userId] } }),
+  ).toMatchObject({
+    ok: false,
+    error: "Every recipient must be a member of this project room.",
+  });
+  expect(await cy.client.request({ type: "room_send", post })).toMatchObject(notMember);
+  const bumped = bo.client.next("state", (s) => (s.state.team.roomRevision ?? 0) > 0);
+  expect(await ana.client.request({ type: "room_send", post })).toMatchObject({ ok: true });
+  await bumped;
+  expect((await read(bo.client))?.posts).toEqual([
+    expect.objectContaining({ sender: ana.userId, recipients: [bo.userId], text: post.text }),
+  ]);
+  // The owner is a member but not a recipient; the third person is not a member.
+  expect((await read(local))?.posts).toEqual([]);
+  expect(await cy.client.request({ type: "room_read", projectId })).toMatchObject(notMember);
+
+  // A shared task must be a board task of this project.
+  const task = {
+    id: "room-task",
+    title: "Ship it",
+    description: "",
+    engine: "cockpit",
+    model: "fake/echo-1",
+    status: "todo",
+    priority: "normal",
+    labels: [],
+    cwd: dir,
+  };
+  expect(await ana.client.request({ type: "task_set", task })).toMatchObject({ ok: true });
+  const share = {
+    ...post,
+    kind: "task",
+    recipients: [OWNER_USER_ID, bo.userId],
+    text: "Take this one",
+  } as const;
+  expect(
+    await ana.client.request({ type: "room_send", post: { ...share, taskId: "missing" } }),
+  ).toMatchObject({
+    ok: false,
+    error: "Select a board task from this project.",
+  });
+  expect(await ana.client.request({ type: "room_send", post: { ...share, taskId: task.id } })).toMatchObject({
+    ok: true,
+  });
+  const shared = (await read(local))?.posts[0];
+  expect(shared).toMatchObject({
+    kind: "task",
+    taskId: task.id,
+    recipients: [OWNER_USER_ID, bo.userId].sort(),
+  });
+  expect(
+    await bo.client.request({ type: "room_retract", projectId, seq: shared?.seq as number }),
+  ).toMatchObject({ ok: false, error: "Only the sender can withdraw an available message." });
+
+  // Removing Bo drops his deliveries; rejoining does not bring them back.
+  expect(
+    await local.request({ type: "room_membership", projectId, userId: bo.userId, join: false }),
+  ).toMatchObject({
+    ok: true,
+  });
+  expect(await bo.client.request({ type: "room_read", projectId })).toMatchObject(notMember);
+  expect((await read(ana.client))?.posts.map((p) => p.recipients)).toEqual([[OWNER_USER_ID], []]);
+  await local.request({ type: "room_membership", projectId, userId: bo.userId, join: true });
+  expect((await read(bo.client))?.posts).toEqual([]);
+
+  // Removing the sender withdraws everything she wrote from every recipient.
+  await local.request({ type: "room_membership", projectId, userId: ana.userId, join: false });
+  expect((await read(local))?.posts).toEqual([]);
+  expect(await read(local)).toMatchObject({ members: [OWNER_USER_ID, bo.userId].sort() });
+});
+
+test("the team pool shows a memory to others only after the owner approves its exact revision", async () => {
+  const { local, invite } = await team();
+  const ana = await invite("Ana", "member");
+  const bo = await invite("Bo", "member");
+  const cy = await invite("Cy", "viewer");
+  const projectId = (await local.request({ type: "project_add", path: dir })).createdId as string;
+  await local.request({ type: "room_membership", projectId, userId: ana.userId, join: true });
+  const pool = async (client: Client) => (await client.request({ type: "pool_list", query: "" })).pool;
+
+  const memoryId = crypto.randomUUID();
+  const draft = {
+    id: memoryId,
+    revision: 0,
+    title: "Release window",
+    text: "Releases ship on Tuesdays.",
+    source: "standup",
+  };
+  expect(await ana.client.request({ type: "memory_save", draft })).toMatchObject({ ok: true });
+  expect(await ana.client.request({ type: "pool_propose", memoryId, revision: 2 })).toMatchObject({
+    ok: false,
+    error: "That memory changed, expired or is not yours; reload and try again.",
+  });
+  expect(await bo.client.request({ type: "pool_propose", memoryId, revision: 1 })).toMatchObject({
+    ok: false,
+  });
+  expect(await ana.client.request({ type: "pool_propose", memoryId, revision: 1 })).toMatchObject({
+    ok: true,
+  });
+  expect(await ana.client.request({ type: "pool_propose", memoryId, revision: 1 })).toMatchObject({
+    ok: false,
+    error: "This revision of the memory is already in the pool.",
+  });
+
+  // Pending: its author and the owner see it, nobody else; only the owner reviews.
+  expect((await pool(bo.client))?.items).toEqual([]);
+  expect((await pool(ana.client))?.items).toEqual([expect.objectContaining({ status: "pending" })]);
+  const pending = (await pool(local))?.items[0];
+  expect(pending).toMatchObject({ author: ana.userId, authorName: "Ana", origin: { memoryId, revision: 1 } });
+  const itemId = pending?.id as string;
+  expect(await bo.client.request({ type: "pool_review", itemId, approve: true })).toMatchObject({
+    ok: false,
+  });
+  expect(
+    await local.request({ type: "pool_review", itemId, approve: true, note: "Confirmed" }),
+  ).toMatchObject({
+    ok: true,
+  });
+  expect(await local.request({ type: "pool_review", itemId, approve: false })).toMatchObject({
+    ok: false,
+    error: "Only a pending proposal can be reviewed.",
+  });
+  expect((await pool(cy.client))?.items).toEqual([
+    expect.objectContaining({ status: "approved", reviewer: OWNER_USER_ID, reviewNote: "Confirmed" }),
+  ]);
+
+  // Editing the personal memory later changes nothing in the pool.
+  await ana.client.request({
+    type: "memory_save",
+    draft: { ...draft, revision: 1, text: "Private: maybe Fridays." },
+  });
+  expect((await pool(bo.client))?.items[0]?.text).toBe("Releases ship on Tuesdays.");
+
+  // A project item reaches only that project room's members.
+  expect(await bo.client.request({ type: "pool_propose", memoryId, revision: 2, projectId })).toMatchObject({
+    ok: false,
+  });
+  expect(await ana.client.request({ type: "pool_propose", memoryId, revision: 2, projectId })).toMatchObject({
+    ok: true,
+  });
+  const projectItem = (await pool(local))?.items.find((item) => item.projectId === projectId)?.id as string;
+  await local.request({ type: "pool_review", itemId: projectItem, approve: true });
+  expect((await pool(ana.client))?.items.map((item) => item.projectId ?? "team").sort()).toEqual(
+    [projectId, "team"].sort(),
+  );
+  expect((await pool(bo.client))?.items.map((item) => item.projectId ?? "team")).toEqual(["team"]);
+
+  // /recall brings approved team items into the asker's own chat, labelled as such (recall needs forwarding off).
+  await local.request({ type: "gateway_forward_default", forward: false });
+  expect(
+    await bo.client.request({ type: "chat_create", model: "fake/echo-1", text: "/recall Tuesdays" }),
+  ).toMatchObject({ ok: true });
+  const recalled = await bo.client.next("chat_message", (m) => m.message.role === "user");
+  expect(recalled.message.text).toContain("Team pool, by Ana, approved: standup");
+  expect(recalled.message.text).not.toContain("Fridays");
+
+  // Viewers read but do not propose; deleting is for the author or the owner, and is audited.
+  expect(await cy.client.request({ type: "pool_propose", memoryId, revision: 2 })).toMatchObject({
+    ok: false,
+  });
+  expect(await bo.client.request({ type: "pool_delete", itemId })).toMatchObject({ ok: false });
+  expect(await ana.client.request({ type: "pool_delete", itemId })).toMatchObject({ ok: true });
+  expect((await pool(bo.client))?.items).toEqual([]);
+  await local.request({ type: "project_remove", projectId });
+  const audit = (await pool(local))?.audit ?? [];
+  expect(audit.map((entry) => [entry.action, entry.note ?? null]).reverse()).toEqual([
+    ["proposed", "team"],
+    ["approved", "Confirmed"],
+    ["proposed", `project ${projectId}`],
+    ["approved", null],
+    ["deleted", null],
+    ["deleted", "project removed"],
+  ]);
+  expect((await pool(local))?.items).toEqual([]);
+  expect(bo.client.holds("state", (s) => (s.state.team.poolRevision ?? 0) > 0)).toBe(true);
+});
+
+test("preferences are each person's own, are stored and refuse keys that would hijack typing", async () => {
+  const { local, invite } = await team();
+  const cy = await invite("Cy", "viewer");
+  expect(cy.state.preferences).toEqual(DEFAULT_PREFERENCES);
+  const mine = {
+    ...DEFAULT_PREFERENCES,
+    theme: "dark",
+    textScale: 1.25,
+    lineLength: "wide",
+    accent: "green",
+    shortcuts: { "split-right": "alt+shift+r" },
+  } as const;
+  // A viewer may change their own look; it changes nobody else's.
+  expect(await cy.client.request({ type: "preferences_set", preferences: mine })).toMatchObject({ ok: true });
+  expect(
+    (await cy.client.next("state", (s) => s.state.preferences.theme === "dark")).state.preferences,
+  ).toEqual(mine);
+  expect((await local.next("state")).state.preferences).toEqual(DEFAULT_PREFERENCES);
+  // The protocol schema refuses the frame outright: a bare key, Shift alone, an unknown key, an out-of-range size.
+  for (const bad of [
+    { ...mine, shortcuts: { palette: "k" } },
+    { ...mine, shortcuts: { palette: "shift+k" } },
+    { ...mine, shortcuts: { palette: "mod+f13" } },
+    { ...mine, textScale: 3 },
+  ]) {
+    cy.client.send({ type: "preferences_set", id: "bad", preferences: bad });
+    expect(await cy.client.next("error")).toMatchObject({ code: "bad_frame" });
+  }
+
+  // Stored in the database, not just cached; the owner never saved any, so they get the defaults.
+  expect(db.getPreferences(cy.userId)).toEqual(mine);
+  expect(db.getPreferences(OWNER_USER_ID)).toBeUndefined();
 });

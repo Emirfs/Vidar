@@ -30,6 +30,7 @@ export interface ProviderCall {
   sessionId: string;
   /** See `SendOptions.maxRetryDelayMs`. */
   maxRetryDelayMs: number;
+  observeHeaders?(headers: Headers): void;
 }
 
 export interface Provider {
@@ -99,6 +100,7 @@ function builtin(spec: BuiltinSpec): Provider {
         signal: call.signal,
         sessionId: call.sessionId,
         maxRetryDelayMs: call.maxRetryDelayMs,
+        observeHeaders: call.observeHeaders,
       };
       return streamWire(request, {
         // A Claude subscription login is served only to requests shaped like Claude Code's.

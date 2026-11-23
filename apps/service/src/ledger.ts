@@ -130,14 +130,19 @@ export class Ledger {
     return { ...llm, call: (request) => this.call(llm, request) };
   }
 
+  /** No model/account fallback for private references. Identity is supplied by the authenticated service handler. */
+  memoryCall(userId: string, request: CallRequest & { accountId: string }): ModelCall {
+    return this.call(this.llm, request, undefined, userId);
+  }
+
   /** The user whose run or chat a call belongs to; the owner for anything else. */
   #userOf(sessionId: string): string {
     return (this.db.getRun(sessionId) ?? this.db.getChat(sessionId))?.ownerUserId ?? OWNER_USER_ID;
   }
 
-  private call(llm: Llm, request: CallRequest, fellBackFrom?: string): ModelCall {
+  private call(llm: Llm, request: CallRequest, fellBackFrom?: string, memoryUser?: string): ModelCall {
     const provider = request.model.split("/", 1)[0] ?? "";
-    const userId = this.#userOf(request.sessionId);
+    const userId = memoryUser ?? this.#userOf(request.sessionId);
     // Members may use only the accounts the owner shares.
     const shared = userId === OWNER_USER_ID ? undefined : this.db.sharedAccounts();
     if (shared && request.accountId !== undefined && !shared.has(request.accountId))
@@ -152,6 +157,8 @@ export class Ledger {
       );
     }
     if (decision.kind === "fallback" && !fellBackFrom) {
+      if (memoryUser !== undefined)
+        return refusedCall(request.model, "The memory route reached its budget. No fallback is allowed.");
       return this.call(llm, { ...request, model: decision.model, accountId: undefined }, request.model);
     }
     // Accounts over a blocking budget of their own are skipped, and for a member every account not shared;
@@ -167,7 +174,7 @@ export class Ledger {
       for (const account of llm.accounts()) if (!shared.has(account.id)) skipAccounts.add(account.id);
     const call = llm.call(skipAccounts.size > 0 ? { ...request, skipAccounts } : request);
     void call.result().then(
-      (message) => this.record(request, message, call.account(), userId),
+      (message) => this.record(request, message, call.account(), userId, memoryUser !== undefined),
       () => {},
     );
     return call;
@@ -178,19 +185,28 @@ export class Ledger {
     message: Awaited<ReturnType<ModelCall["result"]>>,
     account: ReturnType<ModelCall["account"]>,
     userId: string,
+    memory = false,
   ): void {
     const { usage } = message;
     if (usage.input + usage.output + usage.cacheRead + usage.cacheWrite === 0) return;
-    const run = this.db.getRun(request.sessionId);
+    const run = memory ? undefined : this.db.getRun(request.sessionId);
+    // Answers to another computer's consultation run under `consult:<id>` (consultations.ts).
+    const source = memory
+      ? "memory"
+      : run
+        ? "cockpit"
+        : request.sessionId.startsWith("consult:")
+          ? "consult"
+          : "chat";
     const record: UserUsageRecord = {
-      id: `${run ? "cockpit" : "chat"}:${request.sessionId}:${crypto.randomUUID()}`,
+      id: `${source}:${request.sessionId}:${crypto.randomUUID()}`,
       at: new Date().toISOString(),
-      source: run ? "cockpit" : "chat",
+      source,
       provider: account?.provider ?? message.provider,
       model: message.model,
       accountId: account?.id,
       // A chat works in a folder too; one from before chat folders has none (its home folder).
-      cwd: run?.cwd ?? this.db.getChat(request.sessionId)?.cwd,
+      cwd: memory ? undefined : (run?.cwd ?? this.db.getChat(request.sessionId)?.cwd),
       userId,
       inputTokens: usage.input,
       outputTokens: usage.output,

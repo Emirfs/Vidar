@@ -1,0 +1,55 @@
+# How does the Markdown reader open a file?
+
+cockpit can be the program that opens `.md` files: double-click one in Explorer and it shows up as a tab in
+cockpit, set for reading. A **document** pane only reads the file; edit it in your editor and cockpit shows
+the new text when you come back to its window.
+
+## From a double-click to a tab
+1. **Windows starts cockpit with the file's path.** The installer registers cockpit for `.md` and
+   `.markdown` (`bundle.fileAssociations` in `apps/desktop/src-tauri/tauri.conf.json`). Windows then runs
+   `cockpit.exe "C:\…\notes.md"`. The first time, Windows asks which app should open Markdown files; choose
+   cockpit once.
+2. **Only one cockpit runs.** If cockpit is already open, the new process would be a second window. The
+   single-instance plugin (`tauri-plugin-single-instance`) stops it at once and hands its arguments to the
+   running cockpit, which brings its window to the front.
+3. **The shell keeps the paths until the UI asks.** The Rust side (`apps/desktop/src-tauri/src/lib.rs`)
+   collects every argument that is an existing file into a list. The UI may still be loading, so the shell
+   does not push paths into it; it emits a small `open-files` event, and the UI calls the
+   `take_open_files` command, which returns the list and empties it. The UI calls it once at startup and
+   again on every event, so no path is lost and none is opened twice.
+4. **The UI opens a tab.** `apps/desktop/src/desktop.ts` does the asking; `App.tsx` waits until the
+   service has sent the layout (otherwise the new tab would land in a layout the service then replaces),
+   adds a tab with the view `{ page: "doc", path }`, or focuses the tab that already shows that file. In a
+   browser or the phone app none of this runs: there is no shell to ask.
+
+You can also open a file by hand: Ctrl+K, "Open a Markdown file…", type a path (`~` is your home folder).
+
+## Reading the file
+The UI has no file access of its own; everything goes through the service, like the rest of cockpit:
+
+```text
+UI ──doc_read { path }──▶ service: resolve ~, check it is a file under 5 MB, read it
+UI ◀──ack { doc: { path, text, mtime } }──
+```
+
+`apps/service/src/docs.ts` returns the file's canonical path (the OS's own spelling, so one file has one
+path), its text and when it last changed. Only the owner may ask (`apps/service/src/team.ts`): a path can
+name any file on the computer, so a team member's phone must not be able to read one.
+
+The pane (`apps/desktop/src/DocView.tsx`) asks again on Reload, on "Reload documents" in Ctrl+K and every
+time the window gets the focus back; if the modification time did not change, nothing is redrawn.
+
+## Showing it
+The text goes through the same Markdown renderer as chats and runs (`apps/desktop/src/markdown.tsx`:
+`react-markdown` with GitHub's tables and task lists). The reader adds three things:
+
+- **Links.** `#anchor` scrolls to the heading with that id (each heading gets GitHub's id: lower case,
+  spaces to hyphens). A link to another `.md` file is resolved against the document's folder and opens in
+  a new tab. An `http(s)` link opens in your browser through the service (`open_external`).
+- **Images.** The desktop app's security policy allows only `data:` images, so a picture next to the
+  document is fetched with `doc_asset { path }`, which returns it as a `data:` URL (png, jpg, gif, svg,
+  webp, up to 5 MB). Images from the web are shown as a link instead.
+- **Reading layout.** About 72 characters a line, centred, larger headings; wide tables and code blocks
+  scroll inside their own box, never the pane.
+
+The service must be running: without it the reader has nothing to read with.

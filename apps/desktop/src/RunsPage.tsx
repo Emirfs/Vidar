@@ -1,11 +1,10 @@
-import type { RunSummary } from "@cockpit/protocol";
+import { isBusy, type RunSummary } from "@cockpit/protocol";
 import { useNav } from "./nav.tsx";
 import { type Request, useStore } from "./store.tsx";
 import {
   ENGINE_LABEL,
   formatCost,
   formatTokens,
-  isLive,
   isTeam,
   needsYou,
   runPlace,
@@ -128,8 +127,9 @@ export function RunsPage() {
     (r) => scope === "all" || !isTeam(workspace) || r.ownerUserId === me,
   );
   const waiting = runs.filter(needsYou);
-  const working = runs.filter((r) => isLive(r) && !needsYou(r));
-  const finished = runs.filter((r) => !isLive(r));
+  const working = runs.filter((r) => isBusy(r.status) && !needsYou(r));
+  // Runs never end: every run at rest takes the next message.
+  const recent = runs.filter((r) => !isBusy(r.status));
 
   return (
     <div className="canvas-inner">
@@ -141,7 +141,7 @@ export function RunsPage() {
               ? `${waiting.length} run${waiting.length === 1 ? "" : "s"} waiting for you, ${working.length} working.`
               : working.length > 0
                 ? `${working.length} working, nothing waiting for you.`
-                : "Nothing is running."}
+                : "No agent is working."}
           </p>
         </div>
         <div className="title-actions">
@@ -156,7 +156,7 @@ export function RunsPage() {
       </div>
       <Group title="Waiting for you" runs={waiting} empty="No run is waiting for you." />
       <Group title="Working" runs={working} />
-      <Group title="Finished" runs={finished} />
+      <Group title="Recent" runs={recent} />
     </div>
   );
 }

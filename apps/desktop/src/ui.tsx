@@ -1,14 +1,14 @@
-import {
-  type EngineId,
-  FINAL_STATUSES,
-  type RunStatus,
-  type RunSummary,
-  type TaskPriority,
-  type TaskStatus,
-  type WorkspaceState,
+import type {
+  ChatSummary,
+  EngineId,
+  RunStatus,
+  RunSummary,
+  TaskPriority,
+  TaskStatus,
+  WorkspaceState,
 } from "@cockpit/protocol";
-import { useCallback, useEffect, useState } from "react";
-import type { Ack } from "./store.tsx";
+import { useCallback, useEffect, useId, useState } from "react";
+import type { Ack, Request } from "./store.tsx";
 
 export const ENGINE_LABEL: Record<EngineId, string> = {
   cockpit: "cockpit",
@@ -16,15 +16,19 @@ export const ENGINE_LABEL: Record<EngineId, string> = {
   omp: "omp",
 };
 
+/**
+ * A run never ends (ADR 0018): every status at rest takes the next message, so none of them reads as
+ * finished. `done` only comes from runs of before that and means the same as `idle`.
+ */
 export const STATUS_LABEL: Record<RunStatus, string> = {
   starting: "Starting",
   working: "Working",
-  waiting: "Needs approval",
-  idle: "Your turn",
-  done: "Done",
+  waiting: "Needs you",
+  idle: "Ready",
+  done: "Ready",
   failed: "Failed",
   cancelled: "Stopped",
-  interrupted: "Interrupted",
+  interrupted: "Paused",
 };
 
 /** The board's columns, left to right. */
@@ -43,9 +47,11 @@ export const PRIORITY_LABEL: Record<TaskPriority, string> = {
   low: "Low",
 };
 
-/** A run needs the user when it is blocked on an approval or has finished its turn. */
-export const needsYou = (run: RunSummary) => run.status === "waiting" || run.status === "idle";
-export const isLive = (run: RunSummary) => !FINAL_STATUSES.includes(run.status);
+/**
+ * A run needs the user while it is blocked on an approval or a question. A run whose turn is over is not
+ * news by itself: runs never end, so it takes the next message whenever the user comes back.
+ */
+export const needsYou = (run: RunSummary) => run.status === "waiting";
 
 export function StatusMark({ status }: { status: RunStatus }) {
   return <span className="status-mark" data-status={status} aria-hidden="true" />;
@@ -121,6 +127,26 @@ export function userName(userId: string | undefined, workspace: WorkspaceState |
 /** More than one person uses this cockpit: owners and assignees are worth showing. */
 export const isTeam = (workspace: WorkspaceState | undefined) => (workspace?.team.users.length ?? 0) > 1;
 
+/** A chat or an agent run: what the conversation list shows side by side. */
+export type Session = { kind: "chat"; item: ChatSummary } | { kind: "run"; item: RunSummary };
+
+/** The forward toggle's name, in its tooltip: the same words in the header, menus and Ctrl+K. */
+export const FORWARD_LABEL = "Send to Telegram/WhatsApp";
+
+/**
+ * A Telegram or WhatsApp chat is paired, so forwarding a conversation changes something. Gateway owners
+ * are shown to the computer's owner only, which suits: gateways hear only the owner's conversations.
+ */
+export const gatewayPaired = (workspace: WorkspaceState | undefined) =>
+  Boolean(workspace?.telegram.owner || workspace?.whatsapp.owner || workspace?.whatsapp.selfChat);
+
+/** Turns sending a chat's or run's answers to the paired gateways on when it is off, and off when on. */
+export function toggleForward({ kind, item }: Session): Request {
+  return kind === "chat"
+    ? { type: "chat_forward", chatId: item.id, forward: !item.forward }
+    : { type: "run_forward", runId: item.id, forward: !item.forward };
+}
+
 /**
  * The machine a run or task works on: this computer or a joined worker. Only the owner picks one, and only
  * once a second PC has joined; otherwise nothing is shown.
@@ -180,6 +206,7 @@ export function ScopeFilter({
   scope: Scope;
   onChange: (scope: Scope) => void;
 }) {
+  const name = useId();
   if (!isTeam(workspace)) return null;
   return (
     <div className="segmented scope-filter" role="radiogroup" aria-label="Whose">
@@ -190,7 +217,8 @@ export function ScopeFilter({
         ] as const
       ).map(([value, text]) => (
         <label key={value} className="segment">
-          <input type="radio" checked={scope === value} onChange={() => onChange(value)} />
+          {/* One name per filter: a radio group takes one Tab stop and moves with the arrow keys. */}
+          <input type="radio" name={name} checked={scope === value} onChange={() => onChange(value)} />
           {text}
         </label>
       ))}

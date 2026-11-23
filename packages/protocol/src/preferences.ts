@@ -1,0 +1,48 @@
+/**
+ * How one user wants the app to look and respond: theme, text size, density, reading width, accent,
+ * typefaces and shortcut overrides. The service keeps them per user, so every window and device of that
+ * user gets the same; they are plain choices from fixed lists, never CSS or scripts.
+ */
+import { z } from "zod";
+
+export const ACCENTS = ["blue", "green", "violet", "orange", "rose", "graphite"] as const;
+export const TEXT_SCALE_MIN = 0.85;
+export const TEXT_SCALE_MAX = 1.5;
+
+/**
+ * A key combo as `keys.tsx` writes it, with at least one modifier so an override never takes a key away
+ * from typing: `mod+shift+d`, `alt+arrowleft`, `ctrl+tab`.
+ */
+export const KeyCombo = z
+  .string()
+  .regex(/^(?:(?:mod|ctrl|alt|shift)\+){1,3}(?:[a-z0-9\\[\]]|enter|tab|arrow(?:left|right|up|down))$/)
+  .refine((combo) => !/^shift\+[^+]+$/.test(combo), "Shift alone types characters; add Ctrl, Alt or mod.");
+
+export const Preferences = z.object({
+  version: z.literal(1),
+  theme: z.enum(["system", "light", "dark"]),
+  textScale: z.number().min(TEXT_SCALE_MIN).max(TEXT_SCALE_MAX),
+  density: z.enum(["comfortable", "compact"]),
+  /** How wide conversations and documents run: about 62, 72 or 92 characters a line. */
+  lineLength: z.enum(["narrow", "medium", "wide"]),
+  accent: z.enum(ACCENTS),
+  uiFont: z.enum(["geist", "system", "legible", "serif"]),
+  codeFont: z.enum(["geist", "system"]),
+  /** Replaces the keys of a command, by its id; a command not listed keeps its defaults. */
+  shortcuts: z
+    .record(z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), KeyCombo)
+    .refine((map) => Object.keys(map).length <= 40, "At most 40 shortcut overrides."),
+});
+export type Preferences = z.infer<typeof Preferences>;
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  version: 1,
+  theme: "system",
+  textScale: 1,
+  density: "comfortable",
+  lineLength: "medium",
+  accent: "blue",
+  uiFont: "geist",
+  codeFont: "geist",
+  shortcuts: {},
+};

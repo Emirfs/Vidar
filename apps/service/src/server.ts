@@ -10,7 +10,9 @@ import {
   type EngineInfo,
   type GatewayId,
   type MachineInfo,
+  DEFAULT_PREFERENCES,
   OWNER_USER_ID,
+  type Preferences,
   PROTOCOL_VERSION,
   parseFrame,
   type ServiceMessage,
@@ -22,22 +24,29 @@ import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
 import { CallManager } from "./calls.ts";
 import { ChatManager } from "./chats.ts";
+import { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { Devices } from "./devices.ts";
-import type { GatewayServices } from "./gateway.ts";
+import { readDoc, readDocAsset } from "./docs.ts";
+import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp-devices.ts";
+import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
 import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
-import { findRepositories, newProject, pathKey } from "./projects.ts";
+import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from "./projects.ts";
+import { recallMessage } from "./memory-recall.ts";
+import { MemorySelector } from "./memory-selector.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
-import { RequestError, RunManager } from "./runs.ts";
+import { changeRepository, inspectRepository } from "./repository.ts";
+import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { TaskManager } from "./tasks.ts";
+import { detectTestHosts } from "./test-hosts.ts";
 import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
 import { VoiceService } from "./voice.ts";
 import { WhatsAppChannel } from "./whatsapp.ts";
-import { WorkerLink } from "./worker.ts";
+import { MAIN_PEER, WorkerLink } from "./worker.ts";
 
 export interface ServiceOptions {
   /** 0 picks a free port (tests). */
@@ -69,6 +78,10 @@ export interface ServiceOptions {
   remote?: RemoteOptions;
   /** How often joined workers send a heartbeat (tests use a short one). */
   machines?: MachinesOptions;
+  /** When an idle run's engine is released (tests use a short delay). */
+  runs?: RunManagerOptions;
+  /** Brokers and watchdog timing for ESP devices (tests use a local fake broker and short times). */
+  devices?: DeviceManagerOptions;
 }
 
 export interface RunningService {
@@ -130,8 +143,30 @@ export function startService({
   voice: voiceOptions,
   remote: remoteOptions,
   machines: machinesOptions,
+  devices: devicesOptions,
+  runs: runsOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
+  const memorySelector = new MemorySelector(db, ledger);
+  const roomRevisions = new Map<string, number>();
+  const invalidateRooms = (users: Iterable<string>) => {
+    for (const user of new Set(users)) roomRevisions.set(user, (roomRevisions.get(user) ?? 0) + 1);
+    publishState();
+  };
+  let poolRevision = 0;
+  const poolChanged = () => {
+    poolRevision++;
+    publishState();
+  };
+  /** `/recall` reads the asker's own memories first, then the approved team pool items they may see. */
+  const recallSearch = (userId: string, query: string, projectId: string | undefined) => [
+    ...db.listMemory(userId, query, projectId),
+    ...db.pool.search(userId, query, projectId).map((item) => ({
+      title: item.title,
+      text: item.text,
+      source: `Team pool, by ${item.authorName}, approved: ${item.source}`,
+    })),
+  ];
   let greetedClients = 0;
   const sockets = new Set<ServerWebSocket<Connection>>();
   /** Every open WebSocket, greeted or not, so revoking a device closes all of its connections. */
@@ -143,6 +178,8 @@ export function startService({
     reason: "Checking…",
   }));
   let repositories = findRepositories(projectRoots);
+  /** What new runs and chats start with: sent to the gateways or not (`gateway_forward_default`). */
+  let forwardByDefault = readForwardByDefault(db);
 
   const status = (): ServiceStatus => ({
     serviceVersion: version,
@@ -162,6 +199,16 @@ export function startService({
     if (!layouts.has(userId)) layouts.set(userId, db.getLayout(userId));
     return layouts.get(userId);
   };
+  /** Each user's preferences, cached like layouts: only `preferences_set` changes them. */
+  const preferences = new Map<string, Preferences>();
+  const preferencesOf = (userId: string): Preferences => {
+    let found = preferences.get(userId);
+    if (!found) {
+      found = db.getPreferences(userId) ?? DEFAULT_PREFERENCES;
+      preferences.set(userId, found);
+    }
+    return found;
+  };
 
   /**
    * The workspace as `actor` may see it (ADR 0015). The owner sees everything; members and viewers see
@@ -180,6 +227,7 @@ export function startService({
     const whatsappView = whatsapp.view();
     return {
       projects,
+      preferences: preferencesOf(actor.userId),
       runs: runs.summaries(mine),
       engines: engineInfo,
       suggestions: owner ? repositories.filter((path) => !taken.has(pathKey(path))) : [],
@@ -202,13 +250,15 @@ export function startService({
         ? whatsappView
         : { state: whatsappView.state, selfChat: false, notify: whatsappView.notify, voiceReplies: false },
       voice: voice.view(),
+      forwardByDefault,
       tasks: tasks.views(),
       inbox: inbox.items(actor.userId),
       inboxUnread: inbox.unread(actor.userId),
       remote: remote.view(actor.local, mine),
-      team: team.view(actor),
+      team: { ...team.view(actor), roomRevision: roomRevisions.get(actor.userId) ?? 0, poolRevision },
       machines: owner ? machines.view(actor.local) : { list: [] },
       worker: owner ? worker.view() : { state: "off" },
+      devices: owner ? espDevices.view() : { list: [], brokers: [] },
     };
   };
   const logins = new LoginRelay(llm);
@@ -282,7 +332,8 @@ export function startService({
   };
 
   const team = new Team(db, publishState);
-  const machines = new Machines(db, publishState, machinesOptions);
+  const consultations = new Consultations(llm);
+  const machines = new Machines(db, publishState, consultations, machinesOptions);
 
   const runs = new RunManager(
     db,
@@ -305,8 +356,55 @@ export function startService({
       changed: publishState,
     },
     homeDir,
+    () => forwardByDefault,
     machines,
+    runsOptions,
   );
+
+  /** ESP devices (ADR 0017): owner-only, told to the owner's clients, the device's chat and its topic. */
+  const espDevices = new DeviceManager({
+    db,
+    secrets,
+    options: devicesOptions ?? {},
+    listener: {
+      changed: publishState,
+      event: (deviceId, event) => {
+        publish({ type: "device_event", deviceId, event }, (actor) => actor.role === "owner");
+        const device = espDevices.get(deviceId);
+        const text = device && deviceEventText(device.label, event);
+        if (!device || !text) return;
+        if (device.chatId && db.getChat(device.chatId)) chats.note(device.chatId, text);
+        void telegram.deviceNews(deviceId, device.label, text);
+      },
+      added: () => void telegram.syncTopics(),
+      renamed: (deviceId) => void telegram.renameTopic(deviceId),
+      removed: (deviceId) => telegram.forgetDevice(deviceId),
+    },
+  });
+  /**
+   * A device's own chat, with the model of the latest chat: started by the first message in its topic, or
+   * opened empty from the Devices page (`text` undefined), which reuses the one it already has.
+   */
+  const startDeviceChat = (deviceId: string, text?: string): string => {
+    const device = espDevices.get(deviceId);
+    if (!device) throw new RequestError("This device was removed from cockpit.");
+    if (text === undefined && device.chatId && db.getChat(device.chatId)) return device.chatId;
+    const source = db.listChats(1, OWNER_USER_ID)[0];
+    if (!source)
+      throw new RequestError(
+        "No model to use yet: start one chat in cockpit first, then this chat uses the same model.",
+      );
+    return chats.create({
+      model: source.model,
+      ...(source.accountId ? { accountId: source.accountId } : {}),
+      ...(text === undefined ? {} : { text }),
+      title: `📟 ${device.label}`,
+      context: espDevices.chatContext(deviceId),
+      linked: (chatId) => espDevices.setChat(deviceId, chatId),
+      // Written from the device's topic, so answered there, like the gateway's own chat.
+      forward: true,
+    });
+  };
 
   const chats = new ChatManager(
     db,
@@ -338,6 +436,30 @@ export function startService({
       changed: publishState,
     },
     homeDir,
+    () => forwardByDefault,
+    // Devices and other computers are the owner's: only the owner's chats get their tools.
+    (row) => {
+      if (row.ownerUserId !== OWNER_USER_ID) return {};
+      const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
+      const linked = machines.peers().length > 0 || worker.peers().length > 0;
+      return {
+        ...(espDevices.count === 0 ? {} : { devices: espDevices.access() }),
+        ...(device ? { context: espDevices.chatContext(device.id) } : {}),
+        ...(linked
+          ? {
+              peers: {
+                list: () => [...machines.peers(), ...worker.peers()],
+                ask: (peerId, folder, question, signal) => {
+                  const request = { folder, question, model: row.model };
+                  return peerId === MAIN_PEER
+                    ? worker.consult(request, signal)
+                    : machines.consult(peerId, request, signal);
+                },
+              },
+            }
+          : {}),
+      };
+    },
   );
 
   const inbox = new Inbox(
@@ -364,7 +486,7 @@ export function startService({
     db,
     {
       startRun: (params) => runs.start(params),
-      stopRun: (runId) => runs.stop(runId),
+      releaseRun: (runId) => runs.release(runId),
       createChat: (params) => chats.create(params),
       sendChat: (chatId, text) => chats.send({ chatId, text }),
       startTask: (params, scheduleId) => tasks.create(params, scheduleId),
@@ -391,7 +513,19 @@ export function startService({
     version,
     startedAt,
   };
-  const telegram = new TelegramChannel({ services, secrets, changed: gatewayChanged, ...telegramOptions });
+  const telegram = new TelegramChannel({
+    services,
+    secrets,
+    changed: gatewayChanged,
+    ...telegramOptions,
+    devices: {
+      list: () => espDevices.list(),
+      topic: (deviceId) => espDevices.telegramTopic(deviceId),
+      setTopic: (deviceId, topic) => espDevices.setTelegramTopic(deviceId, topic),
+      chatOf: (deviceId) => espDevices.get(deviceId)?.chatId,
+      startChat: startDeviceChat,
+    },
+  });
   const whatsapp = new WhatsAppChannel({
     services,
     secrets,
@@ -399,7 +533,7 @@ export function startService({
     changed: gatewayChanged,
     ...whatsappOptions,
   });
-  const gateways = () => [telegram.gateway, whatsapp.gateway];
+  const gateways = () => [...telegram.gateways(), whatsapp.gateway];
   const channel = (id: GatewayId) => (id === "telegram" ? telegram : whatsapp);
 
   const calls = new CallManager({
@@ -412,6 +546,7 @@ export function startService({
     db,
     secrets,
     runs,
+    consultations,
     changed: publishState,
     info: (): MachineInfo => ({
       version,
@@ -446,26 +581,139 @@ export function startService({
     publishState();
   });
 
-  /** Runs one request for `actor`; returns the id of what it created, or what a voice request answers. */
+  /** Runs one request for `actor`; returns the id of what it created, or what a voice or doc request answers. */
   const handle = async (
     ws: ServerWebSocket<Connection>,
     actor: Actor,
     request: ClientRequest,
-  ): Promise<string | Pick<Ack, "text" | "audio"> | undefined> => {
+  ): Promise<string | Omit<Ack, "type" | "id" | "ok" | "error"> | undefined> => {
     team.authorize(actor, request);
     switch (request.type) {
+      case "test_hosts":
+        return { testHosts: await detectTestHosts() };
+      case "pool_list":
+        return {
+          pool: db.pool.list(
+            { userId: actor.userId, owner: actor.role === "owner" },
+            request.query,
+            request.projectId,
+          ),
+        };
+      case "pool_propose": {
+        const name = db.listUsers().find((user) => user.id === actor.userId)?.name ?? actor.userId;
+        db.pool.propose(
+          { userId: actor.userId, name },
+          request.memoryId,
+          request.revision,
+          request.projectId,
+        );
+        poolChanged();
+        return undefined;
+      }
+      case "pool_review":
+        db.pool.review(actor.userId, request.itemId, request.approve, request.note);
+        poolChanged();
+        return undefined;
+      case "pool_delete":
+        db.pool.remove({ userId: actor.userId, owner: actor.role === "owner" }, request.itemId);
+        poolChanged();
+        return undefined;
+      case "room_read":
+        return { room: db.rooms.read(request.projectId, actor.userId, request.before) };
+      case "room_membership": {
+        if (!team.has(request.userId) || !db.listProjects().some((p) => p.id === request.projectId))
+          throw new RequestError("Project or person no longer exists.");
+        db.rooms.membership(request.projectId, request.userId, request.join);
+        invalidateRooms([...db.rooms.members(request.projectId), request.userId]);
+        return undefined;
+      }
+      case "room_send": {
+        const { post } = request;
+        if (post.kind === "task") {
+          const task = post.taskId ? db.getTask(post.taskId)?.task : undefined;
+          if (
+            !task ||
+            task.machineId ||
+            projectFor(task.cwd ?? homeDir, db.listProjects())?.id !== post.projectId
+          )
+            throw new RequestError("Select a board task from this project.");
+        } else if (post.taskId) throw new RequestError("Only task messages can link a task.");
+        db.rooms.send(actor.userId, post);
+        invalidateRooms([actor.userId, ...post.recipients]);
+        return undefined;
+      }
+      case "room_retract":
+        invalidateRooms(db.rooms.retract(request.projectId, actor.userId, request.seq));
+        return undefined;
+      case "memory_list":
+        return {
+          memories: db.listMemory(actor.userId, request.query, request.projectId),
+          memoryRoute: db.memoryRoute(actor.userId),
+        };
+      case "memory_route_set":
+        memorySelector.configure(actor.userId, request.route);
+        return { memoryRoute: request.route };
+      case "memory_digest":
+        return {
+          memoryDigest: await memorySelector.digest(
+            actor.userId,
+            request.route,
+            request.query,
+            request.projectId,
+          ),
+        };
+      case "memory_save":
+        if (request.draft.projectId && !db.listProjects().some((p) => p.id === request.draft.projectId))
+          throw new RequestError("The selected project no longer exists.");
+        if (request.draft.expiresAt && Date.parse(request.draft.expiresAt) <= Date.now())
+          throw new RequestError("Choose a future expiration.");
+        if (!db.saveMemory(actor.userId, request.draft))
+          throw new RequestError("Memory changed or is unavailable. Reload before editing.");
+        return undefined;
+      case "memory_forget":
+        if (!db.forgetMemory(actor.userId, request.memoryId, request.revision))
+          throw new RequestError("Memory changed or is unavailable. Reload before forgetting.");
+        return undefined;
+      case "notebook_read":
+        return { notebook: db.getNotebook(actor.userId) };
+      case "notebook_save": {
+        const saved = db.saveNotebook(actor.userId, request.revision, request.text);
+        return saved
+          ? { notebook: { revision: request.revision + 1, text: request.text } }
+          : { notebook: db.getNotebook(actor.userId), notebookConflict: true };
+      }
       case "project_add": {
         const project = newProject(request.path, db.listProjects());
         db.addProject(project);
         repositories = findRepositories(projectRoots);
+        machines.projectsChanged();
         publishState();
         return project.id;
       }
+      case "project_inspect": {
+        const project = db.listProjects().find((entry) => entry.id === request.projectId);
+        if (!project) throw new RequestError("This project no longer exists.");
+        return {
+          repository: await inspectRepository(project.path, request),
+        };
+      }
       case "project_remove":
         // A project is a saved folder: removing it ungroups its runs and leaves them, and their folder, alone.
+        db.pool.projectRemoved(actor.userId, request.projectId);
         db.removeProject(request.projectId);
-        publishState();
+        machines.projectsChanged();
+        poolChanged();
         return undefined;
+      case "project_git": {
+        const project = db.listProjects().find((entry) => entry.id === request.projectId);
+        if (!project) throw new RequestError("This project no longer exists.");
+        try {
+          await changeRepository(project.path, request.change);
+        } catch (error) {
+          throw new RequestError(error instanceof Error ? error.message : "Git refused the change.");
+        }
+        return undefined;
+      }
       case "run_start":
         return runs.start({ ...request, ownerUserId: actor.userId });
       case "run_send":
@@ -479,6 +727,9 @@ export function startService({
         return undefined;
       case "run_undo":
         await runs.undo(request.runId, request.checkpointId);
+        return undefined;
+      case "run_forward":
+        runs.setForward(request.runId, request.forward);
         return undefined;
       case "run_stop":
         await runs.stop(request.runId);
@@ -532,17 +783,36 @@ export function startService({
       case "account_share":
         if (!llm.accounts().some((a) => a.id === request.accountId))
           throw new RequestError("This account no longer exists.");
-        db.setAccountShared(request.accountId, request.shared);
+        if (!db.setAccountShared(request.accountId, request.shared))
+          throw new RequestError("Only local capacity or an API key authorized for team use can be shared.");
         publishState();
         return undefined;
       case "open_external":
         openExternal(request.url);
         return undefined;
-      case "chat_create":
-        return chats.create({ ...request, ownerUserId: actor.userId });
-      case "chat_send":
-        await chats.send(request);
+      case "chat_create": {
+        const text = recallMessage(request.text, forwardByDefault, true, (query) =>
+          recallSearch(
+            actor.userId,
+            query,
+            projectFor(resolveFolder(request.cwd ?? homeDir), db.listProjects())?.id,
+          ),
+        );
+        return chats.create({ ...request, text, ownerUserId: actor.userId });
+      }
+      case "chat_send": {
+        const row = db.getChat(request.chatId);
+        if (!row) throw new RequestError("This chat no longer exists.");
+        const text = recallMessage(request.text, row.forward, row.ownerUserId === actor.userId, (query) =>
+          recallSearch(
+            actor.userId,
+            query,
+            projectFor(resolveFolder(request.cwd ?? row.cwd ?? homeDir), db.listProjects())?.id,
+          ),
+        );
+        await chats.send({ ...request, text });
         return undefined;
+      }
       case "chat_stop":
         await chats.stop(request.chatId);
         return undefined;
@@ -551,6 +821,9 @@ export function startService({
         return undefined;
       case "chat_rename":
         chats.rename(request.chatId, request.title);
+        return undefined;
+      case "chat_forward":
+        chats.setForward(request.chatId, request.forward);
         return undefined;
       case "chat_delete":
         await chats.delete(request.chatId);
@@ -567,6 +840,11 @@ export function startService({
       case "layout_set":
         db.setLayout(actor.userId, request.layout);
         layouts.set(actor.userId, request.layout);
+        publishState();
+        return undefined;
+      case "preferences_set":
+        db.setPreferences(actor.userId, request.preferences);
+        preferences.set(actor.userId, request.preferences);
         publishState();
         return undefined;
       case "ledger_query":
@@ -602,6 +880,11 @@ export function startService({
         return undefined;
       case "gateway_voice_replies":
         channel(request.gateway).setVoiceReplies(request.on);
+        return undefined;
+      case "gateway_forward_default":
+        forwardByDefault = request.forward;
+        saveForwardByDefault(db, forwardByDefault);
+        publishState();
         return undefined;
       case "whatsapp_connect":
         await whatsapp.connect(request.connect);
@@ -676,10 +959,13 @@ export function startService({
         return undefined;
       case "team_remove":
         team.remove(request.userId);
+        roomRevisions.delete(request.userId);
+        invalidateRooms(db.listUsers().map((u) => u.id));
         devices.forgetUser(request.userId);
         runs.handOver(request.userId, OWNER_USER_ID);
         chats.handOver(request.userId, OWNER_USER_ID);
         layouts.delete(request.userId);
+        preferences.delete(request.userId);
         for (const socket of connected)
           if (socket.data.userId === request.userId) socket.close(CLOSE_REVOKED, "user removed");
         return undefined;
@@ -691,6 +977,9 @@ export function startService({
         return undefined;
       case "worker_remove":
         machines.remove(request.workerId);
+        return undefined;
+      case "machine_consult_set":
+        machines.setConsult(request.machineId, request.projectIds);
         return undefined;
       case "worker_join":
         await worker.join(request.url, request.code, request.name ?? hostname());
@@ -713,6 +1002,29 @@ export function startService({
       case "call_end":
         calls.end(request.callId, ws);
         return undefined;
+      case "doc_read":
+        return { doc: readDoc(request.path) };
+      case "doc_asset":
+        return { dataUrl: readDocAsset(request.path) };
+      case "device_add":
+        await espDevices.add(request);
+        return undefined;
+      case "device_import":
+        return { deviceIds: await espDevices.import(request.path, homeDir) };
+      case "device_generate": {
+        const { id, key } = await espDevices.generate(request);
+        return { createdId: id, deviceKey: key };
+      }
+      case "device_remove":
+        await espDevices.remove(request.deviceId);
+        return undefined;
+      case "device_rename":
+        espDevices.rename(request);
+        return undefined;
+      case "device_chat":
+        return startDeviceChat(request.deviceId);
+      case "device_command":
+        return { reply: await espDevices.command(request.deviceId, request.cmd) };
     }
   };
 
@@ -836,15 +1148,19 @@ export function startService({
   void telegram.start();
   void whatsapp.start();
   void worker.start();
+  void espDevices.start();
 
   return {
     port: server.port ?? port,
     stop: async () => {
+      memorySelector.stop();
+      consultations.stop();
       logins.cancelAll();
       calls.stopAll();
       scheduler.stop();
       voice.stop();
       machines.stop();
+      espDevices.stop();
       await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
       await Promise.all([remote.stop(), server.stop(true)]);

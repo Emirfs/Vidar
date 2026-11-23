@@ -30,6 +30,7 @@ export interface WireRequest {
   sessionId: string;
   /** See `SendOptions.maxRetryDelayMs`. */
   maxRetryDelayMs: number;
+  observeHeaders?(headers: Headers): void;
 }
 
 export interface StreamHandler {
@@ -63,6 +64,8 @@ export async function* runStream(
       body,
       signal: request.signal,
       maxRetryDelayMs: request.maxRetryDelayMs,
+      observeHeaders: request.observeHeaders,
+      disallowRedirects: request.context.disallowRedirects,
     });
     assembler.start();
     yield* drain();
@@ -202,5 +205,6 @@ const MIN_OUTPUT_TOKENS = 1024;
 /** The output budget to ask for: the model's maximum, unless the prompt leaves less room in the window. */
 export function outputBudget(model: ModelSpec, context: Context): number {
   const room = model.contextWindow - estimateTokens(context) - 1024;
-  return Math.max(MIN_OUTPUT_TOKENS, Math.min(model.maxTokens, room));
+  const available = Math.max(MIN_OUTPUT_TOKENS, Math.min(model.maxTokens, room));
+  return context.outputTokenLimit === undefined ? available : Math.min(available, context.outputTokenLimit);
 }

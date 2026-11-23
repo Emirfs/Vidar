@@ -1,11 +1,16 @@
-import { type AgentHandle, type ChatHistoryItem, type ConversationChange, startChat } from "@cockpit/harness";
+import {
+  type AgentHandle,
+  type ChatHistoryItem,
+  type ChatStart,
+  type ConversationChange,
+  startChat,
+} from "@cockpit/harness";
 import type { Llm } from "@cockpit/llm";
 import {
   type ApprovalDecision,
   type ChatMessage,
   type ChatStatus,
   type ChatSummary,
-  FINAL_STATUSES,
   OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
@@ -29,6 +34,9 @@ export interface ChatListener {
   /** The chat list (titles, statuses, approvals, totals) changed. */
   changed(): void;
 }
+
+/** What a chat's agent gets beyond the folder and model: the owner's devices and other computers, a device chat's context. */
+export type ChatExtras = Pick<ChatStart, "devices" | "peers" | "context">;
 
 /**
  * A chat whose agent is alive in this service: from its first message after the service started until
@@ -85,15 +93,28 @@ export class ChatManager {
     private readonly listener: ChatListener,
     /** Where a chat works when no folder is chosen. */
     private readonly homeDir: string,
+    /** Whether a new chat is sent to the gateways when its creator does not say. */
+    private readonly forwardByDefault: () => boolean,
+    /** Device tools and context for a chat's agent, decided when it starts (ADR 0017). */
+    private readonly extras: (row: ChatRow) => ChatExtras = () => ({}),
   ) {}
 
-  /** Starts a chat for `ownerUserId` (the owner when omitted); returns its id. */
+  /**
+   * Starts a chat for `ownerUserId` (the owner when omitted); returns its id. `context` goes into its
+   * agent's system prompt, and `linked` hears the id before the agent starts, so whoever owns the chat (a
+   * device) is known when its first events arrive. Without `text` the chat is only created (it needs a
+   * `title`); its agent starts with the first message sent to it.
+   */
   create(params: {
     model: string;
     accountId?: string;
     cwd?: string;
-    text: string;
+    text?: string;
     ownerUserId?: string;
+    forward?: boolean;
+    title?: string;
+    context?: string;
+    linked?: (chatId: string) => void;
   }): string {
     const model = params.model.trim();
     checkModel(model);
@@ -101,7 +122,7 @@ export class ChatManager {
     const now = new Date().toISOString();
     const row: ChatRow = {
       id: crypto.randomUUID(),
-      title: params.text.trim().split("\n")[0]?.slice(0, 120) || "New chat",
+      title: params.title ?? (params.text?.trim().split("\n")[0]?.slice(0, 120) || "New chat"),
       ownerUserId: params.ownerUserId ?? OWNER_USER_ID,
       model,
       ...(params.accountId ? { accountId: params.accountId } : {}),
@@ -112,9 +133,12 @@ export class ChatManager {
       outputTokens: 0,
       costUsd: 0,
       costIsEstimate: false,
+      forward: params.forward ?? this.forwardByDefault(),
     };
     this.db.insertChat(row);
-    this.#ask(this.#start(row), params.text);
+    params.linked?.(row.id);
+    if (params.text) this.#ask(this.#start(row, params.context), params.text);
+    else this.listener.changed();
     return row.id;
   }
 
@@ -187,6 +211,32 @@ export class ChatManager {
     this.#append(session, "note", "Stopped.");
   }
 
+  /**
+   * Adds a note to a chat (what one of its devices did), shown like any note; a live agent also finds it in
+   * front of the user's next message.
+   */
+  note(chatId: string, text: string): void {
+    const session = this.#sessions.get(chatId);
+    if (session) {
+      this.#append(session, "note", text);
+      session.handle.note(text);
+      return;
+    }
+    const row = this.db.getChat(chatId);
+    if (!row) return;
+    const message: ChatMessageRow = {
+      seq: (this.db.listChatMessages(chatId).at(-1)?.seq ?? 0) + 1,
+      at: new Date().toISOString(),
+      role: "note",
+      text,
+    };
+    this.db.appendChatMessage(chatId, message);
+    row.updatedAt = message.at;
+    this.db.updateChat(row);
+    this.listener.message(chatId, { ...message, role: "note" });
+    this.listener.changed();
+  }
+
   async stopAll(): Promise<void> {
     await Promise.allSettled([...this.#sessions.values()].map((session) => session.handle.stop()));
   }
@@ -205,6 +255,14 @@ export class ChatManager {
   rename(chatId: string, title: string): void {
     const row = this.#row(chatId);
     row.title = title.trim().slice(0, 120);
+    this.db.updateChat(row);
+    this.listener.changed();
+  }
+
+  /** Sends the chat's answers to the gateways, or stops doing so. */
+  setForward(chatId: string, forward: boolean): void {
+    const row = this.#row(chatId);
+    row.forward = forward;
     this.db.updateChat(row);
     this.listener.changed();
   }
@@ -242,6 +300,11 @@ export class ChatManager {
     return (this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId))?.ownerUserId;
   }
 
+  /** Whether the chat's answers go to the gateways; false for an unknown id. */
+  forwards(chatId: string): boolean {
+    return (this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId))?.forward ?? false;
+  }
+
   /** A removed user's live chats pass to `to`, as their stored rows already did. */
   handOver(from: string, to: string): void {
     for (const session of this.#sessions.values())
@@ -265,8 +328,8 @@ export class ChatManager {
     return row;
   }
 
-  /** Starts the chat's agent, idle, with the stored conversation. */
-  #start(row: ChatRow): ChatSession {
+  /** Starts the chat's agent, idle, with the stored conversation; `context` replaces the extras' one. */
+  #start(row: ChatRow, context?: string): ChatSession {
     row.cwd ??= resolveFolder(this.homeDir);
     const stored = this.db.listChatMessages(row.id);
     const session: ChatSession = {
@@ -282,6 +345,7 @@ export class ChatManager {
     this.#sessions.set(row.id, session);
     // The handle is assigned before any agent callback can need it: the agent reports idle synchronously
     // and works only after `send`.
+    const extras = this.extras(row);
     session.handle = startChat(
       this.llm,
       {
@@ -294,6 +358,9 @@ export class ChatManager {
             ? [{ role: message.role, text: message.text, at: message.at, payload: message.payload }]
             : [],
         ),
+        ...(extras.devices ? { devices: extras.devices } : {}),
+        ...(extras.peers ? { peers: extras.peers } : {}),
+        ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {
         emit: (event) => this.#record(session, event),
@@ -342,7 +409,8 @@ export class ChatManager {
       case "status":
         session.status = event.status;
         this.listener.status(row.id, event.status);
-        if (FINAL_STATUSES.includes(event.status) && this.#sessions.get(row.id) === session) {
+        // A failed agent is spent; the next message starts a new one with the stored conversation.
+        if (event.status === "failed" && this.#sessions.get(row.id) === session) {
           this.#sessions.delete(row.id);
         }
         this.listener.changed();
@@ -359,6 +427,7 @@ export class ChatManager {
         row.costUsd += event.costUsd ?? 0;
         row.costIsEstimate ||= event.costIsEstimate;
         this.db.updateChat(row);
+        if (event.helper) this.#append(session, "event", "", { event });
         this.listener.changed();
         return;
       case "error":

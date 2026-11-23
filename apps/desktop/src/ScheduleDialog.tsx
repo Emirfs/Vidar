@@ -10,7 +10,13 @@ import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
 /** Timing examples offered under the field; a click fills it in. */
-const EXAMPLES = ["every 30 minutes", "daily 09:00", "weekdays 08:30", "mon,thu 18:00", "0 */2 * * *"];
+const EXAMPLES = [
+  "every 30 minutes",
+  "daily 09:00",
+  "weekdays 08:30",
+  `workdays 09:00-18:00 ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
+  "0 */2 * * *",
+];
 
 export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onClose: () => void }) {
   const { workspace, models, request } = useStore();
@@ -31,6 +37,10 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
   const [taskTitle, setTaskTitle] = useState(target?.kind === "task" ? target.title : "");
   const [prompt, setPrompt] = useState(target?.kind === "task" ? target.description : (target?.prompt ?? ""));
   const [enabled, setEnabled] = useState(schedule?.enabled ?? true);
+  const [accountId, setAccountId] = useState(target?.accountId ?? "");
+  const [reserve, setReserve] = useState(
+    schedule?.quotaReserve === undefined ? "" : String(schedule.quotaReserve),
+  );
   const nameRef = useRef<HTMLInputElement>(null);
   const modelListId = useId();
 
@@ -43,19 +53,29 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
   const startsAgent = kind === "run" || kind === "task";
   const needsModel = (startsAgent && engine === "cockpit") || (kind === "chat" && chatId === "");
   const modelOk = !needsModel || models.some((m) => m.ref === model.trim());
+  const subscription = kind === "chat" || engine === "cockpit";
+  const chosenRef = kind === "chat" && chatId ? chats.find((c) => c.id === chatId)?.model : model.trim();
+  const eligible = (workspace?.accounts ?? []).filter(
+    (a) =>
+      a.kind === "oauth" &&
+      ["anthropic", "openai"].includes(a.provider) &&
+      chosenRef?.startsWith(`${a.provider}/`),
+  );
   const valid = name.trim() && spec.trim() && (kind === "task" ? taskTitle.trim() : prompt.trim()) && modelOk;
 
   const build = (): Schedule => {
     const cwd = folder.trim() && folder.trim() !== "~" ? { cwd: folder.trim() } : {};
     const chosenModel = model.trim() ? { model: model.trim() } : {};
+    const account = accountId && subscription ? { accountId } : {};
     return {
       id: schedule?.id ?? crypto.randomUUID(),
       name: name.trim(),
       spec: spec.trim(),
       enabled,
+      ...(reserve && subscription ? { quotaReserve: Number(reserve) } : {}),
       target:
         kind === "run"
-          ? { kind: "run", engine, prompt: prompt.trim(), ...cwd, ...chosenModel }
+          ? { kind: "run", engine, prompt: prompt.trim(), ...cwd, ...chosenModel, ...account }
           : kind === "task"
             ? {
                 kind: "task",
@@ -64,10 +84,11 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
                 description: prompt.trim(),
                 ...cwd,
                 ...chosenModel,
+                ...account,
               }
             : chatId
-              ? { kind: "chat", chatId, prompt: prompt.trim() }
-              : { kind: "chat", prompt: prompt.trim(), ...cwd, ...chosenModel },
+              ? { kind: "chat", chatId, prompt: prompt.trim(), ...account }
+              : { kind: "chat", prompt: prompt.trim(), ...cwd, ...chosenModel, ...account },
     };
   };
 
@@ -127,7 +148,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
           </label>
         </div>
         <p className="field-hint schedule-examples">
-          In this computer's time. Try{" "}
+          Work slots use their named time zone; other schedules use the service computer's time. Try{" "}
           {EXAMPLES.map((example) => (
             <button key={example} type="button" className="chip" onClick={() => setSpec(example)}>
               {example}
@@ -135,6 +156,12 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
           ))}{" "}
           or any five-field cron line.
         </p>
+        {spec.trim().toLowerCase().startsWith("workdays ") && (
+          <p className="field-hint">
+            Runs the work below every five hours from opening on weekdays, never at closing. Missed slots are
+            skipped. This does not open or extend a provider's quota window.
+          </p>
+        )}
 
         <fieldset className="field">
           <legend className="field-label">Does</legend>
@@ -243,6 +270,43 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
               <span className="inline-error">Pick a model from the list.</span>
             )}
           </label>
+        )}
+        {subscription && (
+          <fieldset className="field">
+            <legend className="field-label">Quota pacing (optional)</legend>
+            <label>
+              Account
+              <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+                <option value="">Default account selection</option>
+                {(workspace?.accounts ?? [])
+                  .filter((a) => a.provider === chosenRef?.split("/")[0])
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Weekly reserve (%)
+              <input
+                type="number"
+                min="1"
+                max="99"
+                value={reserve}
+                placeholder="Off"
+                onChange={(e) => setReserve(e.target.value)}
+              />
+            </label>
+            {reserve && !eligible.some((a) => a.id === accountId) && (
+              <p className="inline-error">Choose a matching subscription account to use quota pacing.</p>
+            )}
+            <p className="field-hint">
+              A paced job is held if usage is stale, unknown or projects exceeding the reserve. It never sends
+              a paid probe or switches to an unselected account. For an existing chat, select the account that
+              chat already uses.
+            </p>
+          </fieldset>
         )}
 
         {kind === "task" && (

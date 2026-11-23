@@ -1,22 +1,30 @@
-import type { Project } from "@cockpit/protocol";
+import { isBusy, type Project } from "@cockpit/protocol";
 import { useState } from "react";
 import { useNav } from "./nav.tsx";
+import { RepositoryInspector } from "./RepositoryInspector.tsx";
 import { useStore } from "./store.tsx";
-import { isLive, useAction } from "./ui.tsx";
+import { useAction } from "./ui.tsx";
 
-function ProjectRow({ project }: { project: Project }) {
+function ProjectRow({ project, inspect }: { project: Project; inspect: () => void }) {
   const { workspace, request } = useStore();
   const { newRun } = useNav();
   const remove = useAction(() => request({ type: "project_remove", projectId: project.id }));
-  const live = (workspace?.runs ?? []).filter((r) => r.projectId === project.id && isLive(r)).length;
+  const working = (workspace?.runs ?? []).filter(
+    (r) => r.projectId === project.id && isBusy(r.status),
+  ).length;
   return (
     <li className="project-row">
       <div className="project-text">
         <span className="project-name">{project.name}</span>
         <span className="mono muted project-path">{project.path}</span>
       </div>
-      <span className="muted">{live > 0 ? `${live} live` : ""}</span>
+      <span className="muted">{working > 0 ? `${working} working` : ""}</span>
       <div className="row-actions">
+        {workspace?.team.me.role === "owner" && (
+          <button type="button" className="button button-secondary button-small" onClick={inspect}>
+            Inspect
+          </button>
+        )}
         <button
           type="button"
           className="button button-primary button-small"
@@ -74,12 +82,14 @@ function Suggestion({ path }: { path: string }) {
 export function ProjectsPage() {
   const { workspace, request } = useStore();
   const [path, setPath] = useState("");
+  const [selected, setSelected] = useState<string>();
   const add = useAction(
     () => request({ type: "project_add", path: path.trim() }),
     () => setPath(""),
   );
   const projects = workspace?.projects ?? [];
   const suggestions = workspace?.suggestions ?? [];
+  const project = projects.find((entry) => entry.id === selected);
 
   return (
     <div className="canvas-inner">
@@ -104,7 +114,7 @@ export function ProjectsPage() {
         ) : (
           <ul className="project-list">
             {projects.map((p) => (
-              <ProjectRow key={p.id} project={p} />
+              <ProjectRow key={p.id} project={p} inspect={() => setSelected(p.id)} />
             ))}
           </ul>
         )}
@@ -134,6 +144,9 @@ export function ProjectsPage() {
           </p>
         )}
       </section>
+      {project && workspace?.team.me.role === "owner" && (
+        <RepositoryInspector key={project.id} project={project} close={() => setSelected(undefined)} />
+      )}
 
       {suggestions.length > 0 && (
         <section className="panel" aria-labelledby="suggestions-title">

@@ -1,11 +1,11 @@
-import type { ServiceStatus, TelegramState, WhatsAppState } from "@cockpit/protocol";
+import { isBusy, type ServiceStatus, type TelegramState, type WhatsAppState } from "@cockpit/protocol";
 import { formatClock, formatDuration } from "./format.ts";
 import { useNav } from "./nav.tsx";
 import { SERVICE_URL } from "./pwa.ts";
 import { RunRow } from "./RunsPage.tsx";
 import { budgetScopeLabel, money } from "./SpendPage.tsx";
 import { type Connection, useStore } from "./store.tsx";
-import { isLive, needsYou, StatusMark, useNow } from "./ui.tsx";
+import { needsYou, StatusMark, useNow } from "./ui.tsx";
 
 function connectionLine(connection: Connection, now: number): string {
   switch (connection.state) {
@@ -43,7 +43,7 @@ export function Overview() {
   const now = useNow(1000);
   const runs = workspace?.runs ?? [];
   const waiting = runs.filter(needsYou);
-  const working = runs.filter((r) => isLive(r) && !needsYou(r));
+  const working = runs.filter((r) => isBusy(r.status) && !needsYou(r));
   const status: ServiceStatus | undefined =
     connection.state === "connected"
       ? connection.status
@@ -122,7 +122,7 @@ export function Overview() {
           {waiting.length === 0 ? (
             <div className="empty">
               <strong>Nothing is waiting.</strong>
-              <span className="muted">Runs that need an approval or finished their turn show up here.</span>
+              <span className="muted">Runs that need an approval or an answer show up here.</span>
               <div>
                 <button type="button" className="button button-primary" onClick={() => newRun()}>
                   New run

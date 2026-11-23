@@ -17,6 +17,8 @@ export interface SendOptions {
    * to another account. 0 disables retries of rate limits.
    */
   maxRetryDelayMs: number;
+  observeHeaders?(headers: Headers): void;
+  disallowRedirects?: boolean;
 }
 
 const MAX_RETRIES = 2;
@@ -77,6 +79,7 @@ export async function send(options: SendOptions): Promise<Response> {
         headers: { "content-type": "application/json", ...options.headers },
         body,
         signal: options.signal,
+        redirect: options.disallowRedirects ? "manual" : "follow",
       });
     } catch (error) {
       if (options.signal.aborted) throw error;
@@ -85,6 +88,7 @@ export async function send(options: SendOptions): Promise<Response> {
       await sleep(BACKOFF_MS * 2 ** attempt, options.signal);
       continue;
     }
+    if (response.ok || response.status === 429) options.observeHeaders?.(response.headers);
     if (response.ok) return response;
 
     const retryable =

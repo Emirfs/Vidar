@@ -12,21 +12,25 @@ import { excerpt } from "@cockpit/gateways";
 import {
   type ChatMessage,
   type EngineId,
-  FINAL_STATUSES,
   type FireTrigger,
+  isBusy,
+  quotaHold,
+  shortWindowReset,
   type RunEvent,
   type RunStatus,
   type Schedule,
   type ScheduleFire,
   type ScheduleView,
 } from "@cockpit/protocol";
-import { checkSpec, nextFire, parseSpec, type ScheduleSpec, SpecError } from "./cron.ts";
+import { checkSpec, nextFire, parseSpec, type ScheduleSpec, SpecError, withinWorkHours } from "./cron.ts";
 import type { ScheduleRow, ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 import type { NewTask } from "./tasks.ts";
 
 /** How many fires each schedule shows. */
 const SHOWN_FIRES = 5;
+/** How long after a reported window reset a held work slot tries again. */
+const RESET_GRACE_MS = 60_000;
 /** The timer wakes at least this often. */
 const MAX_SLEEP_MS = 60_000;
 /** How much of an answer a fire keeps. */
@@ -41,7 +45,8 @@ export interface ScheduleActions {
     model?: string;
     accountId?: string;
   }): string;
-  stopRun(runId: string): Promise<void>;
+  /** Ends a run's engine and keeps the run (`RunManager.release`). */
+  releaseRun(runId: string): Promise<void>;
   createChat(params: { model: string; accountId?: string; cwd?: string; text: string }): string;
   sendChat(chatId: string, text: string): Promise<void>;
   /** Creates a task, starts it, and returns both ids. */
@@ -121,6 +126,22 @@ export class Scheduler {
       throw error;
     }
     const { target } = schedule;
+    if (schedule.quotaReserve !== undefined) {
+      if (target.kind !== "chat" && target.engine !== "cockpit")
+        throw new RequestError("Quota pacing needs Cockpit Agent.");
+      const account = this.db.accounts.list().find((a) => a.id === target.accountId);
+      const model =
+        target.kind === "chat" && target.chatId ? this.db.getChat(target.chatId)?.model : target.model;
+      if (
+        !account ||
+        account.kind !== "oauth" ||
+        !["openai", "anthropic"].includes(account.provider) ||
+        !model?.startsWith(`${account.provider}/`)
+      )
+        throw new RequestError("Choose a matching subscription account for quota pacing.");
+      if (target.kind === "chat" && target.chatId && this.db.getChat(target.chatId)?.accountId !== account.id)
+        throw new RequestError("The chat must use the pinned quota account.");
+    }
     if (target.kind === "chat") {
       if (target.chatId === undefined && target.model === undefined)
         throw new RequestError("Pick the chat to write to, or a model for a new chat each time.");
@@ -176,12 +197,13 @@ export class Scheduler {
     if (event.kind === "message" && event.role === "assistant" && event.text.trim())
       watch.answer = event.text;
     else if (event.kind === "error") watch.error = event.message;
-    else if (event.kind === "status") {
-      if (event.status === "idle" || event.status === "done") {
+    else if (event.kind === "status" && !isBusy(event.status)) {
+      if (event.status === "idle") {
         this.#finish(runId, watch, "ok");
-        // Its turn is the job: the run ends so scheduled runs do not pile up as idle processes.
-        if (event.status === "idle") queueMicrotask(() => void this.actions.stopRun(runId).catch(() => {}));
-      } else if (FINAL_STATUSES.includes(event.status)) {
+        // Its turn is the job: the engine goes so scheduled runs do not pile up as idle processes. The
+        // run stays and takes a follow-up like any other.
+        queueMicrotask(() => void this.actions.releaseRun(runId).catch(() => {}));
+      } else {
         this.#finish(runId, watch, "failed", event.detail);
       }
     }
@@ -200,7 +222,7 @@ export class Scheduler {
     // A chat's agent reports `starting` and `idle` when it comes up, before the turn works.
     if (status === "working") watch.working = true;
     else if (status === "idle" && watch.working) this.#finish(chatId, watch, watch.error ? "failed" : "ok");
-    else if (FINAL_STATUSES.includes(status)) this.#finish(chatId, watch, "failed");
+    else if (status === "failed") this.#finish(chatId, watch, "failed");
   }
 
   #describe(spec: string): string {
@@ -235,6 +257,39 @@ export class Scheduler {
     this.db.saveSchedule(row);
 
     const { target } = schedule;
+    if (schedule.quotaReserve !== undefined) {
+      const chat = target.kind === "chat" && target.chatId ? this.db.getChat(target.chatId) : undefined;
+      const changed =
+        target.kind === "chat" &&
+        target.chatId &&
+        (chat?.accountId !== target.accountId ||
+          !chat?.model.startsWith(
+            `${this.db.accounts.list().find((a) => a.id === target.accountId)?.provider}/`,
+          ));
+      const account = this.db.accounts.list().find((a) => a.id === target.accountId);
+      const reason = changed
+        ? "The chat no longer uses the pinned quota account."
+        : quotaHold(account?.quota, schedule.quotaReserve, now.getTime());
+      if (reason) {
+        fire.status = "held";
+        fire.detail = reason;
+        // A work slot held by an exhausted five-hour window comes back one minute after the provider's
+        // reported reset, if that is still within working hours and before the next slot.
+        const spec = parseSpec(schedule.spec);
+        const reset = changed ? undefined : shortWindowReset(account?.quota, now.getTime());
+        if (trigger !== "manual" && spec.kind === "workdays" && reset !== undefined) {
+          const retry = new Date(reset + RESET_GRACE_MS);
+          if (withinWorkHours(spec, retry) && (!row.nextFireAt || retry.toISOString() < row.nextFireAt)) {
+            row.nextFireAt = retry.toISOString();
+            this.db.saveSchedule(row);
+            fire.detail = `${reason} Retrying at ${row.nextFireAt}, after the reported reset.`;
+          }
+        }
+        this.db.saveScheduleFire(schedule.id, fire);
+        this.listener.changed();
+        return fire;
+      }
+    }
     try {
       if (target.kind === "run") {
         fire.runId = this.actions.startRun({
@@ -293,8 +348,18 @@ export class Scheduler {
       const iso = now.toISOString();
       for (const row of this.db.listSchedules()) {
         if (this.#stopped) return;
-        if (row.schedule.enabled && row.nextFireAt !== undefined && row.nextFireAt <= iso)
-          await this.#fire(row, trigger, now);
+        if (!row.schedule.enabled || !row.nextFireAt || row.nextFireAt > iso) continue;
+        const spec = parseSpec(row.schedule.spec);
+        if (spec.kind === "workdays" && now.getTime() - Date.parse(row.nextFireAt) >= 60_000) {
+          // An old work slot is never a reason to start a billed call outside the chosen time.
+          const next = nextFire(spec, now);
+          if (next) row.nextFireAt = next.toISOString();
+          else delete row.nextFireAt;
+          this.db.saveSchedule(row);
+          this.listener.changed();
+          continue;
+        }
+        await this.#fire(row, trigger, now);
       }
     } finally {
       this.#ticking = false;

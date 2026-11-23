@@ -1,0 +1,7 @@
+# How does weekly quota pacing work?
+
+**Accounts → Provider quota** estimates end-of-week demand from the reported weekly percentage divided by time elapsed since the window began. It needs a reported seven-day window with a reset, at least one elapsed day, and an observation less than 15 minutes old. This is a linear pacing estimate, not a prediction of future prompts or a claim about token prices. Another client using the same account changes its usage too.
+
+In a Cockpit Agent schedule, optionally pin an account and enter **Weekly reserve (%)**. Before dispatch, the service holds the occurrence if the weekly observation is unknown or stale, the retained reserve is reached, projected use would exceed it, or the short window is unknown or exhausted. The held occurrence shows its reason and makes no model call. The next occurrence remains scheduled; it needs a fresh observation from ordinary real work, not a paid probe. Changing an existing chat's pinned account invalidates the guard rather than silently spending elsewhere. Run now also respects the guard.
+
+SQLite stores the next scheduled instant before dispatch, so restart does not launch the same timed occurrence again. This is at-most-once dispatch, not exactly-once execution: a crash between recording and starting can lose that occurrence. Parallel jobs can both see the same snapshot, so the reserve is not a hard allocation or spending cap. The existing ledger budgets also remain separate. A user who wants unguarded behavior can explicitly clear the reserve before saving.

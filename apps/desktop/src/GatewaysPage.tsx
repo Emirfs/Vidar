@@ -1,9 +1,10 @@
 /**
- * Gateways: messaging apps cockpit reaches you through, and voice. Telegram: a bot token from @BotFather
- * and a one-time code that pairs your chat. WhatsApp: linked to your own number by a QR code (Baileys,
- * unofficial) or through Meta's Cloud API (official, needs a public webhook). Both: a test message, what to
- * be told about, and answers as voice notes. Voice: the whisper model for speech to text, Windows' voice
- * for reading aloud, and a test of both.
+ * Gateways: messaging apps cockpit reaches you through, and voice. Which conversations they hear about:
+ * new ones by default (switchable here) and each one by its own switch. Telegram: a bot token from
+ * @BotFather and a one-time code that pairs your chat. WhatsApp: linked to your own number by a QR code
+ * (Baileys, unofficial) or through Meta's Cloud API (official, needs a public webhook). Both: a test
+ * message, what to be told about, and answers as voice notes. Voice: the whisper model for speech to text,
+ * Windows' voice for reading aloud, and a test of both.
  */
 import {
   DEFAULT_SERVICE_PORT,
@@ -22,8 +23,8 @@ import { useAction } from "./ui.tsx";
 import { playAudio } from "./voice.ts";
 
 const NOTIFY_LABEL: Record<keyof GatewayNotify, string> = {
-  approvals: "Approvals and questions, with choices to answer",
-  finished: "Finished and failed runs, chat answers",
+  approvals: "Approvals and questions, with choices to answer (from every conversation)",
+  finished: "Agent answers when a turn ends or fails (for conversations set to forward)",
   budgets: "Daily budgets at 80% and 100%",
   schedules: "Schedule results",
   tasks: "Task results: ready for review or failed",
@@ -255,6 +256,39 @@ function Notifications({ gateway, view }: { gateway: GatewayId; view: TelegramVi
   );
 }
 
+/** The one switch both gateways share: whether new chats and runs are sent to them. */
+function ForwardingSection() {
+  const { workspace, request } = useStore();
+  const set = useAction((forward: boolean) => request({ type: "gateway_forward_default", forward }));
+  return (
+    <section className="panel" aria-labelledby="forwarding-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="forwarding-title">
+          Conversations
+        </h2>
+      </div>
+      <fieldset className="field notify-list">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={workspace?.forwardByDefault ?? true}
+            disabled={set.busy || !workspace}
+            onChange={(event) => void set.trigger(event.target.checked)}
+          />
+          Forward new conversations by default
+        </label>
+        <span className="field-hint">
+          A forwarded chat or run sends its answers and its finish to the paired Telegram and WhatsApp chats.
+          Change one with the paper plane in its header, its menu in the list, or Ctrl+K. Approvals and
+          questions come from every conversation; the chat you write to from Telegram or WhatsApp always
+          answers there.
+        </span>
+        <ErrorLine error={set.error} />
+      </fieldset>
+    </section>
+  );
+}
+
 function TelegramSection() {
   const { workspace, request } = useStore();
   const view = workspace?.telegram;
@@ -280,6 +314,11 @@ function TelegramSection() {
       {view?.state === "error" && view.error && (
         <p className="inline-error" role="alert">
           {view.error}
+        </p>
+      )}
+      {view?.deviceTopics?.state === "unavailable" && view.deviceTopics.error && (
+        <p className="inline-error" role="status">
+          {view.deviceTopics.error}
         </p>
       )}
 
@@ -728,12 +767,13 @@ export function GatewaysPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Gateways</h1>
+          <h1>Telegram &amp; WhatsApp</h1>
           <p className="title-line">
             Reach cockpit from your phone and by voice: approvals, results and questions.
           </p>
         </div>
       </div>
+      <ForwardingSection />
       <TelegramSection />
       <WhatsAppSection />
       <VoiceSection />

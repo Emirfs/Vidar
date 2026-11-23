@@ -1,3 +1,4 @@
+/// <reference lib="esnext.temporal" />
 /**
  * Schedule timing: parses a schedule's `spec` and finds its next fire time in the service's local time.
  *
@@ -35,6 +36,7 @@ interface CronFields {
 
 export type ScheduleSpec =
   | { kind: "interval"; everyMs: number; description: string }
+  | { kind: "workdays"; start: number; end: number; zone: string; description: string }
   | { kind: "calendar"; fields: CronFields; description: string };
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -132,6 +134,31 @@ function daysWords(weekday: boolean[]): string {
 export function parseSpec(spec: string): ScheduleSpec {
   const text = spec.trim().toLowerCase().replace(/\s+/g, " ");
   if (text === "") throw new SpecError("Say when it fires, e.g. daily 09:00.");
+  if (text.startsWith("workdays ")) {
+    const match = /^workdays\s+(\d{1,2}:\d{2})-(\d{1,2}:\d{2})\s+(\S+)$/i.exec(spec.trim());
+    if (!match?.[1] || !match[2] || !match[3])
+      throw new SpecError("Use workdays 09:00-18:00 Europe/Istanbul.");
+    const from = clock(match[1]),
+      until = clock(match[2]);
+    const start = from.hour * 60 + from.minute,
+      end = until.hour * 60 + until.minute;
+    if (start >= end) throw new SpecError("Working hours must end after they start on the same day.");
+    if (typeof Temporal === "undefined")
+      throw new SpecError("Work slots require a service runtime with Temporal support.");
+    let zone: string;
+    try {
+      zone = new Intl.DateTimeFormat("en", { timeZone: match[3] }).resolvedOptions().timeZone;
+    } catch {
+      throw new SpecError("Choose a valid time zone, such as Europe/Istanbul.");
+    }
+    return {
+      kind: "workdays",
+      start,
+      end,
+      zone,
+      description: `Weekdays ${match[1]}–${match[2]} (${zone}), every five hours`,
+    };
+  }
 
   const every = /^every (\d+ )?(minutes?|mins?|m|hours?|h)$/.exec(text);
   if (every) {
@@ -249,8 +276,30 @@ function nextCalendar(fields: CronFields, after: number): number | undefined {
 /** The first fire time strictly after `after`; undefined when a calendar spec never fires. */
 export function nextFire(spec: ScheduleSpec, after: Date): Date | undefined {
   if (spec.kind === "interval") return new Date(after.getTime() + spec.everyMs);
+  if (spec.kind === "workdays") {
+    let day = Temporal.Instant.fromEpochMilliseconds(after.getTime())
+      .toZonedDateTimeISO(spec.zone)
+      .toPlainDate();
+    for (let i = 0; i < 8; i++, day = day.add({ days: 1 })) {
+      if (day.dayOfWeek > 5) continue;
+      for (let minute = spec.start; minute < spec.end; minute += 300) {
+        const time = Temporal.PlainTime.from({ hour: Math.floor(minute / 60), minute: minute % 60 });
+        const at = day.toZonedDateTime({ timeZone: spec.zone, plainTime: time });
+        if (!at.toPlainTime().equals(time) || !at.toPlainDate().equals(day)) continue;
+        if (at.epochMilliseconds > after.getTime()) return new Date(at.epochMilliseconds);
+      }
+    }
+    return undefined;
+  }
   const at = nextCalendar(spec.fields, after.getTime());
   return at === undefined ? undefined : new Date(at);
+}
+
+/** Whether `at` falls on a weekday inside the working hours of a `workdays` spec, in its time zone. */
+export function withinWorkHours(spec: Extract<ScheduleSpec, { kind: "workdays" }>, at: Date): boolean {
+  const local = Temporal.Instant.fromEpochMilliseconds(at.getTime()).toZonedDateTimeISO(spec.zone);
+  const minute = local.hour * 60 + local.minute;
+  return local.dayOfWeek <= 5 && minute >= spec.start && minute < spec.end;
 }
 
 /** Parses a spec and checks that it ever fires; throws `SpecError` with a reason the user can act on. */

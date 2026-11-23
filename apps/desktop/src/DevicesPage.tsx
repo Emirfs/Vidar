@@ -1,0 +1,597 @@
+/**
+ * ESP devices (ADR 0017): boards anywhere on the internet that reach cockpit through public MQTT brokers,
+ * the same field-device boards Hermes talks to. Each row shows whether the board is live, what it said about
+ * itself in its last `online` event and its Telegram topic; actions add, import, generate, rename and remove
+ * devices, open a device's own chat and read its status. Keys go to the service once and never come back,
+ * except a generated one, shown here once to flash into the board.
+ */
+import type { DeviceEvent, DeviceSummary, TestHost } from "@cockpit/protocol";
+import { useEffect, useState } from "react";
+import { useNav } from "./nav.tsx";
+import { servedRemotely } from "./pwa.ts";
+import { useStore } from "./store.tsx";
+import { timeAgo, useAction, useNow } from "./ui.tsx";
+
+const KEY_HEX = /^[0-9a-fA-F]{64}$/;
+/** Events that only say the board is alive; the row's "last seen" already tells that. */
+const LIVENESS = new Set(["online", "offline", "heartbeat"]);
+const EVENTS_SHOWN = 8;
+
+function ErrorLine({ error }: { error: string | undefined }) {
+  return error ? (
+    <span className="inline-error" role="alert">
+      {error}
+    </span>
+  ) : null;
+}
+
+function eventText(event: DeviceEvent): string {
+  if (event.name === "usb_host")
+    return event.data.connected === true ? "A computer was plugged into its USB port" : "USB unplugged";
+  return event.name.replaceAll("_", " ");
+}
+
+type Form = "add" | "import" | "generate" | undefined;
+
+/** Set by Ctrl+K "Add an ESP device…" until a Devices page takes it, mounted already or about to be. */
+let addRequested = false;
+const ADD_EVENT = "cockpit:add-device";
+
+/** Opens the add form on the Devices page that is (or is about to be) shown. */
+export function requestAddDevice(): void {
+  addRequested = true;
+  window.dispatchEvent(new Event(ADD_EVENT));
+}
+
+function takeAddRequest(): boolean {
+  const asked = addRequested;
+  addRequested = false;
+  return asked;
+}
+
+/** Errors of actions run elsewhere (Ctrl+K), by device, until that device's row shows them. */
+const pendingErrors = new Map<string, string>();
+const ERROR_EVENT = "cockpit:device-error";
+
+/** Shows `error` on the device's row of the Devices page that is (or is about to be) shown. */
+export function showDeviceError(deviceId: string, error: string): void {
+  pendingErrors.set(deviceId, error);
+  window.dispatchEvent(new Event(ERROR_EVENT));
+}
+
+function takeDeviceError(deviceId: string): string | undefined {
+  const error = pendingErrors.get(deviceId);
+  pendingErrors.delete(deviceId);
+  return error;
+}
+
+function AddForm({ onDone }: { onDone: () => void }) {
+  const { request } = useStore();
+  const [form, setForm] = useState({ deviceId: "", label: "", keyHex: "" });
+  const add = useAction(
+    () => request({ type: "device_add", ...form }),
+    () => {
+      setForm({ deviceId: "", label: "", keyHex: "" });
+      onDone();
+    },
+  );
+  const valid = form.deviceId.trim() !== "" && form.label.trim() !== "" && KEY_HEX.test(form.keyHex.trim());
+  return (
+    <form
+      className="esp-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) void add.trigger();
+      }}
+    >
+      <div className="esp-fields">
+        <label className="field">
+          <span className="field-label">Device id</span>
+          <input
+            value={form.deviceId}
+            placeholder="fa-0123abcd"
+            spellCheck={false}
+            onChange={(event) => setForm((now) => ({ ...now, deviceId: event.target.value }))}
+          />
+        </label>
+        <label className="field">
+          <span className="field-label">Name</span>
+          <input
+            value={form.label}
+            placeholder="Office air conditioner"
+            onChange={(event) => setForm((now) => ({ ...now, label: event.target.value }))}
+          />
+        </label>
+      </div>
+      <label className="field">
+        <span className="field-label">Key (64 hex characters)</span>
+        <input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          value={form.keyHex}
+          onChange={(event) => setForm((now) => ({ ...now, keyHex: event.target.value }))}
+        />
+        <span className="field-hint">
+          The key the board was provisioned with. It goes to this computer's credential store and is never
+          shown again.
+        </span>
+      </label>
+      <div className="row-actions">
+        <button type="submit" className="button button-primary" disabled={!valid || add.busy}>
+          {add.busy ? "Adding…" : "Add device"}
+        </button>
+        <button type="button" className="button button-secondary" onClick={onDone}>
+          Cancel
+        </button>
+        <ErrorLine error={add.error} />
+      </div>
+    </form>
+  );
+}
+
+function ImportForm({ onDone }: { onDone: () => void }) {
+  const { request } = useStore();
+  const [path, setPath] = useState("");
+  const [added, setAdded] = useState<string[]>();
+  const run = useAction(
+    () => request({ type: "device_import", path }),
+    (ack) => setAdded(ack.deviceIds ?? []),
+  );
+  return (
+    <form
+      className="esp-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (path.trim()) void run.trigger();
+      }}
+    >
+      <label className="field">
+        <span className="field-label">Path of a field-device devices.json on this computer</span>
+        <input
+          value={path}
+          placeholder="~/devices/devices.json"
+          spellCheck={false}
+          disabled={servedRemotely}
+          onChange={(event) => setPath(event.target.value)}
+        />
+        <span className="field-hint">
+          {servedRemotely
+            ? "Files are imported only from the app on the computer cockpit runs on."
+            : "Every device in it is added or updated; its keys go straight to the credential store."}
+        </span>
+      </label>
+      {added && <p className="field-hint">Imported {added.join(", ")}.</p>}
+      <div className="row-actions">
+        <button
+          type="submit"
+          className="button button-primary"
+          disabled={!path.trim() || run.busy || servedRemotely}
+        >
+          {run.busy ? "Importing…" : "Import"}
+        </button>
+        <button type="button" className="button button-secondary" onClick={onDone}>
+          {added ? "Done" : "Cancel"}
+        </button>
+        <ErrorLine error={run.error} />
+      </div>
+    </form>
+  );
+}
+
+function GenerateForm({ onDone }: { onDone: () => void }) {
+  const { request } = useStore();
+  const [label, setLabel] = useState("");
+  const [made, setMade] = useState<{ id: string; key: string }>();
+  const [copied, setCopied] = useState(false);
+  const run = useAction(
+    () => request({ type: "device_generate", label }),
+    (ack) => {
+      if (ack.createdId && ack.deviceKey) setMade({ id: ack.createdId, key: ack.deviceKey });
+    },
+  );
+  if (made)
+    return (
+      <div className="esp-form">
+        <p className="esp-warning" role="alert">
+          Flash this key into the board now. cockpit keeps it only in the credential store and will not show
+          it again.
+        </p>
+        <dl className="details">
+          <dt>Device id</dt>
+          <dd className="mono">{made.id}</dd>
+          <dt>Key</dt>
+          <dd className="mono esp-key">{made.key}</dd>
+        </dl>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => void navigator.clipboard.writeText(made.key).then(() => setCopied(true))}
+          >
+            {copied ? "Copied" : "Copy key"}
+          </button>
+          <button type="button" className="button button-primary" onClick={onDone}>
+            I have saved it
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <form
+      className="esp-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (label.trim()) void run.trigger();
+      }}
+    >
+      <label className="field">
+        <span className="field-label">Name of the new board</span>
+        <input value={label} onChange={(event) => setLabel(event.target.value)} />
+        <span className="field-hint">
+          cockpit makes a new id and a random key for a board you are about to provision.
+        </span>
+      </label>
+      <div className="row-actions">
+        <button type="submit" className="button button-primary" disabled={!label.trim() || run.busy}>
+          {run.busy ? "Generating…" : "Generate"}
+        </button>
+        <button type="button" className="button button-secondary" onClick={onDone}>
+          Cancel
+        </button>
+        <ErrorLine error={run.error} />
+      </div>
+    </form>
+  );
+}
+
+function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
+  const { request, deviceEvents } = useStore();
+  const { open } = useNav();
+  const [renaming, setRenaming] = useState(false);
+  const [names, setNames] = useState({ label: device.label, aliases: device.aliases.join(", ") });
+  const [confirming, setConfirming] = useState(false);
+  const [reply, setReply] = useState<Record<string, unknown>>();
+  const [notice, setNotice] = useState(() => takeDeviceError(device.id));
+  useEffect(() => {
+    const onError = () => {
+      const error = takeDeviceError(device.id);
+      if (error) setNotice(error);
+    };
+    window.addEventListener(ERROR_EVENT, onError);
+    return () => window.removeEventListener(ERROR_EVENT, onError);
+  }, [device.id]);
+  const rename = useAction(
+    () =>
+      request({
+        type: "device_rename",
+        deviceId: device.id,
+        label: names.label,
+        aliases: names.aliases
+          .split(",")
+          .map((alias) => alias.trim())
+          .filter(Boolean),
+      }),
+    () => setRenaming(false),
+  );
+  const remove = useAction(() => request({ type: "device_remove", deviceId: device.id }));
+  const status = useAction(
+    () => request({ type: "device_command", deviceId: device.id, cmd: "STATUS" }),
+    (ack) => setReply(ack.reply ?? {}),
+  );
+  const chat = useAction(
+    () => request({ type: "device_chat", deviceId: device.id }),
+    (ack) => {
+      if (ack.createdId) open({ page: "chat", chatId: ack.createdId });
+    },
+  );
+  const events = (deviceEvents.get(device.id) ?? []).filter((event) => !LIVENESS.has(event.name));
+  const error = rename.error ?? remove.error ?? status.error ?? chat.error ?? notice;
+  const facts = [
+    device.info?.firmware && `firmware ${device.info.firmware}`,
+    device.info?.ssid && `Wi-Fi ${device.info.ssid}`,
+    device.info?.rssi !== undefined && `${device.info.rssi} dBm`,
+    device.telegramTopic ? "Telegram topic" : "no Telegram topic",
+  ].filter(Boolean);
+
+  return (
+    <li className="esp-row">
+      <div className="esp-main">
+        <span
+          className="esp-dot"
+          data-online={device.online || undefined}
+          role="img"
+          aria-label={device.online ? "Online" : "Offline"}
+        />
+        <div className="esp-text">
+          {renaming ? (
+            <form
+              className="esp-rename"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (names.label.trim()) void rename.trigger();
+              }}
+            >
+              <input
+                aria-label="Name"
+                value={names.label}
+                onChange={(event) => setNames((now) => ({ ...now, label: event.target.value }))}
+              />
+              <input
+                aria-label="Other names, separated by commas"
+                placeholder="Other names, comma separated"
+                value={names.aliases}
+                onChange={(event) => setNames((now) => ({ ...now, aliases: event.target.value }))}
+              />
+              <div className="row-actions">
+                <button type="submit" className="button button-primary button-small" disabled={rename.busy}>
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  onClick={() => setRenaming(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <strong className="esp-label">{device.label}</strong>
+              <span className="muted esp-meta">
+                <span className="mono">{device.id}</span>
+                {device.aliases.length > 0 && ` · also ${device.aliases.join(", ")}`}
+              </span>
+            </>
+          )}
+          <span className="muted esp-meta">
+            {device.online ? "Online" : "Offline"} ·{" "}
+            {device.lastSeen ? `last seen ${timeAgo(device.lastSeen, now)}` : "never seen"} ·{" "}
+            {facts.join(" · ")}
+          </span>
+        </div>
+      </div>
+      {!renaming && (
+        <div className="esp-actions">
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={chat.busy}
+            onClick={() => {
+              setNotice(undefined);
+              void chat.trigger();
+            }}
+          >
+            Open device chat
+          </button>
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={status.busy}
+            onClick={() => {
+              setNotice(undefined);
+              void status.trigger();
+            }}
+          >
+            {status.busy ? "Reading…" : "Status"}
+          </button>
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={() => {
+              setNames({ label: device.label, aliases: device.aliases.join(", ") });
+              setRenaming(true);
+            }}
+          >
+            Rename
+          </button>
+          {confirming ? (
+            <>
+              <button
+                type="button"
+                className="button button-primary button-small"
+                disabled={remove.busy}
+                onClick={() => void remove.trigger()}
+              >
+                Remove {device.label}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                onClick={() => setConfirming(false)}
+              >
+                Keep
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => setConfirming(true)}
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      )}
+      {confirming && (
+        <p className="field-hint esp-wide">
+          Removing deletes its key from the credential store. Its Telegram topic and chat stay.
+        </p>
+      )}
+      {error && (
+        <p className="esp-wide">
+          <ErrorLine error={error} />
+        </p>
+      )}
+      {reply && (
+        <details className="esp-reply esp-wide" open>
+          <summary>STATUS reply</summary>
+          <pre className="mono">{JSON.stringify(reply, null, 2)}</pre>
+        </details>
+      )}
+      {events.length > 0 && (
+        <ul className="esp-events esp-wide" aria-label={`Recent events of ${device.label}`}>
+          {events
+            .slice(-EVENTS_SHOWN)
+            .reverse()
+            .map((event) => (
+              <li key={`${event.at}-${event.name}`}>
+                <span>{eventText(event)}</span>
+                <span className="muted">{timeAgo(event.at, now)}</span>
+              </li>
+            ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+export function DevicesPage() {
+  const { workspace } = useStore();
+  const now = useNow(15_000);
+  const [form, setForm] = useState<Form>(() => (takeAddRequest() ? "add" : undefined));
+  useEffect(() => {
+    const onAdd = () => {
+      if (takeAddRequest()) setForm("add");
+    };
+    window.addEventListener(ADD_EVENT, onAdd);
+    return () => window.removeEventListener(ADD_EVENT, onAdd);
+  }, []);
+  const devices = workspace?.devices.list ?? [];
+  const brokers = workspace?.devices.brokers ?? [];
+  const connected = brokers.filter((broker) => broker.state === "connected").length;
+  const online = devices.filter((device) => device.online).length;
+  const done = () => setForm(undefined);
+  const pick = (next: Form) => setForm((now) => (now === next ? undefined : next));
+
+  return (
+    <div className="canvas-inner">
+      <div className="title-row">
+        <div>
+          <h1>Devices</h1>
+          <p className="title-line">
+            {devices.length === 0
+              ? "ESP boards that cockpit's agent can read and control from anywhere."
+              : `${online} of ${devices.length} online · ${connected} of ${brokers.length} brokers connected.`}
+          </p>
+        </div>
+        {devices.length > 0 && (
+          <div className="title-actions">
+            <button type="button" className="button button-primary" onClick={() => pick("add")}>
+              Add
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => pick("import")}>
+              Import devices.json
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => pick("generate")}>
+              Generate a key
+            </button>
+          </div>
+        )}
+      </div>
+
+      {form && (
+        <section className="panel" aria-label="Add devices">
+          {form === "add" ? (
+            <AddForm onDone={done} />
+          ) : form === "import" ? (
+            <ImportForm onDone={done} />
+          ) : (
+            <GenerateForm onDone={done} />
+          )}
+        </section>
+      )}
+
+      {devices.length === 0 ? (
+        !form && (
+          <section className="panel" aria-label="No devices">
+            <div className="empty">
+              <strong>No device yet.</strong>
+              <span className="muted">
+                An ESP device is a small board (an ESP32, like a field-device) at a site anywhere. It connects
+                out to a public MQTT broker over the internet, and every message to and from it is encrypted
+                with its own key, so no port or tunnel is needed. These are the same boards Hermes talks to;
+                they need no new firmware. Add one with its id and key, or import the devices.json you already
+                have.
+              </span>
+              <div className="row-actions esp-empty-actions">
+                <button type="button" className="button button-primary" onClick={() => setForm("add")}>
+                  Add a device
+                </button>
+                <button type="button" className="button button-secondary" onClick={() => setForm("import")}>
+                  Import devices.json
+                </button>
+              </div>
+            </div>
+          </section>
+        )
+      ) : (
+        <section className="panel" aria-label="Devices">
+          <ul className="esp-list">
+            {devices.map((device) => (
+              <DeviceRow key={device.id} device={device} now={now} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {!servedRemotely && <TestHostsPanel />}
+    </div>
+  );
+}
+
+const HOST_LABEL: Record<TestHost["kind"], string> = {
+  "android-device": "Android phone",
+  "android-emulator": "Android emulator",
+  "ios-simulator": "iOS simulator",
+  "desktop-isolated": "Isolated Windows desktop",
+};
+
+/** What this computer has for agent-run app tests; a missing host says exactly what is missing. */
+function TestHostsPanel() {
+  const { request, workspace } = useStore();
+  const [hosts, setHosts] = useState<TestHost[]>();
+  const check = useAction(
+    () => request({ type: "test_hosts" }),
+    (ack) => setHosts(ack.testHosts ?? []),
+  );
+  if (workspace?.team.me.role !== "owner") return null;
+  return (
+    <section className="panel" aria-labelledby="test-hosts-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="test-hosts-title">
+          App test hosts
+        </h2>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={check.busy}
+          onClick={() => void check.trigger()}
+        >
+          {hosts ? "Check again" : "Check this computer"}
+        </button>
+      </div>
+      <p className="field-hint">
+        Where an agent could test a mobile or desktop app on this computer. A missing host is reported as
+        missing; no test runs on your own desktop or is counted as passed without one.
+      </p>
+      {hosts && (
+        <ul className="device-list">
+          {hosts.map((host) => (
+            <li key={host.kind} className="device-row">
+              <div className="device-text">
+                <strong>{HOST_LABEL[host.kind]}</strong>
+                <span className="muted">{host.detail}</span>
+              </div>
+              <span className="account-status" data-tone={host.state === "ready" ? undefined : "negative"}>
+                {host.state === "ready" ? "Ready" : "Missing"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorLine error={check.error} />
+    </section>
+  );
+}

@@ -51,8 +51,11 @@ A pluggable agent implementation that executes runs: Claude Code, omp, or cockpi
 _Avoid_: runtime, backend, agent (when the implementation is meant)
 
 **Run**:
-One execution of an engine on a prompt in a folder, from start to finish. Its events and usage belong to it.
+A conversation with one engine in one folder, started by a prompt. It never ends (ADR 0018): every status but the busy ones (starting, working, waiting) takes the next message, and the service resumes the run's engine when it was released. Its events and usage belong to it. In the app it reads as a conversation with an agent.
 _Avoid_: session, job, execution
+
+**Release (a run's engine)**:
+Ending a run's engine process while the run stays: after ten minutes at rest, when its turn fails, when the service stops, or after a scheduled run's turn. The next message resumes the run with a new engine.
 
 **Conversation**:
 Anything in the conversation list: a chat or a run. Not a stored entity of its own.
@@ -69,6 +72,22 @@ _Avoid_: panel (a panel is a card inside a page), split, frame
 **Layout**:
 The tabs and the tree of panes in each; kept by the service and shared by every window (ADR 0007).
 _Avoid_: session, arrangement
+
+**Settings**:
+The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Schedules, Projects, Spend, Remote access, Team, Appearance. Each is a settings section: still its own page in the layout, shown beside the list of sections.
+_Avoid_: options, admin; preferences (those are one user's own look and keys, the Appearance section)
+
+**Preferences**:
+One user's own look and keys: theme, text size, density, reading width, accent, fonts and shortcut overrides. Each value is chosen from a fixed list. The service keeps them for each user, and the user changes them in Settings → Appearance. They can be exported, imported and reset.
+_Avoid_: settings (settings set up the cockpit for everyone), theme (one of the preferences), user CSS
+
+**Chip**:
+A small pill control in the composer: a mode chip picks what a new conversation starts, the folder and model chips open a searchable picker.
+_Avoid_: pill (a pill shows a status), tag, badge
+
+**Document**:
+A Markdown file on the service's computer shown in a pane by the reader, read from disk each time it opens, on Reload and when the window gets the focus back. cockpit only reads it; editing happens elsewhere.
+_Avoid_: note, page (a page is one of cockpit's own views), file (in the UI)
 
 **Turn**:
 The part of a run from one user message until the agent hands control back (idle): any number of model calls and tool calls.
@@ -134,6 +153,10 @@ _Avoid_: login, registration
 The one chat a gateway obeys: the paired chat, or on WhatsApp linked by QR code without a pairing, the account's own "Message yourself" chat.
 _Avoid_: user, admin
 
+**Forwarded**:
+A conversation whose answers and finish are sent to the paired gateways ("Send to Telegram/WhatsApp"). New conversations take the gateways' shared default; the gateway's own chat is always forwarded. Approvals and questions go to the gateways whether or not a conversation is forwarded.
+_Avoid_: muted, subscribed, synced; not to be confused with a run a worker runs for the main service
+
 **Adapter** (WhatsApp):
 How the WhatsApp gateway reaches WhatsApp: *Baileys* (linked to the user's own number by a QR code, unofficial) or the *Cloud API* (Meta's official API for a business number, messages in through a webhook).
 _Avoid_: driver, provider (a provider serves models)
@@ -170,7 +193,7 @@ _Avoid_: server mode, public mode
 
 **Device**:
 A phone, tablet or other computer paired for remote access with a one-time code. It belongs to one user and acts with that user's role. It holds its own token (the service keeps only a hash), appears in the device list with when it was last seen, and can be revoked. It can do what its user's role allows except manage remote access, the team or machines.
-_Avoid_: client (a client is any connection, the desktop app included), session, user
+_Avoid_: client (a client is any connection, the desktop app included), session, user. Not an ESP device.
 
 **Device token**:
 The long random secret a device got when it paired, sent with every request to remote access (a cookie in browsers).
@@ -196,6 +219,14 @@ _Avoid_: signup, account creation
 The user a task is for: its results land in their inbox, and they may change and start it like its creator.
 _Avoid_: owner (the owner is who created it)
 
+**Project room**:
+Where members of one project exchange messages, notes, results and links to that project's board tasks. The owner manages its membership on the service computer. A post reaches only the recipients its sender chose; removing a member deletes their deliveries and every post they wrote.
+_Avoid_: channel (a channel is Telegram, WhatsApp or voice), chat (a chat is a conversation with a model)
+
+**Team pool**:
+The team's shared memory: copies of single memory revisions that their authors offered and the owner approved. Each copy can be read by the whole team or by one project room, and carries its author, source and origin revision. Every proposal, review and deletion is audited. A private memory never enters the pool by itself.
+_Avoid_: company memory, shared memory (private memory is never shared), knowledge base
+
 **Machine**:
 A computer runs and tasks can work on: this computer, or a worker joined to it.
 _Avoid_: host, node, server
@@ -203,6 +234,10 @@ _Avoid_: host, node, server
 **Worker**:
 A second PC whose cockpit joined this one with a one-time code. It keeps a connection out to remote access, says which engines and folders it has, sends a heartbeat, and runs what this computer sends it; offline, its live runs are interrupted.
 _Avoid_: agent, runner, node, helper agent (a helper agent is a short-lived agent inside a run)
+
+**Consultation**:
+One bounded question that an owner's chat agent sends, after the user approves it, to the agent of a linked machine about one of that machine's project folders. A read-only session there answers it within a deadline. It carries only the question, never the chat, and an answering session can never start another consultation. A worker may consult only the main computer's projects that its owner opened for it.
+_Avoid_: delegation (a helper agent takes a delegated task inside a run), remote run (a run forwarded to a worker can change files)
 
 **Call**:
 Talking with a chat's agent by voice in the app: microphone audio streams to the service, whisper writes it down, the chat's agent answers with all its tools and approvals, and the answer is spoken back sentence by sentence. Push to talk or hands-free.
@@ -234,3 +269,21 @@ Replacing older messages of a long run with a summary so it fits the model's con
 
 **Anchor**:
 A line number plus a short hash of the line (`12#a3f`) that `read` shows and `edit` uses, so an edit never lands on a line that changed.
+
+## Devices
+
+**ESP device**:
+An internet-connected board (an ESP32, e.g. a field-device) that cockpit reads and controls through public MQTT brokers with end-to-end encrypted messages (device protocol v1). It has an id, a label and aliases, a 32-byte key kept in the credential store, and is online while it sent anything in the last 150 s. Called just "device" on the Devices page and in the agent's tools.
+_Avoid_: box, board (in UI text), IoT device; "device" alone where it could mean a paired phone
+
+**Device protocol v1**:
+How an ESP device and cockpit talk: field-device's wire protocol, unchanged (`docs/devices/protocol-v1.md`).
+_Avoid_: field protocol, MQTT protocol
+
+**Device topic**:
+An ESP device's own topic in the paired Telegram chat. What the owner writes there goes to the device's chat; that chat's answers, approvals and the device's news come back there.
+_Avoid_: thread, device group
+
+**Device chat**:
+The cockpit chat that belongs to one ESP device: started by the first message in its device topic, its agent told which device it is about.
+_Avoid_: device session

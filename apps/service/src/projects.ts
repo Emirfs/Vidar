@@ -44,13 +44,18 @@ export function findRepositories(roots: readonly string[], depth = 2): string[] 
 /** Comparison key for folder paths: Windows paths are case-insensitive, elsewhere two spellings are two folders. */
 export const pathKey = (path: string) => (process.platform === "win32" ? path.toLowerCase() : path);
 
+/** An absolute path; a leading `~` stands for the home folder. */
+export function absolutePath(path: string): string {
+  const trimmed = path.trim();
+  return resolve(/^~(?=$|[\\/])/.test(trimmed) ? homedir() + trimmed.slice(1) : trimmed);
+}
+
 /**
  * The canonical path of an existing folder; `~` stands for the home folder. The OS's own spelling
  * resolves Windows 8.3 short names (EMIR~1.SAR) and symlinks, so one folder has one path.
  */
 export function resolveFolder(path: string): string {
-  const trimmed = path.trim();
-  const given = resolve(/^~(?=$|[\\/])/.test(trimmed) ? homedir() + trimmed.slice(1) : trimmed);
+  const given = absolutePath(path);
   if (!existsSync(given) || !statSync(given).isDirectory()) throw new RequestError(`No folder at ${given}.`);
   return realpathSync.native(given);
 }

@@ -30,6 +30,8 @@ export interface ToolOutcome {
 export interface PreparedCall {
   /** What a person judges before allowing it: one line, optionally followed by a compact diff. */
   summary: string;
+  /** Overrides the tool's `needsApproval` for this call: a tool whose calls differ (device commands). */
+  needsApproval?: boolean;
   run(): Promise<ToolOutcome>;
 }
 

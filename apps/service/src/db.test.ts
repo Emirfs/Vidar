@@ -79,7 +79,8 @@ test("upgrading to team mode makes everything so far the owner's, and removing a
   expect(db.listUsers()).toEqual([
     { id: "owner", name: "Owner", role: "owner", createdAt: expect.any(String) },
   ]);
-  expect(db.listRuns(10)).toMatchObject([{ id: "r", ownerUserId: "owner" }]);
+  // Runs from before forwarding keep reaching the gateways.
+  expect(db.listRuns(10)).toMatchObject([{ id: "r", ownerUserId: "owner", forward: true }]);
   expect(db.listDevices()).toMatchObject([{ id: "d", userId: "owner" }]);
 
   db.addUser({ id: "ana", name: "Ana", role: "member", createdAt: "2026-11-02T00:00:00.000Z" });
@@ -103,6 +104,7 @@ test("upgrading to team mode makes everything so far the owner's, and removing a
     outputTokens: 0,
     costUsd: 0,
     costIsEstimate: false,
+    forward: false,
   });
   expect(db.listRuns(10, "ana").map((r) => r.id)).toEqual(["r2"]);
   expect(db.removeUser("ana")).toEqual(["d2"]);
@@ -110,4 +112,57 @@ test("upgrading to team mode makes everything so far the owner's, and removing a
   expect(db.getRun("r2")).toMatchObject({ ownerUserId: "owner" });
   expect(db.listDevices().map((d) => d.id)).toEqual(["d"]);
   db.close();
+});
+
+test("notebook revisions survive restart, reject stale writes and never cross users", () => {
+  const path = tempDbPath();
+  const db = openDatabase(path);
+  db.addUser({ id: "member", name: "Member", role: "member", createdAt: new Date().toISOString() });
+  expect(db.saveNotebook("member", 0, "private")).toBe(true);
+  expect(db.saveNotebook("member", 0, "stale")).toBe(false);
+  expect(db.saveNotebook("owner", 1, "overwrite")).toBe(false);
+  expect(db.getNotebook("owner")).toEqual({ revision: 0, text: "" });
+  db.close();
+  const again = openDatabase(path);
+  expect(again.getNotebook("member")).toEqual({ revision: 1, text: "private" });
+  expect(again.saveNotebook("member", 1, "new")).toBe(true);
+  expect(again.saveNotebook("member", 1, "old")).toBe(false);
+  expect(again.getNotebook("member")).toEqual({ revision: 2, text: "new" });
+  again.removeUser("member");
+  expect(again.getNotebook("member")).toEqual({ revision: 0, text: "" });
+  again.close();
+});
+
+test("memory retrieval isolates owners and projects across edits, forget and expiry", () => {
+  const db = openDatabase(tempDbPath());
+  try {
+    const now = new Date().toISOString();
+    db.addUser({ id: "peer", name: "Peer", role: "member", createdAt: now });
+    for (const id of ["a", "b"]) db.addProject({ id, name: id, path: id, addedAt: now });
+    const note = {
+      id: crypto.randomUUID(),
+      revision: 0,
+      title: "Package notes",
+      text: "Basalt",
+      source: "Review",
+    };
+    expect(db.saveMemory("owner", { ...note, projectId: "a" })).toBe(true);
+    expect(db.listMemory("peer", "Basalt", "a")).toEqual([]);
+    expect(db.listMemory("owner", "Basalt", "b")).toEqual([]);
+    expect(db.listMemory("owner", "Basalt")).toEqual([]);
+    expect(db.listMemory("owner", "Basalt", "a")[0]?.source).toBe("Review");
+    expect(db.saveMemory("peer", { ...note, revision: 1 })).toBe(false);
+    expect(db.forgetMemory("peer", note.id, 1)).toBe(false);
+    expect(db.saveMemory("owner", { ...note, revision: 1, text: "Marble" })).toBe(true);
+    expect(db.listMemory("owner", "Basalt", "a")).toEqual([]);
+    expect(db.listMemory("owner", "Marble", "b")[0]?.revision).toBe(2);
+    expect(db.forgetMemory("owner", note.id, 1)).toBe(false);
+    expect(db.forgetMemory("owner", note.id, 2)).toBe(true);
+    expect(db.listMemory("owner", "Marble")).toEqual([]);
+    expect(db.saveMemory("owner", { ...note, expiresAt: "2000-01-01T00:00:00Z" })).toBe(true);
+    expect(db.listMemory("owner", "")).toEqual([]);
+    expect(db.forgetMemory("owner", note.id, 1)).toBe(false);
+  } finally {
+    db.close();
+  }
 });

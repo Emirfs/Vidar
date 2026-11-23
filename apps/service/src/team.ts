@@ -45,8 +45,24 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   raw_watch: "read",
   chat_open: "read",
   ledger_query: "read",
-  // Each user has their own layout; saving it changes nobody else's view.
+  // Each user has their own layout and preferences; saving them changes nobody else's view.
   layout_set: "read",
+  preferences_set: "read",
+  notebook_read: "read",
+  notebook_save: "member",
+  memory_list: "read",
+  memory_save: "member",
+  memory_forget: "member",
+  memory_route_set: "member",
+  memory_digest: "member",
+  room_read: "read",
+  room_send: "member",
+  room_retract: "member",
+  room_membership: "owner",
+  pool_list: "read",
+  pool_propose: "member",
+  pool_review: "owner",
+  pool_delete: "member",
   voice_speak: "read",
 
   run_start: "member",
@@ -55,10 +71,12 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   run_reply_question: "member",
   run_undo: "member",
   run_stop: "member",
+  run_forward: "member",
   chat_create: "member",
   chat_send: "member",
   chat_stop: "member",
   chat_rename: "member",
+  chat_forward: "member",
   chat_delete: "member",
   chat_answer: "member",
   chat_reply_question: "member",
@@ -77,6 +95,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
 
   project_add: "owner",
   project_remove: "owner",
+  project_inspect: "owner",
+  project_git: "owner",
   account_add_key: "owner",
   account_add_local: "owner",
   account_login: "owner",
@@ -96,6 +116,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   gateway_test: "owner",
   gateway_notify: "owner",
   gateway_voice_replies: "owner",
+  gateway_forward_default: "owner",
   whatsapp_connect: "owner",
   whatsapp_remove: "owner",
   voice_set: "owner",
@@ -114,8 +135,22 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   team_share_engines: "owner",
   worker_pair: "owner",
   worker_remove: "owner",
+  machine_consult_set: "owner",
   worker_join: "owner",
   worker_leave: "owner",
+  // A path can name any file the service can read.
+  doc_read: "owner",
+  doc_asset: "owner",
+  // Lists tools, devices and folders of the service computer.
+  test_hosts: "owner",
+  // ESP devices are the owner's: their keys, their commands.
+  device_add: "owner",
+  device_import: "owner",
+  device_generate: "owner",
+  device_remove: "owner",
+  device_rename: "owner",
+  device_command: "owner",
+  device_chat: "owner",
 };
 
 /** Requests taken only from the computer's own app, with what a device is told instead. */
@@ -127,10 +162,14 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   team_invite: "The team is managed only from the computer cockpit runs on.",
   team_set_role: "The team is managed only from the computer cockpit runs on.",
   team_remove: "The team is managed only from the computer cockpit runs on.",
+  room_membership: "Project room membership is managed on the service computer.",
   worker_pair: "Workers are managed only from the computer cockpit runs on.",
   worker_remove: "Workers are managed only from the computer cockpit runs on.",
+  machine_consult_set: "Workers are managed only from the computer cockpit runs on.",
   worker_join: "Workers are managed only from the computer cockpit runs on.",
   worker_leave: "Workers are managed only from the computer cockpit runs on.",
+  // It reads a file of this computer by its path.
+  device_import: "Device files are imported only from the computer cockpit runs on.",
 };
 
 /** Engines that use this computer's own logins rather than cockpit's accounts. */
@@ -250,6 +289,7 @@ export class Team {
       case "run_answer":
       case "run_reply_question":
       case "run_undo":
+      case "run_forward":
       case "run_stop": {
         const run = this.#db.getRun(request.runId);
         if (run && run.ownerUserId !== actor.userId)
@@ -269,6 +309,7 @@ export class Team {
       case "chat_open":
       case "chat_stop":
       case "chat_rename":
+      case "chat_forward":
       case "chat_delete":
       case "chat_answer":
       case "chat_reply_question":

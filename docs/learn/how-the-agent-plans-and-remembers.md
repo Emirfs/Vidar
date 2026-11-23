@@ -86,3 +86,22 @@ that change files, and every change still waits for your approval in the parent 
 appear in the run's timeline tagged with the helper's name. They cannot ask you questions, plan, or start
 helpers of their own. The `task` tool returns each helper's final answer to the main agent, which is the
 only one that talks to you.
+
+One `task` call can include both independent work and handoffs. Give each helper a unique name and
+list any prerequisites in `dependsOn`, naming earlier entries. For example, `review` can depend on
+`locate` while `docs` runs independently. `review` gets the final answer from `locate`, not its tool
+history or the findings from `docs`. It starts as soon as the answer and a worker slot are available.
+A failed prerequisite blocks its descendants without making a model call; independent work continues.
+Unknown, duplicate helper names and forward references are rejected before any helper starts.
+
+An assignment may specify `tools: ["read", "grep"]` to send just those schemas or `tools: []` to reason
+without tools. The child cannot invoke tools outside that set. Asking for an unavailable tool (for
+example `shell` without write access) fails that assignment before it makes a model call. A child
+without the `skill` tool still sees the project's rules, but not a catalog of skills it cannot load.
+A tool-free assignment gets the evidence in its task and the applicable project rules, not the shell environment, file-editing procedure or an instruction to cite lines it cannot read. The parent is still responsible for supplying enough evidence.
+
+The **Agent work** diagram in chats and runs shows one row per helper. Follow the lines from
+the main agent or earlier rows to see the handoffs. The state is reported by the scheduler; it
+is not guessed from tool activity. Token counts include input, cache reads/writes and output
+reported by that helper's model calls. They are not billed spend. The batch ID keeps two calls
+with identically named helpers apart when the desktop reconstructs the graph from stored events.

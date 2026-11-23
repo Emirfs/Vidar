@@ -19,9 +19,17 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("gateways") }),
   z.object({ page: z.literal("board") }),
   z.object({ page: z.literal("inbox") }),
+  z.object({ page: z.literal("notebook") }),
+  z.object({ page: z.literal("memory") }),
   z.object({ page: z.literal("remote") }),
   z.object({ page: z.literal("team") }),
+  /** The asker's own theme, text, reading width, fonts and shortcuts. */
+  z.object({ page: z.literal("appearance") }),
+  /** ESP devices (ADR 0017); the owner's. */
+  z.object({ page: z.literal("devices") }),
   z.object({ page: z.literal("task"), taskId: z.string() }),
+  /** A Markdown document from the service's disk, read with `doc_read`. */
+  z.object({ page: z.literal("doc"), path: z.string().min(1) }),
 ]);
 export type PaneView = z.infer<typeof PaneView>;
 

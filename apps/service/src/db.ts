@@ -1,18 +1,27 @@
 import { Database } from "bun:sqlite";
+import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
+import { projectRooms, type ProjectRooms, ROOM_MIGRATION } from "./rooms.ts";
 import { type LogCursor, localDay, type SpendByScope, type UsageRecord } from "@cockpit/ledger";
 import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
 import {
+  BUSY_STATUSES,
   Budget,
   ChatMessage,
+  DeviceInfo,
   type EngineId,
-  FINAL_STATUSES,
   InboxItem,
   Layout,
   type LedgerDay,
   type LedgerRow,
   type LedgerSource,
   MachineInfo,
+  MemoryEntry,
+  type MemoryDraft,
+  MemoryRoute,
+  type Notebook,
   OWNER_USER_ID,
+  PlanQuota,
+  Preferences,
   type Project,
   type Role,
   RunEvent,
@@ -273,6 +282,72 @@ export const MIGRATIONS: readonly string[] = [
      last_seen_at TEXT,
      info TEXT
    ) WITHOUT ROWID;`,
+  // 13: whether a run's or chat's answers and finish are sent to the paired gateways. Everything from before
+  // was sent, so existing rows keep doing so.
+  `ALTER TABLE runs ADD COLUMN forward INTEGER NOT NULL DEFAULT 1;
+   ALTER TABLE chats ADD COLUMN forward INTEGER NOT NULL DEFAULT 1;`,
+  // 14: ESP devices (ADR 0017), not the devices paired for remote access in `devices`. Keys live in the OS
+  // credential store (`device:<id>`), never here; every device uses the same broker list. `info` is what the
+  // board said in its last online or heartbeat event (JSON); `chat_id` the cockpit chat about it (no foreign
+  // key: deleting that chat only means the next topic message starts a new one); `topics` its topic per
+  // gateway (JSON, e.g. Telegram's chat and thread ids).
+  `CREATE TABLE esp_devices (
+     id TEXT PRIMARY KEY,
+     workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+     label TEXT NOT NULL,
+     aliases TEXT NOT NULL DEFAULT '[]',
+     created_at TEXT NOT NULL,
+     last_seen_at TEXT,
+     online INTEGER NOT NULL DEFAULT 0,
+     info TEXT,
+     chat_id TEXT,
+     topics TEXT NOT NULL DEFAULT '{}'
+   ) WITHOUT ROWID;`,
+  // 15: runs never end (ADR 0018). What a released run needs to resume its engine: the model and account it
+  // asked for (`model` holds the one the engine reported last), the engine's session reference (Claude
+  // Code's session id, omp's session file), and for cockpit's own engine the conversation it reported,
+  // one change per row.
+  `ALTER TABLE runs ADD COLUMN requested_model TEXT;
+   ALTER TABLE runs ADD COLUMN account_id TEXT;
+   ALTER TABLE runs ADD COLUMN session TEXT;
+   CREATE TABLE run_context (
+     run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+     seq INTEGER NOT NULL,
+     payload TEXT NOT NULL,
+     PRIMARY KEY (run_id, seq)
+   ) WITHOUT ROWID;`,
+  `CREATE TABLE notebooks (
+     user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+     revision INTEGER NOT NULL,
+     text TEXT NOT NULL
+   ) WITHOUT ROWID;`,
+  `ALTER TABLE accounts ADD COLUMN plan_quota TEXT;`,
+  `CREATE TABLE memory_items (
+     id TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+     expires_at TEXT,
+     revision INTEGER NOT NULL,
+     updated_at TEXT NOT NULL,
+     record TEXT NOT NULL
+   );
+   CREATE INDEX memory_owner ON memory_items(user_id, project_id);
+   CREATE INDEX memory_expiration ON memory_items(expires_at) WHERE expires_at IS NOT NULL;
+   CREATE VIRTUAL TABLE memory_search USING fts5(title, text);
+   CREATE TRIGGER memory_added AFTER INSERT ON memory_items BEGIN
+     INSERT INTO memory_search(rowid,title,text) VALUES (new.rowid,json_extract(new.record,'$.title'),json_extract(new.record,'$.text'));
+   END;
+   CREATE TRIGGER memory_updated AFTER UPDATE ON memory_items BEGIN
+     DELETE FROM memory_search WHERE rowid=old.rowid;
+     INSERT INTO memory_search(rowid,title,text) VALUES (new.rowid,json_extract(new.record,'$.title'),json_extract(new.record,'$.text'));
+   END;
+   CREATE TRIGGER memory_removed AFTER DELETE ON memory_items BEGIN
+     DELETE FROM memory_search WHERE rowid=old.rowid;
+   END;`,
+  "ALTER TABLE users ADD COLUMN memory_route TEXT;",
+  ROOM_MIGRATION,
+  "ALTER TABLE workers ADD COLUMN consult_projects TEXT NOT NULL DEFAULT '[]';",
+  POOL_MIGRATION,
 ];
 
 /** The workspace every v1 record belongs to. */
@@ -312,6 +387,27 @@ export interface WorkerRow {
   lastSeenAt?: string;
   /** What it offered when it was last online. */
   info?: MachineInfo;
+  /** Ids of this computer's projects the worker's agents may consult, read only. */
+  consultProjects: string[];
+}
+
+/** A device's topic in Telegram: the paired chat it was opened in, and its thread. */
+export interface TelegramTopic {
+  chatId: number;
+  threadId: number;
+}
+
+/** An ESP device (ADR 0017); its key is in the credential store, not here. */
+export interface EspDeviceRow {
+  id: string;
+  label: string;
+  aliases: string[];
+  createdAt: string;
+  lastSeenAt?: string;
+  online: boolean;
+  info?: DeviceInfo;
+  chatId?: string;
+  topics: { telegram?: TelegramTopic };
 }
 
 /** A usage record and the user whose run or chat made the call (none: read from another engine's logs). */
@@ -354,13 +450,22 @@ export interface RunRow {
   machineId?: string;
   title: string;
   status: RunStatus;
+  /** The model the engine reported last. */
   model?: string;
+  /** The model the run asked for (`RunStart.model`); undefined in runs from before ADR 0018. */
+  requestedModel?: string;
+  /** cockpit engine: the account the run asked for; the provider's rotation when undefined. */
+  accountId?: string;
+  /** What the engine reported to go on in a later process (`RunSink.session`). */
+  session?: string;
   createdAt: string;
   updatedAt: string;
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
   costIsEstimate: boolean;
+  /** Its answers and finish are sent to the paired gateways. */
+  forward: boolean;
 }
 
 export interface ChatRow {
@@ -378,6 +483,8 @@ export interface ChatRow {
   outputTokens: number;
   costUsd: number;
   costIsEstimate: boolean;
+  /** Its answers are sent to the paired gateways. */
+  forward: boolean;
 }
 
 /**
@@ -399,12 +506,16 @@ interface RunRecord {
   title: string;
   status: RunStatus;
   model: string | null;
+  requested_model: string | null;
+  account_id: string | null;
+  session: string | null;
   created_at: string;
   updated_at: string;
   input_tokens: number;
   output_tokens: number;
   cost_usd: number;
   cost_is_estimate: number;
+  forward: number;
 }
 
 const toRunRow = (r: RunRecord): RunRow => ({
@@ -416,21 +527,35 @@ const toRunRow = (r: RunRecord): RunRow => ({
   title: r.title,
   status: r.status,
   model: r.model ?? undefined,
+  ...(r.requested_model === null ? {} : { requestedModel: r.requested_model }),
+  ...(r.account_id === null ? {} : { accountId: r.account_id }),
+  ...(r.session === null ? {} : { session: r.session }),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   inputTokens: r.input_tokens,
   outputTokens: r.output_tokens,
   costUsd: r.cost_usd,
   costIsEstimate: r.cost_is_estimate === 1,
+  forward: r.forward === 1,
 });
 
 export interface ServiceDatabase {
   readonly schemaVersion: number;
+  readonly rooms: ProjectRooms;
+  readonly pool: MemoryPool;
   countWorkspaces(): number;
+  getNotebook(userId: string): Notebook;
+  saveNotebook(userId: string, revision: number, text: string): boolean;
+  listMemory(userId: string, query: string, projectId?: string): MemoryEntry[];
+  saveMemory(userId: string, draft: MemoryDraft): boolean;
+  forgetMemory(userId: string, id: string, revision: number): boolean;
+  memoryRoute(userId: string): MemoryRoute | null;
+  setMemoryRoute(userId: string, route: MemoryRoute | null): void;
   listProjects(): Project[];
   addProject(project: Project): void;
   removeProject(id: string): void;
   insertRun(run: RunRow): void;
+  /** Writes status, model, session, update time, totals and forwarding. */
   updateRun(run: RunRow): void;
   /**
    * Newest first. With `visibleTo`, only that user's runs and the runs of tasks (the board is shared);
@@ -442,13 +567,17 @@ export interface ServiceDatabase {
   recentFolders(limit: number, userId?: string): string[];
   appendEvent(runId: string, stored: StoredRunEvent): void;
   listEvents(runId: string): StoredRunEvent[];
+  /** Stores one entry of the conversation an engine reported (`RunSink.context`), after the earlier ones. */
+  appendRunContext(runId: string, entry: unknown): void;
+  /** The conversation entries of a run, oldest first. */
+  listRunContext(runId: string): unknown[];
   /**
-   * Marks runs that were live when the service last stopped as `interrupted`: their engine
-   * processes died with it. Returns the ids it changed.
+   * Marks runs that were in a turn when the service last stopped without saying so (a crash) as
+   * `interrupted`: their engine processes died with it. Returns the ids it changed.
    */
   interruptLiveRuns(at: string): string[];
   insertChat(chat: ChatRow): void;
-  /** Writes title, model, account, folder, update time and totals. */
+  /** Writes title, model, account, folder, update time, totals and forwarding. */
   updateChat(chat: ChatRow): void;
   getChat(id: string): ChatRow | undefined;
   /** Newest message first; with `userId`, only that user's chats. */
@@ -465,6 +594,9 @@ export interface ServiceDatabase {
    */
   getLayout(userId: string): Layout | undefined;
   setLayout(userId: string, layout: Layout): void;
+  /** The user's preferences, or undefined when they never saved any (or the stored ones no longer parse). */
+  getPreferences(userId: string): Preferences | undefined;
+  setPreferences(userId: string, preferences: Preferences): void;
   /** Writes usage records; a record with a known id replaces the old one. */
   recordUsage(records: readonly UserUsageRecord[]): void;
   /**
@@ -548,7 +680,7 @@ export interface ServiceDatabase {
   removeUser(id: string): string[];
   /** Accounts the owner shares with members. */
   sharedAccounts(): Set<string>;
-  setAccountShared(id: string, shared: boolean): void;
+  setAccountShared(id: string, shared: boolean): boolean;
   /** Oldest first. */
   listWorkers(): WorkerRow[];
   addWorker(worker: WorkerRow): void;
@@ -556,6 +688,13 @@ export interface ServiceDatabase {
   removeWorker(id: string): boolean;
   /** Notes when a worker was seen, and what it offers when that changed. */
   setWorkerSeen(id: string, at: string, info?: MachineInfo): void;
+  setWorkerConsult(id: string, projectIds: readonly string[]): void;
+  /** By label. */
+  listEspDevices(): EspDeviceRow[];
+  /** Adds the device, or replaces every field of the one with its id. */
+  saveEspDevice(device: EspDeviceRow): void;
+  /** Deletes the device; false when there was none with that id. */
+  removeEspDevice(id: string): boolean;
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
   close(): void;
@@ -563,6 +702,7 @@ export interface ServiceDatabase {
 
 /** The `ui_state` key of a user's layout: the owner keeps the one from before team mode. */
 const layoutKey = (userId: string) => (userId === OWNER_USER_ID ? "layout" : `layout:${userId}`);
+const preferencesKey = (userId: string) => `preferences:${userId}`;
 
 /** Opens (or creates) the database at `path` and brings its schema up to date. `":memory:"` is for tests. */
 export function openDatabase(path: string): ServiceDatabase {
@@ -591,6 +731,13 @@ export function openDatabase(path: string): ServiceDatabase {
   db.run("PRAGMA foreign_keys = ON");
 
   const countWorkspaces = db.query<{ count: number }, []>("SELECT count(*) AS count FROM workspaces");
+  const notebook = db.query<Notebook, [string]>("SELECT text, revision FROM notebooks WHERE user_id = ?");
+  const createNotebook = db.query(
+    "INSERT OR IGNORE INTO notebooks (user_id, revision, text) VALUES (?, 1, ?)",
+  );
+  const updateNotebook = db.query(
+    "UPDATE notebooks SET revision = revision + 1, text = ? WHERE user_id = ? AND revision = ?",
+  );
   const listProjects = db.query<{ id: string; name: string; path: string; added_at: string }, []>(
     "SELECT id, name, path, added_at FROM projects ORDER BY name COLLATE NOCASE",
   );
@@ -599,12 +746,14 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const deleteProject = db.query("DELETE FROM projects WHERE id = $id");
   const insertRun = db.query(
-    `INSERT INTO runs (id, workspace_id, cwd, engine, owner_user_id, machine_id, title, status, model, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
+    `INSERT INTO runs (id, workspace_id, cwd, engine, owner_user_id, machine_id, title, status, model, requested_model, account_id, session, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward)
+     VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $requestedModel, $accountId, $session, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward)`,
   );
   const updateRun = db.query(
-    `UPDATE runs SET status = $status, model = $model, updated_at = $updatedAt, input_tokens = $inputTokens,
-       output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate WHERE id = $id`,
+    `UPDATE runs SET status = $status, model = $model, session = $session, updated_at = $updatedAt,
+       input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd,
+       cost_is_estimate = $costIsEstimate, forward = $forward
+     WHERE id = $id`,
   );
   const listRuns = db.query<RunRecord, [number]>("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?");
   const listVisibleRuns = db.query<RunRecord, [string, number]>(
@@ -628,8 +777,15 @@ export function openDatabase(path: string): ServiceDatabase {
   const maxSeq = db.query<{ seq: number | null }, [string]>(
     "SELECT max(seq) AS seq FROM run_events WHERE run_id = ?",
   );
-  const liveRuns = db.query<{ id: string }, []>(
-    `SELECT id FROM runs WHERE status NOT IN (${FINAL_STATUSES.map((s) => `'${s}'`).join(", ")})`,
+  const appendContext = db.query(
+    `INSERT INTO run_context (run_id, seq, payload)
+     VALUES ($runId, (SELECT coalesce(max(seq), 0) + 1 FROM run_context WHERE run_id = $runId), $payload)`,
+  );
+  const listContext = db.query<{ payload: string }, [string]>(
+    "SELECT payload FROM run_context WHERE run_id = ? ORDER BY seq",
+  );
+  const busyRuns = db.query<{ id: string }, []>(
+    `SELECT id FROM runs WHERE status IN (${BUSY_STATUSES.map((s) => `'${s}'`).join(", ")})`,
   );
   const setStatus = db.query("UPDATE runs SET status = $status, updated_at = $at WHERE id = $id");
 
@@ -646,6 +802,7 @@ export function openDatabase(path: string): ServiceDatabase {
     output_tokens: number;
     cost_usd: number;
     cost_is_estimate: number;
+    forward: number;
   }
   const toChatRow = (c: ChatRecord): ChatRow => ({
     id: c.id,
@@ -660,20 +817,23 @@ export function openDatabase(path: string): ServiceDatabase {
     outputTokens: c.output_tokens,
     costUsd: c.cost_usd,
     costIsEstimate: c.cost_is_estimate === 1,
+    forward: c.forward === 1,
   });
   const chatParams = (chat: ChatRow) => ({
     ...chat,
     accountId: chat.accountId ?? null,
     cwd: chat.cwd ?? null,
     costIsEstimate: chat.costIsEstimate ? 1 : 0,
+    forward: chat.forward ? 1 : 0,
   });
   const insertChat = db.query(
-    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate)`,
+    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward)
+     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward)`,
   );
   const updateChat = db.query(
     `UPDATE chats SET title = $title, model = $model, account_id = $accountId, cwd = $cwd, updated_at = $updatedAt,
-       input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate
+       input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate,
+       forward = $forward
      WHERE id = $id`,
   );
   const getChat = db.query<ChatRecord, [string]>("SELECT * FROM chats WHERE id = ?");
@@ -719,8 +879,10 @@ export function openDatabase(path: string): ServiceDatabase {
     created_at: string;
     limited_until: string | null;
     needs_login: number;
+    plan_quota: string | null;
   }
   const listAccounts = db.query<AccountRecord, []>("SELECT * FROM accounts ORDER BY provider, position");
+  const recordQuota = db.query("UPDATE accounts SET plan_quota = ? WHERE id = ? AND kind = 'oauth'");
   const upsertAccount = db.query(
     `INSERT INTO accounts (id, workspace_id, provider, label, kind, position, base_url, created_at, limited_until, needs_login)
      VALUES ($id, $workspace, $provider, $label, $kind, $position, $baseUrl, $createdAt, $limitedUntil, $needsLogin)
@@ -747,6 +909,7 @@ export function openDatabase(path: string): ServiceDatabase {
         createdAt: a.created_at,
         limitedUntil: a.limited_until ?? undefined,
         needsLogin: a.needs_login === 1 || undefined,
+        ...(a.plan_quota ? { quota: PlanQuota.parse(JSON.parse(a.plan_quota)) } : {}),
       })),
     upsert: (a) =>
       upsertAccount.run({
@@ -762,6 +925,9 @@ export function openDatabase(path: string): ServiceDatabase {
         needsLogin: a.needsLogin ? 1 : 0,
       }),
     remove: (id) => deleteAccount.run({ id }),
+    recordQuota: (id, snapshot) => {
+      recordQuota.run(snapshot === null ? null : JSON.stringify(snapshot), id);
+    },
     rotation: (provider) => getRotation.get(provider)?.rotation ?? "failover",
     setRotation: (provider, rotation) => setRotation.run({ provider, rotation }),
   };
@@ -867,8 +1033,13 @@ export function openDatabase(path: string): ServiceDatabase {
     "DELETE FROM ui_state WHERE key = 'layout:' || $id",
     "DELETE FROM users WHERE id = $id",
   ].map((sql) => db.query(sql));
-  const sharedAccounts = db.query<{ id: string }, []>("SELECT id FROM accounts WHERE shared = 1");
-  const setAccountShared = db.query("UPDATE accounts SET shared = $shared WHERE id = $id");
+  // Old databases can still have the flag set on a personal subscription. Never offer it to rotation.
+  const sharedAccounts = db.query<{ id: string }, []>(
+    "SELECT id FROM accounts WHERE shared = 1 AND kind IN ('local', 'api_key')",
+  );
+  const setAccountShared = db.query(
+    "UPDATE accounts SET shared = $shared WHERE id = $id AND ($shared = 0 OR kind IN ('local', 'api_key'))",
+  );
   interface WorkerRecord {
     id: string;
     name: string;
@@ -876,9 +1047,11 @@ export function openDatabase(path: string): ServiceDatabase {
     paired_at: string;
     last_seen_at: string | null;
     info: string | null;
+    consult_projects: string;
   }
   const toWorkerRow = (r: WorkerRecord): WorkerRow => {
     const info = r.info === null ? undefined : MachineInfo.safeParse(JSON.parse(r.info));
+    const consult: unknown = JSON.parse(r.consult_projects);
     return {
       id: r.id,
       name: r.name,
@@ -886,18 +1059,64 @@ export function openDatabase(path: string): ServiceDatabase {
       pairedAt: r.paired_at,
       ...(r.last_seen_at === null ? {} : { lastSeenAt: r.last_seen_at }),
       ...(info?.success ? { info: info.data } : {}),
+      consultProjects: Array.isArray(consult)
+        ? consult.filter((id): id is string => typeof id === "string")
+        : [],
     };
   };
   const listWorkers = db.query<WorkerRecord, []>(
-    "SELECT id, name, token_hash, paired_at, last_seen_at, info FROM workers ORDER BY paired_at",
+    "SELECT id, name, token_hash, paired_at, last_seen_at, info, consult_projects FROM workers ORDER BY paired_at",
   );
   const addWorker = db.query(
     `INSERT INTO workers (id, workspace_id, name, token_hash, paired_at)
      VALUES ($id, $workspace, $name, $tokenHash, $pairedAt)`,
   );
+  interface EspDeviceRecord {
+    id: string;
+    label: string;
+    aliases: string;
+    created_at: string;
+    last_seen_at: string | null;
+    online: number;
+    info: string | null;
+    chat_id: string | null;
+    topics: string;
+  }
+  const toEspDeviceRow = (r: EspDeviceRecord): EspDeviceRow => {
+    const info = r.info === null ? undefined : DeviceInfo.safeParse(JSON.parse(r.info));
+    const aliases = JSON.parse(r.aliases) as unknown;
+    const topics = JSON.parse(r.topics) as { telegram?: Partial<TelegramTopic> };
+    const telegram = topics.telegram;
+    return {
+      id: r.id,
+      label: r.label,
+      aliases: Array.isArray(aliases) ? aliases.filter((a): a is string => typeof a === "string") : [],
+      createdAt: r.created_at,
+      ...(r.last_seen_at === null ? {} : { lastSeenAt: r.last_seen_at }),
+      online: r.online === 1,
+      ...(info?.success ? { info: info.data } : {}),
+      ...(r.chat_id === null ? {} : { chatId: r.chat_id }),
+      topics:
+        typeof telegram?.chatId === "number" && typeof telegram.threadId === "number"
+          ? { telegram: { chatId: telegram.chatId, threadId: telegram.threadId } }
+          : {},
+    };
+  };
+  const listEspDevices = db.query<EspDeviceRecord, []>(
+    `SELECT id, label, aliases, created_at, last_seen_at, online, info, chat_id, topics FROM esp_devices
+     ORDER BY label COLLATE NOCASE, id`,
+  );
+  const saveEspDevice = db.query(
+    `INSERT INTO esp_devices (id, workspace_id, label, aliases, created_at, last_seen_at, online, info, chat_id, topics)
+     VALUES ($id, $workspace, $label, $aliases, $createdAt, $lastSeenAt, $online, $info, $chatId, $topics)
+     ON CONFLICT(id) DO UPDATE SET label = $label, aliases = $aliases, last_seen_at = $lastSeenAt,
+       online = $online, info = $info, chat_id = $chatId, topics = $topics`,
+  );
+  const removeEspDevice = db.query("DELETE FROM esp_devices WHERE id = ?");
   const removeWorker = db.query("DELETE FROM workers WHERE id = ?");
   const setWorkerSeen = db.query("UPDATE workers SET last_seen_at = $at WHERE id = $id");
   const setWorkerInfo = db.query("UPDATE workers SET last_seen_at = $at, info = $info WHERE id = $id");
+  const setWorkerConsult = db.query("UPDATE workers SET consult_projects = $projects WHERE id = $id");
   interface ScheduleRecord {
     schedule: string;
     created_at: string;
@@ -937,7 +1156,11 @@ export function openDatabase(path: string): ServiceDatabase {
     ...run,
     machineId: run.machineId ?? null,
     model: run.model ?? null,
+    requestedModel: run.requestedModel ?? null,
+    accountId: run.accountId ?? null,
+    session: run.session ?? null,
     costIsEstimate: run.costIsEstimate ? 1 : 0,
+    forward: run.forward ? 1 : 0,
   });
 
   interface TaskRecord {
@@ -1035,9 +1258,75 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const resolveAll = db.query(`UPDATE inbox_items ${resolved} WHERE waiting_on IS NOT NULL`);
 
+  const memorySelect = "SELECT m.record FROM memory_items m";
+  const memoryWhere =
+    "m.user_id = ?1 AND (m.project_id IS NULL OR m.project_id = ?2) AND (m.expires_at IS NULL OR m.expires_at > ?3)";
+  const memoryList = db.query<{ record: string }, [string, string | null, string]>(
+    `${memorySelect} WHERE ${memoryWhere} ORDER BY m.updated_at DESC, m.id LIMIT 30`,
+  );
+  const memoryFind = db.query<{ record: string }, [string, string | null, string, string]>(
+    `${memorySelect} JOIN memory_search ON memory_search.rowid=m.rowid WHERE ${memoryWhere} AND memory_search MATCH ?4 ORDER BY bm25(memory_search),m.id LIMIT 30`,
+  );
+  const memoryCreate = db.query(
+    "INSERT OR IGNORE INTO memory_items(id,user_id,project_id,expires_at,revision,updated_at,record) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+  );
+  const memoryUpdate = db.query(
+    "UPDATE memory_items SET project_id=?3,expires_at=?4,revision=?5,updated_at=?6,record=?7 WHERE id=?1 AND user_id=?2 AND revision=?8",
+  );
+  const memoryDelete = db.query("DELETE FROM memory_items WHERE user_id=?1 AND id=?2 AND revision=?3");
+  const memoryExpire = db.query("DELETE FROM memory_items WHERE expires_at <= ?1");
+  const readRoute = db.query<{ memory_route: string | null }, [string]>(
+    "SELECT memory_route FROM users WHERE id=?",
+  );
+  const writeRoute = db.query("UPDATE users SET memory_route=? WHERE id=?");
   return {
     schemaVersion: MIGRATIONS.length,
+    rooms: projectRooms(db),
+    pool: memoryPool(db),
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
+    memoryRoute: (userId) => {
+      const raw = readRoute.get(userId)?.memory_route;
+      return raw ? MemoryRoute.parse(JSON.parse(raw)) : null;
+    },
+    setMemoryRoute: (userId, route) => {
+      writeRoute.run(route ? JSON.stringify(route) : null, userId);
+    },
+    listMemory: (userId, query, projectId) => {
+      const words = query.match(/[\p{L}\p{N}_-]+/gu)?.slice(0, 8);
+      const now = new Date().toISOString();
+      memoryExpire.run(now);
+      const rows = words?.length
+        ? memoryFind.all(userId, projectId ?? null, now, words.map((word) => `"${word}"`).join(" OR "))
+        : query.trim()
+          ? []
+          : memoryList.all(userId, projectId ?? null, now);
+      return rows.map((row) => MemoryEntry.parse(JSON.parse(row.record)));
+    },
+    saveMemory: (userId, draft) => {
+      const next: MemoryEntry = {
+        ...draft,
+        ...(draft.expiresAt ? { expiresAt: new Date(draft.expiresAt).toISOString() } : {}),
+        revision: draft.revision + 1,
+        updatedAt: new Date().toISOString(),
+      };
+      const args = [
+        draft.id,
+        userId,
+        draft.projectId ?? null,
+        next.expiresAt ?? null,
+        next.revision,
+        next.updatedAt,
+        JSON.stringify(next),
+      ] as const;
+      return (
+        (draft.revision === 0 ? memoryCreate.run(...args) : memoryUpdate.run(...args, draft.revision))
+          .changes > 0
+      );
+    },
+    forgetMemory: (userId, id, revision) => memoryDelete.run(userId, id, revision).changes > 0,
+    getNotebook: (id) => notebook.get(id) ?? { text: "", revision: 0 },
+    saveNotebook: (id, revision, text) =>
+      (revision === 0 ? createNotebook.run(id, text) : updateNotebook.run(text, id, revision)).changes === 1,
     listProjects: () =>
       listProjects.all().map((p) => ({ id: p.id, name: p.name, path: p.path, addedAt: p.added_at })),
     addProject: (p) => insertProject.run({ ...p, workspace: PERSONAL_WORKSPACE }),
@@ -1051,6 +1340,8 @@ export function openDatabase(path: string): ServiceDatabase {
         machineId: _m,
         title: _t,
         createdAt: _c,
+        requestedModel: _r,
+        accountId: _a,
         ...rest
       } = runParams(run);
       updateRun.run(rest);
@@ -1072,9 +1363,11 @@ export function openDatabase(path: string): ServiceDatabase {
         const parsed = RunEvent.safeParse(JSON.parse(row.event));
         return parsed.success ? [{ seq: row.seq, at: row.at, event: parsed.data }] : [];
       }),
+    appendRunContext: (runId, entry) => appendContext.run({ runId, payload: JSON.stringify(entry) }),
+    listRunContext: (runId) => listContext.all(runId).map((row): unknown => JSON.parse(row.payload)),
     interruptLiveRuns: (at) =>
       db.transaction(() => {
-        const ids = liveRuns.all().map((r) => r.id);
+        const ids = busyRuns.all().map((r) => r.id);
         for (const id of ids) {
           setStatus.run({ id, status: "interrupted", at });
           const seq = (maxSeq.get(id)?.seq ?? 0) + 1;
@@ -1085,7 +1378,7 @@ export function openDatabase(path: string): ServiceDatabase {
             event: JSON.stringify({
               kind: "status",
               status: "interrupted",
-              detail: "The service stopped while this run was live.",
+              detail: "The service stopped during this turn.",
             }),
           });
         }
@@ -1144,6 +1437,19 @@ export function openDatabase(path: string): ServiceDatabase {
         workspace: PERSONAL_WORKSPACE,
         key: layoutKey(userId),
         value: JSON.stringify(layout),
+        at: new Date().toISOString(),
+      }),
+    getPreferences: (userId) => {
+      const row = getUi.get(PERSONAL_WORKSPACE, preferencesKey(userId));
+      if (!row) return undefined;
+      const parsed = Preferences.safeParse(JSON.parse(row.value));
+      return parsed.success ? parsed.data : undefined;
+    },
+    setPreferences: (userId, preferences) =>
+      setUi.run({
+        workspace: PERSONAL_WORKSPACE,
+        key: preferencesKey(userId),
+        value: JSON.stringify(preferences),
         at: new Date().toISOString(),
       }),
     recordUsage: (records) =>
@@ -1364,7 +1670,7 @@ export function openDatabase(path: string): ServiceDatabase {
         return devices;
       })(),
     sharedAccounts: () => new Set(sharedAccounts.all().map((a) => a.id)),
-    setAccountShared: (id, shared) => setAccountShared.run({ id, shared: shared ? 1 : 0 }),
+    setAccountShared: (id, shared) => setAccountShared.run({ id, shared: shared ? 1 : 0 }).changes === 1,
     listWorkers: () => listWorkers.all().map(toWorkerRow),
     addWorker: (worker) =>
       addWorker.run({
@@ -1379,6 +1685,22 @@ export function openDatabase(path: string): ServiceDatabase {
       if (info === undefined) setWorkerSeen.run({ id, at });
       else setWorkerInfo.run({ id, at, info: JSON.stringify(info) });
     },
+    setWorkerConsult: (id, projectIds) => setWorkerConsult.run({ id, projects: JSON.stringify(projectIds) }),
+    listEspDevices: () => listEspDevices.all().map(toEspDeviceRow),
+    saveEspDevice: (device) =>
+      saveEspDevice.run({
+        id: device.id,
+        workspace: PERSONAL_WORKSPACE,
+        label: device.label,
+        aliases: JSON.stringify(device.aliases),
+        createdAt: device.createdAt,
+        lastSeenAt: device.lastSeenAt ?? null,
+        online: device.online ? 1 : 0,
+        info: device.info === undefined ? null : JSON.stringify(device.info),
+        chatId: device.chatId ?? null,
+        topics: JSON.stringify(device.topics),
+      }),
+    removeEspDevice: (id) => removeEspDevice.run(id).changes > 0,
     accounts,
     close: () => db.close(),
   };

@@ -19,6 +19,14 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
+/** Text size and colour: a large and a small "A". */
+export const AppearanceIcon = () => (
+  <Icon>
+    <path d="M1.5 13l3.5-10 3.5 10M2.8 9.5h4.4" />
+    <path d="M10 13l2.25-6 2.25 6M10.8 11h2.9" />
+  </Icon>
+);
+
 export const OverviewIcon = () => (
   <Icon>
     <rect x="2" y="2" width="5" height="5" rx="1" />
@@ -81,6 +89,14 @@ export const MenuIcon = () => (
 export const FolderIcon = () => (
   <Icon>
     <path d="M2 4.5V12a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1H8L6.5 3.5H3a1 1 0 0 0-1 1z" />
+  </Icon>
+);
+
+/** A page with a folded corner and lines of text: a document in the reader. */
+export const DocIcon = () => (
+  <Icon>
+    <path d="M4 1.5h5.5L12.5 4.5V14a.5.5 0 0 1-.5.5H4a.5.5 0 0 1-.5-.5V2a.5.5 0 0 1 .5-.5z" />
+    <path d="M9.5 1.5v3h3M5.5 8h5M5.5 10.5h5M5.5 13h3" />
   </Icon>
 );
 
@@ -194,6 +210,13 @@ export const PhoneIcon = () => (
   </Icon>
 );
 
+/** A paper plane: the conversation is sent on to Telegram and WhatsApp. */
+export const SendIcon = () => (
+  <Icon>
+    <path d="M14 2L2 6.5 7 9l2.5 5zM14 2L7 9" />
+  </Icon>
+);
+
 export const RemoteIcon = () => (
   <Icon>
     <rect x="4.5" y="1.75" width="7" height="12.5" rx="1.5" />
@@ -207,6 +230,61 @@ export const TeamIcon = () => (
     <path d="M2 13.5a4 4 0 0 1 8 0" />
     <circle cx="11.25" cy="6.25" r="1.75" />
     <path d="M11.5 10a3 3 0 0 1 2.75 3" />
+  </Icon>
+);
+
+/** A chip with pins on two sides: an ESP device. */
+export const ChipIcon = () => (
+  <Icon>
+    <rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.25" />
+    <rect x="6.5" y="6.5" width="3" height="3" rx="0.5" />
+    <path d="M6.5 1.75v2.5M9.5 1.75v2.5M6.5 11.75v2.5M9.5 11.75v2.5M1.75 6.5h2.5M1.75 9.5h2.5M11.75 6.5h2.5M11.75 9.5h2.5" />
+  </Icon>
+);
+
+/** A cog: the Settings place. */
+export const SettingsIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="2" />
+    <path d="M8 1.75v1.5M8 12.75v1.5M14.25 8h-1.5M3.25 8h-1.5M12.4 3.6l-1.06 1.06M4.66 11.34L3.6 12.4M12.4 12.4l-1.06-1.06M4.66 4.66L3.6 3.6" />
+    <circle cx="8" cy="8" r="4.5" />
+  </Icon>
+);
+
+/** A small downward chevron: the chip opens a list. */
+export const ChevronIcon = () => (
+  <Icon>
+    <path d="M5 6.5l3 3 3-3" />
+  </Icon>
+);
+
+export const CheckIcon = () => (
+  <Icon>
+    <path d="M3.5 8.5l3 3 6-7" />
+  </Icon>
+);
+
+/** cockpit's own agent: a dial's needle in a circle, the mark without its frame. */
+export const AgentIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="6" />
+    <path d="M8 9.5l3-3.5" />
+    <circle cx="8" cy="9.5" r="0.75" />
+  </Icon>
+);
+
+/** Angle brackets: Claude Code. */
+export const CodeIcon = () => (
+  <Icon>
+    <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9 3l-2 10" />
+  </Icon>
+);
+
+/** A prompt and a cursor: omp, which grew out of a terminal agent. */
+export const TerminalIcon = () => (
+  <Icon>
+    <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" />
+    <path d="M4.5 6.5L6.5 8l-2 1.5M8 10.5h3.5" />
   </Icon>
 );
 

@@ -7,6 +7,7 @@
     "start": "bun src/main.ts"
   },
   "dependencies": {
+    "@cockpit/devices": "workspace:*",
     "@cockpit/engines": "workspace:*",
     "@cockpit/gateways": "workspace:*",
     "@cockpit/harness": "workspace:*",

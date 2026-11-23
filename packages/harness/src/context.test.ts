@@ -65,7 +65,9 @@ test("skills: the folder's own come first, a name is listed once, and the skill 
   await writeFile(join(home, ".cockpit", "skills", "deploy", "notes.md"), "Extra notes.");
 
   const skills = await findSkills(skillRoots(project, home));
-  expect(skills.map(({ name, description }) => ({ name, description }))).toEqual([
+  expect(
+    skills.filter((skill) => !skill.manual).map(({ name, description }) => ({ name, description })),
+  ).toEqual([
     { name: "review", description: "Project review" },
     { name: "deploy", description: "Ships it" },
   ]);

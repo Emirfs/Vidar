@@ -110,6 +110,20 @@ async function collect(stream: AsyncIterable<AssistantMessageEvent>) {
   return { events, types: events.map((e) => e.type), message: message as AssistantMessage };
 }
 
+test("private selection never follows a redirect or reposts references to its destination", async () => {
+  replies.push({ status: 307, headers: { location: `${base}/other` }, body: "moved" });
+  const { message } = await collect(
+    streamCompletions(
+      request("openai-completions", {
+        context: { ...userContext(), outputTokenLimit: 512, disallowRedirects: true },
+      }),
+    ),
+  );
+  expect(message.stopReason).toBe("error");
+  expect(seen.map((entry) => entry.path)).toEqual(["/chat/completions"]);
+  expect(seen[0]?.body.max_tokens).toBe(512);
+});
+
 describe("server-sent events", () => {
   test("lines split across chunks, CRLF, comments and multi-line data", async () => {
     const chunks = [": keep-alive\r\nevent: a\r\nda", "ta: one\r\ndata: two\r", "\n\r\ndata: last"];

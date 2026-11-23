@@ -1,25 +1,32 @@
-import type { AccountView, Layout, LayoutTab, PaneLeaf, PaneView, Schedule, Task } from "@cockpit/protocol";
+import type {
+  AccountView,
+  Layout,
+  LayoutTab,
+  PaneLeaf,
+  PaneView,
+  Schedule,
+  Task,
+  WorkspaceState,
+} from "@cockpit/protocol";
+import { isBusy } from "@cockpit/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
+import { requestAddDevice, showDeviceError } from "./DevicesPage.tsx";
+import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
+import { onOpenFiles } from "./desktop.ts";
 import {
-  AutopilotIcon,
   BoardIcon,
-  FolderIcon,
-  GatewayIcon,
+  ChipIcon,
+  DocIcon,
   InboxIcon,
-  KeyIcon,
   Mark,
   MenuIcon,
-  OverviewIcon,
   PlusIcon,
-  RemoteIcon,
-  RunsIcon,
+  SettingsIcon,
   SidebarIcon,
-  SpendIcon,
   SunMoonIcon,
-  TeamIcon,
 } from "./icons.tsx";
 import { IconButton, Keys, keyLabel, matchesCombo } from "./keys.tsx";
 import {
@@ -45,33 +52,16 @@ import { MenuProvider } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
+import { usePreferences } from "./preferences.ts";
+import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
+import { combosFor, SHORTCUTS, type ShortcutId, shortcutCapture } from "./shortcuts.ts";
 import { ServiceProvider, useStore } from "./store.tsx";
 import { TaskDialog } from "./TaskDialog.tsx";
-import { folderLabel, isLive, needsYou, TASK_STATUS_LABEL } from "./ui.tsx";
-import { CLOSE_COMBO, NEW_TAB_COMBO, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
+import { folderLabel, gatewayPaired, needsYou, TASK_STATUS_LABEL, toggleForward } from "./ui.tsx";
+import { type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
-type Theme = "light" | "dark";
-const THEME_KEY = "cockpit.theme";
 const ACTIVE_TAB_KEY = "cockpit.activeTab";
 const SIDEBAR_KEY = "cockpit.sidebar";
-
-function useTheme(): [Theme, (theme: Theme) => void] {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const stored = localStorage.getItem(THEME_KEY);
-    if (stored === "light" || stored === "dark") return stored;
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-  return [
-    theme,
-    (next) => {
-      localStorage.setItem(THEME_KEY, next);
-      setTheme(next);
-    },
-  ];
-}
 
 function useNarrow(): boolean {
   const query = "(max-width: 860px)";
@@ -142,35 +132,71 @@ export function App() {
   );
 }
 
-const PAGES: {
-  page:
-    | "overview"
-    | "inbox"
-    | "board"
-    | "runs"
-    | "spend"
-    | "schedules"
-    | "projects"
-    | "accounts"
-    | "gateways"
-    | "remote"
-    | "team";
+/** Pages reached from Ctrl+K and the status bar rather than the sidebar. */
+const OTHER_PAGES = [
+  { page: "overview", label: "Overview" },
+  { page: "runs", label: "Runs" },
+] as const;
+
+/**
+ * The sidebar's places under the conversation list. Kept short on purpose; adding one is one entry here.
+ * `view` is what a click opens; `current` tells whether the focused pane shows it.
+ */
+const NAV_ITEMS: {
+  id: string;
   label: string;
   icon: ReactNode;
-  /** Settings only the owner can change; the service refuses them to anyone else anyway. */
+  view: (owner: boolean) => PaneView;
+  current: (view: PaneView) => boolean;
+  /** A count worth a badge, e.g. unread inbox items. */
+  badge?: (workspace: WorkspaceState | undefined) => number;
+  /** Shown to the owner only, like the owner's settings sections. */
   ownerOnly?: true;
 }[] = [
-  { page: "overview", label: "Overview", icon: <OverviewIcon /> },
-  { page: "inbox", label: "Inbox", icon: <InboxIcon /> },
-  { page: "board", label: "Board", icon: <BoardIcon /> },
-  { page: "runs", label: "Runs", icon: <RunsIcon /> },
-  { page: "spend", label: "Spend", icon: <SpendIcon /> },
-  { page: "schedules", label: "Schedules", icon: <AutopilotIcon />, ownerOnly: true },
-  { page: "projects", label: "Projects", icon: <FolderIcon />, ownerOnly: true },
-  { page: "accounts", label: "Accounts", icon: <KeyIcon />, ownerOnly: true },
-  { page: "gateways", label: "Gateways", icon: <GatewayIcon />, ownerOnly: true },
-  { page: "remote", label: "Remote access", icon: <RemoteIcon />, ownerOnly: true },
-  { page: "team", label: "Team", icon: <TeamIcon /> },
+  {
+    id: "inbox",
+    label: "Inbox",
+    icon: <InboxIcon />,
+    view: () => ({ page: "inbox" }),
+    current: (view) => view.page === "inbox",
+    badge: (workspace) => workspace?.inboxUnread ?? 0,
+  },
+  {
+    id: "notebook",
+    label: "Notebook",
+    icon: <DocIcon />,
+    view: () => ({ page: "notebook" }),
+    current: (view) => view.page === "notebook",
+  },
+  {
+    id: "memory",
+    label: "Memory",
+    icon: <DocIcon />,
+    view: () => ({ page: "memory" }),
+    current: (view) => view.page === "memory",
+  },
+  {
+    id: "board",
+    label: "Board",
+    icon: <BoardIcon />,
+    view: () => ({ page: "board" }),
+    current: (view) => view.page === "board" || view.page === "task",
+  },
+  {
+    id: "devices",
+    label: "Devices",
+    icon: <ChipIcon />,
+    view: () => ({ page: "devices" }),
+    current: (view) => view.page === "devices",
+    ownerOnly: true,
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    icon: <SettingsIcon />,
+    view: settingsView,
+    current: (view) => isSettingsPage(view.page),
+  },
 ];
 
 const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
@@ -179,17 +205,20 @@ interface Binding {
   id: string;
   title: string;
   /** The first combo is the one shown; the others are alternatives (a browser keeps some for itself). */
-  combos: string[];
+  combos: readonly string[];
   run: () => void;
 }
 
 function Shell() {
   const { workspace, events, request, reconnect } = useStore();
-  const [theme, setTheme] = useTheme();
+  const { preferences, theme, save: savePreferences } = usePreferences();
+  const setTheme = useCallback(
+    (next: "light" | "dark") => void savePreferences({ ...preferences, theme: next }),
+    [preferences, savePreferences],
+  );
   const narrow = useNarrow();
   const [layout, update] = useSharedLayout();
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
-  const pages = useMemo(() => PAGES.filter((p) => owner || !p.ownerOnly), [owner]);
   const [activeTabId, setActiveTabId] = useState(() => localStorage.getItem(ACTIVE_TAB_KEY) ?? "");
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== "closed");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -203,6 +232,7 @@ function Shell() {
   const [scheduleDialog, setScheduleDialog] = useState<{ schedule?: Schedule }>();
   /** The task dialog: `{}` creates a task (in `status`'s column), `{ task }` edits one. */
   const [taskDialog, setTaskDialog] = useState<{ task?: Task; status?: Task["status"] }>();
+  const [docDialog, setDocDialog] = useState(false);
 
   const activeTab = layout.tabs.find((t) => t.id === activeTabId) ?? (layout.tabs[0] as LayoutTab);
   const panes = leaves(activeTab.root);
@@ -230,6 +260,30 @@ function Shell() {
     },
     [update, activeTab.id, selectTab],
   );
+
+  /** Shows a document in a tab of its own, or the tab that already shows it. */
+  const openDoc = useCallback(
+    (path: string) => {
+      const view: PaneView = { page: "doc", path };
+      const existing = findView(layout, (v) => sameView(v, view));
+      if (!existing) return openTab(view);
+      update((current) => focusPane(current, existing.tabId, existing.paneId));
+      selectTab(existing.tabId);
+    },
+    [layout, openTab, update, selectTab],
+  );
+
+  // Files the OS hands the desktop app open once the service's layout is here, so no tab is added to a
+  // layout the service would then replace.
+  const openDocRef = useRef(openDoc);
+  openDocRef.current = openDoc;
+  const connected = workspace !== undefined;
+  useEffect(() => {
+    if (!connected) return;
+    return onOpenFiles((paths) => {
+      for (const path of paths) openDocRef.current(path);
+    });
+  }, [connected]);
 
   /**
    * Shows a view. A conversation already in a pane is only focused after a plain click, so it is never
@@ -340,62 +394,32 @@ function Shell() {
 
   /** Every shortcut, once: the key handler and the palette both read this list. */
   const bindings = useMemo<Binding[]>(() => {
-    const list: Binding[] = [
-      { id: "palette", title: "Command palette", combos: ["mod+k"], run: () => setPaletteOpen((o) => !o) },
-      { id: "new-tab", title: "New tab", combos: [NEW_TAB_COMBO, "mod+t", "alt+t"], run: () => openTab() },
-      {
-        id: "close-pane",
-        title: "Close pane",
-        combos: [CLOSE_COMBO, "mod+w", "alt+w"],
-        run: () => actions.close(activeTab, focused.id),
-      },
-      {
-        id: "split-right",
-        title: "Split right",
-        combos: ["mod+d", "mod+\\"],
-        run: () => actions.split(activeTab, focused.id, "row"),
-      },
-      {
-        id: "split-down",
-        title: "Split down",
-        combos: ["mod+shift+d", "mod+shift+\\"],
-        run: () => actions.split(activeTab, focused.id, "column"),
-      },
-      {
-        id: "zoom",
-        title: activeTab.zoomed ? "Restore panes" : "Zoom pane",
-        combos: ["mod+shift+enter"],
-        run: () => actions.zoom(activeTab, focused.id),
-      },
-      { id: "focus-left", title: "Focus pane left", combos: ["alt+arrowleft"], run: () => moveFocus("left") },
-      {
-        id: "focus-right",
-        title: "Focus pane right",
-        combos: ["alt+arrowright"],
-        run: () => moveFocus("right"),
-      },
-      { id: "focus-up", title: "Focus pane above", combos: ["alt+arrowup"], run: () => moveFocus("up") },
-      {
-        id: "focus-down",
-        title: "Focus pane below",
-        combos: ["alt+arrowdown"],
-        run: () => moveFocus("down"),
-      },
-      { id: "next-tab", title: "Next tab", combos: ["ctrl+tab", "alt+]"], run: () => cycleTab(1) },
-      {
-        id: "prev-tab",
-        title: "Previous tab",
-        combos: ["ctrl+shift+tab", "alt+["],
-        run: () => cycleTab(-1),
-      },
-      {
-        id: "sidebar",
-        title: sidebarOpen ? "Hide sidebar" : "Show sidebar",
-        combos: ["mod+b"],
-        run: toggleSidebar,
-      },
-      { id: "new-run", title: "New run…", combos: ["mod+n", "alt+n"], run: () => setNewRunFor({}) },
-    ];
+    const runs: Record<ShortcutId, () => void> = {
+      palette: () => setPaletteOpen((o) => !o),
+      "new-tab": () => openTab(),
+      "close-pane": () => actions.close(activeTab, focused.id),
+      "split-right": () => actions.split(activeTab, focused.id, "row"),
+      "split-down": () => actions.split(activeTab, focused.id, "column"),
+      zoom: () => actions.zoom(activeTab, focused.id),
+      "focus-left": () => moveFocus("left"),
+      "focus-right": () => moveFocus("right"),
+      "focus-up": () => moveFocus("up"),
+      "focus-down": () => moveFocus("down"),
+      "next-tab": () => cycleTab(1),
+      "prev-tab": () => cycleTab(-1),
+      sidebar: toggleSidebar,
+      "new-run": () => setNewRunFor({}),
+    };
+    const titles: Partial<Record<ShortcutId, string>> = {
+      zoom: activeTab.zoomed ? "Restore panes" : "Zoom pane",
+      sidebar: sidebarOpen ? "Hide sidebar" : "Show sidebar",
+    };
+    const list: Binding[] = SHORTCUTS.map(({ id, title }) => ({
+      id,
+      title: titles[id] ?? title,
+      combos: combosFor(id, preferences.shortcuts),
+      run: runs[id],
+    }));
     for (let n = 1; n <= 9; n++) {
       const tab = layout.tabs[n - 1];
       if (tab)
@@ -418,10 +442,12 @@ function Shell() {
     selectTab,
     sidebarOpen,
     toggleSidebar,
+    preferences.shortcuts,
   ]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (shortcutCapture.active) return;
       for (const binding of bindings) {
         if (binding.combos.some((combo) => matchesCombo(event, combo))) {
           event.preventDefault();
@@ -440,14 +466,49 @@ function Shell() {
     const list: Command[] = bindings
       .filter((b) => b.id !== "palette")
       .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
-    for (const { page, label } of pages)
+    for (const { page, label } of OTHER_PAGES)
+      list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
+    for (const item of NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly))
+      list.push({
+        id: `go-${item.id}`,
+        title: `Open ${item.label}`,
+        run: () => openView(item.view(owner), here),
+      });
+    for (const { page, label } of settingsSections(owner))
       list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
     if (owner)
       list.push(
         { id: "add-account", title: "Add account", run: () => setAccountDialog({}) },
         { id: "new-schedule", title: "New schedule…", run: () => setScheduleDialog({}) },
         { id: "team-invite", title: "Team: invite someone", run: () => openView({ page: "team" }, here) },
+        // Documents are read from the service's disk, which only the owner may do.
+        { id: "open-doc", title: "Open a Markdown file…", run: () => setDocDialog(true) },
+        {
+          id: "device-add",
+          title: "Add an ESP device…",
+          run: () => {
+            requestAddDevice();
+            openView({ page: "devices" }, here);
+          },
+        },
       );
+    for (const device of owner ? (workspace?.devices.list ?? []) : [])
+      list.push({
+        id: `device-chat-${device.id}`,
+        title: `Open device chat: ${device.label}`,
+        run: () =>
+          void request({ type: "device_chat", deviceId: device.id }).then((ack) => {
+            if (ack.ok && ack.createdId) {
+              openView({ page: "chat", chatId: ack.createdId }, here);
+              return;
+            }
+            // The palette has closed; the device's row on the Devices page says why.
+            showDeviceError(device.id, ack.error ?? "The device chat could not open.");
+            openView({ page: "devices" }, here);
+          }),
+      });
+    if (panes.some((leaf) => leaf.view.page === "doc"))
+      list.push({ id: "reload-docs", title: "Reload documents", run: reloadDocs });
     if (workspace?.team.me.role !== "viewer")
       list.push({ id: "new-task", title: "New task…", run: () => setTaskDialog({}) });
     const unreadIds = (workspace?.inbox ?? []).filter((i) => !i.readAt && !i.archivedAt).map((i) => i.id);
@@ -458,9 +519,7 @@ function Shell() {
         run: () => void request({ type: "inbox_read", itemIds: unreadIds, read: true }),
       });
     for (const { task, runs: taskRuns } of workspace?.tasks ?? []) {
-      const working = taskRuns.some(
-        (r) => r.status === "starting" || r.status === "working" || r.status === "waiting",
-      );
+      const working = taskRuns.some((r) => isBusy(r.status));
       list.push({
         id: `task-open-${task.id}`,
         title: `Open task: ${task.title} (${TASK_STATUS_LABEL[task.status]})`,
@@ -534,6 +593,15 @@ function Shell() {
         title: "WhatsApp: send a test message",
         run: () => void request({ type: "gateway_test", gateway: "whatsapp" }),
       });
+    const paired = gatewayPaired(workspace);
+    if (paired)
+      list.push({
+        id: "forward-default",
+        title: workspace?.forwardByDefault
+          ? "Gateways: stop sending new conversations to Telegram/WhatsApp"
+          : "Gateways: send new conversations to Telegram/WhatsApp",
+        run: () => void request({ type: "gateway_forward_default", forward: !workspace?.forwardByDefault }),
+      });
     if (workspace?.voice.speechToText.state === "not_downloaded")
       list.push({
         id: "voice-download",
@@ -596,17 +664,29 @@ function Shell() {
       const checkpoint = runEvents.findLast(
         ({ event }) => event.kind === "checkpoint" && !undone.has(event.checkpointId),
       )?.event;
-      if (checkpoint?.kind === "checkpoint" && currentRun.status === "idle")
+      if (
+        checkpoint?.kind === "checkpoint" &&
+        !isBusy(currentRun.status) &&
+        currentRun.undoable.includes(checkpoint.checkpointId)
+      )
         list.push({
           id: "undo-turn",
           title: `Undo the changes of turn ${checkpoint.turn} (${checkpoint.files.length} files)`,
           run: () =>
             void request({ type: "run_undo", runId: currentRun.id, checkpointId: checkpoint.checkpointId }),
         });
-      if (isLive(currentRun))
+      if (paired)
+        list.push({
+          id: "forward",
+          title: currentRun.forward
+            ? "Stop sending this run to Telegram/WhatsApp"
+            : "Send this run to Telegram/WhatsApp",
+          run: () => void request(toggleForward({ kind: "run", item: currentRun })),
+        });
+      if (isBusy(currentRun.status))
         list.push({
           id: "stop",
-          title: currentRun.status === "idle" ? "Finish this run" : "Stop this run",
+          title: "Stop this turn",
           run: () => void request({ type: "run_stop", runId: currentRun.id }),
         });
     }
@@ -630,6 +710,14 @@ function Shell() {
           id: "chat-stop",
           title: "Stop this turn",
           run: () => void request({ type: "chat_stop", chatId: currentChat.id }),
+        });
+      if (paired)
+        list.push({
+          id: "forward",
+          title: currentChat.forward
+            ? "Stop sending this chat to Telegram/WhatsApp"
+            : "Send this chat to Telegram/WhatsApp",
+          run: () => void request(toggleForward({ kind: "chat", item: currentChat })),
         });
       list.push(
         { id: "chat-rename", title: "Rename this chat", run: () => setRenamingChat(currentChat.id) },
@@ -699,7 +787,7 @@ function Shell() {
     request,
     focusedNav,
     owner,
-    pages,
+    panes,
   ]);
 
   return (
@@ -725,18 +813,23 @@ function Shell() {
           <div className="sidebar-head">
             <Mark size={22} />
             <span className="product-name">cockpit</span>
-            <IconButton label="Hide sidebar" combo="mod+b" onClick={toggleSidebar} className="sidebar-hide">
+            <IconButton
+              label="Hide sidebar"
+              combo={combosFor("sidebar", preferences.shortcuts)[0]}
+              onClick={toggleSidebar}
+              className="sidebar-hide"
+            >
               <SidebarIcon />
             </IconButton>
           </div>
           <button type="button" className="new-button" onClick={() => openTab()}>
             <PlusIcon />
             <span>New conversation</span>
-            <Keys combo={NEW_TAB_COMBO} />
+            <Keys combo={combosFor("new-tab", preferences.shortcuts)[0] ?? ""} />
           </button>
           <button type="button" className="palette-trigger" onClick={() => setPaletteOpen(true)}>
             <span>Search and commands</span>
-            <Keys combo="mod+k" />
+            <Keys combo={combosFor("palette", preferences.shortcuts)[0] ?? ""} />
           </button>
           <ConversationList
             visibleIds={visibleIds}
@@ -745,32 +838,34 @@ function Shell() {
             onRenameDone={() => setRenamingChat(undefined)}
           />
           <div className="sidebar-pages">
-            {pages.map(({ page, label, icon }) => (
-              <button
-                key={page}
-                type="button"
-                className="nav-item"
-                aria-current={focused.view.page === page ? "page" : undefined}
-                onClick={(event) => openView({ page }, here, event)}
-              >
-                {icon}
-                {label}
-                {page === "runs" && waitingCount > 0 ? (
-                  <span className="nav-badge">{waitingCount}</span>
-                ) : null}
-                {page === "inbox" && (workspace?.inboxUnread ?? 0) > 0 ? (
-                  <span className="nav-badge nav-badge-quiet">{workspace?.inboxUnread}</span>
-                ) : null}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="nav-item"
+            {NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly).map((item) => {
+              const count = item.badge?.(workspace) ?? 0;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="nav-item"
+                  aria-current={item.current(focused.view) ? "page" : undefined}
+                  onClick={(event) => openView(item.view(owner), here, event)}
+                >
+                  {item.icon}
+                  {item.label}
+                  {count > 0 && (
+                    <span className="nav-badge nav-badge-quiet">
+                      {count}
+                      <span className="visually-hidden"> unread</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            <IconButton
+              label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              tipSide="above"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             >
               <SunMoonIcon />
-              {theme === "dark" ? "Light theme" : "Dark theme"}
-            </button>
+            </IconButton>
           </div>
         </nav>
 
@@ -812,6 +907,7 @@ function Shell() {
             onClose={() => setTaskDialog(undefined)}
           />
         )}
+        {docDialog && <OpenDocDialog onOpen={openDoc} onClose={() => setDocDialog(false)} />}
         {accountDialog && (
           <AccountDialog
             relogin={

@@ -7,6 +7,7 @@ import type { InboxItem, PaneView } from "@cockpit/protocol";
 import { useState } from "react";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
+import { ProjectMessages } from "./ProjectMessages.tsx";
 import { formatCost, timeAgo, useAction, useNow } from "./ui.tsx";
 
 const TONE_LABEL: Record<InboxItem["tone"], string> = {
@@ -148,6 +149,7 @@ export function InboxPage() {
           )}
         </div>
       </div>
+      {workspace && <ProjectMessages key={workspace.team.me.userId} workspace={workspace} />}
       {(markAll.error ?? archiveRead.error) && (
         <p className="inline-error" role="alert">
           {markAll.error ?? archiveRead.error}

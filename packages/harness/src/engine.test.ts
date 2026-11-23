@@ -126,6 +126,33 @@ function startRun(steps: Step[], options: { account?: () => Account; model?: str
 }
 
 describe("cockpit engine", () => {
+  test("manual workflows are invisible to the model until invoked, and project instructions win", async () => {
+    await setup();
+    const dir = join(project, ".cockpit", "skills", "grill-me");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "SKILL.md"),
+      "---\nname: grill-me\ndisable-model-invocation: true\n---\nAsk for a latency target.",
+    );
+    const { handle, rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("skill", { name: "grill-me" })),
+      scriptedAnswer("Continuing normally."),
+      scriptedAnswer("What latency target would work?"),
+      scriptedAnswer("Recorded."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(requests[0]?.context.systemPrompt).not.toContain("grill-me");
+    expect(lastToolResult(requests[1]?.context.messages ?? []).isError).toBe(true);
+    let from = rec.events.length;
+    await handle.send?.("/grill-me Design offline search");
+    await rec.next(isStatus("idle"), from);
+    expect(requests[2]?.context.messages.at(-1)?.content).toContain("Ask for a latency target.");
+    from = rec.events.length;
+    await handle.send?.("Under 250 milliseconds.");
+    await rec.next(isStatus("idle"), from);
+    expect(requests[3]?.context.messages.at(-1)?.content).toBe("Under 250 milliseconds.");
+  });
+
   test("read → edit → answer: the file changes only after approval", async () => {
     await setup();
     const { handle, rec, requests } = startRun([
@@ -271,11 +298,83 @@ describe("cockpit engine", () => {
     expect(requests[1]?.context.messages[2]).toMatchObject({ role: "user", content: "And now?" });
     expect(statuses(rec.events)).toEqual(["starting", "working", "idle", "working", "idle"]);
 
+    // Stopping ends the agent without a status: the service decides what the run's status is.
     await handle.stop();
-    expect(statuses(rec.events).at(-1)).toBe("done");
+    expect(statuses(rec.events).at(-1)).toBe("idle");
   });
 
-  test("stop during a pending approval ends cancelled and denies the approval", async () => {
+  test("a resumed run goes on with the conversation its earlier agent reported", async () => {
+    await setup();
+    const { llm, requests } = fakeLlm([
+      scriptedAnswer([textBlock("Reading."), toolCallBlock("read", { path: "note.txt" }, { id: "r1" })]),
+      scriptedAnswer("It says alpha, beta, gamma."),
+      scriptedAnswer("Still the same."),
+    ]);
+    const engine = createCockpitEngine(llm);
+    const context: unknown[] = [];
+    const first = recorder();
+    const handle = engine.start(
+      { runId: "run-1", cwd: project, prompt: "What is in note.txt?", model: "faux/faux-1" },
+      { ...first.sink, context: (entry) => context.push(entry) },
+    );
+    await first.next(isStatus("idle"));
+    await handle.stop();
+    // The question, the call, its result and the answer: what a later agent needs.
+    expect(context).toHaveLength(4);
+
+    const second = recorder();
+    const resumed = engine.start(
+      {
+        runId: "run-1",
+        cwd: project,
+        prompt: "And now?",
+        model: "faux/faux-1",
+        resume: { context, transcript: [], turns: 1 },
+      },
+      second.sink,
+    );
+    handles.push(resumed);
+    await second.next(isStatus("idle"));
+    expect(requests[2]?.context.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+      "assistant",
+      "user",
+    ]);
+    expect(requests[2]?.context.messages[0]).toMatchObject({ role: "user", content: "What is in note.txt?" });
+    expect(requests[2]?.context.messages[4]).toMatchObject({ role: "user", content: "And now?" });
+  });
+
+  test("a run from before its conversation was kept goes on from its messages", async () => {
+    await setup();
+    const { llm, requests } = fakeLlm([scriptedAnswer("Sure.")]);
+    const rec = recorder();
+    const handle = createCockpitEngine(llm).start(
+      {
+        runId: "old",
+        cwd: project,
+        prompt: "Again, please",
+        model: "faux/faux-1",
+        resume: {
+          context: [],
+          transcript: [
+            { role: "user", text: "Say hi" },
+            { role: "assistant", text: "Hi!" },
+          ],
+          turns: 1,
+        },
+      },
+      rec.sink,
+    );
+    handles.push(handle);
+    await rec.next(isStatus("idle"));
+    const messages = requests[0]?.context.messages ?? [];
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+    expect(messages[1]).toMatchObject({ role: "assistant", content: [{ type: "text", text: "Hi!" }] });
+  });
+
+  test("stop during a pending approval denies it and emits no status of its own", async () => {
     await setup();
     const { handle, rec } = startRun([
       scriptedAnswer(toolCallBlock("write", { path: "new.txt", content: "x" }, { id: "w1" })),
@@ -284,11 +383,11 @@ describe("cockpit engine", () => {
     await handle.stop();
 
     expect(rec.events).toContainEqual({ kind: "approval_resolved", approvalId: "w1", allowed: false });
-    expect(statuses(rec.events)).toEqual(["starting", "working", "waiting", "cancelled"]);
+    expect(statuses(rec.events)).toEqual(["starting", "working", "waiting"]);
     expect(await Bun.file(join(project, "new.txt")).exists()).toBe(false);
   });
 
-  test("stop during a long shell command ends cancelled and leaves no process behind", async () => {
+  test("stop during a long shell command ends it and leaves no process behind", async () => {
     await setup();
     const marker = `cockpit-test-${crypto.randomUUID()}`;
     const script = "require('fs').writeFileSync('started.txt', '1'); setTimeout(() => {}, 60000)";
@@ -315,7 +414,7 @@ describe("cockpit engine", () => {
     const stopping = Date.now();
     await handle.stop();
     expect(Date.now() - stopping).toBeLessThan(10_000);
-    expect(statuses(rec.events).at(-1)).toBe("cancelled");
+    expect(statuses(rec.events).at(-1)).toBe("working");
     expect(await processesWithMarker(marker)).toBe(0);
   }, 30_000);
 
@@ -470,7 +569,7 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
     expect(resultText(lastToolResult(requests[1]?.context.messages ?? []))).toBe("The user answered: Blue");
   });
 
-  test("stop cancels an open question", async () => {
+  test("stop settles an open question", async () => {
     await setup();
     const { handle, rec } = startRun([scriptedAnswer(toolCallBlock("ask", { question: "Go on?" }))]);
     const question = await rec.next(isKind("question"));
@@ -479,7 +578,7 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
       kind: "question_answered",
       questionId: question.kind === "question" ? question.questionId : "",
     });
-    expect(statuses(rec.events).at(-1)).toBe("cancelled");
+    expect(statuses(rec.events).at(-1)).toBe("waiting");
   });
 
   test("a turn that changed files ends with a checkpoint, and undo puts the files back", async () => {
@@ -560,6 +659,73 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
     expect(summary).toContain("The user's latest message, word for word:\nChange beta");
     expect(rec.events).toContainEqual({ kind: "compacted", messages: 1, tokens: 100_000 });
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
+  });
+
+  test("a cut-off helper answer blocks dependants instead of spending their tokens", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock("task", {
+          tasks: [
+            { name: "outline", prompt: "List requirements", tools: [] },
+            { name: "review", prompt: "Review the complete requirements", tools: [], dependsOn: ["outline"] },
+          ],
+        }),
+      ),
+      { ...scriptedAnswer("The requirements are: (1)"), stopReason: "length" },
+      scriptedAnswer("The outline is incomplete."),
+      scriptedAnswer("Review finished."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(
+      requests.some((r) =>
+        r.context.messages[0]?.content.toString().includes("Review the complete requirements"),
+      ),
+    ).toBe(false);
+    const report = lastToolResult(requests.at(-1)?.context.messages ?? []);
+    expect(report.isError).toBe(true);
+    expect(resultText(report)).toContain("Blocked by outline");
+    expect(rec.events).toContainEqual(
+      expect.objectContaining({ kind: "helper_state", name: "outline", state: "failed" }),
+    );
+  });
+
+  test("delegation sends just the requested tools and refuses a read-only helper's shell request", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock("task", {
+          tasks: [
+            { name: "lookup", prompt: "Find the note", tools: ["read"] },
+            { name: "command", prompt: "Start a process", tools: ["shell"] },
+          ],
+        }),
+      ),
+      scriptedAnswer("Found the note.", { usage: { ...scriptedAnswer("").usage, input: 43, output: 7 } }),
+      scriptedAnswer("The process was not started."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(requests[1]?.context.tools?.map((tool) => tool.name)).toEqual(["read"]);
+    const report = lastToolResult(requests[2]?.context.messages ?? []);
+    expect(report.isError).toBe(true);
+    expect(resultText(report)).toContain("Unavailable helper tool");
+    const batch = rec.events.find((event) => event.kind === "helper_batch");
+    if (!batch) throw new Error("The task did not declare its helper batch.");
+    expect(batch.assignments.map((assignment) => assignment.name)).toEqual(["lookup", "command"]);
+    expect(rec.events).toContainEqual({
+      kind: "helper_state",
+      batchId: batch.batchId,
+      name: "command",
+      state: "failed",
+    });
+    expect(rec.events).toContainEqual(
+      expect.objectContaining({
+        kind: "usage",
+        helper: { batchId: batch.batchId, name: "lookup" },
+        inputTokens: 43,
+        outputTokens: 7,
+      }),
+    );
   });
 
   test("task runs helpers in parallel with their own history and returns each answer", async () => {

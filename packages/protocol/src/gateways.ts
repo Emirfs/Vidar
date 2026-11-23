@@ -6,9 +6,15 @@ export type GatewayId = z.infer<typeof GatewayId>;
 
 /** What a gateway tells its owner about, each switchable. */
 export const GatewayNotify = z.object({
-  /** A run or chat needs an approval or asks a question (with buttons or numbered replies to answer). */
+  /**
+   * A run or chat needs an approval or asks a question (with buttons or numbered replies to answer), whether
+   * or not the conversation is forwarded: it blocks work and can be answered from the gateway.
+   */
   approvals: z.boolean(),
-  /** A run finished its turn or failed; a chat answered (except chats written from the gateway). */
+  /**
+   * A forwarded run (`RunSummary.forward`) finished its turn or failed; a forwarded chat answered. The
+   * gateway's own chat always counts as forwarded; its answers to the gateway's messages come as replies.
+   */
   finished: z.boolean(),
   /** A daily budget passed 80% or 100%. */
   budgets: z.boolean(),
@@ -44,6 +50,12 @@ export const TelegramView = z.object({
   state: TelegramState,
   /** The bot's @username, once Telegram confirmed the token. */
   botUsername: z.string().optional(),
+  /**
+   * Each ESP device's own topic in the paired chat: `on`, or `unavailable` with why (usually the bot's
+   * threaded mode is off in @BotFather); then device news goes to the main chat with a `[label]` prefix.
+   * Absent until a chat is paired and a device exists.
+   */
+  deviceTopics: z.object({ state: z.enum(["on", "unavailable"]), error: z.string().optional() }).optional(),
   ...GatewayCommon,
 });
 export type TelegramView = z.infer<typeof TelegramView>;

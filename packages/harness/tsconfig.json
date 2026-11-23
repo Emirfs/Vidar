@@ -5,5 +5,10 @@
     "types": ["bun"]
   },
   "include": ["src"],
-  "references": [{ "path": "../protocol" }, { "path": "../engines" }, { "path": "../llm" }]
+  "references": [
+    { "path": "../protocol" },
+    { "path": "../engines" },
+    { "path": "../llm" },
+    { "path": "../devices" }
+  ]
 }

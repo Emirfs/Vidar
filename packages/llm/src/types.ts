@@ -3,6 +3,7 @@
  * switches to another account when one hits its limit. Conversation shapes live in `messages.ts`.
  */
 import type { AssistantMessage, AssistantMessageEvent, Context } from "./messages.ts";
+import type { PlanQuota } from "./quota.ts";
 
 /** How a run picks among several accounts of the same provider. Chosen per provider. */
 export type RotationMode =
@@ -34,6 +35,7 @@ export interface Account {
   limitedUntil?: string;
   /** Set when the stored login no longer works (refresh failed); cleared by logging in again. */
   needsLogin?: boolean;
+  quota?: PlanQuota;
 }
 
 export interface ProviderInfo {
@@ -107,6 +109,7 @@ export interface AccountMetaStore {
   list(): Account[];
   upsert(account: Account): void;
   remove(id: string): void;
+  recordQuota?(id: string, quota: PlanQuota | null): void;
   rotation(provider: string): RotationMode;
   setRotation(provider: string, mode: RotationMode): void;
 }

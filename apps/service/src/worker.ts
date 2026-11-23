@@ -6,13 +6,14 @@
  *
  * Over it the worker says what it offers (engines, home folder, projects, recent folders), sends a heartbeat,
  * and runs what the main service forwards with its own `RunManager`: a forwarded run is an ordinary run here
- * too, so it shows in this computer's app. Its events go back by the main service's run id; the prompts are
- * not sent back, since the main service records them itself. When the connection drops, the forwarded runs
- * are stopped: the main service has marked them interrupted.
+ * too, under the main service's run id, so it shows in this computer's app and the main service can resume
+ * it later (ADR 0018). Its events go back; the prompts are not sent back, since the main service records
+ * them itself. When the connection drops, the forwarded runs' engines are released here: the main service
+ * has marked them interrupted, and the next message it forwards resumes them.
  */
 import type { SecretStore } from "@cockpit/llm";
 import {
-  FINAL_STATUSES,
+  type MachineFolder,
   type MachineInfo,
   MainToWorker,
   PROTOCOL_VERSION,
@@ -24,6 +25,7 @@ import {
   type WorkerLinkView,
   type WorkerToMain,
 } from "@cockpit/protocol";
+import type { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { errorText } from "./gateway.ts";
 import { CLOSE_PROTOCOL_MISMATCH, CLOSE_REMOVED } from "./machines.ts";
@@ -33,6 +35,8 @@ const SETTINGS_ID = "worker";
 const SECRET_ID = "worker:main";
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
+/** How this computer's consultations name the main computer (one link, so one peer). */
+export const MAIN_PEER = "main";
 
 interface Settings {
   url: string;
@@ -43,6 +47,7 @@ export interface WorkerLinkDeps {
   db: ServiceDatabase;
   secrets: SecretStore;
   runs: RunManager;
+  consultations: Consultations;
   /** What this computer offers right now. */
   info(): MachineInfo;
   changed(): void;
@@ -59,9 +64,10 @@ export class WorkerLink {
   #retry: ReturnType<typeof setTimeout> | undefined;
   #heartbeat: ReturnType<typeof setInterval> | undefined;
   #stopped = false;
-  /** Forwarded runs: the main service's run id and this service's, both ways. */
-  readonly #local = new Map<string, string>();
-  readonly #main = new Map<string, string>();
+  /** Runs the main service forwarded over the current connection; their events go back. */
+  readonly #forwarded = new Set<string>();
+  /** Folders of the main computer this computer's agents may consult, as it last said. */
+  #consultable: MachineFolder[] = [];
 
   constructor(deps: WorkerLinkDeps) {
     this.#deps = deps;
@@ -86,7 +92,30 @@ export class WorkerLink {
       state: this.#state,
       ...(this.#settings ? { url: this.#settings.url, name: this.#settings.name } : {}),
       ...(this.#error ? { error: this.#error } : {}),
+      ...(this.#state === "online" ? { consultable: this.#consultable } : {}),
     };
+  }
+
+  /** The main computer as a consulting agent here sees it; empty when this computer is no worker. */
+  peers(): { id: string; name: string; online: boolean; folders: MachineFolder[] }[] {
+    if (!this.#settings) return [];
+    return [
+      {
+        id: MAIN_PEER,
+        name: `Main computer (${new URL(this.#settings.url).host})`,
+        online: this.#state === "online",
+        folders: this.#consultable,
+      },
+    ];
+  }
+
+  /** Asks the main computer's agent one question about one of the folders it opened for this computer. */
+  consult(
+    request: { folder: string; question: string; model: string },
+    signal: AbortSignal,
+  ): Promise<string> {
+    if (this.#state !== "online") return Promise.reject(new Error("The main computer is not connected."));
+    return this.#deps.consultations.ask(MAIN_PEER, (frame) => this.#send(frame), request, signal);
   }
 
   /** Joins the main service at `url` with its one-time code; replaces an earlier join. */
@@ -132,22 +161,15 @@ export class WorkerLink {
     this.#deps.changed();
   }
 
-  /** An event of a run here: sent back when the main service started it. */
+  /** An event of a run here: sent back when the main service forwarded it. */
   runEvent(runId: string, event: RunEvent): void {
-    const mainId = this.#main.get(runId);
-    if (mainId === undefined) return;
+    if (!this.#forwarded.has(runId)) return;
     // The main service records the prompts it sent itself.
-    if (event.kind !== "message" || event.role !== "user")
-      this.#send({ type: "run_event", runId: mainId, event });
-    if (event.kind === "status" && FINAL_STATUSES.includes(event.status)) {
-      this.#main.delete(runId);
-      this.#local.delete(mainId);
-    }
+    if (event.kind !== "message" || event.role !== "user") this.#send({ type: "run_event", runId, event });
   }
 
   runRaw(runId: string, line: string): void {
-    const mainId = this.#main.get(runId);
-    if (mainId !== undefined) this.#send({ type: "run_raw", runId: mainId, line });
+    if (this.#forwarded.has(runId)) this.#send({ type: "run_raw", runId, line });
   }
 
   #connect(): void {
@@ -197,14 +219,17 @@ export class WorkerLink {
     this.#dropped();
   }
 
-  /** The connection is gone: the main service marked the forwarded runs interrupted, so they stop here. */
+  /** The connection is gone: the main service marked the forwarded runs interrupted, so they rest here too. */
   #dropped(): void {
     clearInterval(this.#heartbeat);
     this.#heartbeat = undefined;
-    const local = [...this.#main.keys()];
-    this.#main.clear();
-    this.#local.clear();
-    for (const runId of local) void this.#deps.runs.stop(runId).catch(() => {});
+    const forwarded = [...this.#forwarded];
+    this.#forwarded.clear();
+    for (const runId of forwarded) {
+      void this.#deps.runs.release(runId, "The main service disconnected during this turn.").catch(() => {});
+    }
+    this.#consultable = [];
+    this.#deps.consultations.drop(MAIN_PEER, "The main computer disconnected.");
   }
 
   async #handle(message: MainToWorker): Promise<void> {
@@ -221,15 +246,21 @@ export class WorkerLink {
         this.#setState("online");
         return;
       case "run_start":
+        // Added first: the run reports while it starts.
+        this.#forwarded.add(message.runId);
         try {
-          const runId = runs.start({
-            engine: message.engine,
-            prompt: message.prompt,
-            ...(message.cwd === undefined ? {} : { cwd: message.cwd }),
-            ...(message.model === undefined ? {} : { model: message.model }),
-          });
-          this.#local.set(message.runId, runId);
-          this.#main.set(runId, message.runId);
+          if (message.resume) {
+            // The run is stored here under the main service's id; this computer resumes its own engine.
+            runs.send(message.runId, message.prompt);
+          } else {
+            runs.start({
+              id: message.runId,
+              engine: message.engine,
+              prompt: message.prompt,
+              ...(message.cwd === undefined ? {} : { cwd: message.cwd }),
+              ...(message.model === undefined ? {} : { model: message.model }),
+            });
+          }
         } catch (error) {
           this.#send({
             type: "run_event",
@@ -259,28 +290,42 @@ export class WorkerLink {
         return;
       case "run_undo":
       case "run_stop": {
-        const runId = this.#local.get(message.runId);
         try {
-          if (runId === undefined) throw new RequestError("This run has ended on this computer.");
-          if (message.type === "run_undo") await runs.undo(runId, message.checkpointId);
-          else await runs.stop(runId);
+          if (!this.#forwarded.has(message.runId))
+            throw new RequestError("This conversation is not running on this computer.");
+          if (message.type === "run_undo") await runs.undo(message.runId, message.checkpointId);
+          else await runs.stop(message.runId);
           this.#send({ type: "result", requestId: message.requestId, ok: true });
         } catch (error) {
           this.#send({ type: "result", requestId: message.requestId, ok: false, error: errorText(error) });
         }
         return;
       }
+      case "consultable":
+        this.#consultable = message.folders;
+        this.#deps.changed();
+        return;
+      case "consult":
+      case "consult_reply":
+      case "consult_cancel":
+        // The main computer may consult this computer's own projects: it already runs work here.
+        this.#deps.consultations.receive(
+          MAIN_PEER,
+          message,
+          (frame) => this.#send(frame),
+          this.#deps.info().projects,
+        );
+        return;
     }
   }
 
   /** Runs a step on a forwarded run; a refusal goes back as the run's error. */
-  #try(mainId: string, step: (runId: string) => void): void {
-    const runId = this.#local.get(mainId);
-    if (runId === undefined) return;
+  #try(runId: string, step: (runId: string) => void): void {
+    if (!this.#forwarded.has(runId)) return;
     try {
       step(runId);
     } catch (error) {
-      this.#send({ type: "run_event", runId: mainId, event: { kind: "error", message: errorText(error) } });
+      this.#send({ type: "run_event", runId, event: { kind: "error", message: errorText(error) } });
     }
   }
 

@@ -4,11 +4,31 @@ export interface RunStart {
   runId: string;
   /** Absolute path of the project directory the engine works in. */
   cwd: string;
+  /** The run's first message, or the follow-up that resumes it. */
   prompt: string;
   /** Engine-specific model name; the engine's default when omitted. */
   model?: string;
   /** For engines that use cockpit's accounts: a specific account, or undefined for the provider's rotation. */
   accountId?: string;
+  /** Set when the run had an engine before (released when idle, or the service restarted): go on from there. */
+  resume?: RunResume;
+}
+
+/** What a run that had an engine before needs to go on (ADR 0018). */
+export interface RunResume {
+  /** The last reference the engine reported through `sink.session`, if any. */
+  session?: string;
+  /** Every entry the engine reported through `sink.context`, oldest first. */
+  context: readonly unknown[];
+  /** The messages so far, for an engine that has neither (runs from before ADR 0018). */
+  transcript: readonly TranscriptMessage[];
+  /** Turns the run already had: the resumed one is turn `turns + 1`. */
+  turns: number;
+}
+
+export interface TranscriptMessage {
+  role: "user" | "assistant";
+  text: string;
 }
 
 /** Where an adapter reports. The service persists and forwards everything sent here. */
@@ -16,10 +36,20 @@ export interface RunSink {
   emit(event: RunEvent): void;
   /** One raw frame or line from the engine, for the raw drawer. Not persisted. */
   raw(line: string): void;
+  /**
+   * How to continue this conversation in a later process (Claude Code's session id, omp's session file).
+   * The service keeps the latest and hands it back in `RunStart.resume.session`.
+   */
+  session?(ref: string): void;
+  /**
+   * One change to a conversation the service keeps for the engine (cockpit's own engine). Stored in order
+   * and handed back in `RunStart.resume.context`.
+   */
+  context?(entry: unknown): void;
 }
 
 export interface RunHandle {
-  /** A follow-up message. Valid when the run is idle; engines may queue it while working. */
+  /** A follow-up message. Valid when the run is at rest; engines may queue it while working. */
   send(text: string): void;
   answer(approvalId: string, decision: ApprovalDecision): void;
   /** Answers a `question` event. Only engines that ask questions (cockpit's own) implement it. */
@@ -31,8 +61,9 @@ export interface RunHandle {
    */
   undo?(checkpointId: string): Promise<void>;
   /**
-   * Ends the run and its process. Emits a final status (`cancelled` while working, `done` while idle)
-   * unless the run already reached a final status. Resolves once the process has exited.
+   * Ends the engine: a turn in progress is cut off, open approvals and questions are settled, the process
+   * exits. Emits no status: the service decides what the run's status is, and the run goes on with a new
+   * engine (`RunStart.resume`). Resolves once the process has exited.
    */
   stop(): Promise<void>;
 }
@@ -49,8 +80,10 @@ export interface Engine {
   readonly label: string;
   available(): Promise<EngineAvailability>;
   /**
-   * Starts a run and returns at once. Every later change arrives through `sink`, starting with
-   * `status: starting`. Must never throw after returning: failures become `error` + `status: failed`.
+   * Starts a run (or resumes one, see `RunStart.resume`) and returns at once. Every later change arrives
+   * through `sink`, starting with `status: starting`; it works on `prompt` at once. Must never throw after
+   * returning: failures become `error` + `status: failed`, after which this engine is spent and the service
+   * starts a new one for the next message.
    */
   start(run: RunStart, sink: RunSink): RunHandle;
 }

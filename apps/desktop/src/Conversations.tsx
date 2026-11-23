@@ -1,41 +1,62 @@
-import type { ChatMessage, ChatSummary, EngineId, ModelView, PaneView, RunSummary } from "@cockpit/protocol";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Markdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import type {
+  ChatMessage,
+  ChatSummary,
+  EngineId,
+  PaneView,
+  RunSummary,
+  WorkspaceState,
+} from "@cockpit/protocol";
+import { isBusy } from "@cockpit/protocol";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { CallView } from "./CallView.tsx";
+import { Composer, LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
-import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
+import { FolderPicker, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import {
+  AgentIcon,
   ChatIcon,
+  CodeIcon,
   EditIcon,
-  MicIcon,
   MoreIcon,
   NewTabIcon,
-  PhoneIcon,
+  SendIcon,
   SplitDownIcon,
   SplitRightIcon,
-  StopIcon,
+  TerminalIcon,
   TrashIcon,
 } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
-import { dragViewProps, type MenuEntry, useMenu } from "./menu.tsx";
+import { MarkdownText } from "./markdown.tsx";
+import { dragViewProps, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
-import { CARD_EVENTS, type CardHost, EventCard, type EventIndex, indexEvents, Plan } from "./RunView.tsx";
+import {
+  AgentMessage,
+  CARD_EVENTS,
+  type CardHost,
+  EventCard,
+  type EventIndex,
+  indexEvents,
+  Plan,
+  ThreadScroll,
+  UserMessage,
+} from "./RunView.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
 import {
   ENGINE_LABEL,
+  FORWARD_LABEL,
   folderLabel,
+  gatewayPaired,
   isTeam,
+  needsYou,
   runPlace,
   ScopeFilter,
+  type Session,
   StatusMark,
+  toggleForward,
   useAction,
   useScope,
 } from "./ui.tsx";
-import { type Speaker, useRecorder, useSpeaker } from "./voice.ts";
-
-/** The model the last chat was started or continued with, offered first for a new chat. */
-const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
+import { type Speaker, useSpeaker } from "./voice.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -48,50 +69,6 @@ function groupLabel(iso: string, now: Date): string {
   if (at >= startOfToday - 7 * DAY_MS) return "Previous 7 days";
   if (at >= startOfToday - 30 * DAY_MS) return "Previous 30 days";
   return new Date(at).toLocaleDateString(undefined, { month: "long", year: "numeric" });
-}
-
-/** Links open in the system browser: navigating the app's own window would leave cockpit. */
-function useMarkdownComponents(): Components {
-  const { request } = useStore();
-  return useMemo<Components>(
-    () => ({
-      a: ({ href, children }) => (
-        <a
-          href={href}
-          onClick={(event) => {
-            event.preventDefault();
-            if (href && /^https?:/i.test(href)) void request({ type: "open_external", url: href });
-          }}
-        >
-          {children}
-        </a>
-      ),
-      pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-    }),
-    [request],
-  );
-}
-
-function CodeBlock({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="code-block">
-      <button
-        type="button"
-        className="code-copy"
-        onClick={() => {
-          void navigator.clipboard.writeText(ref.current?.textContent ?? "").then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-          });
-        }}
-      >
-        {copied ? "Copied" : "Copy"}
-      </button>
-      <pre ref={ref}>{children}</pre>
-    </div>
-  );
 }
 
 /** The ways to open a conversation, for its menu: each matches a click modifier or a drop zone. */
@@ -120,6 +97,47 @@ function RowButtons({ view, entries }: { view: PaneView; entries: MenuEntry[] })
   );
 }
 
+/** The row menu's forward switch, while a Telegram or WhatsApp chat is paired. */
+function forwardEntries(
+  session: Session,
+  workspace: WorkspaceState | undefined,
+  request: (request: Request) => Promise<Ack>,
+): MenuItem[] {
+  if (!gatewayPaired(workspace)) return [];
+  return [
+    {
+      label: session.item.forward ? "Stop sending to Telegram/WhatsApp" : FORWARD_LABEL,
+      icon: <SendIcon />,
+      run: () => void request(toggleForward(session)),
+    },
+  ];
+}
+
+/**
+ * The header switch that sends a chat's or run's answers to the paired Telegram and WhatsApp chats. Shown
+ * only while one is paired: without one it would change nothing.
+ */
+export function ForwardButton({ view }: { view: PaneView }) {
+  const { workspace, request } = useStore();
+  const chat = view.page === "chat" ? workspace?.chats.find((c) => c.id === view.chatId) : undefined;
+  const run = view.page === "run" ? workspace?.runs.find((r) => r.id === view.runId) : undefined;
+  const session: Session | undefined = chat
+    ? { kind: "chat", item: chat }
+    : run
+      ? { kind: "run", item: run }
+      : undefined;
+  if (!session || !gatewayPaired(workspace)) return null;
+  return (
+    <IconButton
+      label={FORWARD_LABEL}
+      pressed={session.item.forward}
+      onClick={() => void request(toggleForward(session))}
+    >
+      <SendIcon />
+    </IconButton>
+  );
+}
+
 function ChatListItem({
   chat,
   active,
@@ -133,7 +151,7 @@ function ChatListItem({
   renaming: boolean;
   onRenameDone: () => void;
 }) {
-  const { request } = useStore();
+  const { request, workspace } = useStore();
   const { view, go, open, renameChat } = useNav();
   const menu = useMenu();
   const target: PaneView = { page: "chat", chatId: chat.id };
@@ -141,6 +159,7 @@ function ChatListItem({
     ...openEntries(target, open),
     null,
     { label: "Rename", icon: <EditIcon />, run: () => renameChat(chat.id) },
+    ...forwardEntries({ kind: "chat", item: chat }, workspace, request),
     { label: "Delete", icon: <TrashIcon />, danger: true, run: () => setConfirming(true) },
   ];
   const [title, setTitle] = useState(chat.title);
@@ -223,11 +242,15 @@ function ChatListItem({
 
 /** An agent run in the list: its status, title and where it works. */
 function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean; unseen: boolean }) {
-  const { workspace } = useStore();
+  const { workspace, request } = useStore();
   const { open } = useNav();
   const menu = useMenu();
   const target: PaneView = { page: "run", runId: run.id };
-  const entries = openEntries(target, open);
+  const forward = forwardEntries({ kind: "run", item: run }, workspace, request);
+  const entries: MenuEntry[] = [
+    ...openEntries(target, open),
+    ...(forward.length > 0 ? [null, ...forward] : []),
+  ];
   return (
     <div className="chat-item" aria-current={active ? "page" : undefined}>
       <button
@@ -247,8 +270,6 @@ function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean
     </div>
   );
 }
-
-type Session = { kind: "chat"; item: ChatSummary } | { kind: "run"; item: RunSummary };
 
 /**
  * Every conversation in one list, newest activity first: chats and agent runs side by side, the way
@@ -292,22 +313,30 @@ export function ConversationList({
 
   const isUnseen = ({ kind, item }: Session) => {
     // Work in progress is not news yet, and a run waiting on you already shows its amber mark.
-    const busy =
-      kind === "run"
-        ? !["idle", "done", "failed", "interrupted"].includes(item.status)
-        : item.status === "working";
+    const busy = kind === "run" ? isBusy(item.status) : item.status === "working";
     return !busy && !visibleIds.has(item.id) && item.updatedAt > (seen.at[item.id] ?? seen.since);
   };
 
   const now = new Date();
   const needle = query.trim().toLocaleLowerCase();
+  // Runs waiting on an approval or an answer are pinned on top, with their count: what used to be the
+  // badge on Runs. The rest is grouped by day.
+  const waiting: Session[] = [];
   const groups = new Map<string, Session[]>();
   for (const session of sessions) {
     const place = session.kind === "run" ? runPlace(session.item, workspace) : "";
     if (needle && !`${session.item.title} ${place}`.toLocaleLowerCase().includes(needle)) continue;
+    if (session.kind === "run" && needsYou(session.item)) {
+      waiting.push(session);
+      continue;
+    }
     const label = groupLabel(session.item.updatedAt, now);
     groups.set(label, [...(groups.get(label) ?? []), session]);
   }
+  const sections: { label: string; items: Session[]; waiting?: true }[] = [
+    ...(waiting.length > 0 ? [{ label: "Waiting for you", items: waiting, waiting: true as const }] : []),
+    ...[...groups].map(([label, items]) => ({ label, items })),
+  ];
 
   return (
     <div className="conversation-list">
@@ -324,12 +353,19 @@ export function ConversationList({
         {sessions.length === 0 && (
           <p className="muted chat-list-empty">Your chats and agent runs will appear here.</p>
         )}
-        {sessions.length > 0 && groups.size === 0 && (
+        {sessions.length > 0 && sections.length === 0 && (
           <p className="muted chat-list-empty">Nothing matches.</p>
         )}
-        {[...groups].map(([label, items]) => (
-          <section key={label} className="chat-group">
-            <h2 className="nav-group-label">{label}</h2>
+        {sections.map(({ label, items, waiting: pinned }) => (
+          <section key={label} className="chat-group" data-waiting={pinned}>
+            <h2 className="nav-group-label">
+              {label}
+              {pinned && (
+                <span className="nav-badge" title={`${items.length} waiting for an approval or an answer`}>
+                  {items.length}
+                </span>
+              )}
+            </h2>
             {items.map((session) =>
               session.kind === "chat" ? (
                 <ChatListItem
@@ -358,57 +394,23 @@ export function ConversationList({
 
 function MessageView({
   message,
-  components,
   host,
   index,
   speaker,
 }: {
   message: ChatMessage;
-  components: Components;
   host: CardHost;
   index: EventIndex;
   speaker: Speaker;
 }) {
   switch (message.role) {
     case "user":
-      return (
-        <li className="chat-msg chat-msg-user">
-          <div className="chat-bubble">{message.text}</div>
-        </li>
-      );
+      return <UserMessage text={message.text} />;
     case "assistant":
       // An answer that only called tools has no text: its tool cards follow.
       if (message.text === "") return null;
       return (
-        <li className="chat-msg chat-msg-assistant">
-          <div className="chat-markdown">
-            <Markdown remarkPlugins={[remarkGfm]} components={components}>
-              {message.text}
-            </Markdown>
-          </div>
-          <div className="chat-msg-meta">
-            {message.model && <span>{message.model}</span>}
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => void navigator.clipboard.writeText(message.text)}
-            >
-              Copy
-            </button>
-            <button
-              type="button"
-              className="link-button"
-              disabled={speaker.loading === String(message.seq)}
-              onClick={() => void speaker.speak(String(message.seq), message.text)}
-            >
-              {speaker.playing === String(message.seq)
-                ? "Stop reading"
-                : speaker.loading === String(message.seq)
-                  ? "Preparing…"
-                  : "Read aloud"}
-            </button>
-          </div>
-        </li>
+        <AgentMessage id={String(message.seq)} text={message.text} model={message.model} speaker={speaker} />
       );
     case "event":
       return message.event && CARD_EVENTS[message.event.kind] ? (
@@ -427,207 +429,10 @@ function MessageView({
   }
 }
 
-/** The model picker, grouped by provider. A model the accounts no longer offer stays visible as unavailable. */
-function ModelSelect({
-  models,
-  value,
-  onChange,
-}: {
-  models: readonly ModelView[];
-  value: string;
-  onChange: (ref: string) => void;
-}) {
-  const byProvider = new Map<string, ModelView[]>();
-  for (const model of models)
-    byProvider.set(model.provider, [...(byProvider.get(model.provider) ?? []), model]);
-  const known = models.some((m) => m.ref === value);
-  return (
-    <select
-      className="chat-model-select"
-      value={value}
-      aria-label="Model"
-      onChange={(event) => onChange(event.target.value)}
-    >
-      {!known && <option value={value}>{value ? `${value} (unavailable)` : "Pick a model"}</option>}
-      {[...byProvider].map(([provider, list]) => (
-        <optgroup key={provider} label={provider}>
-          {list.map((m) => (
-            <option key={m.ref} value={m.ref}>
-              {m.name}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
-  );
-}
-
-function Composer({
-  chat,
-  initialModel,
-  withModel = true,
-  leading,
-  placeholder,
-  onSend,
-  onSent,
-  onCall,
-}: {
-  chat?: ChatSummary;
-  initialModel: string;
-  /** False for engines that pick their own model (Claude Code, omp). */
-  withModel?: boolean;
-  /** Controls shown first in the bar, e.g. the engine and folder of a new conversation. */
-  leading?: ReactNode;
-  placeholder: string;
-  /** Builds the request for the text and the chosen model and account; the composer clears on success. */
-  onSend: (text: string, model: string, accountId: string) => Request;
-  onSent?: (ack: Ack) => void;
-  /** Starts a call with the chat's agent (chats only). */
-  onCall?: () => void;
-}) {
-  const { models, workspace, request } = useStore();
-  const [text, setText] = useState("");
-  const [model, setModel] = useState(initialModel);
-  const [accountId, setAccountId] = useState(chat?.accountId ?? "");
-  const textRef = useRef<HTMLTextAreaElement>(null);
-  const recorder = useRecorder((heard) => {
-    setText((now) => (now.trim() ? `${now.trimEnd()} ${heard}` : heard));
-    textRef.current?.focus();
-  });
-  // Waiting on an approval or a question counts too: the agent's turn is not over.
-  const working = chat !== undefined && chat.status !== "idle";
-
-  const provider = models.find((m) => m.ref === model)?.provider;
-  const accounts = (workspace?.accounts ?? []).filter((a) => a.provider === provider);
-
-  const send = useAction(
-    () => request(onSend(text.trim(), model, accountId)),
-    (ack) => {
-      setText("");
-      if (model) localStorage.setItem(LAST_CHAT_MODEL_KEY, model);
-      onSent?.(ack);
-    },
-  );
-  const stop = useAction(() => request({ type: "chat_stop", chatId: chat?.id ?? "" }));
-
-  // Grows with its text up to a cap, like chat apps.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: measure on every text change.
-  useEffect(() => {
-    const area = textRef.current;
-    if (!area) return;
-    area.style.height = "auto";
-    area.style.height = `${Math.min(area.scrollHeight, 240)}px`;
-  }, [text]);
-
-  const canSend = Boolean(text.trim() && (model || !withModel) && !working && !send.busy);
-  const submit = () => {
-    if (canSend) void send.trigger();
-  };
-
-  return (
-    <form
-      className="chat-composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <textarea
-        ref={textRef}
-        value={text}
-        rows={1}
-        placeholder={placeholder}
-        aria-label="Message"
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            submit();
-          }
-        }}
-      />
-      <div className="chat-composer-bar">
-        {leading}
-        {withModel && (
-          <ModelSelect
-            models={models}
-            value={model}
-            onChange={(ref) => {
-              setModel(ref);
-              setAccountId("");
-            }}
-          />
-        )}
-        {withModel && accounts.length > 1 && (
-          <select
-            className="chat-model-select"
-            value={accountId}
-            aria-label="Account"
-            onChange={(event) => setAccountId(event.target.value)}
-          >
-            <option value="">Any account</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.label}
-              </option>
-            ))}
-          </select>
-        )}
-        {(send.error ?? stop.error ?? recorder.error) && (
-          <span className="inline-error" role="alert">
-            {send.error ?? stop.error ?? recorder.error}
-          </span>
-        )}
-        <span className="chat-composer-hint muted">
-          {recorder.state === "recording"
-            ? "Listening… press the square to stop"
-            : recorder.state === "transcribing"
-              ? "Turning speech into text on this computer…"
-              : "Enter to send · Shift+Enter for a new line"}
-        </span>
-        <IconButton
-          label={recorder.state === "recording" ? "Stop recording" : "Speak instead of typing"}
-          tipSide="above"
-          className={recorder.state === "recording" ? "mic-button mic-recording" : "mic-button"}
-          pressed={recorder.state === "recording"}
-          onClick={() => {
-            if (recorder.state === "recording") recorder.stop();
-            else if (recorder.state === "idle") void recorder.start();
-          }}
-        >
-          {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
-        </IconButton>
-        {onCall && (
-          <IconButton label="Call: talk with the agent" tipSide="above" onClick={onCall}>
-            <PhoneIcon />
-          </IconButton>
-        )}
-        {working ? (
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={stop.busy}
-            onClick={() => void stop.trigger()}
-          >
-            Stop
-          </button>
-        ) : (
-          <button type="submit" className="button button-primary" disabled={!canSend}>
-            Send
-          </button>
-        )}
-      </div>
-    </form>
-  );
-}
-
 function Conversation({ chat }: { chat: ChatSummary }) {
   const { chatMessages, drafts, openChat, workspace, request, onCallEvent } = useStore();
-  const components = useMarkdownComponents();
   const messages = chatMessages.get(chat.id);
   const draft = drafts.get(chat.id);
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
   const home = workspace?.homeDir;
   const [folder, setFolder] = useState(() => folderLabel(chat.cwd, home));
   const host: CardHost = { kind: "chat", chat };
@@ -642,50 +447,24 @@ function Conversation({ chat }: { chat: ChatSummary }) {
 
   useEffect(() => {
     openChat(chat.id);
-    stick.current = true;
   }, [chat.id, openChat]);
 
   // The folder the chat moved to (by this window or another) replaces what was typed.
   useEffect(() => setFolder(folderLabel(chat.cwd, home)), [chat.cwd, home]);
 
-  // Follows the answer while the reader is at the bottom; leaves them alone once they scroll up.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: follow new messages and draft text.
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [messages?.length, draft]);
-
   return (
     <>
-      <div
-        ref={scroller}
-        className="chat-scroll"
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        }}
-      >
+      <ThreadScroll id={chat.id} follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}>
         {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
         <ol className="chat-thread">
           {messages === undefined && <li className="muted">Loading the chat…</li>}
           {messages?.map((message) => (
-            <MessageView
-              key={message.seq}
-              message={message}
-              components={components}
-              host={host}
-              index={index}
-              speaker={speaker}
-            />
+            <MessageView key={message.seq} message={message} host={host} index={index} speaker={speaker} />
           ))}
           {chat.status === "working" && (
             <li className="chat-msg chat-msg-assistant" aria-live="polite">
               {draft ? (
-                <div className="chat-markdown chat-draft">
-                  <Markdown remarkPlugins={[remarkGfm]} components={components}>
-                    {draft}
-                  </Markdown>
-                </div>
+                <MarkdownText text={draft} className="chat-draft" />
               ) : (
                 <p className="working-line">
                   <StatusMark status="working" />
@@ -700,12 +479,15 @@ function Conversation({ chat }: { chat: ChatSummary }) {
             </li>
           )}
         </ol>
-      </div>
+      </ThreadScroll>
       <Composer
         key={chat.id}
-        chat={chat}
         initialModel={chat.model}
-        leading={<FolderInput className="chat-folder-input" value={folder} onChange={setFolder} />}
+        initialAccountId={chat.accountId ?? ""}
+        // Waiting on an approval or a question counts too: the agent's turn is not over.
+        busy={chat.status !== "idle"}
+        stop={{ type: "chat_stop", chatId: chat.id }}
+        leading={<FolderPicker value={folder} onChange={setFolder} />}
         placeholder="Reply…"
         onSend={(text, model, accountId) => {
           const cwd = folder.trim() || "~";
@@ -730,6 +512,55 @@ function Conversation({ chat }: { chat: ChatSummary }) {
 type StartMode = "chat" | EngineId;
 const START_MODE_KEY = "cockpit.startMode";
 const START_MODES: readonly StartMode[] = ["chat", "cockpit", "claude", "omp"];
+const MODE_ICON: Record<StartMode, ReactNode> = {
+  chat: <ChatIcon />,
+  cockpit: <AgentIcon />,
+  claude: <CodeIcon />,
+  omp: <TerminalIcon />,
+};
+
+/**
+ * What the start screen starts, as a row of chips (native radios, so the arrow keys move between them). An
+ * engine that cannot run here is disabled, with its reason as the tooltip.
+ */
+function ModeChips({ mode, onChange }: { mode: StartMode; onChange: (mode: StartMode) => void }) {
+  const { workspace } = useStore();
+  const name = useId();
+  const choices = [
+    { id: "chat" as StartMode, label: "Chat", ok: true, reason: "Talk with cockpit's assistant" },
+    ...(workspace?.engines ?? []).map((e) => ({
+      id: e.id,
+      label: e.id === "cockpit" ? "cockpit agent" : e.label,
+      ok: e.ok,
+      reason: e.ok ? `Start a ${e.id === "cockpit" ? "cockpit agent" : e.label} run` : e.reason,
+    })),
+  ];
+  return (
+    <fieldset className="mode-chips">
+      <legend className="visually-hidden">Start a</legend>
+      {choices.map((choice) => (
+        <label
+          key={choice.id}
+          className="chip chip-choice"
+          title={choice.ok ? choice.reason : (choice.reason ?? "Not available on this computer")}
+          data-disabled={!choice.ok || undefined}
+        >
+          <input
+            type="radio"
+            className="visually-hidden"
+            name={name}
+            value={choice.id}
+            checked={mode === choice.id}
+            disabled={!choice.ok}
+            onChange={() => onChange(choice.id)}
+          />
+          {MODE_ICON[choice.id]}
+          {choice.label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
 /**
  * The start screen. Like opening a terminal: type, and it starts. Chats and agents work in a folder (the
@@ -751,24 +582,7 @@ export function NewConversation() {
   const usesModels = mode === "chat" || mode === "cockpit";
   const engine = engines.find((e) => e.id === mode);
 
-  const leading = (
-    <>
-      <select
-        className="chat-model-select"
-        value={mode}
-        aria-label="Start a"
-        onChange={(event) => setMode(START_MODES.find((m) => m === event.target.value) ?? "chat")}
-      >
-        <option value="chat">Chat</option>
-        {engines.map((e) => (
-          <option key={e.id} value={e.id} disabled={!e.ok} title={e.reason}>
-            {e.id === "cockpit" ? "cockpit agent" : e.label}
-          </option>
-        ))}
-      </select>
-      <FolderInput className="chat-folder-input" value={folder} onChange={setFolder} />
-    </>
-  );
+  const leading = <FolderPicker value={folder} onChange={setFolder} />;
 
   return (
     <div className="chat-start">
@@ -804,6 +618,7 @@ export function NewConversation() {
         key={initialModel}
         initialModel={initialModel}
         withModel={usesModels}
+        modes={<ModeChips mode={mode} onChange={setMode} />}
         leading={leading}
         placeholder={mode === "chat" ? "Ask anything…" : "Describe the task…"}
         onSend={(text, model, accountId): Request => {

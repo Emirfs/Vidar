@@ -1,25 +1,30 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RunStart } from "@cockpit/engines";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
 import type { Schedule } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
+import { Scheduler } from "./scheduler.ts";
 import { connect, hello, startTestService } from "./testing.ts";
 
 let dir: string;
 let db: ServiceDatabase;
 let service: RunningService;
 const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
+/** Every engine start of the current test, resumes included. */
+let starts: RunStart[] = [];
 
-const serve = () => startTestService(db, dir, model).service;
+const serve = () => startTestService(db, dir, model, { starts }).service;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "cockpit-schedules-"));
   // A file, not memory: one test restarts the service on the same database.
   db = openDatabase(join(dir, "cockpit.db"));
   model.calls = [];
+  starts = [];
   model.script = [];
   service = serve();
 });
@@ -68,7 +73,7 @@ test("a schedule is stored with its next fire time, and specs the service cannot
   client.close();
 });
 
-test("'Run now' starts the run, records the fire, and the run ends after its turn with the answer kept", async () => {
+test("'Run now' starts the run, records the fire, and releases the run's engine after its turn", async () => {
   const client = await connect(service.port);
   client.send(hello);
   await client.request({ type: "schedule_set", schedule: { ...nightly, enabled: false } });
@@ -87,12 +92,16 @@ test("'Run now' starts the run, records the fire, and the run ends after its tur
   expect(view?.nextFireAt).toBeUndefined();
 
   await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true });
-  // The turn's answer is the fire's result, and the run is closed instead of idling on.
+  // The turn's answer is the fire's result.
   const done = await client.next(
     "state",
-    (s) => s.state.schedules[0]?.fires[0]?.status === "ok" && s.state.runs[0]?.status === "done",
+    (s) => s.state.schedules[0]?.fires[0]?.status === "ok" && s.state.runs[0]?.status === "idle",
   );
   expect(done.state.schedules[0]?.fires[0]?.detail).toBe(`ok in ${realpathSync.native(dir)}`);
+  // Its engine went right after the turn, so scheduled runs do not pile up, yet the run takes a follow-up.
+  expect(await client.request({ type: "run_send", runId, text: "And now?" })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
+  expect(starts.map((start) => start.resume?.session)).toEqual([undefined, `session-${runId}`]);
 
   expect(await client.request({ type: "schedule_run_now", scheduleId: "gone" })).toMatchObject({ ok: false });
   client.close();
@@ -142,4 +151,161 @@ test("a fire missed while the service was down fires exactly once at start", asy
   expect(db.listRuns(10)).toHaveLength(1);
   expect(db.listScheduleFires("s1", 10)).toHaveLength(1);
   client.close();
+});
+
+test("restarting after an old work slot advances its due time without launching a catch-up model call", async () => {
+  await service.stop();
+  const old = "2020-01-06T09:00:00.000Z";
+  db.saveSchedule({
+    schedule: { ...nightly, spec: "workdays 09:00-18:00 UTC" },
+    createdAt: old,
+    nextFireAt: old,
+  });
+  service = serve();
+  const client = await connect(service.port);
+  client.send(hello);
+  const view = (await client.next("state")).state.schedules[0];
+  expect(Date.parse(view?.nextFireAt ?? "")).toBeGreaterThan(Date.now());
+  expect(starts).toEqual([]);
+  expect(model.calls).toEqual([]);
+  client.close();
+});
+
+test("quota-paced work holds unknown or over-budget capacity without dispatch and resumes with fresh headroom", async () => {
+  await service.stop();
+  const launched: string[] = [];
+  const scheduler = new Scheduler(
+    db,
+    {
+      startRun: (params) => {
+        launched.push(params.prompt);
+        return "local-run";
+      },
+      releaseRun: async () => {},
+      createChat: () => {
+        throw Error("unexpected chat");
+      },
+      sendChat: async () => {
+        throw Error("unexpected chat");
+      },
+      startTask: () => {
+        throw Error("unexpected task");
+      },
+    },
+    { changed: () => {}, result: () => {} },
+  );
+  db.accounts.upsert({
+    id: "capacity",
+    provider: "anthropic",
+    kind: "oauth",
+    label: "Capacity",
+    order: 0,
+    createdAt: new Date().toISOString(),
+  });
+  scheduler.set({
+    ...nightly,
+    enabled: false,
+    quotaReserve: 20,
+    target: {
+      kind: "run",
+      engine: "cockpit",
+      model: "anthropic/claude",
+      accountId: "capacity",
+      prompt: "Release review",
+    },
+  });
+  await expect(scheduler.runNow("s1")).rejects.toThrow("unknown");
+  const snapshot = (use: number) => ({
+    observedAt: new Date().toISOString(),
+    windows: [
+      { minutes: 10080, usedPercent: use, resetAt: new Date(Date.now() + 3.5 * 86400000).toISOString() },
+      { minutes: 300, usedPercent: 10, resetAt: new Date(Date.now() + 3600000).toISOString() },
+    ],
+  });
+  db.accounts.recordQuota?.("capacity", snapshot(45));
+  await expect(scheduler.runNow("s1")).rejects.toThrow("projects 90%");
+  expect(launched).toEqual([]);
+  expect(db.listScheduleFires("s1", 10).map((f) => f.status)).toEqual(["held", "held"]);
+  db.accounts.recordQuota?.("capacity", snapshot(20));
+  expect(await scheduler.runNow("s1")).toBe("local-run");
+  expect(launched).toEqual(["Release review"]);
+  scheduler.stop();
+});
+
+test("a work slot held by an exhausted five-hour window retries just after the reported reset, inside working hours only", async () => {
+  await service.stop();
+  db.accounts.upsert({
+    id: "capacity",
+    provider: "anthropic",
+    kind: "oauth",
+    label: "Capacity",
+    order: 0,
+    createdAt: "2026-11-01T00:00:00.000Z",
+  });
+  const target = {
+    kind: "run",
+    engine: "cockpit",
+    model: "anthropic/claude",
+    accountId: "capacity",
+    prompt: "Release review",
+  } as const;
+  /** Fires the slot due at `slot` 30 s late, with the five-hour window exhausted until `shortReset`. */
+  const retryAfter = async (slot: string, shortReset: string) => {
+    const now = new Date(Date.parse(slot) + 30_000);
+    setSystemTime(now);
+    db.accounts.recordQuota?.("capacity", {
+      observedAt: now.toISOString(),
+      windows: [
+        { minutes: 10080, usedPercent: 20, resetAt: "2026-11-27T21:00:00.000Z" },
+        { minutes: 300, usedPercent: 100, resetAt: shortReset },
+      ],
+    });
+    db.saveSchedule({
+      schedule: { ...nightly, spec: "workdays 09:00-18:00 UTC", quotaReserve: 20, target },
+      createdAt: now.toISOString(),
+      nextFireAt: slot,
+    });
+    const launched: string[] = [];
+    const changed = Promise.withResolvers<void>();
+    const scheduler = new Scheduler(
+      db,
+      {
+        startRun: (params) => {
+          launched.push(params.prompt);
+          return "run";
+        },
+        releaseRun: async () => {},
+        createChat: () => "chat",
+        sendChat: async () => {},
+        startTask: () => ({ taskId: "t", runId: "r" }),
+      },
+      { changed: () => changed.resolve(), result: () => {} },
+    );
+    scheduler.start();
+    await changed.promise;
+    scheduler.stop();
+    expect(launched).toEqual([]);
+    const fire = db.listScheduleFires("s1", 1)[0];
+    expect(fire?.status).toBe("held");
+    return { next: db.listSchedules()[0]?.nextFireAt, detail: fire?.detail };
+  };
+  try {
+    // Tuesday's 09:00 slot, reset at 11:30: back at 11:31, before the 14:00 slot.
+    expect(await retryAfter("2026-11-24T09:00:00.000Z", "2026-11-24T11:30:00.000Z")).toEqual({
+      next: "2026-11-24T11:31:00.000Z",
+      detail:
+        "The reported short window is exhausted. Retrying at 2026-11-24T11:31:00.000Z, after the reported reset.",
+    });
+    // A reset after the next slot changes nothing: the 14:00 slot comes first.
+    expect((await retryAfter("2026-11-24T09:00:00.000Z", "2026-11-24T14:30:00.000Z")).next).toBe(
+      "2026-11-24T14:00:00.000Z",
+    );
+    // The 14:00 slot with a reset at 18:30 (after closing): no evening retry, Wednesday's 09:00 stands.
+    expect(await retryAfter("2026-11-24T14:00:00.000Z", "2026-11-24T18:30:00.000Z")).toEqual({
+      next: "2026-11-25T09:00:00.000Z",
+      detail: "The reported short window is exhausted.",
+    });
+  } finally {
+    setSystemTime();
+  }
 });
