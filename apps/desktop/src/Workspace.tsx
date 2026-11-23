@@ -44,6 +44,7 @@ import { RemotePage } from "./RemotePage.tsx";
 import { RunsPage } from "./RunsPage.tsx";
 import { RunView } from "./RunView.tsx";
 import { SchedulesPage } from "./SchedulesPage.tsx";
+import { SettingsFrame, type SettingsPage } from "./Settings.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
 import { type Connection, useStore } from "./store.tsx";
 import { TaskPage } from "./TaskPage.tsx";
@@ -104,7 +105,7 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
     case "schedules":
       return { title: "Schedules", icon: <AutopilotIcon /> };
     case "gateways":
-      return { title: "Gateways", icon: <GatewayIcon /> };
+      return { title: "Telegram & WhatsApp", icon: <GatewayIcon /> };
     case "board":
       return { title: "Board", icon: <BoardIcon /> };
     case "inbox":
@@ -154,8 +155,49 @@ function RunPane({ runId }: { runId: string }) {
   );
 }
 
+/** A page that scrolls inside its pane; the `pane` container its layout folds by. */
+const Page = ({ children }: { children: ReactNode }) => (
+  <div className="pane-scroll pane-page">{children}</div>
+);
+
+function SettingsBody({ page }: { page: SettingsPage }) {
+  const { workspace } = useStore();
+  const owner = (workspace?.team.me.role ?? "owner") === "owner";
+  const body =
+    page === "accounts" ? (
+      <AccountsPage />
+    ) : page === "gateways" ? (
+      <GatewaysPage />
+    ) : page === "schedules" ? (
+      <SchedulesPage />
+    ) : page === "projects" ? (
+      <ProjectsPage />
+    ) : page === "spend" ? (
+      <SpendPage />
+    ) : page === "remote" ? (
+      <RemotePage />
+    ) : (
+      <TeamPage />
+    );
+  return (
+    <Page>
+      <SettingsFrame page={page} owner={owner}>
+        {body}
+      </SettingsFrame>
+    </Page>
+  );
+}
+
 function PaneBody({ view }: { view: PaneView }) {
   switch (view.page) {
+    case "accounts":
+    case "gateways":
+    case "schedules":
+    case "projects":
+    case "spend":
+    case "remote":
+    case "team":
+      return <SettingsBody page={view.page} />;
     case "new":
       return <NewConversation />;
     case "chat":
@@ -164,75 +206,33 @@ function PaneBody({ view }: { view: PaneView }) {
       return <RunPane runId={view.runId} />;
     case "overview":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <Overview />
-        </div>
+        </Page>
       );
     case "runs":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <RunsPage />
-        </div>
-      );
-    case "projects":
-      return (
-        <div className="pane-scroll pane-page">
-          <ProjectsPage />
-        </div>
-      );
-    case "accounts":
-      return (
-        <div className="pane-scroll pane-page">
-          <AccountsPage />
-        </div>
-      );
-    case "spend":
-      return (
-        <div className="pane-scroll pane-page">
-          <SpendPage />
-        </div>
-      );
-    case "schedules":
-      return (
-        <div className="pane-scroll pane-page">
-          <SchedulesPage />
-        </div>
-      );
-    case "gateways":
-      return (
-        <div className="pane-scroll pane-page">
-          <GatewaysPage />
-        </div>
+        </Page>
       );
     case "board":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <BoardPage />
-        </div>
+        </Page>
       );
     case "inbox":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <InboxPage />
-        </div>
-      );
-    case "remote":
-      return (
-        <div className="pane-scroll pane-page">
-          <RemotePage />
-        </div>
-      );
-    case "team":
-      return (
-        <div className="pane-scroll pane-page">
-          <TeamPage />
-        </div>
+        </Page>
       );
     case "task":
       return (
-        <div className="pane-scroll pane-page">
+        <Page>
           <TaskPage taskId={view.taskId} />
-        </div>
+        </Page>
       );
     case "doc":
       return <DocPane path={view.path} />;

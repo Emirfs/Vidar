@@ -2,32 +2,36 @@ import type {
   ChatMessage,
   ChatSummary,
   EngineId,
-  ModelView,
   PaneView,
   RunSummary,
   WorkspaceState,
 } from "@cockpit/protocol";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CallView } from "./CallView.tsx";
 import { CallClient } from "./call.ts";
-import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
+import { FolderPicker, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import {
+  AgentIcon,
   ChatIcon,
+  CodeIcon,
   EditIcon,
   MicIcon,
   MoreIcon,
   NewTabIcon,
   PhoneIcon,
   SendIcon,
+  SparkIcon,
   SplitDownIcon,
   SplitRightIcon,
   StopIcon,
+  TerminalIcon,
   TrashIcon,
 } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { dragViewProps, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
+import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { CARD_EVENTS, type CardHost, EventCard, type EventIndex, indexEvents, Plan } from "./RunView.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
 import {
@@ -36,6 +40,7 @@ import {
   folderLabel,
   gatewayPaired,
   isTeam,
+  needsYou,
   runPlace,
   ScopeFilter,
   type Session,
@@ -313,13 +318,24 @@ export function ConversationList({
 
   const now = new Date();
   const needle = query.trim().toLocaleLowerCase();
+  // Runs waiting on an answer or a follow-up are pinned on top, with their count: what used to be the
+  // badge on Runs. The rest is grouped by day.
+  const waiting: Session[] = [];
   const groups = new Map<string, Session[]>();
   for (const session of sessions) {
     const place = session.kind === "run" ? runPlace(session.item, workspace) : "";
     if (needle && !`${session.item.title} ${place}`.toLocaleLowerCase().includes(needle)) continue;
+    if (session.kind === "run" && needsYou(session.item)) {
+      waiting.push(session);
+      continue;
+    }
     const label = groupLabel(session.item.updatedAt, now);
     groups.set(label, [...(groups.get(label) ?? []), session]);
   }
+  const sections: { label: string; items: Session[]; waiting?: true }[] = [
+    ...(waiting.length > 0 ? [{ label: "Waiting for you", items: waiting, waiting: true as const }] : []),
+    ...[...groups].map(([label, items]) => ({ label, items })),
+  ];
 
   return (
     <div className="conversation-list">
@@ -336,12 +352,19 @@ export function ConversationList({
         {sessions.length === 0 && (
           <p className="muted chat-list-empty">Your chats and agent runs will appear here.</p>
         )}
-        {sessions.length > 0 && groups.size === 0 && (
+        {sessions.length > 0 && sections.length === 0 && (
           <p className="muted chat-list-empty">Nothing matches.</p>
         )}
-        {[...groups].map(([label, items]) => (
-          <section key={label} className="chat-group">
-            <h2 className="nav-group-label">{label}</h2>
+        {sections.map(({ label, items, waiting: pinned }) => (
+          <section key={label} className="chat-group" data-waiting={pinned}>
+            <h2 className="nav-group-label">
+              {label}
+              {pinned && (
+                <span className="nav-badge" title={`${items.length} waiting for an answer or a follow-up`}>
+                  {items.length}
+                </span>
+              )}
+            </h2>
             {items.map((session) =>
               session.kind === "chat" ? (
                 <ChatListItem
@@ -433,38 +456,113 @@ function MessageView({
   }
 }
 
-/** The model picker, grouped by provider. A model the accounts no longer offer stays visible as unavailable. */
-function ModelSelect({
-  models,
+/**
+ * The model chip: the model's name (and the account, when one is chosen), opening a searchable list grouped
+ * by provider with the last used model first. A model the accounts no longer offer stays visible as
+ * unavailable; a provider whose every account needs a login or is rate-limited is marked. When the model's
+ * provider has more than one account, the account choice sits under the list.
+ */
+function ModelPicker({
   value,
+  accountId,
   onChange,
+  onAccount,
 }: {
-  models: readonly ModelView[];
   value: string;
+  accountId: string;
   onChange: (ref: string) => void;
+  onAccount: (accountId: string) => void;
 }) {
-  const byProvider = new Map<string, ModelView[]>();
-  for (const model of models)
-    byProvider.set(model.provider, [...(byProvider.get(model.provider) ?? []), model]);
-  const known = models.some((m) => m.ref === value);
+  const { models, workspace } = useStore();
+  const accountsOf = (provider: string | undefined) =>
+    (workspace?.accounts ?? []).filter((a) => a.provider === provider);
+  const providerName = (id: string) => workspace?.providers.find((p) => p.id === id)?.name ?? id;
+  const now = new Date().toISOString();
+  /** Why a provider's models may not answer now, when every one of its accounts is held up. */
+  const held = (provider: string): string | undefined => {
+    const list = accountsOf(provider);
+    if (list.length === 0) return undefined;
+    if (list.every((a) => a.needsLogin)) return "Needs login";
+    if (list.every((a) => a.needsLogin || (a.limitedUntil !== undefined && a.limitedUntil > now)))
+      return "Rate-limited";
+    return undefined;
+  };
+  const current = models.find((m) => m.ref === value);
+  const accounts = accountsOf(current?.provider);
+  const account = accounts.find((a) => a.id === accountId);
+  const last = localStorage.getItem(LAST_CHAT_MODEL_KEY);
+  const radioName = useId();
+
   return (
-    <select
-      className="chat-model-select"
-      value={value}
-      aria-label="Model"
-      onChange={(event) => onChange(event.target.value)}
-    >
-      {!known && <option value={value}>{value ? `${value} (unavailable)` : "Pick a model"}</option>}
-      {[...byProvider].map(([provider, list]) => (
-        <optgroup key={provider} label={provider}>
-          {list.map((m) => (
-            <option key={m.ref} value={m.ref}>
-              {m.name}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
+    <Picker
+      label="Model"
+      chip={
+        current ? (account ? `${current.name} · ${account.label}` : current.name) : value || "Pick a model"
+      }
+      chipTitle={current ? `${providerName(current.provider)} · ${current.name}` : "Pick a model"}
+      icon={<SparkIcon />}
+      placeholder="Search models"
+      current={value}
+      options={(query) => {
+        const list: PickerOption[] = [];
+        if (value && !current)
+          list.push({
+            id: `gone:${value}`,
+            value,
+            label: value,
+            hint: "Unavailable",
+            group: "Chosen",
+            disabled: true,
+          });
+        const lastModel = models.find((m) => m.ref === last);
+        if (lastModel)
+          list.push({
+            id: `last:${lastModel.ref}`,
+            value: lastModel.ref,
+            label: lastModel.name,
+            hint: held(lastModel.provider) ?? providerName(lastModel.provider),
+            group: "Last used",
+          });
+        for (const model of models)
+          list.push({
+            id: model.ref,
+            value: model.ref,
+            label: model.name,
+            ...(held(model.provider) ? { hint: held(model.provider) } : {}),
+            group: providerName(model.provider),
+          });
+        const typed = query.trim();
+        return typed ? list.filter((o) => matchesQuery(`${o.label} ${o.group} ${o.value}`, typed)) : list;
+      }}
+      onPick={(option) => {
+        if (option.value && option.value !== value) onChange(option.value);
+      }}
+      footer={(close) =>
+        accounts.length > 1 && (
+          <fieldset className="picker-accounts">
+            <legend>Account for {providerName(current?.provider ?? "")}</legend>
+            {[{ id: "", label: "Any account" }, ...accounts].map((a) => (
+              <label key={a.id || "any"} className="chip chip-choice">
+                <input
+                  type="radio"
+                  className="visually-hidden"
+                  name={radioName}
+                  checked={accountId === a.id}
+                  onChange={() => onAccount(a.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      close();
+                    }
+                  }}
+                />
+                {a.label}
+              </label>
+            ))}
+          </fieldset>
+        )
+      }
+    />
   );
 }
 
@@ -472,6 +570,7 @@ function Composer({
   chat,
   initialModel,
   withModel = true,
+  modes,
   leading,
   placeholder,
   onSend,
@@ -482,7 +581,9 @@ function Composer({
   initialModel: string;
   /** False for engines that pick their own model (Claude Code, omp). */
   withModel?: boolean;
-  /** Controls shown first in the bar, e.g. the engine and folder of a new conversation. */
+  /** A row under the text, e.g. the start screen's mode chips. */
+  modes?: ReactNode;
+  /** Chips shown first in the bar, before the model, e.g. the folder. */
   leading?: ReactNode;
   placeholder: string;
   /** Builds the request for the text and the chosen model and account; the composer clears on success. */
@@ -491,7 +592,7 @@ function Composer({
   /** Starts a call with the chat's agent (chats only). */
   onCall?: () => void;
 }) {
-  const { models, workspace, request } = useStore();
+  const { request } = useStore();
   const [text, setText] = useState("");
   const [model, setModel] = useState(initialModel);
   const [accountId, setAccountId] = useState(chat?.accountId ?? "");
@@ -502,9 +603,6 @@ function Composer({
   });
   // Waiting on an approval or a question counts too: the agent's turn is not over.
   const working = chat !== undefined && chat.status !== "idle";
-
-  const provider = models.find((m) => m.ref === model)?.provider;
-  const accounts = (workspace?.accounts ?? []).filter((a) => a.provider === provider);
 
   const send = useAction(
     () => request(onSend(text.trim(), model, accountId)),
@@ -552,32 +650,19 @@ function Composer({
           }
         }}
       />
+      {modes}
       <div className="chat-composer-bar">
         {leading}
         {withModel && (
-          <ModelSelect
-            models={models}
+          <ModelPicker
             value={model}
+            accountId={accountId}
             onChange={(ref) => {
               setModel(ref);
               setAccountId("");
             }}
+            onAccount={setAccountId}
           />
-        )}
-        {withModel && accounts.length > 1 && (
-          <select
-            className="chat-model-select"
-            value={accountId}
-            aria-label="Account"
-            onChange={(event) => setAccountId(event.target.value)}
-          >
-            <option value="">Any account</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.label}
-              </option>
-            ))}
-          </select>
         )}
         {(send.error ?? stop.error ?? recorder.error) && (
           <span className="inline-error" role="alert">
@@ -699,7 +784,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         key={chat.id}
         chat={chat}
         initialModel={chat.model}
-        leading={<FolderInput className="chat-folder-input" value={folder} onChange={setFolder} />}
+        leading={<FolderPicker value={folder} onChange={setFolder} />}
         placeholder="Reply…"
         onSend={(text, model, accountId) => {
           const cwd = folder.trim() || "~";
@@ -724,6 +809,55 @@ function Conversation({ chat }: { chat: ChatSummary }) {
 type StartMode = "chat" | EngineId;
 const START_MODE_KEY = "cockpit.startMode";
 const START_MODES: readonly StartMode[] = ["chat", "cockpit", "claude", "omp"];
+const MODE_ICON: Record<StartMode, ReactNode> = {
+  chat: <ChatIcon />,
+  cockpit: <AgentIcon />,
+  claude: <CodeIcon />,
+  omp: <TerminalIcon />,
+};
+
+/**
+ * What the start screen starts, as a row of chips (native radios, so the arrow keys move between them). An
+ * engine that cannot run here is disabled, with its reason as the tooltip.
+ */
+function ModeChips({ mode, onChange }: { mode: StartMode; onChange: (mode: StartMode) => void }) {
+  const { workspace } = useStore();
+  const name = useId();
+  const choices = [
+    { id: "chat" as StartMode, label: "Chat", ok: true, reason: "Talk with cockpit's assistant" },
+    ...(workspace?.engines ?? []).map((e) => ({
+      id: e.id,
+      label: e.id === "cockpit" ? "cockpit agent" : e.label,
+      ok: e.ok,
+      reason: e.ok ? `Start a ${e.id === "cockpit" ? "cockpit agent" : e.label} run` : e.reason,
+    })),
+  ];
+  return (
+    <fieldset className="mode-chips">
+      <legend className="visually-hidden">Start a</legend>
+      {choices.map((choice) => (
+        <label
+          key={choice.id}
+          className="chip chip-choice"
+          title={choice.ok ? choice.reason : (choice.reason ?? "Not available on this computer")}
+          data-disabled={!choice.ok || undefined}
+        >
+          <input
+            type="radio"
+            className="visually-hidden"
+            name={name}
+            value={choice.id}
+            checked={mode === choice.id}
+            disabled={!choice.ok}
+            onChange={() => onChange(choice.id)}
+          />
+          {MODE_ICON[choice.id]}
+          {choice.label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
 
 /**
  * The start screen. Like opening a terminal: type, and it starts. Chats and agents work in a folder (the
@@ -745,24 +879,7 @@ export function NewConversation() {
   const usesModels = mode === "chat" || mode === "cockpit";
   const engine = engines.find((e) => e.id === mode);
 
-  const leading = (
-    <>
-      <select
-        className="chat-model-select"
-        value={mode}
-        aria-label="Start a"
-        onChange={(event) => setMode(START_MODES.find((m) => m === event.target.value) ?? "chat")}
-      >
-        <option value="chat">Chat</option>
-        {engines.map((e) => (
-          <option key={e.id} value={e.id} disabled={!e.ok} title={e.reason}>
-            {e.id === "cockpit" ? "cockpit agent" : e.label}
-          </option>
-        ))}
-      </select>
-      <FolderInput className="chat-folder-input" value={folder} onChange={setFolder} />
-    </>
-  );
+  const leading = <FolderPicker value={folder} onChange={setFolder} />;
 
   return (
     <div className="chat-start">
@@ -798,6 +915,7 @@ export function NewConversation() {
         key={initialModel}
         initialModel={initialModel}
         withModel={usesModels}
+        modes={<ModeChips mode={mode} onChange={setMode} />}
         leading={leading}
         placeholder={mode === "chat" ? "Ask anything…" : "Describe the task…"}
         onSend={(text, model, accountId): Request => {

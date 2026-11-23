@@ -225,6 +225,52 @@ export const TeamIcon = () => (
   </Icon>
 );
 
+/** A cog: the Settings place. */
+export const SettingsIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="2" />
+    <path d="M8 1.75v1.5M8 12.75v1.5M14.25 8h-1.5M3.25 8h-1.5M12.4 3.6l-1.06 1.06M4.66 11.34L3.6 12.4M12.4 12.4l-1.06-1.06M4.66 4.66L3.6 3.6" />
+    <circle cx="8" cy="8" r="4.5" />
+  </Icon>
+);
+
+/** A small downward chevron: the chip opens a list. */
+export const ChevronIcon = () => (
+  <Icon>
+    <path d="M5 6.5l3 3 3-3" />
+  </Icon>
+);
+
+export const CheckIcon = () => (
+  <Icon>
+    <path d="M3.5 8.5l3 3 6-7" />
+  </Icon>
+);
+
+/** cockpit's own agent: a dial's needle in a circle, the mark without its frame. */
+export const AgentIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="6" />
+    <path d="M8 9.5l3-3.5" />
+    <circle cx="8" cy="9.5" r="0.75" />
+  </Icon>
+);
+
+/** Angle brackets: Claude Code. */
+export const CodeIcon = () => (
+  <Icon>
+    <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5M9 3l-2 10" />
+  </Icon>
+);
+
+/** A prompt and a cursor: omp, which grew out of a terminal agent. */
+export const TerminalIcon = () => (
+  <Icon>
+    <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" />
+    <path d="M4.5 6.5L6.5 8l-2 1.5M8 10.5h3.5" />
+  </Icon>
+);
+
 /**
  * The cockpit mark: a gauge dial with its needle — the product's one drawn object.
  * The needle takes the signal hue; the dial is ink.

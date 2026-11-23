@@ -1,4 +1,13 @@
-import type { AccountView, Layout, LayoutTab, PaneLeaf, PaneView, Schedule, Task } from "@cockpit/protocol";
+import type {
+  AccountView,
+  Layout,
+  LayoutTab,
+  PaneLeaf,
+  PaneView,
+  Schedule,
+  Task,
+  WorkspaceState,
+} from "@cockpit/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
@@ -6,22 +15,14 @@ import { ConversationList } from "./Conversations.tsx";
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
 import {
-  AutopilotIcon,
   BoardIcon,
-  FolderIcon,
-  GatewayIcon,
   InboxIcon,
-  KeyIcon,
   Mark,
   MenuIcon,
-  OverviewIcon,
   PlusIcon,
-  RemoteIcon,
-  RunsIcon,
+  SettingsIcon,
   SidebarIcon,
-  SpendIcon,
   SunMoonIcon,
-  TeamIcon,
 } from "./icons.tsx";
 import { IconButton, Keys, keyLabel, matchesCombo } from "./keys.tsx";
 import {
@@ -47,6 +48,7 @@ import { MenuProvider } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
+import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
 import { ServiceProvider, useStore } from "./store.tsx";
 import { TaskDialog } from "./TaskDialog.tsx";
 import { folderLabel, gatewayPaired, isLive, needsYou, TASK_STATUS_LABEL, toggleForward } from "./ui.tsx";
@@ -144,35 +146,47 @@ export function App() {
   );
 }
 
-const PAGES: {
-  page:
-    | "overview"
-    | "inbox"
-    | "board"
-    | "runs"
-    | "spend"
-    | "schedules"
-    | "projects"
-    | "accounts"
-    | "gateways"
-    | "remote"
-    | "team";
+/** Pages reached from Ctrl+K and the status bar rather than the sidebar. */
+const OTHER_PAGES = [
+  { page: "overview", label: "Overview" },
+  { page: "runs", label: "Runs" },
+] as const;
+
+/**
+ * The sidebar's places under the conversation list. Kept short on purpose; adding one is one entry here.
+ * `view` is what a click opens; `current` tells whether the focused pane shows it.
+ */
+const NAV_ITEMS: {
+  id: string;
   label: string;
   icon: ReactNode;
-  /** Settings only the owner can change; the service refuses them to anyone else anyway. */
-  ownerOnly?: true;
+  view: (owner: boolean) => PaneView;
+  current: (view: PaneView) => boolean;
+  /** A count worth a badge, e.g. unread inbox items. */
+  badge?: (workspace: WorkspaceState | undefined) => number;
 }[] = [
-  { page: "overview", label: "Overview", icon: <OverviewIcon /> },
-  { page: "inbox", label: "Inbox", icon: <InboxIcon /> },
-  { page: "board", label: "Board", icon: <BoardIcon /> },
-  { page: "runs", label: "Runs", icon: <RunsIcon /> },
-  { page: "spend", label: "Spend", icon: <SpendIcon /> },
-  { page: "schedules", label: "Schedules", icon: <AutopilotIcon />, ownerOnly: true },
-  { page: "projects", label: "Projects", icon: <FolderIcon />, ownerOnly: true },
-  { page: "accounts", label: "Accounts", icon: <KeyIcon />, ownerOnly: true },
-  { page: "gateways", label: "Gateways", icon: <GatewayIcon />, ownerOnly: true },
-  { page: "remote", label: "Remote access", icon: <RemoteIcon />, ownerOnly: true },
-  { page: "team", label: "Team", icon: <TeamIcon /> },
+  {
+    id: "inbox",
+    label: "Inbox",
+    icon: <InboxIcon />,
+    view: () => ({ page: "inbox" }),
+    current: (view) => view.page === "inbox",
+    badge: (workspace) => workspace?.inboxUnread ?? 0,
+  },
+  {
+    id: "board",
+    label: "Board",
+    icon: <BoardIcon />,
+    view: () => ({ page: "board" }),
+    current: (view) => view.page === "board" || view.page === "task",
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    icon: <SettingsIcon />,
+    view: settingsView,
+    current: (view) => isSettingsPage(view.page),
+  },
 ];
 
 const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
@@ -191,7 +205,6 @@ function Shell() {
   const narrow = useNarrow();
   const [layout, update] = useSharedLayout();
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
-  const pages = useMemo(() => PAGES.filter((p) => owner || !p.ownerOnly), [owner]);
   const [activeTabId, setActiveTabId] = useState(() => localStorage.getItem(ACTIVE_TAB_KEY) ?? "");
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== "closed");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -467,7 +480,15 @@ function Shell() {
     const list: Command[] = bindings
       .filter((b) => b.id !== "palette")
       .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
-    for (const { page, label } of pages)
+    for (const { page, label } of OTHER_PAGES)
+      list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
+    for (const item of NAV_ITEMS)
+      list.push({
+        id: `go-${item.id}`,
+        title: `Open ${item.label}`,
+        run: () => openView(item.view(owner), here),
+      });
+    for (const { page, label } of settingsSections(owner))
       list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
     if (owner)
       list.push(
@@ -755,7 +776,6 @@ function Shell() {
     request,
     focusedNav,
     owner,
-    pages,
     panes,
   ]);
 
@@ -802,32 +822,34 @@ function Shell() {
             onRenameDone={() => setRenamingChat(undefined)}
           />
           <div className="sidebar-pages">
-            {pages.map(({ page, label, icon }) => (
-              <button
-                key={page}
-                type="button"
-                className="nav-item"
-                aria-current={focused.view.page === page ? "page" : undefined}
-                onClick={(event) => openView({ page }, here, event)}
-              >
-                {icon}
-                {label}
-                {page === "runs" && waitingCount > 0 ? (
-                  <span className="nav-badge">{waitingCount}</span>
-                ) : null}
-                {page === "inbox" && (workspace?.inboxUnread ?? 0) > 0 ? (
-                  <span className="nav-badge nav-badge-quiet">{workspace?.inboxUnread}</span>
-                ) : null}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="nav-item"
+            {NAV_ITEMS.map((item) => {
+              const count = item.badge?.(workspace) ?? 0;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="nav-item"
+                  aria-current={item.current(focused.view) ? "page" : undefined}
+                  onClick={(event) => openView(item.view(owner), here, event)}
+                >
+                  {item.icon}
+                  {item.label}
+                  {count > 0 && (
+                    <span className="nav-badge nav-badge-quiet">
+                      {count}
+                      <span className="visually-hidden"> unread</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            <IconButton
+              label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              tipSide="above"
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             >
               <SunMoonIcon />
-              {theme === "dark" ? "Light theme" : "Dark theme"}
-            </button>
+            </IconButton>
           </div>
         </nav>
 

@@ -762,7 +762,7 @@ export function GatewaysPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Gateways</h1>
+          <h1>Telegram &amp; WhatsApp</h1>
           <p className="title-line">
             Reach cockpit from your phone and by voice: approvals, results and questions.
           </p>
