@@ -151,3 +151,86 @@ test("stage, unstage and commit change the index and HEAD exactly as git would",
     rmSync(fresh, { recursive: true, force: true });
   }
 });
+
+/** A new repository with an identity, removed after `body`. */
+async function scratch(body: (dir: string, run: (...args: string[]) => string) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), "cockpit-scratch-"));
+  const run = (...args: string[]) => {
+    const result = Bun.spawnSync(["git", "-C", dir, ...args]);
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+    return result.stdout.toString().trim();
+  };
+  try {
+    run("init", "-q", "-b", "main");
+    run("config", "user.name", "Ada");
+    run("config", "user.email", "ada@example.invalid");
+    run("config", "core.autocrlf", "false");
+    await body(dir, run);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("one hunk is staged or unstaged on its own, and a stale hunk is refused", async () => {
+  await scratch(async (dir, run) => {
+    const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`);
+    writeFileSync(join(dir, "f.txt"), `${lines.join("\n")}\n`);
+    run("add", "f.txt");
+    run("commit", "-q", "-m", "Base");
+    // Two edits far apart: two hunks.
+    lines[1] = "line 2 changed";
+    lines[17] = "line 18 changed";
+    writeFileSync(join(dir, "f.txt"), `${lines.join("\n")}\n`);
+
+    const shown = await inspectRepository(dir, { view: "diff", page: 0, path: "f.txt", side: "worktree" });
+    const hunks = shown.rows.filter((row) => row.label === "@@").map((row) => row.title);
+    expect(hunks).toHaveLength(2);
+    await changeRepository(dir, {
+      action: "stage_hunk",
+      path: "f.txt",
+      index: 1,
+      header: hunks[1] as string,
+    });
+    expect(run("diff", "--cached")).toContain("+line 18 changed");
+    expect(run("diff", "--cached")).not.toContain("line 2 changed");
+    expect(run("diff")).toContain("+line 2 changed");
+    expect(run("diff")).not.toContain("line 18 changed");
+
+    // The other hunk is now first in the working-tree diff: the old position and header no longer match.
+    await expect(
+      changeRepository(dir, { action: "stage_hunk", path: "f.txt", index: 1, header: hunks[1] as string }),
+    ).rejects.toThrow("changed since this hunk was shown");
+
+    const staged = await inspectRepository(dir, { view: "diff", page: 0, path: "f.txt", side: "index" });
+    const header = staged.rows.find((row) => row.label === "@@")?.title as string;
+    await changeRepository(dir, { action: "unstage_hunk", path: "f.txt", index: 0, header });
+    expect(run("diff", "--cached")).toBe("");
+    expect(run("diff")).toContain("+line 18 changed");
+  });
+});
+
+test("a conflicted file takes one side and is marked resolved; other files are refused", async () => {
+  await scratch(async (dir, run) => {
+    writeFileSync(join(dir, "c.txt"), "base\n");
+    run("add", "c.txt");
+    run("commit", "-q", "-m", "Base");
+    run("switch", "-q", "-c", "other");
+    writeFileSync(join(dir, "c.txt"), "theirs\n");
+    run("commit", "-q", "-am", "Theirs");
+    run("switch", "-q", "main");
+    writeFileSync(join(dir, "c.txt"), "ours\n");
+    run("commit", "-q", "-am", "Ours");
+    expect(Bun.spawnSync(["git", "-C", dir, "merge", "-q", "other"]).exitCode).not.toBe(0);
+    expect(run("status", "--porcelain")).toBe("UU c.txt");
+
+    // The inspector lists the conflict; resolving takes their version and stages it.
+    const changes = await inspectRepository(dir, { view: "changes", page: 0 });
+    expect(changes.rows).toEqual([expect.objectContaining({ label: "UU", path: "c.txt" })]);
+    await changeRepository(dir, { action: "resolve", path: "c.txt", side: "theirs" });
+    expect(await Bun.file(join(dir, "c.txt")).text()).toBe("theirs\n");
+    expect(run("status", "--porcelain")).toBe("M  c.txt");
+    await expect(changeRepository(dir, { action: "resolve", path: "c.txt", side: "ours" })).rejects.toThrow(
+      "no unresolved conflict",
+    );
+  });
+});

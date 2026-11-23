@@ -24,6 +24,10 @@ Projects → Inspect sends `project_inspect` with a view and the commit, path or
 | --- | --- |
 | Stage a file | `git add -- <path>` |
 | Unstage a file | `git restore --staged -- <path>`, or `git rm --cached` before the first commit, when there is no HEAD to restore from |
+| Stage or unstage one hunk | `git apply --cached [--reverse] <patch file>`, using the file header and that hunk from `git diff` (or `git diff --cached`) |
+| Take one side of a conflict | `git checkout --ours\|--theirs -- <path>`, then `git add -- <path>` |
 | Commit what is staged | `git commit -q -m <message>` |
+
+**Hunks.** A hunk is named by its position among the file's hunks and its exact `@@` header line, both as the inspector showed them. Before applying, the service reads the same diff again. If the hunk at that position now has a different header, because the file changed in between, the change is refused, so a different hunk is never staged. Conflicted files show a combined diff (`diff --cc`) and never offer hunks; they are resolved as a whole.
 
 A commit with nothing staged is refused before Git runs. The repository's hooks and identity settings apply as they do for the user, and a refusal is reported in plain words without Git's output. Nothing is fetched, pushed, amended or rebased.

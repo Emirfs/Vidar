@@ -30,6 +30,8 @@ const isPullView = (view: string) =>
 const isDrillView = (view: string) =>
   view === "tree" || view === "diff" || view === "commit" || view === "blame";
 const isLineView = (view: string) => view === "diff" || view === "commit" || view === "blame";
+/** Status codes Git uses for an unresolved merge conflict. */
+const isConflict = (label: string) => /^(?:U.|.U|AA|DD)$/.test(label);
 
 interface Query {
   view: Page["view"];
@@ -39,6 +41,8 @@ interface Query {
   commit?: string;
   path?: string;
   text?: string;
+  /** For a diff: working tree against index, or index against HEAD (hunks can be moved between them). */
+  side?: "worktree" | "index";
   /** The folders opened in a revision tree, to name a file for blame. */
   dir?: string[];
 }
@@ -128,7 +132,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
     query.view === "tree"
       ? (query.dir ?? []).join(" / ")
       : query.view === "blame" || query.view === "diff"
-        ? query.path
+        ? `${query.path}${query.side === "worktree" ? " · not staged" : query.side === "index" ? " · staged" : ""}`
         : query.view === "commit"
           ? query.commit?.slice(0, 12)
           : undefined;
@@ -254,6 +258,27 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                 <small>{row.detail}</small>
               </span>
               <code>{row.title || " "}</code>
+              {query.view === "diff" && query.side && row.label === "@@" && /^hunk \d+$/.test(row.detail) && (
+                <button
+                  type="button"
+                  className="button button-secondary button-small"
+                  disabled={gitBusy}
+                  onClick={() =>
+                    query.path &&
+                    void change(
+                      {
+                        action: query.side === "worktree" ? "stage_hunk" : "unstage_hunk",
+                        path: query.path,
+                        index: Number(row.detail.slice(5)) - 1,
+                        header: row.title,
+                      },
+                      `${query.side === "worktree" ? "Staged" : "Unstaged"} ${row.detail}.`,
+                    )
+                  }
+                >
+                  {query.side === "worktree" ? "Stage hunk" : "Unstage hunk"}
+                </button>
+              )}
               {query.view === "blame" && row.commit && (
                 <button
                   type="button"
@@ -345,31 +370,86 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                       Show changes
                     </button>
                   )}
+                  {query.view === "changes" &&
+                    row.path &&
+                    !isConflict(row.label) &&
+                    /^.[MD]$/.test(row.label) && (
+                      <button
+                        type="button"
+                        className="button button-secondary button-small"
+                        onClick={() =>
+                          row.path && open({ view: "diff", page: 0, path: row.path, side: "worktree" })
+                        }
+                      >
+                        Stage hunks…
+                      </button>
+                    )}
+                  {query.view === "changes" &&
+                    row.path &&
+                    !isConflict(row.label) &&
+                    /^[MD]/.test(row.label) && (
+                      <button
+                        type="button"
+                        className="button button-secondary button-small"
+                        onClick={() =>
+                          row.path && open({ view: "diff", page: 0, path: row.path, side: "index" })
+                        }
+                      >
+                        Unstage hunks…
+                      </button>
+                    )}
+                  {query.view === "changes" &&
+                    row.path &&
+                    isConflict(row.label) &&
+                    (["ours", "theirs"] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        className="button button-secondary button-small"
+                        disabled={gitBusy}
+                        onClick={() =>
+                          row.path &&
+                          void change(
+                            { action: "resolve", path: row.path, side },
+                            `Took ${side === "ours" ? "our" : "their"} version of ${row.path}.`,
+                          )
+                        }
+                      >
+                        {side === "ours" ? "Take ours" : "Take theirs"}
+                      </button>
+                    ))}
                   {query.view === "changes" && row.path && /^(?:\?\?|.[^ ])$/.test(row.label) && (
                     <button
                       type="button"
                       className="button button-secondary button-small"
                       disabled={gitBusy}
                       onClick={() =>
-                        row.path && void change({ action: "stage", path: row.path }, `Staged ${row.path}.`)
-                      }
-                    >
-                      Stage
-                    </button>
-                  )}
-                  {query.view === "changes" && row.path && /^[^ ?]/.test(row.label) && (
-                    <button
-                      type="button"
-                      className="button button-secondary button-small"
-                      disabled={gitBusy}
-                      onClick={() =>
                         row.path &&
-                        void change({ action: "unstage", path: row.path }, `Unstaged ${row.path}.`)
+                        void change(
+                          { action: "stage", path: row.path },
+                          isConflict(row.label) ? `Marked ${row.path} resolved.` : `Staged ${row.path}.`,
+                        )
                       }
                     >
-                      Unstage
+                      {isConflict(row.label) ? "Mark resolved" : "Stage"}
                     </button>
                   )}
+                  {query.view === "changes" &&
+                    row.path &&
+                    !isConflict(row.label) &&
+                    /^[^ ?]/.test(row.label) && (
+                      <button
+                        type="button"
+                        className="button button-secondary button-small"
+                        disabled={gitBusy}
+                        onClick={() =>
+                          row.path &&
+                          void change({ action: "unstage", path: row.path }, `Unstaged ${row.path}.`)
+                        }
+                      >
+                        Unstage
+                      </button>
+                    )}
                   {query.view === "search" && row.commit && row.path && (
                     <button
                       type="button"

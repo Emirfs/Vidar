@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { type Ack, type ClientRequest, RepositoryPage } from "@cockpit/protocol";
 
@@ -10,7 +13,7 @@ type Page = NonNullable<Ack["repository"]>;
 type Row = Page["rows"][number];
 export type InspectQuery = Pick<
   Extract<ClientRequest, { type: "project_inspect" }>,
-  "view" | "page" | "pullNumber" | "treeId" | "commit" | "path" | "text"
+  "view" | "page" | "pullNumber" | "treeId" | "commit" | "path" | "text" | "side"
 >;
 
 /** Rows for a unified diff: one per line, with old and new line numbers from the hunk headers. */
@@ -19,13 +22,15 @@ function diffRows(patch: string): Row[] {
   let oldLine = 0;
   let newLine = 0;
   let inHunk = false;
+  /** Hunks so far; `hunk N` (1-based) in a header row's detail is what Stage hunk sends back as N - 1. */
+  let hunks = 0;
   for (const line of patch.replace(/\n$/, "").split("\n")) {
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
     if (hunk) {
       oldLine = Number(hunk[1]);
       newLine = Number(hunk[2]);
       inHunk = true;
-      rows.push({ label: "@@", title: line, detail: "" });
+      rows.push({ label: "@@", title: line, detail: `hunk ${++hunks}` });
     } else if (line.startsWith("diff --git ")) {
       inHunk = false;
       rows.push({ label: "file", title: line.slice(11), detail: "" });
@@ -151,27 +156,87 @@ const gitArgs = (folder: string, args: string[]) => [
 export type RepositoryChange = Extract<ClientRequest, { type: "project_git" }>["change"];
 
 /**
- * Stages or unstages one file, or commits what is staged, in the project's own repository. Local only:
- * nothing is fetched, pushed or rewritten, and the repository's hooks run as they would for the user.
+ * The diff a hunk is taken from: working tree against index (`worktree`) or index against HEAD (`index`).
+ * The inspector shows exactly this output, so a hunk's position means the same on both sides.
+ */
+const sideDiff = (side: "worktree" | "index", path: string) => [
+  "diff",
+  ...(side === "index" ? ["--cached"] : []),
+  "--no-color",
+  "--no-ext-diff",
+  "--",
+  path,
+];
+
+/**
+ * The patch for one hunk of a single-file diff: the file header and that hunk only. Undefined when the
+ * hunk at `index` is not the one whose header line the user saw (the file changed in between).
+ */
+export function hunkPatch(diff: string, index: number, header: string): string | undefined {
+  const lines = diff.split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  // A conflicted file shows a combined diff (`diff --cc`, `@@@`): resolve it as a whole instead.
+  if (lines[0]?.startsWith("diff --cc")) return undefined;
+  const starts = lines.flatMap((line, i) => (/^@@ -\d/.test(line) ? [i] : []));
+  const start = starts[index];
+  const first = starts[0];
+  if (start === undefined || first === undefined || lines[start] !== header) return undefined;
+  return [...lines.slice(0, first), ...lines.slice(start, starts[index + 1] ?? lines.length), ""].join("\n");
+}
+
+/**
+ * Stages or unstages one file or hunk, takes one side of a conflict, or commits what is staged, in the
+ * project's own repository. Local only: nothing is fetched, pushed or rewritten, and the repository's
+ * hooks run as they would for the user.
  */
 export async function changeRepository(folder: string, change: RepositoryChange): Promise<void> {
   const refused =
     "Git refused the change. Check the repository on the service computer (a hook, a conflict, or a missing user.name or user.email).";
   const git = (...args: string[]) => command("git", gitArgs(folder, args), undefined, refused);
-  if (change.action === "stage") {
-    await git("add", "--", change.path);
-    return;
+  switch (change.action) {
+    case "stage":
+      await git("add", "--", change.path);
+      return;
+    case "unstage": {
+      // Before the first commit there is no HEAD to restore from: the file just leaves the index.
+      const head = await command("git", gitArgs(folder, ["rev-parse", "--verify", "-q", "HEAD"]), 1, refused);
+      if (head.trim()) await git("restore", "--staged", "--", change.path);
+      else await git("rm", "--cached", "-q", "--", change.path);
+      return;
+    }
+    case "stage_hunk":
+    case "unstage_hunk": {
+      const staging = change.action === "stage_hunk";
+      const patch = hunkPatch(
+        await git(...sideDiff(staging ? "worktree" : "index", change.path)),
+        change.index,
+        change.header,
+      );
+      if (!patch) throw new Error("The file changed since this hunk was shown. Refresh and try again.");
+      // `git apply` reads the patch from a file: no shell, and the patch never becomes an argument.
+      const dir = mkdtempSync(join(tmpdir(), "cockpit-hunk-"));
+      try {
+        const file = join(dir, "hunk.patch");
+        writeFileSync(file, patch);
+        await git("apply", "--cached", ...(staging ? [] : ["--reverse"]), "--whitespace=nowarn", file);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+      return;
+    }
+    case "resolve": {
+      const conflicted = (await git("diff", "--name-only", "--diff-filter=U", "-z")).split("\0");
+      if (!conflicted.includes(change.path)) throw new Error("This file has no unresolved conflict.");
+      await git("checkout", `--${change.side}`, "--", change.path);
+      await git("add", "--", change.path);
+      return;
+    }
+    case "commit":
+      if (!(await git("diff", "--cached", "--name-only", "-z")))
+        throw new Error("Nothing is staged. Stage a change first.");
+      await git("commit", "-q", "-m", change.message);
+      return;
   }
-  if (change.action === "unstage") {
-    // Before the first commit there is no HEAD to restore from: the file just leaves the index.
-    const head = await command("git", gitArgs(folder, ["rev-parse", "--verify", "-q", "HEAD"]), 1, refused);
-    if (head.trim()) await git("restore", "--staged", "--", change.path);
-    else await git("rm", "--cached", "-q", "--", change.path);
-    return;
-  }
-  if (!(await git("diff", "--cached", "--name-only", "-z")))
-    throw new Error("Nothing is staged. Stage a change first.");
-  await git("commit", "-q", "-m", change.message);
 }
 
 export async function inspectRepository(folder: string, query: InspectQuery): Promise<Page> {
@@ -254,15 +319,17 @@ export async function inspectRepository(folder: string, query: InspectQuery): Pr
   if (view === "diff" || view === "commit" || view === "blame") {
     const output =
       view === "diff"
-        ? await git(
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--find-renames",
-            "HEAD",
-            "--",
-            need(query.path, "Select a changed file."),
-          )
+        ? query.side
+          ? await git(...sideDiff(query.side, need(query.path, "Select a changed file.")))
+          : await git(
+              "diff",
+              "--no-color",
+              "--no-ext-diff",
+              "--find-renames",
+              "HEAD",
+              "--",
+              need(query.path, "Select a changed file."),
+            )
         : view === "commit"
           ? await git(
               "show",

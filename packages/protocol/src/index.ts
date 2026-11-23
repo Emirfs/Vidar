@@ -59,7 +59,7 @@ export * from "./test-hosts.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 30;
+export const PROTOCOL_VERSION = 31;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -154,16 +154,35 @@ const ProjectInspect = request("project_inspect", {
   commit: GitTreeId.optional(),
   path: RepositoryPath.optional(),
   text: z.string().min(2).max(200).optional(),
+  /**
+   * For `diff`: `worktree` compares the working tree with the index (what Stage hunk takes), `index` the
+   * index with HEAD (what Unstage hunk takes); without it, everything against HEAD.
+   */
+  side: z.enum(["worktree", "index"]).optional(),
 });
 /**
- * Local Git changes from the inspector: stage or unstage one file, or commit what is staged. Nothing leaves
- * the computer (no push, fetch or rewrite); the repository's own hooks run as with `git commit`.
+ * One hunk of a file's diff, named by its position among the file's hunks and its exact `@@` header line;
+ * the service refuses when the diff changed since the hunk was shown.
+ */
+const Hunk = {
+  path: RepositoryPath,
+  index: z.number().int().nonnegative(),
+  header: z.string().startsWith("@@"),
+};
+/**
+ * Local Git changes from the inspector: stage or unstage one file or one hunk, take one side of a conflicted
+ * file, or commit what is staged. Nothing leaves the computer (no push, fetch or rewrite); the repository's
+ * own hooks run as with `git commit`.
  */
 const ProjectGit = request("project_git", {
   projectId: z.string(),
   change: z.discriminatedUnion("action", [
     z.object({ action: z.literal("stage"), path: RepositoryPath }),
     z.object({ action: z.literal("unstage"), path: RepositoryPath }),
+    z.object({ action: z.literal("stage_hunk"), ...Hunk }),
+    z.object({ action: z.literal("unstage_hunk"), ...Hunk }),
+    /** Takes our or their version of a conflicted file and marks it resolved. */
+    z.object({ action: z.literal("resolve"), path: RepositoryPath, side: z.enum(["ours", "theirs"]) }),
     z.object({ action: z.literal("commit"), message: z.string().trim().min(1).max(10_000) }),
   ]),
 });
