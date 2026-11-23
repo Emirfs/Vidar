@@ -84,15 +84,22 @@ function AccountRow({ account, index, count }: { account: AccountView; index: nu
             Log in again
           </button>
         )}
-        <label className="check" title="Members may use it for their own runs and chats">
-          <input
-            type="checkbox"
-            checked={account.shared}
-            disabled={share.busy}
-            onChange={() => share.trigger()}
-          />
-          Shared with the team
-        </label>
+        {account.kind === "oauth" ? (
+          <span className="muted">Personal login · not shareable</span>
+        ) : (
+          <label
+            className="check"
+            title="Members can run billed calls through this service. Share only capacity you are authorized to provide."
+          >
+            <input
+              type="checkbox"
+              checked={account.shared}
+              disabled={share.busy}
+              onChange={() => share.trigger()}
+            />
+            {account.kind === "local" ? "Share local capacity" : "Authorize team use of this API key"}
+          </label>
+        )}
         <button
           type="button"
           className="button button-secondary button-small"

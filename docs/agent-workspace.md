@@ -31,6 +31,7 @@ Branch: `feat/agent-workspace`. Build from the active application's `feat/contin
 - [ ] Plan real queued work across opted-in working hours, time zones, five-hour windows and week resets. Preserve chat context locally between windows, without artificial paid keep-alives.
 - [ ] Forecast weekly use from observed consumption; reserve headroom, explain schedule changes and avoid duplicate launches after restart. Display uncertainty when evidence is thin.
 - [ ] Enable opt-in organization-funded usage only where provider terms and delegated credentials permit it. Enforce per-member budgets and revocation; do not transfer personal session tokens, cookies or unsupported subscription allowances.
+  - [x] Cockpit Agent excludes OAuth subscriptions even if an old database marked them shared. Verified owner consent, member use and revocation for local capacity; team API keys require owner authorization. Provider contracts are not independently verified; other CLI engines and strict in-flight reservations remain separate.
 
 ## Memory and team
 

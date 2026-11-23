@@ -632,7 +632,8 @@ export function startService({
       case "account_share":
         if (!llm.accounts().some((a) => a.id === request.accountId))
           throw new RequestError("This account no longer exists.");
-        db.setAccountShared(request.accountId, request.shared);
+        if (!db.setAccountShared(request.accountId, request.shared))
+          throw new RequestError("Only local capacity or an API key authorized for team use can be shared.");
         publishState();
         return undefined;
       case "open_external":

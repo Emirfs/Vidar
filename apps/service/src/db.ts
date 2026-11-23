@@ -634,7 +634,7 @@ export interface ServiceDatabase {
   removeUser(id: string): string[];
   /** Accounts the owner shares with members. */
   sharedAccounts(): Set<string>;
-  setAccountShared(id: string, shared: boolean): void;
+  setAccountShared(id: string, shared: boolean): boolean;
   /** Oldest first. */
   listWorkers(): WorkerRow[];
   addWorker(worker: WorkerRow): void;
@@ -979,8 +979,13 @@ export function openDatabase(path: string): ServiceDatabase {
     "DELETE FROM ui_state WHERE key = 'layout:' || $id",
     "DELETE FROM users WHERE id = $id",
   ].map((sql) => db.query(sql));
-  const sharedAccounts = db.query<{ id: string }, []>("SELECT id FROM accounts WHERE shared = 1");
-  const setAccountShared = db.query("UPDATE accounts SET shared = $shared WHERE id = $id");
+  // Old databases can still have the flag set on a personal subscription. Never offer it to rotation.
+  const sharedAccounts = db.query<{ id: string }, []>(
+    "SELECT id FROM accounts WHERE shared = 1 AND kind IN ('local', 'api_key')",
+  );
+  const setAccountShared = db.query(
+    "UPDATE accounts SET shared = $shared WHERE id = $id AND ($shared = 0 OR kind IN ('local', 'api_key'))",
+  );
   interface WorkerRecord {
     id: string;
     name: string;
@@ -1529,7 +1534,7 @@ export function openDatabase(path: string): ServiceDatabase {
         return devices;
       })(),
     sharedAccounts: () => new Set(sharedAccounts.all().map((a) => a.id)),
-    setAccountShared: (id, shared) => setAccountShared.run({ id, shared: shared ? 1 : 0 }),
+    setAccountShared: (id, shared) => setAccountShared.run({ id, shared: shared ? 1 : 0 }).changes === 1,
     listWorkers: () => listWorkers.all().map(toWorkerRow),
     addWorker: (worker) =>
       addWorker.run({

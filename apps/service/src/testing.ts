@@ -187,7 +187,19 @@ export function fakeLlm(model: FakeModel): Llm {
     accounts: () => accounts,
     models: async () => [],
     addApiKey: unsupported,
-    addLocal: unsupported,
+    async addLocal(params) {
+      const account: Account = {
+        id: `acc-${accounts.length + 1}`,
+        provider: "local",
+        kind: "local",
+        label: params.label,
+        baseUrl: params.baseUrl,
+        order: accounts.length,
+        createdAt: new Date().toISOString(),
+      };
+      accounts.push(account);
+      return account;
+    },
     async login(params, interaction) {
       interaction.notify({ type: "auth_url", url: "https://example.com/authorize" });
       const code = await interaction.prompt({ type: "manual_code", message: "Paste the code" });

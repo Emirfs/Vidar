@@ -322,7 +322,7 @@ test("viewers change nothing, members manage no team, and team changes come only
   expect(owner.remote.devices.map((d) => d.userId).sort()).toEqual([OWNER_USER_ID, vic.userId].sort());
 });
 
-test("members use only the accounts the owner shares", async () => {
+test("members cannot charge subscription logins, but may use and lose access to shared local capacity", async () => {
   const { local, invite } = await team();
   const ana = await invite("Ana", "member");
   const loginId = (await local.request({ type: "account_login", provider: "anthropic", label: "Work" }))
@@ -347,10 +347,30 @@ test("members use only the accounts the owner shares", async () => {
   });
   expect((await ana.client.next("state")).state.accounts).toEqual([]);
 
-  expect(await local.request({ type: "account_share", accountId, shared: true })).toMatchObject({ ok: true });
+  expect(await local.request({ type: "account_share", accountId, shared: true })).toMatchObject({
+    ok: false,
+  });
+  expect(await ana.client.request(create)).toMatchObject({ ok: false });
+
+  const added = await local.request({
+    type: "account_add_local",
+    label: "Team inference",
+    baseUrl: "http://localhost:11434/v1",
+  });
+  expect(added.ok).toBe(true);
+  const localAccount = (
+    await local.next("state", (s) => s.state.accounts.some((a) => a.kind === "local"))
+  ).state.accounts.find((a) => a.kind === "local");
+  if (!localAccount) throw new Error("No local account");
+  db.accounts.upsert(localAccount);
+  const setShared = (shared: boolean) =>
+    local.request({ type: "account_share", accountId: localAccount.id, shared });
+  expect(await setShared(true)).toMatchObject({ ok: true });
   const shared = (await ana.client.next("state", (s) => s.state.accounts.length === 1)).state.accounts;
-  expect(shared[0]).toMatchObject({ id: accountId, shared: true });
-  expect(await ana.client.request(create)).toMatchObject({ ok: true });
+  expect(shared[0]).toMatchObject({ id: localAccount.id, shared: true });
+  expect(await ana.client.request({ ...create, accountId: localAccount.id })).toMatchObject({ ok: true });
+  expect(await setShared(false)).toMatchObject({ ok: true });
+  expect(await ana.client.request({ ...create, accountId: localAccount.id })).toMatchObject({ ok: false });
 });
 
 test("each user's spend is their own; the owner sees everyone's by user", async () => {
