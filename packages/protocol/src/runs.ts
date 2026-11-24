@@ -68,6 +68,17 @@ export const RunEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("tool_call"), callId: z.string(), name: z.string(), input: z.unknown(), agent }),
   /** `output` is truncated by the adapter to a few KiB. */
   z.object({ kind: z.literal("tool_result"), callId: z.string(), ok: z.boolean(), output: z.string() }),
+  /**
+   * The advisor model's finding about the agent's next step. A `blocker` on a pending call (`callId`) makes
+   * that call wait for the user's approval whatever the approval mode.
+   */
+  z.object({
+    kind: z.literal("advice"),
+    level: z.enum(["nit", "concern", "blocker"]),
+    text: z.string(),
+    callId: z.string().optional(),
+    agent,
+  }),
   /** The run is blocked until the user answers this approval. */
   z.object({
     kind: z.literal("approval"),

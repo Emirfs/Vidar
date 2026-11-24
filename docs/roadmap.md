@@ -14,8 +14,8 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 | F6 WhatsApp and voice notes     | Baileys and Cloud API adapters (user's choice), speech-to-text, text-to-speech                       | An approval is answered from WhatsApp; a voice note sent from the phone is answered with a voice note |
 | F7 Remote access and calls      | Remote listener with paired devices, Tailscale and Cloudflare tunnels, the PWA, realtime voice calls with a chat's agent | A paired phone, over HTTPS from outside the home network, holds a call in which an approval is answered by voice |
 | F8+                             | Phone calls, team mode, second PC, final name                                                        | —                                                                                             |
-| **F9 Visibility and quick wins** (current) | Mermaid and PDF export in Markdown, desktop notifications with sound, quick actions, layout templates and snapshots, failure classes with a bounded retry, helper agents under their conversation, security model note, status bar command widget | A chat waiting for an approval raises a desktop notification with sound; a Mermaid fence renders; a failed run shows its failure class and a transient failure is retried once |
-| F10 Agent profiles and memory   | User-defined agent profiles, context notes that survive compaction, rewind, persistent memory, an advisor model, prewalk hand-off | A chat runs on a user profile; a note made before compaction is still known after it; the advisor flags a blocker in a real run; a prewalk run shows two models in the ledger |
+| F9 Visibility and quick wins    | Mermaid and PDF export in Markdown, desktop notifications with sound, quick actions, layout templates and snapshots, failure classes with a bounded retry, helper agents under their conversation, security model note, status bar command widget | A chat waiting for an approval raises a desktop notification with sound; a Mermaid fence renders; a failed run shows its failure class and a transient failure is retried once |
+| **F10 Agent profiles and memory** (current) | User-defined agent profiles, context notes that survive compaction, rewind, persistent memory, an advisor model, prewalk hand-off | A chat runs on a user profile; a note made before compaction is still known after it; the advisor flags a blocker in a real run; a prewalk run shows two models in the ledger |
 | F11 Other agents and tools      | ACP client engine (opencode first), MCP client, automation API and CLI                               | An opencode run finishes with an approval card; an MCP server's tool is used in a chat; a script gets a turn's result as JSON with `prompt --wait` |
 | F12 Session trees and teams     | Forking a conversation at any message, persistent helper workers and a lead agent                    | A chat forks at a message and both branches go on; a lead agent hands work to two persistent workers |
 | F13 Work automation             | Wake-up rules, plans with dependencies, column hand-off rules, webhook autopilots, GitHub channel     | A task waits for a webhook or CI result and resumes by itself; a GitHub comment starts a run  |
@@ -457,11 +457,12 @@ No protocol change.
    queues existing `.md`/`.markdown` files for `take_open_files`. Tauri's native drop stays off.
 3. ✓ Learn note "How does the Markdown reader open a file?" explains the drop path.
 
-## Built: F9 Visibility and quick wins (added at the user's request, from the herdr/Multica/Tern/omp/Pi/opencode survey; exit demo pending)
+## Done: F9 Visibility and quick wins (added at the user's request, from the herdr/Multica/Tern/omp/Pi/opencode survey)
 
 Ideas only from Multica and Stencil's Tern (their licenses); omp, Pi and opencode are MIT, herdr Apache-2.0.
-Protocol v21, no schema change (new settings live in `ui_state`). Still to show: a real desktop
-notification with sound while a chat waits, and a real transient provider failure retried once.
+Protocol v21, no schema change (new settings live in `ui_state`). Closed at the user's call: the user heard
+the desktop notification with its sound in the installed app, and a Mermaid fence rendered there; the
+transient retry is shown by service tests only, not yet by a real provider failure.
 
 1. ✓ Markdown: Mermaid fences render as diagrams (`Mermaid.tsx`, loaded on first use); a document or an
    answer saves as PDF through the system print dialog. Learn note "How are diagrams drawn and documents
@@ -483,14 +484,26 @@ notification with sound while a chat waits, and a real transient provider failur
 8. ✓ Status bar command: owner-only, local-only, run every interval through `runShell`. Learn note "How
    does the status bar command run?".
 
-## Planned: F10 Agent profiles and memory
+## Built: F10 Agent profiles and memory (exit demo pending)
 
-1. Agent profiles in Markdown (project and user folders): model, approval mode, tool set, step limit.
-2. Context notes: a small notebook the agent keeps that survives compaction.
-3. Rewind: the agent folds an exploration into a short report instead of keeping every step.
-4. Persistent memory across sessions: recall, retain, reflect.
-5. Advisor: a second model reads the transcript and raises concerns or blockers on the run's timeline.
-6. Prewalk: a planning model hands the run to a cheaper model at the first file change.
+Protocol v22, no schema change (memories and run profiles live in `ui_state`). Still to show with a real
+account: a chat on a user profile, a note kept across a compaction, an advisor blocker in a real run, and a
+prewalk run with two models in the ledger.
+
+1. ✓ Agent profiles: Markdown with strict front matter in `<folder>/.cockpit/agents` and
+   `~/.cockpit/agents` (model, approvals, thinking, tools, maxCalls, advisor, prewalk); Profile chip in the
+   composer for chats and cockpit runs; Settings › Workspace lists them with problems. Learn note "How do
+   agent profiles work?".
+2. ✓ Context notes: the `notes` tool's notebook stays in the system prompt and survives compaction and
+   restarts.
+3. ✓ Rewind: the `rewind` tool folds the turn's exploration into a report. Learn note "How does the agent
+   keep notes and rewind?".
+4. ✓ Persistent memory: the `memory` tool (recall, retain, forget, reflect) per user, listed and deletable in
+   Settings › Workspace. Learn note "How does the agent remember things between chats?".
+5. ✓ Advisor: a profile's advisor model reviews write/exec calls; findings show as cards and a blocker forces
+   an approval in any mode. Learn note "What does the advisor do?".
+6. ✓ Prewalk: a profile's prewalk model takes the rest of the turn at the first file change; the run view
+   and the ledger show both models. The agent loop note covers profiles, advisor and prewalk.
 
 ## Planned: F11 Other agents and tools
 

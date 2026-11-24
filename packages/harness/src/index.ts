@@ -5,7 +5,7 @@
  */
 
 export { type ChatStart, startChat } from "./chat.ts";
-export { type ChatHistoryItem, toModelMessages } from "./conversation.ts";
+export { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
 export type { DeviceAccess, DeviceListing } from "./devices.ts";
 export {
   type AgentHandle,
@@ -15,4 +15,14 @@ export {
   type RunExtras,
 } from "./engine.ts";
 export { JIRA_COMMENT_MAX_CHARS, type JiraAccess, type JiraIssueForAgent } from "./jira.ts";
+export { MEMORY_LIMITS, memoryTool } from "./memory.ts";
+export { findProfile, loadProfiles, type ProfileProblem } from "./profiles.ts";
 export { runShell, type ShellResult } from "./shell.ts";
+export type {
+  Advice,
+  AdviceLevel,
+  AgentProfile,
+  MemoryAccess,
+  MemoryItem,
+  TurnControls,
+} from "./turn.ts";

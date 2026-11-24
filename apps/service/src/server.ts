@@ -34,6 +34,8 @@ import { JiraManager, type JiraManagerOptions } from "./jira.ts";
 import { Layouts } from "./layouts.ts";
 import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
+import { Memories } from "./memory.ts";
+import { listProfiles, RunProfiles } from "./profiles.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { QuickActions } from "./quick-actions.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
@@ -182,6 +184,8 @@ export function startService({
 
   /** Each user's layout, saved layouts and snapshots; every state frame carries the layout. */
   const layouts = new Layouts(db);
+  /** What each user's agent remembers across chats and runs (F10); the Settings list follows every change. */
+  const memories = new Memories(db, () => publishState());
 
   /**
    * The workspace as `actor` may see it (ADR 0015). The owner sees everything; members and viewers see
@@ -238,6 +242,7 @@ export function startService({
       quickActions: quickActions.visibleTo(actor.userId),
       layoutTemplates: layouts.templates(actor.userId),
       layoutSnapshots: layouts.snapshots(actor.userId),
+      memories: memories.views(actor.userId),
       ...(widget ? { statusWidget: widget } : {}),
     };
   };
@@ -315,6 +320,7 @@ export function startService({
   const quickActions = new QuickActions(db, publishState);
   const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
   const machines = new Machines(db, publishState, machinesOptions);
+  const runProfiles = new RunProfiles(db, homeDir);
 
   const runs = new RunManager(
     db,
@@ -418,11 +424,14 @@ export function startService({
     },
     homeDir,
     () => forwardByDefault,
+    // Everyone's agent gets the memory of whoever owns the chat at each call (a hand-over moves it).
     // Devices and Jira are the owner's: only the owner's chats get their tools, once they are set up.
     (row) => {
-      if (row.ownerUserId !== OWNER_USER_ID) return {};
+      const memory = memories.accessFor(() => chats.ownerOf(row.id));
+      if (row.ownerUserId !== OWNER_USER_ID) return { memory };
       const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
       return {
+        memory,
         ...(espDevices.count === 0 ? {} : { devices: espDevices.access() }),
         ...(device ? { context: espDevices.chatContext(device.id) } : {}),
         ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
@@ -590,8 +599,17 @@ export function startService({
         db.removeProject(request.projectId);
         publishState();
         return undefined;
-      case "run_start":
-        return runs.start({ ...request, ownerUserId: actor.userId });
+      case "run_start": {
+        const { profile, ...params } = request;
+        if (profile === undefined) return runs.start({ ...params, ownerUserId: actor.userId });
+        const pinned = await runProfiles.pin(params, profile);
+        try {
+          return runs.start({ ...params, ...pinned, ownerUserId: actor.userId });
+        } catch (error) {
+          runProfiles.unpin(pinned.id);
+          throw error;
+        }
+      }
       case "run_send":
         runs.send(request.runId, request.text);
         return undefined;
@@ -666,7 +684,11 @@ export function startService({
         openExternal(request.url);
         return undefined;
       case "chat_create":
-        return chats.create({ ...request, ownerUserId: actor.userId });
+        return chats.create({
+          ...request,
+          ownerUserId: actor.userId,
+          controls: await chats.controlsFor(request.controls, request.cwd),
+        });
       case "chat_send":
         await chats.send(request);
         return undefined;
@@ -713,6 +735,9 @@ export function startService({
       case "layout_template_export":
         send(ws, { type: "layout_template", ...layouts.template(actor.userId, request.templateId) });
         return undefined;
+      case "agent_profiles_list":
+        send(ws, await listProfiles(request.cwd, homeDir));
+        return undefined;
       case "layout_snapshot_restore":
         layouts.restoreSnapshot(actor.userId, request.snapshotId);
         publishState();
@@ -721,6 +746,12 @@ export function startService({
         return quickActions.save(actor.userId, request);
       case "quick_action_delete":
         quickActions.delete(actor.userId, request.quickActionId);
+        return undefined;
+      case "memory_delete":
+        memories.delete(actor.userId, request.memoryId);
+        return undefined;
+      case "memory_clear":
+        memories.clear(actor.userId);
         return undefined;
       case "status_widget_set":
         statusWidget.set(request);
@@ -842,6 +873,7 @@ export function startService({
         chats.handOver(request.userId, OWNER_USER_ID);
         layouts.forgetUser(request.userId);
         quickActions.forgetUser(request.userId);
+        memories.forgetUser(request.userId);
         for (const socket of connected)
           if (socket.data.userId === request.userId) socket.close(CLOSE_REVOKED, "user removed");
         return undefined;
@@ -1063,10 +1095,17 @@ export function startService({
 
   return {
     port: server.port ?? port,
-    runExtras: (run) =>
-      jira.connected && runs.ownerOf(run.runId) === OWNER_USER_ID
-        ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
-        : {},
+    runExtras: (run) => {
+      const owner = runs.ownerOf(run.runId);
+      const controls = runProfiles.controls(run.runId);
+      return {
+        ...(owner === undefined ? {} : { memory: memories.accessFor(() => runs.ownerOf(run.runId)) }),
+        ...(jira.connected && owner === OWNER_USER_ID
+          ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
+          : {}),
+        ...(controls === undefined ? {} : { controls }),
+      };
+    },
     stop: async () => {
       logins.cancelAll();
       calls.stopAll();

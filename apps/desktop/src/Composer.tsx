@@ -1,13 +1,20 @@
 /**
  * The message box of every conversation: the start screen, a chat and an agent run. Text, voice input,
- * conversation settings and Send, which becomes Stop while the agent's turn is in progress.
+ * conversation settings (model, agent profile, thinking, approvals) and Send, which becomes Stop while the
+ * agent's turn is in progress.
  */
-import { ApprovalMode, type ChatControls, type QuickAction, type ThinkingEffort } from "@cockpit/protocol";
+import {
+  type AgentProfileView,
+  ApprovalMode,
+  type ChatControls,
+  type QuickAction,
+  type ThinkingEffort,
+} from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MicIcon, PhoneIcon, SparkIcon, StopIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
-import { type Ack, type Request, useStore } from "./store.tsx";
+import { type Ack, type AgentProfiles, type Request, useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 import { useRecorder } from "./voice.ts";
 
@@ -231,6 +238,69 @@ function ControlPickers({
   );
 }
 
+/** How long the folder must stay as typed before its profiles are asked for. */
+const PROFILE_LIST_DELAY_MS = 300;
+
+/**
+ * The agent profile for the next turns: "None" or one of the folder's profiles (Settings › Workspace says
+ * where their files go). Files that are not valid profiles are listed, disabled, with why.
+ */
+function ProfilePicker({
+  listed,
+  problem,
+  profile,
+  onPick,
+}: {
+  listed: AgentProfiles | undefined;
+  /** Why the folder's profiles could not be listed (a folder that does not exist yet). */
+  problem: string | undefined;
+  profile: string | undefined;
+  onPick: (profile: AgentProfileView | undefined) => void;
+}) {
+  const profiles = listed?.profiles ?? [];
+  const known = profiles.some((p) => p.name === profile);
+  return (
+    <Picker
+      label="Profile"
+      showLabel
+      chip={profile === undefined ? "None" : known ? profile : `${profile} (not in this folder)`}
+      chipTitle="An agent profile: its instructions, model, tools and limits for this conversation"
+      placeholder="Search profiles"
+      emptyMessage={problem ?? "No profile matches."}
+      current={profile ?? ""}
+      options={(query) => {
+        const list: PickerOption[] = [
+          { id: "", label: "None", hint: "The agent as it is", group: "Profiles" },
+          ...profiles.map((p) => ({
+            id: p.name,
+            label: p.name,
+            hint: p.description ?? (p.source === "project" ? "This folder's" : "Yours"),
+            group: "Profiles",
+          })),
+        ];
+        if (profile !== undefined && !known)
+          list.push({
+            id: profile,
+            label: profile,
+            hint: "Not in this folder",
+            group: "Chosen",
+            disabled: true,
+          });
+        for (const p of listed?.problems ?? [])
+          list.push({
+            id: `problem:${p.path}`,
+            label: p.path.split(/[\\/]/).at(-1) ?? p.path,
+            hint: p.error,
+            group: "Files with problems",
+            disabled: true,
+          });
+        return list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
+      }}
+      onPick={({ id }) => onPick(profiles.find((p) => p.name === id))}
+    />
+  );
+}
+
 export function Composer({
   initialModel = "",
   initialAccountId = "",
@@ -241,6 +311,7 @@ export function Composer({
   modes,
   leading,
   placeholder,
+  profileFolder,
   onSend,
   onSent,
   onCall,
@@ -261,6 +332,11 @@ export function Composer({
   /** Chips shown first in the bar, before the model, e.g. the folder. */
   leading?: ReactNode;
   placeholder: string;
+  /**
+   * Shows the Profile picker with the agent profiles of this folder, as typed (home when empty); the
+   * chosen one goes into `controls.profile`.
+   */
+  profileFolder?: string;
   /** Builds the request for the text and the chosen model, account and controls; the composer clears on success. */
   onSend: (text: string, model: string, accountId: string, controls: ChatControls) => Request;
   onSent?: (ack: Ack) => void;
@@ -269,7 +345,7 @@ export function Composer({
   /** Thinking and approval choices for the next turn (chats only). */
   withControls?: boolean;
 }) {
-  const { request, models, workspace } = useStore();
+  const { request, models, workspace, agentProfiles, listProfiles } = useStore();
   const [text, setText] = useState("");
   const [choice, setChoice] = useState<ModelChoice>();
   const model = choice?.model ?? initialModel;
@@ -280,6 +356,35 @@ export function Composer({
     () => ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo",
   );
   const [thinkingChoice, setThinkingChoice] = useState(() => localStorage.getItem(THINKING_KEY) ?? "");
+  const [profile, setProfile] = useState<string>();
+  /** The canonical folder whose listing the picker shows, or why the typed folder has none. */
+  const [profiles, setProfiles] = useState<{ cwd: string } | { error: string }>();
+  useEffect(() => {
+    if (profileFolder === undefined) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void listProfiles(profileFolder.trim() || undefined).then((result) => {
+        if (live) setProfiles(result);
+      });
+    }, PROFILE_LIST_DELAY_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [profileFolder, listProfiles]);
+  const listed = profiles && "cwd" in profiles ? agentProfiles.get(profiles.cwd) : undefined;
+  const pickProfile = (picked: AgentProfileView | undefined) => {
+    setProfile(picked?.name);
+    // A profile brings its own approvals and thinking; None goes back to what this device prefers.
+    setApprovals(
+      picked
+        ? (picked.approvals ?? approvals)
+        : (ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo"),
+    );
+    setThinkingChoice(
+      picked ? (picked.thinking ?? thinkingChoice) : (localStorage.getItem(THINKING_KEY) ?? ""),
+    );
+  };
   const textRef = useRef<HTMLTextAreaElement>(null);
   const recorder = useRecorder((heard) => {
     setText((now) => (now.trim() ? `${now.trimEnd()} ${heard}` : heard));
@@ -330,7 +435,12 @@ export function Composer({
   const levels = selectedModel?.thinkingLevels ?? [];
   // A level the newly picked model lacks falls back to Auto without forgetting the preference.
   const thinking = levels.find((level) => level === thinkingChoice);
-  const controls: ChatControls = { approvals, ...(thinking ? { thinking } : {}) };
+  const chosenProfile = profileFolder === undefined ? undefined : profile;
+  const controls: ChatControls = {
+    approvals,
+    ...(thinking ? { thinking } : {}),
+    ...(chosenProfile ? { profile: chosenProfile } : {}),
+  };
   const validChoice =
     !withModel ||
     (selectedModel &&
@@ -387,6 +497,14 @@ export function Composer({
           />
         )}
         {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
+        {profileFolder !== undefined && (
+          <ProfilePicker
+            listed={listed}
+            problem={profiles && "error" in profiles ? profiles.error : undefined}
+            profile={profile}
+            onPick={pickProfile}
+          />
+        )}
         {withControls && (
           <ControlPickers
             levels={levels}

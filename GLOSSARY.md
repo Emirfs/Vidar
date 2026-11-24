@@ -117,6 +117,30 @@ _Avoid_: risk level, permission level
 How hard a reasoning model thinks in one chat turn: Auto (the model's default) or an effort the model accepts (low, medium, high).
 _Avoid_: reasoning budget (as the setting's name)
 
+**Agent profile**:
+A Markdown file in a project's or the user's `.cockpit/agents` folder that shapes a turn: extra instructions, model, approval mode, thinking, allowed tools, a call cap, an advisor and a prewalk model. The project's hides the user's of the same name.
+_Avoid_: persona, preset, mode (a mode is a chip on the start screen)
+
+**Context notes**:
+The agent's own small notebook for a conversation, shown to the model on every call so compaction never drops it.
+_Avoid_: scratchpad, memory (memory lasts across conversations)
+
+**Rewind**:
+The agent folding the exploration of the current turn into a short report it keeps instead of every step.
+_Avoid_: undo (undo puts files back), compaction (compaction summarises older turns)
+
+**Memory**:
+Facts the agent keeps for one user across all chats and runs; the user can see and delete them in Settings › Workspace.
+_Avoid_: notes (notes belong to one conversation), knowledge base
+
+**Advisor**:
+A second model that reviews the agent's file changes and commands before they run; a blocker from it makes the call wait for approval.
+_Avoid_: reviewer (a review is a board column), watchdog
+
+**Prewalk**:
+Handing a turn from the planning model to a cheaper model at its first file change.
+_Avoid_: fallback (a fallback follows a budget), downgrade
+
 **Helper agent**:
 An agent the `task` tool starts for a piece of independent work; listed under its conversation while it works and for a short while after.
 _Avoid_: subagent (in the UI), worker (a worker is a second PC)

@@ -25,6 +25,8 @@ export type ApprovalMode = z.infer<typeof ApprovalMode>;
 export const ChatControls = z.object({
   approvals: ApprovalMode,
   thinking: ThinkingEffort.optional(),
+  /** An agent profile by name, looked up in the chat's folder (`AgentProfileView`). */
+  profile: z.string().min(1).max(80).optional(),
 });
 export type ChatControls = z.infer<typeof ChatControls>;
 

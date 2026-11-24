@@ -4,6 +4,7 @@ import {
   type ChatStart,
   type ConversationChange,
   startChat,
+  type TurnControls,
 } from "@cockpit/harness";
 import type { Llm } from "@cockpit/llm";
 import {
@@ -20,6 +21,7 @@ import {
 } from "@cockpit/protocol";
 import type { ChatMessageRow, ChatRow, ServiceDatabase } from "./db.ts";
 import { HelperTracker } from "./helpers.ts";
+import { chatTurnControls } from "./profiles.ts";
 import { pathKey, resolveFolder } from "./projects.ts";
 import { RequestError } from "./runs.ts";
 
@@ -37,8 +39,11 @@ export interface ChatListener {
   changed(): void;
 }
 
-/** What a chat's agent gets beyond the folder and model: the owner's devices and Jira, a device chat's context. */
-export type ChatExtras = Pick<ChatStart, "devices" | "jira" | "context">;
+/**
+ * What a chat's agent gets beyond the folder and model: the owner's devices and Jira, a device chat's
+ * context, the user's memory.
+ */
+export type ChatExtras = Pick<ChatStart, "devices" | "jira" | "context" | "memory">;
 
 /**
  * A chat whose agent is alive in this service: from its first message after the service started until
@@ -107,13 +112,14 @@ export class ChatManager {
    * Starts a chat for `ownerUserId` (the owner when omitted); returns its id. `context` goes into its
    * agent's system prompt, and `linked` hears the id before the agent starts, so whoever owns the chat (a
    * device) is known when its first events arrive. Without `text` the chat is only created (it needs a
-   * `title`); its agent starts with the first message sent to it.
+   * `title`); its agent starts with the first message sent to it. A client's `controls` come through
+   * `controlsFor` first, so an unknown profile refuses the chat before it exists.
    */
   create(params: {
     model: string;
     accountId?: string;
     cwd?: string;
-    controls?: ChatControls;
+    controls?: TurnControls;
     text?: string;
     ownerUserId?: string;
     forward?: boolean;
@@ -147,6 +153,14 @@ export class ChatManager {
     return row.id;
   }
 
+  /** A client's controls for a message to a chat in `cwd` (home when absent), its profile looked up there. */
+  controlsFor(
+    controls: ChatControls | undefined,
+    cwd: string | undefined,
+  ): Promise<TurnControls | undefined> {
+    return chatTurnControls(controls, cwd, this.homeDir);
+  }
+
   async send(params: {
     chatId: string;
     text: string;
@@ -155,6 +169,10 @@ export class ChatManager {
     cwd?: string;
     controls?: ChatControls;
   }): Promise<void> {
+    // The profile is looked up first: the checks below must hold when the message is sent.
+    const stored = this.#row(params.chatId);
+    const cwd = params.cwd === undefined ? undefined : resolveFolder(params.cwd);
+    const controls = await this.controlsFor(params.controls, cwd ?? stored.cwd);
     let session = this.#sessions.get(params.chatId);
     if (session?.status === "waiting")
       throw new RequestError("The agent waits for your answer; answer it or stop the turn.");
@@ -163,7 +181,6 @@ export class ChatManager {
     const row = this.#row(params.chatId);
     const model = params.model?.trim();
     if (model !== undefined) checkModel(model);
-    const cwd = params.cwd === undefined ? undefined : resolveFolder(params.cwd);
 
     if (model !== undefined) row.model = model;
     if (params.accountId !== undefined) row.accountId = params.accountId || undefined;
@@ -177,7 +194,7 @@ export class ChatManager {
       }
     }
     if (session) session.handle.setModel(row.model, row.accountId);
-    this.#ask(session ?? this.#start(row), params.text, params.controls);
+    this.#ask(session ?? this.#start(row), params.text, controls);
   }
 
   answer(chatId: string, approvalId: string, decision: ApprovalDecision): void {
@@ -369,6 +386,7 @@ export class ChatManager {
         ),
         ...(extras.devices ? { devices: extras.devices } : {}),
         ...(extras.jira ? { jira: extras.jira } : {}),
+        ...(extras.memory ? { memory: extras.memory } : {}),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {
@@ -384,7 +402,7 @@ export class ChatManager {
     return session;
   }
 
-  #ask(session: ChatSession, text: string, controls?: ChatControls): void {
+  #ask(session: ChatSession, text: string, controls?: TurnControls): void {
     const message = this.#append(session, "user", text);
     session.lastUser = { seq: message.seq, text };
     session.handle.send(text, controls);

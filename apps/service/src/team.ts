@@ -55,6 +55,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   layout_snapshot_restore: "read",
   voice_speak: "read",
 
+  // It reads any folder's profile files; only those who can start chats and runs need it.
+  agent_profiles_list: "member",
   run_start: "member",
   run_send: "member",
   run_answer: "member",
@@ -85,6 +87,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // A shared quick action shows in everyone's composer; only its author changes it (`QuickActions`).
   quick_action_save: "member",
   quick_action_delete: "member",
+  // The agent's memory is per user: the service keys these by the caller, so nobody reaches another's.
+  memory_delete: "member",
+  memory_clear: "member",
 
   project_add: "owner",
   project_remove: "owner",

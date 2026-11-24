@@ -350,6 +350,8 @@ export interface EventIndex {
   results: ReadonlyMap<string, Of<"tool_result">>;
   resolutions: ReadonlyMap<string, Of<"approval_resolved">>;
   answers: ReadonlyMap<string, Of<"question_answered">>;
+  /** Tool calls by id, so advice can name the call it is about. */
+  calls: ReadonlyMap<string, Of<"tool_call">>;
   undone: ReadonlySet<string>;
   /** Every checkpoint in order, to count the later ones an undo takes along. */
   checkpointIds: readonly string[];
@@ -359,6 +361,7 @@ export interface EventIndex {
 
 export function indexEvents(events: Iterable<RunEvent>): EventIndex {
   const results = new Map<string, Of<"tool_result">>();
+  const calls = new Map<string, Of<"tool_call">>();
   const resolutions = new Map<string, Of<"approval_resolved">>();
   const answers = new Map<string, Of<"question_answered">>();
   const undone = new Set<string>();
@@ -366,6 +369,7 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
   const passed = new Set<string>();
   let asked: string[] = [];
   for (const event of events) {
+    if (event.kind === "tool_call") calls.set(event.callId, event);
     if (event.kind === "tool_result") results.set(event.callId, event);
     if (event.kind === "approval_resolved") resolutions.set(event.approvalId, event);
     if (event.kind === "question_answered") answers.set(event.questionId, event);
@@ -378,7 +382,7 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
       asked = [];
     }
   }
-  return { results, resolutions, answers, undone, checkpointIds, passed };
+  return { results, calls, resolutions, answers, undone, checkpointIds, passed };
 }
 
 /** Events shown as a card of their own; the others only update one (results, answers, undos) or show elsewhere. */
@@ -388,7 +392,37 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   question: true,
   checkpoint: true,
   compacted: true,
+  advice: true,
 };
+
+const ADVICE_LABEL: Record<Of<"advice">["level"], string> = {
+  nit: "Nit",
+  concern: "Concern",
+  blocker: "Blocker",
+};
+
+/** The advisor's finding: its level, its text, and the tool call it is about when the timeline has it. */
+function AdviceCard({ advice, call }: { advice: Of<"advice">; call?: Of<"tool_call"> | undefined }) {
+  return (
+    <div
+      className="advice-card"
+      data-level={advice.level}
+      role={advice.level === "blocker" ? "alert" : undefined}
+    >
+      <div className="advice-head">
+        {advice.agent && <span className="agent-tag">{advice.agent}</span>}
+        <strong className="advice-level">{ADVICE_LABEL[advice.level]}</strong>
+        <span className="advice-from">Advisor</span>
+        {call && (
+          <span className="advice-call">
+            on <code>{call.name}</code> <code className="tool-input">{toolInputLine(call.input)}</code>
+          </span>
+        )}
+      </div>
+      <p className="advice-text">{advice.text}</p>
+    </div>
+  );
+}
 
 /** The card of one of the `CARD_EVENTS`, the same in a run's thread and a chat's. */
 export function EventCard({ host, event, index }: { host: CardHost; event: RunEvent; index: EventIndex }) {
@@ -432,6 +466,13 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
             {event.messages} earlier messages summarised to free context
           </span>
         </div>
+      );
+    case "advice":
+      return (
+        <AdviceCard
+          advice={event}
+          call={event.callId === undefined ? undefined : index.calls.get(event.callId)}
+        />
       );
     default:
       return null;

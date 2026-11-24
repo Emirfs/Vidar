@@ -4737,3 +4737,109 @@ h1 {
     opacity: 0.55;
   }
 }
+
+/* F10: advisor */
+/* A nit is neutral, a concern only colours its label, a blocker is red: the call waits for the user. */
+.advice-card {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.advice-level {
+  font-weight: 600;
+}
+
+.advice-card[data-level="concern"] .advice-level {
+  color: var(--warning);
+}
+
+.advice-card[data-level="blocker"] {
+  background: var(--pill-negative-bg);
+  border-color: transparent;
+  color: var(--pill-negative-ink);
+}
+
+.advice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.advice-from {
+  color: var(--muted);
+}
+
+.advice-call {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.advice-text {
+  margin: 0;
+}
+
+/* F10: memory */
+
+.memory-list {
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.memory-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: var(--fs-small);
+}
+
+.memory-tag {
+  height: 18px;
+  padding: 0 6px;
+}
+
+.memory-actions {
+  margin-top: 12px;
+}
+
+/* F10: agent profiles */
+
+.profile-problems {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.profile-problems li {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.profile-example {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  font: 12.5px / 1.5 var(--font-mono);
+}

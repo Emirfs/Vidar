@@ -4,6 +4,7 @@
  * and every frame is parsed with them on arrival.
  */
 import { z } from "zod";
+import { AgentProfilesList, AgentProfilesMessage, MemoryClear, MemoryDelete, MemoryView } from "./agents.ts";
 import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
 import {
   HelperView,
@@ -70,6 +71,7 @@ import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 import { InvitedRole, TeamView } from "./team.ts";
 
+export * from "./agents.ts";
 export * from "./chats.ts";
 export * from "./conveniences.ts";
 export * from "./devices.ts";
@@ -86,7 +88,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -126,6 +128,8 @@ export const RunStart = request("run_start", {
   accountId: z.string().optional(),
   /** A joined worker to run on (owner only); this computer when omitted. `cwd` is then a folder there. */
   machineId: z.string().optional(),
+  /** cockpit engine only: an agent profile by name, looked up in the run's folder. */
+  profile: z.string().min(1).max(80).optional(),
 });
 /**
  * The next message of a run at rest (any status but the busy ones). A run whose engine was released (idle
@@ -507,6 +511,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   LayoutTemplateExport,
   LayoutSnapshotRestore,
   StatusWidgetSet,
+  AgentProfilesList,
+  MemoryDelete,
+  MemoryClear,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -716,6 +723,8 @@ export const WorkspaceState = z.object({
   layoutSnapshots: z.array(LayoutSnapshotView),
   /** The owner's status bar command; absent for everyone else and while it is off. */
   statusWidget: StatusWidgetView.optional(),
+  /** What the agent remembers for the caller, newest change first. */
+  memories: z.array(MemoryView),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -834,6 +843,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   CallEventMessage,
   DeviceEventMessage,
   LayoutTemplateMessage,
+  AgentProfilesMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

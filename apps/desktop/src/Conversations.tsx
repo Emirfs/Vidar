@@ -529,6 +529,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         stop={{ type: "chat_stop", chatId: chat.id }}
         leading={<FolderPicker value={folder} onChange={setFolder} />}
         withControls
+        profileFolder={folder}
         placeholder="Reply…"
         onSend={(text, model, accountId, controls) => {
           const cwd = folder.trim() || "~";
@@ -668,6 +669,8 @@ export function NewConversation() {
         modes={<ModeChips mode={mode} onChange={setMode} />}
         leading={leading}
         withControls={mode === "chat"}
+        // cockpit's own engine only: Claude Code and omp have their own agent settings.
+        profileFolder={mode === "chat" ? chatFolder : mode === "cockpit" ? runFolder : undefined}
         placeholder={mode === "chat" ? "Ask anything…" : "Describe the task…"}
         onSend={(text, model, accountId, controls): Request => {
           return mode === "chat"
@@ -684,7 +687,13 @@ export function NewConversation() {
                 engine: mode,
                 cwd: runFolder.trim() || "~",
                 prompt: text,
-                ...(mode === "cockpit" ? { model, ...(accountId ? { accountId } : {}) } : {}),
+                ...(mode === "cockpit"
+                  ? {
+                      model,
+                      ...(accountId ? { accountId } : {}),
+                      ...(controls.profile ? { profile: controls.profile } : {}),
+                    }
+                  : {}),
               };
         }}
         onSent={(ack) => {

@@ -9,7 +9,8 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from "@cockpit/llm";
-import type { ApprovalDecision, ChatControls, RunEvent, RunStatus } from "@cockpit/protocol";
+import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
+import { advise } from "./advisor.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import {
   COMPACT_AT,
@@ -23,22 +24,34 @@ import {
   transcript,
 } from "./compaction.ts";
 import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./context.ts";
-import { closeOpenToolCalls, plainAssistant, toModelMessages } from "./conversation.ts";
+import {
+  type ChatHistoryItem,
+  closeOpenToolCalls,
+  notesFrom,
+  plainAssistant,
+  toModelMessages,
+} from "./conversation.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
+import { memoryTool } from "./memory.ts";
+import { type Notebook, notesSection, notesTool } from "./notes.ts";
 import { ToolError } from "./paths.ts";
-import { chatPrompt, helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
+import { chatPrompt, helperPrompt, type PromptContext, profileSection, systemPrompt } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
+import { rewindTool, rewoundMessages } from "./rewind.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
 import { createTodo, renderTodo } from "./todo.ts";
 import { type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
+import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
 import { validateArguments } from "./validate.ts";
 
 /** Model calls one turn may make before the loop gives the turn back to the user. */
 export const MAX_CALLS_PER_TURN = 60;
 /** Model calls one helper agent may make before it must stop. */
 export const MAX_HELPER_CALLS = 40;
+/** The tools that change files: the first of them in a turn is where a prewalk profile hands off. */
+const FILE_CHANGE_TOOLS: Record<string, true> = { edit: true, write: true, delete: true, move: true };
 const EVENT_OUTPUT_CHARS = 4096;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
 
@@ -64,6 +77,12 @@ export interface AgentStart {
   jira?: JiraAccess;
   /** Added to the system prompt, e.g. which device a device's chat is about. */
   context?: string;
+  /** The user's persistent memory, offered to the session's own agent through the memory tool. */
+  memory?: MemoryAccess;
+  /** Controls for every turn whose message brings none (a run's profile and approval mode). */
+  controls?: TurnControls;
+  /** The agent's context notes as last stored (`notesFrom`): shown again in its system prompt. */
+  notes?: string;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
   turns?: number;
 }
@@ -71,8 +90,10 @@ export interface AgentStart {
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
 export type ConversationChange =
   | { kind: "message"; message: Message }
-  /** Compaction replaced the whole conversation with `messages`. */
-  | { kind: "compacted"; messages: Message[] };
+  /** Compaction or a rewind replaced the whole conversation with `messages`. */
+  | { kind: "compacted"; messages: Message[] }
+  /** The agent rewrote its context notes (`notes` tool); `text` is the whole notebook. */
+  | { kind: "notes"; text: string };
 
 export interface AgentSink extends RunSink {
   /** Text the main agent is writing in the current model call, as it arrives (chats show it live). */
@@ -81,8 +102,8 @@ export interface AgentSink extends RunSink {
 }
 
 export interface AgentHandle extends Required<RunHandle> {
-  /** A message; `controls` apply to the turn it starts and nothing else. */
-  send(text: string, controls?: ChatControls): void;
+  /** A message; `controls` apply to the turn it starts, else `AgentStart.controls`, else always-ask. */
+  send(text: string, controls?: TurnControls): void;
   /**
    * Ends the current turn but keeps the session: open approvals and questions are denied, tools and the
    * model call stop, the part of the answer already written is kept, and the session goes back to idle.
@@ -138,11 +159,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let abort = new AbortController();
   const approvals = new Map<string, (decision: ApprovalDecision) => void>();
   const questions = new Map<string, (answer: string | undefined) => void>();
-  const inbox: { text: string; controls?: ChatControls }[] = [];
-  /** Controls of the turn being worked on; a message sent without them gets approvals and default thinking. */
-  let controls: ChatControls | undefined;
+  const inbox: { text: string; controls?: TurnControls }[] = [];
+  /** Controls of the turn being worked on; without any, every change asks and thinking is the default. */
+  let controls: TurnControls | undefined;
   /** Told to the model in front of the user's next message (e.g. that files were undone). */
-  const notes: string[] = [];
+  const notices: string[] = [];
   const { cwd } = session;
   const checkpoints = new Checkpoints(cwd);
   const toolContext: ToolContext = {
@@ -154,11 +175,27 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
   let model = session.model?.trim() ?? "";
   let accountId = session.accountId;
+  /** This turn's model when its profile or a prewalk hand-off replaces the session's `model`. */
+  let turnModel: string | undefined;
+  /** Why the next model event's model changed, when the loop changed it (profile, prewalk). */
+  let modelReason: string | undefined;
+  /** The turn's profile has handed over to its prewalk model already (or had no reason to). */
+  let prewalked = false;
   let lastModel: string | undefined;
+  /** The main agent's context notes (`notes` tool), shown at the end of its system prompt. */
+  let notebookText = session.notes ?? "";
+  /** The main agent's system prompt for this turn, without its notes. */
+  let mainSystem = "";
+  /** A report from the `rewind` tool, applied once the model message's calls are done. */
+  let rewindReport: string | undefined;
+  /** The advisor's failure was reported this turn already. */
+  let advisorFailed = false;
+  const startedAt = new Date();
   let turn = session.turns ?? 0;
   let skills: readonly Skill[] = [];
   let promptContext: Promise<PromptContext> | undefined;
-  let windowSize: Promise<number> | undefined;
+  /** Context windows by model, from the model list once per model. */
+  const windows = new Map<string, Promise<number>>();
   let undoing: Promise<unknown> = Promise.resolve();
   /** Text the main agent has written in the current model call; kept as its answer when interrupted. */
   let liveText = "";
@@ -219,18 +256,38 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return promise;
   };
 
+  /**
+   * Prewalk: the turn's first file change (edit, write, delete, move; not other `write`-tier calls such as
+   * memory) hands the rest of the turn to the profile's cheaper model; the planner already decided what to change.
+   */
+  const handOff = (): void => {
+    const prewalk = controls?.profile?.prewalk;
+    if (prewalk === undefined || prewalked) return;
+    prewalked = true;
+    const planner = turnModel ?? model;
+    if (prewalk === planner) return;
+    turnModel = prewalk;
+    modelReason = `Prewalk: ${planner} planned this turn and handed it to ${prewalk} at the first file change.`;
+  };
+
+  /** `blocker`: the advisor's objection to this call, which then waits for the user whatever the mode. */
   const runTool = async (
     agent: Agent,
     tool: HarnessTool,
     call: ToolCall,
     id: string,
+    blocker: string | undefined,
   ): Promise<ToolOutcome> => {
     try {
       const args: Record<string, unknown> = validateArguments(tool.definition, call);
       const prepared = await tool.prepare(args, toolContext);
+      const tier = prepared.tier ?? tool.tier;
+      if (Object.hasOwn(FILE_CHANGE_TOOLS, tool.definition.name)) handOff();
       // Without controls (runs, gateways, schedules) every change asks, as before approval modes.
-      if (needsApproval(prepared.tier ?? tool.tier, controls?.approvals ?? "always-ask")) {
-        const decision = await askApproval(id, call, prepared.summary, agent);
+      if (blocker !== undefined || needsApproval(tier, controls?.approvals ?? "always-ask")) {
+        const summary =
+          blocker === undefined ? prepared.summary : `${prepared.summary}\n\nAdvisor's blocker: ${blocker}`;
+        const decision = await askApproval(id, call, summary, agent);
         if (!decision.allow) {
           const reason = decision.message?.trim();
           return {
@@ -253,18 +310,26 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     }
   };
 
-  const executeToolCall = async (agent: Agent, call: ToolCall): Promise<ToolResultMessage> => {
+  /** `refused`: the loop's reason not to run this call at all, returned to the model as its error. */
+  const executeToolCall = async (
+    agent: Agent,
+    call: ToolCall,
+    blocker: string | undefined,
+    refused: string | undefined,
+  ): Promise<ToolResultMessage> => {
     // Helpers' calls get their name in front: two helpers' providers may hand out the same call ids.
     const id = agent.name === undefined ? call.id : `${agent.name}:${call.id}`;
     emit({ kind: "tool_call", callId: id, name: call.name, input: call.arguments, ...tagOf(agent) });
     const tool = agent.tools.find((candidate) => candidate.definition.name === call.name);
     const outcome: ToolOutcome =
-      tool === undefined
-        ? {
-            ok: false,
-            output: `There is no tool named "${call.name}". Available: ${agent.tools.map((t) => t.definition.name).join(", ")}.`,
-          }
-        : await runTool(agent, tool, call, id);
+      refused !== undefined
+        ? { ok: false, output: refused }
+        : tool === undefined
+          ? {
+              ok: false,
+              output: `There is no tool named "${call.name}". Available: ${agent.tools.map((t) => t.definition.name).join(", ")}.`,
+            }
+          : await runTool(agent, tool, call, id, blocker);
     emit({
       kind: "tool_result",
       callId: id,
@@ -334,12 +399,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
     if (live) liveText = "";
+    const active = turnModel ?? model;
+    // The session's account belongs to the session model's provider; another provider rotates its own.
+    const account = active.split("/")[0] === model.split("/")[0] ? accountId : undefined;
+    const why = modelReason;
+    modelReason = undefined;
     let call: ModelCall;
     let message: AssistantMessage | undefined;
     try {
       call = llm.call({
-        model,
-        ...(accountId === undefined ? {} : { accountId }),
+        model: active,
+        ...(account === undefined ? {} : { accountId: account }),
         context,
         signal,
         sessionId: session.sessionId,
@@ -359,16 +429,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     if (message === undefined || message.stopReason === "aborted" || halted()) return undefined;
     sink.raw(JSON.stringify(message));
 
-    const account = call.account();
-    const current = `${message.provider}/${message.model}|${account?.id ?? ""}`;
+    const answering = call.account();
+    const current = `${message.provider}/${message.model}|${answering?.id ?? ""}`;
     if (current !== lastModel) {
       lastModel = current;
       const reason =
-        switches.length > 0
-          ? switches.join(" ")
-          : account === undefined
-            ? undefined
-            : `Account "${account.label}".`;
+        [why, switches.length > 0 ? switches.join(" ") : undefined].filter(Boolean).join(" ") ||
+        (answering === undefined ? undefined : `Account "${answering.label}".`);
       emit({
         kind: "model",
         model: message.model,
@@ -387,7 +454,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         cacheReadTokens: usage.cacheRead,
         cacheWriteTokens: usage.cacheWrite,
         costUsd: usage.cost.total,
-        costIsEstimate: account?.kind === "oauth",
+        costIsEstimate: answering?.kind === "oauth",
       });
     }
     if (message.stopReason === "error") {
@@ -397,13 +464,18 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return message;
   };
 
-  /** The model's context window, from the model list once per run. */
+  /** The current model's context window, from the model list once per model. */
   const contextWindow = (): Promise<number> => {
-    windowSize ??= llm
-      .models()
-      .then((models) => models.find((info) => info.ref === model)?.contextWindow ?? DEFAULT_CONTEXT_WINDOW)
-      .catch(() => DEFAULT_CONTEXT_WINDOW);
-    return windowSize;
+    const ref = turnModel ?? model;
+    let size = windows.get(ref);
+    if (size === undefined) {
+      size = llm
+        .models()
+        .then((models) => models.find((info) => info.ref === ref)?.contextWindow ?? DEFAULT_CONTEXT_WINDOW)
+        .catch(() => DEFAULT_CONTEXT_WINDOW);
+      windows.set(ref, size);
+    }
+    return size;
   };
 
   /** Replaces the agent's older messages with a summary the model writes; on failure the conversation stays. */
@@ -435,6 +507,53 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const keep = (agent: Agent, message: Message): void => {
     agent.messages.push(message);
     if (agent.name === undefined) sink.conversation?.({ kind: "message", message });
+  };
+
+  /**
+   * The turn profile's advisor reads the conversation and the calls about to change something (by the
+   * tool's tier) before they run. Every finding goes to the timeline; returns the blockers by call id
+   * (a blocker that names no call stands against all of them). Without an advisor, or when it fails, none;
+   * a failure is reported once per turn so nobody believes the calls were reviewed.
+   */
+  const consultAdvisor = async (agent: Agent, calls: readonly ToolCall[]): Promise<Map<string, string>> => {
+    const blockers = new Map<string, string>();
+    const advisor = controls?.profile?.advisor;
+    if (advisor === undefined) return blockers;
+    const risky = calls.filter((call) => {
+      const tier = agent.tools.find((tool) => tool.definition.name === call.name)?.tier;
+      return tier === "write" || tier === "exec";
+    });
+    if (risky.length === 0) return blockers;
+    const { advice, error } = await advise({
+      llm,
+      model: advisor,
+      sessionId: session.sessionId,
+      messages: agent.messages,
+      calls: risky,
+      signal: abort.signal,
+    });
+    if (error !== undefined && !advisorFailed) {
+      advisorFailed = true;
+      const reason = error.replace(/\.+$/, "");
+      report(agent, `The advisor (${advisor}) could not review: ${reason}; calls ran without review.`);
+    }
+    for (const { level, text, callId } of advice) {
+      const eventId = callId === undefined || agent.name === undefined ? callId : `${agent.name}:${callId}`;
+      emit({
+        kind: "advice",
+        level,
+        text,
+        ...(eventId === undefined ? {} : { callId: eventId }),
+        ...tagOf(agent),
+      });
+      if (level !== "blocker") continue;
+      for (const call of risky) {
+        if (callId !== undefined && call.id !== callId) continue;
+        const earlier = blockers.get(call.id);
+        blockers.set(call.id, earlier === undefined ? text : `${earlier} ${text}`);
+      }
+    }
+    return blockers;
   };
 
   /**
@@ -479,16 +598,34 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         }
         return text;
       }
+      const blockers = await consultAdvisor(agent, toolCalls);
+      if (halted()) return undefined;
       for (const call of toolCalls) {
-        keep(agent, await executeToolCall(agent, call));
+        // Folding the turn would also fold away the results of calls made next to it.
+        const refused =
+          call.name === "rewind" && toolCalls.length > 1
+            ? "Call rewind alone, in a message with no other tool calls."
+            : undefined;
+        keep(agent, await executeToolCall(agent, call, blockers.get(call.id), refused));
         if (halted()) return undefined;
+      }
+      // Only the main agent has the rewind tool; a helper's turn must not take its pending report.
+      const folded = agent.name === undefined ? rewindReport : undefined;
+      if (agent.name === undefined) rewindReport = undefined;
+      const rewound = folded === undefined ? undefined : rewoundMessages(agent.messages, folded);
+      if (rewound !== undefined) {
+        agent.messages = rewound.messages;
+        // The exploration that filled the context is gone; a compaction it called for is not needed.
+        agent.compactFrom = undefined;
+        sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
+        emit({ kind: "compacted", messages: rewound.removed, tokens });
       }
     }
     report(
       agent,
       agent.name === undefined
-        ? `Stopped after ${MAX_CALLS_PER_TURN} model calls in one turn. Send a follow-up to let it continue.`
-        : `Stopped after ${MAX_HELPER_CALLS} model calls without an answer.`,
+        ? `Stopped after ${agent.maxCalls} model calls in one turn. Send a follow-up to let it continue.`
+        : `Stopped after ${agent.maxCalls} model calls without an answer.`,
     );
     return undefined;
   };
@@ -507,13 +644,20 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     read: [...TOOLS.filter((tool) => tool.tier === "read"), loadSkill],
     write: [...TOOLS, loadSkill],
   };
+  /** The tools the turn's profile allows (all without a list); `ask` always stays. */
+  const allowed = (tools: readonly HarnessTool[]): readonly HarnessTool[] => {
+    const names = controls?.profile?.tools;
+    if (names === undefined) return tools;
+    return tools.filter((tool) => tool.definition.name === "ask" || names.includes(tool.definition.name));
+  };
 
   const runHelper = async (task: HelperTask, write: boolean): Promise<string> => {
     const helper: Agent = {
       name: task.name,
       system: helperPrompt(cwd, new Date(), await prepare(), { name: task.name, write }),
       messages: [{ role: "user", content: task.prompt, timestamp: Date.now() }],
-      tools: write ? helperTools.write : helperTools.read,
+      // A helper may not do what the turn's profile keeps from the main agent.
+      tools: allowed(write ? helperTools.write : helperTools.read),
       maxCalls: MAX_HELPER_CALLS,
     };
     const answer = await runTurn(helper);
@@ -522,20 +666,60 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return answer === "" ? "The helper ended without writing an answer." : answer;
   };
 
+  /** The notes go last in the system prompt, so the stable part before them stays in prompt caches. */
+  const showNotes = (): void => {
+    main.system = [mainSystem, ...notesSection(notebookText)].join("\n");
+  };
+  const notebook: Notebook = {
+    read: () => notebookText,
+    write(text) {
+      notebookText = text;
+      showNotes();
+      sink.conversation?.({ kind: "notes", text });
+    },
+  };
+
   const todo = createTodo((items) => emit({ kind: "todo", items: [...items] }));
+  /** Every tool of the main agent; a turn's profile may narrow them (`allowed`). */
+  const mainTools: readonly HarnessTool[] = [
+    ...TOOLS,
+    ...(session.devices ? deviceTools(session.devices) : []),
+    ...(session.jira ? jiraTools(session.jira) : []),
+    todo.tool,
+    askTool(askQuestion),
+    taskTool(runHelper),
+    loadSkill,
+    notesTool(notebook),
+    rewindTool((report) => {
+      rewindReport = report;
+    }),
+    ...(session.memory ? [memoryTool(session.memory)] : []),
+  ];
   const main: Agent = {
     system: "",
     messages: [...(session.history ?? [])],
-    tools: [
-      ...TOOLS,
-      ...(session.devices ? deviceTools(session.devices) : []),
-      ...(session.jira ? jiraTools(session.jira) : []),
-      todo.tool,
-      askTool(askQuestion),
-      taskTool(runHelper),
-      loadSkill,
-    ],
+    tools: mainTools,
     maxCalls: MAX_CALLS_PER_TURN,
+  };
+
+  /** Applies the turn's controls: its profile's model, tools, call cap and instructions. */
+  const startTurn = (context: PromptContext, profile: AgentProfile | undefined): void => {
+    turnModel = profile?.model !== undefined && profile.model !== model ? profile.model : undefined;
+    modelReason = turnModel === undefined ? undefined : `Agent profile "${profile?.name}".`;
+    prewalked = false;
+    advisorFailed = false;
+    rewindReport = undefined;
+    main.tools = allowed(mainTools);
+    main.maxCalls = profile?.maxCalls ?? MAX_CALLS_PER_TURN;
+    const tools = main.tools.map((tool) => tool.definition.name);
+    mainSystem = [
+      (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
+      ...(session.devices ? DEVICE_RULES : []),
+      ...(session.jira ? JIRA_RULES : []),
+      ...(session.context ? ["", session.context] : []),
+      ...profileSection(profile),
+    ].join("\n");
+    showNotes();
   };
 
   /** Ends a turn: when it changed files, its checkpoint goes out so the user can undo them. */
@@ -557,26 +741,20 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // A message sent right after an undo must see the restored files.
       await undoing;
       const context = await prepare();
-      if (main.system === "") {
-        const base = (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, new Date(), context);
-        main.system = [
-          base,
-          ...(session.devices ? DEVICE_RULES : []),
-          ...(session.jira ? JIRA_RULES : []),
-          ...(session.context ? ["", session.context] : []),
-        ].join("\n");
-      }
       for (let next = inbox.shift(); next !== undefined && !halted(); next = inbox.shift()) {
         turn++;
-        controls = next.controls;
+        controls = next.controls ?? session.controls;
+        startTurn(context, controls?.profile);
         const { text } = next;
-        const content = notes.length > 0 ? `${notes.splice(0).join("\n")}\n\n${text}` : text;
+        const content = notices.length > 0 ? `${notices.splice(0).join("\n")}\n\n${text}` : text;
         // A turn stopped mid-tools (or a replayed history) may leave calls without results.
         main.messages = closeOpenToolCalls(main.messages);
         keep(main, { role: "user", content, timestamp: Date.now() });
         try {
           await runTurn(main);
         } finally {
+          // A profile's model and a prewalk hand-off last one turn; setModel's choice is the default.
+          turnModel = undefined;
           await closeTurn();
         }
       }
@@ -630,7 +808,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const undone = await undoingNow;
       for (const checkpoint of undone) emit({ kind: "checkpoint_undone", checkpointId: checkpoint.id });
       const files = [...new Set(undone.flatMap((checkpoint) => checkpoint.files.map((file) => file.path)))];
-      notes.push(
+      notices.push(
         `[The user undid your earlier file changes: ${files.join(", ")} are back as they were before. ` +
           "Read them again before relying on what you saw.]",
       );
@@ -656,10 +834,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       model = next.trim();
       accountId = nextAccount;
       modelOk = MODEL_REF.test(model);
-      windowSize = undefined;
     },
     note(text) {
-      notes.push(text);
+      notices.push(text);
     },
     async stop() {
       if (ended || stopping) {
@@ -679,30 +856,36 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 }
 
 /**
- * The conversation a resumed run goes on with: the changes its agent reported (`sink.context`), or for a
- * run from before those were kept, its messages as plain text.
+ * What a resumed run's agent reported (`sink.context`) as stored items, or for a run from before those
+ * were kept, its messages as plain text.
  */
-function resumedHistory(resume: RunResume | undefined): Message[] {
+function resumedItems(resume: RunResume | undefined): ChatHistoryItem[] {
   if (resume === undefined) return [];
   if (resume.context.length > 0) {
-    return toModelMessages(resume.context.map((payload) => ({ role: "context", text: "", at: "", payload })));
+    return resume.context.map((payload) => ({ role: "context", text: "", at: "", payload }));
   }
   const at = new Date().toISOString();
-  return toModelMessages(resume.transcript.map((message) => ({ ...message, at })));
+  return resume.transcript.map((message) => ({ ...message, at }));
 }
 
 /** What a run of the cockpit engine gets beyond its folder and model, decided by the service per run. */
-export type RunExtras = Pick<AgentStart, "jira">;
+export type RunExtras = Pick<AgentStart, "jira" | "memory" | "controls">;
 
-/** `extras` is asked once per run, as it starts (a resumed run too); the service uses it for Jira's tools. */
+/**
+ * `extras` is asked once per run, as it starts (a resumed run too); the service uses it for Jira's tools,
+ * the user's memory and the run's profile and approval mode.
+ */
 export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExtras): Engine {
   return {
     id: "cockpit",
     label: "cockpit",
     // Accounts are checked per model call; a run without a usable account reports it as an error.
     available: async () => ({ ok: true }),
-    start: (run, sink) =>
-      startAgent(
+    start: (run, sink) => {
+      const items = resumedItems(run.resume);
+      const notes = notesFrom(items);
+      const { jira, memory, controls } = extras?.(run) ?? {};
+      return startAgent(
         llm,
         {
           sessionId: run.runId,
@@ -711,9 +894,12 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
           accountId: run.accountId,
           mode: "run",
           prompt: run.prompt,
-          history: resumedHistory(run.resume),
+          history: toModelMessages(items),
           turns: run.resume?.turns ?? 0,
-          ...extras?.(run),
+          ...(notes === undefined ? {} : { notes }),
+          ...(jira === undefined ? {} : { jira }),
+          ...(memory === undefined ? {} : { memory }),
+          ...(controls === undefined ? {} : { controls }),
         },
         {
           emit: (event) => sink.emit(event),
@@ -721,6 +907,7 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
           // The service stores the conversation for the run, so a later agent can go on with it.
           conversation: (change) => sink.context?.(change),
         },
-      ),
+      );
+    },
   };
 }

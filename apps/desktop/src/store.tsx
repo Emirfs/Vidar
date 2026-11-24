@@ -32,6 +32,8 @@ export type Request = WithoutId<ClientRequest>;
 
 /** A call's event, delivered only to the window that started the call. */
 export type CallEventMessage = Extract<ServiceMessage, { type: "call_event" }>;
+/** The agent profiles of one folder (`agent_profiles`), the folder canonical. */
+export type AgentProfiles = Omit<Extract<ServiceMessage, { type: "agent_profiles" }>, "type">;
 
 export interface ServiceStore {
   connection: Connection;
@@ -51,6 +53,13 @@ export interface ServiceStore {
   ledger?: LedgerReport;
   /** Recent events of each ESP device since this window connected, newest last (heartbeats included). */
   deviceEvents: ReadonlyMap<string, readonly DeviceEvent[]>;
+  /** The latest `agent_profiles` answer for each folder this window asked about, by canonical folder. */
+  agentProfiles: ReadonlyMap<string, AgentProfiles>;
+  /**
+   * Asks for the profiles of `cwd` (home when absent); resolves with the canonical folder its answer is
+   * kept under in `agentProfiles`, or the reason it could not be read.
+   */
+  listProfiles(cwd?: string): Promise<{ cwd: string } | { error: string }>;
   request(request: Request): Promise<Ack>;
   /** Loads a run's history once and keeps it current from then on. */
   openRun(runId: string): void;
@@ -112,10 +121,13 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
   const [ledger, setLedger] = useState<LedgerReport>();
   const [deviceEvents, setDeviceEvents] = useState<ReadonlyMap<string, readonly DeviceEvent[]>>(new Map());
+  const [agentProfiles, setAgentProfiles] = useState<ReadonlyMap<string, AgentProfiles>>(new Map());
   const [generation, setGeneration] = useState(0);
 
   const socket = useRef<WebSocket | undefined>(undefined);
   const lastStatus = useRef<ServiceStatus | undefined>(undefined);
+  /** The folder of the last `agent_profiles` answer: it arrives just before the ack of its request. */
+  const lastProfiles = useRef<string | undefined>(undefined);
   const pending = useRef(new Map<string, (ack: Ack) => void>());
   /** Runs the UI has opened; their history is re-fetched after every reconnect. */
   const opened = useRef(new Set<string>());
@@ -272,6 +284,12 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
               ]),
             );
             break;
+          case "agent_profiles": {
+            const { type: _type, ...answer } = message;
+            lastProfiles.current = answer.cwd;
+            setAgentProfiles((map) => new Map(map).set(answer.cwd, answer));
+            break;
+          }
           case "layout_template":
             downloadJson(`${message.name}.cockpit-layout.json`, {
               name: message.name,
@@ -337,6 +355,17 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
     [request],
   );
 
+  const listProfiles = useCallback(
+    async (cwd?: string) => {
+      const ack = await request({ type: "agent_profiles_list", ...(cwd ? { cwd } : {}) });
+      const answered = lastProfiles.current;
+      if (!ack.ok || answered === undefined)
+        return { error: ack.error ?? "The profiles could not be listed." };
+      return { cwd: answered };
+    },
+    [request],
+  );
+
   const reconnect = useCallback(() => setGeneration((value) => value + 1), []);
 
   const onCallEvent = useCallback((listener: (message: CallEventMessage) => void) => {
@@ -359,6 +388,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         logins,
         ledger,
         deviceEvents,
+        agentProfiles,
+        listProfiles,
         request,
         openRun,
         openChat,
