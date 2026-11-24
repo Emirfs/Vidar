@@ -363,7 +363,7 @@ export const editTool: HarnessTool = {
       additionalProperties: false,
     },
   },
-  needsApproval: true,
+  tier: "write",
   async prepare(args, { root, beforeWrite }) {
     const path = await resolveInProject(root, stringArg(args, "path"));
     const shown = displayPath(root, path);

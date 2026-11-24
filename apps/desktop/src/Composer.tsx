@@ -1,124 +1,321 @@
 /**
  * The message box of every conversation: the start screen, a chat and an agent run. Text, voice input,
- * chips (folder, model, mode) and Send, which becomes Stop while the agent's turn is in progress.
+ * conversation settings (model, agent profile, thinking, approvals) and Send, which becomes Stop while the
+ * agent's turn is in progress.
  */
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type AgentProfileView,
+  ApprovalMode,
+  type ChatControls,
+  type QuickAction,
+  type ThinkingEffort,
+} from "@cockpit/protocol";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MicIcon, PhoneIcon, SparkIcon, StopIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
+import { useNav } from "./nav.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
-import { type Ack, type Request, useStore } from "./store.tsx";
+import { type Ack, type AgentProfiles, type Request, useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 import { useRecorder } from "./voice.ts";
 
 /** The model the last chat was started or continued with, offered first for a new chat. */
 export const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
+const APPROVALS_KEY = "cockpit.chatApprovals";
+const THINKING_KEY = "cockpit.chatThinking";
+const THINKING_LABEL: Record<ThinkingEffort, string> = { low: "Low", medium: "Medium", high: "High" };
+/** omp's approval modes, in omp's order from strictest. */
+const APPROVAL_MODES: { id: ApprovalMode; label: string; hint: string }[] = [
+  { id: "always-ask", label: "Always ask", hint: "Reads run; every change and command asks" },
+  { id: "write", label: "Write", hint: "File changes run; commands, devices and Jira ask" },
+  { id: "yolo", label: "YOLO", hint: "Everything runs without asking" },
+];
+
+interface ModelChoice {
+  model: string;
+  accountId: string;
+}
+
+/** A composer on screen, as the palette reaches it. */
+interface ComposerTarget {
+  insert(text: string, send: boolean): void;
+}
+/** Composers on screen, the one focused last first. */
+const composers: ComposerTarget[] = [];
+/** A quick action asked for while no composer was on screen; the next one to appear takes it. */
+let waiting: { text: string; send: boolean } | undefined;
 
 /**
- * The model chip: the model's name (and the account, when one is chosen), opening a searchable list grouped
- * by provider with the last used model first. A model the accounts no longer offer stays visible as
- * unavailable; a provider whose every account needs a login or is rate-limited is marked. When the model's
- * provider has more than one account, the account choice sits under the list.
+ * Puts a quick action's text into the message box focused last, and sends it when `send` says so. Returns
+ * false when no message box is on screen; the text then waits for the next one (open a conversation).
  */
-function ModelPicker({
-  value,
-  accountId,
-  onChange,
-  onAccount,
-}: {
-  value: string;
-  accountId: string;
-  onChange: (ref: string) => void;
-  onAccount: (accountId: string) => void;
-}) {
-  const { models, workspace } = useStore();
-  const accountsOf = (provider: string | undefined) =>
-    (workspace?.accounts ?? []).filter((a) => a.provider === provider);
-  const providerName = (id: string) => workspace?.providers.find((p) => p.id === id)?.name ?? id;
-  const now = new Date().toISOString();
-  /** Why a provider's models may not answer now, when every one of its accounts is held up. */
-  const held = (provider: string): string | undefined => {
-    const list = accountsOf(provider);
-    if (list.length === 0) return undefined;
-    if (list.every((a) => a.needsLogin)) return "Needs login";
-    if (list.every((a) => a.needsLogin || (a.limitedUntil !== undefined && a.limitedUntil > now)))
-      return "Rate-limited";
-    return undefined;
-  };
-  const current = models.find((m) => m.ref === value);
-  const accounts = accountsOf(current?.provider);
-  const account = accounts.find((a) => a.id === accountId);
-  const last = localStorage.getItem(LAST_CHAT_MODEL_KEY);
-  const radioName = useId();
+export function insertIntoComposer(text: string, send: boolean): boolean {
+  const target = composers[0];
+  if (target) {
+    target.insert(text, send);
+    return true;
+  }
+  waiting = { text, send };
+  return false;
+}
 
+/** Joins inserted text to a draft, on a line of its own when the draft has text already. */
+const joined = (draft: string, text: string) => (draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text);
+
+/** Quick actions (Settings › Workspace) in the composer's bar: picking one inserts its text. */
+function QuickActionPicker({
+  actions,
+  onPick,
+}: {
+  actions: readonly QuickAction[];
+  onPick: (action: QuickAction) => void;
+}) {
   return (
     <Picker
-      label="Model"
-      chip={
-        current ? (account ? `${current.name} · ${account.label}` : current.name) : value || "Pick a model"
-      }
-      chipTitle={current ? `${providerName(current.provider)} · ${current.name}` : "Pick a model"}
+      label="Insert quick action"
+      chip="Quick actions"
+      chipTitle="Insert a saved prompt (Settings › Workspace)"
       icon={<SparkIcon />}
-      placeholder="Search models"
-      current={value}
+      placeholder="Search quick actions"
+      emptyMessage="No quick action matches. Add them in Settings › Workspace."
+      options={(query) =>
+        actions
+          .map((a) => ({ id: a.id, label: a.title, hint: a.text.slice(0, 60), group: "Quick actions" }))
+          .filter((o) => matchesQuery(`${o.label} ${o.hint}`, query))
+      }
+      onPick={({ id }) => {
+        const action = actions.find((a) => a.id === id);
+        if (action) onPick(action);
+      }}
+    />
+  );
+}
+
+function ModelPicker({
+  model,
+  accountId,
+  onChange,
+}: ModelChoice & { onChange: (choice: ModelChoice) => void }) {
+  const { models, workspace } = useStore();
+  const current = models.find((m) => m.ref === model);
+  // A removed model still has a provider/modelId ref. Keep its scope visible so it can be replaced.
+  const provider = current?.provider ?? model.split("/")[0] ?? "";
+  const providerName = (id: string) => workspace?.providers.find((p) => p.id === id)?.name ?? id;
+  const accounts = workspace?.accounts.filter((a) => a.provider === provider) ?? [];
+  const account = accounts.find((a) => a.id === accountId);
+  const now = new Date().toISOString();
+  const accountStatus = (a: (typeof accounts)[number]) =>
+    a.needsLogin ? "Needs login" : a.limitedUntil && a.limitedUntil > now ? "Rate-limited" : "";
+  const held = (id: string) => {
+    const list = id === provider ? accounts : (workspace?.accounts.filter((a) => a.provider === id) ?? []);
+    if (list.length && list.every((a) => a.needsLogin)) return "Needs login";
+    return list.length && list.every(accountStatus) ? "Rate-limited" : "";
+  };
+  const last = localStorage.getItem(LAST_CHAT_MODEL_KEY);
+
+  return (
+    <>
+      <Picker
+        label="Provider"
+        showLabel
+        chip={provider ? providerName(provider) : "Choose"}
+        placeholder="Search providers"
+        emptyMessage="Add a model account to choose a provider."
+        current={provider}
+        options={(query) => {
+          const ids = new Set(models.map((m) => m.provider));
+          const unavailable = provider && !ids.has(provider) ? provider : undefined;
+          if (unavailable) ids.add(unavailable);
+          return Array.from(ids)
+            .filter((id) => matchesQuery(`${providerName(id)} ${id}`, query))
+            .map((id) => ({
+              id,
+              label: providerName(id),
+              group: "Providers",
+              hint: id === unavailable ? "Unavailable" : held(id),
+              disabled: id === unavailable,
+            }));
+        }}
+        onPick={({ id }) => {
+          if (provider === id && current) return;
+          const next =
+            models.find((m) => m.provider === id && m.ref === last) ?? models.find((m) => m.provider === id);
+          if (next) onChange({ model: next.ref, accountId: id === provider && account ? account.id : "" });
+        }}
+      />
+      <Picker
+        label="Model"
+        showLabel
+        chip={current?.name ?? (model ? `${model} (unavailable)` : "Choose")}
+        placeholder="Search models"
+        emptyMessage="Choose a provider to see its models."
+        current={model}
+        options={(query) => {
+          const list: PickerOption[] = [];
+          if (model && !current && matchesQuery(model, query))
+            list.push({ id: model, label: model, group: "Chosen", hint: "Unavailable", disabled: true });
+          const hint = held(provider);
+          const group = providerName(provider);
+          for (const m of models) {
+            if (m.provider !== provider || !matchesQuery(`${m.name} ${m.id}`, query)) continue;
+            const option = { id: m.ref, label: m.name, group, hint };
+            if (m.ref === last) list.unshift({ ...option, group: "Last used" });
+            else list.push(option);
+          }
+          return list;
+        }}
+        onPick={({ id }) => onChange({ model: id, accountId: account?.id ?? "" })}
+      />
+      {provider && (
+        <Picker
+          label="Account"
+          showLabel
+          chip={account?.label ?? (accountId ? "Unavailable" : "Automatic")}
+          placeholder="Search accounts"
+          current={accountId}
+          options={(query) => {
+            const list: PickerOption[] = [
+              { id: "", label: "Automatic", hint: "Use provider rotation", group: "Account selection" },
+            ];
+            if (accountId && !account)
+              list.push({ id: accountId, label: "Unavailable account", group: "Chosen", disabled: true });
+            for (const a of accounts)
+              list.push({ id: a.id, label: a.label, hint: accountStatus(a), group: providerName(provider) });
+            return list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
+          }}
+          onPick={({ id }) => onChange({ model, accountId: id })}
+        />
+      )}
+    </>
+  );
+}
+
+/** A chat's per-turn controls; the choice is remembered for the next chats on this device. */
+function ControlPickers({
+  levels,
+  thinking,
+  approvals,
+  onThinking,
+  onApprovals,
+}: {
+  levels: readonly ThinkingEffort[];
+  thinking: ThinkingEffort | undefined;
+  approvals: ChatControls["approvals"];
+  onThinking: (next: ThinkingEffort | undefined) => void;
+  onApprovals: (next: ChatControls["approvals"]) => void;
+}) {
+  return (
+    <>
+      {levels.length > 0 && (
+        <Picker
+          label="Thinking"
+          showLabel
+          chip={thinking ? THINKING_LABEL[thinking] : "Auto"}
+          placeholder="Search thinking levels"
+          current={thinking ?? ""}
+          options={(query) =>
+            [
+              { id: "", label: "Auto", hint: "The model's default", group: "Thinking" },
+              ...levels.map((level) => ({ id: level, label: THINKING_LABEL[level], group: "Thinking" })),
+            ].filter((o) => matchesQuery(o.label, query))
+          }
+          onPick={({ id }) => onThinking(levels.find((level) => level === id))}
+        />
+      )}
+      <Picker
+        label="Approvals"
+        showLabel
+        chip={APPROVAL_MODES.find((m) => m.id === approvals)?.label ?? approvals}
+        placeholder="Search approval modes"
+        current={approvals}
+        options={(query) =>
+          APPROVAL_MODES.map((m) => ({ ...m, group: "Approvals" })).filter((o) =>
+            matchesQuery(`${o.label} ${o.hint}`, query),
+          )
+        }
+        onPick={({ id }) => onApprovals(ApprovalMode.parse(id))}
+      />
+    </>
+  );
+}
+
+/** How long the folder must stay as typed before its profiles are asked for. */
+const PROFILE_LIST_DELAY_MS = 300;
+
+/** The Profile picker's option that opens Settings › Workspace, where the owner edits profiles. */
+const MANAGE = "manage";
+
+/**
+ * The agent profile for the next turns: "None" or one of the folder's profiles. Files that are not valid
+ * profiles are listed, disabled, with why; the owner also gets "Manage profiles…" (Settings › Workspace).
+ */
+function ProfilePicker({
+  listed,
+  problem,
+  profile,
+  onPick,
+}: {
+  listed: AgentProfiles | undefined;
+  /** Why the folder's profiles could not be listed (a folder that does not exist yet). */
+  problem: string | undefined;
+  profile: string | undefined;
+  onPick: (profile: AgentProfileView | undefined) => void;
+}) {
+  const { workspace } = useStore();
+  const { open } = useNav();
+  const owner = (workspace?.team.me.role ?? "owner") === "owner";
+  const profiles = listed?.profiles ?? [];
+  const known = profiles.some((p) => p.name === profile);
+  return (
+    <Picker
+      label="Profile"
+      showLabel
+      chip={profile === undefined ? "None" : known ? profile : `${profile} (not in this folder)`}
+      chipTitle="An agent profile: its instructions, model, tools and limits for this conversation"
+      placeholder="Search profiles"
+      emptyMessage={problem ?? "No profile matches."}
+      current={profile === undefined ? "none" : `profile:${profile}`}
       options={(query) => {
-        const list: PickerOption[] = [];
-        if (value && !current)
+        // Every id is prefixed, so no profile name can be taken for another option.
+        const list: PickerOption[] = [
+          { id: "none", label: "None", hint: "The agent as it is", group: "Profiles" },
+          ...profiles.map((p) => ({
+            id: `profile:${p.name}`,
+            label: p.name,
+            hint: p.description ?? (p.source === "project" ? "This folder's" : "Yours"),
+            group: "Profiles",
+          })),
+        ];
+        if (profile !== undefined && !known)
           list.push({
-            id: `gone:${value}`,
-            value,
-            label: value,
-            hint: "Unavailable",
+            id: `profile:${profile}`,
+            label: profile,
+            hint: "Not in this folder",
             group: "Chosen",
             disabled: true,
           });
-        const lastModel = models.find((m) => m.ref === last);
-        if (lastModel)
+        for (const p of listed?.problems ?? [])
           list.push({
-            id: `last:${lastModel.ref}`,
-            value: lastModel.ref,
-            label: lastModel.name,
-            hint: held(lastModel.provider) ?? providerName(lastModel.provider),
-            group: "Last used",
+            id: `problem:${p.path}`,
+            label: p.path.split(/[\\/]/).at(-1) ?? p.path,
+            hint: p.error,
+            group: "Files with problems",
+            disabled: true,
           });
-        for (const model of models)
-          list.push({
-            id: model.ref,
-            value: model.ref,
-            label: model.name,
-            ...(held(model.provider) ? { hint: held(model.provider) } : {}),
-            group: providerName(model.provider),
+        const shown = list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
+        if (owner)
+          shown.push({
+            id: MANAGE,
+            label: "Manage profiles…",
+            hint: "Settings › Workspace",
+            group: "Settings",
           });
-        const typed = query.trim();
-        return typed ? list.filter((o) => matchesQuery(`${o.label} ${o.group} ${o.value}`, typed)) : list;
+        return shown;
       }}
-      onPick={(option) => {
-        if (option.value && option.value !== value) onChange(option.value);
+      onPick={({ id }) => {
+        if (id === MANAGE) open({ page: "workspace" }, "here");
+        else onPick(profiles.find((p) => `profile:${p.name}` === id));
       }}
-      footer={(close) =>
-        accounts.length > 1 && (
-          <fieldset className="picker-accounts">
-            <legend>Account for {providerName(current?.provider ?? "")}</legend>
-            {[{ id: "", label: "Any account" }, ...accounts].map((a) => (
-              <label key={a.id || "any"} className="chip chip-choice">
-                <input
-                  type="radio"
-                  className="visually-hidden"
-                  name={radioName}
-                  checked={accountId === a.id}
-                  onChange={() => onAccount(a.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      close();
-                    }
-                  }}
-                />
-                {a.label}
-              </label>
-            ))}
-          </fieldset>
-        )
-      }
     />
   );
 }
@@ -127,11 +324,13 @@ export function Composer({
   initialModel = "",
   initialAccountId = "",
   withModel = true,
+  withControls = false,
   busy = false,
   stop,
   modes,
   leading,
   placeholder,
+  profileFolder,
   onSend,
   onSent,
   onCall,
@@ -152,16 +351,59 @@ export function Composer({
   /** Chips shown first in the bar, before the model, e.g. the folder. */
   leading?: ReactNode;
   placeholder: string;
-  /** Builds the request for the text and the chosen model and account; the composer clears on success. */
-  onSend: (text: string, model: string, accountId: string) => Request;
+  /**
+   * Shows the Profile picker with the agent profiles of this folder, as typed (home when empty); the
+   * chosen one goes into `controls.profile`.
+   */
+  profileFolder?: string;
+  /** Builds the request for the text and the chosen model, account and controls; the composer clears on success. */
+  onSend: (text: string, model: string, accountId: string, controls: ChatControls) => Request;
   onSent?: (ack: Ack) => void;
   /** Starts a call with the agent (chats only). */
   onCall?: () => void;
+  /** Thinking and approval choices for the next turn (chats only). */
+  withControls?: boolean;
 }) {
-  const { request } = useStore();
+  const { request, models, workspace, agentProfiles, listProfiles } = useStore();
   const [text, setText] = useState("");
-  const [model, setModel] = useState(initialModel);
-  const [accountId, setAccountId] = useState(initialAccountId);
+  const [choice, setChoice] = useState<ModelChoice>();
+  const model = choice?.model ?? initialModel;
+  const accountId = choice?.accountId ?? initialAccountId;
+  // Once the service reflects a choice, follow subsequent changes from other clients again.
+  if (choice && choice.model === initialModel && choice.accountId === initialAccountId) setChoice(undefined);
+  const [approvals, setApprovals] = useState<ApprovalMode>(
+    () => ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo",
+  );
+  const [thinkingChoice, setThinkingChoice] = useState(() => localStorage.getItem(THINKING_KEY) ?? "");
+  const [profile, setProfile] = useState<string>();
+  /** The canonical folder whose listing the picker shows, or why the typed folder has none. */
+  const [profiles, setProfiles] = useState<{ cwd: string } | { error: string }>();
+  useEffect(() => {
+    if (profileFolder === undefined) return;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void listProfiles(profileFolder.trim() || undefined).then((result) => {
+        if (live) setProfiles(result);
+      });
+    }, PROFILE_LIST_DELAY_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [profileFolder, listProfiles]);
+  const listed = profiles && "cwd" in profiles ? agentProfiles.get(profiles.cwd) : undefined;
+  const pickProfile = (picked: AgentProfileView | undefined) => {
+    setProfile(picked?.name);
+    // A profile brings its own approvals and thinking; None goes back to what this device prefers.
+    setApprovals(
+      picked
+        ? (picked.approvals ?? approvals)
+        : (ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo"),
+    );
+    setThinkingChoice(
+      picked ? (picked.thinking ?? thinkingChoice) : (localStorage.getItem(THINKING_KEY) ?? ""),
+    );
+  };
   const textRef = useRef<HTMLTextAreaElement>(null);
   const recorder = useRecorder((heard) => {
     setText((now) => (now.trim() ? `${now.trimEnd()} ${heard}` : heard));
@@ -169,14 +411,35 @@ export function Composer({
   });
 
   const send = useAction(
-    () => request(onSend(text.trim(), model, accountId)),
+    () => request(onSend(text.trim(), model, accountId, controls)),
     (ack) => {
-      setText("");
-      if (model) localStorage.setItem(LAST_CHAT_MODEL_KEY, model);
+      setText((draft) => (draft === text ? "" : draft));
+      if (withModel && model) localStorage.setItem(LAST_CHAT_MODEL_KEY, model);
       onSent?.(ack);
     },
   );
   const halt = useAction((req: Request) => request(req));
+
+  // A quick action from the palette or the picker; `sendSoon` sends it once the text is in place.
+  const [sendSoon, setSendSoon] = useState(false);
+  const target = useRef<ComposerTarget>({
+    insert: (inserted, andSend) => {
+      setText((draft) => joined(draft, inserted));
+      if (andSend) setSendSoon(true);
+      textRef.current?.focus();
+    },
+  });
+  useEffect(() => {
+    const self = target.current;
+    composers.push(self);
+    if (waiting) {
+      self.insert(waiting.text, waiting.send);
+      waiting = undefined;
+    }
+    return () => {
+      composers.splice(composers.indexOf(self), 1);
+    };
+  }, []);
 
   // Grows with its text up to a cap, like chat apps.
   // biome-ignore lint/correctness/useExhaustiveDependencies: measure on every text change.
@@ -187,11 +450,34 @@ export function Composer({
     area.style.height = `${Math.min(area.scrollHeight, 240)}px`;
   }, [text]);
 
-  const canSend = Boolean(text.trim() && (model || !withModel) && !busy && !send.busy);
+  const selectedModel = withModel ? models.find((m) => m.ref === model) : undefined;
+  const levels = selectedModel?.thinkingLevels ?? [];
+  // A level the newly picked model lacks falls back to Auto without forgetting the preference.
+  const thinking = levels.find((level) => level === thinkingChoice);
+  const chosenProfile = profileFolder === undefined ? undefined : profile;
+  const controls: ChatControls = {
+    approvals,
+    ...(thinking ? { thinking } : {}),
+    ...(chosenProfile ? { profile: chosenProfile } : {}),
+  };
+  const validChoice =
+    !withModel ||
+    (selectedModel &&
+      (!accountId ||
+        workspace?.accounts.some((a) => a.id === accountId && a.provider === selectedModel.provider)));
+  const canSend = Boolean(text.trim() && validChoice && !busy && !send.busy);
   const submit = () => {
     if (canSend) void send.trigger();
   };
   const error = send.error ?? halt.error ?? recorder.error;
+  // One try: when the turn is busy or no model is chosen yet, the text stays in the box to send by hand.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fires when a quick action asks to be sent.
+  useEffect(() => {
+    if (!sendSoon) return;
+    setSendSoon(false);
+    submit();
+  }, [sendSoon]);
+  const quickActions = workspace?.quickActions ?? [];
 
   return (
     <form
@@ -208,6 +494,11 @@ export function Composer({
         placeholder={placeholder}
         aria-label="Message"
         onChange={(event) => setText(event.target.value)}
+        onFocus={() => {
+          // The palette's quick actions go to the message box used last.
+          composers.splice(composers.indexOf(target.current), 1);
+          composers.unshift(target.current);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -218,15 +509,35 @@ export function Composer({
       {modes}
       <div className="chat-composer-bar">
         {leading}
-        {withModel && (
-          <ModelPicker
-            value={model}
-            accountId={accountId}
-            onChange={(ref) => {
-              setModel(ref);
-              setAccountId("");
+        {quickActions.length > 0 && (
+          <QuickActionPicker
+            actions={quickActions}
+            onPick={(action) => target.current.insert(action.text, false)}
+          />
+        )}
+        {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
+        {profileFolder !== undefined && (
+          <ProfilePicker
+            listed={listed}
+            problem={profiles && "error" in profiles ? profiles.error : undefined}
+            profile={profile}
+            onPick={pickProfile}
+          />
+        )}
+        {withControls && (
+          <ControlPickers
+            levels={levels}
+            thinking={thinking}
+            approvals={approvals}
+            onThinking={(next) => {
+              setThinkingChoice(next ?? "");
+              if (next) localStorage.setItem(THINKING_KEY, next);
+              else localStorage.removeItem(THINKING_KEY);
             }}
-            onAccount={setAccountId}
+            onApprovals={(next) => {
+              setApprovals(next);
+              localStorage.setItem(APPROVALS_KEY, next);
+            }}
           />
         )}
         {error && (

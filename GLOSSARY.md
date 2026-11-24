@@ -44,6 +44,14 @@ _Avoid_: execution, trigger (a trigger is what makes it fire)
 The list of things waiting for the user: task results, schedule results, approvals and questions not answered yet, budget alerts. Each item is unread until opened or marked read, and stays until archived; an answered approval leaves by itself.
 _Avoid_: notifications, feed
 
+**Jira task**:
+A task that mirrors a Jira issue assigned to the owner, kept in step by the sync. Jira owns its title, description, priority and status; its folder, engine, model and labels are cockpit's. It shows the issue key as a chip and stays on the board, marked "no longer assigned", once the issue leaves the synced scope (ADR 0019).
+_Avoid_: ticket, Jira card, issue (the issue is Jira's; the task is cockpit's copy)
+
+**Transition**:
+A move Jira allows from an issue's current status to another ("Start progress", "Resolve"). A Jira task changes status only through one; dropping it on a column applies the one transition into that column, asks when there are several, and refuses when there is none.
+_Avoid_: status change, workflow step
+
 ## Agents
 
 **Engine**:
@@ -74,7 +82,7 @@ The tabs and the tree of panes in each; kept by the service and shared by every 
 _Avoid_: session, arrangement
 
 **Settings**:
-The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Schedules, Projects, Spend, Remote access, Team, Appearance. Each is a settings section: still its own page in the layout, shown beside the list of sections.
+The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Jira, Schedules, Projects, Spend, Remote access, Team, Workspace, Appearance. Each is a settings section: still its own page in the layout, shown beside the list of sections.
 _Avoid_: options, admin; preferences (those are one user's own look and keys, the Appearance section)
 
 **Preferences**:
@@ -100,6 +108,70 @@ _Avoid_: thread, conversation (as the feature's name), session
 **Approval**:
 A run's or chat's request for the user to allow an action before its agent continues.
 _Avoid_: permission prompt, confirmation
+
+**Approval mode**:
+omp's approval modes, chosen per chat message in the composer: Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default). Which calls ask follows the tool's tier.
+_Avoid_: auto mode, trust mode
+
+**Tier**:
+What a tool call can do, as omp grades it: read (changes nothing), write (changes files in the folder), exec (runs code or acts outside the folder: shell, devices, Jira).
+_Avoid_: risk level, permission level
+
+**Thinking**:
+How hard a reasoning model thinks in one chat turn: Auto (the model's default) or an effort the model accepts (low, medium, high).
+_Avoid_: reasoning budget (as the setting's name)
+
+**Agent profile**:
+A Markdown file in a project's or the user's `.cockpit/agents` folder that shapes a turn: extra instructions, model, approval mode, thinking, allowed tools, a call cap, an advisor and a prewalk model. The project's hides the user's of the same name.
+_Avoid_: persona, preset, mode (a mode is a chip on the start screen)
+
+**Context notes**:
+The agent's own small notebook for a conversation, shown to the model on every call so compaction never drops it.
+_Avoid_: scratchpad, memory (memory lasts across conversations)
+
+**Rewind**:
+The agent folding the exploration of the current turn into a short report it keeps instead of every step.
+_Avoid_: undo (undo puts files back), compaction (compaction summarises older turns)
+
+**Memory**:
+Facts the agent keeps for one user across all chats and runs through its `memory` tool; the user can see and delete them in Settings › Workspace.
+_Avoid_: notes (notes belong to one conversation), memory entry (a sourced record the user saves and recalls), knowledge base
+
+**Memory entry**:
+A sourced record (title, text, source, optionally a project and an expiry) a user saves in the app and recalls into a message; kept with full-text search in `memory_items`, offered to the team only through the team pool. Not what the agent's `memory` tool keeps.
+_Avoid_: memory (the agent's own facts), note
+
+**Notebook**:
+One user's private, revision-checked text in the app, saved with `notebook_save`; a stale revision is refused, never overwritten.
+_Avoid_: context notes (the agent's notebook inside one conversation)
+
+**Advisor**:
+A second model that reviews the agent's file changes and commands before they run; a blocker from it makes the call wait for approval.
+_Avoid_: reviewer (a review is a board column), watchdog
+
+**Prewalk**:
+Handing a turn from the planning model to a cheaper model at its first file change.
+_Avoid_: fallback (a fallback follows a budget), downgrade
+
+**Helper agent**:
+An agent the `task` tool starts for a piece of independent work; listed under its conversation while it works and for a short while after.
+_Avoid_: subagent (in the UI), worker (a worker is a second PC)
+
+**Failure class**:
+Why a turn failed, grouped by how the user fixes it: auth, limit, timeout, provider, runtime, agent or other. Timeout and provider failures get one automatic retry.
+_Avoid_: error type, error code
+
+**Quick action**:
+A saved prompt offered in the composer and the command palette; personal, or shared with the team.
+_Avoid_: snippet, template (a template is a layout)
+
+**Layout template / layout snapshot**:
+A template is a layout the user saved under a name, to apply or export later. A snapshot is one of the last layouts the service kept by itself, to put back a lost or broken one.
+_Avoid_: preset, backup
+
+**Notice**:
+A desktop notification raised when one of your conversations starts waiting, finishes a turn or fails while cockpit is in the background.
+_Avoid_: alert (an alert is a budget crossing), toast
 
 **Raw drawer**:
 The opt-in panel that shows a run's raw process or terminal output.

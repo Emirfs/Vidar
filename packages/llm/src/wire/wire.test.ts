@@ -6,11 +6,11 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { ModelSpec, WireApi } from "../catalog.ts";
 import { classifyFailure } from "../failures.ts";
 import type { AssistantMessage, AssistantMessageEvent, Context } from "../messages.ts";
-import { streamAnthropic } from "./anthropic.ts";
+import { anthropicBody, streamAnthropic } from "./anthropic.ts";
 import type { WireRequest } from "./common.ts";
-import { streamGemini } from "./google.ts";
-import { streamCompletions } from "./openai-completions.ts";
-import { streamResponses } from "./openai-responses.ts";
+import { geminiBody, streamGemini } from "./google.ts";
+import { completionsBody, streamCompletions } from "./openai-completions.ts";
+import { responsesBody, streamResponses } from "./openai-responses.ts";
 import { readSse } from "./sse.ts";
 
 interface Reply {
@@ -777,5 +777,58 @@ describe("Google Gemini", () => {
     ];
     const { message } = await collect(streamGemini(request("google-generative-ai", { maxRetryDelayMs: 0 })));
     expect(classifyFailure(message, Date.now())).toMatchObject({ kind: "limit", retryAfterMs: 34_000 });
+  });
+});
+
+describe("thinking effort", () => {
+  const thinking = (api: WireApi, provider: string, overrides: Partial<ModelSpec> = {}) =>
+    request(api, {
+      provider,
+      model: model(api, overrides),
+      context: { ...userContext(), thinking: "medium" },
+    });
+
+  test("each wire carries the effort in its own field", () => {
+    expect(responsesBody(thinking("openai-responses", "openai", { id: "gpt-5.4" })).reasoning).toEqual({
+      effort: "medium",
+    });
+    expect(completionsBody(thinking("openai-completions", "openrouter")).reasoning).toEqual({
+      effort: "medium",
+    });
+    expect(geminiBody(thinking("google-generative-ai", "google", { id: "gemini-2.5-pro" }))).toMatchObject({
+      generationConfig: { thinkingConfig: { thinkingBudget: 4096 } },
+    });
+    expect(anthropicBody(thinking("anthropic-messages", "anthropic", { id: "claude-opus-5" }))).toMatchObject(
+      {
+        thinking: { type: "adaptive" },
+        output_config: { effort: "medium" },
+      },
+    );
+  });
+
+  test("an older Claude gets a token budget below its output limit", () => {
+    const body = anthropicBody(
+      thinking("anthropic-messages", "openrouter", {
+        id: "anthropic/claude-opus-4.1:batch",
+        maxTokens: 2048,
+      }),
+    );
+    expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 2047 });
+    expect(body.max_tokens).toBe(2048);
+  });
+
+  test("an effort the destination does not accept is left out instead of failing the call", () => {
+    const pro = responsesBody(
+      request("openai-responses", {
+        provider: "openai",
+        model: model("openai-responses", { id: "gpt-5-pro" }),
+        context: { ...userContext(), thinking: "low" },
+      }),
+    );
+    expect(pro.reasoning).toBeUndefined();
+    expect(anthropicBody(thinking("anthropic-messages", "github-copilot")).thinking).toBeUndefined();
+    expect(
+      completionsBody(thinking("openai-completions", "openrouter", { reasoning: false })).reasoning,
+    ).toBeUndefined();
   });
 });

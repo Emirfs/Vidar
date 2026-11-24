@@ -2,6 +2,7 @@ import type {
   ChatMessage,
   ChatSummary,
   EngineId,
+  HelperView,
   PaneView,
   RunSummary,
   WorkspaceState,
@@ -35,6 +36,7 @@ import {
   type CardHost,
   EventCard,
   type EventIndex,
+  FailureHint,
   indexEvents,
   Plan,
   ThreadScroll,
@@ -236,7 +238,43 @@ function ChatListItem({
           {remove.error ?? rename.error}
         </span>
       )}
+      <HelperList helpers={chat.helpers} />
     </div>
+  );
+}
+
+const HELPER_STATUS = {
+  working: { mark: "working", label: "working" },
+  done: { mark: "idle", label: "done" },
+  failed: { mark: "failed", label: "failed" },
+} as const;
+
+/**
+ * A conversation's helper agents, indented under it while they work. Finished ones fade out over the
+ * time the service keeps listing them; a negative delay starts the fade where it already is.
+ */
+function HelperList({ helpers }: { helpers: readonly HelperView[] }) {
+  if (helpers.length === 0) return null;
+  const now = Date.now();
+  return (
+    <ul className="helper-list" aria-label="Helper agents">
+      {helpers.map((helper) => (
+        <li
+          key={`${helper.name}@${helper.startedAt}`}
+          className="helper-item"
+          data-status={helper.status}
+          style={
+            helper.endedAt === undefined
+              ? undefined
+              : { animationDelay: `-${Math.max(0, now - Date.parse(helper.endedAt))}ms` }
+          }
+        >
+          <StatusMark status={HELPER_STATUS[helper.status].mark} />
+          <span className="helper-name">{helper.name}</span>
+          <span className="helper-status">{HELPER_STATUS[helper.status].label}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -267,6 +305,7 @@ function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean
         {unseen && <span className="unseen-dot" title="New since you last looked" />}
       </button>
       <RowButtons view={target} entries={entries} />
+      <HelperList helpers={run.helpers} />
     </div>
   );
 }
@@ -422,6 +461,7 @@ function MessageView({
       return (
         <li className="timeline-error" role="alert">
           {message.text}
+          <FailureHint message={message.text} />
         </li>
       );
     case "note":
@@ -488,13 +528,16 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         busy={chat.status !== "idle"}
         stop={{ type: "chat_stop", chatId: chat.id }}
         leading={<FolderPicker value={folder} onChange={setFolder} />}
+        withControls
+        profileFolder={folder}
         placeholder="Reply…"
-        onSend={(text, model, accountId) => {
+        onSend={(text, model, accountId, controls) => {
           const cwd = folder.trim() || "~";
           return {
             type: "chat_send",
             chatId: chat.id,
             text,
+            controls,
             ...(model === chat.model ? {} : { model }),
             ...(accountId === (chat.accountId ?? "") ? {} : { accountId }),
             ...(cwd === folderLabel(chat.cwd, home) ? {} : { cwd }),
@@ -563,8 +606,8 @@ function ModeChips({ mode, onChange }: { mode: StartMode; onChange: (mode: Start
 }
 
 /**
- * The start screen. Like opening a terminal: type, and it starts. Chats and agents work in a folder (the
- * last one used, else home). No project has to exist first.
+ * A new chat uses the service's home folder unless the user chooses another.
+ * Agent runs remember their last folder independently.
  */
 export function NewConversation() {
   const { models, workspace } = useStore();
@@ -574,7 +617,8 @@ export function NewConversation() {
     const stored = localStorage.getItem(START_MODE_KEY);
     return START_MODES.find((m) => m === stored) ?? "chat";
   });
-  const [folder, setFolder] = useState(lastFolder);
+  const [runFolder, setRunFolder] = useState(lastFolder);
+  const [chatFolder, setChatFolder] = useState("");
   const initialModel = useMemo(() => {
     const last = localStorage.getItem(LAST_CHAT_MODEL_KEY) ?? localStorage.getItem("cockpit.lastModel");
     return last && models.some((m) => m.ref === last) ? last : (models[0]?.ref ?? "");
@@ -582,7 +626,12 @@ export function NewConversation() {
   const usesModels = mode === "chat" || mode === "cockpit";
   const engine = engines.find((e) => e.id === mode);
 
-  const leading = <FolderPicker value={folder} onChange={setFolder} />;
+  const leading =
+    mode === "chat" ? (
+      <FolderPicker value={chatFolder} onChange={setChatFolder} />
+    ) : (
+      <FolderPicker value={runFolder} onChange={setRunFolder} />
+    );
 
   return (
     <div className="chat-start">
@@ -604,7 +653,7 @@ export function NewConversation() {
           <h1>{mode === "chat" ? "What's on your mind?" : "What should the agent do?"}</h1>
           <p className="muted">
             {mode === "chat"
-              ? "cockpit's assistant reads and searches this folder by itself; it asks before it changes files or runs commands."
+              ? "Ask a question, or choose a folder to work in. Without one, tools use your home folder."
               : `${mode === "cockpit" ? "cockpit's agent" : ENGINE_LABEL[mode]} works in this folder, like a terminal opened there.`}
           </p>
         </div>
@@ -615,28 +664,42 @@ export function NewConversation() {
         </p>
       )}
       <Composer
-        key={initialModel}
         initialModel={initialModel}
         withModel={usesModels}
         modes={<ModeChips mode={mode} onChange={setMode} />}
         leading={leading}
+        withControls={mode === "chat"}
+        // cockpit's own engine only: Claude Code and omp have their own agent settings.
+        profileFolder={mode === "chat" ? chatFolder : mode === "cockpit" ? runFolder : undefined}
         placeholder={mode === "chat" ? "Ask anything…" : "Describe the task…"}
-        onSend={(text, model, accountId): Request => {
-          const cwd = folder.trim() || "~";
+        onSend={(text, model, accountId, controls): Request => {
           return mode === "chat"
-            ? { type: "chat_create", text, model, cwd, ...(accountId ? { accountId } : {}) }
+            ? {
+                type: "chat_create",
+                text,
+                model,
+                controls,
+                ...(chatFolder ? { cwd: chatFolder } : {}),
+                ...(accountId ? { accountId } : {}),
+              }
             : {
                 type: "run_start",
                 engine: mode,
-                cwd,
+                cwd: runFolder.trim() || "~",
                 prompt: text,
-                ...(mode === "cockpit" ? { model, ...(accountId ? { accountId } : {}) } : {}),
+                ...(mode === "cockpit"
+                  ? {
+                      model,
+                      ...(accountId ? { accountId } : {}),
+                      ...(controls.profile ? { profile: controls.profile } : {}),
+                    }
+                  : {}),
               };
         }}
         onSent={(ack) => {
           localStorage.setItem(START_MODE_KEY, mode);
           if (!ack.createdId) return;
-          rememberFolder(folder.trim() || "~");
+          if (mode !== "chat") rememberFolder(runFolder.trim() || "~");
           go(
             mode === "chat" ? { page: "chat", chatId: ack.createdId } : { page: "run", runId: ack.createdId },
           );

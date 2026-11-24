@@ -14,7 +14,9 @@
  *   panes) except chips, which are full pills.
  * - Hover is one tone step (--raised), pressed or current is two (--active); both fade in over 120ms.
  */
-:root {
+/* The print copy (`printMarkdown`) keeps the light tokens in the dark theme too: paper is white. */
+:root,
+#print-root {
   color-scheme: light;
   --ground: #f6f6f7;
   --surface: #ffffff;
@@ -1675,6 +1677,46 @@ h1 {
   box-shadow: inset 0 -2px 0 var(--signal);
 }
 
+/* Markdown files dragged in from Explorer: the whole window is the target, so it is framed like a pane
+   drop. The note about skipped files sits at the bottom, clear of the composer's controls. */
+.file-drop {
+  position: fixed;
+  inset: 8px;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--signal);
+  border-radius: var(--radius-pane);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  pointer-events: none;
+}
+
+.file-drop-label {
+  padding: 8px 14px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-section);
+  font-weight: 500;
+  box-shadow: var(--float-shadow); /* taste-skill-ignore: the label floats over the page */
+}
+
+.file-drop-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  z-index: 30;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-small);
+  box-shadow: var(--float-shadow); /* taste-skill-ignore: the note floats over the page */
+}
+
 .link-danger {
   color: var(--negative);
 }
@@ -2037,13 +2079,18 @@ h1 {
   color: var(--muted);
 }
 
+.chip-field {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
 .chip-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* A radio drawn as a chip: the mode row and the account choice. */
+/* A radio drawn as a chip for the start mode. */
 .chip-choice:has(input:checked) {
   border-color: var(--control);
   background: var(--surface);
@@ -2188,26 +2235,6 @@ h1 {
   color: var(--muted);
 }
 
-.picker-accounts {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 8px;
-  border: 0;
-  border-top: 1px solid var(--border);
-}
-
-.picker-accounts legend {
-  float: left;
-  width: 100%;
-  padding: 0 4px 4px;
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-
 .chat-composer-hint {
   flex: 0 1 auto;
   min-width: 0;
@@ -2225,10 +2252,6 @@ h1 {
 @container composer (max-width: 600px) {
   .chat-composer-hint {
     display: none;
-  }
-  /* One row: the folder and model chips shrink to an ellipsis before anything wraps. */
-  .chat-composer-bar {
-    flex-wrap: nowrap;
   }
   .chat-composer-bar .mic-button {
     margin-left: auto;
@@ -3754,6 +3777,154 @@ h1 {
   color: var(--muted);
 }
 
+/* Jira tasks: the issue key as a quiet chip, Jira's own fields beside it. */
+
+.jira-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.jira-key-status {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.title-row .jira-key {
+  margin-bottom: 6px;
+}
+
+.task-card-jira {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.task-card-jira-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jira-sync:disabled {
+  cursor: default;
+}
+
+/* The icon is the button's first child; the tooltip follows it. */
+.jira-sync:disabled > :first-child {
+  animation: jira-spin 1s linear infinite;
+}
+
+@keyframes jira-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jira-sync:disabled > :first-child {
+    animation: none;
+  }
+}
+
+.jira-status-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jira-folder-hint {
+  display: block;
+  margin-top: 4px;
+}
+
+.jira-comments {
+  display: grid;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.jira-comment {
+  min-width: 0;
+  padding: 10px 0;
+}
+
+.jira-comment + .jira-comment {
+  border-top: 1px solid var(--rule);
+}
+
+.jira-comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: var(--fs-small);
+}
+
+.jira-composer {
+  display: grid;
+  gap: 8px;
+}
+
+.jira-composer .row-actions {
+  align-items: center;
+}
+
+.jira-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.jira-folders {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jira-folder-row {
+  padding: 8px 0;
+}
+
+.jira-folder-row + .jira-folder-row {
+  border-top: 1px solid var(--rule);
+}
+
+.jira-folder-form {
+  display: grid;
+  grid-template-columns: minmax(48px, auto) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.jira-folder-project {
+  font-weight: 500;
+}
+
+.jira-interval .field {
+  flex: 0 1 200px;
+}
+
 .task-dialog-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4396,7 +4567,7 @@ h1 {
     margin-bottom: 8px;
   }
 
-  /* Chips are thumb-sized; the folder and model chips share the row and give way before the buttons. */
+  /* Thumb-sized controls wrap rather than hiding their labels on narrow panes. */
   .chip {
     height: 36px;
   }
@@ -4780,4 +4951,355 @@ h1 {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+ 
+/* F9: Mermaid diagrams and printing */
+.mermaid-diagram {
+  min-height: 24px;
+  margin: 0 0 12px;
+  overflow-x: auto;
+}
+
+.mermaid-diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
+
+.mermaid-error {
+  margin-top: -6px;
+  color: var(--negative);
+  font-size: var(--fs-small);
+}
+
+#print-root {
+  display: none;
+}
+
+@media print {
+  html.printing,
+  html.printing body {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+
+  html.printing body > :not(#print-root) {
+    display: none;
+  }
+
+  html.printing #print-root {
+    display: block;
+    color: var(--text);
+    background: var(--surface);
+    font-size: 11pt;
+  }
+
+  #print-root .code-copy {
+    display: none;
+  }
+
+  /* Paper does not scroll: long code lines wrap instead of being cut off. */
+  #print-root pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  #print-root .mermaid-diagram,
+  #print-root .code-block,
+  #print-root img,
+  #print-root tr {
+    break-inside: avoid;
+  }
+
+  #print-root :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+
+  @page {
+    margin: 16mm;
+  }
+}
+
+/* F9: desktop notifications */
+
+.notify-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* F9: quick actions, layouts, status bar command */
+
+.quick-action-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--fs-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.quick-action-form {
+  margin-top: 16px;
+}
+
+.status-widget {
+  min-width: 0;
+  max-width: 40ch;
+  overflow: hidden;
+}
+
+.status-widget-text,
+.status-widget-error {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-widget-error {
+  color: var(--negative);
+}
+
+/* F9: failure classes and helper agents */
+
+/* The failed turn's class and usual fix, between the thread and the composer, at the composer's width. */
+.failure-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  width: calc(100% - 48px);
+  max-width: 772px;
+  margin: 0 auto 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+  font-size: 13px;
+}
+
+.failure-banner-class {
+  font-weight: 600;
+}
+
+.failure-banner-retries {
+  margin-left: auto;
+  font-size: var(--fs-small);
+}
+
+/* Under a chat's error row: the error's class and its usual fix. */
+.failure-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--fs-small);
+}
+
+/* A conversation's helper agents, on their own line under its row, indented past its status mark. */
+.helper-list {
+  display: grid;
+  flex-basis: 100%;
+  gap: 2px;
+  margin: 0;
+  padding: 0 8px 6px 24px;
+  list-style: none;
+}
+
+.helper-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.helper-item .status-mark {
+  width: 6px;
+  height: 6px;
+}
+
+.helper-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.helper-status {
+  flex: none;
+  color: var(--muted);
+}
+
+/* Finished helpers fade over the 90 s the service keeps them; the delay set inline resumes the fade. */
+.helper-item[data-status="done"],
+.helper-item[data-status="failed"] {
+  animation: helper-fade 90s linear forwards;
+}
+
+@keyframes helper-fade {
+  from {
+    opacity: 0.8;
+  }
+  to {
+    opacity: 0.2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .helper-item[data-status="done"],
+  .helper-item[data-status="failed"] {
+    animation: none;
+    opacity: 0.55;
+  }
+}
+
+/* F10: advisor */
+/* A nit is neutral, a concern only colours its label, a blocker is red: the call waits for the user. */
+.advice-card {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.advice-level {
+  font-weight: 600;
+}
+
+.advice-card[data-level="concern"] .advice-level {
+  color: var(--warning);
+}
+
+.advice-card[data-level="blocker"] {
+  background: var(--pill-negative-bg);
+  border-color: transparent;
+  color: var(--pill-negative-ink);
+}
+
+.advice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.advice-from {
+  color: var(--muted);
+}
+
+.advice-call {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.advice-text {
+  margin: 0;
+}
+
+/* F10: memory */
+
+.memory-list {
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.memory-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: var(--fs-small);
+}
+
+.memory-tag {
+  height: 18px;
+  padding: 0 6px;
+}
+
+.memory-actions {
+  margin-top: 12px;
+}
+
+/* F10: agent profiles */
+
+.profile-problems {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.profile-problems li {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.profile-example {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  font: 12.5px / 1.5 var(--font-mono);
+}
+
+.profile-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.profile-scope input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.profile-editor {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-card);
+}
+
+.profile-editor-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 12px;
+}
+
+.profile-format {
+  margin-top: 12px;
+}
+
+.profile-format summary {
+  cursor: pointer;
+}
+
+.profile-format p {
+  margin: 8px 0 0;
 }

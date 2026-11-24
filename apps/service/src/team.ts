@@ -63,8 +63,16 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   pool_propose: "member",
   pool_review: "owner",
   pool_delete: "member",
+  // Saved layouts and snapshots are as personal as the layout itself.
+  layout_template_save: "read",
+  layout_template_apply: "read",
+  layout_template_delete: "read",
+  layout_template_export: "read",
+  layout_snapshot_restore: "read",
   voice_speak: "read",
 
+  // It reads any folder's profile files; only those who can start chats and runs need it.
+  agent_profiles_list: "member",
   run_start: "member",
   run_send: "member",
   run_answer: "member",
@@ -92,6 +100,12 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   call_audio: "member",
   call_barge: "member",
   call_end: "member",
+  // A shared quick action shows in everyone's composer; only its author changes it (`QuickActions`).
+  quick_action_save: "member",
+  quick_action_delete: "member",
+  // The agent's memory is per user: the service keys these by the caller, so nobody reaches another's.
+  memory_delete: "member",
+  memory_clear: "member",
 
   project_add: "owner",
   project_remove: "owner",
@@ -151,6 +165,25 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   device_rename: "owner",
   device_command: "owner",
   device_chat: "owner",
+  // Jira is the owner's account: its token, its name on every comment and transition (ADR 0019).
+  jira_connect: "owner",
+  jira_import_token_file: "owner",
+  jira_test: "owner",
+  jira_remove: "owner",
+  jira_sync: "owner",
+  jira_set_interval: "owner",
+  jira_project_folder: "owner",
+  jira_issue: "owner",
+  jira_comment: "owner",
+  jira_transitions: "owner",
+  jira_move: "owner",
+  jira_transition: "owner",
+  jira_draft_comment: "owner",
+  // It runs a command on this computer every interval.
+  status_widget_set: "owner",
+  // They write and remove files on this computer, in any folder.
+  agent_profile_save: "owner",
+  agent_profile_delete: "owner",
 };
 
 /** Requests taken only from the computer's own app, with what a device is told instead. */
@@ -170,6 +203,9 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   worker_leave: "Workers are managed only from the computer cockpit runs on.",
   // It reads a file of this computer by its path.
   device_import: "Device files are imported only from the computer cockpit runs on.",
+  // It reads the token file of this computer.
+  jira_import_token_file: "The Jira token file is imported only from the computer cockpit runs on.",
+  status_widget_set: "The status bar command is set only from the computer cockpit runs on.",
 };
 
 /** Engines that use this computer's own logins rather than cockpit's accounts. */

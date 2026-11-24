@@ -1,4 +1,5 @@
 import type { Tool } from "@cockpit/llm";
+import type { ApprovalMode } from "@cockpit/protocol";
 import { ToolError } from "./paths.ts";
 import { runShell } from "./shell.ts";
 
@@ -26,18 +27,30 @@ export interface ToolOutcome {
   output: string;
 }
 
+/**
+ * What a call can do, as omp grades it: `read` changes nothing, `write` changes files in the folder, `exec`
+ * runs code or acts outside the folder (shell, devices, Jira).
+ */
+export type ToolTier = "read" | "write" | "exec";
+
+/** omp's approval modes: always-ask runs only reads unasked, write adds file changes, yolo runs everything. */
+export function needsApproval(tier: ToolTier, mode: ApprovalMode): boolean {
+  if (tier === "read" || mode === "yolo") return false;
+  return mode === "always-ask" || tier === "exec";
+}
+
 /** A tool call that passed every check that changes nothing; `run` does the work. */
 export interface PreparedCall {
   /** What a person judges before allowing it: one line, optionally followed by a compact diff. */
   summary: string;
-  /** Overrides the tool's `needsApproval` for this call: a tool whose calls differ (device commands). */
-  needsApproval?: boolean;
+  /** Overrides the tool's `tier` for this call: a tool whose calls differ (device commands). */
+  tier?: ToolTier;
   run(): Promise<ToolOutcome>;
 }
 
 export interface HarnessTool {
   definition: Tool;
-  needsApproval: boolean;
+  tier: ToolTier;
   /** Throws `ToolError` when the call cannot work, so the user is never asked to approve a doomed call. */
   prepare(args: ToolArgs, context: ToolContext): Promise<PreparedCall>;
 }
@@ -76,7 +89,7 @@ export const shellTool: HarnessTool = {
       additionalProperties: false,
     },
   },
-  needsApproval: true,
+  tier: "exec",
   async prepare(args, { root, signal }) {
     const command = stringArg(args, "command");
     if (command.trim() === "") throw new ToolError("command is empty.");

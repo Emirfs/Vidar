@@ -84,7 +84,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
         "List the user's ESP devices (field boxes reached over the internet): id, label, aliases, whether each is online and when it was last seen.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare() {
       return {
         summary: "List devices",
@@ -104,7 +104,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare(args) {
       const device = resolve(access, args);
       return {
@@ -140,7 +140,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
         additionalProperties: false,
       },
     },
-    needsApproval: true,
+    tier: "exec",
     async prepare(args) {
       const device = resolve(access, args);
       const cmd = stringArg(args, "cmd").trim();
@@ -150,7 +150,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
         );
       return {
         summary: `${named(device)}: ${cmd}`,
-        needsApproval: !isReadOnlyCommand(cmd),
+        tier: isReadOnlyCommand(cmd) ? "read" : "exec",
         run: async () => {
           const reply = await ask(access, device, { type: "cmd", cmd }, COMMAND_TIMEOUT_MS);
           return { ok: reply.error === undefined, output: JSON.stringify(reply) };
@@ -177,7 +177,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
         additionalProperties: false,
       },
     },
-    needsApproval: true,
+    tier: "exec",
     async prepare(args) {
       const device = resolve(access, args);
       const start = typeof args.start_row === "number" ? args.start_row : FIRST_FREE_ROW;

@@ -2,20 +2,24 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-  Account,
-  AssistantMessage,
-  AssistantMessageEvent,
-  CallRequest,
-  Llm,
-  Message,
-  ToolResultMessage,
+import {
+  type Account,
+  type AssistantMessage,
+  type AssistantMessageEvent,
+  type CallRequest,
+  emptyUsage,
+  type Llm,
+  type Message,
+  type ToolResultMessage,
 } from "@cockpit/llm";
 import { eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
 import type { RunEvent } from "@cockpit/protocol";
-import { startChat } from "./chat.ts";
-import { type ChatHistoryItem, toModelMessages } from "./conversation.ts";
+import { ADVISOR_SYSTEM_PROMPT } from "./advisor.ts";
+import { type ChatStart, startChat } from "./chat.ts";
+import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
+import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
 import type { AgentHandle, ConversationChange } from "./engine.ts";
+import type { AgentProfile, MemoryAccess } from "./turn.ts";
 
 const oauthAccount: Account = {
   id: "acc-1",
@@ -157,10 +161,18 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-function openChat(steps: (AssistantMessage | Hang)[], history: ChatHistoryItem[] = []) {
+function openChat(
+  steps: (AssistantMessage | Hang)[],
+  history: ChatHistoryItem[] = [],
+  extra: Partial<ChatStart> = {},
+) {
   const { llm, requests } = fakeLlm(steps);
   const store = chatStore();
-  const handle = startChat(llm, { chatId: "chat-1", cwd: folder, model: "faux/faux-1", history }, store.sink);
+  const handle = startChat(
+    llm,
+    { chatId: "chat-1", cwd: folder, model: "faux/faux-1", history, ...extra },
+    store.sink,
+  );
   handles.push(handle);
   return { handle, store, requests };
 }
@@ -219,6 +231,39 @@ test("a write waits for the user's approval and happens only after allow", async
   if (checkpoint.kind !== "checkpoint") throw new Error("not a checkpoint");
   await handle.undo(checkpoint.checkpointId);
   expect(await stat(join(folder, "out.txt")).catch(() => undefined)).toBeUndefined();
+});
+
+test("write mode changes files unasked but asks before a shell command", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
+    scriptedAnswer(toolCallBlock("shell", { command: "echo hi" }, { id: "s1" })),
+    scriptedAnswer("Done."),
+  ]);
+  handle.send("Write and run", { approvals: "write", thinking: "high" });
+
+  expect(await store.next("approval")).toMatchObject({ approvalId: "s1", tool: "shell" });
+  expect(await readFile(join(folder, "out.txt"), "utf8")).toBe("beta\n");
+  expect(requests[0]?.context.thinking).toBe("high");
+  handle.answer("s1", { allow: false });
+  await store.idle(2);
+});
+
+test("yolo runs a shell command unasked; a message without controls still asks", async () => {
+  const yolo = openChat([
+    scriptedAnswer(toolCallBlock("shell", { command: "echo hi" }, { id: "s1" })),
+    scriptedAnswer("Ran it."),
+  ]);
+  yolo.handle.send("Run it", { approvals: "yolo" });
+  await yolo.store.idle(2);
+  expect(yolo.store.events.some((event) => event.kind === "approval")).toBe(false);
+  expect(yolo.store.events.find((event) => event.kind === "tool_result")).toMatchObject({ ok: true });
+
+  const plain = openChat([
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w2" })),
+  ]);
+  plain.handle.send("Write beta");
+  expect(await plain.store.next("approval")).toMatchObject({ approvalId: "w2" });
+  expect(plain.requests[0]?.context.thinking).toBeUndefined();
 });
 
 test("the stored history, tool calls included, replays to the model in the next session", async () => {
@@ -286,4 +331,189 @@ test("replay answers tool calls that never got a result and starts from the late
   expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult", "user"]);
   expect(messages[0]).toBe(summary);
   expect(messages[2]).toMatchObject({ toolCallId: "lost", isError: true });
+});
+
+function profile(fields: Partial<AgentProfile>): AgentProfile {
+  return { name: "lean", source: "user", path: join(folder, "lean.md"), instructions: "", ...fields };
+}
+
+const userText = (message: Message | undefined) =>
+  message?.role === "user" && typeof message.content === "string" ? message.content : "";
+
+test("a note written before a compaction stays in the system prompt and survives a restart", async () => {
+  const first = openChat([
+    scriptedAnswer(toolCallBlock("notes", { action: "write", text: "Goal: ship F10." }, { id: "n1" })),
+    // A prompt this large fills the default window past the threshold: the next call compacts first.
+    scriptedAnswer("Noted.", { usage: { ...emptyUsage(), input: 100_000 } }),
+    scriptedAnswer("## Goal\nShip F10."),
+    scriptedAnswer("Still on it."),
+  ]);
+  first.handle.send("Remember the goal: ship F10.");
+  await first.store.idle(2);
+  first.handle.send("Next step?");
+  await first.store.idle(3);
+
+  const [, , summary, after] = first.requests;
+  expect(summary?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
+  expect(first.store.events.some((event) => event.kind === "compacted")).toBe(true);
+  expect(userText(after?.context.messages[0])).toContain("summarised");
+  expect(after?.context.systemPrompt).toContain("Your notes");
+  expect(after?.context.systemPrompt).toContain("Goal: ship F10.");
+  await first.handle.stop();
+
+  expect(notesFrom(first.store.history)).toBe("Goal: ship F10.");
+  const second = openChat([scriptedAnswer("Yes.")], first.store.history);
+  second.handle.send("Still the goal?");
+  await second.store.idle(2);
+  expect(second.requests[0]?.context.systemPrompt).toContain("Goal: ship F10.");
+});
+
+test("rewind replaces the turn's exploration with the report, for the model and for replay", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r1" })),
+    scriptedAnswer(toolCallBlock("rewind", { report: "note.txt starts with alpha." }, { id: "rw" })),
+    scriptedAnswer("It starts with alpha."),
+  ]);
+  handle.send("What is in note.txt?");
+  await store.idle(2);
+
+  const messages = requests[2]?.context.messages ?? [];
+  expect(messages).toHaveLength(1);
+  expect(userText(messages[0])).toBe(
+    "What is in note.txt?\n\n[You rewound your exploration of this turn. Your report:]\nnote.txt starts with alpha.",
+  );
+  expect(store.events.find((event) => event.kind === "compacted")).toMatchObject({ messages: 4 });
+  const replayed = toModelMessages(store.history);
+  expect(replayed.map((message) => message.role)).toEqual(["user", "assistant"]);
+  expect(replayed[0]).toEqual(messages[0] as Message);
+});
+
+test("rewind next to other calls is refused and folds nothing; the other calls run", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer([
+      toolCallBlock("read", { path: "note.txt" }, { id: "r1" }),
+      toolCallBlock("rewind", { report: "Found it." }, { id: "rw" }),
+    ]),
+    scriptedAnswer("It starts with alpha."),
+  ]);
+  handle.send("What is in note.txt?");
+  await store.idle(2);
+
+  const messages = requests[1]?.context.messages ?? [];
+  expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult", "toolResult"]);
+  expect(resultText(messages[2])).toContain("alpha");
+  expect(resultText(messages[3])).toBe("Call rewind alone, in a message with no other tool calls.");
+  expect(store.events.some((event) => event.kind === "compacted")).toBe(false);
+});
+
+test("prewalk hands the turn to the cheaper model at the first file change, and the next turn plans again", async () => {
+  const memory: MemoryAccess = {
+    recall: async () => [],
+    retain: async (text, tags) => ({ id: "m1", text, tags, updatedAt: "2026-11-24T00:00:00.000Z" }),
+    forget: async () => {},
+    all: async () => [],
+  };
+  const { handle, store, requests } = openChat(
+    [
+      // Remembering a fact is a write-tier call but not a file change: no hand-off yet.
+      scriptedAnswer(toolCallBlock("memory", { action: "retain", text: "Likes beta." }, { id: "m1" })),
+      scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
+      scriptedAnswer("Wrote it.", { model: "cheap-1" }),
+      scriptedAnswer("Planned."),
+    ],
+    [],
+    { memory },
+  );
+  const controls = { approvals: "write" as const, profile: profile({ prewalk: "faux/cheap-1" }) };
+  handle.send("Write beta to out.txt", controls);
+  await store.idle(2);
+  handle.send("And now?", controls);
+  await store.idle(3);
+
+  expect(requests.map((request) => request.model)).toEqual([
+    "faux/faux-1",
+    "faux/faux-1",
+    "faux/cheap-1",
+    "faux/faux-1",
+  ]);
+  const models = store.events.filter((event) => event.kind === "model");
+  expect(models[1]).toMatchObject({ model: "cheap-1" });
+  expect(models[1]?.kind === "model" ? models[1].reason : "").toContain("first file change");
+});
+
+test("an advisor's blocker makes a call wait for approval even in yolo", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(toolCallBlock("shell", { command: "echo hi" }, { id: "s1" })),
+    scriptedAnswer('{"advice":[{"level":"blocker","text":"Not what the user asked.","callId":"s1"}]}'),
+    scriptedAnswer("Skipped it."),
+  ]);
+  handle.send("Say hi", { approvals: "yolo", profile: profile({ advisor: "faux/judge" }) });
+
+  const approval = await store.next("approval");
+  expect(approval).toMatchObject({ approvalId: "s1", tool: "shell" });
+  expect(approval.kind === "approval" ? approval.summary : "").toContain("Not what the user asked.");
+  expect(store.events.find((event) => event.kind === "advice")).toEqual({
+    kind: "advice",
+    level: "blocker",
+    text: "Not what the user asked.",
+    callId: "s1",
+  });
+  expect(requests[1]?.model).toBe("faux/judge");
+  expect(requests[1]?.context.systemPrompt).toBe(ADVISOR_SYSTEM_PROMPT);
+  handle.answer("s1", { allow: false });
+  await store.idle(2);
+  expect(store.events.find((event) => event.kind === "tool_result")).toMatchObject({ ok: false });
+});
+
+test("an advisor that cannot answer is reported once per turn and the calls still run", async () => {
+  const failed = scriptedAnswer([], { stopReason: "error", errorMessage: "No account for judge." });
+  const { handle, store } = openChat([
+    scriptedAnswer(toolCallBlock("shell", { command: "echo one" }, { id: "s1" })),
+    failed,
+    scriptedAnswer(toolCallBlock("shell", { command: "echo two" }, { id: "s2" })),
+    failed,
+    scriptedAnswer("Ran both."),
+  ]);
+  handle.send("Run both", { approvals: "yolo", profile: profile({ advisor: "faux/judge" }) });
+  await store.idle(2);
+
+  const errors = store.events.filter((event) => event.kind === "error");
+  expect(errors).toEqual([
+    {
+      kind: "error",
+      message: "The advisor (faux/judge) could not review: No account for judge; calls ran without review.",
+    },
+  ]);
+  expect(store.events.some((event) => event.kind === "approval")).toBe(false);
+  const results = store.events.filter((event) => event.kind === "tool_result");
+  expect(results.map((event) => event.kind === "tool_result" && event.ok)).toEqual([true, true]);
+});
+
+test("a profile sets the turn's tools, instructions, model and call cap for that turn only", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r1" })),
+    scriptedAnswer("Plain turn."),
+  ]);
+  const lean = profile({
+    tools: ["read"],
+    instructions: "Answer in one word.",
+    model: "faux/other",
+    maxCalls: 1,
+  });
+  handle.send("Look", { approvals: "always-ask", profile: lean });
+  await store.idle(2);
+  handle.send("Again");
+  await store.idle(3);
+
+  const [first, second] = requests;
+  expect(first?.context.tools?.map((tool) => tool.name)).toEqual(["read", "ask"]);
+  expect(first?.context.systemPrompt).toContain("## Agent profile: lean\n\nAnswer in one word.");
+  expect(first?.context.systemPrompt).not.toContain("notes tool");
+  expect(first?.model).toBe("faux/other");
+  expect(store.events.find((event) => event.kind === "error")).toMatchObject({
+    message: expect.stringContaining("Stopped after 1 model calls"),
+  });
+  expect(second?.model).toBe("faux/faux-1");
+  expect(second?.context.tools?.map((tool) => tool.name)).toContain("notes");
+  expect(second?.context.systemPrompt).not.toContain("Agent profile");
 });

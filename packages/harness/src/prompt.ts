@@ -1,6 +1,7 @@
 import { release } from "node:os";
 import type { RuleFile, Skill } from "./context.ts";
 import { SHELL_NAME } from "./shell.ts";
+import type { AgentProfile } from "./turn.ts";
 
 /** What the folder contributes to the prompt; found once when the run starts (context.ts). */
 export interface PromptContext {
@@ -54,8 +55,33 @@ const LOOP_RULES = [
   "- In a long session, earlier messages may be replaced by a summary. Trust it, and read files again when you need their exact content.",
 ];
 
-/** The system prompt of a run's own agent; built once when the run starts. */
-export function systemPrompt(root: string, now: Date, context: PromptContext): string {
+/** Rules for the F10 tools, each only when the agent has that tool this turn. */
+const FEATURE_RULES: Record<string, string> = {
+  notes:
+    "- Keep what you must not lose in this session (the user's goal and preferences, decisions, key paths) in your notes with the notes tool. They are shown to you on every call and survive summaries; keep them short and current.",
+  rewind:
+    "- After a long exploration (many searches or file reads), call rewind alone with a report of what you found: the exploration is replaced by the report, which frees context. Put everything you still need in the report.",
+  memory:
+    "- The memory tool keeps facts across sessions: recall when earlier sessions may know something useful, retain lasting facts (the user's preferences, project conventions) they should not have to repeat, forget what turned out wrong.",
+};
+
+/** The profile in use this turn: its instructions, under a heading that names it. */
+export function profileSection(profile: AgentProfile | undefined): string[] {
+  const instructions = profile?.instructions.trim() ?? "";
+  if (profile === undefined || instructions === "") return [];
+  return ["", `## Agent profile: ${profile.name}`, "", instructions];
+}
+
+/**
+ * The system prompt of a run's own agent. `tools` names the agent's tools this turn: rules for optional
+ * ones (notes, rewind, memory) appear only when they are there.
+ */
+export function systemPrompt(
+  root: string,
+  now: Date,
+  context: PromptContext,
+  tools: readonly string[] = [],
+): string {
   return [
     "You are cockpit's coding agent. You work in one project directory on the user's computer and change it with tools.",
     "",
@@ -63,13 +89,19 @@ export function systemPrompt(root: string, now: Date, context: PromptContext): s
     "",
     ...TOOL_RULES,
     ...LOOP_RULES,
+    ...tools.flatMap((name) => FEATURE_RULES[name] ?? []),
     "- Finish with a short answer for the user: what you did and anything they must check.",
     ...contextSections(context),
   ].join("\n");
 }
 
 /** The system prompt of a chat: the same agent and tools, talking with the user in the chat's folder. */
-export function chatPrompt(root: string, now: Date, context: PromptContext): string {
+export function chatPrompt(
+  root: string,
+  now: Date,
+  context: PromptContext,
+  tools: readonly string[] = [],
+): string {
   return [
     "You are cockpit's assistant, chatting with its user on their own computer.",
     "You can work on their computer through your tools, inside this chat's folder (the project directory below): read and search files, edit, write, move and delete them, run shell commands, search the web and fetch pages, and ask language servers about code.",
@@ -81,6 +113,7 @@ export function chatPrompt(root: string, now: Date, context: PromptContext): str
     "",
     ...TOOL_RULES,
     ...LOOP_RULES,
+    ...tools.flatMap((name) => FEATURE_RULES[name] ?? []),
     ...contextSections(context),
   ].join("\n");
 }

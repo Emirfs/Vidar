@@ -1,10 +1,76 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { insertIntoComposer } from "./Composer.tsx";
+import { useNav } from "./nav.tsx";
+import { useStore } from "./store.tsx";
+import { timeAgo } from "./ui.tsx";
 
 export interface Command {
   id: string;
   title: string;
   hint?: string;
   run: () => void;
+}
+
+const SAVE_LAYOUT_ID = "layout-save";
+
+/**
+ * Quick actions, saved layouts and snapshots, from the workspace state. What is typed can name a layout
+ * to save: "Save this layout as “…”" is offered last for any query.
+ */
+function useWorkspaceCommands(query: string): Command[] {
+  const { workspace, request } = useStore();
+  const { open } = useNav();
+  const put = (text: string, send: boolean) => {
+    // No message box on screen: the text waits for the one a new conversation opens.
+    if (!insertIntoComposer(text, send)) open({ page: "new" }, "here");
+  };
+  const tabs = (count: number) => `${count} ${count === 1 ? "tab" : "tabs"}`;
+  const list: Command[] = [];
+  const me = workspace?.team.me.userId;
+  for (const action of workspace?.quickActions ?? []) {
+    list.push({
+      id: `qa-insert-${action.id}`,
+      title: `Insert quick action: ${action.title}`,
+      run: () => put(action.text, false),
+    });
+    // Someone else can change a shared action's text: it is only inserted, never sent unseen.
+    if (action.ownerUserId === me)
+      list.push({
+        id: `qa-send-${action.id}`,
+        title: `Send quick action: ${action.title}`,
+        run: () => put(action.text, true),
+      });
+  }
+  for (const template of workspace?.layoutTemplates ?? [])
+    list.push({
+      id: `layout-apply-${template.id}`,
+      title: `Apply layout: ${template.name}`,
+      hint: tabs(template.tabs),
+      run: () => void request({ type: "layout_template_apply", templateId: template.id }),
+    });
+  for (const snapshot of workspace?.layoutSnapshots ?? [])
+    list.push({
+      id: `layout-restore-${snapshot.id}`,
+      title: `Restore layout snapshot: ${timeAgo(snapshot.at)}`,
+      hint: tabs(snapshot.tabs),
+      run: () => void request({ type: "layout_snapshot_restore", snapshotId: snapshot.id }),
+    });
+  const name = query.trim().slice(0, 80);
+  list.push(
+    name
+      ? {
+          id: SAVE_LAYOUT_ID,
+          title: `Save this layout as “${name}”`,
+          run: () => void request({ type: "layout_template_save", name }),
+        }
+      : {
+          id: SAVE_LAYOUT_ID,
+          title: "Save this layout as a template…",
+          hint: "Type its name",
+          run: () => open({ page: "workspace" }, "here"),
+        },
+  );
+  return list;
 }
 
 /** Ctrl+K / ⌘K palette. Every action in the app is meant to be reachable from here. */
@@ -15,9 +81,11 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
   const listId = useId();
 
   const needle = query.trim().toLowerCase();
+  const all = [...commands, ...useWorkspaceCommands(query)];
+  // The save entry is named by the query itself, so it always matches.
   const matches = needle
-    ? commands.filter((command) => command.title.toLowerCase().includes(needle))
-    : commands;
+    ? all.filter((command) => command.id === SAVE_LAYOUT_ID || command.title.toLowerCase().includes(needle))
+    : all;
   const active = matches[Math.min(selected, matches.length - 1)];
 
   useEffect(() => {

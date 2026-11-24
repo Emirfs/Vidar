@@ -10,9 +10,11 @@ import {
   AutopilotIcon,
   FolderIcon,
   GatewayIcon,
+  JiraIcon,
   KeyIcon,
   RemoteIcon,
   SpendIcon,
+  SplitRightIcon,
   TeamIcon,
 } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
@@ -20,11 +22,13 @@ import { useNav } from "./nav.tsx";
 export type SettingsPage =
   | "accounts"
   | "gateways"
+  | "jira"
   | "schedules"
   | "projects"
   | "spend"
   | "remote"
   | "team"
+  | "workspace"
   | "appearance";
 
 export interface SettingsSection {
@@ -53,6 +57,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     ownerOnly: true,
   },
   {
+    page: "jira",
+    label: "Jira",
+    description: "Issues assigned to you, as tasks on the board",
+    icon: <JiraIcon />,
+    ownerOnly: true,
+  },
+  {
     page: "schedules",
     label: "Schedules",
     description: "Runs and chats that start by themselves at set times",
@@ -65,6 +76,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     description: "Folders you work in, kept under a name",
     icon: <FolderIcon />,
     ownerOnly: true,
+  },
+  {
+    page: "workspace",
+    label: "Workspace",
+    description: "Quick actions, saved layouts, notifications and the status bar",
+    icon: <SplitRightIcon />,
   },
   {
     page: "spend",

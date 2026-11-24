@@ -1,13 +1,14 @@
 /**
  * The Markdown reader: one document from the service's disk in a pane, set for reading. It is read again
  * when the window gets the focus back (the file may have been edited elsewhere) or on Reload. Links to
- * other Markdown files open them in a new tab, web links open in the browser, `#anchors` scroll.
+ * other Markdown files open them in a new tab, web links open in the browser, `#anchors` scroll. "Save as
+ * PDF" prints the document alone (`printMarkdown`).
  */
 import type { Ack } from "@cockpit/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import { resolveDocPath } from "./docPath.ts";
-import { MarkdownText, useMarkdownComponents } from "./markdown.tsx";
+import { MarkdownText, printMarkdown, useMarkdownComponents } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { folderLabel, useAction } from "./ui.tsx";
@@ -52,6 +53,7 @@ export function DocPane({ path }: { path: string }) {
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  const article = useRef<HTMLElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -146,6 +148,20 @@ export function DocPane({ path }: { path: string }) {
         >
           {loading ? "Reading…" : "Reload"}
         </button>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={!doc}
+          onClick={() => {
+            if (article.current)
+              void printMarkdown(
+                article.current,
+                docPath.split(/[\\/]/).pop()?.replace(MARKDOWN_FILE, "") ?? "",
+              );
+          }}
+        >
+          Save as PDF
+        </button>
       </div>
       {error && (
         <p className="timeline-error doc-error" role="alert">
@@ -153,7 +169,7 @@ export function DocPane({ path }: { path: string }) {
         </p>
       )}
       {doc ? (
-        <article className="doc">
+        <article ref={article} className="doc">
           <MarkdownText text={doc.text} className="doc-markdown" components={components} headingIds />
         </article>
       ) : (

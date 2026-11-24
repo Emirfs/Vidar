@@ -1,0 +1,313 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AssistantMessage, CallRequest } from "@cockpit/llm";
+import { openDatabase, type ServiceDatabase } from "./db.ts";
+import type { RunningService } from "./server.ts";
+import { connect, hello, startTestService } from "./testing.ts";
+
+let dir: string;
+let folder: string;
+let db: ServiceDatabase;
+let service: RunningService;
+let calls: CallRequest[];
+let script: AssistantMessage[];
+
+function profile(root: string, file: string, text: string): void {
+  mkdirSync(join(root, ".cockpit", "agents"), { recursive: true });
+  writeFileSync(join(root, ".cockpit", "agents", file), text);
+}
+
+beforeEach(() => {
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "cockpit-profiles-")));
+  folder = join(dir, "work");
+  mkdirSync(folder);
+  db = openDatabase(":memory:");
+  calls = [];
+  script = [];
+  service = startTestService(db, dir, { calls, script }, { cockpitEngine: true }).service;
+});
+
+afterEach(async () => {
+  await service.stop();
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function client() {
+  const c = await connect(service.port);
+  c.send(hello);
+  await c.next("state");
+  return c;
+}
+
+test("agent_profiles_list answers the asking client with the folder's and the user's profiles and the broken files", async () => {
+  profile(folder, "reviewer.md", "---\ndescription: Reviews\napprovals: write\n---\nSecret instructions.");
+  profile(dir, "mine.md", "Mine.");
+  profile(dir, "broken.md", "---\napprovals: sometimes\n---\n");
+  const c = await client();
+
+  expect(await c.request({ type: "agent_profiles_list", cwd: folder })).toMatchObject({ ok: true });
+  const answer = await c.next("agent_profiles");
+  expect(answer.cwd).toBe(folder);
+  expect(answer.profiles).toEqual([
+    { name: "mine", source: "user", path: join(dir, ".cockpit", "agents", "mine.md"), instructions: "Mine." },
+    {
+      name: "reviewer",
+      description: "Reviews",
+      approvals: "write",
+      source: "project",
+      path: join(folder, ".cockpit", "agents", "reviewer.md"),
+      instructions: "Secret instructions.",
+    },
+  ]);
+  expect(answer.tools).toContain("read");
+  expect(answer.tools).toContain("memory");
+  expect(answer.problems).toEqual([
+    { path: join(dir, ".cockpit", "agents", "broken.md"), error: expect.stringContaining("approvals") },
+  ]);
+
+  // Without a folder: home, where only the user's profiles are.
+  await c.request({ type: "agent_profiles_list" });
+  expect((await c.next("agent_profiles")).profiles.map((p) => p.name)).toEqual(["mine"]);
+  c.close();
+});
+
+test("the owner saves, renames and deletes profiles from the app, and a saved one reaches the model", async () => {
+  const c = await client();
+  const agents = join(dir, ".cockpit", "agents");
+
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      profile: {
+        name: "Code Reviewer",
+        approvals: "write",
+        tools: ["read", "grep"],
+        instructions: "Be a pirate.",
+      },
+    }),
+  ).toMatchObject({ ok: true });
+  const saved = await c.next("agent_profiles");
+  expect(saved.cwd).toBe(dir);
+  expect(saved.profiles).toEqual([
+    {
+      name: "Code Reviewer",
+      approvals: "write",
+      tools: ["read", "grep"],
+      source: "user",
+      path: join(agents, "code-reviewer.md"),
+      instructions: "Be a pirate.",
+    },
+  ]);
+
+  // A second profile of that name, or one the file format would refuse, is not written.
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      profile: { name: "Code Reviewer", instructions: "" },
+    }),
+  ).toMatchObject({ ok: false, error: "A profile named Code Reviewer already exists here." });
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      profile: { name: "x", tools: ["Read"], instructions: "" },
+    }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining('no tool named "Read"') });
+
+  // A chat in any folder can use it.
+  const chatId = (
+    await c.request({
+      type: "chat_create",
+      model: "fake/echo-1",
+      cwd: folder,
+      text: "hi",
+      controls: { approvals: "write", profile: "Code Reviewer" },
+    })
+  ).createdId;
+  await c.next("chat_message", (m) => m.chatId === chatId && m.message.role === "assistant");
+  expect(calls[0]?.context.systemPrompt).toContain("Be a pirate.");
+
+  // A rename writes the new file and removes the old one.
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      originalName: "Code Reviewer",
+      profile: { name: "reviewer", instructions: "Be brief." },
+    }),
+  ).toMatchObject({ ok: true });
+  expect((await c.next("agent_profiles")).profiles.map((p) => [p.name, p.instructions])).toEqual([
+    ["reviewer", "Be brief."],
+  ]);
+  expect(readdirSync(agents)).toEqual(["reviewer.md"]);
+
+  // A name that looks like a path stays inside the agents folder.
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      profile: { name: "../x", instructions: "" },
+    }),
+  ).toMatchObject({ ok: true });
+  expect((await c.next("agent_profiles")).profiles.map((p) => p.path)).toEqual([
+    join(agents, "x.md"),
+    join(agents, "reviewer.md"),
+  ]);
+  expect(existsSync(join(dir, ".cockpit", "x.md"))).toBe(false);
+
+  expect(await c.request({ type: "agent_profile_delete", scope: "user", name: "reviewer" })).toMatchObject({
+    ok: true,
+  });
+  expect((await c.next("agent_profiles")).profiles.map((p) => p.name)).toEqual(["../x"]);
+  expect(await c.request({ type: "agent_profile_delete", scope: "user", name: "reviewer" })).toMatchObject({
+    ok: false,
+    error: "No profile named reviewer here.",
+  });
+  c.close();
+});
+
+test("a folder's profile is saved in that folder and hides the user's of the same name", async () => {
+  const c = await client();
+  await c.request({
+    type: "agent_profile_save",
+    scope: "user",
+    profile: { name: "helper", instructions: "Mine." },
+  });
+  await c.next("agent_profiles");
+
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "project",
+      profile: { name: "helper", instructions: "" },
+    }),
+  ).toMatchObject({ ok: false, error: "Choose the folder the profile belongs to." });
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "project",
+      cwd: dir,
+      profile: { name: "helper", instructions: "" },
+    }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("save it under Yours") });
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "project",
+      cwd: folder,
+      profile: { name: "helper", instructions: "The folder's." },
+    }),
+  ).toMatchObject({ ok: true });
+  const listed = await c.next("agent_profiles");
+  expect(listed.cwd).toBe(folder);
+  expect(listed.profiles.map((p) => [p.name, p.source, p.instructions])).toEqual([
+    ["helper", "project", "The folder's."],
+  ]);
+  expect(existsSync(join(folder, ".cockpit", "agents", "helper.md"))).toBe(true);
+  c.close();
+});
+
+test("a chat refuses an unknown profile and runs a known one with its instructions", async () => {
+  profile(folder, "reviewer.md", "---\ndescription: Reviews\n---\nAlways answer like a pirate.");
+  const c = await client();
+
+  const refused = await c.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    cwd: folder,
+    text: "hi",
+    controls: { approvals: "always-ask", profile: "nobody" },
+  });
+  expect(refused).toMatchObject({ ok: false, error: "No agent profile named nobody in this folder." });
+  expect(db.listChats(10)).toEqual([]);
+
+  const chatId = (await c.request({ type: "chat_create", model: "fake/echo-1", cwd: folder, text: "hi" }))
+    .createdId;
+  await c.next("chat_message", (m) => m.chatId === chatId && m.message.role === "assistant");
+  await c.next("state", (s) => s.state.chats[0]?.status === "idle");
+  expect(calls[0]?.context.systemPrompt).not.toContain("pirate");
+
+  expect(
+    await c.request({
+      type: "chat_send",
+      chatId,
+      text: "again",
+      controls: { approvals: "always-ask", profile: "nobody" },
+    }),
+  ).toMatchObject({ ok: false, error: "No agent profile named nobody in this folder." });
+
+  expect(
+    await c.request({
+      type: "chat_send",
+      chatId,
+      text: "again",
+      controls: { approvals: "always-ask", profile: "reviewer" },
+    }),
+  ).toMatchObject({ ok: true });
+  await c.next("chat_message", (m) => m.chatId === chatId && m.message.text.startsWith("echo: again"));
+  expect(calls).toHaveLength(2);
+  expect(calls[1]?.context.systemPrompt).toContain("Always answer like a pirate.");
+  c.close();
+});
+
+test("a chat whose folder was deleted still takes messages without a profile", async () => {
+  const gone = join(dir, "gone");
+  mkdirSync(gone);
+  const c = await client();
+  const chatId = (await c.request({ type: "chat_create", model: "fake/echo-1", cwd: gone, text: "hi" }))
+    .createdId;
+  await c.next("state", (s) => s.state.chats[0]?.status === "idle");
+  rmSync(gone, { recursive: true });
+
+  // As a gateway sends it: no folder, no controls.
+  expect(await c.request({ type: "chat_send", chatId, text: "still there?" })).toMatchObject({ ok: true });
+  await c.next("chat_message", (m) => m.chatId === chatId && m.message.text.startsWith("echo: still there?"));
+  c.close();
+});
+
+test("a cockpit run starts on a profile from its folder; other engines and unknown names are refused", async () => {
+  profile(folder, "reviewer.md", "---\napprovals: write\n---\nReview, do not edit.");
+  const c = await client();
+
+  expect(
+    await c.request({ type: "run_start", engine: "claude", cwd: folder, prompt: "go", profile: "reviewer" }),
+  ).toMatchObject({ ok: false, error: "Agent profiles work only with cockpit's engine." });
+  expect(
+    await c.request({
+      type: "run_start",
+      engine: "cockpit",
+      model: "fake/echo-1",
+      cwd: folder,
+      prompt: "go",
+      profile: "nobody",
+    }),
+  ).toMatchObject({ ok: false, error: "No agent profile named nobody in this folder." });
+  expect(db.listRuns(10)).toEqual([]);
+
+  const runId = (
+    await c.request({
+      type: "run_start",
+      engine: "cockpit",
+      model: "fake/echo-1",
+      cwd: folder,
+      prompt: "go",
+      profile: "reviewer",
+    })
+  ).createdId;
+  await c.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");
+  expect(calls[0]?.context.systemPrompt).toContain("Review, do not edit.");
+  c.close();
+});

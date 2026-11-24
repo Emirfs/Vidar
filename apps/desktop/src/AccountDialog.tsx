@@ -1,5 +1,6 @@
 import type { LoginEvent, ProviderView } from "@cockpit/protocol";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { matchesQuery, Picker } from "./Picker.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
@@ -27,6 +28,13 @@ const LOCAL_PRESETS = [
   { label: "Ollama", url: "http://localhost:11434/v1" },
   { label: "LM Studio", url: "http://localhost:1234/v1" },
 ];
+
+const PROVIDER_PRODUCTS: Record<string, string> = {
+  anthropic: "Claude",
+  openai: "ChatGPT",
+  google: "Gemini",
+  local: LOCAL_PRESETS.map((preset) => preset.label).join(", "),
+};
 
 function sortProviders(providers: readonly ProviderView[]) {
   const rank = (id: string) => (POPULAR.includes(id) ? POPULAR.indexOf(id) : POPULAR.length);
@@ -198,28 +206,33 @@ export function AccountDialog({
   relogin?: { accountId: string; provider: string; label: string };
   onClose: () => void;
 }) {
-  const { workspace, request } = useStore();
-  const providers = sortProviders(workspace?.providers ?? []);
-  const [providerId, setProviderId] = useState(relogin?.provider ?? providers[0]?.id ?? "");
+  const { workspace, connection, reconnect, request } = useStore();
+  const providers = useMemo(() => sortProviders(workspace?.providers ?? []), [workspace?.providers]);
+  const [providerId, setProviderId] = useState(relogin?.provider);
   const provider = providers.find((p) => p.id === providerId);
-  const [method, setMethod] = useState<Method>(relogin ? "oauth" : (provider?.methods[0] ?? "api_key"));
+  const [preferredMethod, setPreferredMethod] = useState<Method>();
+  const method = relogin
+    ? provider?.methods.find((m) => m === "oauth")
+    : preferredMethod && provider?.methods.includes(preferredMethod)
+      ? preferredMethod
+      : provider?.methods[0];
   const [label, setLabel] = useState(relogin?.label ?? "Personal");
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(LOCAL_PRESETS[0]?.url ?? "");
   const [loginId, setLoginId] = useState<string>();
-  const first = useRef<HTMLSelectElement>(null);
+  const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    first.current?.focus();
+    form.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
     return () => previous?.focus();
   }, []);
 
   const save = useAction(
-    () => {
-      if (method === "api_key") return request({ type: "account_add_key", provider: providerId, label, key });
-      if (method === "local") return request({ type: "account_add_local", label, baseUrl });
-      return request({ type: "account_login", provider: providerId, label, accountId: relogin?.accountId });
+    (id: string, selected: Method) => {
+      if (selected === "api_key") return request({ type: "account_add_key", provider: id, label, key });
+      if (selected === "local") return request({ type: "account_add_local", label, baseUrl });
+      return request({ type: "account_login", provider: id, label, accountId: relogin?.accountId });
     },
     (ack) => {
       if (method === "oauth" && ack.createdId) setLoginId(ack.createdId);
@@ -227,8 +240,28 @@ export function AccountDialog({
     },
   );
 
+  let catalogNotice: string | undefined;
+  switch (connection.state) {
+    case "incompatible":
+      catalogNotice = `${connection.reason} Update cockpit, then reconnect.`;
+      break;
+    case "retrying":
+      catalogNotice = "Cannot reach the cockpit service. Start the service on your computer, then reconnect.";
+      break;
+    case "connecting":
+      catalogNotice = "Connecting to the cockpit service…";
+      break;
+    case "connected":
+      if (!workspace) catalogNotice = "Loading providers from the service…";
+      else if (!providers.length)
+        catalogNotice = "The service listed no providers. Reconnect to refresh the list.";
+      else if (relogin && !method)
+        catalogNotice = "Subscription login is unavailable for this provider. Reconnect to refresh the list.";
+      break;
+  }
   const ready =
-    Boolean(providerId && label.trim()) &&
+    !catalogNotice &&
+    Boolean(provider && method && label.trim()) &&
     (method === "api_key" ? key.trim().length > 0 : method === "local" ? baseUrl.trim().length > 0 : true);
 
   return (
@@ -253,37 +286,59 @@ export function AccountDialog({
           <LoginFlow loginId={loginId} onClose={onClose} />
         ) : (
           <form
+            ref={form}
             className="dialog-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (ready && !save.busy) void save.trigger();
+              if (ready && provider && method && !save.busy) void save.trigger(provider.id, method);
             }}
             onKeyDown={(event) => {
               if (event.key === "Escape") onClose();
             }}
           >
-            <label className="field">
-              <span className="field-label">Provider</span>
-              <select
-                ref={first}
-                value={providerId}
-                disabled={Boolean(relogin)}
-                onChange={(event) => {
-                  setProviderId(event.target.value);
-                  const next = providers.find((p) => p.id === event.target.value);
-                  if (next && !next.methods.includes(method)) setMethod(next.methods[0] ?? "api_key");
-                }}
-              >
-                {providers.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {catalogNotice ? (
+              <p className="field-hint" role="status">
+                {catalogNotice}
+              </p>
+            ) : (
+              <fieldset className="field" disabled={save.busy}>
+                <legend className="field-label">Provider</legend>
+                {relogin ? (
+                  <span>{provider?.name}</span>
+                ) : (
+                  <Picker
+                    label="Provider"
+                    chip={provider?.name ?? "Choose a provider"}
+                    placeholder="Search providers…"
+                    current={provider?.id}
+                    options={(query) =>
+                      providers.flatMap((p) => {
+                        const hint = p.methods.map((m) => METHOD_LABEL[m]).join(" · ");
+                        const product = PROVIDER_PRODUCTS[p.id];
+                        if (!matchesQuery(`${p.id} ${p.name} ${product ?? ""} ${hint}`, query)) return [];
+                        return [
+                          {
+                            id: p.id,
+                            label: p.name,
+                            group: "Providers",
+                            hint: product ?? hint,
+                            disabled: !p.methods.length,
+                          },
+                        ];
+                      })
+                    }
+                    onPick={(option) => {
+                      if (option.id !== providerId) setKey("");
+                      setProviderId(option.id);
+                      save.clear();
+                    }}
+                  />
+                )}
+              </fieldset>
+            )}
 
-            {!relogin && provider && provider.methods.length > 1 && (
-              <fieldset className="field">
+            {!catalogNotice && !relogin && provider && provider.methods.length > 1 && (
+              <fieldset className="field" disabled={save.busy}>
                 <legend className="field-label">How to connect</legend>
                 <div className="segmented">
                   {provider.methods.map((m) => (
@@ -293,7 +348,7 @@ export function AccountDialog({
                         name="method"
                         value={m}
                         checked={method === m}
-                        onChange={() => setMethod(m)}
+                        onChange={() => setPreferredMethod(m)}
                       />
                       {METHOD_LABEL[m]}
                     </label>
@@ -302,7 +357,7 @@ export function AccountDialog({
               </fieldset>
             )}
 
-            {!relogin && (
+            {!catalogNotice && !relogin && method && (
               <label className="field">
                 <span className="field-label">Name</span>
                 <input
@@ -313,7 +368,7 @@ export function AccountDialog({
               </label>
             )}
 
-            {method === "api_key" && (
+            {!catalogNotice && method === "api_key" && (
               <label className="field">
                 <span className="field-label">API key</span>
                 <input
@@ -328,7 +383,7 @@ export function AccountDialog({
               </label>
             )}
 
-            {method === "local" && (
+            {!catalogNotice && method === "local" && (
               <label className="field">
                 <span className="field-label">Server address</span>
                 <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
@@ -347,7 +402,7 @@ export function AccountDialog({
               </label>
             )}
 
-            {method === "oauth" && (
+            {!catalogNotice && method === "oauth" && (
               <p className="field-hint">
                 Your browser opens the provider's login page. Using a subscription outside the provider's own
                 apps may be against its terms; an API key has no such risk.
@@ -363,15 +418,23 @@ export function AccountDialog({
               <button type="button" className="button button-secondary" onClick={onClose}>
                 Cancel
               </button>
-              <button type="submit" className="button button-primary" disabled={!ready || save.busy}>
-                {save.busy
-                  ? "Working…"
-                  : method === "oauth"
-                    ? "Log in"
-                    : method === "local"
-                      ? "Connect"
-                      : "Save"}
-              </button>
+              {catalogNotice ? (
+                connection.state !== "connecting" && (
+                  <button type="button" className="button button-primary" onClick={reconnect}>
+                    Reconnect now
+                  </button>
+                )
+              ) : (
+                <button type="submit" className="button button-primary" disabled={!ready || save.busy}>
+                  {save.busy
+                    ? "Working…"
+                    : method === "oauth"
+                      ? "Log in"
+                      : method === "local"
+                        ? "Connect"
+                        : "Save"}
+                </button>
+              )}
             </div>
           </form>
         )}

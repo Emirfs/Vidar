@@ -231,7 +231,7 @@ export const readTool: HarnessTool = {
       additionalProperties: false,
     },
   },
-  needsApproval: false,
+  tier: "read",
   async prepare(args, { root }) {
     const target = parseReadPath(stringArg(args, "path"));
     const offset = optionalPositiveInt(args, "offset");

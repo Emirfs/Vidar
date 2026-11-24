@@ -1,12 +1,15 @@
 /**
  * The board: every task in its column (Backlog, Todo, In progress, Review, Done). Drag a card to another
  * column, or right-click it for the same moves; click it to open the task. Filters narrow the board to a
- * project, a label or an engine. Starting a task moves it to In progress; when its run's turn ends it moves
- * to Review by itself.
+ * project, a label, an engine or where a task comes from (Jira or cockpit). Starting a task moves it to
+ * In progress; when its run's turn ends it moves to Review by itself. A Jira task moved into Todo, In
+ * progress or Done moves its issue in Jira through a transition.
  */
 import { type TaskPriority, TaskStatus, type TaskView, type WorkspaceState } from "@cockpit/protocol";
 import { useState } from "react";
-import { EditIcon, PlusIcon, RunsIcon, TrashIcon } from "./icons.tsx";
+import { EditIcon, PlusIcon, RunsIcon, SyncIcon, TrashIcon } from "./icons.tsx";
+import { isJiraColumn, JiraKey, type Point, useJiraMove } from "./jira.tsx";
+import { IconButton } from "./keys.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
@@ -44,17 +47,29 @@ export function taskPlace(view: TaskView, workspace: WorkspaceState | undefined)
   return project?.name ?? folderLabel(cwd ?? workspace?.homeDir ?? "~", workspace?.homeDir);
 }
 
-/** Right-click entries of a task: open, start, edit, move to another column, delete. */
+/**
+ * Right-click entries of a task: open, start, edit, move to another column, delete. `at` is where the menu
+ * opened: a Jira move that needs a transition picked opens its choice there.
+ */
 export function useTaskMenu() {
   const { request } = useStore();
   const { open, editTask } = useNav();
-  return (view: TaskView, onError: (error: string) => void): MenuEntry[] => {
-    const { task } = view;
+  const jiraMove = useJiraMove();
+  return (view: TaskView, onError: (error: string) => void, at: Point): MenuEntry[] => {
+    const { task, jira } = view;
     const report = (ack: { ok: boolean; error?: string }) => {
       if (!ack.ok) onError(ack.error ?? "The request failed.");
     };
     return [
       { label: "Open task", run: () => open({ page: "task", taskId: task.id }) },
+      ...(jira
+        ? [
+            {
+              label: `Open ${jira.key} in Jira`,
+              run: () => void request({ type: "open_external", url: jira.url }),
+            },
+          ]
+        : []),
       {
         label: view.runs.length > 0 ? "Start again" : "Start",
         icon: <RunsIcon />,
@@ -70,7 +85,10 @@ export function useTaskMenu() {
         .filter((status) => status !== task.status)
         .map((status) => ({
           label: `Move to ${TASK_STATUS_LABEL[status]}`,
-          run: () => void request({ type: "task_move", taskId: task.id, status }).then(report),
+          run: () =>
+            view.jira && isJiraColumn(status)
+              ? void jiraMove(task.id, status, at, onError)
+              : void request({ type: "task_move", taskId: task.id, status }).then(report),
         })),
       null,
       {
@@ -88,7 +106,7 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
   const { open } = useNav();
   const menu = useMenu();
   const entries = useTaskMenu();
-  const { task } = view;
+  const { task, jira } = view;
   const latest = view.runs[0];
   return (
     <li>
@@ -101,14 +119,26 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
           event.dataTransfer.effectAllowed = "move";
         }}
         onClick={(event) => open({ page: "task", taskId: task.id }, event)}
-        onContextMenu={menu.onContextMenu(entries(view, onError))}
+        onContextMenu={(event) =>
+          menu.onContextMenu(entries(view, onError, { x: event.clientX, y: event.clientY }))(event)
+        }
       >
+        {jira && (
+          <span className="task-card-jira">
+            <JiraKey jira={jira} />
+            <span className="task-card-jira-meta">
+              {jira.issueType}
+              {jira.priority ? ` · ${jira.priority}` : ""}
+            </span>
+          </span>
+        )}
         <span className="task-card-title">{task.title}</span>
         <span className="task-card-meta">
           {ENGINE_LABEL[task.engine]}
           {task.model ? ` · ${task.model}` : ""} · {taskPlace(view, workspace)}
         </span>
         <span className="task-card-foot">
+          {jira && !jira.inScope && <span className="pill pill-warning">No longer assigned</span>}
           {latest ? (
             <span className="task-card-run" data-status={latest.status}>
               <StatusMark status={latest.status} />
@@ -139,12 +169,23 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
   );
 }
 
+/** Where a task comes from: Jira, or made in cockpit. */
+type Source = "all" | "jira" | "local";
+
+const SOURCES: readonly [Source, string][] = [
+  ["all", "All"],
+  ["jira", "Jira only"],
+  ["local", "Local only"],
+];
+
 export function BoardPage() {
   const { workspace, request } = useStore();
   const { editTask } = useNav();
+  const jiraMove = useJiraMove();
   const [project, setProject] = useState("");
   const [label, setLabel] = useState("");
   const [engine, setEngine] = useState("");
+  const [source, setSource] = useState<Source>("all");
   const [scope, setScope] = useScope("board");
   /** The column a card is dragged over. */
   const [over, setOver] = useState<TaskStatus>();
@@ -154,6 +195,8 @@ export function BoardPage() {
 
   const tasks = workspace?.tasks ?? [];
   const me = workspace?.team.me.userId;
+  const jiraState = workspace?.jira.state ?? "off";
+  const hasJira = jiraState !== "off" || tasks.some((t) => t.jira);
   const labels = [...new Set(tasks.flatMap((t) => t.task.labels))].sort((a, b) => a.localeCompare(b));
   const shown = tasks
     .filter(
@@ -161,6 +204,7 @@ export function BoardPage() {
         (!project || t.projectId === project) &&
         (!label || t.task.labels.includes(label)) &&
         (!engine || t.task.engine === engine) &&
+        (source === "all" || (source === "jira") === Boolean(t.jira)) &&
         (scope === "all" || !isTeam(workspace) || t.ownerUserId === me || t.task.assigneeId === me),
     )
     .sort(
@@ -170,13 +214,19 @@ export function BoardPage() {
     );
   const statusOf = (view: TaskView) => moved[view.task.id] ?? view.task.status;
 
-  const drop = (taskId: string, status: TaskStatus) => {
+  const drop = (taskId: string, status: TaskStatus, at: Point) => {
     const view = tasks.find((t) => t.task.id === taskId);
     if (!view || statusOf(view) === status) return;
     setError(undefined);
     setMoved((current) => ({ ...current, [taskId]: status }));
+    const settle = () => setMoved(({ [taskId]: _done, ...rest }) => rest);
+    if (view.jira && isJiraColumn(status)) {
+      // With several transitions nothing moved yet: the card goes back until one is picked.
+      void jiraMove(taskId, status, at, setError).then(settle);
+      return;
+    }
     void request({ type: "task_move", taskId, status }).then((ack) => {
-      setMoved(({ [taskId]: _done, ...rest }) => rest);
+      settle();
       if (!ack.ok) setError(ack.error ?? "The task could not be moved.");
     });
   };
@@ -194,6 +244,16 @@ export function BoardPage() {
         </div>
         <div className="title-actions">
           <ScopeFilter workspace={workspace} scope={scope} onChange={setScope} />
+          {hasJira && (
+            <div className="segmented" role="radiogroup" aria-label="Source">
+              {SOURCES.map(([value, text]) => (
+                <label key={value} className="segment">
+                  <input type="radio" checked={source === value} onChange={() => setSource(value)} />
+                  {text}
+                </label>
+              ))}
+            </div>
+          )}
           <select aria-label="Project" value={project} onChange={(event) => setProject(event.target.value)}>
             <option value="">All projects</option>
             {(workspace?.projects ?? []).map((p) => (
@@ -218,6 +278,26 @@ export function BoardPage() {
               </option>
             ))}
           </select>
+          {jiraState !== "off" && (
+            <IconButton
+              label={
+                jiraState === "syncing"
+                  ? "Syncing Jira…"
+                  : jiraState === "error"
+                    ? `Sync Jira (the last sync failed: ${workspace?.jira.error ?? "unknown error"})`
+                    : "Sync Jira"
+              }
+              className="jira-sync"
+              disabled={jiraState === "syncing"}
+              onClick={() =>
+                void request({ type: "jira_sync" }).then((ack) => {
+                  if (!ack.ok) setError(ack.error ?? "Jira could not sync.");
+                })
+              }
+            >
+              <SyncIcon />
+            </IconButton>
+          )}
           {workspace?.team.me.role !== "viewer" && (
             <button type="button" className="button button-primary" onClick={() => editTask()}>
               New task
@@ -256,7 +336,7 @@ export function BoardPage() {
                 if (!taskId) return;
                 event.preventDefault();
                 event.stopPropagation();
-                drop(taskId, status);
+                drop(taskId, status, { x: event.clientX, y: event.clientY });
               }}
             >
               <header className="board-column-head">

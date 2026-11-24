@@ -126,7 +126,8 @@ export function taskTool(runHelper: RunHelper, emit?: (event: RunEvent) => void)
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    // Starting a helper changes nothing; each of its own calls is approved by its tier.
+    tier: "read",
     async prepare(args, context) {
       const write = args.write === true;
       const names = new Map<string, number>();

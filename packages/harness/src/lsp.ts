@@ -383,7 +383,7 @@ export function createLspTool(
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare(args, { root, signal }) {
       const action = args.action as Action;
       if (!ACTIONS.includes(action)) throw new ToolError(`action must be one of ${ACTIONS.join(", ")}.`);
