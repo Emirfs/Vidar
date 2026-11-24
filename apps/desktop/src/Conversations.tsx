@@ -59,6 +59,7 @@ import {
   useScope,
 } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
+import { type FlowEntry, FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
 
 const DAY_MS = 86_400_000;
 
@@ -453,7 +454,7 @@ function MessageView({
       );
     case "event":
       return message.event && CARD_EVENTS[message.event.kind] ? (
-        <li className="chat-event">
+        <li className="chat-event" data-seq={message.seq}>
           <EventCard host={host} event={message.event} index={index} />
         </li>
       ) : null;
@@ -479,6 +480,19 @@ function Conversation({ chat }: { chat: ChatSummary }) {
   const events = useMemo(() => (messages ?? []).flatMap((m) => (m.event ? [m.event] : [])), [messages]);
   const index = useMemo(() => indexEvents(events), [events]);
   const plan = events.findLast((event) => event.kind === "todo");
+  // The flow's timeline: the event rows, plus the user's messages that start each turn.
+  const flowEntries = useMemo(
+    () =>
+      (messages ?? []).flatMap(({ seq, at, role, text, event }): FlowEntry[] =>
+        event
+          ? [{ seq, at, event }]
+          : role === "user"
+            ? [{ seq, at, event: { kind: "message", role: "user", text } }]
+            : [],
+      ),
+    [messages],
+  );
+  const [flowOpen, setFlowOpen] = useFlowOpen(`chat:${chat.id}`);
   const speaker = useSpeaker();
   const [call, setCall] = useState<CallClient>();
 
@@ -499,7 +513,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}
         pin={messages?.filter((message) => message.role === "user").length}
       >
-        {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
+        {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
         <ol className="chat-thread">
           {messages === undefined && <li className="muted">Loading the chat…</li>}
           {messages?.map((message) => (
@@ -556,7 +570,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         onCall={() => setCall(new CallClient(chat.id, request, onCallEvent))}
       />
       {call && <CallView chat={chat} call={call} onClose={() => setCall(undefined)} />}
-    </>
+    </FlowLayout>
   );
 }
 

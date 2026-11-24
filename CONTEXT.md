@@ -24,7 +24,7 @@ Each folder is created in the phase that first needs it (see `docs/roadmap.md`).
 | Path                | Role                                                               | Must change together with                        |
 | ------------------- | ------------------------------------------------------------------ | ------------------------------------------------ |
 | `apps/service`      | Bun service: engines, runs, ledger, autopilots, gateways           | `packages/protocol`                              |
-| `apps/desktop`      | Tauri + React UI, also built as the PWA; the Markdown reader (`.md` files open in a doc pane) | `packages/protocol`                              |
+| `apps/desktop`      | Tauri + React UI, also built as the PWA; the Markdown reader (`.md` files open in a doc pane); the Flow panel (`WorkflowPanel.tsx`: plan steps, their tool calls by `tool_call.step`, helpers, built from the thread's events only) | `packages/protocol`                              |
 | `packages/protocol` | WebSocket message types; single source of truth                    | the service and every client                     |
 | `packages/engines`  | Engine adapters that normalize every engine to one run-event model | `packages/protocol` when the event model changes |
 | `packages/harness`  | cockpit's own agent loop and tools, exposed as the `cockpit` engine; `startChat` runs the same loop for chats | `packages/engines`, `packages/llm`              |

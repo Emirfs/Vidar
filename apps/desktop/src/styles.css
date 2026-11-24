@@ -5334,3 +5334,301 @@ h1 {
 .profile-format p {
   margin: 8px 0 0;
 }
+
+/*
+ * Flow panel (WorkflowPanel.tsx): the agent's plan, its tool calls per step, helpers and what it does now.
+ * Beside the thread when the conversation's pane is wide, above it when narrow (the `flow` container).
+ */
+
+.flow-host {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: flow / inline-size;
+}
+
+.flow-split {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.flow-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.flow-panel {
+  display: grid;
+  flex: 0 1 auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  max-height: 45%;
+  margin: 8px 8px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+@container flow (min-width: 900px) {
+  .flow-split {
+    flex-direction: row;
+  }
+  .flow-panel {
+    order: 1;
+    flex: 0 0 clamp(280px, 32%, 400px);
+    max-height: none;
+    margin: 8px 8px 20px 0;
+  }
+}
+
+.flow-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 8px 6px 8px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.flow-now {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.flow-now strong {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-now code {
+  font-family: var(--font-mono);
+  font-size: calc(12.5px * var(--text-scale));
+}
+
+.flow-now-detail {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+
+.flow-meta {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.flow-model {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.flow-body {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 12px 10px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.flow-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.flow-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.flow-group-head .muted {
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+
+.flow-steps,
+.flow-calls,
+.flow-helpers {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flow-steps {
+  gap: 6px;
+}
+
+.flow-step {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--radius-control);
+}
+
+.flow-step[data-status="in_progress"] {
+  background: var(--raised);
+}
+
+.flow-step-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 1.5;
+}
+
+.flow-step-mark {
+  flex: none;
+  color: var(--muted);
+}
+
+.flow-step[data-status="in_progress"] .flow-step-mark {
+  color: var(--signal);
+}
+
+.flow-step-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.flow-step[data-status="in_progress"] .flow-step-text {
+  font-weight: 500;
+}
+
+.flow-step[data-status="done"] .flow-step-text {
+  color: var(--muted);
+}
+
+.flow-time {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-step .flow-calls {
+  padding-left: 18px;
+}
+
+.flow-call {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: calc(13px * var(--text-scale));
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms var(--ease);
+}
+
+.flow-call:hover {
+  background: var(--raised);
+}
+
+.flow-call:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+}
+
+.flow-call-name {
+  flex: none;
+  font-weight: 500;
+}
+
+.flow-call-input {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--text-scale));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-call[data-state="failed"] .flow-call-name {
+  color: var(--negative);
+}
+
+.flow-call-wait {
+  flex: none;
+  color: var(--warning);
+  font-size: var(--fs-small);
+}
+
+.flow-helpers li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+}
+
+.flow-helper-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.flow-empty {
+  margin: 0;
+  padding: 0 4px;
+}
+
+/* The card a Flow call was clicked for, marked for a moment in the thread. */
+.chat-event[data-flash] {
+  border-radius: var(--radius-control);
+  animation: flow-flash 1.4s var(--ease);
+}
+
+@keyframes flow-flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 2px var(--signal);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-event[data-flash] {
+    animation-duration: 1ms;
+    box-shadow: 0 0 0 2px var(--signal);
+  }
+}

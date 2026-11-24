@@ -19,6 +19,7 @@ import { ApprovalButtons } from "./RunsPage.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { StatusMark, useAction, useNow } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
+import { FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
 
 type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;
 
@@ -38,7 +39,7 @@ const atRest = (host: CardHost): boolean =>
 const EXPIRED_TITLE =
   "The agent was restarted before this was answered, so it no longer waits for it. Send a message to go on.";
 
-function toolInputLine(input: unknown): string {
+export function toolInputLine(input: unknown): string {
   if (input && typeof input === "object") {
     for (const key of ["command", "file_path", "path", "pattern", "url", "query"]) {
       if (key in input) {
@@ -641,7 +642,7 @@ function RunThread({
       {events.map(({ seq, event }) => {
         if (CARD_EVENTS[event.kind]) {
           return (
-            <li key={seq} className="chat-event">
+            <li key={seq} className="chat-event" data-seq={seq}>
               <EventCard host={host} event={event} index={index} />
             </li>
           );
@@ -815,6 +816,7 @@ export function RunView({
   const runEvents = events.get(runId);
   const plan = runEvents?.findLast((stored) => stored.event.kind === "todo")?.event;
   const speaker = useSpeaker();
+  const [flowOpen, setFlowOpen] = useFlowOpen(`run:${runId}`);
 
   useEffect(() => {
     openRun(runId);
@@ -881,5 +883,6 @@ export function RunView({
       </div>
       {rawOpen && <RawDrawer runId={runId} onClose={onToggleRaw} />}
     </div>
+    </FlowLayout>
   );
 }

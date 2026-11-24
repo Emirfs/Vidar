@@ -338,8 +338,12 @@ _Avoid_: interrupt (in UI text), cancel
 ## Agent toolkit
 
 **Plan**:
-The todo list a run's agent keeps for its current work; shown pinned in the run view.
+The todo list a run's agent keeps for its current work; shown pinned in the run view, or in the Flow panel while that is open.
 _Avoid_: tasks (a task is F5's unit of work)
+
+**Flow panel**:
+The panel beside (or above) a chat's or run's thread that shows the agent's workflow live: the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. Opened per conversation from the pane header.
+_Avoid_: timeline (the thread is the timeline), activity log
 
 **Question**:
 Something the agent asks the user mid-run, with options to click; the run waits like for an approval.

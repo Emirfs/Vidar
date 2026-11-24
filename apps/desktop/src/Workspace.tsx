@@ -72,6 +72,7 @@ import {
   StatusMark,
   TASK_STATUS_LABEL,
 } from "./ui.tsx";
+import { FlowButton } from "./WorkflowPanel.tsx";
 import { WorkspaceSettings } from "./WorkspaceSettings.tsx";
 
 /** How a pane presents itself in its header and in the tab bar. */
@@ -461,6 +462,7 @@ function Pane({
               <TerminalIcon />
             </IconButton>
           )}
+          <FlowButton view={leaf.view} />
           <ForwardButton view={leaf.view} />
           <IconButton
             label="Split right"
