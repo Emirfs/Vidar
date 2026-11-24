@@ -94,11 +94,34 @@ stored so far, so the session starts `idle` and waits for `send`. Only the syste
 
 - `delta`: the text of the answer as it streams, for the chat's live draft.
 - `conversation`: every message the loop adds to the agent's conversation (yours, the model's, each tool
-  result) and the new conversation after a compaction, so the service can store it and rebuild it after
-  a restart.
+  result), the new conversation after a compaction or a rewind, and the agent's notes, so the service can
+  store it and rebuild it after a restart ("How does the agent keep notes and rewind?").
 
 A chat's *Stop* is `interrupt()`, not `stop()`: it aborts the turn the same way (model call, tools,
 approvals), keeps the text already written as a plain answer, gives the session a fresh
 `AbortController` and goes back to `idle`. Tool calls left without a result are answered with "did not
 finish" before the next turn (`closeOpenToolCalls` in `conversation.ts`), because providers refuse a
 conversation with an unanswered call.
+
+## 7. A turn with an agent profile
+Each message can bring **turn controls** (`TurnControls` in `turn.ts`): the approval mode, the thinking
+effort and an **agent profile**. A message without them uses the session's own controls (a run's profile
+and mode, `AgentStart.controls`), else every change asks. At the start of each turn `startTurn` applies
+the profile, for that turn only:
+
+- its instructions go at the end of the system prompt under `## Agent profile: <name>`;
+- its `model` answers this turn's calls instead of the session's (a `model` event says why);
+- its `tools` list narrows the agent's tools, helpers' too, but `ask` always stays;
+- its `maxCalls` replaces the cap of 60.
+
+Two profile settings add a second model to the turn:
+
+- **Advisor.** Before the calls of a model message that change files or run something (tier `write` or
+  `exec`), `consultAdvisor` asks the advisor model (`advise()` in `advisor.ts`) about them. Each finding
+  becomes an `advice` event. A `blocker` makes its call wait for your approval even in `yolo`, with the
+  advisor's words in the approval card. An advisor that cannot answer (wrong model, no account, garbled
+  reply) blocks nothing, but the turn shows one error saying the calls ran without review.
+- **Prewalk.** The profile's model plans; at the turn's first file change (`handOff`, called when an
+  `edit`, `write`, `delete` or `move` call is prepared; memory writes do not count) the rest of the turn
+  moves to the cheaper `prewalk` model, and a `model` event says it handed off. The next turn starts on
+  the planning model again, so the ledger shows both.

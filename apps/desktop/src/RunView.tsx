@@ -1,7 +1,11 @@
 import {
   type ChatSummary,
+  classifyFailure,
+  FAILURE_FIX,
+  type FailureClass,
   isBusy,
   type RunEvent,
+  type RunFailure,
   type RunSummary,
   type StoredRunEvent,
   type TodoItem,
@@ -9,7 +13,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Composer } from "./Composer.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
-import { MarkdownText } from "./markdown.tsx";
+import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { type Request, useStore } from "./store.tsx";
@@ -348,6 +352,8 @@ export interface EventIndex {
   results: ReadonlyMap<string, Of<"tool_result">>;
   resolutions: ReadonlyMap<string, Of<"approval_resolved">>;
   answers: ReadonlyMap<string, Of<"question_answered">>;
+  /** Tool calls by id, so advice can name the call it is about. */
+  calls: ReadonlyMap<string, Of<"tool_call">>;
   undone: ReadonlySet<string>;
   /** Every checkpoint in order, to count the later ones an undo takes along. */
   checkpointIds: readonly string[];
@@ -358,6 +364,7 @@ export interface EventIndex {
 export function indexEvents(events: Iterable<RunEvent>): EventIndex {
   const helpers = new Map<string, Map<string, HelperActivity>>();
   const results = new Map<string, Of<"tool_result">>();
+  const calls = new Map<string, Of<"tool_call">>();
   const resolutions = new Map<string, Of<"approval_resolved">>();
   const answers = new Map<string, Of<"question_answered">>();
   const undone = new Set<string>();
@@ -380,6 +387,7 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
           event.cacheReadTokens +
           event.cacheWriteTokens;
     }
+    if (event.kind === "tool_call") calls.set(event.callId, event);
     if (event.kind === "tool_result") results.set(event.callId, event);
     if (event.kind === "approval_resolved") resolutions.set(event.approvalId, event);
     if (event.kind === "question_answered") answers.set(event.questionId, event);
@@ -392,7 +400,7 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
       asked = [];
     }
   }
-  return { helpers, results, resolutions, answers, undone, checkpointIds, passed };
+  return { helpers, results, calls, resolutions, answers, undone, checkpointIds, passed };
 }
 
 /** Events shown as a card of their own; the others only update one (results, answers, undos) or show elsewhere. */
@@ -403,7 +411,37 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   question: true,
   checkpoint: true,
   compacted: true,
+  advice: true,
 };
+
+const ADVICE_LABEL: Record<Of<"advice">["level"], string> = {
+  nit: "Nit",
+  concern: "Concern",
+  blocker: "Blocker",
+};
+
+/** The advisor's finding: its level, its text, and the tool call it is about when the timeline has it. */
+function AdviceCard({ advice, call }: { advice: Of<"advice">; call?: Of<"tool_call"> | undefined }) {
+  return (
+    <div
+      className="advice-card"
+      data-level={advice.level}
+      role={advice.level === "blocker" ? "alert" : undefined}
+    >
+      <div className="advice-head">
+        {advice.agent && <span className="agent-tag">{advice.agent}</span>}
+        <strong className="advice-level">{ADVICE_LABEL[advice.level]}</strong>
+        <span className="advice-from">Advisor</span>
+        {call && (
+          <span className="advice-call">
+            on <code>{call.name}</code> <code className="tool-input">{toolInputLine(call.input)}</code>
+          </span>
+        )}
+      </div>
+      <p className="advice-text">{advice.text}</p>
+    </div>
+  );
+}
 
 /** The card of one of the `CARD_EVENTS`, the same in a run's thread and a chat's. */
 export function EventCard({ host, event, index }: { host: CardHost; event: RunEvent; index: EventIndex }) {
@@ -450,6 +488,13 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
           </span>
         </div>
       );
+    case "advice":
+      return (
+        <AdviceCard
+          advice={event}
+          call={event.callId === undefined ? undefined : index.calls.get(event.callId)}
+        />
+      );
     default:
       return null;
   }
@@ -464,7 +509,7 @@ export function UserMessage({ text }: { text: string }) {
   );
 }
 
-/** The agent's answer as Markdown, without a box, with copy and read aloud under it on hover. */
+/** The agent's answer as Markdown, without a box, with copy, read aloud and save as PDF under it on hover. */
 export function AgentMessage({
   id,
   text,
@@ -477,8 +522,9 @@ export function AgentMessage({
   model?: string | undefined;
   speaker: Speaker;
 }) {
+  const answer = useRef<HTMLLIElement>(null);
   return (
-    <li className="chat-msg chat-msg-assistant">
+    <li ref={answer} className="chat-msg chat-msg-assistant">
       <MarkdownText text={text} />
       <div className="chat-msg-meta">
         {model && <span>{model}</span>}
@@ -496,6 +542,19 @@ export function AgentMessage({
           onClick={() => void speaker.speak(id, text)}
         >
           {speaker.playing === id ? "Stop reading" : speaker.loading === id ? "Preparing…" : "Read aloud"}
+        </button>
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            const markdown = answer.current?.querySelector<HTMLElement>(".markdown");
+            // The PDF is named after the answer's first line, its heading if it starts with one.
+            const first = text.split("\n").find((line) => line.trim() !== "") ?? "";
+            if (markdown)
+              void printMarkdown(markdown, first.replace(/^[#>*\s-]+/, "").slice(0, 60) || "Answer");
+          }}
+        >
+          Save as PDF
         </button>
       </div>
     </li>
@@ -579,7 +638,9 @@ function RunThread({
               </li>
             ) : null;
           case "status":
-            return event.detail && ["failed", "interrupted", "cancelled"].includes(event.status) ? (
+            // `working` with a detail is an automatic retry after a temporary failure.
+            return event.detail &&
+              ["failed", "interrupted", "cancelled", "working"].includes(event.status) ? (
               <li key={seq} className="timeline-note">
                 {event.detail}
               </li>
@@ -595,6 +656,44 @@ function RunThread({
         </li>
       )}
     </ol>
+  );
+}
+
+/** What each failure class is called next to the failure. */
+const FAILURE_LABEL: Record<FailureClass, string> = {
+  auth: "Sign-in problem",
+  limit: "Limit reached",
+  timeout: "Timed out",
+  provider: "Provider trouble",
+  runtime: "Engine problem",
+  agent: "Agent stopped",
+  other: "Failed",
+};
+
+/** The class of a chat's error and its usual fix, under the error row; chats keep no failure of their own. */
+export function FailureHint({ message }: { message: string }) {
+  const failureClass = classifyFailure(message);
+  return (
+    <span className="failure-hint">
+      <strong>{FAILURE_LABEL[failureClass]}</strong> · {FAILURE_FIX[failureClass]}
+    </span>
+  );
+}
+
+/** Above the composer while the run's last turn failed: what kind of failure, the usual fix, the retries. */
+function FailureBanner({ failure, retrying }: { failure: RunFailure; retrying: boolean }) {
+  const retries =
+    failure.retries === 0
+      ? undefined
+      : retrying
+        ? "Retrying once on its own…"
+        : `Retried ${failure.retries === 1 ? "once" : `${failure.retries} times`} on its own.`;
+  return (
+    <div className="failure-banner" role="status" data-class={failure.class}>
+      <strong className="failure-banner-class">{FAILURE_LABEL[failure.class]}</strong>
+      <span>{FAILURE_FIX[failure.class]}</span>
+      {retries && <span className="failure-banner-retries">{retries}</span>}
+    </div>
   );
 }
 
@@ -735,6 +834,7 @@ export function RunView({
             </ol>
           )}
         </ThreadScroll>
+        {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
         <Composer
           key={run.id}
           withModel={false}

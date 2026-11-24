@@ -5,9 +5,11 @@
  */
 import type { Llm } from "@cockpit/llm";
 import type { PeerAccess } from "./consult.ts";
-import { type ChatHistoryItem, toModelMessages } from "./conversation.ts";
+import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
 import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
+import type { JiraAccess } from "./jira.ts";
+import type { MemoryAccess } from "./turn.ts";
 
 export interface ChatStart {
   chatId: string;
@@ -22,12 +24,19 @@ export interface ChatStart {
   devices?: DeviceAccess;
   /** Other joined computers, for the peer_* tools; only the owner's chats get them. */
   peers?: PeerAccess;
+  /** The user's Jira issues, for jira_issue and jira_comment; only the owner's chats get them. */
+  jira?: JiraAccess;
   /** Added to the system prompt (a device chat says which device it is about). */
   context?: string;
+  /** The user's persistent memory, for the memory tool. */
+  memory?: MemoryAccess;
+  /** The agent's context notes; `notesFrom(history)` when not given. */
+  notes?: string;
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
 export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHandle {
+  const notes = chat.notes ?? notesFrom(chat.history);
   return startAgent(
     llm,
     {
@@ -39,7 +48,10 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       history: toModelMessages(chat.history),
       ...(chat.devices ? { devices: chat.devices } : {}),
       ...(chat.peers ? { peers: chat.peers } : {}),
+      ...(chat.jira ? { jira: chat.jira } : {}),
       ...(chat.context ? { context: chat.context } : {}),
+      ...(chat.memory ? { memory: chat.memory } : {}),
+      ...(notes === undefined ? {} : { notes }),
     },
     sink,
   );

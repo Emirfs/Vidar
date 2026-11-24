@@ -22,10 +22,17 @@ tauri = { version = "2", features = [] }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tauri-plugin-notification = "2"
 
 # A file double-clicked while cockpit runs goes to the running window; there is no second instance on mobile.
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
+
+# Markdown files dropped from Explorer reach the shell as WebView2 file objects (`accept_dropped_files` in
+# lib.rs). Same versions as Tauri's own wry, so the WebView2 types match the controller Tauri hands out.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39.1"
+windows = "0.62.2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

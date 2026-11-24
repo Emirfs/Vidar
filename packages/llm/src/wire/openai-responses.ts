@@ -6,6 +6,7 @@
  * (`reasoning.encrypted_content`) and is replayed from the message's `thinkingSignature`.
  */
 import type { AssistantMessageEvent, Message } from "../messages.ts";
+import { thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
   json,
@@ -107,6 +108,7 @@ export function responsesBody(request: WireRequest): Record<string, unknown> {
       : { max_output_tokens: Math.min(model.maxTokens, context.outputTokenLimit) }),
     prompt_cache_key: request.sessionId.slice(0, 64),
     ...(model.reasoning ? { include: ["reasoning.encrypted_content"] } : {}),
+    ...thinkingFields(request.provider, model, context.thinking, model.maxTokens),
     ...(context.tools && context.tools.length > 0
       ? {
           tools: context.tools.map((tool) => ({

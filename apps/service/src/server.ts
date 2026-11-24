@@ -1,7 +1,8 @@
 import { hostname } from "node:os";
 import { join } from "node:path";
-import type { Engine } from "@cockpit/engines";
+import type { Engine, RunStart } from "@cockpit/engines";
 import type { WhatsAppLink, WhatsAppLinkEvents } from "@cockpit/gateways";
+import type { RunExtras } from "@cockpit/harness";
 import type { Llm, SecretStore } from "@cockpit/llm";
 import {
   type Ack,
@@ -9,6 +10,7 @@ import {
   type ClientRequest,
   type EngineInfo,
   type GatewayId,
+  JIRA_DEFAULT_INTERVAL_MINUTES,
   type MachineInfo,
   DEFAULT_PREFERENCES,
   OWNER_USER_ID,
@@ -31,15 +33,21 @@ import { readDoc, readDocAsset } from "./docs.ts";
 import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp-devices.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
+import { JiraManager, type JiraManagerOptions } from "./jira.ts";
+import { Layouts } from "./layouts.ts";
 import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
-import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from "./projects.ts";
+import { Memories } from "./memory.ts";
 import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
+import { deleteProfile, listProfiles, RunProfiles, saveProfile } from "./profiles.ts";
+import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from "./projects.ts";
+import { QuickActions } from "./quick-actions.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { changeRepository, inspectRepository } from "./repository.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
+import { StatusWidget } from "./status-widget.ts";
 import { TaskManager } from "./tasks.ts";
 import { detectTestHosts } from "./test-hosts.ts";
 import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
@@ -82,12 +90,19 @@ export interface ServiceOptions {
   runs?: RunManagerOptions;
   /** Brokers and watchdog timing for ESP devices (tests use a local fake broker and short times). */
   devices?: DeviceManagerOptions;
+  /** Where `jira_import_token_file` reads and how long a Jira request may take (tests). */
+  jira?: JiraManagerOptions;
 }
 
 export interface RunningService {
   readonly port: number;
   /** Stops every live run, then the server. */
   stop(): Promise<void>;
+  /**
+   * What a cockpit-engine run gets beyond its folder and model: the Jira tools for the owner's runs while
+   * Jira is connected, aimed at the issue of the run's task. `createCockpitEngine` asks it as a run starts.
+   */
+  runExtras(run: RunStart): RunExtras;
 }
 
 /** What each WebSocket carries, on either listener. */
@@ -145,6 +160,7 @@ export function startService({
   machines: machinesOptions,
   devices: devicesOptions,
   runs: runsOptions,
+  jira: jiraOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   const memorySelector = new MemorySelector(db, ledger);
@@ -193,13 +209,9 @@ export function startService({
     ],
   });
 
-  /** Each user's layout, kept in memory: every state frame carries it, and only `layout_set` changes it. */
-  const layouts = new Map<string, WorkspaceState["layout"]>();
-  const layoutOf = (userId: string) => {
-    if (!layouts.has(userId)) layouts.set(userId, db.getLayout(userId));
-    return layouts.get(userId);
-  };
-  /** Each user's preferences, cached like layouts: only `preferences_set` changes them. */
+  /** Each user's layout, saved layouts and snapshots; every state frame carries the layout. */
+  const layouts = new Layouts(db);
+  /** Each user's preferences, kept in memory: only `preferences_set` changes them. */
   const preferences = new Map<string, Preferences>();
   const preferencesOf = (userId: string): Preferences => {
     let found = preferences.get(userId);
@@ -209,6 +221,11 @@ export function startService({
     }
     return found;
   };
+  /**
+   * What each user's agent remembers across chats and runs through its `memory` tool (F10); the Settings list
+   * follows every change. Not the sourced memory entries of `memory_items` (memory_list, recall).
+   */
+  const memories = new Memories(db, () => publishState());
 
   /**
    * The workspace as `actor` may see it (ADR 0015). The owner sees everything; members and viewers see
@@ -222,7 +239,8 @@ export function startService({
     const projects = db.listProjects();
     const taken = new Set(projects.map((p) => pathKey(p.path)));
     const shared = db.sharedAccounts();
-    const layout = layoutOf(actor.userId);
+    const layout = layouts.get(actor.userId);
+    const widget = owner ? statusWidget.view() : undefined;
     const telegramView = telegram.view();
     const whatsappView = whatsapp.view();
     return {
@@ -259,6 +277,14 @@ export function startService({
       machines: owner ? machines.view(actor.local) : { list: [] },
       worker: owner ? worker.view() : { state: "off" },
       devices: owner ? espDevices.view() : { list: [], brokers: [] },
+      jira: owner
+        ? jira.view()
+        : { state: "off", intervalMinutes: JIRA_DEFAULT_INTERVAL_MINUTES, projectFolders: {}, projects: [] },
+      quickActions: quickActions.visibleTo(actor.userId),
+      layoutTemplates: layouts.templates(actor.userId),
+      layoutSnapshots: layouts.snapshots(actor.userId),
+      memories: memories.views(actor.userId),
+      ...(widget ? { statusWidget: widget } : {}),
     };
   };
   const logins = new LoginRelay(llm);
@@ -333,7 +359,10 @@ export function startService({
 
   const team = new Team(db, publishState);
   const consultations = new Consultations(llm);
+  const quickActions = new QuickActions(db, publishState);
+  const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
   const machines = new Machines(db, publishState, consultations, machinesOptions);
+  const runProfiles = new RunProfiles(db, homeDir);
 
   const runs = new RunManager(
     db,
@@ -437,14 +466,18 @@ export function startService({
     },
     homeDir,
     () => forwardByDefault,
-    // Devices and other computers are the owner's: only the owner's chats get their tools.
+    // Everyone's agent gets the memory of whoever owns the chat at each call (a hand-over moves it).
+    // Devices, other computers and Jira are the owner's: only the owner's chats get their tools, once set up.
     (row) => {
-      if (row.ownerUserId !== OWNER_USER_ID) return {};
+      const memory = memories.accessFor(() => chats.ownerOf(row.id));
+      if (row.ownerUserId !== OWNER_USER_ID) return { memory };
       const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
       const linked = machines.peers().length > 0 || worker.peers().length > 0;
       return {
+        memory,
         ...(espDevices.count === 0 ? {} : { devices: espDevices.access() }),
         ...(device ? { context: espDevices.chatContext(device.id) } : {}),
+        ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
         ...(linked
           ? {
               peers: {
@@ -481,6 +514,28 @@ export function startService({
     { changed: publishState },
     homeDir,
   );
+
+  /** Jira Cloud (ADR 0019): the owner's connection, synced into Jira tasks on the board. */
+  const jira = new JiraManager({
+    db,
+    secrets,
+    tasks,
+    homeDir,
+    // The model of the owner's latest chat, else of the latest cockpit run that called one (a run's summary
+    // names the model without its provider, so its `model` event says which).
+    lastModel: () => {
+      const chat = db.listChats(1, OWNER_USER_ID)[0];
+      if (chat) return { model: chat.model, ...(chat.accountId ? { accountId: chat.accountId } : {}) };
+      for (const run of runs.summaries()) {
+        if (run.engine !== "cockpit") continue;
+        const used = db.listEvents(run.id).find((stored) => stored.event.kind === "model")?.event;
+        if (used?.kind === "model") return { model: `${used.provider}/${used.model}` };
+      }
+      return undefined;
+    },
+    changed: publishState,
+    ...(jiraOptions ? { options: jiraOptions } : {}),
+  });
 
   const scheduler = new Scheduler(
     db,
@@ -714,8 +769,17 @@ export function startService({
         }
         return undefined;
       }
-      case "run_start":
-        return runs.start({ ...request, ownerUserId: actor.userId });
+      case "run_start": {
+        const { profile, ...params } = request;
+        if (profile === undefined) return runs.start({ ...params, ownerUserId: actor.userId });
+        const pinned = await runProfiles.pin(params, profile);
+        try {
+          return runs.start({ ...params, ...pinned, ownerUserId: actor.userId });
+        } catch (error) {
+          runProfiles.unpin(pinned.id);
+          throw error;
+        }
+      }
       case "run_send":
         runs.send(request.runId, request.text);
         return undefined;
@@ -798,7 +862,12 @@ export function startService({
             projectFor(resolveFolder(request.cwd ?? homeDir), db.listProjects())?.id,
           ),
         );
-        return chats.create({ ...request, text, ownerUserId: actor.userId });
+        return chats.create({
+          ...request,
+          text,
+          ownerUserId: actor.userId,
+          controls: await chats.controlsFor(request.controls, request.cwd),
+        });
       }
       case "chat_send": {
         const row = db.getChat(request.chatId);
@@ -838,9 +907,51 @@ export function startService({
         await chats.undo(request.chatId, request.checkpointId);
         return undefined;
       case "layout_set":
-        db.setLayout(actor.userId, request.layout);
-        layouts.set(actor.userId, request.layout);
+        if (layouts.set(actor.userId, request.layout)) publishState();
+        return undefined;
+      case "layout_template_save": {
+        const templateId = layouts.saveTemplate(actor.userId, request.name, request.layout);
         publishState();
+        return templateId;
+      }
+      case "layout_template_apply":
+        layouts.applyTemplate(actor.userId, request.templateId);
+        publishState();
+        return undefined;
+      case "layout_template_delete":
+        layouts.deleteTemplate(actor.userId, request.templateId);
+        publishState();
+        return undefined;
+      case "layout_template_export":
+        send(ws, { type: "layout_template", ...layouts.template(actor.userId, request.templateId) });
+        return undefined;
+      case "agent_profiles_list":
+        send(ws, await listProfiles(request.cwd, homeDir));
+        return undefined;
+      // The editor sees its change at once: the folder's fresh list goes to this client.
+      case "agent_profile_save":
+        send(ws, await listProfiles(await saveProfile(request, homeDir), homeDir));
+        return undefined;
+      case "agent_profile_delete":
+        send(ws, await listProfiles(await deleteProfile(request, homeDir), homeDir));
+        return undefined;
+      case "layout_snapshot_restore":
+        layouts.restoreSnapshot(actor.userId, request.snapshotId);
+        publishState();
+        return undefined;
+      case "quick_action_save":
+        return quickActions.save(actor.userId, request);
+      case "quick_action_delete":
+        quickActions.delete(actor.userId, request.quickActionId);
+        return undefined;
+      case "memory_delete":
+        memories.delete(actor.userId, request.memoryId);
+        return undefined;
+      case "memory_clear":
+        memories.clear(actor.userId);
+        return undefined;
+      case "status_widget_set":
+        statusWidget.set(request);
         return undefined;
       case "preferences_set":
         db.setPreferences(actor.userId, request.preferences);
@@ -964,8 +1075,10 @@ export function startService({
         devices.forgetUser(request.userId);
         runs.handOver(request.userId, OWNER_USER_ID);
         chats.handOver(request.userId, OWNER_USER_ID);
-        layouts.delete(request.userId);
+        layouts.forgetUser(request.userId);
         preferences.delete(request.userId);
+        quickActions.forgetUser(request.userId);
+        memories.forgetUser(request.userId);
         for (const socket of connected)
           if (socket.data.userId === request.userId) socket.close(CLOSE_REVOKED, "user removed");
         return undefined;
@@ -1025,6 +1138,42 @@ export function startService({
         return startDeviceChat(request.deviceId);
       case "device_command":
         return { reply: await espDevices.command(request.deviceId, request.cmd) };
+      case "jira_connect":
+        await jira.connect(request);
+        return undefined;
+      case "jira_import_token_file":
+        await jira.importTokenFile(request.site);
+        return undefined;
+      case "jira_test":
+        return { text: await jira.test() };
+      case "jira_remove":
+        await jira.remove();
+        return undefined;
+      case "jira_sync":
+        await jira.sync();
+        return undefined;
+      case "jira_set_interval":
+        jira.setInterval(request.intervalMinutes);
+        return undefined;
+      case "jira_project_folder":
+        jira.setProjectFolder(request.project, request.folder);
+        return undefined;
+      case "jira_issue":
+        return { jiraIssue: await jira.issue(request.taskId) };
+      case "jira_comment":
+        await jira.comment(request.taskId, request.text);
+        return undefined;
+      case "jira_transitions":
+        return { transitions: await jira.transitions(request.taskId) };
+      case "jira_move": {
+        const transitions = await jira.move(request.taskId, request.status);
+        return transitions ? { transitions } : undefined;
+      }
+      case "jira_transition":
+        await jira.transition(request.taskId, request.transitionId);
+        return undefined;
+      case "jira_draft_comment":
+        return jira.draftComment(request.taskId);
     }
   };
 
@@ -1149,9 +1298,22 @@ export function startService({
   void whatsapp.start();
   void worker.start();
   void espDevices.start();
+  void jira.start();
+  statusWidget.start();
 
   return {
     port: server.port ?? port,
+    runExtras: (run) => {
+      const owner = runs.ownerOf(run.runId);
+      const controls = runProfiles.controls(run.runId);
+      return {
+        ...(owner === undefined ? {} : { memory: memories.accessFor(() => runs.ownerOf(run.runId)) }),
+        ...(jira.connected && owner === OWNER_USER_ID
+          ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
+          : {}),
+        ...(controls === undefined ? {} : { controls }),
+      };
+    },
     stop: async () => {
       memorySelector.stop();
       consultations.stop();
@@ -1161,6 +1323,8 @@ export function startService({
       voice.stop();
       machines.stop();
       espDevices.stop();
+      jira.stop();
+      statusWidget.stop();
       await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
       await Promise.all([remote.stop(), server.stop(true)]);

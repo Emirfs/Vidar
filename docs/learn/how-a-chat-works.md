@@ -7,14 +7,26 @@ changes anything, and keeps a plan. This note follows one chat through the code.
 
 ## 1. You press Enter
 The start screen (`NewConversation` in `apps/desktop/src/Conversations.tsx`) sends the first message
-with the model and the folder you picked:
+with the selected model. No file or folder selection is required:
 
 ```json
-{ "type": "chat_create", "id": "r3", "model": "anthropic/claude-sonnet-4-5", "cwd": "~", "text": "What is in notes.md?" }
+{ "type": "chat_create", "id": "r3", "model": "anthropic/claude-sonnet-4-5", "text": "How does a rainbow form?" }
 ```
+
+The composer lets you choose a provider, a model from that provider, and either a specific account or
+automatic account selection. Choosing a folder adds `cwd`; otherwise the service uses home, even if
+your last agent run worked on a project.
 
 The `ack` carries the new chat's id (`createdId`), and the window opens it. Later messages are
 `chat_send`; they can carry another `model`, `accountId` or `cwd`, which the chat keeps from then on.
+
+Both requests also carry `controls`, the composer's **Approvals** and **Thinking** choices. Unlike the
+model, they are not stored on the chat: they apply to the turn that message starts and nothing else.
+The window remembers the last choice in `localStorage`; Approvals starts as YOLO, Thinking as Auto.
+The Thinking picker appears only when the model list says the model accepts an effort
+(`ModelView.thinkingLevels`, from `packages/llm/src/thinking.ts`). Each wire puts it in its own field
+(`reasoning.effort`, Anthropic's `thinking`, Gemini's `thinkingConfig`) and leaves it out when the
+account that actually answers does not accept it, so a fallback never fails because of it.
 
 ## 2. One agent per chat
 `ChatManager` (`apps/service/src/chats.ts`) saves your message in `chat_messages` and hands it to the
@@ -29,12 +41,24 @@ chat costs more per message than a short one, and why it gets compacted (summari
 model's context window.
 
 ## 3. Tools and approvals
-`read`, `grep`, `glob`, `web_search` and the other reading tools just run. `write`, `edit`, `move`,
-`delete` and `shell` wait: the chat shows an approval card with the command or the diff and *Allow* /
-*Deny* (`chat_answer`). Questions from the agent show their options as buttons (`chat_reply_question`).
+Every tool has a **tier**, graded as omp grades its tools (`ToolTier` in `tools.ts`): `read` changes
+nothing (`read`, `grep`, `glob`, `web_search`, read-only device commands), `write` changes files in the
+folder (`write`, `edit`, `move`, `delete`), and `exec` runs code or acts outside the folder (`shell`,
+device commands and the display, Jira comments). The turn's approval mode, omp's `tools.approvalMode`,
+decides which tiers wait (`needsApproval`):
+
+| Mode | Runs unasked | Waits for you |
+| --- | --- | --- |
+| Always ask | read | write, exec |
+| Write | read, write | exec |
+| YOLO (default) | everything | nothing |
+
+A waiting call shows an approval card with the command or the diff and *Allow* / *Deny*
+(`chat_answer`). Messages from gateways, calls or schedules carry no controls, so their turns run as
+Always ask. Questions from the agent show their options as buttons (`chat_reply_question`).
 The agent's latest plan is pinned above the thread. A turn that changed files ends with a checkpoint
-card; *Undo changes of this turn* (`chat_undo`) puts the files back. The cards are the run view's own
-(`EventCard` in `RunView.tsx`).
+card; *Undo changes of this turn* (`chat_undo`) puts the files back, whatever the mode. The cards are
+the run view's own (`EventCard` in `RunView.tsx`).
 
 Each tool call shows as one line, its name and main argument, that opens to show the output.
 

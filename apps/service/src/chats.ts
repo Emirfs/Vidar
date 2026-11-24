@@ -4,10 +4,12 @@ import {
   type ChatStart,
   type ConversationChange,
   startChat,
+  type TurnControls,
 } from "@cockpit/harness";
 import type { Llm } from "@cockpit/llm";
 import {
   type ApprovalDecision,
+  type ChatControls,
   type ChatMessage,
   type ChatStatus,
   type ChatSummary,
@@ -18,6 +20,8 @@ import {
   type RunStatus,
 } from "@cockpit/protocol";
 import type { ChatMessageRow, ChatRow, ServiceDatabase } from "./db.ts";
+import { HelperTracker } from "./helpers.ts";
+import { chatTurnControls } from "./profiles.ts";
 import { pathKey, resolveFolder } from "./projects.ts";
 import { RequestError } from "./runs.ts";
 
@@ -35,8 +39,11 @@ export interface ChatListener {
   changed(): void;
 }
 
-/** What a chat's agent gets beyond the folder and model: the owner's devices and other computers, a device chat's context. */
-export type ChatExtras = Pick<ChatStart, "devices" | "peers" | "context">;
+/**
+ * What a chat's agent gets beyond the folder and model: the owner's devices, other computers and Jira, a
+ * device chat's context, the user's memory.
+ */
+export type ChatExtras = Pick<ChatStart, "devices" | "peers" | "jira" | "context" | "memory">;
 
 /**
  * A chat whose agent is alive in this service: from its first message after the service started until
@@ -58,6 +65,8 @@ interface ChatSession {
   questions: Map<string, PendingQuestion>;
   /** Checkpoints of this session not undone yet: only the live agent holds their files. */
   undoable: Set<string>;
+  /** Helper agents the chat's agent started with its `task` tool. */
+  helpers: HelperTracker;
 }
 
 /** Events that change what the chat list shows (pending approvals and questions, undoable checkpoints). */
@@ -103,12 +112,14 @@ export class ChatManager {
    * Starts a chat for `ownerUserId` (the owner when omitted); returns its id. `context` goes into its
    * agent's system prompt, and `linked` hears the id before the agent starts, so whoever owns the chat (a
    * device) is known when its first events arrive. Without `text` the chat is only created (it needs a
-   * `title`); its agent starts with the first message sent to it.
+   * `title`); its agent starts with the first message sent to it. A client's `controls` come through
+   * `controlsFor` first, so an unknown profile refuses the chat before it exists.
    */
   create(params: {
     model: string;
     accountId?: string;
     cwd?: string;
+    controls?: TurnControls;
     text?: string;
     ownerUserId?: string;
     forward?: boolean;
@@ -137,9 +148,17 @@ export class ChatManager {
     };
     this.db.insertChat(row);
     params.linked?.(row.id);
-    if (params.text) this.#ask(this.#start(row, params.context), params.text);
+    if (params.text) this.#ask(this.#start(row, params.context), params.text, params.controls);
     else this.listener.changed();
     return row.id;
+  }
+
+  /** A client's controls for a message to a chat in `cwd` (home when absent), its profile looked up there. */
+  controlsFor(
+    controls: ChatControls | undefined,
+    cwd: string | undefined,
+  ): Promise<TurnControls | undefined> {
+    return chatTurnControls(controls, cwd, this.homeDir);
   }
 
   async send(params: {
@@ -148,7 +167,12 @@ export class ChatManager {
     model?: string;
     accountId?: string;
     cwd?: string;
+    controls?: ChatControls;
   }): Promise<void> {
+    // The profile is looked up first: the checks below must hold when the message is sent.
+    const stored = this.#row(params.chatId);
+    const cwd = params.cwd === undefined ? undefined : resolveFolder(params.cwd);
+    const controls = await this.controlsFor(params.controls, cwd ?? stored.cwd);
     let session = this.#sessions.get(params.chatId);
     if (session?.status === "waiting")
       throw new RequestError("The agent waits for your answer; answer it or stop the turn.");
@@ -157,7 +181,6 @@ export class ChatManager {
     const row = this.#row(params.chatId);
     const model = params.model?.trim();
     if (model !== undefined) checkModel(model);
-    const cwd = params.cwd === undefined ? undefined : resolveFolder(params.cwd);
 
     if (model !== undefined) row.model = model;
     if (params.accountId !== undefined) row.accountId = params.accountId || undefined;
@@ -171,7 +194,7 @@ export class ChatManager {
       }
     }
     if (session) session.handle.setModel(row.model, row.accountId);
-    this.#ask(session ?? this.#start(row), params.text);
+    this.#ask(session ?? this.#start(row), params.text, controls);
   }
 
   answer(chatId: string, approvalId: string, decision: ApprovalDecision): void {
@@ -208,6 +231,7 @@ export class ChatManager {
     const session = this.#sessions.get(chatId);
     if (!session || session.status === "idle") return;
     await session.handle.interrupt();
+    if (session.helpers.clear()) this.listener.changed();
     this.#append(session, "note", "Stopped.");
   }
 
@@ -291,6 +315,7 @@ export class ChatManager {
         pendingApprovals: session ? [...session.pending.values()] : [],
         pendingQuestions: session ? [...session.questions.values()] : [],
         undoable: session ? [...session.undoable] : [],
+        helpers: session ? session.helpers.list() : [],
       };
     });
   }
@@ -341,6 +366,7 @@ export class ChatManager {
       pending: new Map(),
       questions: new Map(),
       undoable: new Set(),
+      helpers: new HelperTracker(() => this.listener.changed()),
     };
     this.#sessions.set(row.id, session);
     // The handle is assigned before any agent callback can need it: the agent reports idle synchronously
@@ -360,6 +386,8 @@ export class ChatManager {
         ),
         ...(extras.devices ? { devices: extras.devices } : {}),
         ...(extras.peers ? { peers: extras.peers } : {}),
+        ...(extras.jira ? { jira: extras.jira } : {}),
+        ...(extras.memory ? { memory: extras.memory } : {}),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {
@@ -375,10 +403,10 @@ export class ChatManager {
     return session;
   }
 
-  #ask(session: ChatSession, text: string): void {
+  #ask(session: ChatSession, text: string, controls?: TurnControls): void {
     const message = this.#append(session, "user", text);
     session.lastUser = { seq: message.seq, text };
-    session.handle.send(text);
+    session.handle.send(text, controls);
   }
 
   #append(
@@ -405,13 +433,17 @@ export class ChatManager {
   /** What the agent reports, stored as the chat shows it. */
   #record(session: ChatSession, event: RunEvent): void {
     const { row } = session;
+    const at = new Date().toISOString();
+    const helpersChanged = session.helpers.event(event, at);
     switch (event.kind) {
       case "status":
         session.status = event.status;
+        if (event.status === "idle") session.helpers.endTurn(at);
         this.listener.status(row.id, event.status);
         // A failed agent is spent; the next message starts a new one with the stored conversation.
         if (event.status === "failed" && this.#sessions.get(row.id) === session) {
           this.#sessions.delete(row.id);
+          session.helpers.clear();
         }
         this.listener.changed();
         return;
@@ -462,7 +494,7 @@ export class ChatManager {
         break;
     }
     this.#append(session, "event", "", { event });
-    if (SUMMARY_EVENTS[event.kind]) this.listener.changed();
+    if (SUMMARY_EVENTS[event.kind] || helpersChanged) this.listener.changed();
   }
 
   /** What the model saw, stored so the conversation can be replayed after a restart. */

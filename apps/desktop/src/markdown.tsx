@@ -1,11 +1,13 @@
 /**
  * Markdown as chats, runs and the document reader show it: GitHub's dialect (tables, task lists,
- * strikethrough), code blocks with a copy button, links that leave the app through the system browser.
- * One renderer and one `.markdown` style for all three.
+ * strikethrough), code blocks with a copy button, ```mermaid fences as diagrams, links that leave the app
+ * through the system browser. One renderer and one `.markdown` style for all three; `printMarkdown` prints
+ * one piece of it on its own (to paper or a PDF).
  */
 import { type ReactNode, useMemo, useRef, useState } from "react";
-import Markdown, { type Components } from "react-markdown";
+import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { MermaidDiagram, renderMermaid } from "./Mermaid.tsx";
 import { useStore } from "./store.tsx";
 
 /** Links open in the system browser: navigating the app's own window would leave cockpit. */
@@ -24,10 +26,29 @@ export function useMarkdownComponents(): Components {
           {children}
         </a>
       ),
-      pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+      pre: ({ node, children }) => {
+        const source = mermaidSource(node);
+        return source === undefined ? (
+          <CodeBlock>{children}</CodeBlock>
+        ) : (
+          <MermaidDiagram source={source} fallback={<CodeBlock>{children}</CodeBlock>} />
+        );
+      },
     }),
     [request],
   );
+}
+
+/** The source of a ```mermaid fence, read from the `pre` around its `code`; undefined for any other block. */
+function mermaidSource(pre: ExtraProps["node"]): string | undefined {
+  const code = pre?.children[0];
+  if (code?.type !== "element" || code.tagName !== "code") return undefined;
+  const classes = code.properties.className;
+  if (!Array.isArray(classes) || !classes.includes("language-mermaid")) return undefined;
+  return code.children
+    .map((child) => (child.type === "text" ? child.value : ""))
+    .join("")
+    .trimEnd();
 }
 
 export function CodeBlock({ children }: { children: ReactNode }) {
@@ -116,4 +137,48 @@ export function MarkdownText({
       </Markdown>
     </div>
   );
+}
+
+const PRINT_ROOT = "print-root";
+
+/**
+ * Prints one piece of rendered Markdown on its own through the system print dialog, where "Save as PDF" or
+ * "Microsoft Print to PDF" makes a PDF of it. A copy goes into `#print-root`, and the print styles hide
+ * everything else while `<html>` has `printing`; plain Ctrl+P still prints the window. Diagrams in the copy
+ * are drawn again in the light theme, because paper is white. `title` becomes the PDF's suggested name.
+ */
+export async function printMarkdown(content: HTMLElement, title: string): Promise<void> {
+  document.getElementById(PRINT_ROOT)?.remove();
+  const root = document.createElement("div");
+  root.id = PRINT_ROOT;
+  root.append(content.cloneNode(true));
+  await Promise.all(
+    Array.from(root.querySelectorAll<HTMLElement>("[data-mermaid]"), async (diagram) => {
+      const source = diagram.dataset.mermaid ?? "";
+      try {
+        diagram.innerHTML = await renderMermaid(source, "light");
+      } catch {
+        // Not drawn on screen yet (a streamed answer) and not a diagram: print its source instead.
+        const code = document.createElement("pre");
+        code.textContent = source;
+        diagram.replaceWith(code);
+      }
+    }),
+  );
+  const html = document.documentElement;
+  const appTitle = document.title;
+  document.body.append(root);
+  html.classList.add("printing");
+  document.title = title;
+  window.addEventListener(
+    "afterprint",
+    () => {
+      html.classList.remove("printing");
+      root.remove();
+      // The app may have retitled the window meanwhile (waiting count); keep that.
+      if (document.title === title) document.title = appTitle;
+    },
+    { once: true },
+  );
+  window.print();
 }

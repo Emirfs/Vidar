@@ -1,13 +1,19 @@
 /**
  * One task: what it asks, where and with which engine, its column, the runs started for it and the results
- * they left in the inbox. Start runs it (again); the run opens beside the task.
+ * they left in the inbox. Start runs it (again); the run opens beside the task. A Jira task also shows its
+ * issue as Jira has it now, with its comments, status transitions and links to Jira.
  */
 import { TaskStatus } from "@cockpit/protocol";
+import { useState } from "react";
 import { taskPlace } from "./BoardPage.tsx";
+import { JiraIssuePanel, JiraTaskActions } from "./JiraTask.tsx";
+import { JiraKey } from "./jira.tsx";
 import { useNav } from "./nav.tsx";
+import { matchesQuery, Picker } from "./Picker.tsx";
 import { useStore } from "./store.tsx";
 import {
   ENGINE_LABEL,
+  folderLabel,
   formatCost,
   PRIORITY_LABEL,
   StatusPill,
@@ -19,6 +25,7 @@ import {
 export function TaskPage({ taskId }: { taskId: string }) {
   const { workspace, request } = useStore();
   const { open, go, editTask } = useNav();
+  const [jiraError, setJiraError] = useState<string>();
   const view = workspace?.tasks.find((t) => t.task.id === taskId);
   const start = useAction(
     () => request({ type: "task_start", taskId }),
@@ -48,17 +55,18 @@ export function TaskPage({ taskId }: { taskId: string }) {
       </div>
     );
 
-  const { task } = view;
+  const { task, jira } = view;
   const schedule = workspace.schedules.find((s) => s.schedule.id === view.scheduleId)?.schedule;
   const account = workspace.accounts.find((a) => a.id === task.accountId);
   const results = workspace.inbox.filter((item) => item.taskId === taskId && item.kind === "task");
   const working = view.runs.some((r) => ["starting", "working", "waiting"].includes(r.status));
-  const error = start.error ?? move.error ?? remove.error;
+  const error = start.error ?? move.error ?? remove.error ?? jiraError;
 
   return (
     <div className="canvas-inner">
       <div className="title-row">
         <div>
+          {jira && <JiraKey jira={jira} status />}
           <h1>{task.title}</h1>
           <p className="title-line">
             {ENGINE_LABEL[task.engine]}
@@ -68,18 +76,23 @@ export function TaskPage({ taskId }: { taskId: string }) {
           </p>
         </div>
         <div className="title-actions">
-          <select
-            aria-label="Column"
-            value={task.status}
-            disabled={move.busy}
-            onChange={(event) => void move.trigger(event.target.value as TaskStatus)}
-          >
-            {TaskStatus.options.map((s) => (
-              <option key={s} value={s}>
-                {TASK_STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
+          {jira ? (
+            <JiraTaskActions taskId={taskId} jira={jira} column={task.status} onError={setJiraError} />
+          ) : (
+            <Picker
+              label="Column"
+              chip={TASK_STATUS_LABEL[task.status]}
+              chipTitle="Move the card to another column"
+              placeholder="Search columns"
+              current={task.status}
+              options={(query) =>
+                TaskStatus.options
+                  .filter((s) => matchesQuery(TASK_STATUS_LABEL[s], query))
+                  .map((s) => ({ id: s, label: TASK_STATUS_LABEL[s], group: "Column", disabled: move.busy }))
+              }
+              onPick={(option) => void move.trigger(TaskStatus.parse(option.id))}
+            />
+          )}
           <button type="button" className="button button-secondary" onClick={() => editTask(task)}>
             Edit
           </button>
@@ -107,9 +120,39 @@ export function TaskPage({ taskId }: { taskId: string }) {
           {error}
         </p>
       )}
+      {jira && !jira.inScope && (
+        <p className="warning-note" role="note">
+          {jira.key} is no longer in the sync scope: it is assigned to someone else now, or was done more than
+          14 days ago. The task stays until you delete it.
+        </p>
+      )}
 
       <section className="panel">
         <dl className="details">
+          {jira && (
+            <>
+              <dt>Folder</dt>
+              <dd>
+                <span className="mono">{folderLabel(task.cwd ?? "~", workspace.homeDir)}</span>{" "}
+                <button type="button" className="link-button" onClick={() => editTask(task)}>
+                  Change
+                </button>
+                <span className="field-hint jira-folder-hint">
+                  The repository the agent works in when you start the task or draft a comment.
+                </span>
+              </dd>
+              <dt>Jira</dt>
+              <dd>
+                {jira.issueType}
+                {jira.priority ? ` · ${jira.priority} priority` : ""}
+                {jira.assignee ? ` · assigned to ${jira.assignee}` : ""}
+                <span className="muted" title={new Date(jira.updated).toLocaleString()}>
+                  {" "}
+                  · updated {timeAgo(jira.updated)}
+                </span>
+              </dd>
+            </>
+          )}
           <dt>Priority</dt>
           <dd>{PRIORITY_LABEL[task.priority]}</dd>
           <dt>Labels</dt>
@@ -120,10 +163,14 @@ export function TaskPage({ taskId }: { taskId: string }) {
             {schedule ? ` by the schedule "${schedule.name}"` : ""}
           </dd>
         </dl>
-        <p className="task-description">
-          {task.description || <span className="muted">No description.</span>}
-        </p>
+        {!jira && (
+          <p className="task-description">
+            {task.description || <span className="muted">No description.</span>}
+          </p>
+        )}
       </section>
+
+      {jira && <JiraIssuePanel taskId={taskId} jira={jira} runs={view.runs} fallback={task.description} />}
 
       <section className="panel" aria-label="Results">
         <div className="panel-head">

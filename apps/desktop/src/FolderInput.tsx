@@ -5,7 +5,7 @@ import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { useStore } from "./store.tsx";
 import { folderLabel } from "./ui.tsx";
 
-/** The folder the last run or chat started in, offered first next time, like a terminal opening where you left it. */
+/** The folder of the last local run, offered again for agents, never implicitly for a chat. */
 const LAST_FOLDER_KEY = "cockpit.lastFolder";
 
 export const lastFolder = (): string => localStorage.getItem(LAST_FOLDER_KEY) ?? "~";
@@ -107,8 +107,8 @@ export function FolderPicker({ value, onChange }: { value: string; onChange: (fo
   return (
     <Picker
       label="Folder"
-      chip={shortFolder(label)}
-      chipTitle={`Works in ${label}`}
+      chip={value.trim() ? shortFolder(label) : "Folder (optional)"}
+      chipTitle={value.trim() ? `Works in ${label}` : "Choose a folder, or chat using your home folder"}
       icon={<FolderIcon />}
       placeholder="Search, or type a path (~ is home)"
       current={label}

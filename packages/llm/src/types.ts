@@ -2,7 +2,7 @@
  * The model-call layer: accounts on any provider, and one call that picks an account, streams, and
  * switches to another account when one hits its limit. Conversation shapes live in `messages.ts`.
  */
-import type { AssistantMessage, AssistantMessageEvent, Context } from "./messages.ts";
+import type { AssistantMessage, AssistantMessageEvent, Context, ThinkingEffort } from "./messages.ts";
 import type { PlanQuota } from "./quota.ts";
 
 /** How a run picks among several accounts of the same provider. Chosen per provider. */
@@ -53,6 +53,7 @@ export interface ModelInfo {
   name: string;
   contextWindow?: number;
   reasoning?: boolean;
+  thinkingLevels?: ThinkingEffort[];
 }
 
 /** A question a login flow asks the user. `select` answers with the chosen option's id. */

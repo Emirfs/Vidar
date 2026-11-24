@@ -64,7 +64,7 @@ export function createTodo(onChange: (items: readonly TodoItem[]) => void): Todo
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare(args) {
       if (args.items === undefined && args.mark === undefined) {
         throw new ToolError("Give items to set the plan, mark to change steps, or both.");

@@ -56,9 +56,14 @@ export interface NewTask {
 
 const newTurn = (taskId: string): Turn => ({ taskId, files: new Set(), costUsd: 0, costIsEstimate: false });
 
-/** The run's prompt: the title, then the description. */
-export const taskPrompt = (task: Pick<Task, "title" | "description">) =>
-  [task.title.trim(), task.description.trim()].filter(Boolean).join("\n\n");
+/** The run's prompt: the title (after the Jira key of a Jira task), then the description. */
+export const taskPrompt = (task: Pick<Task, "title" | "description">, jiraKey?: string) =>
+  [jiraKey === undefined ? task.title.trim() : `${jiraKey}: ${task.title.trim()}`, task.description.trim()]
+    .filter(Boolean)
+    .join("\n\n");
+
+/** The columns Jira owns for a Jira task; the user moves those through a transition (ADR 0019). */
+const JIRA_COLUMNS: readonly TaskStatus[] = ["todo", "in_progress", "done"];
 
 export class TaskManager {
   /** Turns being worked on, by run id. */
@@ -75,8 +80,9 @@ export class TaskManager {
 
   views(): TaskView[] {
     const projects = this.db.listProjects();
+    const links = new Map(this.db.listJiraLinks().map((link) => [link.taskId, link.jira]));
     const runs = new Map<string, TaskView["runs"]>();
-    for (const { taskId, ...run } of this.db.listTaskRuns()) {
+    for (const { taskId, quiet: _quiet, ...run } of this.db.listTaskRuns()) {
       const list = runs.get(taskId) ?? [];
       list.push(run);
       runs.set(taskId, list);
@@ -93,6 +99,7 @@ export class TaskManager {
         ownerUserId: row.ownerUserId,
         ...(projectId === undefined ? {} : { projectId }),
         ...(row.scheduleId === undefined ? {} : { scheduleId: row.scheduleId }),
+        ...(links.has(row.task.id) ? { jira: links.get(row.task.id) } : {}),
         runs: linked,
         costUsd: linked.reduce((sum, run) => sum + run.costUsd, 0),
         costIsEstimate: linked.some((run) => run.costIsEstimate),
@@ -103,6 +110,7 @@ export class TaskManager {
   /**
    * Adds a task or replaces one; a folder on this computer is checked and stored in its canonical spelling
    * (a worker checks its own when the run starts). A new task is `ownerUserId`'s, the owner's by default.
+   * A Jira task keeps the title, description and column Jira gave it: those change only through Jira.
    */
   set(task: Task, scheduleId?: string, ownerUserId = OWNER_USER_ID): void {
     if (task.engine === "cockpit" && task.model === undefined)
@@ -115,6 +123,11 @@ export class TaskManager {
     // A run on another machine uses that machine's accounts.
     if (task.engine !== "cockpit" || task.machineId !== undefined) delete stored.accountId;
     const existing = this.db.getTask(task.id);
+    if (existing && this.db.getJiraLink(task.id)) {
+      stored.title = existing.task.title;
+      stored.description = existing.task.description;
+      stored.status = existing.task.status;
+    }
     const now = new Date().toISOString();
     const keptSchedule = scheduleId ?? existing?.scheduleId;
     this.db.saveTask({
@@ -127,10 +140,12 @@ export class TaskManager {
     this.listener.changed();
   }
 
-  /** A card dropped on another column. */
+  /** A card dropped on another column. A Jira task enters Jira's columns only through a transition. */
   move(taskId: string, status: TaskStatus): void {
     const row = this.#require(taskId);
     if (row.task.status === status) return;
+    if (JIRA_COLUMNS.includes(status) && this.db.getJiraLink(taskId))
+      throw new RequestError("This task's column follows Jira: move it with a Jira transition.");
     this.#save(row, status);
   }
 
@@ -147,13 +162,13 @@ export class TaskManager {
    */
   start(taskId: string, startedBy?: string): string {
     const row = this.#require(taskId);
-    // A run still on its turn: a second one is not started next to it.
-    const busy = this.db.listTaskRuns().find((r) => r.taskId === taskId && isBusy(r.status));
+    // A run still on its turn: a second one is not started next to it (a comment draft does not count).
+    const busy = this.db.listTaskRuns().find((r) => r.taskId === taskId && !r.quiet && isBusy(r.status));
     if (busy) throw new RequestError("This task's run is still working; open it to follow along.");
     const { task } = row;
     const runId = this.actions.startRun({
       engine: task.engine,
-      prompt: taskPrompt(task),
+      prompt: taskPrompt(task, this.db.getJiraLink(taskId)?.jira.key),
       ownerUserId: startedBy ?? task.assigneeId ?? row.ownerUserId,
       ...(task.machineId === undefined ? {} : { machineId: task.machineId }),
       ...(task.cwd === undefined ? {} : { cwd: task.cwd }),
@@ -164,6 +179,19 @@ export class TaskManager {
     this.db.linkTaskRun(taskId, runId, new Date().toISOString());
     this.#turns.set(runId, newTurn(taskId));
     this.#save(row, "in_progress");
+    return runId;
+  }
+
+  /**
+   * Starts a run for the task that leaves its column alone and reports nothing to the inbox: shown among
+   * the task's runs, working in what `params` say (drafting a Jira comment). It stays quiet for every later
+   * turn, after a restart too (`task_runs.quiet`).
+   */
+  startQuiet(taskId: string, params: RunParams): string {
+    this.#require(taskId);
+    const runId = this.actions.startRun(params);
+    this.db.linkTaskRun(taskId, runId, new Date().toISOString(), true);
+    this.listener.changed();
     return runId;
   }
 
@@ -191,7 +219,7 @@ export class TaskManager {
   /** Runs that were on a turn when the service last stopped without saying so: their tasks go to Review. */
   interrupted(runIds: readonly string[]): void {
     for (const runId of runIds) {
-      const taskId = this.db.taskForRun(runId);
+      const taskId = this.db.isQuietTaskRun(runId) ? undefined : this.db.taskForRun(runId);
       const row = taskId === undefined ? undefined : this.db.getTask(taskId);
       if (row?.task.status !== "in_progress") continue;
       this.#report(row, runId, "failed", {
@@ -208,7 +236,7 @@ export class TaskManager {
         if (event.status === "working") {
           if (!turn) {
             // A follow-up the user sent to a task's run: a new turn of the same task.
-            const taskId = this.db.taskForRun(runId);
+            const taskId = this.db.isQuietTaskRun(runId) ? undefined : this.db.taskForRun(runId);
             if (taskId === undefined) return;
             turn = newTurn(taskId);
             this.#turns.set(runId, turn);

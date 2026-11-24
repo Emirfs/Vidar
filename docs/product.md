@@ -70,3 +70,5 @@ Linear and Raycast density (keyboard first, command palette) combined with Notio
 | tokscale                    | MIT                              | Session-log readers for engines run outside cockpit                          |
 | Baileys                     | MIT                              | WhatsApp Web adapter                                                         |
 | Multica                     | Apache-2.0 with extra conditions | **Ideas only** (task → run → engine, autopilot, inbox); see ADR 0004         |
+| opencode (anomalyco/opencode) | MIT                            | Ideas for F11: ACP engine, MCP client, agent profiles, rule-based permissions |
+| Tern (Stencil; tern.build)  | Not verified (closed beta)       | **Ideas only**: notifications, Mermaid, browser pane, live blocks, git panel  |

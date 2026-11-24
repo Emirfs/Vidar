@@ -4,6 +4,7 @@
  * Docs: https://platform.openai.com/docs/api-reference/chat-streaming
  */
 import type { AssistantMessageEvent, Message } from "../messages.ts";
+import { thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
   json,
@@ -112,6 +113,7 @@ export function completionsBody(request: CompletionsRequest): Record<string, unk
     stream: true,
     stream_options: { include_usage: true },
     max_tokens: outputBudget(model, context),
+    ...thinkingFields(request.provider, model, context.thinking, model.maxTokens),
     ...(context.tools && context.tools.length > 0
       ? {
           tools: context.tools.map((tool) => ({

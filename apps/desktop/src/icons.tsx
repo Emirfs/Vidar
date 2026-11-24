@@ -264,6 +264,22 @@ export const CheckIcon = () => (
   </Icon>
 );
 
+/** Two arrows chasing each other: sync now. */
+export const SyncIcon = () => (
+  <Icon>
+    <path d="M13 6.5A5.25 5.25 0 0 0 3.6 4.4M3 9.5a5.25 5.25 0 0 0 9.4 2.1" />
+    <path d="M3.25 2v2.75H6M12.75 14v-2.75H10" />
+  </Icon>
+);
+
+/** A tilted square split by a line: Jira, an issue tracker outside cockpit. */
+export const JiraIcon = () => (
+  <Icon>
+    <path d="M8 1.75L14.25 8 8 14.25 1.75 8z" />
+    <path d="M8 5.25L10.75 8 8 10.75" />
+  </Icon>
+);
+
 /** cockpit's own agent: a dial's needle in a circle, the mark without its frame. */
 export const AgentIcon = () => (
   <Icon>

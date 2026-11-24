@@ -54,7 +54,7 @@ export function peerTools(access: PeerAccess): HarnessTool[] {
         "List the other computers joined to this cockpit, whether each is online, and the folders each lets you consult.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare() {
       return {
         summary: "List computers",
@@ -77,8 +77,8 @@ export function peerTools(access: PeerAccess): HarnessTool[] {
         additionalProperties: false,
       },
     },
-    // The question leaves this computer and costs the other computer's accounts.
-    needsApproval: true,
+    // The question leaves this computer and costs the other computer's accounts: asked in every mode but yolo.
+    tier: "exec",
     async prepare(args, context) {
       const peer = resolvePeer(access, stringArg(args, "peer"));
       const folder = stringArg(args, "folder");

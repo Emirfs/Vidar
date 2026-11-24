@@ -801,7 +801,7 @@ function webSearchTool(options: WebOptions): HarnessTool {
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare(args, { signal }) {
       const query = typeof args.query === "string" ? args.query.trim() : "";
       if (query === "") throw new ToolError("query is empty.");
@@ -884,7 +884,7 @@ function fetchTool(options: WebOptions): HarnessTool {
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare(args, { signal }) {
       const input = typeof args.url === "string" ? args.url.trim() : "";
       let url: URL;

@@ -4,6 +4,7 @@
  * run of the `cockpit` engine; unlike a run it never ends and can be continued, with any model, at any time.
  */
 import { z } from "zod";
+import { HelperView } from "./conveniences.ts";
 import { PendingApproval, PendingQuestion, RunEvent } from "./runs.ts";
 
 /**
@@ -12,6 +13,22 @@ import { PendingApproval, PendingQuestion, RunEvent } from "./runs.ts";
  */
 export const ChatStatus = z.enum(["idle", "working", "waiting"]);
 export type ChatStatus = z.infer<typeof ChatStatus>;
+
+export const ThinkingEffort = z.enum(["low", "medium", "high"]);
+export type ThinkingEffort = z.infer<typeof ThinkingEffort>;
+
+/** omp's `tools.approvalMode` values, with the same meaning (see `needsApproval` in the harness). */
+export const ApprovalMode = z.enum(["always-ask", "write", "yolo"]);
+export type ApprovalMode = z.infer<typeof ApprovalMode>;
+
+/** Applies to one submitted turn, never to gateway, voice or scheduled follow-ups. */
+export const ChatControls = z.object({
+  approvals: ApprovalMode,
+  thinking: ThinkingEffort.optional(),
+  /** An agent profile by name, looked up in the chat's folder (`AgentProfileView`). */
+  profile: z.string().min(1).max(80).optional(),
+});
+export type ChatControls = z.infer<typeof ChatControls>;
 
 export const ChatSummary = z.object({
   id: z.string(),
@@ -42,6 +59,8 @@ export const ChatSummary = z.object({
    * an earlier service start (or of a folder the chat left) cannot be undone.
    */
   undoable: z.array(z.string()),
+  /** Helper agents of the current turn and those that just finished. */
+  helpers: z.array(HelperView),
 });
 export type ChatSummary = z.infer<typeof ChatSummary>;
 

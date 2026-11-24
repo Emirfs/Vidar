@@ -33,7 +33,7 @@ export const globTool: HarnessTool = {
       additionalProperties: false,
     },
   },
-  needsApproval: false,
+  tier: "read",
   async prepare(args, { root, signal }) {
     const pattern = stringArg(args, "pattern");
     const start = await resolveInProject(root, optionalString(args, "path") ?? ".");

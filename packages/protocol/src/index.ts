@@ -4,7 +4,32 @@
  * and every frame is parsed with them on arrival.
  */
 import { z } from "zod";
-import { ChatMessage, ChatSummary } from "./chats.ts";
+import {
+  AgentProfileDelete,
+  AgentProfileSave,
+  AgentProfilesList,
+  AgentProfilesMessage,
+  MemoryClear,
+  MemoryDelete,
+  MemoryView,
+} from "./agents.ts";
+import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
+import {
+  HelperView,
+  LayoutSnapshotRestore,
+  LayoutSnapshotView,
+  LayoutTemplateApply,
+  LayoutTemplateDelete,
+  LayoutTemplateExport,
+  LayoutTemplateMessage,
+  LayoutTemplateSave,
+  LayoutTemplateView,
+  QuickAction,
+  QuickActionDelete,
+  QuickActionSave,
+  StatusWidgetSet,
+  StatusWidgetView,
+} from "./conveniences.ts";
 import {
   DeviceAdd,
   DeviceChat,
@@ -16,6 +41,7 @@ import {
   DeviceRename,
   DevicesView,
 } from "./devices.ts";
+import { RunFailure } from "./failures.ts";
 import {
   GatewayId,
   GatewayNotify,
@@ -25,6 +51,24 @@ import {
   WhatsAppView,
   WhisperModel,
 } from "./gateways.ts";
+import {
+  JiraCommentAdd,
+  JiraConnect,
+  JiraDraftComment,
+  JiraImportTokenFile,
+  JiraIssueDetail,
+  JiraIssueOpen,
+  JiraMove,
+  JiraProjectFolder,
+  JiraRemove,
+  JiraSetInterval,
+  JiraSync,
+  JiraTest,
+  JiraTransition,
+  JiraTransitionApply,
+  JiraTransitionsList,
+  JiraView,
+} from "./jira.ts";
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
@@ -40,9 +84,13 @@ import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 import { TestHost } from "./test-hosts.ts";
 import { InvitedRole, TeamView } from "./team.ts";
 
+export * from "./agents.ts";
 export * from "./chats.ts";
+export * from "./conveniences.ts";
 export * from "./devices.ts";
+export * from "./failures.ts";
 export * from "./gateways.ts";
+export * from "./jira.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
 export * from "./machines.ts";
@@ -59,7 +107,7 @@ export * from "./test-hosts.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 32;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -200,6 +248,8 @@ export const RunStart = request("run_start", {
   accountId: z.string().optional(),
   /** A joined worker to run on (owner only); this computer when omitted. `cwd` is then a folder there. */
   machineId: z.string().optional(),
+  /** cockpit engine only: an agent profile by name, looked up in the run's folder. */
+  profile: z.string().min(1).max(80).optional(),
 });
 /**
  * The next message of a run at rest (any status but the busy ones). A run whose engine was released (idle
@@ -280,6 +330,7 @@ export const ChatCreate = request("chat_create", {
   model: z.string().min(1),
   accountId: z.string().optional(),
   cwd: z.string().min(1).optional(),
+  controls: ChatControls.optional(),
   text: z.string().min(1),
 });
 /** The next message. `model`, `accountId` and `cwd` switch the chat to them from this message on. */
@@ -290,6 +341,7 @@ export const ChatSend = request("chat_send", {
   /** Empty string returns the chat to the provider's rotation. */
   accountId: z.string().optional(),
   cwd: z.string().min(1).optional(),
+  controls: ChatControls.optional(),
 });
 /** Ends the turn being worked on; the part of the answer written so far is kept. */
 export const ChatStop = request("chat_stop", { chatId: z.string() });
@@ -599,6 +651,32 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceRename,
   DeviceCommand,
   DeviceChat,
+  JiraConnect,
+  JiraImportTokenFile,
+  JiraTest,
+  JiraRemove,
+  JiraSync,
+  JiraSetInterval,
+  JiraProjectFolder,
+  JiraIssueOpen,
+  JiraCommentAdd,
+  JiraMove,
+  JiraTransitionApply,
+  JiraTransitionsList,
+  JiraDraftComment,
+  QuickActionSave,
+  QuickActionDelete,
+  LayoutTemplateSave,
+  LayoutTemplateApply,
+  LayoutTemplateDelete,
+  LayoutTemplateExport,
+  LayoutSnapshotRestore,
+  StatusWidgetSet,
+  AgentProfilesList,
+  AgentProfileSave,
+  AgentProfileDelete,
+  MemoryDelete,
+  MemoryClear,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -647,7 +725,7 @@ export const AckMessage = z.object({
   id: z.string(),
   ok: z.boolean(),
   error: z.string().optional(),
-  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start` and `team_invite`: the id of what was created. */
+  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start`, `team_invite` and `jira_draft_comment`: the id of what was created. */
   createdId: z.string().optional(),
   repository: RepositoryPage.optional(),
   notebook: Notebook.optional(),
@@ -658,7 +736,7 @@ export const AckMessage = z.object({
   room: RoomPage.optional(),
   pool: PoolPage.optional(),
   testHosts: z.array(TestHost).optional(),
-  /** Set by `voice_transcribe` and `voice_test`: what was heard. */
+  /** Set by `voice_transcribe` and `voice_test`: what was heard; by `jira_test`: who Jira says the account is. */
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */
   audio: z.object({ mime: z.string(), data: z.string() }).optional(),
@@ -672,6 +750,13 @@ export const AckMessage = z.object({
   deviceIds: z.array(z.string()).optional(),
   /** Set by `device_command`: what the board answered. */
   reply: z.record(z.string(), z.unknown()).optional(),
+  /** Set by `jira_issue`: the issue as Jira has it now. */
+  jiraIssue: JiraIssueDetail.optional(),
+  /**
+   * Set by `jira_transitions` (every transition allowed now) and by `jira_move` when several transitions
+   * lead into the column (nothing moved yet: pick one).
+   */
+  transitions: z.array(JiraTransition).optional(),
 });
 export type Ack = z.infer<typeof AckMessage>;
 
@@ -715,6 +800,10 @@ export const RunSummary = z.object({
   costIsEstimate: z.boolean(),
   /** Its answers and finish are sent to the paired gateways (`run_forward`); approvals go either way. */
   forward: z.boolean(),
+  /** Helper agents of the current turn and those that just finished. */
+  helpers: z.array(HelperView),
+  /** Set while the run's last turn failed: its class, message and automatic retries. */
+  failure: RunFailure.optional(),
 });
 export type RunSummary = z.infer<typeof RunSummary>;
 
@@ -762,6 +851,7 @@ export const ModelView = z.object({
   name: z.string(),
   contextWindow: z.number().optional(),
   reasoning: z.boolean().optional(),
+  thinkingLevels: z.array(ThinkingEffort).optional(),
 });
 export type ModelView = z.infer<typeof ModelView>;
 
@@ -811,6 +901,17 @@ export const WorkspaceState = z.object({
   worker: WorkerLinkView,
   /** ESP devices and the broker connections that reach them; the owner's only. */
   devices: DevicesView,
+  /** The Jira connection; the owner's only (others get `off`). */
+  jira: JiraView,
+  /** The caller's quick actions and those others shared. */
+  quickActions: z.array(QuickAction),
+  /** The caller's saved layouts and the service's snapshots of its last ones, newest first. */
+  layoutTemplates: z.array(LayoutTemplateView),
+  layoutSnapshots: z.array(LayoutSnapshotView),
+  /** The owner's status bar command; absent for everyone else and while it is off. */
+  statusWidget: StatusWidgetView.optional(),
+  /** What the agent remembers for the caller, newest change first. */
+  memories: z.array(MemoryView),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -928,6 +1029,8 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   LedgerReportMessage,
   CallEventMessage,
   DeviceEventMessage,
+  LayoutTemplateMessage,
+  AgentProfilesMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

@@ -38,7 +38,7 @@ export function askTool(ask: (question: Question) => Promise<string | undefined>
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare(args) {
       const question = String(args.question).trim();
       const options = Array.isArray(args.options)

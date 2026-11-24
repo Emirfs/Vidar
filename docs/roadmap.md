@@ -14,6 +14,12 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 | F6 WhatsApp and voice notes     | Baileys and Cloud API adapters (user's choice), speech-to-text, text-to-speech                       | An approval is answered from WhatsApp; a voice note sent from the phone is answered with a voice note |
 | F7 Remote access and calls      | Remote listener with paired devices, Tailscale and Cloudflare tunnels, the PWA, realtime voice calls with a chat's agent | A paired phone, over HTTPS from outside the home network, holds a call in which an approval is answered by voice |
 | F8+                             | Phone calls, team mode, second PC, final name                                                        | —                                                                                             |
+| F9 Visibility and quick wins    | Mermaid and PDF export in Markdown, desktop notifications with sound, quick actions, layout templates and snapshots, failure classes with a bounded retry, helper agents under their conversation, security model note, status bar command widget | A chat waiting for an approval raises a desktop notification with sound; a Mermaid fence renders; a failed run shows its failure class and a transient failure is retried once |
+| **F10 Agent profiles and memory** (current) | User-defined agent profiles, context notes that survive compaction, rewind, persistent memory, an advisor model, prewalk hand-off | A chat runs on a user profile; a note made before compaction is still known after it; the advisor flags a blocker in a real run; a prewalk run shows two models in the ledger |
+| F11 Other agents and tools      | ACP client engine (opencode first), MCP client, automation API and CLI                               | An opencode run finishes with an approval card; an MCP server's tool is used in a chat; a script gets a turn's result as JSON with `prompt --wait` |
+| F12 Session trees and teams     | Forking a conversation at any message, persistent helper workers and a lead agent                    | A chat forks at a message and both branches go on; a lead agent hands work to two persistent workers |
+| F13 Work automation             | Wake-up rules, plans with dependencies, column hand-off rules, webhook autopilots, GitHub channel     | A task waits for a webhook or CI result and resumes by itself; a GitHub comment starts a run  |
+| F14 Workspace surfaces and extensions | Git panel, browser pane with "grab element", live blocks, extension system                     | An element grabbed in the browser pane reaches a chat; an extension adds a tool and a live block |
 
 ## Done: F0 Foundation
 
@@ -394,8 +400,142 @@ reached again, and found the boxed run view uglier than chats.
    narrow split, and an old `done` run reading "Ready" with its composer. Sending a resumed turn against a
    real engine was not part of that check (its network was blocked); the tests cover resume per engine.
 
-## Current: Agent workspace
+## Built: Jira on the board (added at the user's request; real-Jira demo pending)
+
+The Board connects to Jira Cloud: the issues assigned to the owner come in as tasks, the owner comments and
+moves them through Jira's transitions from cockpit, and cockpit's agent reads an issue and proposes a
+comment that is posted only after approval. A Jira task works in its project's folder, so the agent writes
+from what the repository holds. Checked against a local fake Jira server (tests and a browser walk-through
+on a throwaway service); not yet against the user's real Jira site.
+
+Design decision: Jira Cloud's REST API v3 with the owner's API token in the credential store, polling every
+few minutes instead of webhooks, Jira owning the fields it has, and approval for every comment the agent
+writes (ADR 0019). Protocol v19, schema v16 (`jira_issues`, `task_runs.quiet`).
+
+1. ✓ `JiraClient` and `JiraManager` (`apps/service/src/jira.ts`): REST over `fetch` (no new dependency),
+   Basic auth, redirects refused, errors that never carry the token; connect after `/myself` answered,
+   import of `~/.jira_token.txt` (local app only), test, disconnect; sync on start, every N minutes (5 by
+   default) and on demand, with Jira's page tokens.
+2. ✓ Each issue mirrored as a task (`jira_issues`, `TaskView.jira`): title, description (ADF → Markdown,
+   `adf.ts`), priority and status from Jira; folder from the project's default folder; the column follows
+   Jira's status category only when it changes; issues that leave the scope stay, "no longer assigned".
+3. ✓ Writing back: comments (Markdown → ADF), `jira_move` (one transition applied, several offered, none
+   refused with what Jira offers), `jira_transition`, `jira_transitions`, `jira_issue` (description and
+   every comment, live).
+4. ✓ Agent tools for cockpit's own engine (`packages/harness/src/jira.ts`): `jira_issue`, `jira_comment`
+   (always approved, the approval shows the exact text, also on Telegram); owner's runs and chats only,
+   keys limited to the synced scope; a Jira task's run uses its issue, a resumed run too. "Draft a comment
+   with AI" starts such a run in the task's folder; it is a quiet task run (`task_runs.quiet`): continuable
+   like any run, but none of its turns moves the card or blocks Start. Claude Code and omp get no Jira tools.
+5. ✓ Desktop: Settings › Jira (connect, import, test, disconnect, status, last sync, interval, project
+   folders); Board key chips with issue type and priority, a Jira only / Local only filter, a Sync button,
+   drag and drop through transitions with a picker; task page with the Jira description and comments, a
+   comment composer, the transition menu, Mark done, Open in Jira and Draft a comment with AI; Jira-owned
+   fields read-only in the edit dialog; Ctrl+K "Sync Jira now" and "Open in Jira: <key>".
+6. ✓ Tests against `FakeJira` (`apps/service/src/testing-jira.ts`): sync creates and updates tasks, column
+   mapping, ADF ↔ Markdown, one/several/no transitions, comments only after approval, the token never in
+   frames, the database or the logs, the token file import.
+7. ✓ ADR 0019; learn note "How does the Board talk to Jira?".
+
+## Built: Dropping Markdown files on the window (added at the user's request; real Explorer drop pending)
+
+Checked on the development machine: a debug build of the shell (a temporary identifier, so the installed
+app's single instance was not involved) against a throwaway service on a copy of the database. Drops were
+driven inside the webview through the DevTools protocol (`Input.dispatchDragEvent` with real file paths):
+the overlay appeared while files hovered, an `.md` and an upper-case `.MARKDOWN` opened as tabs, a `.txt`
+was skipped with the note, dropping an open file again focused its tab, and an internal view drag (DOM drag
+events carrying cockpit's view type) onto a pane still split it. Still to show: a real drag from Explorer by
+hand, and a real internal drag in the built app.
+
+No protocol change.
+
+1. ✓ `apps/desktop/src/FileDrop.tsx`: capture-phase listeners that act only on drags carrying files, the
+   drop overlay, the skipped-files note; posts Markdown files with `postMessageWithAdditionalObjects`.
+   Inert outside the Windows desktop app.
+2. ✓ Desktop shell: a WebView2 `WebMessageReceived` listener (`accept_dropped_files`) that takes the
+   `cockpit:files-dropped` message from the app's own origin, reads each `ICoreWebView2File` path and
+   queues existing `.md`/`.markdown` files for `take_open_files`. Tauri's native drop stays off.
+3. ✓ Learn note "How does the Markdown reader open a file?" explains the drop path.
+
+## Done: F9 Visibility and quick wins (added at the user's request, from the herdr/Multica/Tern/omp/Pi/opencode survey)
+
+Ideas only from Multica and Stencil's Tern (their licenses); omp, Pi and opencode are MIT, herdr Apache-2.0.
+Protocol v21, no schema change (new settings live in `ui_state`). Closed at the user's call: the user heard
+the desktop notification with its sound in the installed app, and a Mermaid fence rendered there; the
+transient retry is shown by service tests only, not yet by a real provider failure.
+
+1. ✓ Markdown: Mermaid fences render as diagrams (`Mermaid.tsx`, loaded on first use); a document or an
+   answer saves as PDF through the system print dialog. Learn note "How are diagrams drawn and documents
+   saved as PDF?".
+2. ✓ Desktop notifications with an optional Web Audio chime when a conversation waits, finishes or fails
+   while the window is in the background (`notices.ts`, `notify.ts`, `tauri-plugin-notification`);
+   settings per device in Settings › Workspace. Learn note "How does cockpit tell me something needs me?".
+3. ✓ Quick actions: saved prompts, personal or shared, in the composer chip and the palette; only the
+   author changes one. Learn note "How do quick actions work?".
+4. ✓ Layout templates (save, apply, export, import as JSON) and the last 10 layout snapshots to restore.
+   Learn note "How is a broken layout put back?".
+5. ✓ Failure classes on failed runs (banner with the usual fix) and beside chat errors; timeout and
+   provider failures retried once per turn on the same or a resumed engine. Learn note "What happens
+   when a turn fails?".
+6. ✓ Helper agents (`task`) listed under their conversation in the rail, fading 90 s after they finish.
+   Learn note "How do helper agents show up in the list?".
+7. ✓ Learn note "What can the agent do on this computer?": rights, folder limits, approval modes, undo,
+   roles, how to isolate.
+8. ✓ Status bar command: owner-only, local-only, run every interval through `runShell`. Learn note "How
+   does the status bar command run?".
+
+## Built: F10 Agent profiles and memory (exit demo pending)
+
+Protocol v23, no schema change (memories and run profiles live in `ui_state`). Still to show with a real
+account: a chat on a user profile, a note kept across a compaction, an advisor blocker in a real run, and a
+prewalk run with two models in the ledger.
+
+1. ✓ Agent profiles: Markdown with strict front matter in `<folder>/.cockpit/agents` and
+   `~/.cockpit/agents` (model, approvals, thinking, tools, maxCalls, advisor, prewalk), created, edited and
+   deleted in Settings › Workspace (added at the user's request: no files by hand); Profile chip in the
+   composer for chats and cockpit runs, with "Manage profiles…". Learn note "How do agent profiles work?".
+2. ✓ Context notes: the `notes` tool's notebook stays in the system prompt and survives compaction and
+   restarts.
+3. ✓ Rewind: the `rewind` tool folds the turn's exploration into a report. Learn note "How does the agent
+   keep notes and rewind?".
+4. ✓ Persistent memory: the `memory` tool (recall, retain, forget, reflect) per user, listed and deletable in
+   Settings › Workspace. Learn note "How does the agent remember things between chats?".
+5. ✓ Advisor: a profile's advisor model reviews write/exec calls; findings show as cards and a blocker forces
+   an approval in any mode. Learn note "What does the advisor do?".
+6. ✓ Prewalk: a profile's prewalk model takes the rest of the turn at the first file change; the run view
+   and the ledger show both models. The agent loop note covers profiles, advisor and prewalk.
+
+## Built: Agent workspace (added at the user's request, on its own branch beside F9 and F10)
 
 Track the requested capabilities, phase gates and verification in the
-[agent workspace implementation checklist](agent-workspace.md). Start with bounded delegation in the
-native harness; keep new work isolated from the running service. Existing pending exit demos stay open.
+[agent workspace implementation checklist](agent-workspace.md). Its schema changes are v17 to v23 (they
+follow Jira's v16) and it shares protocol v32 with F10. Its sourced memory entries, notebook and team pool
+are a different store from F10's `memory` tool (see GLOSSARY). Existing pending exit demos stay open.
+
+## Planned: F11 Other agents and tools
+
+1. ACP client engine: any agent that speaks the Agent Client Protocol becomes an engine; opencode first.
+2. MCP client: stdio and HTTP servers, OAuth, their tools offered to cockpit's agent with approval tiers.
+3. Automation API: `prompt --wait`, waiting on a run's status, named agents, a CLI with JSON output and
+   an exported protocol schema.
+
+## Planned: F12 Session trees and teams
+
+1. Conversation tree: fork or branch at any message, navigate branches, label them.
+2. Persistent helper workers that live across turns, and a lead agent that hands work to them with loop
+   limits.
+
+## Planned: F13 Work automation
+
+1. Wake-up rules on a task or chat: a time, a comment, a field change, CI, another task finishing.
+2. Plans with dependencies: steps that start when the ones they need are done, N at a time.
+3. Column hand-off rules on the board: hand to an agent or a person, send back when rejected.
+4. Webhook autopilots: signed, idempotent triggers with a delivery history.
+5. GitHub channel: a `/cockpit` comment on an issue or PR starts a run.
+
+## Planned: F14 Workspace surfaces and extensions
+
+1. Git panel: branch, changed files, PR state, a commit message written by the agent.
+2. Browser pane with "grab element": the clicked element's selector, text and box go to a chat.
+3. Live blocks: panes that run a small program and keep their state.
+4. Extension system: extensions add tools, commands, hooks and blocks; trust model in an ADR first.

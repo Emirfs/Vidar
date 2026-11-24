@@ -8,7 +8,7 @@ import type { ConversationChange } from "./engine.ts";
 
 /**
  * A stored item of a conversation. `user` and `assistant` items are what people see; `context` items hold
- * the rest of what the model saw: tool results and compactions.
+ * the rest of what the model saw: tool results, compactions and rewinds, and the agent's notes.
  */
 export interface ChatHistoryItem {
   role: "user" | "assistant" | "context";
@@ -36,7 +36,17 @@ function isMessage(value: unknown): value is Message {
 function isChange(value: unknown): value is ConversationChange {
   if (!isObject(value)) return false;
   if (value.kind === "message") return isMessage(value.message);
+  if (value.kind === "notes") return typeof value.text === "string";
   return value.kind === "compacted" && Array.isArray(value.messages) && value.messages.every(isMessage);
+}
+
+/** The agent's context notes as last written (`notes` tool), from the stored items; undefined when never. */
+export function notesFrom(history: readonly ChatHistoryItem[]): string | undefined {
+  for (let index = history.length - 1; index >= 0; index--) {
+    const { role, payload } = history[index] as ChatHistoryItem;
+    if (role === "context" && isChange(payload) && payload.kind === "notes") return payload.text;
+  }
+  return undefined;
 }
 
 /** The conversation the model saw, rebuilt from the stored items. */
@@ -54,8 +64,9 @@ export function toModelMessages(history: readonly ChatHistoryItem[]): Message[] 
         isMessage(payload) && payload.role === "assistant" ? payload : plainAssistant(item.text, timestamp),
       );
     } else if (isChange(payload)) {
+      // Notes are not messages: the loop shows them in the system prompt (`notesFrom`).
       if (payload.kind === "compacted") messages = [...payload.messages];
-      else messages.push(payload.message);
+      else if (payload.kind === "message") messages.push(payload.message);
     }
   }
   return closeOpenToolCalls(messages);
