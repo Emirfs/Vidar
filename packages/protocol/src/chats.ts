@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import { HelperView } from "./conveniences.ts";
-import { PendingApproval, PendingQuestion, RunEvent } from "./runs.ts";
+import { PendingApproval, PendingQuestion, QueuedMessage, RunEvent } from "./runs.ts";
 
 /**
  * working: the agent is answering · waiting: an approval or a question needs the user · idle: the chat
@@ -61,6 +61,8 @@ export const ChatSummary = z.object({
   undoable: z.array(z.string()),
   /** Helper agents of the current turn and those that just finished. */
   helpers: z.array(HelperView),
+  /** Messages sent while the agent worked that have not reached it yet, oldest first. */
+  queued: z.array(QueuedMessage),
 });
 export type ChatSummary = z.infer<typeof ChatSummary>;
 

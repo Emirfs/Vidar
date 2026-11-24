@@ -65,7 +65,8 @@ again.
 ## 5. Follow-ups and stop
 When the model answers without tools, the turn ends and the run is `idle`. `send(text)` puts your
 reply in the inbox and starts the next turn with the whole conversation so far. A reply sent while
-the agent is still working waits in the inbox and runs right after the current turn.
+the agent is still working waits: a follow-up in the inbox until the turn ends, a steer until the
+running tool call ends (see "What happens when I send a message while the agent works?").
 
 `stop()` uses one `AbortController` for the whole run. Aborting it cancels the model call in flight,
 kills a running shell command together with every process it started (`taskkill /T` on Windows),

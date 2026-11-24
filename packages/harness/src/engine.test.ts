@@ -7,8 +7,9 @@ import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMe
 import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
 import type { RunEvent } from "@cockpit/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
-import { createCockpitEngine } from "./engine.ts";
+import { createCockpitEngine, SKIPPED_BY_STEER } from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
+import type { JiraAccess } from "./jira.ts";
 
 type Step = AssistantMessage | ((request: CallRequest) => AssistantMessage | Promise<AssistantMessage>);
 

@@ -110,8 +110,20 @@ A run's or chat's request for the user to allow an action before its agent conti
 _Avoid_: permission prompt, confirmation
 
 **Approval mode**:
-omp's approval modes, chosen per chat message in the composer: Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default). Which calls ask follows the tool's tier.
+omp's approval modes, chosen per chat or cockpit run message in the composer (a run keeps its last choice): Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default). Which calls ask follows the tool's tier.
 _Avoid_: auto mode, trust mode
+
+**Queue**:
+The messages a user sent to a chat or run while its turn was working, shown above the message box until the agent reads them. Each is a steer or a follow-up; Stop empties it and puts the texts back in the box.
+_Avoid_: backlog, buffer
+
+**Steer**:
+A queued message that reaches the agent as soon as its running tool call finishes, in the same turn; the calls the agent had planned after that one are skipped. Enter while the agent works.
+_Avoid_: interrupt (Stop ends the turn), inject
+
+**Follow-up**:
+A queued message that waits for the turn to end and then starts the next one. Alt+Enter while the agent works.
+_Avoid_: next prompt
 
 **Tier**:
 What a tool call can do, as omp grades it: read (changes nothing), write (changes files in the folder), exec (runs code or acts outside the folder: shell, devices, Jira).

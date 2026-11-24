@@ -809,7 +809,7 @@ export function RunView({
   rawOpen: boolean;
   onToggleRaw: () => void;
 }) {
-  const { workspace, events, openRun } = useStore();
+  const { workspace, events, models, openRun } = useStore();
   const { go } = useNav();
   const run = workspace?.runs.find((r) => r.id === runId);
   const runEvents = events.get(runId);
@@ -836,6 +836,9 @@ export function RunView({
   }
 
   const busy = isBusy(run.status);
+  // Approvals and thinking reach cockpit's own engine on this computer only.
+  const controlled = run.engine === "cockpit" && run.machineId === undefined;
+  const runModel = models.find((m) => m.ref === run.model) ?? models.find((m) => m.id === run.model);
   return (
     <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
       <div className="run-convo">

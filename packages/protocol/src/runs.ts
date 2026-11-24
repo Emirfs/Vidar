@@ -76,7 +76,15 @@ export const RunEvent = z.discriminatedUnion("kind", [
   }),
   /** A complete message. `user` messages are the prompts the user sent. */
   z.object({ kind: z.literal("message"), role: z.enum(["user", "assistant"]), text: z.string() }),
-  z.object({ kind: z.literal("tool_call"), callId: z.string(), name: z.string(), input: z.unknown(), agent }),
+  /** `step`: the plan item (`todo`) that was in progress when the call started, if any. */
+  z.object({
+    kind: z.literal("tool_call"),
+    callId: z.string(),
+    name: z.string(),
+    input: z.unknown(),
+    step: z.string().optional(),
+    agent,
+  }),
   /** `output` is truncated by the adapter to a few KiB. */
   z.object({ kind: z.literal("tool_result"), callId: z.string(), ok: z.boolean(), output: z.string() }),
   /**
@@ -177,3 +185,15 @@ export const PendingQuestion = z.object({
   allowText: z.boolean(),
 });
 export type PendingQuestion = z.infer<typeof PendingQuestion>;
+
+/**
+ * How a message sent while the agent works waits (runs and chats): `steer` reaches the agent once the tool
+ * call that is running finishes (the rest of that step's calls are skipped) and the turn goes on with it;
+ * `follow_up` starts a new turn after the current one ends.
+ */
+export const QueueMode = z.enum(["steer", "follow_up"]);
+export type QueueMode = z.infer<typeof QueueMode>;
+
+/** A message waiting for the agent, as summaries list it; `run_unqueue`/`chat_unqueue` drop it by its `id`. */
+export const QueuedMessage = z.object({ id: z.string(), text: z.string(), mode: QueueMode });
+export type QueuedMessage = z.infer<typeof QueuedMessage>;

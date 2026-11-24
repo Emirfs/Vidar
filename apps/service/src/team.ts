@@ -75,6 +75,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   agent_profiles_list: "member",
   run_start: "member",
   run_send: "member",
+  run_unqueue: "member",
   run_answer: "member",
   run_reply_question: "member",
   run_undo: "member",
@@ -82,6 +83,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   run_forward: "member",
   chat_create: "member",
   chat_send: "member",
+  chat_unqueue: "member",
   chat_stop: "member",
   chat_rename: "member",
   chat_forward: "member",
@@ -323,6 +325,7 @@ export class Team {
         return;
       }
       case "run_send":
+      case "run_unqueue":
       case "run_answer":
       case "run_reply_question":
       case "run_undo":
@@ -345,6 +348,7 @@ export class Team {
         return;
       case "chat_open":
       case "chat_stop":
+      case "chat_unqueue":
       case "chat_rename":
       case "chat_forward":
       case "chat_delete":

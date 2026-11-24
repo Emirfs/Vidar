@@ -1,4 +1,4 @@
-import type { Engine, RunHandle, RunResume, RunSink, RunStart } from "@cockpit/engines";
+import type { Engine, Queueing, RunHandle, RunResume, RunSink, RunStart } from "@cockpit/engines";
 import type {
   Account,
   AssistantMessage,
@@ -56,6 +56,20 @@ import { validateArguments } from "./validate.ts";
 
 /** The tools that change files: the first of them in a turn is where a prewalk profile hands off. */
 const FILE_CHANGE_TOOLS: Record<string, true> = { edit: true, write: true, delete: true, move: true };
+/**
+ * Read-tier tools that still run one at a time: they ask the user (ask), change the session's state
+ * (todo, notes, rewind), start helpers (task) or may turn into a write when prepared (memory).
+ */
+const SEQUENTIAL_READS: Record<string, true> = {
+  ask: true,
+  todo: true,
+  notes: true,
+  rewind: true,
+  task: true,
+  memory: true,
+};
+/** The result of a call the model planned before the user steered: it is not run. */
+export const SKIPPED_BY_STEER = "Skipped: the user sent a message.";
 const EVENT_OUTPUT_CHARS = 4096;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
 
@@ -111,8 +125,12 @@ export interface AgentSink extends RunSink {
 }
 
 export interface AgentHandle extends Required<RunHandle> {
-  /** A message; `controls` apply to the turn it starts, else `AgentStart.controls`, else always-ask. */
-  send(text: string, controls?: TurnControls): void;
+  /**
+   * A message; `controls` apply to the turn it starts, else `AgentStart.controls`, else always-ask. While
+   * a turn works it waits: with `queue` steer it reaches the model after the running tool call (the
+   * model message's remaining calls are skipped) and the turn goes on; otherwise after the turn ends.
+   */
+  send(text: string, controls?: TurnControls, queue?: Queueing): void;
   /**
    * Ends the current turn but keeps the session: open approvals and questions are denied, tools and the
    * model call stop, the part of the answer already written is kept, and the session goes back to idle.
@@ -134,6 +152,13 @@ interface Agent {
   tools: readonly HarnessTool[];
   /** Prompt tokens of the last call when they passed the compaction threshold; the next call compacts first. */
   compactFrom?: number;
+}
+
+/** A user message waiting for the loop; `id` goes to `sink.delivered` when it reaches the model. */
+interface PendingMessage {
+  text: string;
+  controls?: TurnControls;
+  id?: string;
 }
 
 function truncate(text: string, limit: number): string {
@@ -168,7 +193,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let abort = new AbortController();
   const approvals = new Map<string, (decision: ApprovalDecision) => void>();
   const questions = new Map<string, (answer: string | undefined) => void>();
-  const inbox: { text: string; controls?: TurnControls }[] = [];
+  /** Messages for the next turns, oldest first. */
+  const inbox: PendingMessage[] = [];
+  /** Messages steering the current turn: they reach the model once the running tool call finishes. */
+  const steering: PendingMessage[] = [];
   /** Controls of the turn being worked on; without any, every change asks and thinking is the default. */
   let controls: TurnControls | undefined;
   /** Told to the model in front of the user's next message (e.g. that files were undone). */
@@ -329,7 +357,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   ): Promise<ToolResultMessage> => {
     // Helpers' calls get their name in front: two helpers' providers may hand out the same call ids.
     const id = agent.name === undefined ? call.id : `${agent.name}:${call.id}`;
-    emit({ kind: "tool_call", callId: id, name: call.name, input: call.arguments, ...tagOf(agent) });
+    const step = todo.items().find((item) => item.status === "in_progress")?.text;
+    emit({
+      kind: "tool_call",
+      callId: id,
+      name: call.name,
+      input: call.arguments,
+      ...(step === undefined ? {} : { step }),
+      ...tagOf(agent),
+    });
     const tool = agent.tools.find((candidate) => candidate.definition.name === call.name);
     const outcome: ToolOutcome =
       refused !== undefined
@@ -525,6 +561,26 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     if (agent.name === undefined) sink.conversation?.({ kind: "message", message });
   };
 
+  /** The user's text with what the model must be told first (`notices`) in front. */
+  const withNotices = (text: string): string =>
+    notices.length > 0 ? `${notices.splice(0).join("\n")}\n\n${text}` : text;
+
+  /** Adds the user's steering messages to the main agent's conversation; false when there were none. */
+  const deliverSteering = (agent: Agent): boolean => {
+    if (steering.length === 0) return false;
+    for (const message of steering.splice(0)) {
+      if (message.id !== undefined && !stopping && !ended) sink.delivered?.(message.id);
+      keep(agent, { role: "user", content: withNotices(message.text), timestamp: Date.now() });
+    }
+    return true;
+  };
+
+  /** Calls that change nothing and ask nobody may run next to each other (read tier, no blocker). */
+  const concurrent = (agent: Agent, call: ToolCall, blockers: ReadonlyMap<string, string>): boolean =>
+    !blockers.has(call.id) &&
+    !Object.hasOwn(SEQUENTIAL_READS, call.name) &&
+    agent.tools.find((tool) => tool.definition.name === call.name)?.tier === "read";
+
   /**
    * The turn profile's advisor reads the conversation and the calls about to change something (by the
    * tool's tier) before they run. Every finding goes to the timeline; returns the blockers by call id
@@ -611,21 +667,47 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       if (!live && message.stopReason === "length")
         throw new Error("The helper hit its output limit before completing the assignment.");
       const toolCalls = message.content.filter((block): block is ToolCall => block.type === "toolCall");
+      const steerable = agent.name === undefined;
       if (toolCalls.length === 0) {
         if (message.stopReason === "length") {
           report(agent, "The model hit its output limit; its answer may be cut off.");
         }
+        // A message the user sent while the model answered goes on in the same turn.
+        if (steerable && deliverSteering(agent)) continue;
         return text;
       }
       const blockers = await consultAdvisor(agent, toolCalls);
       if (halted()) return undefined;
-      for (const call of toolCalls) {
-        // Folding the turn would also fold away the results of calls made next to it.
-        const refused =
-          call.name === "rewind" && toolCalls.length > 1
-            ? "Call rewind alone, in a message with no other tool calls."
-            : undefined;
-        keep(agent, await executeToolCall(agent, call, blockers.get(call.id), refused));
+      for (let index = 0; index < toolCalls.length; ) {
+        if (steerable && steering.length > 0) {
+          // The user spoke after the model planned these calls: they do not run, the model reads it first.
+          for (const call of toolCalls.slice(index)) {
+            keep(agent, await executeToolCall(agent, call, undefined, SKIPPED_BY_STEER));
+          }
+          break;
+        }
+        // A run of consecutive reads goes at once; anything else alone, in the model's order.
+        let end = index + 1;
+        if (concurrent(agent, toolCalls[index] as ToolCall, blockers)) {
+          while (end < toolCalls.length && concurrent(agent, toolCalls[end] as ToolCall, blockers)) end++;
+        }
+        const batch = toolCalls.slice(index, end);
+        index = end;
+        const results = await Promise.all(
+          batch.map((call) =>
+            executeToolCall(
+              agent,
+              call,
+              blockers.get(call.id),
+              // Folding the turn would also fold away the results of calls made next to it.
+              call.name === "rewind" && toolCalls.length > 1
+                ? "Call rewind alone, in a message with no other tool calls."
+                : undefined,
+            ),
+          ),
+        );
+        // Results go back in the order the model asked for them, whichever finished first.
+        for (const result of results) keep(agent, result);
         if (halted()) return undefined;
       }
       // Only the main agent has the rewind tool; a helper's turn must not take its pending report.
@@ -639,6 +721,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
         emit({ kind: "compacted", messages: rewound.removed, tokens });
       }
+      if (steerable) deliverSteering(agent);
     }
   };
 
@@ -787,15 +870,18 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           if (!loaded.ok) throw new Error(loaded.output);
           notices.push(`User-invoked workflow /${name}:\n${loaded.output}`);
         }
-        const content = notices.length > 0 ? `${notices.splice(0).join("\n")}\n\n${text}` : text;
+        const content = withNotices(text);
         // A turn stopped mid-tools (or a replayed history) may leave calls without results.
         main.messages = closeOpenToolCalls(main.messages);
+        if (next.id !== undefined && !stopping && !ended) sink.delivered?.(next.id);
         keep(main, { role: "user", content, timestamp: Date.now() });
         try {
           await runTurn(main);
         } finally {
           // A profile's model and a prewalk hand-off last one turn; setModel's choice is the default.
           turnModel = undefined;
+          // Steering the turn ended before reaching (a failed model call) goes on as the next turn.
+          inbox.unshift(...steering.splice(0));
           await closeTurn();
         }
       }
@@ -826,14 +912,30 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   }
 
   return {
-    send(text, turnControls) {
+    send(text, turnControls, queue) {
       if (stopping || ended || !modelOk) return;
-      inbox.push(turnControls === undefined ? { text } : { text, controls: turnControls });
-      // While working the text waits in the inbox; the running drive picks it up after the turn.
+      const message: PendingMessage = {
+        text,
+        ...(turnControls === undefined ? {} : { controls: turnControls }),
+        ...(queue === undefined ? {} : { id: queue.id }),
+      };
       if (status === "idle") {
+        inbox.push(message);
         setStatus("working");
         driving = drive();
+        return;
       }
+      // While working a steer waits for the running tool call; anything else for the turn's end.
+      (queue?.mode === "steer" ? steering : inbox).push(message);
+    },
+    unqueue(id) {
+      for (const waiting of [steering, inbox]) {
+        const index = waiting.findIndex((message) => message.id === id);
+        if (index === -1) continue;
+        waiting.splice(index, 1);
+        return true;
+      }
+      return false;
     },
     answer(approvalId, decision) {
       approvals.get(approvalId)?.(decision);
@@ -860,7 +962,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         return;
       }
       interrupting = true;
+      // Stop empties the queue; the client puts the dropped texts back in its message box.
       inbox.length = 0;
+      steering.length = 0;
       for (const settle of [...approvals.values()]) {
         settle({ allow: false, message: "The user stopped this turn." });
       }
@@ -947,6 +1051,7 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
           raw: (line) => sink.raw(line),
           // The service stores the conversation for the run, so a later agent can go on with it.
           conversation: (change) => sink.context?.(change),
+          delivered: (id) => sink.delivered?.(id),
         },
       );
     },

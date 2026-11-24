@@ -1,4 +1,4 @@
-import type { ApprovalDecision, EngineId, RunEvent } from "@cockpit/protocol";
+import type { ApprovalDecision, EngineId, QueueMode, RunEvent } from "@cockpit/protocol";
 
 export interface RunStart {
   runId: string;
@@ -46,11 +46,29 @@ export interface RunSink {
    * and handed back in `RunStart.resume.context`.
    */
   context?(entry: unknown): void;
+  /** A message sent with `Queueing` reached the model (engines that queue, cockpit's own). */
+  delivered?(id: string): void;
+}
+
+/** A message sent while a turn works: it waits in the engine until `mode` says it reaches the model. */
+export interface Queueing {
+  mode: QueueMode;
+  /** Reported through `RunSink.delivered` when the message reaches the model; `unqueue` drops it before. */
+  id: string;
 }
 
 export interface RunHandle {
-  /** A follow-up message. Valid when the run is at rest; engines may queue it while working. */
-  send(text: string): void;
+  /**
+   * The next message. At rest it starts a turn; engines that queue (cockpit's own) take one while working
+   * with `queue`. `controls` are the turn's controls for engines that take them (cockpit's own: the
+   * harness's `TurnControls`); other engines ignore them.
+   */
+  send(text: string, controls?: unknown, queue?: Queueing): void;
+  /**
+   * Drops a queued message that has not reached the model; false when it already did or is unknown. Only
+   * engines that queue implement it.
+   */
+  unqueue?(id: string): boolean;
   answer(approvalId: string, decision: ApprovalDecision): void;
   /** Answers a `question` event. Only engines that ask questions (cockpit's own) implement it. */
   reply?(questionId: string, answer: string): void;

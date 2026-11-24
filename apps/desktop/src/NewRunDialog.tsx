@@ -28,6 +28,8 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
   });
   const [accountId, setAccountId] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [approvals, setApprovals] = useState(rememberedApprovals);
+  const [thinkingChoice, setThinkingChoice] = useState(rememberedThinking);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const modelListId = useId();
 
@@ -35,6 +37,9 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
   const chosenModel = models.find((m) => m.ref === model.trim());
   const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
   const rotation = workspace?.providers.find((p) => p.id === chosenModel?.provider)?.rotation;
+  const levels = chosenModel?.thinkingLevels ?? [];
+  // A level the chosen model lacks falls back to its default without forgetting the preference.
+  const thinking = levels.find((level) => level === thinkingChoice);
 
   const start = useAction(
     () =>
@@ -45,7 +50,12 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
         model: model.trim() || undefined,
         ...(machine
           ? { machineId: machine.id, ...(folder.trim() ? { cwd: folder.trim() } : {}) }
-          : { cwd: folder.trim() || "~", accountId: cockpit && accountId ? accountId : undefined }),
+          : {
+              cwd: folder.trim() || "~",
+              accountId: cockpit && accountId ? accountId : undefined,
+              // Approvals and thinking reach cockpit's own engine on this computer only.
+              ...(cockpit ? { controls: { approvals, ...(thinking ? { thinking } : {}) } } : {}),
+            }),
       }),
     (ack) => {
       if (cockpit) localStorage.setItem(LAST_MODEL_KEY, model.trim());
@@ -187,6 +197,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
               </div>
             </div>
           ) : (
+            <>
             <div className="field-row">
               <label className="field">
                 <span className="field-label">Model</span>
@@ -230,6 +241,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
                 </label>
               )}
             </div>
+            </>
           )
         ) : (
           <label className="field">

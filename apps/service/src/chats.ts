@@ -16,6 +16,8 @@ import {
   OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
+  type QueuedMessage,
+  type QueueMode,
   type RunEvent,
   type RunStatus,
 } from "@cockpit/protocol";
@@ -67,6 +69,8 @@ interface ChatSession {
   undoable: Set<string>;
   /** Helper agents the chat's agent started with its `task` tool. */
   helpers: HelperTracker;
+  /** Messages sent while a turn worked; the agent holds them and reports when each reaches the model. */
+  queue: QueuedMessage[];
 }
 
 /** Events that change what the chat list shows (pending approvals and questions, undoable checkpoints). */
@@ -161,6 +165,10 @@ export class ChatManager {
     return chatTurnControls(controls, cwd, this.homeDir);
   }
 
+  /**
+   * The next message. At rest it starts a turn; while a turn works (or waits on the user) it joins the
+   * chat's queue, as a steer unless `mode` says follow-up.
+   */
   async send(params: {
     chatId: string;
     text: string;
@@ -168,23 +176,24 @@ export class ChatManager {
     accountId?: string;
     cwd?: string;
     controls?: ChatControls;
+    mode?: QueueMode;
   }): Promise<void> {
     // The profile is looked up first: the checks below must hold when the message is sent.
     const stored = this.#row(params.chatId);
     const cwd = params.cwd === undefined ? undefined : resolveFolder(params.cwd);
     const controls = await this.controlsFor(params.controls, cwd ?? stored.cwd);
     let session = this.#sessions.get(params.chatId);
-    if (session?.status === "waiting")
-      throw new RequestError("The agent waits for your answer; answer it or stop the turn.");
-    if (session && session.status !== "idle")
-      throw new RequestError("The agent is still working; wait for it or stop it.");
     const row = this.#row(params.chatId);
     const model = params.model?.trim();
     if (model !== undefined) checkModel(model);
+    const moves = cwd !== undefined && (row.cwd === undefined || pathKey(cwd) !== pathKey(row.cwd));
+    const busy = session !== undefined && session.status !== "idle";
+    if (busy && moves)
+      throw new RequestError("The chat can move to another folder once the agent's turn is over.");
 
     if (model !== undefined) row.model = model;
     if (params.accountId !== undefined) row.accountId = params.accountId || undefined;
-    if (cwd !== undefined && (row.cwd === undefined || pathKey(cwd) !== pathKey(row.cwd))) {
+    if (moves) {
       row.cwd = cwd;
       // Checkpoints, rules and skills belong to the old folder: the agent starts again in the new one.
       if (session) {
@@ -195,6 +204,16 @@ export class ChatManager {
     }
     if (session) session.handle.setModel(row.model, row.accountId);
     this.#ask(session ?? this.#start(row), params.text, controls);
+  }
+
+  /** Drops a queued message before it reaches the model. */
+  unqueue(chatId: string, id: string): void {
+    const session = this.#sessions.get(chatId);
+    const index = session?.queue.findIndex((message) => message.id === id) ?? -1;
+    if (!session || index === -1 || !session.handle.unqueue(id))
+      throw new RequestError("This message already reached the agent.");
+    session.queue.splice(index, 1);
+    this.listener.changed();
   }
 
   answer(chatId: string, approvalId: string, decision: ApprovalDecision): void {
@@ -226,12 +245,14 @@ export class ChatManager {
     }
   }
 
-  /** Ends the turn being worked on; the chat stays and takes the next message. */
+  /** Ends the turn being worked on and empties its queue; the chat stays and takes the next message. */
   async stop(chatId: string): Promise<void> {
     const session = this.#sessions.get(chatId);
     if (!session || session.status === "idle") return;
+    session.queue.length = 0;
     await session.handle.interrupt();
-    if (session.helpers.clear()) this.listener.changed();
+    session.helpers.clear();
+    this.listener.changed();
     this.#append(session, "note", "Stopped.");
   }
 
@@ -316,6 +337,7 @@ export class ChatManager {
         pendingQuestions: session ? [...session.questions.values()] : [],
         undoable: session ? [...session.undoable] : [],
         helpers: session ? session.helpers.list() : [],
+        queued: session ? [...session.queue] : [],
       };
     });
   }
@@ -367,6 +389,7 @@ export class ChatManager {
       questions: new Map(),
       undoable: new Set(),
       helpers: new HelperTracker(() => this.listener.changed()),
+      queue: [],
     };
     this.#sessions.set(row.id, session);
     // The handle is assigned before any agent callback can need it: the agent reports idle synchronously
@@ -398,6 +421,7 @@ export class ChatManager {
           this.listener.delta(row.id, text);
         },
         conversation: (change) => this.#keep(session, change),
+        delivered: (id) => this.#delivered(session, id),
       },
     );
     return session;
@@ -407,6 +431,16 @@ export class ChatManager {
     const message = this.#append(session, "user", text);
     session.lastUser = { seq: message.seq, text };
     session.handle.send(text, controls);
+  }
+
+  /** A queued message reached the model: stored now, so the chat shows it where the agent read it. */
+  #delivered(session: ChatSession, id: string): void {
+    const index = session.queue.findIndex((message) => message.id === id);
+    const [queued] = index === -1 ? [] : session.queue.splice(index, 1);
+    if (!queued) return;
+    const message = this.#append(session, "user", queued.text);
+    session.lastUser = { seq: message.seq, text: queued.text };
+    this.listener.changed();
   }
 
   #append(

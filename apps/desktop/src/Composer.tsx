@@ -1,17 +1,19 @@
 /**
  * The message box of every conversation: the start screen, a chat and an agent run. Text, voice input,
- * conversation settings (model, agent profile, thinking, approvals) and Send, which becomes Stop while the
- * agent's turn is in progress.
+ * conversation settings (model, agent profile, thinking, approvals) and Send; while the agent's turn is in
+ * progress Stop joins it, and what is sent waits in the conversation's queue (shown above the text).
  */
 import {
   type AgentProfileView,
   ApprovalMode,
   type ChatControls,
+  type QueuedMessage,
+  type QueueMode,
   type QuickAction,
   type ThinkingEffort,
 } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { MicIcon, PhoneIcon, SparkIcon, StopIcon } from "./icons.tsx";
+import { CloseIcon, MicIcon, PhoneIcon, SparkIcon, StopIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
@@ -25,6 +27,24 @@ export const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
 const APPROVALS_KEY = "cockpit.chatApprovals";
 const THINKING_KEY = "cockpit.chatThinking";
 const THINKING_LABEL: Record<ThinkingEffort, string> = { low: "Low", medium: "Medium", high: "High" };
+
+/** The approval mode this device uses for new turns of chats and runs: YOLO until the user picks another. */
+export const rememberedApprovals = (): ApprovalMode =>
+  ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo";
+/** The thinking level this device uses for new turns; empty for the model's default. */
+export const rememberedThinking = (): string => localStorage.getItem(THINKING_KEY) ?? "";
+
+/** Remembers a picked approval mode for the next chats and runs on this device. */
+export function rememberApprovals(mode: ApprovalMode): void {
+  localStorage.setItem(APPROVALS_KEY, mode);
+}
+
+/** Remembers a picked thinking level (undefined: the model's default) for the next turns on this device. */
+export function rememberThinking(level: ThinkingEffort | undefined): void {
+  if (level) localStorage.setItem(THINKING_KEY, level);
+  else localStorage.removeItem(THINKING_KEY);
+}
+
 /** omp's approval modes, in omp's order from strictest. */
 const APPROVAL_MODES: { id: ApprovalMode; label: string; hint: string }[] = [
   { id: "always-ask", label: "Always ask", hint: "Reads run; every change and command asks" },
@@ -203,8 +223,8 @@ function ModelPicker({
   );
 }
 
-/** A chat's per-turn controls; the choice is remembered for the next chats on this device. */
-function ControlPickers({
+/** Per-turn controls of a chat or a cockpit run; the choice is remembered for the next turns on this device. */
+export function ControlPickers({
   levels,
   thinking,
   approvals,
@@ -340,6 +360,7 @@ export function Composer({
   withControls = false,
   busy = false,
   stop,
+  queue,
   modes,
   leading,
   placeholder,
@@ -353,12 +374,17 @@ export function Composer({
   /** False where the engine picks its own model (Claude Code, omp) or the model is fixed (a run). */
   withModel?: boolean;
   /**
-   * The agent's turn is in progress (waiting on an approval or a question counts): nothing can be sent,
-   * and Stop takes Send's place when `stop` is given.
+   * The agent's turn is in progress (waiting on an approval or a question counts): Stop joins Send when
+   * `stop` is given, and only a composer with a `queue` can send.
    */
   busy?: boolean;
-  /** The request that stops the turn in progress. */
+  /** The request that stops the turn in progress; it empties the queue, whose texts come back into the box. */
   stop?: Request;
+  /**
+   * The conversation's queue: messages sent while the turn works (Enter steers, Alt+Enter follows up),
+   * listed above the text with a remove button each; `drop` builds the request that removes one.
+   */
+  queue?: { items: readonly QueuedMessage[]; drop: (id: string) => Request };
   /** A row under the text, e.g. the start screen's mode chips. */
   modes?: ReactNode;
   /** Chips shown first in the bar, before the model, e.g. the folder. */
@@ -369,12 +395,21 @@ export function Composer({
    * chosen one goes into `controls.profile`.
    */
   profileFolder?: string;
-  /** Builds the request for the text and the chosen model, account and controls; the composer clears on success. */
-  onSend: (text: string, model: string, accountId: string, controls: ChatControls) => Request;
+  /**
+   * Builds the request for the text and the chosen model, account and controls, and while busy how it
+   * waits (`mode`); the composer clears on success.
+   */
+  onSend: (
+    text: string,
+    model: string,
+    accountId: string,
+    controls: ChatControls,
+    mode: QueueMode | undefined,
+  ) => Request;
   onSent?: (ack: Ack) => void;
   /** Starts a call with the agent (chats only). */
   onCall?: () => void;
-  /** Thinking and approval choices for the next turn (chats only). */
+  /** Thinking and approval choices for the next turn (chats and cockpit's runs). */
   withControls?: boolean;
 }) {
   const { request, models, workspace, agentProfiles, listProfiles } = useStore();
@@ -384,10 +419,8 @@ export function Composer({
   const accountId = choice?.accountId ?? initialAccountId;
   // Once the service reflects a choice, follow subsequent changes from other clients again.
   if (choice && choice.model === initialModel && choice.accountId === initialAccountId) setChoice(undefined);
-  const [approvals, setApprovals] = useState<ApprovalMode>(
-    () => ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo",
-  );
-  const [thinkingChoice, setThinkingChoice] = useState(() => localStorage.getItem(THINKING_KEY) ?? "");
+  const [approvals, setApprovals] = useState<ApprovalMode>(rememberedApprovals);
+  const [thinkingChoice, setThinkingChoice] = useState(rememberedThinking);
   const [profile, setProfile] = useState<string>();
   /** The canonical folder whose listing the picker shows, or why the typed folder has none. */
   const [profiles, setProfiles] = useState<{ cwd: string } | { error: string }>();
@@ -408,14 +441,8 @@ export function Composer({
   const pickProfile = (picked: AgentProfileView | undefined) => {
     setProfile(picked?.name);
     // A profile brings its own approvals and thinking; None goes back to what this device prefers.
-    setApprovals(
-      picked
-        ? (picked.approvals ?? approvals)
-        : (ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo"),
-    );
-    setThinkingChoice(
-      picked ? (picked.thinking ?? thinkingChoice) : (localStorage.getItem(THINKING_KEY) ?? ""),
-    );
+    setApprovals(picked ? (picked.approvals ?? approvals) : rememberedApprovals());
+    setThinkingChoice(picked ? (picked.thinking ?? thinkingChoice) : rememberedThinking());
   };
   const textRef = useRef<HTMLTextAreaElement>(null);
   const recorder = useRecorder((heard) => {
@@ -424,14 +451,24 @@ export function Composer({
   });
 
   const send = useAction(
-    () => request(onSend(text.trim(), model, accountId, controls)),
+    (mode: QueueMode | undefined) => request(onSend(text.trim(), model, accountId, controls, mode)),
     (ack) => {
       setText((draft) => (draft === text ? "" : draft));
       if (withModel && model) localStorage.setItem(LAST_CHAT_MODEL_KEY, model);
       onSent?.(ack);
     },
   );
-  const halt = useAction((req: Request) => request(req));
+  /** The queued texts when Stop was pressed: Stop drops them, so they go back into the box. */
+  const dropped = useRef<string[]>([]);
+  const halt = useAction(
+    (req: Request) => request(req),
+    () => {
+      const texts = dropped.current;
+      dropped.current = [];
+      if (texts.length > 0) setText((draft) => [...texts, draft.trim()].filter(Boolean).join("\n\n"));
+    },
+  );
+  const unqueue = useAction((req: Request) => request(req));
 
   // A quick action from the palette or the picker; `sendSoon` sends it once the text is in place.
   const [sendSoon, setSendSoon] = useState(false);
@@ -463,7 +500,8 @@ export function Composer({
     area.style.height = `${Math.min(area.scrollHeight, 240)}px`;
   }, [text]);
 
-  const selectedModel = withModel ? models.find((m) => m.ref === model) : undefined;
+  // A run's model is fixed (no picker) but still says which thinking levels it has.
+  const selectedModel = models.find((m) => m.ref === model);
   const levels = selectedModel?.thinkingLevels ?? [];
   // A level the newly picked model lacks falls back to Auto without forgetting the preference.
   const thinking = levels.find((level) => level === thinkingChoice);
@@ -478,11 +516,12 @@ export function Composer({
     (selectedModel &&
       (!accountId ||
         workspace?.accounts.some((a) => a.id === accountId && a.provider === selectedModel.provider)));
-  const canSend = Boolean(text.trim() && validChoice && !busy && !send.busy);
-  const submit = () => {
-    if (canSend) void send.trigger();
+  const canSend = Boolean(text.trim() && validChoice && (!busy || queue) && !send.busy);
+  /** While busy the message waits: Enter steers the turn, Alt+Enter follows up after it. */
+  const submit = (mode: QueueMode = "steer") => {
+    if (canSend) void send.trigger(busy ? mode : undefined);
   };
-  const error = send.error ?? halt.error ?? recorder.error;
+  const error = send.error ?? halt.error ?? unqueue.error ?? recorder.error;
   // One try: when the turn is busy or no model is chosen yet, the text stays in the box to send by hand.
   // biome-ignore lint/correctness/useExhaustiveDependencies: fires when a quick action asks to be sent.
   useEffect(() => {
@@ -500,6 +539,33 @@ export function Composer({
         submit();
       }}
     >
+      {queue && queue.items.length > 0 && (
+        <ul className="composer-queue" aria-label="Waiting for the agent">
+          {queue.items.map((item) => (
+            <li key={item.id} className="composer-queue-item">
+              <span
+                className="composer-queue-mode muted"
+                title={
+                  item.mode === "steer"
+                    ? "Reaches the agent once its running tool call finishes"
+                    : "Starts the next turn once this one ends"
+                }
+              >
+                {item.mode === "steer" ? "Steer" : "Follow-up"}
+              </span>
+              <span className="composer-queue-text">{item.text}</span>
+              <IconButton
+                label="Remove from the queue"
+                tipSide="above"
+                disabled={unqueue.busy}
+                onClick={() => void unqueue.trigger(queue.drop(item.id))}
+              >
+                <CloseIcon />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
       <textarea
         ref={textRef}
         value={text}
@@ -515,7 +581,7 @@ export function Composer({
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            submit();
+            submit(event.altKey ? "follow_up" : "steer");
           }
         }}
       />
@@ -544,12 +610,11 @@ export function Composer({
             approvals={approvals}
             onThinking={(next) => {
               setThinkingChoice(next ?? "");
-              if (next) localStorage.setItem(THINKING_KEY, next);
-              else localStorage.removeItem(THINKING_KEY);
+              rememberThinking(next);
             }}
             onApprovals={(next) => {
               setApprovals(next);
-              localStorage.setItem(APPROVALS_KEY, next);
+              rememberApprovals(next);
             }}
           />
         )}
@@ -564,7 +629,9 @@ export function Composer({
             : recorder.state === "transcribing"
               ? "Turning speech into text on this computer…"
               : busy
-                ? "You can send once the agent's turn is over"
+                ? queue
+                  ? "Enter steers after the running tool · Alt+Enter waits for the turn to end"
+                  : "You can send once the agent's turn is over"
                 : "Enter to send · Shift+Enter for a new line"}
         </span>
         <IconButton
@@ -584,18 +651,22 @@ export function Composer({
             <PhoneIcon />
           </IconButton>
         )}
-        {busy && stop ? (
+        {busy && stop && (
           <button
             type="button"
             className="button button-secondary"
             disabled={halt.busy}
-            onClick={() => void halt.trigger(stop)}
+            onClick={() => {
+              dropped.current = queue?.items.map((item) => item.text) ?? [];
+              void halt.trigger(stop);
+            }}
           >
             Stop
           </button>
-        ) : (
+        )}
+        {(!busy || !stop || queue) && (
           <button type="submit" className="button button-primary" disabled={!canSend}>
-            Send
+            {busy && queue ? "Steer" : "Send"}
           </button>
         )}
       </div>

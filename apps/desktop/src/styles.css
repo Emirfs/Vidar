@@ -2014,6 +2014,37 @@ h1 {
   font-size: calc(15px * var(--text-scale));
 }
 
+/* Messages waiting for the agent (steers and follow-ups), above the text. */
+.composer-queue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0 0 var(--space-1);
+  list-style: none;
+  border-bottom: 1px solid var(--rule);
+}
+
+.composer-queue-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.composer-queue-mode {
+  flex: none;
+}
+
+.composer-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat-composer-bar {
   display: flex;
   flex-wrap: wrap;

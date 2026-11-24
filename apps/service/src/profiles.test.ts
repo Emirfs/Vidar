@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
+import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
@@ -281,6 +282,7 @@ test("a chat whose folder was deleted still takes messages without a profile", a
 test("a cockpit run starts on a profile from its folder; other engines and unknown names are refused", async () => {
   profile(folder, "reviewer.md", "---\napprovals: write\n---\nReview, do not edit.");
   const c = await client();
+  const controls = { approvals: "write", profile: "reviewer" } as const;
 
   expect(
     await c.request({ type: "run_start", engine: "claude", cwd: folder, prompt: "go", profile: "reviewer" }),
@@ -292,7 +294,7 @@ test("a cockpit run starts on a profile from its folder; other engines and unkno
       model: "fake/echo-1",
       cwd: folder,
       prompt: "go",
-      profile: "nobody",
+      controls: { ...controls, profile: "nobody" },
     }),
   ).toMatchObject({ ok: false, error: "No agent profile named nobody in this folder." });
   expect(db.listRuns(10)).toEqual([]);
@@ -304,7 +306,7 @@ test("a cockpit run starts on a profile from its folder; other engines and unkno
       model: "fake/echo-1",
       cwd: folder,
       prompt: "go",
-      profile: "reviewer",
+      controls,
     })
   ).createdId;
   await c.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");

@@ -40,7 +40,7 @@ import { Machines, type MachinesOptions } from "./machines.ts";
 import { Memories } from "./memory.ts";
 import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
-import { deleteProfile, listProfiles, RunProfiles, saveProfile } from "./profiles.ts";
+import { deleteProfile, listProfiles, RunControls, saveProfile } from "./profiles.ts";
 import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from "./projects.ts";
 import { QuickActions } from "./quick-actions.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
@@ -362,7 +362,7 @@ export function startService({
   const quickActions = new QuickActions(db, publishState);
   const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
   const machines = new Machines(db, publishState, consultations, machinesOptions);
-  const runProfiles = new RunProfiles(db, homeDir);
+  const runControls = new RunControls(db, homeDir);
 
   const runs = new RunManager(
     db,
@@ -387,7 +387,7 @@ export function startService({
     homeDir,
     () => forwardByDefault,
     machines,
-    runsOptions,
+    { ...runsOptions, controls: (runId) => runControls.controls(runId) },
   );
 
   /** ESP devices (ADR 0017): owner-only, told to the owner's clients, the device's chat and its topic. */
@@ -770,18 +770,27 @@ export function startService({
         return undefined;
       }
       case "run_start": {
-        const { profile, ...params } = request;
-        if (profile === undefined) return runs.start({ ...params, ownerUserId: actor.userId });
-        const pinned = await runProfiles.pin(params, profile);
+        const { controls, ...params } = request;
+        if (controls === undefined) return runs.start({ ...params, ownerUserId: actor.userId });
+        const pinned = await runControls.pin(params, controls);
         try {
           return runs.start({ ...params, ...pinned, ownerUserId: actor.userId });
         } catch (error) {
-          runProfiles.unpin(pinned.id);
+          runControls.unpin(pinned.id);
           throw error;
         }
       }
-      case "run_send":
-        runs.send(request.runId, request.text);
+      case "run_send": {
+        if (request.controls !== undefined) {
+          const run = db.getRun(request.runId);
+          if (!run) throw new RequestError("This conversation no longer exists.");
+          await runControls.update(run, request.controls);
+        }
+        runs.send(request.runId, request.text, request.mode);
+        return undefined;
+      }
+      case "run_unqueue":
+        runs.unqueue(request.runId, request.queuedId);
         return undefined;
       case "run_answer":
         runs.answer(request.runId, request.approvalId, { allow: request.allow, message: request.message });
@@ -890,6 +899,9 @@ export function startService({
         await chats.send({ ...request, text });
         return undefined;
       }
+      case "chat_unqueue":
+        chats.unqueue(request.chatId, request.queuedId);
+        return undefined;
       case "chat_stop":
         await chats.stop(request.chatId);
         return undefined;
@@ -1313,7 +1325,7 @@ export function startService({
     port: server.port ?? port,
     runExtras: (run) => {
       const owner = runs.ownerOf(run.runId);
-      const controls = runProfiles.controls(run.runId);
+      const controls = runControls.controls(run.runId);
       return {
         ...(owner === undefined ? {} : { memory: memories.accessFor(() => runs.ownerOf(run.runId)) }),
         ...(jira.connected && owner === OWNER_USER_ID

@@ -7,6 +7,8 @@ import {
   OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
+  type QueuedMessage,
+  type QueueMode,
   type RunEvent,
   type RunFailure,
   type RunSummary,
@@ -52,6 +54,17 @@ interface LoadedRun {
   turnError?: string;
   /** An automatic retry waiting to start. */
   retry?: ReturnType<typeof setTimeout>;
+  /** Messages sent while a turn worked that have not reached the model, oldest first. */
+  queue: QueuedRunMessage[];
+}
+
+/**
+ * A queued message of a run. `handed`: the engine holds it and reports its delivery (cockpit's own);
+ * otherwise the service keeps it and sends it once the run is at rest.
+ */
+interface QueuedRunMessage extends QueuedMessage {
+  controls?: unknown;
+  handed: boolean;
 }
 
 export interface RunListener {
@@ -93,6 +106,11 @@ export interface RunManagerOptions {
   releaseAfterMs?: number;
   /** How long a transient failure waits before it is retried (tests use a short one). */
   retryAfterMs?: number;
+  /**
+   * The run's turn controls (`RunControls`), sent with every message its engine gets; engines other than
+   * cockpit's ignore them.
+   */
+  controls?: (runId: string) => unknown;
 }
 
 /** The model a run from before ADR 0018 goes on with: the last one its engine reported. */
@@ -146,6 +164,7 @@ export class RunManager {
   readonly #engines: Map<EngineId, Engine>;
   readonly #releaseAfterMs: number;
   readonly #retryAfterMs: number;
+  readonly #controls: (runId: string) => unknown;
   /** Each run's last failure; null once known to have none (`#failureOf` reads older runs' back once). */
   readonly #failures = new Map<string, RunFailure | null>();
 
@@ -163,6 +182,7 @@ export class RunManager {
     this.#engines = new Map(engines.map((engine) => [engine.id, engine]));
     this.#releaseAfterMs = options.releaseAfterMs ?? RELEASE_AFTER_MS;
     this.#retryAfterMs = options.retryAfterMs ?? RETRY_AFTER_MS;
+    this.#controls = options.controls ?? (() => undefined);
   }
 
   start(params: RunParams): string {
@@ -212,25 +232,95 @@ export class RunManager {
     return row.id;
   }
 
-  /** The next message; a run whose engine was released resumes it first. */
-  send(runId: string, text: string): void {
+  /**
+   * The next message. At rest it starts a turn (a run whose engine was released resumes it first); while
+   * a turn works it waits in the run's queue, as a steer unless `mode` says follow-up.
+   */
+  send(runId: string, text: string, mode?: QueueMode): void {
     const loaded = this.#loaded.get(runId);
     if (loaded) {
-      if (isBusy(loaded.row.status))
-        throw new RequestError("The agent is still working; wait for it or stop the turn.");
-      clearTimeout(loaded.release);
-      // A new turn: its failure and retries start over.
-      const failed = this.#failures.get(runId) != null;
-      this.#failures.set(runId, null);
-      loaded.retries = 0;
-      this.#record(loaded, { kind: "message", role: "user", text });
-      loaded.handle.send(text);
-      if (failed) this.listener.changed();
+      if (isBusy(loaded.row.status)) this.#enqueue(loaded, text, mode ?? "steer");
+      else this.#deliver(loaded, text, this.#controls(runId));
       return;
     }
     const row = this.db.getRun(runId);
     if (!row) throw new RequestError("This conversation no longer exists.");
     this.#resume(row, text, 0);
+  }
+
+  /** Drops a queued message before it reaches the model. */
+  unqueue(runId: string, id: string): void {
+    const loaded = this.#loaded.get(runId);
+    const index = loaded?.queue.findIndex((message) => message.id === id) ?? -1;
+    const message = loaded?.queue[index];
+    if (!loaded || !message || (message.handed && loaded.handle.unqueue?.(id) !== true))
+      throw new RequestError("This message already reached the agent.");
+    loaded.queue.splice(index, 1);
+    this.listener.changed();
+  }
+
+  /** Starts a turn with `text` on the loaded engine, which is at rest. */
+  #deliver(loaded: LoadedRun, text: string, controls: unknown): void {
+    clearTimeout(loaded.release);
+    // A new turn: its failure and retries start over.
+    const failed = this.#failures.get(loaded.row.id) != null;
+    this.#failures.set(loaded.row.id, null);
+    loaded.retries = 0;
+    this.#record(loaded, { kind: "message", role: "user", text });
+    loaded.handle.send(text, controls);
+    if (failed) this.listener.changed();
+  }
+
+  /**
+   * Queues a message of a busy run. An engine that queues gets it at once and reports its delivery; during
+   * an automatic retry, or for other engines, it waits here until the run is at rest (`#flush`).
+   */
+  #enqueue(loaded: LoadedRun, text: string, mode: QueueMode): void {
+    const controls = this.#controls(loaded.row.id);
+    const message: QueuedRunMessage = {
+      id: crypto.randomUUID(),
+      text,
+      mode,
+      ...(controls === undefined ? {} : { controls }),
+      handed: loaded.handle.unqueue !== undefined && loaded.retry === undefined,
+    };
+    loaded.queue.push(message);
+    if (message.handed) loaded.handle.send(text, controls, { id: message.id, mode });
+    this.listener.changed();
+  }
+
+  /** The engine put a queued message in front of the model: it is stored there, where the agent read it. */
+  #delivered(loaded: LoadedRun, id: string): void {
+    const index = loaded.queue.findIndex((message) => message.id === id);
+    const message = loaded.queue[index];
+    if (!message) return;
+    loaded.queue.splice(index, 1);
+    // The user went on: earlier failures and retries no longer count.
+    this.#failures.set(loaded.row.id, null);
+    loaded.retries = 0;
+    this.#record(loaded, { kind: "message", role: "user", text: message.text });
+    this.listener.changed();
+  }
+
+  /** At rest with messages left: the oldest starts the next turn, an engine that queues takes the rest. */
+  #flush(loaded: LoadedRun): void {
+    if (this.#loaded.get(loaded.row.id) !== loaded || isBusy(loaded.row.status)) return;
+    const index = loaded.queue.findIndex((message) => !message.handed);
+    const [first] = index === -1 ? [] : loaded.queue.splice(index, 1);
+    if (!first) return;
+    this.#deliver(loaded, first.text, first.controls);
+    this.#handOver(loaded);
+    this.listener.changed();
+  }
+
+  /** Gives the messages the service kept to an engine that queues, now that its turn is under way. */
+  #handOver(loaded: LoadedRun): void {
+    if (loaded.handle.unqueue === undefined) return;
+    for (const message of loaded.queue) {
+      if (message.handed) continue;
+      message.handed = true;
+      loaded.handle.send(message.text, message.controls, { id: message.id, mode: message.mode });
+    }
   }
 
   answer(runId: string, approvalId: string, decision: ApprovalDecision): void {
@@ -273,7 +363,7 @@ export class RunManager {
     }
   }
 
-  /** Stops the turn in progress (`cancelled`); the run stays and the next message resumes it. */
+  /** Stops the turn in progress (`cancelled`) and empties its queue; the next message resumes the run. */
   async stop(runId: string): Promise<void> {
     const loaded = this.#loaded.get(runId);
     if (!loaded) {
@@ -284,6 +374,7 @@ export class RunManager {
     // A pending automatic retry must not fire while the engine stops (Claude Code may take seconds).
     clearTimeout(loaded.retry);
     loaded.retry = undefined;
+    loaded.queue.length = 0;
     await loaded.handle.stop();
     if (this.#loaded.get(runId) !== loaded) return;
     // A forwarded run already reported the worker's own `cancelled`.
@@ -333,6 +424,7 @@ export class RunManager {
         pendingQuestions: loaded ? [...loaded.questions.values()] : [],
         undoable: loaded ? [...loaded.undoable] : [],
         helpers: loaded ? loaded.helpers.list() : [],
+        queued: loaded ? loaded.queue.map(({ id, text, mode }) => ({ id, text, mode })) : [],
         ...(failure === undefined ? {} : { failure }),
       };
     });
@@ -429,6 +521,7 @@ export class RunManager {
       undoable: new Set(),
       helpers: new HelperTracker(() => this.listener.changed()),
       retries,
+      queue: [],
     };
     if (retries === 0) this.#failures.set(row.id, null);
     this.#loaded.set(row.id, loaded);
@@ -459,6 +552,9 @@ export class RunManager {
         },
         context: (entry) => {
           if (current()) this.db.appendRunContext(row.id, entry);
+        },
+        delivered: (id) => {
+          if (current()) this.#delivered(loaded, id);
         },
       },
     );
@@ -507,13 +603,20 @@ export class RunManager {
     if (this.#loaded.get(loaded.row.id) !== loaded) return;
     if (!spent) {
       this.#record(loaded, { kind: "message", role: "user", text: RETRY_PROMPT });
-      loaded.handle.send(RETRY_PROMPT);
+      loaded.handle.send(RETRY_PROMPT, this.#controls(loaded.row.id));
+      this.#handOver(loaded);
       return;
     }
     void loaded.handle.stop().catch(() => {});
     loaded.helpers.clear();
     try {
       this.#resume(loaded.row, RETRY_PROMPT, loaded.retries);
+      // Messages sent during the wait go on with the new engine.
+      const resumed = this.#loaded.get(loaded.row.id);
+      if (resumed !== undefined && resumed !== loaded) {
+        resumed.queue.push(...loaded.queue);
+        this.#handOver(resumed);
+      }
     } catch (error) {
       // A timer has no caller to tell: the turn ends failed with the reason the retry could not start.
       if (this.#loaded.get(loaded.row.id) !== loaded) return;
@@ -536,6 +639,7 @@ export class RunManager {
     loaded.questions.clear();
     loaded.undoable.clear();
     loaded.helpers.clear();
+    loaded.queue.length = 0;
     this.listener.changed();
     // Undefined only while the engine is still starting; `#load` stops it then.
     return loaded.handle === undefined ? Promise.resolve() : loaded.handle.stop().catch(() => {});
@@ -631,6 +735,8 @@ export class RunManager {
         clearTimeout(loaded.release);
         loaded.release = setTimeout(() => void this.release(row.id), this.#releaseAfterMs);
         loaded.release.unref?.();
+        // Messages the engine could not take while busy start the next turn, once this emit returned.
+        if (loaded.queue.length > 0) queueMicrotask(() => this.#flush(loaded));
       }
     }
     if (summaryChanged) this.listener.changed();

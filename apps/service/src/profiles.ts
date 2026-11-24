@@ -1,7 +1,7 @@
 /**
  * Agent profiles on the service's side (F10): listing them for clients, writing and removing their files
  * from the in-app editor, turning a profile name in a chat's or run's controls into the `TurnControls`
- * the agent loop applies, and remembering a run's profile.
+ * the agent loop applies, and remembering a run's controls.
  */
 
 import { existsSync } from "node:fs";
@@ -125,56 +125,84 @@ export async function chatTurnControls(
   return { ...chosen, profile: await profileNamed(resolveFolder(cwd ?? homeDir), homeDir, name) };
 }
 
-/** Where a run's profile is kept: the profile as it was when the run started, so a resumed run keeps it. */
-const runKey = (runId: string) => `run_profile:${runId}`;
+/** Where a run's controls are kept: approvals, thinking and the profile as it was when it was picked. */
+const controlsKey = (runId: string) => `run_controls:${runId}`;
+/** Where runs from before run controls kept their profile alone. */
+const legacyProfileKey = (runId: string) => `run_profile:${runId}`;
 
 /**
- * The profiles runs started with. A run keeps the profile it was started with, read once at its start
- * and stored in `ui_state`, through releases and restarts; editing the file changes only later runs.
+ * The controls of cockpit's runs on this computer. A run keeps the controls it was started or last messaged
+ * with, in `ui_state`, through releases and restarts: a resumed run and messages without controls (gateways,
+ * schedules, tasks) go on with them. A profile is read from its file when it is picked; editing the file
+ * changes only later picks.
  */
-export class RunProfiles {
+export class RunControls {
   constructor(
     private readonly db: ServiceDatabase,
     private readonly homeDir: string,
   ) {}
 
   /**
-   * Checks and stores the profile for a run about to start; returns the id and folder the run must start
-   * with, so `RunManager.start` finds the profile under that id when the engine asks for its extras.
+   * Checks and stores the controls for a run about to start; returns the id and folder the run must start
+   * with, so `RunManager.start` finds them under that id when the engine asks for its extras.
    */
   async pin(
     params: { engine: EngineId; cwd?: string; projectId?: string; machineId?: string },
-    name: string,
+    controls: ChatControls,
   ): Promise<{ id: string; cwd: string }> {
-    if (params.engine !== "cockpit")
-      throw new RequestError("Agent profiles work only with cockpit's engine.");
-    if (params.machineId !== undefined)
-      throw new RequestError("Agent profiles work only for runs on this computer.");
+    this.#check(params);
     let folder = params.cwd;
     if (folder === undefined && params.projectId !== undefined) {
       folder = this.db.listProjects().find((p) => p.id === params.projectId)?.path;
       if (folder === undefined) throw new RequestError("That project no longer exists.");
     }
     const cwd = resolveFolder(folder ?? this.homeDir);
-    const profile = await profileNamed(cwd, this.homeDir, name);
+    const resolved = await chatTurnControls(controls, cwd, this.homeDir);
     const id = crypto.randomUUID();
-    this.db.setUiValue(runKey(id), profile);
+    this.db.setUiValue(controlsKey(id), resolved);
     return { id, cwd };
   }
 
-  /** A run that could not start after all keeps no profile. */
+  /** A run that could not start after all keeps no controls. */
   unpin(runId: string): void {
-    this.db.deleteUiValue(runKey(runId));
+    this.db.deleteUiValue(controlsKey(runId));
   }
 
-  /** The controls every turn of the run gets; undefined for a run without a profile. */
+  /**
+   * A message's controls become the run's from now on: approvals and thinking replace the stored ones, and
+   * the profile stays unless `controls.profile` names another, looked up in the run's folder.
+   */
+  async update(
+    run: { id: string; engine: EngineId; machineId?: string; cwd: string },
+    controls: ChatControls,
+  ): Promise<void> {
+    this.#check(run);
+    const { profile: name, ...chosen } = controls;
+    const profile =
+      name === undefined
+        ? this.controls(run.id)?.profile
+        : await profileNamed(resolveFolder(run.cwd), this.homeDir, name);
+    const next: TurnControls = { ...chosen, ...(profile === undefined ? {} : { profile }) };
+    this.db.setUiValue(controlsKey(run.id), next);
+  }
+
+  /** The controls every turn of the run gets; undefined for a run without any (always-ask). */
   controls(runId: string): TurnControls | undefined {
-    const profile = this.db.getUiValue(runKey(runId)) as AgentProfile | undefined;
+    const stored = this.db.getUiValue(controlsKey(runId)) as TurnControls | undefined;
+    if (stored !== undefined) return stored;
+    const profile = this.db.getUiValue(legacyProfileKey(runId)) as AgentProfile | undefined;
     if (profile === undefined) return undefined;
     return {
       approvals: profile.approvals ?? "always-ask",
       ...(profile.thinking === undefined ? {} : { thinking: profile.thinking }),
       profile,
     };
+  }
+
+  #check(run: { engine: EngineId; machineId?: string }): void {
+    if (run.engine !== "cockpit")
+      throw new RequestError("Approvals, thinking and agent profiles work only with cockpit's engine.");
+    if (run.machineId !== undefined)
+      throw new RequestError("Approvals, thinking and agent profiles work only for runs on this computer.");
   }
 }

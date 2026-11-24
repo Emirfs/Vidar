@@ -93,11 +93,14 @@ created at all. A known one becomes `TurnControls { approvals, thinking, profile
 (`packages/harness/src/turn.ts`); approvals and thinking come from the message, the profile brings the
 rest. Nothing stores the choice: like approvals, it rides on each message.
 
-**In a run** (`run_start { profile }`, cockpit's engine only), `RunProfiles.pin` reads the profile once
-when the run starts and stores it, instructions included, in `ui_state` under `run_profile:<runId>`. When
-the engine starts, and again whenever a released or restarted run resumes, it asks the service for the
-run's extras; `RunProfiles.controls` hands back `approvals` (the profile's, or always-ask), `thinking` and
-the profile. So a run keeps the profile it started with even if the file changes later.
+**In a run** (`run_start { controls: { approvals, thinking, profile } }`, cockpit's engine on this computer
+only), `RunControls.pin` (`apps/service/src/profiles.ts`) reads the profile once when the run starts and
+stores the whole controls, instructions included, in `ui_state` under `run_controls:<runId>`. A later
+`run_send` with controls replaces approvals and thinking and keeps the profile unless it names another
+(`RunControls.update`). Every message `RunManager` gives the engine carries the stored controls, and when a
+released or restarted run resumes, the engine gets them again through the run's extras. So a run keeps the
+profile it started with even if the file changes later. Runs from before keep their profile alone under
+`run_profile:<runId>`, still read.
 
 ## 6. What the loop does with it
 `engine.ts` applies the turn's profile when the turn starts: its instructions join the system prompt, its

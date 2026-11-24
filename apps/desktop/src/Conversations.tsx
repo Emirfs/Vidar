@@ -531,17 +531,22 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         // Waiting on an approval or a question counts too: the agent's turn is not over.
         busy={chat.status !== "idle"}
         stop={{ type: "chat_stop", chatId: chat.id }}
+        queue={{
+          items: chat.queued,
+          drop: (queuedId) => ({ type: "chat_unqueue", chatId: chat.id, queuedId }),
+        }}
         leading={<FolderPicker value={folder} onChange={setFolder} />}
         withControls
         profileFolder={folder}
         placeholder="Reply…"
-        onSend={(text, model, accountId, controls) => {
+        onSend={(text, model, accountId, controls, mode) => {
           const cwd = folder.trim() || "~";
           return {
             type: "chat_send",
             chatId: chat.id,
             text,
             controls,
+            ...(mode === undefined ? {} : { mode }),
             ...(model === chat.model ? {} : { model }),
             ...(accountId === (chat.accountId ?? "") ? {} : { accountId }),
             ...(cwd === folderLabel(chat.cwd, home) ? {} : { cwd }),
@@ -672,7 +677,7 @@ export function NewConversation() {
         withModel={usesModels}
         modes={<ModeChips mode={mode} onChange={setMode} />}
         leading={leading}
-        withControls={mode === "chat"}
+        withControls={mode === "chat" || mode === "cockpit"}
         // cockpit's own engine only: Claude Code and omp have their own agent settings.
         profileFolder={mode === "chat" ? chatFolder : mode === "cockpit" ? runFolder : undefined}
         placeholder={mode === "chat" ? "Ask anything…" : "Describe the task…"}
@@ -691,13 +696,7 @@ export function NewConversation() {
                 engine: mode,
                 cwd: runFolder.trim() || "~",
                 prompt: text,
-                ...(mode === "cockpit"
-                  ? {
-                      model,
-                      ...(accountId ? { accountId } : {}),
-                      ...(controls.profile ? { profile: controls.profile } : {}),
-                    }
-                  : {}),
+                ...(mode === "cockpit" ? { model, controls, ...(accountId ? { accountId } : {}) } : {}),
               };
         }}
         onSent={(ack) => {

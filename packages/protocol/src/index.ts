@@ -78,7 +78,16 @@ import { Preferences } from "./preferences.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
 import { RoomPage, RoomSend } from "./rooms.ts";
-import { EngineId, EngineInfo, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
+import {
+  EngineId,
+  EngineInfo,
+  PendingApproval,
+  PendingQuestion,
+  QueuedMessage,
+  QueueMode,
+  RunEvent,
+  RunStatus,
+} from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 import { InvitedRole, TeamView } from "./team.ts";
@@ -248,22 +257,34 @@ export const RunStart = request("run_start", {
   accountId: z.string().optional(),
   /** A joined worker to run on (owner only); this computer when omitted. `cwd` is then a folder there. */
   machineId: z.string().optional(),
-  /** cockpit engine only: an agent profile by name, looked up in the run's folder. */
-  profile: z.string().min(1).max(80).optional(),
+  /**
+   * cockpit engine on this computer only: approvals, thinking and an agent profile (looked up in the run's
+   * folder) for its turns. Kept with the run, so a resumed run and messages without controls keep them.
+   */
+  controls: ChatControls.optional(),
 });
 /**
- * The next message of a run at rest (any status but the busy ones). A run whose engine was released (idle
- * for a while, the service restarted) resumes its engine first; a run on a worker that is offline is
- * refused with a message saying so.
+ * The next message of a run. At rest it starts a turn; a run whose engine was released (idle for a while,
+ * the service restarted) resumes its engine first; a run on a worker that is offline is refused with a
+ * message saying so. While a turn works it waits in the run's `queued` list: `mode` steer (the default)
+ * or follow-up. `controls` replace the run's approvals and thinking from this message on; its profile
+ * stays unless `controls.profile` names another.
  */
-export const RunSend = request("run_send", { runId: z.string(), text: z.string().min(1) });
+export const RunSend = request("run_send", {
+  runId: z.string(),
+  text: z.string().min(1),
+  controls: ChatControls.optional(),
+  mode: QueueMode.optional(),
+});
+/** Drops a message from the run's `queued` list before it reaches the agent. */
+export const RunUnqueue = request("run_unqueue", { runId: z.string(), queuedId: z.string() });
 export const RunAnswer = request("run_answer", {
   runId: z.string(),
   approvalId: z.string(),
   allow: z.boolean(),
   message: z.string().optional(),
 });
-/** Stops the run's current turn (status `cancelled`); the run stays and takes the next message. */
+/** Stops the run's current turn (status `cancelled`) and empties its queue; the run takes the next message. */
 export const RunStop = request("run_stop", { runId: z.string() });
 /** Asks for a run's stored events; answered with `run_history`. */
 export const RunOpen = request("run_open", { runId: z.string() });
@@ -341,7 +362,11 @@ export const ChatCreate = request("chat_create", {
   controls: ChatControls.optional(),
   text: z.string().min(1),
 });
-/** The next message. `model`, `accountId` and `cwd` switch the chat to them from this message on. */
+/**
+ * The next message. `model` and `accountId` switch the chat to them from this message on; `cwd` too, but
+ * only while the chat is idle. While a turn works the message waits in the chat's `queued` list: `mode`
+ * steer (the default) or follow-up.
+ */
 export const ChatSend = request("chat_send", {
   chatId: z.string(),
   text: z.string().min(1),
@@ -350,8 +375,11 @@ export const ChatSend = request("chat_send", {
   accountId: z.string().optional(),
   cwd: z.string().min(1).optional(),
   controls: ChatControls.optional(),
+  mode: QueueMode.optional(),
 });
-/** Ends the turn being worked on; the part of the answer written so far is kept. */
+/** Drops a message from the chat's `queued` list before it reaches the agent. */
+export const ChatUnqueue = request("chat_unqueue", { chatId: z.string(), queuedId: z.string() });
+/** Ends the turn being worked on and empties its queue; the part of the answer written so far is kept. */
 export const ChatStop = request("chat_stop", { chatId: z.string() });
 /** Asks for a chat's messages; answered with `chat_history`. */
 export const ChatOpen = request("chat_open", { chatId: z.string() });
@@ -577,6 +605,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("test_hosts", {}),
   RunStart,
   RunSend,
+  RunUnqueue,
   RunAnswer,
   RunStop,
   RunOpen,
@@ -597,6 +626,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   AccountShare,
   ChatCreate,
   ChatSend,
+  ChatUnqueue,
   ChatStop,
   ChatOpen,
   ChatRename,
@@ -813,6 +843,8 @@ export const RunSummary = z.object({
   helpers: z.array(HelperView),
   /** Set while the run's last turn failed: its class, message and automatic retries. */
   failure: RunFailure.optional(),
+  /** Messages sent while a turn worked that have not reached the agent yet, oldest first. */
+  queued: z.array(QueuedMessage),
 });
 export type RunSummary = z.infer<typeof RunSummary>;
 
