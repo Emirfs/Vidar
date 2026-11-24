@@ -44,12 +44,13 @@ import {
 import { JiraPage } from "./JiraPage.tsx";
 import { IconButton, Keys } from "./keys.tsx";
 import { leaves, type SplitPath } from "./layout.ts";
-import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
-import { type Nav, NavContext, type Placement } from "./nav.tsx";
-import { NotebookPage } from "./NotebookPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
+import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
+import { NotebookPage } from "./NotebookPage.tsx";
+import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { Overview } from "./Overview.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
+import { quotaDetail, quotaSummary } from "./quota.ts";
 import { RemotePage } from "./RemotePage.tsx";
 import { RunsPage } from "./RunsPage.tsx";
 import { RunView } from "./RunView.tsx";
@@ -743,12 +744,14 @@ export function StatusBar({
   paneCount,
   onOpenRuns,
   onOpenSpend,
+  onOpenAccounts,
 }: {
   tabIndex: number;
   tabCount: number;
   paneCount: number;
   onOpenRuns: () => void;
   onOpenSpend: () => void;
+  onOpenAccounts: () => void;
 }) {
   const { connection, workspace } = useStore();
   const paletteKeys = useShortcut("palette");
@@ -765,6 +768,13 @@ export function StatusBar({
       : undefined;
   const spend = workspace?.spendToday;
   const widget = workspace?.statusWidget;
+  const now = Date.now();
+  const plans = (workspace?.accounts ?? []).flatMap((account) => {
+    const summary = quotaSummary(account.quota, now);
+    return summary && account.quota
+      ? [{ id: account.id, text: `${account.label} ${summary}`, detail: quotaDetail(account.quota, now) }]
+      : [];
+  });
   // Before the first run "…"; a failed run keeps the last good line beside its error.
   const widgetText =
     widget && (widget.text === undefined ? (widget.error ? undefined : "…") : widget.text || "No output");
@@ -794,6 +804,17 @@ export function StatusBar({
         <SpendIcon /> {money(spend?.billedUsd ?? 0)} · ≈{money(spend?.estimatedUsd ?? 0)} today
         {budgetState && ` · ${budgetState === "reached" ? "budget reached" : "budget over 80%"}`}
       </button>
+      {plans.map((plan) => (
+        <button
+          key={plan.id}
+          type="button"
+          className="status-item status-button"
+          title={`${plan.detail}\nFrom the provider's last answer; ~ means stale.`}
+          onClick={onOpenAccounts}
+        >
+          {plan.text}
+        </button>
+      ))}
       {widget && (
         <span
           className="status-item status-widget"

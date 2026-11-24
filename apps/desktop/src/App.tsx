@@ -53,8 +53,8 @@ import { MenuProvider } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { useNotifications } from "./notify.ts";
-import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { usePreferences } from "./preferences.ts";
+import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
 import { combosFor, SHORTCUTS, type ShortcutId, shortcutCapture } from "./shortcuts.ts";
 import { ServiceProvider, useStore } from "./store.tsx";
@@ -912,6 +912,7 @@ function Shell() {
             paneCount={panes.length}
             onOpenRuns={() => openView({ page: "runs" }, here)}
             onOpenSpend={() => openView({ page: "spend" }, here)}
+            onOpenAccounts={() => openView({ page: "accounts" }, here)}
           />
         </main>
 

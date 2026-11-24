@@ -1,6 +1,7 @@
 import type { AccountView, ProviderView, RotationMode } from "@cockpit/protocol";
 import { weeklyPace } from "@cockpit/protocol";
 import { useNav } from "./nav.tsx";
+import { isStale, windowLabel } from "./quota.ts";
 import { useStore } from "./store.tsx";
 import { useAction, useNow } from "./ui.tsx";
 
@@ -44,22 +45,13 @@ function Quota({ account, now }: { account: AccountView; now: number }) {
     <details>
       <summary>Provider quota · {new Date(snap.observedAt).toLocaleString()}</summary>
       <ul>
-        {snap.windows.map((w) => {
-          const stale =
-            now - Date.parse(snap.observedAt) >= 900_000 || (w.resetAt && Date.parse(w.resetAt) <= now);
-          const label =
-            w.minutes === 10_080
-              ? "Weekly"
-              : w.minutes % 60 === 0
-                ? `${w.minutes / 60}-hour`
-                : `${w.minutes}-minute`;
-          return (
-            <li key={`${w.minutes}:${w.resetAt ?? "unknown"}`}>
-              {label}: {Number(w.usedPercent.toFixed(2))}% used{stale ? " (stale)" : ""} ·{" "}
-              {w.resetAt ? `resets ${new Date(w.resetAt).toLocaleString()}` : "reset unknown"}
-            </li>
-          );
-        })}
+        {snap.windows.map((w) => (
+          <li key={`${w.minutes}:${w.resetAt ?? "unknown"}`}>
+            {windowLabel(w.minutes)}: {Number(w.usedPercent.toFixed(2))}% used
+            {isStale(snap, w, now) ? " (stale)" : ""} ·{" "}
+            {w.resetAt ? `resets ${new Date(w.resetAt).toLocaleString()}` : "reset unknown"}
+          </li>
+        ))}
       </ul>
       {!snap.windows.some((w) => w.minutes <= 300) && <small>Short window not reported. </small>}
       {!snap.windows.some((w) => w.minutes === 10080) && <small>Weekly window not reported. </small>}

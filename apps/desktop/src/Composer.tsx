@@ -15,6 +15,7 @@ import { MicIcon, PhoneIcon, SparkIcon, StopIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
+import { quotaSummary } from "./quota.ts";
 import { type Ack, type AgentProfiles, type Request, useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 import { useRecorder } from "./voice.ts";
@@ -170,7 +171,13 @@ function ModelPicker({
         <Picker
           label="Account"
           showLabel
-          chip={account?.label ?? (accountId ? "Unavailable" : "Automatic")}
+          chip={
+            account
+              ? [account.label, quotaSummary(account.quota, Date.now())].filter(Boolean).join(" · ")
+              : accountId
+                ? "Unavailable"
+                : "Automatic"
+          }
           placeholder="Search accounts"
           current={accountId}
           options={(query) => {
@@ -180,7 +187,13 @@ function ModelPicker({
             if (accountId && !account)
               list.push({ id: accountId, label: "Unavailable account", group: "Chosen", disabled: true });
             for (const a of accounts)
-              list.push({ id: a.id, label: a.label, hint: accountStatus(a), group: providerName(provider) });
+              list.push({
+                id: a.id,
+                label: a.label,
+                // Its status, else how much of its plan windows is used.
+                hint: accountStatus(a) || quotaSummary(a.quota, Date.now()),
+                group: providerName(provider),
+              });
             return list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
           }}
           onPick={({ id }) => onChange({ model, accountId: id })}

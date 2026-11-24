@@ -563,20 +563,48 @@ export function AgentMessage({
 
 /**
  * The scrolling part of a conversation. It follows what arrives while the reader is at the bottom and
- * leaves them alone once they scroll up; `follow` changes whenever something arrived.
+ * leaves them alone once they scroll up; `follow` changes whenever something arrived, `pin` whenever the
+ * reader sent something (which brings them back to the end even after scrolling up).
  */
-export function ThreadScroll({ id, follow, children }: { id: string; follow: unknown; children: ReactNode }) {
+export function ThreadScroll({
+  id,
+  follow,
+  pin,
+  children,
+}: {
+  id: string;
+  follow: unknown;
+  pin?: unknown;
+  children: ReactNode;
+}) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another conversation starts at its end.
+  const growth = useRef<ResizeObserver>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another conversation, or the reader's own message, starts at its end.
   useEffect(() => {
     stick.current = true;
-  }, [id]);
+  }, [id, pin]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: follow what arrives.
   useEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [id, follow]);
+  }, [id, pin, follow]);
+  // Content grows after it arrived (Markdown, Mermaid, tool output, plan): no count changes then.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    growth.current = observer;
+    return () => observer.disconnect();
+  }, []);
+  // Children change between renders; observing an element twice is a no-op.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !growth.current) return;
+    for (const child of el.children) growth.current.observe(child);
+  });
   return (
     <div
       ref={scroller}
@@ -811,7 +839,11 @@ export function RunView({
   return (
     <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
       <div className="run-convo">
-        <ThreadScroll id={run.id} follow={runEvents?.length ?? 0}>
+        <ThreadScroll
+          id={run.id}
+          follow={runEvents?.length ?? 0}
+          pin={runEvents?.filter(({ event }) => event.kind === "message" && event.role === "user").length}
+        >
           {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
           {runEvents ? (
             <RunThread

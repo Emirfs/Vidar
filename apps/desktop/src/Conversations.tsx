@@ -494,7 +494,11 @@ function Conversation({ chat }: { chat: ChatSummary }) {
 
   return (
     <>
-      <ThreadScroll id={chat.id} follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}>
+      <ThreadScroll
+        id={chat.id}
+        follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}
+        pin={messages?.filter((message) => message.role === "user").length}
+      >
         {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
         <ol className="chat-thread">
           {messages === undefined && <li className="muted">Loading the chat…</li>}
