@@ -13,7 +13,6 @@ import { RequestError } from "./runs.ts";
 
 export const MAX_SNAPSHOTS = 10;
 export const SNAPSHOT_EVERY_MS = 5 * 60_000;
-const MAX_TEMPLATES = 50;
 
 type StoredTemplate = Omit<LayoutTemplateView, "tabs"> & { layout: Layout };
 const StoredTemplate = LayoutTemplateView.omit({ tabs: true }).extend({ layout: Layout });
@@ -82,8 +81,6 @@ export class Layouts {
     if (!saved) throw new RequestError("There is no layout to save yet.");
     const replaced = user.templates.find((t) => t.name.toLowerCase() === clean.toLowerCase());
     const others = user.templates.filter((t) => t !== replaced);
-    if (others.length >= MAX_TEMPLATES)
-      throw new RequestError(`You already have ${MAX_TEMPLATES} saved layouts; delete one first.`);
     const template: StoredTemplate = {
       id: replaced?.id ?? crypto.randomUUID(),
       name: clean,

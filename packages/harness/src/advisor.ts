@@ -18,7 +18,7 @@ Answer with one JSON object and nothing else:
 - "nit" for a small improvement.
 - "text": one or two plain sentences addressed to the user: what is wrong and why.
 - "callId": the id of the pending call the finding is about; leave it out when it is about the agent's course in general.
-- At most 5 findings, the most important first.`;
+- The most important finding first.`;
 
 /** The conversation's last messages the advisor reads; older ones rarely change the judgement. */
 const TAIL_MESSAGES = 12;
@@ -26,8 +26,6 @@ const MESSAGE_CHARS = 1_500;
 const TOOL_OUTPUT_CHARS = 600;
 const REQUEST_CHARS = 4_000;
 const ARGUMENT_CHARS = 2_000;
-const MAX_ADVICE = 5;
-const ADVICE_CHARS = 500;
 
 const LEVELS: Record<AdviceLevel, true> = { nit: true, concern: true, blocker: true };
 
@@ -138,15 +136,13 @@ function parseAdvice(text: string, calls: readonly ToolCall[]): Advice[] | undef
   const ids = new Set(calls.map((c) => c.id));
   const advice: Advice[] = [];
   for (const entry of list) {
-    if (advice.length === MAX_ADVICE) break;
     if (typeof entry !== "object" || entry === null) continue;
     const { level, text: said, callId } = entry as Record<string, unknown>;
     if (typeof level !== "string" || !Object.hasOwn(LEVELS, level)) continue;
     if (typeof said !== "string" || said.trim() === "") continue;
-    const trimmed = said.trim();
     advice.push({
       level: level as AdviceLevel,
-      text: trimmed.length <= ADVICE_CHARS ? trimmed : `${trimmed.slice(0, ADVICE_CHARS - 1)}…`,
+      text: said.trim(),
       ...(typeof callId === "string" && ids.has(callId) ? { callId } : {}),
     });
   }

@@ -8,7 +8,6 @@ import { closeOpenToolCalls } from "./conversation.ts";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, stringArg } from "./tools.ts";
 
-export const REWIND_REPORT_MAX_CHARS = 8000;
 const REWIND_HEADER = "[You rewound your exploration of this turn. Your report:]";
 
 /** `onRewind` gets the report once the call runs; the loop applies it after the message's calls. */
@@ -27,7 +26,6 @@ export function rewindTool(onRewind: (report: string) => void): HarnessTool {
           report: {
             type: "string",
             minLength: 1,
-            maxLength: REWIND_REPORT_MAX_CHARS,
             description: "What you found and what you will do next.",
           },
         },
@@ -40,9 +38,6 @@ export function rewindTool(onRewind: (report: string) => void): HarnessTool {
     async prepare(args) {
       const report = stringArg(args, "report").trim();
       if (report === "") throw new ToolError("report is empty.");
-      if (report.length > REWIND_REPORT_MAX_CHARS) {
-        throw new ToolError(`report has ${report.length} characters; at most ${REWIND_REPORT_MAX_CHARS}.`);
-      }
       return {
         summary: "rewind this turn's exploration",
         async run() {

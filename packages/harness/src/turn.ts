@@ -18,7 +18,7 @@ export interface TurnControls {
   thinking?: ThinkingEffort;
   /**
    * Applied for this turn: its instructions join the system prompt, `model` replaces the session's model,
-   * `tools` filters the tool list, `maxCalls` caps the turn, `advisor` and `prewalk` switch those on. The
+   * `tools` filters the tool list, `advisor` and `prewalk` switch those on. The
    * profile's `approvals`/`thinking` are defaults the service already folded into the fields above.
    */
   profile?: AgentProfile;

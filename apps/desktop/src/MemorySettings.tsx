@@ -7,8 +7,6 @@ import { useState } from "react";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction } from "./ui.tsx";
 
-const MEMORIES_SHOWN = 200;
-
 function MemoryRow({ memory, canChange }: { memory: MemoryView; canChange: boolean }) {
   const { request } = useStore();
   const remove = useAction(() => request({ type: "memory_delete", memoryId: memory.id }));
@@ -58,8 +56,6 @@ export function MemorySettings() {
     () => setConfirming(false),
   );
   const memories = workspace?.memories ?? [];
-  // The service sends only its newest `MEMORIES_IN_STATE` (apps/service/src/memory.ts); a full page may hide older ones.
-  const capped = memories.length >= MEMORIES_SHOWN;
   const canChange = (workspace?.team.me.role ?? "owner") !== "viewer";
 
   return (
@@ -74,12 +70,6 @@ export function MemorySettings() {
         Facts the agent chose to keep about you, your projects and your preferences. It recalls them in later
         chats and runs, and is told never to store secrets. Delete anything wrong or out of date.
       </p>
-      {capped && (
-        <p className="field-hint">
-          Showing the newest {MEMORIES_SHOWN}. Any older ones stay with the agent, which can still recall
-          them.
-        </p>
-      )}
       {memories.length === 0 ? (
         <p className="muted empty-line">The agent remembers nothing yet.</p>
       ) : (
@@ -99,7 +89,7 @@ export function MemorySettings() {
                 disabled={clear.busy}
                 onClick={() => void clear.trigger()}
               >
-                {capped ? "Forget everything" : `Forget all ${memories.length}`}
+                {`Forget all ${memories.length}`}
               </button>
               <button type="button" className="button button-secondary" onClick={() => setConfirming(false)}>
                 Keep

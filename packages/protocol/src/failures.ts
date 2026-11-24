@@ -43,10 +43,7 @@ const PATTERNS: [FailureClass, RegExp][] = [
     "provider",
     /overloaded|server_busy|high demand|at capacity|(?<![a-z0-9])(?:500|502|503|504|529)(?![a-z0-9])|service.?(?:is.?)?(?:temporarily.?)?unavailable|internal server error|bad gateway/i,
   ],
-  [
-    "agent",
-    /Stopped after \d+ model calls|output limit|refus|The agent stopped|without an answer|is not a model reference|needs a model/i,
-  ],
+  ["agent", /output limit|refus|The agent stopped|without an answer|is not a model reference|needs a model/i],
   [
     "runtime",
     /ENOENT|spawn|exited with code|process (?:exited|crashed|died)|not installed|command not found|cannot find module|EPERM|EACCES|engine .* (?:failed|not available)/i,

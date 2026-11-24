@@ -16,15 +16,14 @@ export {
   createCockpitEngine,
   type RunExtras,
 } from "./engine.ts";
-export { JIRA_COMMENT_MAX_CHARS, type JiraAccess, type JiraIssueForAgent } from "./jira.ts";
-export { MEMORY_LIMITS, memoryTool } from "./memory.ts";
+export type { JiraAccess, JiraIssueForAgent } from "./jira.ts";
+export { memoryTool } from "./memory.ts";
 export {
   findProfile,
   formatProfile,
   loadProfiles,
   loadScope,
   PROFILE_MAX_BYTES,
-  PROFILES_PER_FOLDER,
   type ProfileProblem,
   profileFileName,
   profileFolder,

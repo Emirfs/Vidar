@@ -12,7 +12,6 @@ import { globFilter, walkFiles } from "./walk.ts";
 
 const AST_FILE_BYTES = 1024 * 1024;
 const DEFAULT_MATCHES = 50;
-const MAX_MATCHES = 200;
 const OUTPUT_CHARS = 40_000;
 const CAPTURE_CHARS = 120;
 const PARSE_BATCH = 8;
@@ -80,7 +79,6 @@ export const astGrepTool: HarnessTool = {
         limit: {
           type: "integer",
           minimum: 1,
-          maximum: MAX_MATCHES,
           description: `Most matches (default ${DEFAULT_MATCHES}).`,
         },
       },
@@ -98,7 +96,7 @@ export const astGrepTool: HarnessTool = {
       throw new ToolError(`lang must be one of ${Object.keys(LANGUAGES).join(", ")}.`);
     }
     const accepts = globFilter(optionalString(args, "glob"));
-    const limit = Math.min(MAX_MATCHES, optionalPositiveInt(args, "limit") ?? DEFAULT_MATCHES);
+    const limit = optionalPositiveInt(args, "limit") ?? DEFAULT_MATCHES;
     const variables = metaVariables(pattern);
     const shown = displayPath(root, start);
     return {

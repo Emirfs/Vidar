@@ -12,8 +12,6 @@ import type { HarnessTool } from "./tools.ts";
 const IDLE_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 45_000;
 const DIAGNOSTICS_WAIT_MS = 10_000;
-const MAX_LOCATIONS = 200;
-const MAX_SYMBOL_LINES = 500;
 const OUTPUT_CHARS = 30_000;
 const LINE_CHARS = 200;
 
@@ -463,13 +461,11 @@ export function createLspTool(
               if (action === "symbols") {
                 const all = await symbols();
                 if (all.length === 0) return { ok: true, output: `The server lists no symbols in ${shown}.` };
-                const rows = all.slice(0, MAX_SYMBOL_LINES).map((entry) => {
+                const rows = all.map((entry) => {
                   const kind = SYMBOL_KINDS[entry.kind] ?? "symbol";
                   const detail = entry.detail ? `  ${clipLine(entry.detail)}` : "";
                   return `${"  ".repeat(entry.depth)}${kind} ${entry.name}${detail}  (line ${entry.line + 1})`;
                 });
-                if (all.length > MAX_SYMBOL_LINES)
-                  rows.push(`[${all.length - MAX_SYMBOL_LINES} more symbols]`);
                 return { ok: true, output: capOutput(rows.join("\n")) };
               }
 
@@ -499,8 +495,7 @@ export function createLspTool(
                   output: `No ${action === "definition" ? "definition" : "references"} found.`,
                 };
               }
-              const rows = await Promise.all(found.slice(0, MAX_LOCATIONS).map(showLocation));
-              if (found.length > MAX_LOCATIONS) rows.push(`[${found.length - MAX_LOCATIONS} more locations]`);
+              const rows = await Promise.all(found.map(showLocation));
               return { ok: true, output: capOutput(rows.join("\n")) };
             });
           } catch (error) {

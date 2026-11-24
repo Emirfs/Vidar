@@ -21,7 +21,6 @@ const DIFF_ROWS = 60;
 const DIFF_LINE_CHARS = 160;
 const VIEW_ROWS = 80;
 const STALE_ROWS = 40;
-const OPS_LIMIT = 100;
 
 type OpName = "replace" | "insert_before" | "insert_after" | "delete";
 
@@ -116,7 +115,6 @@ export function applyLineOps(
   ops: readonly LineOp[],
   shown: string,
 ): EditResult {
-  if (ops.length > OPS_LIMIT) throw new ToolError(`At most ${OPS_LIMIT} operations per edit.`);
   const total = snapshot.lines.length;
   const stale: { anchor: string; line: number }[] = [];
   const resolve = (anchor: string, index: number): number => {

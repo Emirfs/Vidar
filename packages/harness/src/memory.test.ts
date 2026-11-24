@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { MEMORY_LIMITS, memoryTool } from "./memory.ts";
+import { memoryTool } from "./memory.ts";
 import { ToolError } from "./paths.ts";
 import type { ToolContext } from "./tools.ts";
 import type { MemoryAccess, MemoryItem } from "./turn.ts";
@@ -37,9 +37,6 @@ test("reading memory runs unasked; storing and deleting are write calls the user
 
 test("doomed calls are refused before anyone is asked", async () => {
   await expect(tool.prepare({ action: "forget", id: "m-404" }, context)).rejects.toThrow(ToolError);
-  await expect(
-    tool.prepare({ action: "retain", text: "x".repeat(MEMORY_LIMITS.textChars + 1) }, context),
-  ).rejects.toThrow("keep one fact under");
   await expect(tool.prepare({ action: "retain", text: "   " }, context)).rejects.toThrow("text is empty");
 });
 

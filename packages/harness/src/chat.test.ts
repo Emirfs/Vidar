@@ -489,30 +489,27 @@ test("an advisor that cannot answer is reported once per turn and the calls stil
   expect(results.map((event) => event.kind === "tool_result" && event.ok)).toEqual([true, true]);
 });
 
-test("a profile sets the turn's tools, instructions, model and call cap for that turn only", async () => {
+test("a profile sets the turn's tools, instructions and model for that turn only", async () => {
   const { handle, store, requests } = openChat([
     scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r1" })),
+    scriptedAnswer("One."),
     scriptedAnswer("Plain turn."),
   ]);
   const lean = profile({
     tools: ["read"],
     instructions: "Answer in one word.",
     model: "faux/other",
-    maxCalls: 1,
   });
   handle.send("Look", { approvals: "always-ask", profile: lean });
   await store.idle(2);
   handle.send("Again");
   await store.idle(3);
 
-  const [first, second] = requests;
+  const [first, , second] = requests;
   expect(first?.context.tools?.map((tool) => tool.name)).toEqual(["read", "ask"]);
   expect(first?.context.systemPrompt).toContain("## Agent profile: lean\n\nAnswer in one word.");
   expect(first?.context.systemPrompt).not.toContain("notes tool");
   expect(first?.model).toBe("faux/other");
-  expect(store.events.find((event) => event.kind === "error")).toMatchObject({
-    message: expect.stringContaining("Stopped after 1 model calls"),
-  });
   expect(second?.model).toBe("faux/faux-1");
   expect(second?.context.tools?.map((tool) => tool.name)).toContain("notes");
   expect(second?.context.systemPrompt).not.toContain("Agent profile");

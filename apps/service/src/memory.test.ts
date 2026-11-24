@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
 import { OWNER_USER_ID } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
-import { MAX_MEMORIES, MEMORIES_IN_STATE, Memories } from "./memory.ts";
+import { Memories } from "./memory.ts";
 import type { RunningService } from "./server.ts";
 import { connect, type FakeModel, hello, startTestService } from "./testing.ts";
 
@@ -76,20 +76,6 @@ test("forget removes one memory; deleting an unknown one is refused", async () =
   await access.forget("m-unknown");
   expect((await access.all()).map((m) => m.id)).toEqual([kept.id]);
   expect(() => memories.delete("u1", gone.id)).toThrow("This memory no longer exists.");
-});
-
-test("past the cap the memory changed longest ago is dropped; state carries only the newest", () => {
-  const { memories } = store();
-  for (let i = 0; i < MAX_MEMORIES; i++) memories.retain("u1", `Fact about item${i}.`, []);
-  // Touching the oldest makes it the newest, so the next one out is item1.
-  memories.retain("u1", "Fact about item0.", []);
-  memories.retain("u1", "One fact too many.", []);
-  const texts = memories.recall("u1", "", MAX_MEMORIES).map((m) => m.text);
-  expect(texts).toHaveLength(MAX_MEMORIES);
-  expect(texts.slice(0, 2)).toEqual(["One fact too many.", "Fact about item0."]);
-  expect(texts).not.toContain("Fact about item1.");
-  expect(texts).toContain("Fact about item2.");
-  expect(memories.views("u1").map((m) => m.text)).toEqual(texts.slice(0, MEMORIES_IN_STATE));
 });
 
 /** A service on a fresh database; `seed` writes memories before it starts. */

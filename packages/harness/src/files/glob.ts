@@ -4,7 +4,6 @@ import { type HarnessTool, optionalPositiveInt, optionalString, stringArg } from
 import { globFilter, walkFiles } from "./walk.ts";
 
 const DEFAULT_PATHS = 200;
-const MAX_PATHS = 1000;
 /** Matches beyond this are counted but not dated; nobody sorts 10 000 paths by eye. */
 const DATED_PATHS = 10_000;
 const STAT_BATCH = 64;
@@ -25,7 +24,6 @@ export const globTool: HarnessTool = {
         limit: {
           type: "integer",
           minimum: 1,
-          maximum: MAX_PATHS,
           description: `Most paths to return (default ${DEFAULT_PATHS}).`,
         },
       },
@@ -37,7 +35,7 @@ export const globTool: HarnessTool = {
   async prepare(args, { root, signal }) {
     const pattern = stringArg(args, "pattern");
     const start = await resolveInProject(root, optionalString(args, "path") ?? ".");
-    const limit = Math.min(MAX_PATHS, optionalPositiveInt(args, "limit") ?? DEFAULT_PATHS);
+    const limit = optionalPositiveInt(args, "limit") ?? DEFAULT_PATHS;
     const shown = displayPath(root, start);
     return {
       summary: `${pattern} in ${shown}`,

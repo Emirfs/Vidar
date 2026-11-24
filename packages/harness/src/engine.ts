@@ -9,12 +9,7 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from "@cockpit/llm";
-import {
-  type ApprovalDecision,
-  CONSULT_ANSWER_CHARS,
-  type RunEvent,
-  type RunStatus,
-} from "@cockpit/protocol";
+import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
 import { advise } from "./advisor.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import {
@@ -28,6 +23,7 @@ import {
   summaryRequest,
   transcript,
 } from "./compaction.ts";
+import { CONSULT_TOOLS, type PeerAccess, peerTools } from "./consult.ts";
 import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./context.ts";
 import {
   type ChatHistoryItem,
@@ -41,7 +37,6 @@ import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { memoryTool } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
 import { ToolError } from "./paths.ts";
-import { CONSULT_CALLS, CONSULT_TOOLS, type PeerAccess, peerTools } from "./consult.ts";
 import {
   chatPrompt,
   consultPrompt,
@@ -59,10 +54,6 @@ import { TOOLS } from "./toolset.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
 import { validateArguments } from "./validate.ts";
 
-/** Model calls one turn may make before the loop gives the turn back to the user. */
-export const MAX_CALLS_PER_TURN = 60;
-/** Model calls one helper agent may make before it must stop. */
-export const MAX_HELPER_CALLS = 40;
 /** The tools that change files: the first of them in a turn is where a prewalk profile hands off. */
 const FILE_CHANGE_TOOLS: Record<string, true> = { edit: true, write: true, delete: true, move: true };
 const EVENT_OUTPUT_CHARS = 4096;
@@ -141,7 +132,6 @@ interface Agent {
   system: string;
   messages: Message[];
   tools: readonly HarnessTool[];
-  maxCalls: number;
   /** Prompt tokens of the last call when they passed the compaction threshold; the next call compacts first. */
   compactFrom?: number;
 }
@@ -578,11 +568,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /**
-   * Model calls and tool calls until the model answers without tools, an error, the cap, or stop.
+   * Model calls and tool calls until the model answers without tools, an error, or stop.
    * Returns the final answer's text; undefined when the turn ended without one.
    */
   const runTurn = async (agent: Agent): Promise<string | undefined> => {
-    for (let calls = 0; calls < agent.maxCalls; calls++) {
+    for (;;) {
       if (agent.compactFrom !== undefined) {
         const tokens = agent.compactFrom;
         agent.compactFrom = undefined;
@@ -645,13 +635,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         emit({ kind: "compacted", messages: rewound.removed, tokens });
       }
     }
-    report(
-      agent,
-      agent.name === undefined
-        ? `Stopped after ${agent.maxCalls} model calls in one turn. Send a follow-up to let it continue.`
-        : `Stopped after ${agent.maxCalls} model calls without an answer.`,
-    );
-    return undefined;
   };
 
   /** Rules and skills of the folder, found once per session. */
@@ -701,7 +684,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       messages: [{ role: "user", content: task.prompt, timestamp: Date.now() }],
       // A helper may not do what the turn's profile keeps from the main agent.
       tools: allowed(tools),
-      maxCalls: MAX_HELPER_CALLS,
     };
     const answer = await runTurn(helper);
     if (halted()) throw new Error(stoppedOutput());
@@ -747,10 +729,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     system: "",
     messages: [...(session.history ?? [])],
     tools: mainTools,
-    maxCalls: consulting ? CONSULT_CALLS : MAX_CALLS_PER_TURN,
   };
 
-  /** Applies the turn's controls: its profile's model, tools, call cap and instructions. */
+  /** Applies the turn's controls: its profile's model, tools and instructions. */
   const startTurn = (context: PromptContext, profile: AgentProfile | undefined): void => {
     turnModel = profile?.model !== undefined && profile.model !== model ? profile.model : undefined;
     modelReason = turnModel === undefined ? undefined : `Agent profile "${profile?.name}".`;
@@ -758,11 +739,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     advisorFailed = false;
     rewindReport = undefined;
     main.tools = allowed(mainTools);
-    main.maxCalls = consulting ? CONSULT_CALLS : (profile?.maxCalls ?? MAX_CALLS_PER_TURN);
     const tools = main.tools.map((tool) => tool.definition.name);
     mainSystem = [
       consulting
-        ? consultPrompt(cwd, startedAt, context, CONSULT_ANSWER_CHARS)
+        ? consultPrompt(cwd, startedAt, context)
         : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
       ...(session.devices ? DEVICE_RULES : []),
       ...(session.jira ? JIRA_RULES : []),

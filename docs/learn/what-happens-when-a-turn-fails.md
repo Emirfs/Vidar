@@ -15,7 +15,7 @@ patterns in order; the first that matches wins:
 | `limit` | `429`, "rate limit", "quota", "budget" | no |
 | `timeout` | "timed out", "ECONNRESET", "fetch failed" | once |
 | `provider` | `503`, "overloaded", "internal server error" | once |
-| `agent` | "Stopped after 60 model calls", "output limit" | no |
+| `agent` | "output limit", "without an answer" | no |
 | `runtime` | "ENOENT", "spawn", "not installed" | no |
 | `other` | anything else | no |
 

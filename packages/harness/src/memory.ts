@@ -7,9 +7,6 @@ import { ToolError } from "./paths.ts";
 import { type HarnessTool, optionalPositiveInt, stringArg, type ToolArgs } from "./tools.ts";
 import type { MemoryAccess, MemoryItem } from "./turn.ts";
 
-/** The limits the service's store enforces; the tool refuses past them so the model can fix its call. */
-export const MEMORY_LIMITS = { textChars: 2000, tags: 8, tagChars: 32, recall: 20, reflect: 200 } as const;
-
 const ACTIONS = ["recall", "retain", "forget", "reflect"] as const;
 type Action = (typeof ACTIONS)[number];
 const DEFAULT_RECALL = 8;
@@ -27,7 +24,6 @@ function tagsArg(args: ToolArgs): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.some((tag) => typeof tag !== "string"))
     throw new ToolError('"tags" must be a list of words.');
-  if (value.length > MEMORY_LIMITS.tags) throw new ToolError(`Give at most ${MEMORY_LIMITS.tags} tags.`);
   return value as string[];
 }
 
@@ -50,17 +46,15 @@ export function memoryTool(access: MemoryAccess): HarnessTool {
           limit: {
             type: "integer",
             minimum: 1,
-            maximum: MEMORY_LIMITS.recall,
             description: `recall: how many to return. Default ${DEFAULT_RECALL}.`,
           },
           text: {
             type: "string",
             minLength: 1,
-            description: `retain: the fact, one or two self-contained sentences (at most ${MEMORY_LIMITS.textChars} characters).`,
+            description: "retain: the fact, one or two self-contained sentences.",
           },
           tags: {
             type: "array",
-            maxItems: MEMORY_LIMITS.tags,
             items: { type: "string", minLength: 1 },
             description: "retain: a few short lowercase words to find it by (a project, a topic).",
           },
@@ -76,7 +70,7 @@ export function memoryTool(access: MemoryAccess): HarnessTool {
       switch (action) {
         case "recall": {
           const query = typeof args.query === "string" ? args.query.trim() : "";
-          const limit = Math.min(optionalPositiveInt(args, "limit") ?? DEFAULT_RECALL, MEMORY_LIMITS.recall);
+          const limit = optionalPositiveInt(args, "limit") ?? DEFAULT_RECALL;
           return {
             summary: query === "" ? "recall the newest memories" : `recall: ${clip(query)}`,
             tier: "read",
@@ -91,10 +85,6 @@ export function memoryTool(access: MemoryAccess): HarnessTool {
         case "retain": {
           const text = stringArg(args, "text").trim();
           if (text === "") throw new ToolError("text is empty.");
-          if (text.length > MEMORY_LIMITS.textChars)
-            throw new ToolError(
-              `text has ${text.length} characters; keep one fact under ${MEMORY_LIMITS.textChars}.`,
-            );
           const tags = tagsArg(args);
           return {
             summary: `remember: ${clip(text)}`,
@@ -127,15 +117,10 @@ export function memoryTool(access: MemoryAccess): HarnessTool {
             async run() {
               const items = await access.all();
               if (items.length === 0) return { ok: true, output: "You remember nothing yet." };
-              const shown = items.slice(0, MEMORY_LIMITS.reflect);
-              const more =
-                items.length > shown.length
-                  ? `\n(${items.length - shown.length} older memories not shown.)`
-                  : "";
               return {
                 ok: true,
                 output:
-                  `${items.length} memories, newest change first:\n${shown.map(render).join("\n")}${more}\n\n` +
+                  `${items.length} memories, newest change first:\n${items.map(render).join("\n")}\n\n` +
                   "Merge duplicates and fix outdated facts: retain the combined or corrected fact, then " +
                   "forget the ids it replaces. Leave the rest as it is.",
               };

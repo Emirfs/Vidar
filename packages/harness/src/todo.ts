@@ -7,7 +7,6 @@ import { ToolError } from "./paths.ts";
 import type { HarnessTool } from "./tools.ts";
 
 const STATUSES = ["pending", "in_progress", "done"] as const;
-const MAX_ITEMS = 50;
 const MARK: Record<TodoItem["status"], string> = { pending: "[ ]", in_progress: "[~]", done: "[x]" };
 
 /** The list as the model reads it back. */
@@ -35,7 +34,6 @@ export function createTodo(onChange: (items: readonly TodoItem[]) => void): Todo
         properties: {
           items: {
             type: "array",
-            maxItems: MAX_ITEMS,
             description: "The new plan, in order. Replaces the old one.",
             items: {
               type: "object",

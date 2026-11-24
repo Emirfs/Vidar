@@ -23,8 +23,6 @@ import type { AgentProfile, MemoryAccess } from "./turn.ts";
 
 /** Larger files are reported as problems, not read. */
 export const PROFILE_MAX_BYTES = 64 * 1024;
-/** Profile files read per folder; more are reported as one problem. */
-export const PROFILES_PER_FOLDER = 100;
 
 export interface ProfileProblem {
   path: string;
@@ -69,7 +67,6 @@ const KEYS: Record<string, "list" | "scalar"> = {
   approvals: "scalar",
   thinking: "scalar",
   tools: "list",
-  maxCalls: "scalar",
   advisor: "scalar",
   prewalk: "scalar",
 };
@@ -157,7 +154,7 @@ export function parseProfileFile(text: string): { fields: Record<string, string 
 /** One file as a profile; throws a readable message when it is not one. */
 export function profileFrom(text: string, path: string, source: Source): AgentProfile {
   const { fields, body } = parseProfileFile(text);
-  const { maxCalls, name, tools, ...rest } = fields;
+  const { name, tools, ...rest } = fields;
   const unknown = Array.isArray(tools) ? tools.filter((tool) => !TOOL_NAMES.includes(tool)) : [];
   if (unknown.length > 0) {
     throw new Error(
@@ -171,9 +168,6 @@ export function profileFrom(text: string, path: string, source: Source): AgentPr
     source,
     path,
   };
-  // A number only when it is written as one; anything else stays a string so validation names it.
-  if (maxCalls !== undefined)
-    candidate.maxCalls = typeof maxCalls === "string" && /^\d+$/.test(maxCalls) ? Number(maxCalls) : maxCalls;
   const parsed = AgentProfileView.safeParse(candidate);
   if (!parsed.success) {
     throw new Error(
@@ -262,15 +256,9 @@ async function readFolder(
     .filter((entry) => entry.isFile() && /\.md$/i.test(entry.name))
     .map((entry) => entry.name)
     .sort((a, b) => a.localeCompare(b));
-  if (files.length > PROFILES_PER_FOLDER) {
-    problems.push({
-      path: folder,
-      error: `Only the first ${PROFILES_PER_FOLDER} of ${files.length} profiles are read.`,
-    });
-  }
   const profiles: AgentProfile[] = [];
   const names = new Set<string>();
-  for (const file of files.slice(0, PROFILES_PER_FOLDER)) {
+  for (const file of files) {
     const path = join(folder, file);
     try {
       if ((await stat(path)).size > PROFILE_MAX_BYTES)

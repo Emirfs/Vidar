@@ -19,7 +19,7 @@ size limit.
 A **turn** is everything the agent does for one message from you. In code it is `runTurn`:
 
 ```text
-repeat (at most 60 times):
+repeat:
   call the model with: system prompt + every message so far + the tool list
   keep its answer in the conversation, show its text
   no tool calls in it?  → the turn is over
@@ -30,8 +30,8 @@ The model call is `llm.call({ model, accountId, context, signal, sessionId, onSw
 `llm` package picks the account; the harness only sees the final assistant message. The
 `sessionId` is the run id, so providers can reuse their prompt cache between calls of one run.
 
-The cap of 60 calls protects you from a model that keeps calling tools without getting anywhere.
-When it is hit you see an error and the run waits for you; a follow-up lets it go on.
+There is no cap on the number of calls: the turn goes on until the model answers without tools, an
+error ends it, or you stop it.
 
 ## 3. Tools that need a yes
 `read`, `grep`, `glob`, `ast_grep`, `web_search`, `fetch` and `lsp` just run. `write`, `edit`, `move`,
@@ -111,8 +111,7 @@ the profile, for that turn only:
 
 - its instructions go at the end of the system prompt under `## Agent profile: <name>`;
 - its `model` answers this turn's calls instead of the session's (a `model` event says why);
-- its `tools` list narrows the agent's tools, helpers' too, but `ask` always stays;
-- its `maxCalls` replaces the cap of 60.
+- its `tools` list narrows the agent's tools, helpers' too, but `ask` always stays.
 
 Two profile settings add a second model to the turn:
 

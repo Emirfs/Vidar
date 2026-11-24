@@ -12,8 +12,6 @@ import { globFilter, walkFiles } from "./walk.ts";
 
 const GREP_FILE_BYTES = 2 * 1024 * 1024;
 const DEFAULT_MATCHES = 100;
-const MAX_MATCHES = 500;
-const MAX_CONTEXT = 10;
 const OUTPUT_CHARS = 40_000;
 const MATCH_LINE_CHARS = 300;
 /** Files read at once by the JavaScript search: enough to hide disk latency, few enough to stay small. */
@@ -305,7 +303,7 @@ export const grepTool: HarnessTool = {
       "Search file contents with a regular expression (JavaScript syntax; with literal: true, plain text).",
       "Honours .gitignore, skips .git, node_modules, binary files and files over 2 MB.",
       "Output: per file a header `path · tag T`, then anchored lines `12#a3f:text` (context lines use `-` instead of `:`). The anchors and tag work with edit directly.",
-      `At most ${DEFAULT_MATCHES} matches by default (limit raises it to ${MAX_MATCHES}).`,
+      `At most ${DEFAULT_MATCHES} matches by default; limit sets another number.`,
     ].join("\n"),
     parameters: {
       type: "object",
@@ -322,10 +320,9 @@ export const grepTool: HarnessTool = {
         context: {
           type: "integer",
           minimum: 0,
-          maximum: MAX_CONTEXT,
           description: "Lines to show before and after each match. Default 0.",
         },
-        limit: { type: "integer", minimum: 1, maximum: MAX_MATCHES, description: "Most matches to return." },
+        limit: { type: "integer", minimum: 1, description: "Most matches to return." },
       },
       required: ["pattern"],
       additionalProperties: false,
@@ -339,8 +336,8 @@ export const grepTool: HarnessTool = {
     compilePattern(pattern, literal, ignoreCase);
     const start = await resolveInProject(root, optionalString(args, "path") ?? ".");
     const glob = optionalString(args, "glob");
-    const context = typeof args.context === "number" ? Math.min(MAX_CONTEXT, Math.max(0, args.context)) : 0;
-    const limit = Math.min(MAX_MATCHES, optionalPositiveInt(args, "limit") ?? DEFAULT_MATCHES);
+    const context = typeof args.context === "number" ? Math.max(0, args.context) : 0;
+    const limit = optionalPositiveInt(args, "limit") ?? DEFAULT_MATCHES;
     return {
       summary: `${pattern} in ${displayPath(root, start)}${glob === undefined ? "" : ` (${glob})`}`,
       async run() {

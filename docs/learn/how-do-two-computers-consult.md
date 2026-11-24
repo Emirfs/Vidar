@@ -8,11 +8,11 @@ The agent calls `consult_peer` with a peer, a folder and a question (`packages/h
 
 - a random `consultId`, which is the correlation id;
 - the folder;
-- the question, at most 2,000 characters;
+- the question;
 - the asking chat's model;
 - a deadline, at most five minutes (a 4B local model on a CPU needed almost four minutes for a one-file answer).
 
-The answer returns in one `consult_reply` with the same id. It is at most 4,000 characters, and errors are at most 500.
+The answer returns in one `consult_reply` with the same id. It carries the whole answer, or an error.
 
 ## Who may consult what
 
@@ -26,7 +26,7 @@ The answer returns in one `consult_reply` with the same id. It is at most 4,000 
 
 - It has `read`, `glob`, `grep` and `ast_grep` only. It has no shell, web, edits, helpers or consult tools.
 - File tools refuse paths outside the folder.
-- It may make up to 12 model calls.
+- It runs until it answers, like any turn.
 - Its system prompt tells it not to include secrets or personal data in the answer.
 
 Because the answering session has no consult tool, a consultation cannot start another one, so cycles and fan-out are impossible by construction.
@@ -38,7 +38,6 @@ The calls run on the answering computer's accounts through its metered `Llm`, un
 - **Deadline:** both ends run the deadline. When it expires, the asker sends `consult_cancel` and rejects the call. The answerer aborts its session and replies with an error, which the asker ignores.
 - **Stopping the chat:** this aborts the tool's signal, and the same cancel follows.
 - **Link drops:** if the link drops (offline, removed, replaced), `drop()` fails every question in flight on that link and stops every session answering for it.
-- **Load limit:** one computer can have at most two of its questions answered at the same time; further questions are refused.
 - **Wrong link:** a reply or cancel counts only on the link its question used. Another linked computer cannot answer a question it was not asked.
 
 ## Not covered

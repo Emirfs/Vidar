@@ -1,14 +1,11 @@
 /**
  * The `task` tool: the agent hands independent pieces of work to helper agents. Each helper is a fresh
- * loop with its own messages (the engine runs it); up to `MAX_PARALLEL_HELPERS` run at the same time, and
- * the tool returns every helper's final answer.
+ * loop with its own messages (the engine runs it); every helper whose prerequisites are done runs at
+ * once, and the tool returns every helper's final answer.
  */
 import type { RunEvent } from "@cockpit/protocol";
 import { ToolError } from "./paths.ts";
 import type { HarnessTool, ToolOutcome } from "./tools.ts";
-
-export const MAX_PARALLEL_HELPERS = 4;
-const MAX_TASKS = 8;
 
 export interface HelperTask {
   name: string;
@@ -66,7 +63,6 @@ async function runBatch(
   };
   while (results.size < tasks.length) {
     for (const [index, task] of tasks.entries()) {
-      if (running.size >= MAX_PARALLEL_HELPERS) break;
       if (running.has(index) || results.has(index) || !task.dependsOn.every((dep) => results.has(dep)))
         continue;
       running.set(
@@ -87,7 +83,7 @@ export function taskTool(runHelper: RunHelper, emit?: (event: RunEvent) => void)
     definition: {
       name: "task",
       description:
-        `Start helper agents for independent work; up to ${MAX_PARALLEL_HELPERS} run at the same time. ` +
+        "Start helper agents for independent work; every helper whose prerequisites are done runs at once. " +
         "Each starts with an empty context: its prompt must say everything it needs (goal, paths, what to " +
         "report). Helpers read and search only, unless write is true; then their changes need the user's " +
         "approval like yours. Returns each helper's final answer.",
@@ -97,7 +93,6 @@ export function taskTool(runHelper: RunHelper, emit?: (event: RunEvent) => void)
           tasks: {
             type: "array",
             minItems: 1,
-            maxItems: MAX_TASKS,
             items: {
               type: "object",
               properties: {

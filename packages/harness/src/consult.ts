@@ -7,14 +7,12 @@
  * will be sent. The answering session has read/search tools only and no consult tools, so a consultation
  * never starts another one (no cycles, no fan-out).
  */
-import { CONSULT_ANSWER_CHARS, CONSULT_QUESTION_CHARS, type MachineFolder } from "@cockpit/protocol";
+import type { MachineFolder } from "@cockpit/protocol";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, stringArg } from "./tools.ts";
 
 /** The read-only tools an answering session gets: no shell, no web, no edits, no helpers, no consult. */
 export const CONSULT_TOOLS: readonly string[] = ["read", "glob", "grep", "ast_grep"];
-/** Model calls an answering session may make before it must answer. */
-export const CONSULT_CALLS = 12;
 
 /** Another computer as the asking agent sees it. */
 export interface PeerListing {
@@ -65,13 +63,13 @@ export function peerTools(access: PeerAccess): HarnessTool[] {
   const consult: HarnessTool = {
     definition: {
       name: "consult_peer",
-      description: `Ask the agent of another computer (see peer_list) one self-contained question about one of its folders; it reads and searches that folder and answers in at most ${CONSULT_ANSWER_CHARS} characters. Only your question is sent, never this conversation: include just the context the question needs, no secrets. The user approves the question first. The other agent cannot change files or ask anyone else.`,
+      description: `Ask the agent of another computer (see peer_list) one self-contained question about one of its folders; it reads and searches that folder and answers. Only your question is sent, never this conversation: include just the context the question needs, no secrets. The user approves the question first. The other agent cannot change files or ask anyone else.`,
       parameters: {
         type: "object",
         properties: {
           peer: { type: "string", description: "The computer's name or id." },
           folder: { type: "string", description: "One of the folder paths peer_list shows for it." },
-          question: { type: "string", description: `At most ${CONSULT_QUESTION_CHARS} characters.` },
+          question: { type: "string" },
         },
         required: ["peer", "folder", "question"],
         additionalProperties: false,
@@ -87,8 +85,7 @@ export function peerTools(access: PeerAccess): HarnessTool[] {
         throw new ToolError(
           `${peer.name} does not let you consult "${folder}". Folders: ${peer.folders.map((f) => f.path).join(", ") || "none"}.`,
         );
-      if (question === "" || question.length > CONSULT_QUESTION_CHARS)
-        throw new ToolError(`The question must have 1 to ${CONSULT_QUESTION_CHARS} characters.`);
+      if (question === "") throw new ToolError("The question is empty.");
       return {
         summary: `Ask ${peer.name} about ${folder}:\n${question}`,
         run: async () => {

@@ -491,7 +491,7 @@ account: a chat on a user profile, a note kept across a compaction, an advisor b
 prewalk run with two models in the ledger.
 
 1. ✓ Agent profiles: Markdown with strict front matter in `<folder>/.cockpit/agents` and
-   `~/.cockpit/agents` (model, approvals, thinking, tools, maxCalls, advisor, prewalk), created, edited and
+   `~/.cockpit/agents` (model, approvals, thinking, tools, advisor, prewalk), created, edited and
    deleted in Settings › Workspace (added at the user's request: no files by hand); Profile chip in the
    composer for chats and cockpit runs, with "Manage profiles…". Learn note "How do agent profiles work?".
 2. ✓ Context notes: the `notes` tool's notebook stays in the system prompt and survives compaction and

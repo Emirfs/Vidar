@@ -41,7 +41,6 @@ about the content:
   do no harm.
 - An entry with an unknown level or no text is dropped.
 - A `callId` is kept only if it names one of the pending calls; a made-up id would point at nothing.
-- At most 5 findings, each at most 500 characters.
 
 If the call fails (a wrong model, no usable account) or the answer is not readable, `advise()` returns no
 advice plus the reason, and the engine shows one error per turn: "The advisor (…) could not review: …;

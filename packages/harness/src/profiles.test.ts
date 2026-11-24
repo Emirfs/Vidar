@@ -47,7 +47,6 @@ test("front matter is read with inline and block lists, quotes and comments; the
       "approvals: always-ask",
       "thinking: high",
       "tools: [read, 'grep', glob]",
-      "maxCalls: 40",
       "---",
       "",
       "Point out bugs first.",
@@ -89,7 +88,6 @@ test("front matter is read with inline and block lists, quotes and comments; the
       approvals: "always-ask",
       thinking: "high",
       tools: ["read", "grep", "glob"],
-      maxCalls: 40,
       instructions: "Point out bugs first.",
     },
   ]);
@@ -98,8 +96,6 @@ test("front matter is read with inline and block lists, quotes and comments; the
 test("files that are not valid profiles become problems with a reason; the rest still load", async () => {
   const cases: Record<string, string> = {
     "mode.md": "---\napprovals: sometimes\n---\n",
-    "calls.md": "---\nmaxCalls: many\n---\n",
-    "zero.md": "---\nmaxCalls: 0\n---\n",
     "model.md": "---\nmodel: gpt-5\n---\n",
     "unknown.md": "---\ncolor: blue\n---\n",
     "twice.md": "---\nmodel: a/b\nmodel: c/d\n---\n",
@@ -119,8 +115,6 @@ test("files that are not valid profiles become problems with a reason; the rest 
   const byFile = Object.fromEntries(problems.map((p) => [p.path.split(/[\\/]/).at(-1), p.error]));
   expect(Object.keys(byFile).sort()).toEqual([...Object.keys(cases), "big.md"].sort());
   expect(byFile["mode.md"]).toContain("approvals");
-  expect(byFile["calls.md"]).toContain("maxCalls");
-  expect(byFile["zero.md"]).toContain("maxCalls");
   expect(byFile["model.md"]).toContain("model");
   expect(byFile["unknown.md"]).toBe('Line 2: unknown setting "color".');
   expect(byFile["twice.md"]).toBe('Line 3: "model" is set twice.');
@@ -196,7 +190,6 @@ test("formatProfile writes what the parser reads back, field for field", () => {
       approvals: "always-ask",
       thinking: "high",
       tools: ["read", "grep", "glob"],
-      maxCalls: 40,
       advisor: "openai/gpt-5",
       prewalk: "local/qwen3:8b",
       instructions: "First line.\r\n\n# A heading, not a comment\n---\n- not a list item\n  indented",

@@ -5,7 +5,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
   type AgentProfile,
@@ -14,7 +14,6 @@ import {
   loadProfiles,
   loadScope,
   PROFILE_MAX_BYTES,
-  PROFILES_PER_FOLDER,
   profileFileName,
   profileFolder,
   TOOL_NAMES,
@@ -83,9 +82,6 @@ export async function saveProfile(
   if (!replacing) {
     if (existsSync(path))
       throw new RequestError(`${basename(path)} already exists in ${folder}; choose another name.`);
-    const files = existsSync(folder) ? (await readdir(folder)).filter((f) => /\.md$/i.test(f)).length : 0;
-    if (files >= PROFILES_PER_FOLDER)
-      throw new RequestError(`${folder} already holds ${PROFILES_PER_FOLDER} profiles, as many as are read.`);
   }
   await mkdir(folder, { recursive: true });
   await writeFile(path, text);

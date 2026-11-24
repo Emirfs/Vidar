@@ -3,8 +3,7 @@ import type { ApprovalMode } from "@cockpit/protocol";
 import { ToolError } from "./paths.ts";
 import { runShell } from "./shell.ts";
 
-/** Hard limits that keep one shell result from flooding the model's context. */
-const SHELL_TIMEOUT_MS = 2 * 60 * 1000;
+/** What one shell result shows the model; the whole output past it goes to a file the result names. */
 const SHELL_OUTPUT_CHARS = 30_000;
 const SUMMARY_CHARS = 200;
 
@@ -80,7 +79,8 @@ export const shellTool: HarnessTool = {
     name: "shell",
     description:
       `Run a command in ${process.platform === "win32" ? "Windows PowerShell" : "sh"} in the project directory. ` +
-      `Times out after ${SHELL_TIMEOUT_MS / 60_000} minutes; no input can be typed into it. Output is capped. ` +
+      "It runs until it ends or the user stops the turn; no input can be typed into it. Long output shows its " +
+      "head and tail and names a file with all of it. " +
       "Use read, grep, glob and edit for files instead of shell commands. Needs the user's approval.",
     parameters: {
       type: "object",
@@ -100,14 +100,15 @@ export const shellTool: HarnessTool = {
         const result = await runShell(command, {
           cwd: root,
           signal,
-          timeoutMs: SHELL_TIMEOUT_MS,
           outputLimit: SHELL_OUTPUT_CHARS,
+          spill: true,
         });
         const parts: string[] = [];
         if (result.stdout.trim() !== "") parts.push(result.stdout.trimEnd());
+        if (result.stdoutFile) parts.push(`[Full output: ${result.stdoutFile}; read it with ranges]`);
         if (result.stderr.trim() !== "") parts.push(`[stderr]\n${result.stderr.trimEnd()}`);
-        if (result.timedOut) parts.push(`[Killed after ${SHELL_TIMEOUT_MS / 1000} seconds]`);
-        else if (result.aborted) parts.push("[Stopped by the user]");
+        if (result.stderrFile) parts.push(`[Full stderr: ${result.stderrFile}; read it with ranges]`);
+        if (result.aborted) parts.push("[Stopped by the user]");
         else parts.push(`[Exit code ${result.exitCode}]`);
         return { ok: result.exitCode === 0, output: parts.join("\n") };
       },

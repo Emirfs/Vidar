@@ -21,8 +21,6 @@ export const AgentProfileView = z.object({
   thinking: ThinkingEffort.optional(),
   /** Tool names the profile allows; all tools when absent. */
   tools: z.array(z.string()).optional(),
-  /** Model calls one turn may make. */
-  maxCalls: z.number().int().positive().optional(),
   /** A second model that reviews the agent's file changes and commands before they run. */
   advisor: ModelRef.optional(),
   /** A cheaper model the turn hands over to at its first file change. */

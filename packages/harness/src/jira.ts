@@ -32,9 +32,6 @@ export interface JiraAccess {
   comment(key: string, markdown: string): Promise<string>;
 }
 
-/** A Telegram message holds 4096 characters; the approval shows the whole comment with some framing. */
-export const JIRA_COMMENT_MAX_CHARS = 3000;
-
 const keyParameter = {
   type: "string",
   description:
@@ -95,7 +92,7 @@ export function jiraTools(access: JiraAccess): HarnessTool[] {
   const comment: HarnessTool = {
     definition: {
       name: "jira_comment",
-      description: `Post a comment on a Jira issue in the user's name. Markdown (paragraphs, lists, code, links, bold); at most ${JIRA_COMMENT_MAX_CHARS} characters. The user sees the exact text and must approve it first; a denied comment is not posted.`,
+      description: `Post a comment on a Jira issue in the user's name. Markdown (paragraphs, lists, code, links, bold). The user sees the exact text and must approve it first; a denied comment is not posted.`,
       parameters: {
         type: "object",
         properties: {
@@ -111,10 +108,6 @@ export function jiraTools(access: JiraAccess): HarnessTool[] {
       const key = issueKey(access, optionalString(args, "key"));
       const text = stringArg(args, "text").trim();
       if (text === "") throw new ToolError("The comment is empty.");
-      if (text.length > JIRA_COMMENT_MAX_CHARS)
-        throw new ToolError(
-          `The comment has ${text.length} characters; keep it under ${JIRA_COMMENT_MAX_CHARS} so the user can read it whole before approving.`,
-        );
       return {
         // The approval card and the gateways show this whole: it is exactly what gets posted.
         summary: `Comment on ${key}:\n\n${text}`,

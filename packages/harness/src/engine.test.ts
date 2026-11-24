@@ -7,7 +7,7 @@ import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMe
 import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
 import type { RunEvent } from "@cockpit/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
-import { createCockpitEngine, MAX_CALLS_PER_TURN } from "./engine.ts";
+import { createCockpitEngine } from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
 
 type Step = AssistantMessage | ((request: CallRequest) => AssistantMessage | Promise<AssistantMessage>);
@@ -440,19 +440,6 @@ describe("cockpit engine", () => {
     handle.send("Try again");
     await rec.next(isStatus("idle"), mark);
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Back again." });
-  });
-
-  test(`a turn stops after ${MAX_CALLS_PER_TURN} model calls`, async () => {
-    await setup();
-    const steps: Step[] = Array.from({ length: MAX_CALLS_PER_TURN + 5 }, () =>
-      scriptedAnswer(toolCallBlock("read", { path: "." })),
-    );
-    const { rec, requests } = startRun(steps);
-    await rec.next(isStatus("idle"));
-    expect(requests).toHaveLength(MAX_CALLS_PER_TURN);
-    expect(rec.events.findLast(isKind("error"))).toMatchObject({
-      message: expect.stringContaining(`${MAX_CALLS_PER_TURN} model calls`),
-    });
   });
 
   test("an account switch shows in the model event; subscription cost is an estimate", async () => {

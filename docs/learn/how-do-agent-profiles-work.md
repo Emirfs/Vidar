@@ -1,8 +1,8 @@
 # How do agent profiles work?
 
 An **agent profile** is a saved way of working for cockpit's own agent: extra instructions plus a few
-settings (model, approval mode, thinking, which tools, how many model calls a turn may make, an advisor
-and a prewalk model). You make one in Settings › Workspace › Agent profiles (or write its file by hand) and
+settings (model, approval mode, thinking, which tools, an advisor and a prewalk
+model). You make one in Settings › Workspace › Agent profiles (or write its file by hand) and
 pick it in the composer's **Profile** chip; the next messages of that chat, or every turn of a cockpit run
 started with it, use it.
 
@@ -21,7 +21,6 @@ model: anthropic/claude-sonnet-4-5
 approvals: always-ask
 thinking: high
 tools: [read, glob, grep]
-maxCalls: 40
 ---
 Review the change the user names. Point out bugs first, then risks.
 ```
@@ -41,11 +40,10 @@ a key written twice, a list where one value belongs, a missing closing `---`) is
 name in `tools` must be a tool the engine can offer (`TOOL_NAMES`, read from the tools' own definitions);
 `Read` or a typo is reported instead of quietly leaving the agent without that tool. The values are
 then checked with the same schema clients see (`AgentProfileView` in `packages/protocol/src/agents.ts`):
-an approval mode must be `always-ask`, `write` or `yolo`, a model must look like `provider/model`,
-`maxCalls` must be a positive whole number.
+an approval mode must be `always-ask`, `write` or `yolo`, and a model must look like `provider/model`.
 
 A file that fails becomes a **problem**, with the reason and its path, instead of breaking the list: the
-other files still load. Only `.md` files count, at most 100 per folder, each at most 64 KB.
+other files still load. Only `.md` files count, each at most 64 KB.
 
 When both folders hold a profile with the same name, the **project's wins**: a repository can bring its own
 `reviewer` that hides yours. In your home folder both folders are the same one, read once as yours.
@@ -103,6 +101,5 @@ the profile. So a run keeps the profile it started with even if the file changes
 
 ## 6. What the loop does with it
 `engine.ts` applies the turn's profile when the turn starts: its instructions join the system prompt, its
-`model` replaces the session's model for that turn, `tools` narrows the tool list (`ask` always stays),
-`maxCalls` caps the turn, and `advisor`/`prewalk` switch those features on (see "What does the advisor
+`model` replaces the session's model for that turn, `tools` narrows the tool list (`ask` always stays), and `advisor`/`prewalk` switch those features on (see "What does the advisor
 do?").

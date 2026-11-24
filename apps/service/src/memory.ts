@@ -5,15 +5,11 @@
  * many of the query's words (and tags) a fact shares, newest first among equals.
  */
 import { randomUUID } from "node:crypto";
-import { MEMORY_LIMITS, type MemoryAccess, type MemoryItem } from "@cockpit/harness";
+import type { MemoryAccess, MemoryItem } from "@cockpit/harness";
 import { MemoryView } from "@cockpit/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 
-/** Per user; the fact changed longest ago is dropped first. */
-export const MAX_MEMORIES = 500;
-/** How many go out in each state frame: the full list would make every frame up to a megabyte. */
-export const MEMORIES_IN_STATE = 200;
 /** Word-set similarity (Jaccard) from which a new fact replaces an old one instead of joining it. */
 const SAME_FACT = 0.9;
 /** A query word that names a tag counts this many times a word in the text. */
@@ -50,11 +46,10 @@ export function cleanTags(tags: readonly string[]): string[] {
       .trim()
       .toLocaleLowerCase("en")
       .replace(/\s+/g, "-")
-      .replace(/[^\p{L}\p{N}-]/gu, "")
-      .slice(0, MEMORY_LIMITS.tagChars);
+      .replace(/[^\p{L}\p{N}-]/gu, "");
     if (clean !== "" && !result.includes(clean)) result.push(clean);
   }
-  return result.slice(0, MEMORY_LIMITS.tags);
+  return result;
 }
 
 const toItem = ({ id, text, tags, updatedAt }: MemoryView): MemoryItem => ({
@@ -77,11 +72,9 @@ export class Memories {
     this.#now = now;
   }
 
-  /** The newest `MEMORIES_IN_STATE` facts the user's agent remembers, for the Settings list. */
+  /** Every fact the user's agent remembers, newest change first, for the Settings list. */
   views(userId: string): MemoryView[] {
-    return this.#of(userId)
-      .slice(0, MEMORIES_IN_STATE)
-      .map((item) => ({ ...item, tags: [...item.tags] }));
+    return this.#of(userId).map((item) => ({ ...item, tags: [...item.tags] }));
   }
 
   /**
@@ -129,7 +122,7 @@ export class Memories {
 
   /** Stores a fact, or updates the nearly identical one already kept (its tags join the new ones). */
   retain(userId: string, text: string, tags: readonly string[]): MemoryItem {
-    const clean = text.trim().replace(/\s+/g, " ").slice(0, MEMORY_LIMITS.textChars);
+    const clean = text.trim().replace(/\s+/g, " ");
     if (clean === "") throw new RequestError("A memory needs some text.");
     const items = this.#of(userId);
     const at = new Date(this.#now()).toISOString();
@@ -152,7 +145,6 @@ export class Memories {
       item = { id, text: clean, tags: cleanTags(tags), createdAt: at, updatedAt: at };
     }
     items.unshift(item);
-    items.splice(MAX_MEMORIES);
     this.#save(userId, items);
     return toItem(item);
   }

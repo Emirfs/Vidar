@@ -8,8 +8,6 @@ import type { ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 
 const KEY = "quick_actions";
-/** Keeps one person from filling every window's composer menu. */
-const MAX_PER_USER = 100;
 
 export class QuickActions {
   readonly #db: ServiceDatabase;
@@ -43,8 +41,6 @@ export class QuickActions {
       this.#store();
       return existing.id;
     }
-    if (this.#list.filter((action) => action.ownerUserId === userId).length >= MAX_PER_USER)
-      throw new RequestError(`You already have ${MAX_PER_USER} quick actions; remove one first.`);
     const id = crypto.randomUUID();
     this.#list = [...this.#list, { id, ...fields, ownerUserId: userId }];
     this.#store();

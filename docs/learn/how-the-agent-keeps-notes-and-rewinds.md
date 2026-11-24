@@ -8,8 +8,7 @@ some work fills the window within a single turn. Two tools of the main agent hel
 
 ## 1. Context notes (`notes.ts`)
 
-The `notes` tool is a small notebook: `read` returns it, `write` replaces it whole. It holds at most
-16 KB; a larger write is refused with the size, so the agent shortens it and tries again.
+The `notes` tool is a small notebook: `read` returns it, `write` replaces it whole.
 
 The trick is *where* the notebook lives: not in the conversation but at the end of the system prompt,
 under "Your notes". The engine rebuilds the prompt whenever the notes change (`showNotes` in
@@ -27,7 +26,7 @@ Helper agents get no notebook: they live for one task and answer once.
 ## 2. Rewind (`rewind.ts`)
 
 Exploring is noisy: ten greps, five file reads, a dead end. Once the agent knows what matters, it calls
-`rewind` with a report (up to 8,000 characters), as the only call of its model message: next to other
+`rewind` with a report, as the only call of its model message: next to other
 calls it is refused ("Call rewind alone, …"), because folding would also fold their results away. The
 loop keeps the call's result like any other and then folds the turn (`rewoundMessages`):
 

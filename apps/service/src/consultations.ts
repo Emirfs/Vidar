@@ -21,10 +21,6 @@ import { pathKey } from "./projects.ts";
 export type ConsultFrame = ConsultAsk | ConsultReply | ConsultCancel;
 export type SendConsultFrame = (frame: ConsultFrame) => void;
 
-/** Questions one linked computer may have answered here at the same time; more are refused. */
-export const ANSWERING_PER_PEER = 2;
-const ERROR_CHARS = 500;
-
 interface Answering {
   peer: string;
   abort: AbortController;
@@ -119,14 +115,11 @@ export class Consultations {
     folders: readonly MachineFolder[],
   ): Promise<void> {
     const { consultId } = ask;
-    const refuse = (error: string) =>
-      send({ type: "consult_reply", consultId, ok: false, error: error.slice(0, ERROR_CHARS) });
+    const refuse = (error: string) => send({ type: "consult_reply", consultId, ok: false, error });
     // A repeated id is a replay or a confused peer: the first one is the only one answered.
     if (this.#answering.has(consultId)) return;
     const folder = folders.find((f) => pathKey(f.path) === pathKey(ask.folder));
     if (!folder) return refuse("That folder is not open for consultation on this computer.");
-    if ([...this.#answering.values()].filter((a) => a.peer === peer).length >= ANSWERING_PER_PEER)
-      return refuse(`This computer is already answering ${ANSWERING_PER_PEER} questions; ask again later.`);
     const abort = new AbortController();
     this.#answering.set(consultId, { peer, abort });
     const timer = setTimeout(() => abort.abort(), Math.min(ask.deadlineMs, this.#deadlineMs));

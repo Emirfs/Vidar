@@ -18,8 +18,7 @@ to keep, stored by the service, one list per user.
 
 The tier is set per call (`PreparedCall.tier`), so the approval mode treats it like any other tool: in
 "Always ask" the agent may look things up freely but asks before it stores or deletes a fact. The tool
-refuses a doomed call before anyone is asked: an empty or too long text (over 2,000 characters), more
-than 8 tags, or an id that does not exist. Its description tells the model what belongs in memory:
+refuses a doomed call before anyone is asked: an empty text or an id that does not exist. Its description tells the model what belongs in memory:
 durable facts about you, your projects, preferences and decisions, not the state of the current task, and
 never passwords, tokens or other secrets.
 
@@ -29,7 +28,7 @@ not know where memories live; the service decides that and hands each agent its 
 ## 2. The service's side: a list per user
 
 `Memories` (`apps/service/src/memory.ts`) keeps each user's list in the `ui_state` table under
-`memories:<userId>`, newest change first, and in memory after the first read. Three rules keep it useful:
+`memories:<userId>`, newest change first, and in memory after the first read. Two rules keep it useful:
 
 - **No duplicates.** A fact is compared to the ones kept by its words: lowercased, split on anything that
   is not a letter or digit, with a light plural fold ("projects" = "project"). If at least 90% of the words
@@ -37,12 +36,9 @@ not know where memories live; the service decides that and hands each agent its 
   and the fact keeps its id. Rewording a fact therefore updates it instead of adding a second copy.
 - **Ranked recall.** For a query, every fact scores one point per query word in its text and two per
   query word that is one of its tags. Facts with no points are left out; equal scores go newest first.
-- **A cap.** At most 500 facts per user. Past that, the fact changed longest ago is dropped. Recalling a
-  fact does not refresh it; retaining it again does.
 
-Every change saves the list and publishes the workspace state, which carries the caller's newest 200
-memories (`WorkspaceState.memories`): all 500 at up to 2,000 characters each would make every state frame
-about a megabyte. The tool's recall still searches the full list.
+Every change saves the list and publishes the workspace state, which carries all of the caller's
+memories (`WorkspaceState.memories`).
 
 ## 3. Who gets which memory
 

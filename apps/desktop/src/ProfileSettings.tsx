@@ -44,7 +44,6 @@ function settingsLine(profile: AgentProfileView): string {
     profile.approvals && `approvals ${profile.approvals}`,
     profile.thinking && `thinking ${profile.thinking}`,
     profile.tools && `${profile.tools.length} ${profile.tools.length === 1 ? "tool" : "tools"}`,
-    profile.maxCalls && `at most ${profile.maxCalls} calls a turn`,
     profile.advisor && `advisor ${profile.advisor}`,
     profile.prewalk && `prewalk ${profile.prewalk}`,
   ]
@@ -118,13 +117,10 @@ function ProfileEditor({
   /** Off: every tool. On: only the checked ones (none checked leaves only `ask`). */
   const [limited, setLimited] = useState(initial?.tools !== undefined);
   const [allowed, setAllowed] = useState<readonly string[]>(initial?.tools ?? []);
-  const [maxCalls, setMaxCalls] = useState(initial?.maxCalls?.toString() ?? "");
   const [advisor, setAdvisor] = useState(initial?.advisor ?? "");
   const [prewalk, setPrewalk] = useState(initial?.prewalk ?? "");
   const [instructions, setInstructions] = useState(initial?.instructions ?? "");
 
-  const calls = maxCalls.trim() === "" ? undefined : Number(maxCalls);
-  const callsValid = calls === undefined || (Number.isInteger(calls) && calls > 0);
   const profile: AgentProfileSettings = {
     name: name.trim(),
     ...(description.trim() ? { description: description.trim() } : {}),
@@ -132,7 +128,6 @@ function ProfileEditor({
     ...(approvals ? { approvals: ApprovalMode.parse(approvals) } : {}),
     ...(thinking ? { thinking: ThinkingEffort.parse(thinking) } : {}),
     ...(limited ? { tools: tools.filter((tool) => allowed.includes(tool)) } : {}),
-    ...(calls !== undefined && callsValid ? { maxCalls: calls } : {}),
     ...(advisor ? { advisor } : {}),
     ...(prewalk ? { prewalk } : {}),
     instructions,
@@ -147,7 +142,7 @@ function ProfileEditor({
       }),
     onDone,
   );
-  const ready = profile.name !== "" && callsValid && !save.busy;
+  const ready = profile.name !== "" && !save.busy;
 
   return (
     <form
@@ -167,18 +162,6 @@ function ProfileEditor({
             required
             placeholder="reviewer"
             onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span className="field-label">Max calls a turn</span>
-          <input
-            type="number"
-            min={1}
-            step={1}
-            value={maxCalls}
-            placeholder="Default"
-            aria-invalid={!callsValid || undefined}
-            onChange={(event) => setMaxCalls(event.target.value)}
           />
         </label>
       </div>

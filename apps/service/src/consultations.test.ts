@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Llm, ModelCall } from "@cockpit/llm";
-import { ANSWERING_PER_PEER, type ConsultFrame, Consultations } from "./consultations.ts";
+import { Consultations, type ConsultFrame } from "./consultations.ts";
 import { type FakeModel, fakeLlm } from "./testing.ts";
 
 let dir: string;
@@ -112,17 +112,16 @@ test("a deadline or a stop cancels the question on both computers", async () => 
   expect(frames.map(({ frame }) => frame.type)).toEqual(["consult", "consult_cancel", "consult_reply"]);
 });
 
-test("one computer has at most two questions answered at once; a dropped link ends them", async () => {
+test("one computer may have many questions answered at once; a dropped link ends them", async () => {
   const asker = new Consultations(fakeLlm(model));
   const answerer = new Consultations(hangingLlm());
   const { toB, replies } = link(asker, answerer);
   const signal = new AbortController().signal;
-  const open = Array.from({ length: ANSWERING_PER_PEER }, () => asker.ask("B", toB, request(), signal));
-  await expect(asker.ask("B", toB, request(), signal)).rejects.toThrow("already answering");
+  const open = Array.from({ length: 3 }, () => asker.ask("B", toB, request(), signal));
 
   answerer.drop("A", "A went offline.");
   asker.drop("B", "B went offline.");
   for (const question of open) await expect(question).rejects.toThrow("B went offline.");
-  // The refusal and both stopped answering sessions replied; the late replies changed nothing.
-  await replies(ANSWERING_PER_PEER + 1);
+  // Every stopped answering session replied; the late replies changed nothing.
+  await replies(3);
 });

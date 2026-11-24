@@ -14,7 +14,6 @@ const OUTPUT_CHARS = 50_000;
 const ERROR_BODY_CHARS = 2000;
 const MAX_REDIRECTS = 5;
 const SEARCH_DEFAULT_RESULTS = 8;
-const SEARCH_MAX_RESULTS = 20;
 const SNIPPET_CHARS = 400;
 /**
  * A reading shorter than this is suspect: a `<main>` that scripts fill in later, or page chrome markup
@@ -736,7 +735,8 @@ async function searchBrave(
 ): Promise<SearchResult[]> {
   const url = new URL(endpoint);
   url.searchParams.set("q", query);
-  url.searchParams.set("count", String(count));
+  // The Brave API refuses a count above 20; asking for more still gets its 20.
+  url.searchParams.set("count", String(Math.min(count, 20)));
   const response = await fetch(url, {
     signal,
     headers: { Accept: "application/json", "X-Subscription-Token": key },
@@ -793,7 +793,6 @@ function webSearchTool(options: WebOptions): HarnessTool {
           limit: {
             type: "integer",
             minimum: 1,
-            maximum: SEARCH_MAX_RESULTS,
             description: `How many results to return. Default: ${SEARCH_DEFAULT_RESULTS}.`,
           },
         },
@@ -805,7 +804,7 @@ function webSearchTool(options: WebOptions): HarnessTool {
     async prepare(args, { signal }) {
       const query = typeof args.query === "string" ? args.query.trim() : "";
       if (query === "") throw new ToolError("query is empty.");
-      const limit = Math.min(optionalInteger(args, "limit") ?? SEARCH_DEFAULT_RESULTS, SEARCH_MAX_RESULTS);
+      const limit = optionalInteger(args, "limit") ?? SEARCH_DEFAULT_RESULTS;
       return {
         summary: query,
         async run() {

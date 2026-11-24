@@ -1,8 +1,9 @@
 import type { Dirent } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
-import { extname } from "node:path";
+import { readdir, realpath, stat } from "node:fs/promises";
+import { extname, isAbsolute, relative } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
 import { displayPath, resolveInProject, ToolError } from "../paths.ts";
+import { SHELL_SPILL_DIR } from "../shell.ts";
 import { type HarnessTool, optionalPositiveInt, optionalString, stringArg } from "../tools.ts";
 import { openArchive } from "./archive.ts";
 import { outlineLines } from "./outline.ts";
@@ -194,6 +195,20 @@ function readJsonPath(text: string, jsonPath: string, shown: string): string {
   return `[${shown} → ${jsonPath} · ${describeJson(selected)}]\n${clipped}`;
 }
 
+/**
+ * A shell command's full-output file (`SHELL_SPILL_DIR`): the one place outside the project the read tool
+ * opens. Both sides are real paths, so a link or `..` cannot lead elsewhere.
+ */
+async function spillFile(input: string): Promise<string | undefined> {
+  if (!isAbsolute(input)) return undefined;
+  try {
+    const [dir, file] = await Promise.all([realpath(SHELL_SPILL_DIR), realpath(input)]);
+    const rel = relative(dir, file);
+    if (rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)) return file;
+  } catch {}
+  return undefined;
+}
+
 export const readTool: HarnessTool = {
   definition: {
     name: "read",
@@ -247,8 +262,9 @@ export const readTool: HarnessTool = {
     if (target.to !== undefined && target.from !== undefined && target.to < target.from) {
       throw new ToolError(`The range ends (${target.to}) before it starts (${target.from}).`);
     }
-    const path = await resolveInProject(root, target.file);
-    const shown = displayPath(root, path);
+    const spilled = await spillFile(target.file);
+    const path = spilled ?? (await resolveInProject(root, target.file));
+    const shown = spilled ?? displayPath(root, path);
     const where = target.member === undefined ? shown : `${shown}:${target.member}`;
     const range =
       target.from === undefined

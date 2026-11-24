@@ -1,6 +1,5 @@
 /** The read-only session that answers another computer's consultation (see consult.ts). */
 import type { Llm } from "@cockpit/llm";
-import { CONSULT_ANSWER_CHARS } from "@cockpit/protocol";
 import { startAgent } from "./engine.ts";
 
 export interface ConsultStart {
@@ -13,8 +12,7 @@ export interface ConsultStart {
 }
 
 /**
- * Answers one consultation with a read-only session in `cwd`; resolves with its final answer, cut to
- * `CONSULT_ANSWER_CHARS`. `signal` (cancel, deadline) stops the session and rejects.
+ * Answers one consultation with a read-only session in `cwd`; resolves with its final answer. `signal` (cancel, deadline) stops the session and rejects.
  */
 export function answerConsultation(llm: Llm, start: ConsultStart, signal: AbortSignal): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>();
@@ -28,10 +26,7 @@ export function answerConsultation(llm: Llm, start: ConsultStart, signal: AbortS
     void handle.stop();
     if (error !== undefined) reject(new Error(error));
     else if (answer === "") reject(new Error(lastError ?? "The other agent stopped without an answer."));
-    else
-      resolve(
-        answer.length <= CONSULT_ANSWER_CHARS ? answer : `${answer.slice(0, CONSULT_ANSWER_CHARS - 1)}…`,
-      );
+    else resolve(answer);
   };
   const onAbort = () => settle("The consultation was cancelled.");
   const handle = startAgent(

@@ -5,8 +5,6 @@
 import { ToolError } from "./paths.ts";
 import type { HarnessTool } from "./tools.ts";
 
-const MAX_OPTIONS = 8;
-
 export interface Question {
   question: string;
   options: string[];
@@ -28,7 +26,6 @@ export function askTool(ask: (question: Question) => Promise<string | undefined>
           question: { type: "string", minLength: 1, description: "The question, short and specific." },
           options: {
             type: "array",
-            maxItems: MAX_OPTIONS,
             items: { type: "string", minLength: 1 },
             description: "Answers the user can pick with one click.",
           },

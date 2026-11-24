@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { type GrepResult, grepProject } from "./files/grep.ts";
 import { ToolError } from "./paths.ts";
+import { SHELL_SPILL_DIR } from "./shell.ts";
 import type { ToolArgs } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
 
@@ -372,6 +373,29 @@ test("a non-zero exit code is a failed shell result", async () => {
   const result = await run("shell", { command: process.platform === "win32" ? "cmd /c exit 3" : "exit 3" });
   expect(result).toEqual({ ok: false, output: "[Exit code 3]" });
 }, 30_000);
+
+test("long shell output names a file with all of it, which read opens and nothing else outside", async () => {
+  const lines = Array.from({ length: 20_000 }, (_, i) => `line ${i + 1}`);
+  await writeFile(join(root, "big.txt"), `${lines.join("\n")}\n`);
+  const command = process.platform === "win32" ? "Get-Content big.txt" : "cat big.txt";
+  const result = await run("shell", { command });
+  expect(result.ok).toBe(true);
+  expect(result.output).toContain("characters omitted");
+  const file = /\[Full output: (.+); read it with ranges\]/.exec(result.output)?.[1];
+  if (file === undefined) throw new Error(`no full-output file in ${result.output.slice(-300)}`);
+  expect((await readFile(file, "utf8")).replace(/\r\n/g, "\n").trimEnd().split("\n")).toEqual(lines);
+  expect((await run("read", { path: `${file}:10000-10001` })).output).toContain("line 10001");
+
+  const outside = join(tmpdir(), `cockpit-outside-${crypto.randomUUID()}.txt`);
+  await writeFile(outside, "secret");
+  try {
+    for (const path of [outside, join(SHELL_SPILL_DIR, "..", basename(outside))])
+      await expect(tool("read").prepare({ path }, context())).rejects.toThrow("outside the project");
+  } finally {
+    await rm(outside, { force: true });
+    await rm(file, { force: true });
+  }
+}, 60_000);
 
 /** A one-page PDF with one line of text, with a correct cross-reference table. */
 function minimalPdf(text: string): Uint8Array {

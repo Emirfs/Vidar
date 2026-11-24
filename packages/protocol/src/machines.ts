@@ -81,10 +81,6 @@ export type WorkerLinkView = z.infer<typeof WorkerLinkView>;
 
 // Consultations, both directions (docs/learn/how-do-two-computers-consult.md).
 
-/** Longest question an agent may send to another computer. */
-export const CONSULT_QUESTION_CHARS = 2_000;
-/** Longest answer that comes back. */
-export const CONSULT_ANSWER_CHARS = 4_000;
 /**
  * Longest a consultation may run before the asker cancels it. A 4B local model on a CPU took 231 s for a
  * one-file answer, so two minutes would refuse local models outright.
@@ -98,7 +94,7 @@ export const ConsultAsk = z.object({
   type: z.literal("consult"),
   consultId: z.uuid(),
   folder: z.string().min(1),
-  question: z.string().trim().min(1).max(CONSULT_QUESTION_CHARS),
+  question: z.string().trim().min(1),
   model: z.string().regex(/^[^/\s]+\/\S+$/),
   deadlineMs: z.number().int().min(1_000).max(CONSULT_DEADLINE_MS),
 });
@@ -107,8 +103,8 @@ export const ConsultReply = z.object({
   type: z.literal("consult_reply"),
   consultId: z.uuid(),
   ok: z.boolean(),
-  answer: z.string().max(CONSULT_ANSWER_CHARS).optional(),
-  error: z.string().max(500).optional(),
+  answer: z.string().optional(),
+  error: z.string().optional(),
 });
 export type ConsultReply = z.infer<typeof ConsultReply>;
 /** The asker gave up (stopped, deadline): the answering agent stops. */

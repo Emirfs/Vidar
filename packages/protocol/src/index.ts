@@ -72,17 +72,17 @@ import {
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
-import { MemoryDraft, MemoryEntry, MemoryRoute, MemoryExcerpt } from "./memory.ts";
+import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryRoute } from "./memory.ts";
 import { PoolPage } from "./pool.ts";
 import { Preferences } from "./preferences.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
-import { RoomSend, RoomPage } from "./rooms.ts";
+import { RoomPage, RoomSend } from "./rooms.ts";
 import { EngineId, EngineInfo, PendingApproval, PendingQuestion, RunEvent, RunStatus } from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
-import { TestHost } from "./test-hosts.ts";
 import { InvitedRole, TeamView } from "./team.ts";
+import { TestHost } from "./test-hosts.ts";
 
 export * from "./agents.ts";
 export * from "./chats.ts";
@@ -103,11 +103,11 @@ export * from "./rooms.ts";
 export * from "./runs.ts";
 export * from "./schedules.ts";
 export * from "./tasks.ts";
-export * from "./test-hosts.ts";
 export * from "./team.ts";
+export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 32;
+export const PROTOCOL_VERSION = 33;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;

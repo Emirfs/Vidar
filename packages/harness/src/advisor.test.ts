@@ -90,7 +90,7 @@ test("drops invalid entries and callIds of calls that are not pending", async ()
   expect(error).toBeUndefined();
   expect(advice.map((a) => a.level)).toEqual(["concern", "nit"]);
   expect(advice[0]).toEqual({ level: "concern", text: "About another call." });
-  expect(advice[1]?.text.length).toBe(500);
+  expect(advice[1]?.text.length).toBe(800);
 });
 
 test("a failed call, a throwing call or garbage text is no advice, with the reason", async () => {
