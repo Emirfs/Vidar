@@ -4,6 +4,7 @@
  * Docs: https://platform.openai.com/docs/api-reference/chat-streaming
  */
 import type { AssistantMessageEvent, Message } from "../messages.ts";
+import { thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
   json,

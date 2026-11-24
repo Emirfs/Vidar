@@ -13,6 +13,7 @@ import {
   providerInfo,
 } from "./providers.ts";
 import { EventChannel, finalMessage } from "./stream.ts";
+import { thinkingLevels } from "./thinking.ts";
 import type {
   Account,
   AccountMetaStore,

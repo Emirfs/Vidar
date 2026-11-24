@@ -765,3 +765,56 @@ describe("Google Gemini", () => {
     expect(classifyFailure(message, Date.now())).toMatchObject({ kind: "limit", retryAfterMs: 34_000 });
   });
 });
+
+describe("thinking effort", () => {
+  const thinking = (api: WireApi, provider: string, overrides: Partial<ModelSpec> = {}) =>
+    request(api, {
+      provider,
+      model: model(api, overrides),
+      context: { ...userContext(), thinking: "medium" },
+    });
+
+  test("each wire carries the effort in its own field", () => {
+    expect(responsesBody(thinking("openai-responses", "openai", { id: "gpt-5.4" })).reasoning).toEqual({
+      effort: "medium",
+    });
+    expect(completionsBody(thinking("openai-completions", "openrouter")).reasoning).toEqual({
+      effort: "medium",
+    });
+    expect(geminiBody(thinking("google-generative-ai", "google", { id: "gemini-2.5-pro" }))).toMatchObject({
+      generationConfig: { thinkingConfig: { thinkingBudget: 4096 } },
+    });
+    expect(anthropicBody(thinking("anthropic-messages", "anthropic", { id: "claude-opus-5" }))).toMatchObject(
+      {
+        thinking: { type: "adaptive" },
+        output_config: { effort: "medium" },
+      },
+    );
+  });
+
+  test("an older Claude gets a token budget below its output limit", () => {
+    const body = anthropicBody(
+      thinking("anthropic-messages", "openrouter", {
+        id: "anthropic/claude-opus-4.1:batch",
+        maxTokens: 2048,
+      }),
+    );
+    expect(body.thinking).toEqual({ type: "enabled", budget_tokens: 2047 });
+    expect(body.max_tokens).toBe(2048);
+  });
+
+  test("an effort the destination does not accept is left out instead of failing the call", () => {
+    const pro = responsesBody(
+      request("openai-responses", {
+        provider: "openai",
+        model: model("openai-responses", { id: "gpt-5-pro" }),
+        context: { ...userContext(), thinking: "low" },
+      }),
+    );
+    expect(pro.reasoning).toBeUndefined();
+    expect(anthropicBody(thinking("anthropic-messages", "github-copilot")).thinking).toBeUndefined();
+    expect(
+      completionsBody(thinking("openai-completions", "openrouter", { reasoning: false })).reasoning,
+    ).toBeUndefined();
+  });
+});

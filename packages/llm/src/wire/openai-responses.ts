@@ -6,6 +6,7 @@
  * (`reasoning.encrypted_content`) and is replayed from the message's `thinkingSignature`.
  */
 import type { AssistantMessageEvent, Message } from "../messages.ts";
+import { thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
   json,

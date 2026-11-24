@@ -3,6 +3,7 @@
  * Claude models. Docs: https://docs.anthropic.com/en/api/messages-streaming
  */
 import type { AssistantMessageEvent, Message, Tool } from "../messages.ts";
+import { thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
   json,
