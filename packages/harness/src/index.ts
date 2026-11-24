@@ -16,7 +16,18 @@ export {
 } from "./engine.ts";
 export { JIRA_COMMENT_MAX_CHARS, type JiraAccess, type JiraIssueForAgent } from "./jira.ts";
 export { MEMORY_LIMITS, memoryTool } from "./memory.ts";
-export { findProfile, loadProfiles, type ProfileProblem } from "./profiles.ts";
+export {
+  findProfile,
+  formatProfile,
+  loadProfiles,
+  loadScope,
+  PROFILE_MAX_BYTES,
+  PROFILES_PER_FOLDER,
+  type ProfileProblem,
+  profileFileName,
+  profileFolder,
+  TOOL_NAMES,
+} from "./profiles.ts";
 export { runShell, type ShellResult } from "./shell.ts";
 export type {
   Advice,

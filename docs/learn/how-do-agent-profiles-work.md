@@ -2,8 +2,9 @@
 
 An **agent profile** is a saved way of working for cockpit's own agent: extra instructions plus a few
 settings (model, approval mode, thinking, which tools, how many model calls a turn may make, an advisor
-and a prewalk model). You pick one in the composer's **Profile** chip; the next messages of that chat, or
-every turn of a cockpit run started with it, use it.
+and a prewalk model). You make one in Settings › Workspace › Agent profiles (or write its file by hand) and
+pick it in the composer's **Profile** chip; the next messages of that chat, or every turn of a cockpit run
+started with it, use it.
 
 ## 1. A profile is a Markdown file
 Profiles live in two folders:
@@ -52,15 +53,41 @@ When both folders hold a profile with the same name, the **project's wins**: a r
 ## 3. Listing them in the app
 The composer asks `agent_profiles_list { cwd }` whenever the chosen folder changes (after a short pause
 while you type). The service (`apps/service/src/profiles.ts`, `listProfiles`) makes the folder canonical
-like chats do, reads the profiles and answers `agent_profiles` to that window only. Members and the owner
-may ask (viewers cannot start chats or runs, so they have no use for it). Only the settings go over the
-wire: the instructions stay on the service. The store keeps the latest answer per folder; Settings ›
-Workspace › Agent profiles shows yours and the files with problems.
+like chats do, reads the profiles and answers `agent_profiles` to that window only: every profile with its
+instructions, the files with problems, and `tools`, the names a profile may list. Members and the owner
+may ask (viewers cannot start chats or runs, so they have no use for it). The store keeps the latest answer
+per folder.
 
 Picking a profile also sets the composer's approval mode and thinking from it, so you see what the turn
-will do and can still change them. "None" goes back to what this device prefers.
+will do and can still change them. "None" goes back to what this device prefers. The owner's picker ends
+with "Manage profiles…", which opens Settings › Workspace.
 
-## 4. Using one
+## 4. Making and changing them in the app
+Settings › Workspace › Agent profiles (`apps/desktop/src/ProfileSettings.tsx`) shows either **yours** or
+**a folder's own** profiles, and for the owner an editor: name, description, model, advisor and prewalk
+(any model of your accounts, or a typed `provider/model`), approvals, thinking, tool checkboxes (none
+checked means every tool), max calls, and the instructions.
+
+Saving sends `agent_profile_save { scope, cwd?, originalName?, profile }`; deleting sends
+`agent_profile_delete { scope, cwd?, name }`. Both are owner-only, because they write files on the
+service's computer. The service never takes a path from the app:
+
+1. The scope picks the folder: home for yours, the given folder (made canonical) for a folder's. Home
+   itself is refused as "a folder", because its agents folder is already yours.
+2. It reads that one folder (`loadScope`) and finds the profile being edited by its name. A new name that
+   another profile there already has is refused.
+3. `formatProfile` writes the file text, quoting values the parser would otherwise misread, then reads the
+   text back with the same parser and checks every field came back unchanged. So anything that would show
+   up as a problem (an unknown tool, `gpt-5` as a model, a value with both kinds of quote marks and a
+   ` #`) is refused with that reason instead of being saved.
+4. The file name comes from the name (`profileFileName`): lowercase letters, digits, `-` and `_`, so
+   `Code Reviewer` becomes `code-reviewer.md` and `../x` becomes `x.md` inside the agents folder. A
+   different profile's file with the same name is refused rather than overwritten.
+5. A rename writes the new file first and removes the old one only after that worked.
+
+The answer is a fresh `agent_profiles` for that folder, so the list on screen changes at once.
+
+## 5. Using one
 **In a chat**, the message carries `controls.profile` (a name). `ChatManager` (`apps/service/src/chats.ts`)
 looks the name up again in the chat's folder with `findProfile`, before anything else happens: an unknown
 name refuses the message with "No agent profile named … in this folder.", and a new chat is then not
@@ -74,7 +101,7 @@ the engine starts, and again whenever a released or restarted run resumes, it as
 run's extras; `RunProfiles.controls` hands back `approvals` (the profile's, or always-ask), `thinking` and
 the profile. So a run keeps the profile it started with even if the file changes later.
 
-## 5. What the loop does with it
+## 6. What the loop does with it
 `engine.ts` applies the turn's profile when the turn starts: its instructions join the system prompt, its
 `model` replaces the session's model for that turn, `tools` narrows the tool list (`ask` always stays),
 `maxCalls` caps the turn, and `advisor`/`prewalk` switch those features on (see "What does the advisor

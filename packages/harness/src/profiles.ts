@@ -8,7 +8,7 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { AgentProfileView } from "@cockpit/protocol";
+import { type AgentProfileSettings, AgentProfileView } from "@cockpit/protocol";
 import { skillTool } from "./context.ts";
 import { type DeviceAccess, deviceTools } from "./devices.ts";
 import { type JiraAccess, jiraTools } from "./jira.ts";
@@ -183,6 +183,67 @@ export function profileFrom(text: string, path: string, source: Source): AgentPr
   return { ...parsed.data, instructions: body };
 }
 
+/** A scalar as `formatProfile` writes it: plain when the parser reads it back unchanged, else quoted. */
+function formatValue(key: string, value: string): string {
+  if (/[\r\n]/.test(value)) throw new Error(`${key}: one line only.`);
+  const plain =
+    value !== "" &&
+    value === value.trim() &&
+    !/^["'#]/.test(value) &&
+    !/\s#/.test(value) &&
+    !(value.startsWith("[") && value.endsWith("]"));
+  if (plain) return value;
+  // The parser has no escapes: the quote mark must not occur inside the value.
+  const quote = !value.includes('"') ? '"' : !value.includes("'") ? "'" : undefined;
+  if (quote === undefined)
+    throw new Error(`${key}: a value with both kinds of quote marks cannot be written.`);
+  return `${quote}${value}${quote}`;
+}
+
+/**
+ * A profile's file text: the inverse of `profileFrom`. The text is read back before it is returned, so
+ * anything a saved file would show as a problem (an unknown tool, a bad model reference, a value the
+ * front matter cannot hold) throws here with the same reason instead.
+ */
+export function formatProfile(settings: AgentProfileSettings): string {
+  const instructions = settings.instructions.replace(/\r\n?/g, "\n").trim();
+  const lines = ["---"];
+  for (const key of Object.keys(KEYS) as (keyof typeof KEYS & keyof AgentProfileSettings)[]) {
+    const value = settings[key];
+    if (value === undefined) continue;
+    if (Array.isArray(value)) lines.push(`${key}: [${value.join(", ")}]`);
+    else lines.push(`${key}: ${formatValue(key, String(value))}`);
+  }
+  lines.push("---");
+  const text = `${lines.join("\n")}\n${instructions === "" ? "" : `\n${instructions}\n`}`;
+  const read: Record<string, unknown> = { ...profileFrom(text, profileFileName(settings.name), "user") };
+  const wanted: Record<string, unknown> = { ...settings, instructions };
+  for (const key of [...Object.keys(KEYS), "instructions"]) {
+    if (JSON.stringify(read[key]) !== JSON.stringify(wanted[key]))
+      throw new Error(`${key}: this value cannot be written as it is.`);
+  }
+  return text;
+}
+
+/** Names Windows keeps for devices; a file called `con.md` cannot be created there. */
+const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/;
+
+/**
+ * The file a profile called `name` is saved in: lowercase letters, digits, `-` and `_` only, so no name
+ * can reach outside the agents folder. Different names may share a file name; the caller checks.
+ */
+export function profileFileName(name: string): string {
+  const slug = name
+    .normalize("NFKD")
+    // Accents split off by NFKD go, so "Çevirmen" keeps its letters as "cevirmen".
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return `${slug === "" ? "profile" : RESERVED.test(slug) ? `${slug}-profile` : slug}.md`;
+}
+
 /** Every profile in one folder, by file name; a missing folder has none. */
 async function readFolder(
   folder: string,
@@ -224,6 +285,13 @@ async function readFolder(
     }
   }
   return profiles;
+}
+
+/** One scope's own profiles, in `<root>/.cockpit/agents`, with none hidden by the other scope. */
+export async function loadScope(root: string, source: Source): Promise<LoadedProfiles> {
+  const problems: ProfileProblem[] = [];
+  const profiles = await readFolder(profileFolder(resolve(root)), source, problems);
+  return { profiles, problems };
 }
 
 /**

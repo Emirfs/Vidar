@@ -1,23 +1,108 @@
 /**
- * Agent profiles on the service's side (F10): listing them for clients, turning a profile name in a chat's
- * or run's controls into the `TurnControls` the agent loop applies, and remembering a run's profile.
+ * Agent profiles on the service's side (F10): listing them for clients, writing and removing their files
+ * from the in-app editor, turning a profile name in a chat's or run's controls into the `TurnControls`
+ * the agent loop applies, and remembering a run's profile.
  */
-import { type AgentProfile, findProfile, loadProfiles, type TurnControls } from "@cockpit/harness";
-import type { AgentProfileView, ChatControls, EngineId } from "@cockpit/protocol";
+
+import { existsSync } from "node:fs";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import {
+  type AgentProfile,
+  findProfile,
+  formatProfile,
+  loadProfiles,
+  loadScope,
+  PROFILE_MAX_BYTES,
+  PROFILES_PER_FOLDER,
+  profileFileName,
+  profileFolder,
+  TOOL_NAMES,
+  type TurnControls,
+} from "@cockpit/harness";
+import type { AgentProfileScope, AgentProfileSettings, ChatControls, EngineId } from "@cockpit/protocol";
 import type { ServiceDatabase } from "./db.ts";
-import { resolveFolder } from "./projects.ts";
+import { pathKey, resolveFolder } from "./projects.ts";
 import { RequestError } from "./runs.ts";
 
-/** The `agent_profiles` answer for `cwd` (home when absent): settings only, the instructions stay here. */
+/** The `agent_profiles` answer for `cwd` (home when absent), with every tool name a profile may list. */
 export async function listProfiles(cwd: string | undefined, homeDir: string) {
   const folder = resolveFolder(cwd ?? homeDir);
   const { profiles, problems } = await loadProfiles(folder, homeDir);
-  return {
-    type: "agent_profiles" as const,
-    cwd: folder,
-    profiles: profiles.map(({ instructions: _instructions, ...view }): AgentProfileView => view),
-    problems,
-  };
+  return { type: "agent_profiles" as const, cwd: folder, profiles, problems, tools: [...TOOL_NAMES] };
+}
+
+/**
+ * The folder whose `.cockpit/agents` a scope means: home for the user's, the given folder for a project's.
+ * Home as a project would be the user's folder under another name, so it is refused.
+ */
+function scopeRoot(scope: AgentProfileScope, cwd: string | undefined, homeDir: string): string {
+  const home = resolveFolder(homeDir);
+  if (scope === "user") return home;
+  if (cwd === undefined) throw new RequestError("Choose the folder the profile belongs to.");
+  const root = resolveFolder(cwd);
+  if (pathKey(root) === pathKey(home))
+    throw new RequestError("Profiles in your home folder are yours: save it under Yours instead.");
+  return root;
+}
+
+/**
+ * Writes a profile's file in its scope and returns the folder to list again. Existing profiles are found
+ * by scope and name on disk, never by a path from the client; a rename writes the new file before it
+ * removes the old one.
+ */
+export async function saveProfile(
+  params: { scope: AgentProfileScope; cwd?: string; originalName?: string; profile: AgentProfileSettings },
+  homeDir: string,
+): Promise<string> {
+  const root = scopeRoot(params.scope, params.cwd, homeDir);
+  const { profiles } = await loadScope(root, params.scope);
+  const { name } = params.profile;
+  const original =
+    params.originalName === undefined ? undefined : profiles.find((p) => p.name === params.originalName);
+  if (params.originalName !== undefined && original === undefined)
+    throw new RequestError(
+      `No profile named ${params.originalName} here any more; it was renamed or deleted.`,
+    );
+  if (name !== params.originalName && profiles.some((p) => p.name === name))
+    throw new RequestError(`A profile named ${name} already exists here.`);
+
+  let text: string;
+  try {
+    text = formatProfile(params.profile);
+  } catch (error) {
+    throw new RequestError((error as Error).message);
+  }
+  if (Buffer.byteLength(text) > PROFILE_MAX_BYTES)
+    throw new RequestError(`The profile is larger than ${PROFILE_MAX_BYTES / 1024} KB.`);
+
+  const folder = profileFolder(root);
+  // An edit that keeps the name keeps its file, whatever that file is called.
+  const path = original?.name === name ? original.path : join(folder, profileFileName(name));
+  const replacing = original !== undefined && pathKey(original.path) === pathKey(path);
+  if (!replacing) {
+    if (existsSync(path))
+      throw new RequestError(`${basename(path)} already exists in ${folder}; choose another name.`);
+    const files = existsSync(folder) ? (await readdir(folder)).filter((f) => /\.md$/i.test(f)).length : 0;
+    if (files >= PROFILES_PER_FOLDER)
+      throw new RequestError(`${folder} already holds ${PROFILES_PER_FOLDER} profiles, as many as are read.`);
+  }
+  await mkdir(folder, { recursive: true });
+  await writeFile(path, text);
+  if (original !== undefined && !replacing) await rm(original.path, { force: true });
+  return root;
+}
+
+/** Removes a profile's file, found by scope and name; returns the folder to list again. */
+export async function deleteProfile(
+  params: { scope: AgentProfileScope; cwd?: string; name: string },
+  homeDir: string,
+): Promise<string> {
+  const root = scopeRoot(params.scope, params.cwd, homeDir);
+  const profile = (await loadScope(root, params.scope)).profiles.find((p) => p.name === params.name);
+  if (profile === undefined) throw new RequestError(`No profile named ${params.name} here.`);
+  await rm(profile.path, { force: true });
+  return root;
 }
 
 /** The profile `name` for the canonical folder `cwd`; refused when there is none. */

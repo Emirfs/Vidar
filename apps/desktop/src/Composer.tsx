@@ -13,6 +13,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MicIcon, PhoneIcon, SparkIcon, StopIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
+import { useNav } from "./nav.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { type Ack, type AgentProfiles, type Request, useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
@@ -241,9 +242,12 @@ function ControlPickers({
 /** How long the folder must stay as typed before its profiles are asked for. */
 const PROFILE_LIST_DELAY_MS = 300;
 
+/** The Profile picker's option that opens Settings › Workspace, where the owner edits profiles. */
+const MANAGE = "manage";
+
 /**
- * The agent profile for the next turns: "None" or one of the folder's profiles (Settings › Workspace says
- * where their files go). Files that are not valid profiles are listed, disabled, with why.
+ * The agent profile for the next turns: "None" or one of the folder's profiles. Files that are not valid
+ * profiles are listed, disabled, with why; the owner also gets "Manage profiles…" (Settings › Workspace).
  */
 function ProfilePicker({
   listed,
@@ -257,6 +261,9 @@ function ProfilePicker({
   profile: string | undefined;
   onPick: (profile: AgentProfileView | undefined) => void;
 }) {
+  const { workspace } = useStore();
+  const { open } = useNav();
+  const owner = (workspace?.team.me.role ?? "owner") === "owner";
   const profiles = listed?.profiles ?? [];
   const known = profiles.some((p) => p.name === profile);
   return (
@@ -267,12 +274,13 @@ function ProfilePicker({
       chipTitle="An agent profile: its instructions, model, tools and limits for this conversation"
       placeholder="Search profiles"
       emptyMessage={problem ?? "No profile matches."}
-      current={profile ?? ""}
+      current={profile === undefined ? "none" : `profile:${profile}`}
       options={(query) => {
+        // Every id is prefixed, so no profile name can be taken for another option.
         const list: PickerOption[] = [
-          { id: "", label: "None", hint: "The agent as it is", group: "Profiles" },
+          { id: "none", label: "None", hint: "The agent as it is", group: "Profiles" },
           ...profiles.map((p) => ({
-            id: p.name,
+            id: `profile:${p.name}`,
             label: p.name,
             hint: p.description ?? (p.source === "project" ? "This folder's" : "Yours"),
             group: "Profiles",
@@ -280,7 +288,7 @@ function ProfilePicker({
         ];
         if (profile !== undefined && !known)
           list.push({
-            id: profile,
+            id: `profile:${profile}`,
             label: profile,
             hint: "Not in this folder",
             group: "Chosen",
@@ -294,9 +302,20 @@ function ProfilePicker({
             group: "Files with problems",
             disabled: true,
           });
-        return list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
+        const shown = list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
+        if (owner)
+          shown.push({
+            id: MANAGE,
+            label: "Manage profiles…",
+            hint: "Settings › Workspace",
+            group: "Settings",
+          });
+        return shown;
       }}
-      onPick={({ id }) => onPick(profiles.find((p) => p.name === id))}
+      onPick={({ id }) => {
+        if (id === MANAGE) open({ page: "workspace" }, "here");
+        else onPick(profiles.find((p) => `profile:${p.name}` === id));
+      }}
     />
   );
 }

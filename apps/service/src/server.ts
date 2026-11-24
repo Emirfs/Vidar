@@ -35,7 +35,7 @@ import { Layouts } from "./layouts.ts";
 import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { Memories } from "./memory.ts";
-import { listProfiles, RunProfiles } from "./profiles.ts";
+import { deleteProfile, listProfiles, RunProfiles, saveProfile } from "./profiles.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
 import { QuickActions } from "./quick-actions.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
@@ -737,6 +737,13 @@ export function startService({
         return undefined;
       case "agent_profiles_list":
         send(ws, await listProfiles(request.cwd, homeDir));
+        return undefined;
+      // The editor sees its change at once: the folder's fresh list goes to this client.
+      case "agent_profile_save":
+        send(ws, await listProfiles(await saveProfile(request, homeDir), homeDir));
+        return undefined;
+      case "agent_profile_delete":
+        send(ws, await listProfiles(await deleteProfile(request, homeDir), homeDir));
         return undefined;
       case "layout_snapshot_restore":
         layouts.restoreSnapshot(actor.userId, request.snapshotId);

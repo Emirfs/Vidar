@@ -4843,3 +4843,47 @@ h1 {
   border-radius: var(--radius-control);
   font: 12.5px / 1.5 var(--font-mono);
 }
+
+.profile-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.profile-scope input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.profile-editor {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-card);
+}
+
+.profile-editor-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px 12px;
+}
+
+.profile-format {
+  margin-top: 12px;
+}
+
+.profile-format summary {
+  cursor: pointer;
+}
+
+.profile-format p {
+  margin: 8px 0 0;
+}

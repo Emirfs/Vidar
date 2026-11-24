@@ -486,14 +486,14 @@ transient retry is shown by service tests only, not yet by a real provider failu
 
 ## Built: F10 Agent profiles and memory (exit demo pending)
 
-Protocol v22, no schema change (memories and run profiles live in `ui_state`). Still to show with a real
+Protocol v23, no schema change (memories and run profiles live in `ui_state`). Still to show with a real
 account: a chat on a user profile, a note kept across a compaction, an advisor blocker in a real run, and a
 prewalk run with two models in the ledger.
 
 1. ✓ Agent profiles: Markdown with strict front matter in `<folder>/.cockpit/agents` and
-   `~/.cockpit/agents` (model, approvals, thinking, tools, maxCalls, advisor, prewalk); Profile chip in the
-   composer for chats and cockpit runs; Settings › Workspace lists them with problems. Learn note "How do
-   agent profiles work?".
+   `~/.cockpit/agents` (model, approvals, thinking, tools, maxCalls, advisor, prewalk), created, edited and
+   deleted in Settings › Workspace (added at the user's request: no files by hand); Profile chip in the
+   composer for chats and cockpit runs, with "Manage profiles…". Learn note "How do agent profiles work?".
 2. ✓ Context notes: the `notes` tool's notebook stays in the system prompt and survives compaction and
    restarts.
 3. ✓ Rewind: the `rewind` tool folds the turn's exploration into a report. Learn note "How does the agent

@@ -4,7 +4,15 @@
  * and every frame is parsed with them on arrival.
  */
 import { z } from "zod";
-import { AgentProfilesList, AgentProfilesMessage, MemoryClear, MemoryDelete, MemoryView } from "./agents.ts";
+import {
+  AgentProfileDelete,
+  AgentProfileSave,
+  AgentProfilesList,
+  AgentProfilesMessage,
+  MemoryClear,
+  MemoryDelete,
+  MemoryView,
+} from "./agents.ts";
 import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
 import {
   HelperView,
@@ -88,7 +96,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -512,6 +520,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   LayoutSnapshotRestore,
   StatusWidgetSet,
   AgentProfilesList,
+  AgentProfileSave,
+  AgentProfileDelete,
   MemoryDelete,
   MemoryClear,
 ]);

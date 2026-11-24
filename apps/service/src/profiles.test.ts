@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
@@ -52,17 +60,18 @@ test("agent_profiles_list answers the asking client with the folder's and the us
   const answer = await c.next("agent_profiles");
   expect(answer.cwd).toBe(folder);
   expect(answer.profiles).toEqual([
-    { name: "mine", source: "user", path: join(dir, ".cockpit", "agents", "mine.md") },
+    { name: "mine", source: "user", path: join(dir, ".cockpit", "agents", "mine.md"), instructions: "Mine." },
     {
       name: "reviewer",
       description: "Reviews",
       approvals: "write",
       source: "project",
       path: join(folder, ".cockpit", "agents", "reviewer.md"),
+      instructions: "Secret instructions.",
     },
   ]);
-  // Only the settings travel; the instructions stay on the service.
-  expect(JSON.stringify(answer)).not.toContain("Secret instructions");
+  expect(answer.tools).toContain("read");
+  expect(answer.tools).toContain("memory");
   expect(answer.problems).toEqual([
     { path: join(dir, ".cockpit", "agents", "broken.md"), error: expect.stringContaining("approvals") },
   ]);
@@ -70,6 +79,144 @@ test("agent_profiles_list answers the asking client with the folder's and the us
   // Without a folder: home, where only the user's profiles are.
   await c.request({ type: "agent_profiles_list" });
   expect((await c.next("agent_profiles")).profiles.map((p) => p.name)).toEqual(["mine"]);
+  c.close();
+});
+
+test("the owner saves, renames and deletes profiles from the app, and a saved one reaches the model", async () => {
+  const c = await client();
+  const agents = join(dir, ".cockpit", "agents");
+
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      profile: {
+        name: "Code Reviewer",
+        approvals: "write",
+        tools: ["read", "grep"],
+        instructions: "Be a pirate.",
+      },
+    }),
+  ).toMatchObject({ ok: true });
+  const saved = await c.next("agent_profiles");
+  expect(saved.cwd).toBe(dir);
+  expect(saved.profiles).toEqual([
+    {
+      name: "Code Reviewer",
+      approvals: "write",
+      tools: ["read", "grep"],
+      source: "user",
+      path: join(agents, "code-reviewer.md"),
+      instructions: "Be a pirate.",
+    },
+  ]);
+
+  // A second profile of that name, or one the file format would refuse, is not written.
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      profile: { name: "Code Reviewer", instructions: "" },
+    }),
+  ).toMatchObject({ ok: false, error: "A profile named Code Reviewer already exists here." });
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      profile: { name: "x", tools: ["Read"], instructions: "" },
+    }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining('no tool named "Read"') });
+
+  // A chat in any folder can use it.
+  const chatId = (
+    await c.request({
+      type: "chat_create",
+      model: "fake/echo-1",
+      cwd: folder,
+      text: "hi",
+      controls: { approvals: "write", profile: "Code Reviewer" },
+    })
+  ).createdId;
+  await c.next("chat_message", (m) => m.chatId === chatId && m.message.role === "assistant");
+  expect(calls[0]?.context.systemPrompt).toContain("Be a pirate.");
+
+  // A rename writes the new file and removes the old one.
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      originalName: "Code Reviewer",
+      profile: { name: "reviewer", instructions: "Be brief." },
+    }),
+  ).toMatchObject({ ok: true });
+  expect((await c.next("agent_profiles")).profiles.map((p) => [p.name, p.instructions])).toEqual([
+    ["reviewer", "Be brief."],
+  ]);
+  expect(readdirSync(agents)).toEqual(["reviewer.md"]);
+
+  // A name that looks like a path stays inside the agents folder.
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "user",
+      profile: { name: "../x", instructions: "" },
+    }),
+  ).toMatchObject({ ok: true });
+  expect((await c.next("agent_profiles")).profiles.map((p) => p.path)).toEqual([
+    join(agents, "x.md"),
+    join(agents, "reviewer.md"),
+  ]);
+  expect(existsSync(join(dir, ".cockpit", "x.md"))).toBe(false);
+
+  expect(await c.request({ type: "agent_profile_delete", scope: "user", name: "reviewer" })).toMatchObject({
+    ok: true,
+  });
+  expect((await c.next("agent_profiles")).profiles.map((p) => p.name)).toEqual(["../x"]);
+  expect(await c.request({ type: "agent_profile_delete", scope: "user", name: "reviewer" })).toMatchObject({
+    ok: false,
+    error: "No profile named reviewer here.",
+  });
+  c.close();
+});
+
+test("a folder's profile is saved in that folder and hides the user's of the same name", async () => {
+  const c = await client();
+  await c.request({
+    type: "agent_profile_save",
+    scope: "user",
+    profile: { name: "helper", instructions: "Mine." },
+  });
+  await c.next("agent_profiles");
+
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "project",
+      profile: { name: "helper", instructions: "" },
+    }),
+  ).toMatchObject({ ok: false, error: "Choose the folder the profile belongs to." });
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "project",
+      cwd: dir,
+      profile: { name: "helper", instructions: "" },
+    }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("save it under Yours") });
+  expect(
+    await c.request({
+      type: "agent_profile_save",
+      scope: "project",
+      cwd: folder,
+      profile: { name: "helper", instructions: "The folder's." },
+    }),
+  ).toMatchObject({ ok: true });
+  const listed = await c.next("agent_profiles");
+  expect(listed.cwd).toBe(folder);
+  expect(listed.profiles.map((p) => [p.name, p.source, p.instructions])).toEqual([
+    ["helper", "project", "The folder's."],
+  ]);
+  expect(existsSync(join(folder, ".cockpit", "agents", "helper.md"))).toBe(true);
   c.close();
 });
 

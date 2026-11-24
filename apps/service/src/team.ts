@@ -160,6 +160,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   jira_draft_comment: "owner",
   // It runs a command on this computer every interval.
   status_widget_set: "owner",
+  // They write and remove files on this computer, in any folder.
+  agent_profile_save: "owner",
+  agent_profile_delete: "owner",
 };
 
 /** Requests taken only from the computer's own app, with what a device is told instead. */

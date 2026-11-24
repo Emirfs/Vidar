@@ -2,7 +2,16 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findProfile, loadProfiles, PROFILE_MAX_BYTES, TOOL_NAMES } from "./profiles.ts";
+import type { AgentProfileSettings } from "@cockpit/protocol";
+import {
+  findProfile,
+  formatProfile,
+  loadProfiles,
+  PROFILE_MAX_BYTES,
+  profileFileName,
+  profileFrom,
+  TOOL_NAMES,
+} from "./profiles.ts";
 
 let home: string;
 let project: string;
@@ -176,6 +185,60 @@ test("end-of-line comments are dropped outside quotes, and a value in brackets i
 test("profiles may name every tool the engine can offer", () => {
   for (const name of ["read", "edit", "shell", "ask", "task", "memory", "notes", "device_list", "jira_issue"])
     expect(TOOL_NAMES).toContain(name);
+});
+
+test("formatProfile writes what the parser reads back, field for field", () => {
+  const settings: AgentProfileSettings[] = [
+    {
+      name: "Code Reviewer",
+      description: '[WIP] checks # signs and "doubles"',
+      model: "anthropic/claude-sonnet-4-5",
+      approvals: "always-ask",
+      thinking: "high",
+      tools: ["read", "grep", "glob"],
+      maxCalls: 40,
+      advisor: "openai/gpt-5",
+      prewalk: "local/qwen3:8b",
+      instructions: "First line.\r\n\n# A heading, not a comment\n---\n- not a list item\n  indented",
+    },
+    { name: "#hash", description: " padded ", tools: [], instructions: "" },
+    { name: "[list]", description: "", instructions: "x" },
+    { name: '"quoted"', description: "a # b", instructions: "" },
+  ];
+  for (const profile of settings) {
+    const text = formatProfile(profile);
+    const read = profileFrom(text, profileFileName(profile.name), "user");
+    expect(read).toEqual({
+      ...profile,
+      instructions: profile.instructions.replace(/\r\n/g, "\n").trim(),
+      source: "user",
+      path: profileFileName(profile.name),
+    });
+  }
+  expect(formatProfile(settings[0] as AgentProfileSettings)).toStartWith(
+    "---\nname: Code Reviewer\ndescription: '[WIP] checks",
+  );
+});
+
+test("formatProfile refuses what a saved file would show as a problem", () => {
+  expect(() => formatProfile({ name: "a", tools: ["Read"], instructions: "" })).toThrow(
+    'no tool named "Read"',
+  );
+  expect(() => formatProfile({ name: "a", model: "gpt-5", instructions: "" })).toThrow("model");
+  expect(() => formatProfile({ name: "a", description: "two\nlines", instructions: "" })).toThrow(
+    "description: one line only.",
+  );
+  expect(() => formatProfile({ name: "a", description: `it's "both" # x`, instructions: "" })).toThrow(
+    "both kinds of quote marks",
+  );
+});
+
+test("a profile's file name keeps to safe characters", () => {
+  expect(profileFileName("Code Reviewer")).toBe("code-reviewer.md");
+  expect(profileFileName("../../etc/passwd")).toBe("etc-passwd.md");
+  expect(profileFileName("Çevirmen")).toBe("cevirmen.md");
+  expect(profileFileName("CON")).toBe("con-profile.md");
+  expect(profileFileName("***")).toBe("profile.md");
 });
 
 test("a project profile hides the user's of the same name; in the home folder the user's are read once", async () => {
