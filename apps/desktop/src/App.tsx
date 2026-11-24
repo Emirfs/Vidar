@@ -16,6 +16,7 @@ import { ConversationList } from "./Conversations.tsx";
 import { requestAddDevice, showDeviceError } from "./DevicesPage.tsx";
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
+import { FileDrop } from "./FileDrop.tsx";
 import {
   BoardIcon,
   ChipIcon,
@@ -534,6 +535,16 @@ function Shell() {
             openView({ page: "devices" }, here);
           }),
       });
+    if (owner && workspace && workspace.jira.state !== "off")
+      list.push({
+        id: "jira-sync",
+        title: "Sync Jira now",
+        run: () =>
+          void request({ type: "jira_sync" }).then((ack) => {
+            // The palette has closed; Settings › Jira shows why the sync failed.
+            if (!ack.ok) openView({ page: "jira" }, here);
+          }),
+      });
     if (panes.some((leaf) => leaf.view.page === "doc"))
       list.push({ id: "reload-docs", title: "Reload documents", run: reloadDocs });
     if (workspace?.team.me.role !== "viewer")
@@ -545,13 +556,19 @@ function Shell() {
         title: `Mark the inbox read (${unreadIds.length})`,
         run: () => void request({ type: "inbox_read", itemIds: unreadIds, read: true }),
       });
-    for (const { task, runs: taskRuns } of workspace?.tasks ?? []) {
+    for (const { task, runs: taskRuns, jira } of workspace?.tasks ?? []) {
       const working = taskRuns.some((r) => isBusy(r.status));
       list.push({
         id: `task-open-${task.id}`,
         title: `Open task: ${task.title} (${TASK_STATUS_LABEL[task.status]})`,
         run: () => openView({ page: "task", taskId: task.id }, here),
       });
+      if (jira)
+        list.push({
+          id: `task-jira-${task.id}`,
+          title: `Open in Jira: ${jira.key} ${task.title}`,
+          run: () => void request({ type: "open_external", url: jira.url }),
+        });
       if (!working && task.status !== "done")
         list.push({
           id: `task-start-${task.id}`,
@@ -942,6 +959,7 @@ function Shell() {
             onClose={() => setAccountDialog(undefined)}
           />
         )}
+        <FileDrop />
       </div>
     </NavContext.Provider>
   );

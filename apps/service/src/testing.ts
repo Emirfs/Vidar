@@ -2,6 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Engine, RunSink, RunStart } from "@cockpit/engines";
+import { createCockpitEngine } from "@cockpit/harness";
 import type { Account, AssistantMessage, CallRequest, Llm, ModelCall } from "@cockpit/llm";
 import { memorySecretStore } from "@cockpit/llm";
 import { PROTOCOL_VERSION, type RunEvent, type ServiceMessage } from "@cockpit/protocol";
@@ -21,7 +22,8 @@ export const hello = { type: "hello", protocolVersion: PROTOCOL_VERSION, client:
 
 /**
  * A service on `db` with the fake engines and model, home in `dir`, and a ledger that reads logs from
- * `dir/claude` and `dir/omp`.
+ * `dir/claude` and `dir/omp`. `cockpitEngine` adds cockpit's own engine on the fake model, asking the
+ * service for each run's extras like `main.ts` does.
  */
 export function startTestService(
   db: ServiceDatabase,
@@ -29,11 +31,12 @@ export function startTestService(
   model: FakeModel,
   options: Pick<
     ServiceOptions,
-    "telegram" | "whatsapp" | "voice" | "remote" | "machines" | "devices" | "runs"
+    "telegram" | "whatsapp" | "voice" | "remote" | "machines" | "devices" | "runs" | "jira"
   > & {
     secrets?: ServiceOptions["secrets"];
     /** Where the fake engines record every start, resumes included. */
     starts?: RunStart[];
+    cockpitEngine?: boolean;
   } = {},
 ): { service: RunningService; ledger: Ledger } {
   const accounts = fakeLlm(model);
@@ -41,14 +44,20 @@ export function startTestService(
     { kind: "claude-code", root: join(dir, "claude") },
     { kind: "omp", root: join(dir, "omp") },
   ]);
+  const llm = ledger.meter(accounts);
+  let started: RunningService | undefined;
   const service = startService({
     port: 0,
     db,
     version: "0.0.0-test",
-    engines: [fakeEngine(options.starts), askingEngine(options.starts)],
+    engines: [
+      fakeEngine(options.starts),
+      askingEngine(options.starts),
+      ...(options.cockpitEngine ? [createCockpitEngine(llm, (run) => started?.runExtras(run) ?? {})] : []),
+    ],
     ...(options.runs ? { runs: options.runs } : {}),
     projectRoots: [],
-    llm: ledger.meter(accounts),
+    llm,
     homeDir: dir,
     ledger,
     secrets: options.secrets ?? memorySecretStore(),
@@ -59,9 +68,11 @@ export function startTestService(
     remote: options.remote ?? { tunnels: { cloudflared: null, tailscale: null } },
     ...(options.machines ? { machines: options.machines } : {}),
     ...(options.devices ? { devices: options.devices } : {}),
+    ...(options.jira ? { jira: options.jira } : {}),
     // Without stubs, voice finds nothing: no real PowerShell, ffmpeg or whisper runs in a test.
     voice: options.voice ?? { platform: "linux", which: () => null },
   });
+  started = service;
   return { service, ledger };
 }
 

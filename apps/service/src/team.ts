@@ -130,6 +130,20 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   device_rename: "owner",
   device_command: "owner",
   device_chat: "owner",
+  // Jira is the owner's account: its token, its name on every comment and transition (ADR 0019).
+  jira_connect: "owner",
+  jira_import_token_file: "owner",
+  jira_test: "owner",
+  jira_remove: "owner",
+  jira_sync: "owner",
+  jira_set_interval: "owner",
+  jira_project_folder: "owner",
+  jira_issue: "owner",
+  jira_comment: "owner",
+  jira_transitions: "owner",
+  jira_move: "owner",
+  jira_transition: "owner",
+  jira_draft_comment: "owner",
 };
 
 /** Requests taken only from the computer's own app, with what a device is told instead. */
@@ -147,6 +161,8 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   worker_leave: "Workers are managed only from the computer cockpit runs on.",
   // It reads a file of this computer by its path.
   device_import: "Device files are imported only from the computer cockpit runs on.",
+  // It reads the token file of this computer.
+  jira_import_token_file: "The Jira token file is imported only from the computer cockpit runs on.",
 };
 
 /** Engines that use this computer's own logins rather than cockpit's accounts. */

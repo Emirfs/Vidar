@@ -1,4 +1,4 @@
-import type { Engine, RunHandle, RunResume, RunSink } from "@cockpit/engines";
+import type { Engine, RunHandle, RunResume, RunSink, RunStart } from "@cockpit/engines";
 import type {
   Account,
   AssistantMessage,
@@ -25,6 +25,7 @@ import {
 import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./context.ts";
 import { closeOpenToolCalls, plainAssistant, toModelMessages } from "./conversation.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
+import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { ToolError } from "./paths.ts";
 import { chatPrompt, helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
@@ -59,6 +60,8 @@ export interface AgentStart {
   history?: readonly Message[];
   /** The user's ESP devices, offered to the session's own agent through the device_* tools. */
   devices?: DeviceAccess;
+  /** The user's Jira issues, offered through jira_issue and jira_comment (ADR 0019). */
+  jira?: JiraAccess;
   /** Added to the system prompt, e.g. which device a device's chat is about. */
   context?: string;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
@@ -520,6 +523,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     tools: [
       ...TOOLS,
       ...(session.devices ? deviceTools(session.devices) : []),
+      ...(session.jira ? jiraTools(session.jira) : []),
       todo.tool,
       askTool(askQuestion),
       taskTool(runHelper),
@@ -552,6 +556,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         main.system = [
           base,
           ...(session.devices ? DEVICE_RULES : []),
+          ...(session.jira ? JIRA_RULES : []),
           ...(session.context ? ["", session.context] : []),
         ].join("\n");
       }
@@ -678,7 +683,11 @@ function resumedHistory(resume: RunResume | undefined): Message[] {
   return toModelMessages(resume.transcript.map((message) => ({ ...message, at })));
 }
 
-export function createCockpitEngine(llm: Llm): Engine {
+/** What a run of the cockpit engine gets beyond its folder and model, decided by the service per run. */
+export type RunExtras = Pick<AgentStart, "jira">;
+
+/** `extras` is asked once per run, as it starts (a resumed run too); the service uses it for Jira's tools. */
+export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExtras): Engine {
   return {
     id: "cockpit",
     label: "cockpit",
@@ -696,6 +705,7 @@ export function createCockpitEngine(llm: Llm): Engine {
           prompt: run.prompt,
           history: resumedHistory(run.resume),
           turns: run.resume?.turns ?? 0,
+          ...extras?.(run),
         },
         {
           emit: (event) => sink.emit(event),

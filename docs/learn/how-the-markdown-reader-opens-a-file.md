@@ -24,6 +24,37 @@ the new text when you come back to its window.
 
 You can also open a file by hand: Ctrl+K, "Open a Markdown file…", type a path (`~` is your home folder).
 
+## Dragging files onto the window
+Drag one or more `.md` or `.markdown` files from Explorer onto cockpit: while they hover, the window shows
+"Drop Markdown files to open them"; let go and each opens in a tab, like a double-click. Other files are
+skipped with a short note at the bottom of the window.
+
+This takes a detour, because two things are in the way:
+
+- **Tauri's own file drop is off** (`dragDropEnabled: false`). On Windows it would take every drag away
+  from the page, and cockpit needs the page's drag and drop: board cards, conversations dragged onto panes
+  and the tab bar.
+- **A page never learns a dropped file's path.** It gets a `File` it can read, not where the file lives,
+  and the reader needs the path (the service reads the file, and Reload reads it again).
+
+WebView2, the browser engine inside the Windows app, has a way through: the page may hand `File` objects
+to the program hosting it, and the program sees each one with its path.
+
+1. **The page catches file drags.** `apps/desktop/src/FileDrop.tsx` listens on the window before anything
+   else does (capture phase) and acts only when the drag carries files. Internal drags never do, so they
+   reach the board and the panes untouched.
+2. **It hands the Markdown files over.** On the drop it calls
+   `chrome.webview.postMessageWithAdditionalObjects("cockpit:files-dropped", files)`.
+3. **The shell reads the paths.** `accept_dropped_files` in `src-tauri/src/lib.rs` listens to WebView2's
+   web messages. It takes only that exact message from cockpit's own page (`http://tauri.localhost`, or the
+   dev server), reads each file's path, keeps the existing `.md`/`.markdown` files, and puts them in the
+   same list a double-click fills, with the same `open-files` nudge. From there it is step 4 above.
+
+Why a string message: Tauri listens to the same WebView2 messages for its own calls and is asked first.
+Its listener fails on anything that is not a string, and WebView2 then stops asking the rest, so an object
+would never reach cockpit's listener. With a string, Tauri tries to read it as one of its calls, cannot,
+and writes one `JSON error` line to the page's developer console; that line is harmless and expected.
+
 ## Reading the file
 The UI has no file access of its own; everything goes through the service, like the rest of cockpit:
 

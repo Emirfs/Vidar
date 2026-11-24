@@ -57,6 +57,8 @@ export function useMenu() {
       const box = event.currentTarget.getBoundingClientRect();
       show({ x: box.left, y: box.bottom + 4 }, entries);
     },
+    /** Opens a menu at a point read earlier, e.g. once a request about a dropped card has answered. */
+    at: (point: { x: number; y: number }, entries: MenuEntry[]) => show(point, entries),
   };
 }
 

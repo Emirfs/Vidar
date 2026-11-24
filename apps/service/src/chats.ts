@@ -35,8 +35,8 @@ export interface ChatListener {
   changed(): void;
 }
 
-/** What a chat's agent gets beyond the folder and model: the owner's devices, a device chat's context. */
-export type ChatExtras = Pick<ChatStart, "devices" | "context">;
+/** What a chat's agent gets beyond the folder and model: the owner's devices and Jira, a device chat's context. */
+export type ChatExtras = Pick<ChatStart, "devices" | "jira" | "context">;
 
 /**
  * A chat whose agent is alive in this service: from its first message after the service started until
@@ -359,6 +359,7 @@ export class ChatManager {
             : [],
         ),
         ...(extras.devices ? { devices: extras.devices } : {}),
+        ...(extras.jira ? { jira: extras.jira } : {}),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {

@@ -9,6 +9,7 @@ import {
   AutopilotIcon,
   FolderIcon,
   GatewayIcon,
+  JiraIcon,
   KeyIcon,
   RemoteIcon,
   SpendIcon,
@@ -16,7 +17,15 @@ import {
 } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
 
-export type SettingsPage = "accounts" | "gateways" | "schedules" | "projects" | "spend" | "remote" | "team";
+export type SettingsPage =
+  | "accounts"
+  | "gateways"
+  | "jira"
+  | "schedules"
+  | "projects"
+  | "spend"
+  | "remote"
+  | "team";
 
 export interface SettingsSection {
   page: SettingsPage;
@@ -41,6 +50,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: "Telegram & WhatsApp",
     description: "Answer approvals and chat with cockpit from your messaging apps",
     icon: <GatewayIcon />,
+    ownerOnly: true,
+  },
+  {
+    page: "jira",
+    label: "Jira",
+    description: "Issues assigned to you, as tasks on the board",
+    icon: <JiraIcon />,
     ownerOnly: true,
   },
   {

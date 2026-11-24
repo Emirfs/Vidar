@@ -1,7 +1,8 @@
 import { hostname } from "node:os";
 import { join } from "node:path";
-import type { Engine } from "@cockpit/engines";
+import type { Engine, RunStart } from "@cockpit/engines";
 import type { WhatsAppLink, WhatsAppLinkEvents } from "@cockpit/gateways";
+import type { RunExtras } from "@cockpit/harness";
 import type { Llm, SecretStore } from "@cockpit/llm";
 import {
   type Ack,
@@ -9,6 +10,7 @@ import {
   type ClientRequest,
   type EngineInfo,
   type GatewayId,
+  JIRA_DEFAULT_INTERVAL_MINUTES,
   type MachineInfo,
   OWNER_USER_ID,
   PROTOCOL_VERSION,
@@ -28,6 +30,7 @@ import { readDoc, readDocAsset } from "./docs.ts";
 import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp-devices.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
+import { JiraManager, type JiraManagerOptions } from "./jira.ts";
 import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
@@ -75,12 +78,19 @@ export interface ServiceOptions {
   runs?: RunManagerOptions;
   /** Brokers and watchdog timing for ESP devices (tests use a local fake broker and short times). */
   devices?: DeviceManagerOptions;
+  /** Where `jira_import_token_file` reads and how long a Jira request may take (tests). */
+  jira?: JiraManagerOptions;
 }
 
 export interface RunningService {
   readonly port: number;
   /** Stops every live run, then the server. */
   stop(): Promise<void>;
+  /**
+   * What a cockpit-engine run gets beyond its folder and model: the Jira tools for the owner's runs while
+   * Jira is connected, aimed at the issue of the run's task. `createCockpitEngine` asks it as a run starts.
+   */
+  runExtras(run: RunStart): RunExtras;
 }
 
 /** What each WebSocket carries, on either listener. */
@@ -138,6 +148,7 @@ export function startService({
   machines: machinesOptions,
   devices: devicesOptions,
   runs: runsOptions,
+  jira: jiraOptions,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   let greetedClients = 0;
@@ -221,6 +232,9 @@ export function startService({
       machines: owner ? machines.view(actor.local) : { list: [] },
       worker: owner ? worker.view() : { state: "off" },
       devices: owner ? espDevices.view() : { list: [], brokers: [] },
+      jira: owner
+        ? jira.view()
+        : { state: "off", intervalMinutes: JIRA_DEFAULT_INTERVAL_MINUTES, projectFolders: {}, projects: [] },
     };
   };
   const logins = new LoginRelay(llm);
@@ -398,13 +412,14 @@ export function startService({
     },
     homeDir,
     () => forwardByDefault,
-    // Devices are the owner's: only the owner's chats get the device tools, once a device exists.
+    // Devices and Jira are the owner's: only the owner's chats get their tools, once they are set up.
     (row) => {
-      if (row.ownerUserId !== OWNER_USER_ID || espDevices.count === 0) return {};
-      const device = espDevices.deviceOfChat(row.id);
+      if (row.ownerUserId !== OWNER_USER_ID) return {};
+      const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
       return {
-        devices: espDevices.access(),
+        ...(espDevices.count === 0 ? {} : { devices: espDevices.access() }),
         ...(device ? { context: espDevices.chatContext(device.id) } : {}),
+        ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
       };
     },
   );
@@ -428,6 +443,28 @@ export function startService({
     { changed: publishState },
     homeDir,
   );
+
+  /** Jira Cloud (ADR 0019): the owner's connection, synced into Jira tasks on the board. */
+  const jira = new JiraManager({
+    db,
+    secrets,
+    tasks,
+    homeDir,
+    // The model of the owner's latest chat, else of the latest cockpit run that called one (a run's summary
+    // names the model without its provider, so its `model` event says which).
+    lastModel: () => {
+      const chat = db.listChats(1, OWNER_USER_ID)[0];
+      if (chat) return { model: chat.model, ...(chat.accountId ? { accountId: chat.accountId } : {}) };
+      for (const run of runs.summaries()) {
+        if (run.engine !== "cockpit") continue;
+        const used = db.listEvents(run.id).find((stored) => stored.event.kind === "model")?.event;
+        if (used?.kind === "model") return { model: `${used.provider}/${used.model}` };
+      }
+      return undefined;
+    },
+    changed: publishState,
+    ...(jiraOptions ? { options: jiraOptions } : {}),
+  });
 
   const scheduler = new Scheduler(
     db,
@@ -828,6 +865,42 @@ export function startService({
         return startDeviceChat(request.deviceId);
       case "device_command":
         return { reply: await espDevices.command(request.deviceId, request.cmd) };
+      case "jira_connect":
+        await jira.connect(request);
+        return undefined;
+      case "jira_import_token_file":
+        await jira.importTokenFile(request.site);
+        return undefined;
+      case "jira_test":
+        return { text: await jira.test() };
+      case "jira_remove":
+        await jira.remove();
+        return undefined;
+      case "jira_sync":
+        await jira.sync();
+        return undefined;
+      case "jira_set_interval":
+        jira.setInterval(request.intervalMinutes);
+        return undefined;
+      case "jira_project_folder":
+        jira.setProjectFolder(request.project, request.folder);
+        return undefined;
+      case "jira_issue":
+        return { jiraIssue: await jira.issue(request.taskId) };
+      case "jira_comment":
+        await jira.comment(request.taskId, request.text);
+        return undefined;
+      case "jira_transitions":
+        return { transitions: await jira.transitions(request.taskId) };
+      case "jira_move": {
+        const transitions = await jira.move(request.taskId, request.status);
+        return transitions ? { transitions } : undefined;
+      }
+      case "jira_transition":
+        await jira.transition(request.taskId, request.transitionId);
+        return undefined;
+      case "jira_draft_comment":
+        return jira.draftComment(request.taskId);
     }
   };
 
@@ -952,9 +1025,14 @@ export function startService({
   void whatsapp.start();
   void worker.start();
   void espDevices.start();
+  void jira.start();
 
   return {
     port: server.port ?? port,
+    runExtras: (run) =>
+      jira.connected && runs.ownerOf(run.runId) === OWNER_USER_ID
+        ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
+        : {},
     stop: async () => {
       logins.cancelAll();
       calls.stopAll();
@@ -962,6 +1040,7 @@ export function startService({
       voice.stop();
       machines.stop();
       espDevices.stop();
+      jira.stop();
       await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
       await Promise.all([remote.stop(), server.stop(true)]);

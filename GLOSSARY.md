@@ -44,6 +44,14 @@ _Avoid_: execution, trigger (a trigger is what makes it fire)
 The list of things waiting for the user: task results, schedule results, approvals and questions not answered yet, budget alerts. Each item is unread until opened or marked read, and stays until archived; an answered approval leaves by itself.
 _Avoid_: notifications, feed
 
+**Jira task**:
+A task that mirrors a Jira issue assigned to the owner, kept in step by the sync. Jira owns its title, description, priority and status; its folder, engine, model and labels are cockpit's. It shows the issue key as a chip and stays on the board, marked "no longer assigned", once the issue leaves the synced scope (ADR 0019).
+_Avoid_: ticket, Jira card, issue (the issue is Jira's; the task is cockpit's copy)
+
+**Transition**:
+A move Jira allows from an issue's current status to another ("Start progress", "Resolve"). A Jira task changes status only through one; dropping it on a column applies the one transition into that column, asks when there are several, and refuses when there is none.
+_Avoid_: status change, workflow step
+
 ## Agents
 
 **Engine**:

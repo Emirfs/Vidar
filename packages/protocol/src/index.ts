@@ -25,6 +25,24 @@ import {
   WhatsAppView,
   WhisperModel,
 } from "./gateways.ts";
+import {
+  JiraCommentAdd,
+  JiraConnect,
+  JiraDraftComment,
+  JiraImportTokenFile,
+  JiraIssueDetail,
+  JiraIssueOpen,
+  JiraMove,
+  JiraProjectFolder,
+  JiraRemove,
+  JiraSetInterval,
+  JiraSync,
+  JiraTest,
+  JiraTransition,
+  JiraTransitionApply,
+  JiraTransitionsList,
+  JiraView,
+} from "./jira.ts";
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
@@ -38,6 +56,7 @@ import { InvitedRole, TeamView } from "./team.ts";
 export * from "./chats.ts";
 export * from "./devices.ts";
 export * from "./gateways.ts";
+export * from "./jira.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
 export * from "./machines.ts";
@@ -48,7 +67,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -446,6 +465,19 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceRename,
   DeviceCommand,
   DeviceChat,
+  JiraConnect,
+  JiraImportTokenFile,
+  JiraTest,
+  JiraRemove,
+  JiraSync,
+  JiraSetInterval,
+  JiraProjectFolder,
+  JiraIssueOpen,
+  JiraCommentAdd,
+  JiraMove,
+  JiraTransitionApply,
+  JiraTransitionsList,
+  JiraDraftComment,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -494,9 +526,9 @@ export const AckMessage = z.object({
   id: z.string(),
   ok: z.boolean(),
   error: z.string().optional(),
-  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start` and `team_invite`: the id of what was created. */
+  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start`, `team_invite` and `jira_draft_comment`: the id of what was created. */
   createdId: z.string().optional(),
-  /** Set by `voice_transcribe` and `voice_test`: what was heard. */
+  /** Set by `voice_transcribe` and `voice_test`: what was heard; by `jira_test`: who Jira says the account is. */
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */
   audio: z.object({ mime: z.string(), data: z.string() }).optional(),
@@ -510,6 +542,13 @@ export const AckMessage = z.object({
   deviceIds: z.array(z.string()).optional(),
   /** Set by `device_command`: what the board answered. */
   reply: z.record(z.string(), z.unknown()).optional(),
+  /** Set by `jira_issue`: the issue as Jira has it now. */
+  jiraIssue: JiraIssueDetail.optional(),
+  /**
+   * Set by `jira_transitions` (every transition allowed now) and by `jira_move` when several transitions
+   * lead into the column (nothing moved yet: pick one).
+   */
+  transitions: z.array(JiraTransition).optional(),
 });
 export type Ack = z.infer<typeof AckMessage>;
 
@@ -634,6 +673,8 @@ export const WorkspaceState = z.object({
   worker: WorkerLinkView,
   /** ESP devices and the broker connections that reach them; the owner's only. */
   devices: DevicesView,
+  /** The Jira connection; the owner's only (others get `off`). */
+  jira: JiraView,
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 

@@ -393,3 +393,60 @@ reached again, and found the boxed run view uglier than chats.
 7. ✓ Checked in a browser against a throwaway copy of the service's data: the run view in both themes, a
    narrow split, and an old `done` run reading "Ready" with its composer. Sending a resumed turn against a
    real engine was not part of that check (its network was blocked); the tests cover resume per engine.
+
+## Built: Jira on the board (added at the user's request; real-Jira demo pending)
+
+The Board connects to Jira Cloud: the issues assigned to the owner come in as tasks, the owner comments and
+moves them through Jira's transitions from cockpit, and cockpit's agent reads an issue and proposes a
+comment that is posted only after approval. A Jira task works in its project's folder, so the agent writes
+from what the repository holds. Checked against a local fake Jira server (tests and a browser walk-through
+on a throwaway service); not yet against the user's real Jira site.
+
+Design decision: Jira Cloud's REST API v3 with the owner's API token in the credential store, polling every
+few minutes instead of webhooks, Jira owning the fields it has, and approval for every comment the agent
+writes (ADR 0019). Protocol v19, schema v16 (`jira_issues`, `task_runs.quiet`).
+
+1. ✓ `JiraClient` and `JiraManager` (`apps/service/src/jira.ts`): REST over `fetch` (no new dependency),
+   Basic auth, redirects refused, errors that never carry the token; connect after `/myself` answered,
+   import of `~/.jira_token.txt` (local app only), test, disconnect; sync on start, every N minutes (5 by
+   default) and on demand, with Jira's page tokens.
+2. ✓ Each issue mirrored as a task (`jira_issues`, `TaskView.jira`): title, description (ADF → Markdown,
+   `adf.ts`), priority and status from Jira; folder from the project's default folder; the column follows
+   Jira's status category only when it changes; issues that leave the scope stay, "no longer assigned".
+3. ✓ Writing back: comments (Markdown → ADF), `jira_move` (one transition applied, several offered, none
+   refused with what Jira offers), `jira_transition`, `jira_transitions`, `jira_issue` (description and
+   every comment, live).
+4. ✓ Agent tools for cockpit's own engine (`packages/harness/src/jira.ts`): `jira_issue`, `jira_comment`
+   (always approved, the approval shows the exact text, also on Telegram); owner's runs and chats only,
+   keys limited to the synced scope; a Jira task's run uses its issue, a resumed run too. "Draft a comment
+   with AI" starts such a run in the task's folder; it is a quiet task run (`task_runs.quiet`): continuable
+   like any run, but none of its turns moves the card or blocks Start. Claude Code and omp get no Jira tools.
+5. ✓ Desktop: Settings › Jira (connect, import, test, disconnect, status, last sync, interval, project
+   folders); Board key chips with issue type and priority, a Jira only / Local only filter, a Sync button,
+   drag and drop through transitions with a picker; task page with the Jira description and comments, a
+   comment composer, the transition menu, Mark done, Open in Jira and Draft a comment with AI; Jira-owned
+   fields read-only in the edit dialog; Ctrl+K "Sync Jira now" and "Open in Jira: <key>".
+6. ✓ Tests against `FakeJira` (`apps/service/src/testing-jira.ts`): sync creates and updates tasks, column
+   mapping, ADF ↔ Markdown, one/several/no transitions, comments only after approval, the token never in
+   frames, the database or the logs, the token file import.
+7. ✓ ADR 0019; learn note "How does the Board talk to Jira?".
+
+## Built: Dropping Markdown files on the window (added at the user's request; real Explorer drop pending)
+
+Checked on the development machine: a debug build of the shell (a temporary identifier, so the installed
+app's single instance was not involved) against a throwaway service on a copy of the database. Drops were
+driven inside the webview through the DevTools protocol (`Input.dispatchDragEvent` with real file paths):
+the overlay appeared while files hovered, an `.md` and an upper-case `.MARKDOWN` opened as tabs, a `.txt`
+was skipped with the note, dropping an open file again focused its tab, and an internal view drag (DOM drag
+events carrying cockpit's view type) onto a pane still split it. Still to show: a real drag from Explorer by
+hand, and a real internal drag in the built app.
+
+No protocol change.
+
+1. ✓ `apps/desktop/src/FileDrop.tsx`: capture-phase listeners that act only on drags carrying files, the
+   drop overlay, the skipped-files note; posts Markdown files with `postMessageWithAdditionalObjects`.
+   Inert outside the Windows desktop app.
+2. ✓ Desktop shell: a WebView2 `WebMessageReceived` listener (`accept_dropped_files`) that takes the
+   `cockpit:files-dropped` message from the app's own origin, reads each `ICoreWebView2File` path and
+   queues existing `.md`/`.markdown` files for `take_open_files`. Tauri's native drop stays off.
+3. ✓ Learn note "How does the Markdown reader open a file?" explains the drop path.

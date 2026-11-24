@@ -67,6 +67,7 @@ export function IconButton({
   children,
   className,
   pressed,
+  disabled,
   tipSide = "below",
 }: {
   label: string;
@@ -75,6 +76,7 @@ export function IconButton({
   children: ReactNode;
   className?: string;
   pressed?: boolean;
+  disabled?: boolean;
   tipSide?: "below" | "above" | "right";
 }) {
   return (
@@ -83,6 +85,7 @@ export function IconButton({
       className={className ? `icon-button ${className}` : "icon-button"}
       aria-label={label}
       aria-pressed={pressed}
+      disabled={disabled}
       onClick={onClick}
     >
       {children}

@@ -31,6 +31,8 @@ export function TaskDialog({
   const engines = machineId ? (machine?.info?.engines ?? []) : (workspace?.engines ?? []);
   const accounts = workspace?.accounts ?? [];
   const home = workspace?.homeDir;
+  /** A Jira task: Jira owns its title, description and status, and the service keeps them on save. */
+  const fromJira = Boolean(task && workspace?.tasks.find((t) => t.task.id === task.id)?.jira);
   const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? "");
   const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
@@ -129,6 +131,7 @@ export function TaskDialog({
             ref={titleRef}
             value={title}
             maxLength={200}
+            readOnly={fromJira}
             placeholder="e.g. Fix the login button on Safari"
             onChange={(event) => setTitle(event.target.value)}
           />
@@ -139,9 +142,11 @@ export function TaskDialog({
           <textarea
             value={description}
             rows={5}
+            readOnly={fromJira}
             placeholder="What the agent should know and do. The run's prompt is the title and this."
             onChange={(event) => setDescription(event.target.value)}
           />
+          {fromJira && <span className="field-hint">From Jira: change the title and description there.</span>}
         </label>
 
         <MachinePicker
@@ -250,7 +255,12 @@ export function TaskDialog({
         <div className="task-dialog-row">
           <label className="field">
             <span className="field-label">Column</span>
-            <select value={column} onChange={(event) => setColumn(event.target.value as Task["status"])}>
+            <select
+              value={column}
+              disabled={fromJira}
+              title={fromJira ? "Move a Jira task on the board or the task page" : undefined}
+              onChange={(event) => setColumn(event.target.value as Task["status"])}
+            >
               {TaskStatus.options.map((s) => (
                 <option key={s} value={s}>
                   {TASK_STATUS_LABEL[s]}
