@@ -96,7 +96,12 @@ export interface Tool {
   parameters: JsonObject;
 }
 
+/** How hard a reasoning model thinks; the protocol's `ThinkingEffort` lists the same values. */
+export type ThinkingEffort = "low" | "medium" | "high";
+
 export interface Context {
+  /** Sent only to models whose provider accepts this effort (`thinking.ts`); otherwise the call goes without. */
+  thinking?: ThinkingEffort;
   systemPrompt?: string;
   messages: Message[];
   tools?: Tool[];

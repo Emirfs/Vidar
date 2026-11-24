@@ -61,6 +61,7 @@ export const writeTool: HarnessTool = {
     }
     return {
       summary,
+      autoTarget: path,
       async run() {
         await mkdir(dirname(path), { recursive: true });
         await beforeWrite(path);

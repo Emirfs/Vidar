@@ -13,6 +13,8 @@ export interface ChatStart {
   chatId: string;
   /** Canonical absolute folder the chat's tools work in. */
   cwd: string;
+  /** The folder was chosen by the user, not the home fallback: YOLO turns may edit files in it. */
+  autoEdit?: boolean;
   /** `provider/modelId`. */
   model: string;
   accountId?: string;
@@ -36,6 +38,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       model: chat.model,
       accountId: chat.accountId,
       mode: "chat",
+      autoEdit: chat.autoEdit === true,
       history: toModelMessages(chat.history),
       ...(chat.devices ? { devices: chat.devices } : {}),
       ...(chat.jira ? { jira: chat.jira } : {}),

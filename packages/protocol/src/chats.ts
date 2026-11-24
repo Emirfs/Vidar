@@ -13,6 +13,16 @@ import { PendingApproval, PendingQuestion, RunEvent } from "./runs.ts";
 export const ChatStatus = z.enum(["idle", "working", "waiting"]);
 export type ChatStatus = z.infer<typeof ChatStatus>;
 
+export const ThinkingEffort = z.enum(["low", "medium", "high"]);
+export type ThinkingEffort = z.infer<typeof ThinkingEffort>;
+
+/** Applies to one submitted turn, never to gateway, voice or scheduled follow-ups. */
+export const ChatControls = z.object({
+  approvals: z.enum(["ask", "yolo"]),
+  thinking: ThinkingEffort.optional(),
+});
+export type ChatControls = z.infer<typeof ChatControls>;
+
 export const ChatSummary = z.object({
   id: z.string(),
   /** First line of the first message until the user renames it. */

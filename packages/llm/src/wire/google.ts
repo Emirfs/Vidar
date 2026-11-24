@@ -110,7 +110,10 @@ export function geminiBody(request: WireRequest): Record<string, unknown> {
           ],
         }
       : {}),
-    generationConfig: { maxOutputTokens: outputBudget(model, context) },
+    generationConfig: {
+      maxOutputTokens: outputBudget(model, context),
+      ...thinkingFields(request.provider, model, context.thinking, model.maxTokens),
+    },
   };
 }
 

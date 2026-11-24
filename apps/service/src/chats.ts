@@ -8,6 +8,7 @@ import {
 import type { Llm } from "@cockpit/llm";
 import {
   type ApprovalDecision,
+  type ChatControls,
   type ChatMessage,
   type ChatStatus,
   type ChatSummary,
@@ -109,6 +110,7 @@ export class ChatManager {
     model: string;
     accountId?: string;
     cwd?: string;
+    controls?: ChatControls;
     text?: string;
     ownerUserId?: string;
     forward?: boolean;
@@ -137,7 +139,7 @@ export class ChatManager {
     };
     this.db.insertChat(row);
     params.linked?.(row.id);
-    if (params.text) this.#ask(this.#start(row, params.context), params.text);
+    if (params.text) this.#ask(this.#start(row, params.context), params.text, params.controls);
     else this.listener.changed();
     return row.id;
   }
@@ -148,6 +150,7 @@ export class ChatManager {
     model?: string;
     accountId?: string;
     cwd?: string;
+    controls?: ChatControls;
   }): Promise<void> {
     let session = this.#sessions.get(params.chatId);
     if (session?.status === "waiting")
@@ -171,7 +174,7 @@ export class ChatManager {
       }
     }
     if (session) session.handle.setModel(row.model, row.accountId);
-    this.#ask(session ?? this.#start(row), params.text);
+    this.#ask(session ?? this.#start(row), params.text, params.controls);
   }
 
   answer(chatId: string, approvalId: string, decision: ApprovalDecision): void {
@@ -350,6 +353,7 @@ export class ChatManager {
       this.llm,
       {
         chatId: row.id,
+        autoEdit: pathKey(row.cwd) !== pathKey(resolveFolder(this.homeDir)),
         cwd: row.cwd,
         model: row.model,
         accountId: row.accountId,
@@ -375,10 +379,10 @@ export class ChatManager {
     return session;
   }
 
-  #ask(session: ChatSession, text: string): void {
+  #ask(session: ChatSession, text: string, controls?: ChatControls): void {
     const message = this.#append(session, "user", text);
     session.lastUser = { seq: message.seq, text };
-    session.handle.send(text);
+    session.handle.send(text, controls);
   }
 
   #append(

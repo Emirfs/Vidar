@@ -32,6 +32,8 @@ export interface PreparedCall {
   summary: string;
   /** Overrides the tool's `needsApproval` for this call: a tool whose calls differ (device commands). */
   needsApproval?: boolean;
+  /** The one existing-or-new project file this call writes; only such calls may skip approval in a YOLO turn. */
+  autoTarget?: string;
   run(): Promise<ToolOutcome>;
 }
 

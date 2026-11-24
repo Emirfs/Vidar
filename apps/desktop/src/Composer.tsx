@@ -2,6 +2,7 @@
  * The message box of every conversation: the start screen, a chat and an agent run. Text, voice input,
  * conversation settings and Send, which becomes Stop while the agent's turn is in progress.
  */
+import type { ChatControls, ThinkingEffort } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MicIcon, PhoneIcon, StopIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
@@ -12,6 +13,9 @@ import { useRecorder } from "./voice.ts";
 
 /** The model the last chat was started or continued with, offered first for a new chat. */
 export const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
+const APPROVALS_KEY = "cockpit.chatApprovals";
+const THINKING_KEY = "cockpit.chatThinking";
+const THINKING_LABEL: Record<ThinkingEffort, string> = { low: "Low", medium: "Medium", high: "High" };
 
 interface ModelChoice {
   model: string;
@@ -117,10 +121,66 @@ function ModelPicker({
   );
 }
 
+/** A chat's per-turn controls; the choice is remembered for the next chats on this device. */
+function ControlPickers({
+  levels,
+  thinking,
+  approvals,
+  onThinking,
+  onApprovals,
+}: {
+  levels: readonly ThinkingEffort[];
+  thinking: ThinkingEffort | undefined;
+  approvals: ChatControls["approvals"];
+  onThinking: (next: ThinkingEffort | undefined) => void;
+  onApprovals: (next: ChatControls["approvals"]) => void;
+}) {
+  return (
+    <>
+      {levels.length > 0 && (
+        <Picker
+          label="Thinking"
+          showLabel
+          chip={thinking ? THINKING_LABEL[thinking] : "Auto"}
+          placeholder="Search thinking levels"
+          current={thinking ?? ""}
+          options={(query) =>
+            [
+              { id: "", label: "Auto", hint: "The model's default", group: "Thinking" },
+              ...levels.map((level) => ({ id: level, label: THINKING_LABEL[level], group: "Thinking" })),
+            ].filter((o) => matchesQuery(o.label, query))
+          }
+          onPick={({ id }) => onThinking(levels.find((level) => level === id))}
+        />
+      )}
+      <Picker
+        label="Approvals"
+        showLabel
+        chip={approvals === "yolo" ? "YOLO" : "Ask"}
+        placeholder="Search approval modes"
+        current={approvals}
+        options={(query) =>
+          [
+            {
+              id: "yolo",
+              label: "YOLO",
+              hint: "Edits in the chosen folder run without asking",
+              group: "Approvals",
+            },
+            { id: "ask", label: "Ask", hint: "Every change waits for you", group: "Approvals" },
+          ].filter((o) => matchesQuery(`${o.label} ${o.hint}`, query))
+        }
+        onPick={({ id }) => onApprovals(id === "ask" ? "ask" : "yolo")}
+      />
+    </>
+  );
+}
+
 export function Composer({
   initialModel = "",
   initialAccountId = "",
   withModel = true,
+  withControls = false,
   busy = false,
   stop,
   modes,
@@ -146,11 +206,13 @@ export function Composer({
   /** Chips shown first in the bar, before the model, e.g. the folder. */
   leading?: ReactNode;
   placeholder: string;
-  /** Builds the request for the text and the chosen model and account; the composer clears on success. */
-  onSend: (text: string, model: string, accountId: string) => Request;
+  /** Builds the request for the text and the chosen model, account and controls; the composer clears on success. */
+  onSend: (text: string, model: string, accountId: string, controls: ChatControls) => Request;
   onSent?: (ack: Ack) => void;
   /** Starts a call with the agent (chats only). */
   onCall?: () => void;
+  /** Thinking and approval choices for the next turn (chats only). */
+  withControls?: boolean;
 }) {
   const { request, models, workspace } = useStore();
   const [text, setText] = useState("");
@@ -159,6 +221,10 @@ export function Composer({
   const accountId = choice?.accountId ?? initialAccountId;
   // Once the service reflects a choice, follow subsequent changes from other clients again.
   if (choice && choice.model === initialModel && choice.accountId === initialAccountId) setChoice(undefined);
+  const [approvals, setApprovals] = useState<ChatControls["approvals"]>(() =>
+    localStorage.getItem(APPROVALS_KEY) === "ask" ? "ask" : "yolo",
+  );
+  const [thinkingChoice, setThinkingChoice] = useState(() => localStorage.getItem(THINKING_KEY) ?? "");
   const textRef = useRef<HTMLTextAreaElement>(null);
   const recorder = useRecorder((heard) => {
     setText((now) => (now.trim() ? `${now.trimEnd()} ${heard}` : heard));
@@ -166,7 +232,7 @@ export function Composer({
   });
 
   const send = useAction(
-    () => request(onSend(text.trim(), model, accountId)),
+    () => request(onSend(text.trim(), model, accountId, controls)),
     (ack) => {
       setText((draft) => (draft === text ? "" : draft));
       if (withModel && model) localStorage.setItem(LAST_CHAT_MODEL_KEY, model);
@@ -185,6 +251,10 @@ export function Composer({
   }, [text]);
 
   const selectedModel = withModel ? models.find((m) => m.ref === model) : undefined;
+  const levels = selectedModel?.thinkingLevels ?? [];
+  // A level the newly picked model lacks falls back to Auto without forgetting the preference.
+  const thinking = levels.find((level) => level === thinkingChoice);
+  const controls: ChatControls = { approvals, ...(thinking ? { thinking } : {}) };
   const validChoice =
     !withModel ||
     (selectedModel &&
@@ -222,6 +292,22 @@ export function Composer({
       <div className="chat-composer-bar">
         {leading}
         {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
+        {withControls && (
+          <ControlPickers
+            levels={levels}
+            thinking={thinking}
+            approvals={approvals}
+            onThinking={(next) => {
+              setThinkingChoice(next ?? "");
+              if (next) localStorage.setItem(THINKING_KEY, next);
+              else localStorage.removeItem(THINKING_KEY);
+            }}
+            onApprovals={(next) => {
+              setApprovals(next);
+              localStorage.setItem(APPROVALS_KEY, next);
+            }}
+          />
+        )}
         {error && (
           <span className="inline-error" role="alert">
             {error}

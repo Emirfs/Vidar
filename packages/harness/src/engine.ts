@@ -9,7 +9,7 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from "@cockpit/llm";
-import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
+import type { ApprovalDecision, ChatControls, RunEvent, RunStatus } from "@cockpit/protocol";
 import { Checkpoints } from "./checkpoints.ts";
 import {
   COMPACT_AT,
@@ -25,6 +25,7 @@ import {
 import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./context.ts";
 import { closeOpenToolCalls, plainAssistant, toModelMessages } from "./conversation.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
+import { ordinaryProjectFile } from "./files/auto-edit.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { ToolError } from "./paths.ts";
 import { chatPrompt, helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
@@ -66,6 +67,8 @@ export interface AgentStart {
   context?: string;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
   turns?: number;
+  /** The folder was chosen for this session: YOLO turns may write ordinary files in it without asking. */
+  autoEdit?: boolean;
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -81,6 +84,8 @@ export interface AgentSink extends RunSink {
 }
 
 export interface AgentHandle extends Required<RunHandle> {
+  /** A message; `controls` apply to the turn it starts and nothing else. */
+  send(text: string, controls?: ChatControls): void;
   /**
    * Ends the current turn but keeps the session: open approvals and questions are denied, tools and the
    * model call stop, the part of the answer already written is kept, and the session goes back to idle.
@@ -136,7 +141,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let abort = new AbortController();
   const approvals = new Map<string, (decision: ApprovalDecision) => void>();
   const questions = new Map<string, (answer: string | undefined) => void>();
-  const inbox: string[] = [];
+  const inbox: { text: string; controls?: ChatControls }[] = [];
+  /** Controls of the turn being worked on; a message sent without them gets approvals and default thinking. */
+  let controls: ChatControls | undefined;
   /** Told to the model in front of the user's next message (e.g. that files were undone). */
   const notes: string[] = [];
   const { cwd } = session;
@@ -224,7 +231,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     try {
       const args: Record<string, unknown> = validateArguments(tool.definition, call);
       const prepared = await tool.prepare(args, toolContext);
-      if (prepared.needsApproval ?? tool.needsApproval) {
+      const autoApproved =
+        controls?.approvals === "yolo" &&
+        session.autoEdit === true &&
+        prepared.autoTarget !== undefined &&
+        (await ordinaryProjectFile(cwd, prepared.autoTarget));
+      if (!autoApproved && (prepared.needsApproval ?? tool.needsApproval)) {
         const decision = await askApproval(id, call, prepared.summary, agent);
         if (!decision.allow) {
           const reason = decision.message?.trim();
@@ -451,6 +463,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           systemPrompt: agent.system,
           messages: [...agent.messages],
           tools: agent.tools.map((tool) => tool.definition),
+          ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
         },
         live,
       );
@@ -560,8 +573,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           ...(session.context ? ["", session.context] : []),
         ].join("\n");
       }
-      for (let text = inbox.shift(); text !== undefined && !halted(); text = inbox.shift()) {
+      for (let next = inbox.shift(); next !== undefined && !halted(); next = inbox.shift()) {
         turn++;
+        controls = next.controls;
+        const { text } = next;
         const content = notes.length > 0 ? `${notes.splice(0).join("\n")}\n\n${text}` : text;
         // A turn stopped mid-tools (or a replayed history) may leave calls without results.
         main.messages = closeOpenToolCalls(main.messages);
@@ -593,15 +608,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   } else if (session.prompt === undefined) {
     setStatus("idle");
   } else {
-    inbox.push(session.prompt);
+    inbox.push({ text: session.prompt });
     setStatus("working");
     driving = drive();
   }
 
   return {
-    send(text) {
+    send(text, turnControls) {
       if (stopping || ended || !modelOk) return;
-      inbox.push(text);
+      inbox.push(turnControls === undefined ? { text } : { text, controls: turnControls });
       // While working the text waits in the inbox; the running drive picks it up after the turn.
       if (status === "idle") {
         setStatus("working");

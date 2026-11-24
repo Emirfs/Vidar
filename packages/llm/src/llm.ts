@@ -363,6 +363,7 @@ export function createLlm(deps: LlmDeps): Llm {
             name: m.name,
             contextWindow: m.contextWindow,
             reasoning: m.reasoning,
+            thinkingLevels: thinkingLevels(id, m),
           });
         }
       }

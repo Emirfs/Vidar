@@ -157,10 +157,14 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-function openChat(steps: (AssistantMessage | Hang)[], history: ChatHistoryItem[] = []) {
+function openChat(steps: (AssistantMessage | Hang)[], history: ChatHistoryItem[] = [], autoEdit = false) {
   const { llm, requests } = fakeLlm(steps);
   const store = chatStore();
-  const handle = startChat(llm, { chatId: "chat-1", cwd: folder, model: "faux/faux-1", history }, store.sink);
+  const handle = startChat(
+    llm,
+    { chatId: "chat-1", cwd: folder, model: "faux/faux-1", history, autoEdit },
+    store.sink,
+  );
   handles.push(handle);
   return { handle, store, requests };
 }
@@ -219,6 +223,47 @@ test("a write waits for the user's approval and happens only after allow", async
   if (checkpoint.kind !== "checkpoint") throw new Error("not a checkpoint");
   await handle.undo(checkpoint.checkpointId);
   expect(await stat(join(folder, "out.txt")).catch(() => undefined)).toBeUndefined();
+});
+
+test("a YOLO turn writes ordinary files in a chosen folder unasked; a hidden path still asks", async () => {
+  const { handle, store, requests } = openChat(
+    [
+      scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
+      scriptedAnswer(toolCallBlock("write", { path: ".env", content: "X=1\n" }, { id: "w2" })),
+      scriptedAnswer("Done."),
+    ],
+    [],
+    true,
+  );
+  handle.send("Write files", { approvals: "yolo", thinking: "high" });
+
+  const approval = await store.next("approval");
+  expect(approval).toMatchObject({ approvalId: "w2", tool: "write" });
+  expect(await readFile(join(folder, "out.txt"), "utf8")).toBe("beta\n");
+  expect(requests[0]?.context.thinking).toBe("high");
+  handle.answer("w2", { allow: false });
+  await store.idle(2);
+  expect(await stat(join(folder, ".env")).catch(() => undefined)).toBeUndefined();
+});
+
+test("YOLO asks in the home fallback folder, and a message without controls asks too", async () => {
+  const home = openChat([
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
+    scriptedAnswer("Stopped."),
+  ]);
+  home.handle.send("Write beta", { approvals: "yolo" });
+  expect(await home.store.next("approval")).toMatchObject({ approvalId: "w1" });
+  home.handle.answer("w1", { allow: false });
+  await home.store.idle(2);
+
+  const chosen = openChat(
+    [scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w2" }))],
+    [],
+    true,
+  );
+  chosen.handle.send("Write beta");
+  expect(await chosen.store.next("approval")).toMatchObject({ approvalId: "w2" });
+  expect(chosen.requests[0]?.context.thinking).toBeUndefined();
 });
 
 test("the stored history, tool calls included, replays to the model in the next session", async () => {

@@ -20,6 +20,14 @@ your last agent run worked on a project.
 The `ack` carries the new chat's id (`createdId`), and the window opens it. Later messages are
 `chat_send`; they can carry another `model`, `accountId` or `cwd`, which the chat keeps from then on.
 
+Both requests also carry `controls`, the composer's **Approvals** and **Thinking** choices. Unlike the
+model, they are not stored on the chat: they apply to the turn that message starts and nothing else.
+The window remembers the last choice in `localStorage`; Approvals starts as YOLO, Thinking as Auto.
+The Thinking picker appears only when the model list says the model accepts an effort
+(`ModelView.thinkingLevels`, from `packages/llm/src/thinking.ts`). Each wire puts it in its own field
+(`reasoning.effort`, Anthropic's `thinking`, Gemini's `thinkingConfig`) and leaves it out when the
+account that actually answers does not accept it, so a fallback never fails because of it.
+
 ## 2. One agent per chat
 `ChatManager` (`apps/service/src/chats.ts`) saves your message in `chat_messages` and hands it to the
 chat's **agent session**: `startChat` (`packages/harness/src/chat.ts`), which is the same loop as a run
@@ -39,6 +47,13 @@ model's context window.
 The agent's latest plan is pinned above the thread. A turn that changed files ends with a checkpoint
 card; *Undo changes of this turn* (`chat_undo`) puts the files back. The cards are the run view's own
 (`EventCard` in `RunView.tsx`).
+
+A **YOLO** turn skips the card for exactly one case: `write` or `edit` of an ordinary file in a folder
+the user chose (`autoEdit`, false for the home fallback). `runTool` in `engine.ts` checks the call's
+`autoTarget` with `ordinaryProjectFile` (`files/auto-edit.ts`): no links on the way, no hard links, no
+hidden (`.git`, `.env`) or Windows-special names. Everything else (`move`, `delete`, `shell`, device and
+Jira writes) still asks, and the checkpoint still lets you undo. Messages from gateways, calls or
+schedules carry no controls, so their turns always ask.
 
 Each tool call shows as one line, its name and main argument, that opens to show the output.
 

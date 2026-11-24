@@ -104,6 +104,7 @@ export function responsesBody(request: WireRequest): Record<string, unknown> {
     store: false,
     prompt_cache_key: request.sessionId.slice(0, 64),
     ...(model.reasoning ? { include: ["reasoning.encrypted_content"] } : {}),
+    ...thinkingFields(request.provider, model, context.thinking, model.maxTokens),
     ...(context.tools && context.tools.length > 0
       ? {
           tools: context.tools.map((tool) => ({

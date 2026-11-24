@@ -4,7 +4,7 @@
  * and every frame is parsed with them on arrival.
  */
 import { z } from "zod";
-import { ChatMessage, ChatSummary } from "./chats.ts";
+import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
 import {
   DeviceAdd,
   DeviceChat,
@@ -67,7 +67,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -187,6 +187,7 @@ export const ChatCreate = request("chat_create", {
   model: z.string().min(1),
   accountId: z.string().optional(),
   cwd: z.string().min(1).optional(),
+  controls: ChatControls.optional(),
   text: z.string().min(1),
 });
 /** The next message. `model`, `accountId` and `cwd` switch the chat to them from this message on. */
@@ -197,6 +198,7 @@ export const ChatSend = request("chat_send", {
   /** Empty string returns the chat to the provider's rotation. */
   accountId: z.string().optional(),
   cwd: z.string().min(1).optional(),
+  controls: ChatControls.optional(),
 });
 /** Ends the turn being worked on; the part of the answer written so far is kept. */
 export const ChatStop = request("chat_stop", { chatId: z.string() });
@@ -626,6 +628,7 @@ export const ModelView = z.object({
   name: z.string(),
   contextWindow: z.number().optional(),
   reasoning: z.boolean().optional(),
+  thinkingLevels: z.array(ThinkingEffort).optional(),
 });
 export type ModelView = z.infer<typeof ModelView>;
 

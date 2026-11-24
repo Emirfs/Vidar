@@ -6,11 +6,11 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { ModelSpec, WireApi } from "../catalog.ts";
 import { classifyFailure } from "../failures.ts";
 import type { AssistantMessage, AssistantMessageEvent, Context } from "../messages.ts";
-import { streamAnthropic } from "./anthropic.ts";
+import { anthropicBody, streamAnthropic } from "./anthropic.ts";
 import type { WireRequest } from "./common.ts";
-import { streamGemini } from "./google.ts";
-import { streamCompletions } from "./openai-completions.ts";
-import { streamResponses } from "./openai-responses.ts";
+import { geminiBody, streamGemini } from "./google.ts";
+import { completionsBody, streamCompletions } from "./openai-completions.ts";
+import { responsesBody, streamResponses } from "./openai-responses.ts";
 import { readSse } from "./sse.ts";
 
 interface Reply {

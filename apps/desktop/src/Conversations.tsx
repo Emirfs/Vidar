@@ -488,13 +488,15 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         busy={chat.status !== "idle"}
         stop={{ type: "chat_stop", chatId: chat.id }}
         leading={<FolderPicker value={folder} onChange={setFolder} />}
+        withControls
         placeholder="Reply…"
-        onSend={(text, model, accountId) => {
+        onSend={(text, model, accountId, controls) => {
           const cwd = folder.trim() || "~";
           return {
             type: "chat_send",
             chatId: chat.id,
             text,
+            controls,
             ...(model === chat.model ? {} : { model }),
             ...(accountId === (chat.accountId ?? "") ? {} : { accountId }),
             ...(cwd === folderLabel(chat.cwd, home) ? {} : { cwd }),
@@ -625,13 +627,15 @@ export function NewConversation() {
         withModel={usesModels}
         modes={<ModeChips mode={mode} onChange={setMode} />}
         leading={leading}
+        withControls={mode === "chat"}
         placeholder={mode === "chat" ? "Ask anything…" : "Describe the task…"}
-        onSend={(text, model, accountId): Request => {
+        onSend={(text, model, accountId, controls): Request => {
           return mode === "chat"
             ? {
                 type: "chat_create",
                 text,
                 model,
+                controls,
                 ...(chatFolder ? { cwd: chatFolder } : {}),
                 ...(accountId ? { accountId } : {}),
               }

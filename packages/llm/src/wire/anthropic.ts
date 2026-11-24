@@ -137,9 +137,11 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
   const lastSystem = system.at(-1);
   if (lastSystem) lastSystem.cache_control = CACHE;
 
+  const maxTokens = outputBudget(model, context);
   return {
     model: model.id,
-    max_tokens: outputBudget(model, context),
+    max_tokens: maxTokens,
+    ...thinkingFields(request.provider, model, context.thinking, maxTokens),
     stream: true,
     ...(system.length > 0 ? { system } : {}),
     messages: turns,

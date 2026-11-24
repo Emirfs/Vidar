@@ -105,6 +105,14 @@ _Avoid_: thread, conversation (as the feature's name), session
 A run's or chat's request for the user to allow an action before its agent continues.
 _Avoid_: permission prompt, confirmation
 
+**Approval mode**:
+A chat turn's choice between Ask (every change waits for an approval) and YOLO (write and edit of ordinary files in the chosen folder run without one; everything else still asks). Chosen in the composer per message.
+_Avoid_: auto mode, trust mode
+
+**Thinking**:
+How hard a reasoning model thinks in one chat turn: Auto (the model's default) or an effort the model accepts (low, medium, high).
+_Avoid_: reasoning budget (as the setting's name)
+
 **Raw drawer**:
 The opt-in panel that shows a run's raw process or terminal output.
 _Avoid_: terminal, console
