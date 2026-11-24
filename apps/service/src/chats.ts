@@ -19,6 +19,7 @@ import {
   type RunStatus,
 } from "@cockpit/protocol";
 import type { ChatMessageRow, ChatRow, ServiceDatabase } from "./db.ts";
+import { HelperTracker } from "./helpers.ts";
 import { pathKey, resolveFolder } from "./projects.ts";
 import { RequestError } from "./runs.ts";
 
@@ -59,6 +60,8 @@ interface ChatSession {
   questions: Map<string, PendingQuestion>;
   /** Checkpoints of this session not undone yet: only the live agent holds their files. */
   undoable: Set<string>;
+  /** Helper agents the chat's agent started with its `task` tool. */
+  helpers: HelperTracker;
 }
 
 /** Events that change what the chat list shows (pending approvals and questions, undoable checkpoints). */
@@ -211,6 +214,7 @@ export class ChatManager {
     const session = this.#sessions.get(chatId);
     if (!session || session.status === "idle") return;
     await session.handle.interrupt();
+    if (session.helpers.clear()) this.listener.changed();
     this.#append(session, "note", "Stopped.");
   }
 
@@ -294,6 +298,7 @@ export class ChatManager {
         pendingApprovals: session ? [...session.pending.values()] : [],
         pendingQuestions: session ? [...session.questions.values()] : [],
         undoable: session ? [...session.undoable] : [],
+        helpers: session ? session.helpers.list() : [],
       };
     });
   }
@@ -344,6 +349,7 @@ export class ChatManager {
       pending: new Map(),
       questions: new Map(),
       undoable: new Set(),
+      helpers: new HelperTracker(() => this.listener.changed()),
     };
     this.#sessions.set(row.id, session);
     // The handle is assigned before any agent callback can need it: the agent reports idle synchronously
@@ -408,13 +414,17 @@ export class ChatManager {
   /** What the agent reports, stored as the chat shows it. */
   #record(session: ChatSession, event: RunEvent): void {
     const { row } = session;
+    const at = new Date().toISOString();
+    const helpersChanged = session.helpers.event(event, at);
     switch (event.kind) {
       case "status":
         session.status = event.status;
+        if (event.status === "idle") session.helpers.endTurn(at);
         this.listener.status(row.id, event.status);
         // A failed agent is spent; the next message starts a new one with the stored conversation.
         if (event.status === "failed" && this.#sessions.get(row.id) === session) {
           this.#sessions.delete(row.id);
+          session.helpers.clear();
         }
         this.listener.changed();
         return;
@@ -464,7 +474,7 @@ export class ChatManager {
         break;
     }
     this.#append(session, "event", "", { event });
-    if (SUMMARY_EVENTS[event.kind]) this.listener.changed();
+    if (SUMMARY_EVENTS[event.kind] || helpersChanged) this.listener.changed();
   }
 
   /** What the model saw, stored so the conversation can be replayed after a restart. */

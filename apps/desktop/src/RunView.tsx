@@ -1,14 +1,18 @@
 import {
   type ChatSummary,
+  classifyFailure,
+  FAILURE_FIX,
+  type FailureClass,
   isBusy,
   type RunEvent,
+  type RunFailure,
   type RunSummary,
   type StoredRunEvent,
   type TodoItem,
 } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Composer } from "./Composer.tsx";
-import { MarkdownText } from "./markdown.tsx";
+import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { type Request, useStore } from "./store.tsx";
@@ -443,7 +447,7 @@ export function UserMessage({ text }: { text: string }) {
   );
 }
 
-/** The agent's answer as Markdown, without a box, with copy and read aloud under it on hover. */
+/** The agent's answer as Markdown, without a box, with copy, read aloud and save as PDF under it on hover. */
 export function AgentMessage({
   id,
   text,
@@ -456,8 +460,9 @@ export function AgentMessage({
   model?: string | undefined;
   speaker: Speaker;
 }) {
+  const answer = useRef<HTMLLIElement>(null);
   return (
-    <li className="chat-msg chat-msg-assistant">
+    <li ref={answer} className="chat-msg chat-msg-assistant">
       <MarkdownText text={text} />
       <div className="chat-msg-meta">
         {model && <span>{model}</span>}
@@ -475,6 +480,19 @@ export function AgentMessage({
           onClick={() => void speaker.speak(id, text)}
         >
           {speaker.playing === id ? "Stop reading" : speaker.loading === id ? "Preparing…" : "Read aloud"}
+        </button>
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            const markdown = answer.current?.querySelector<HTMLElement>(".markdown");
+            // The PDF is named after the answer's first line, its heading if it starts with one.
+            const first = text.split("\n").find((line) => line.trim() !== "") ?? "";
+            if (markdown)
+              void printMarkdown(markdown, first.replace(/^[#>*\s-]+/, "").slice(0, 60) || "Answer");
+          }}
+        >
+          Save as PDF
         </button>
       </div>
     </li>
@@ -558,7 +576,9 @@ function RunThread({
               </li>
             ) : null;
           case "status":
-            return event.detail && ["failed", "interrupted", "cancelled"].includes(event.status) ? (
+            // `working` with a detail is an automatic retry after a temporary failure.
+            return event.detail &&
+              ["failed", "interrupted", "cancelled", "working"].includes(event.status) ? (
               <li key={seq} className="timeline-note">
                 {event.detail}
               </li>
@@ -574,6 +594,44 @@ function RunThread({
         </li>
       )}
     </ol>
+  );
+}
+
+/** What each failure class is called next to the failure. */
+const FAILURE_LABEL: Record<FailureClass, string> = {
+  auth: "Sign-in problem",
+  limit: "Limit reached",
+  timeout: "Timed out",
+  provider: "Provider trouble",
+  runtime: "Engine problem",
+  agent: "Agent stopped",
+  other: "Failed",
+};
+
+/** The class of a chat's error and its usual fix, under the error row; chats keep no failure of their own. */
+export function FailureHint({ message }: { message: string }) {
+  const failureClass = classifyFailure(message);
+  return (
+    <span className="failure-hint">
+      <strong>{FAILURE_LABEL[failureClass]}</strong> · {FAILURE_FIX[failureClass]}
+    </span>
+  );
+}
+
+/** Above the composer while the run's last turn failed: what kind of failure, the usual fix, the retries. */
+function FailureBanner({ failure, retrying }: { failure: RunFailure; retrying: boolean }) {
+  const retries =
+    failure.retries === 0
+      ? undefined
+      : retrying
+        ? "Retrying once on its own…"
+        : `Retried ${failure.retries === 1 ? "once" : `${failure.retries} times`} on its own.`;
+  return (
+    <div className="failure-banner" role="status" data-class={failure.class}>
+      <strong className="failure-banner-class">{FAILURE_LABEL[failure.class]}</strong>
+      <span>{FAILURE_FIX[failure.class]}</span>
+      {retries && <span className="failure-banner-retries">{retries}</span>}
+    </div>
   );
 }
 
@@ -714,6 +772,7 @@ export function RunView({
             </ol>
           )}
         </ThreadScroll>
+        {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
         <Composer
           key={run.id}
           withModel={false}

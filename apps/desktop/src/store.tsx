@@ -88,6 +88,18 @@ function mergeBySeq<T extends { seq: number }>(current: readonly T[] | undefined
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
+/** Saves `value` as a JSON file through the web view's own download, like a link with `download`. */
+function downloadJson(fileName: string, value: unknown): void {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  // Characters Windows refuses in file names.
+  link.download = fileName.replace(/[<>:"/\\|?*\p{Cc}]/gu, "_");
+  link.click();
+  // Revoked once the download surely has the bytes; revoking at once can cancel it in some engines.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** Keeps one WebSocket to the service open, retrying with exponential backoff while it is down. */
 export function ServiceProvider({ children }: { children: ReactNode }) {
   const [connection, setConnection] = useState<Connection>({ state: "connecting" });
@@ -259,6 +271,12 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
                 message.event,
               ]),
             );
+            break;
+          case "layout_template":
+            downloadJson(`${message.name}.cockpit-layout.json`, {
+              name: message.name,
+              layout: message.layout,
+            });
             break;
         }
       };

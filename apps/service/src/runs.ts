@@ -1,22 +1,38 @@
 import type { Engine, RunHandle, RunResume, TranscriptMessage } from "@cockpit/engines";
 import {
   type ApprovalDecision,
+  classifyFailure,
   type EngineId,
   isBusy,
   OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
   type RunEvent,
+  type RunFailure,
   type RunSummary,
   type StoredRunEvent,
+  TRANSIENT_FAILURES,
 } from "@cockpit/protocol";
 import type { RunRow, ServiceDatabase } from "./db.ts";
+import { HelperTracker } from "./helpers.ts";
 import { projectFor, resolveFolder } from "./projects.ts";
 
 /** How many runs the workspace state lists: the newest ones up to this count. */
 const LISTED_RUNS = 50;
 /** How long a run's engine stays loaded once its turn is over; the next message after that resumes it. */
 export const RELEASE_AFTER_MS = 10 * 60_000;
+/** How long a transient failure waits before its automatic retry. */
+export const RETRY_AFTER_MS = 5_000;
+/** Automatic retries per user turn: one, so a failure that does not clear by itself reaches the user soon. */
+const MAX_RETRIES = 1;
+/**
+ * Starts the detail of the `working` status that marks an automatic retry. A worker's runs report their
+ * retries the same way, which is how the main service counts them.
+ */
+export const RETRY_NOTE = "Retrying once after a temporary failure: ";
+/** The follow-up an automatic retry sends: neutral, so the agent simply goes on. */
+export const RETRY_PROMPT =
+  "The last attempt stopped on a temporary error. Please continue where you left off.";
 
 /** A run whose engine is loaded: it works, waits, or was at rest for less than the release delay. */
 interface LoadedRun {
@@ -28,6 +44,14 @@ interface LoadedRun {
   /** Checkpoints the engine still holds. */
   undoable: Set<string>;
   release?: ReturnType<typeof setTimeout>;
+  /** Helper agents of cockpit's own engine (its `task` tool). */
+  helpers: HelperTracker;
+  /** Automatic retries of the current user turn. */
+  retries: number;
+  /** The last error since the agent's last message: what the turn failed with, if it ends now. */
+  turnError?: string;
+  /** An automatic retry waiting to start. */
+  retry?: ReturnType<typeof setTimeout>;
 }
 
 export interface RunListener {
@@ -67,6 +91,8 @@ export interface RunParams {
 export interface RunManagerOptions {
   /** How long an engine stays loaded after its turn (tests use a short one). */
   releaseAfterMs?: number;
+  /** How long a transient failure waits before it is retried (tests use a short one). */
+  retryAfterMs?: number;
 }
 
 /** The model a run from before ADR 0018 goes on with: the last one its engine reported. */
@@ -81,6 +107,35 @@ function legacyModel(row: RunRow, events: readonly StoredRunEvent[]): string | u
 }
 
 /**
+ * A run's failure read back from its last turn's events, for runs that ended before this service started:
+ * the same rule `#settle` follows. The retry prompt does not start a turn; the retry marks are its retries.
+ */
+function failureFrom(events: readonly StoredRunEvent[], failed: boolean): RunFailure | null {
+  let detail: string | undefined;
+  let lastError: string | undefined;
+  /** Something later than an error went on with the turn (an answer, a retry): that error no longer counts. */
+  let goneOn = false;
+  let retries = 0;
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]?.event;
+    if (event === undefined) continue;
+    if (event.kind === "message") {
+      if (event.role === "user" && event.text !== RETRY_PROMPT) break;
+      goneOn = true;
+    } else if (event.kind === "status" && event.detail?.startsWith(RETRY_NOTE)) {
+      retries++;
+      goneOn = true;
+    } else if (event.kind === "status" && event.status === "failed") {
+      detail ??= event.detail;
+    } else if (event.kind === "error" && !goneOn) {
+      lastError ??= event.message;
+    }
+  }
+  const message = detail ?? lastError ?? (failed ? "The turn failed." : undefined);
+  return message === undefined ? null : { class: classifyFailure(message), message, retries };
+}
+
+/**
  * Owns every run: starts and resumes engines, persists each event before forwarding it, and keeps the
  * summary (status, pending approvals, token totals) that the run list shows. A run never ends (ADR 0018):
  * its engine is released after a while at rest, on failure or when the service stops, and the next
@@ -90,6 +145,9 @@ export class RunManager {
   readonly #loaded = new Map<string, LoadedRun>();
   readonly #engines: Map<EngineId, Engine>;
   readonly #releaseAfterMs: number;
+  readonly #retryAfterMs: number;
+  /** Each run's last failure; null once known to have none (`#failureOf` reads older runs' back once). */
+  readonly #failures = new Map<string, RunFailure | null>();
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -104,6 +162,7 @@ export class RunManager {
   ) {
     this.#engines = new Map(engines.map((engine) => [engine.id, engine]));
     this.#releaseAfterMs = options.releaseAfterMs ?? RELEASE_AFTER_MS;
+    this.#retryAfterMs = options.retryAfterMs ?? RETRY_AFTER_MS;
   }
 
   start(params: RunParams): string {
@@ -160,25 +219,18 @@ export class RunManager {
       if (isBusy(loaded.row.status))
         throw new RequestError("The agent is still working; wait for it or stop the turn.");
       clearTimeout(loaded.release);
+      // A new turn: its failure and retries start over.
+      const failed = this.#failures.get(runId) != null;
+      this.#failures.set(runId, null);
+      loaded.retries = 0;
       this.#record(loaded, { kind: "message", role: "user", text });
       loaded.handle.send(text);
+      if (failed) this.listener.changed();
       return;
     }
     const row = this.db.getRun(runId);
     if (!row) throw new RequestError("This conversation no longer exists.");
-    const engine = this.#engineFor(row);
-    const events = this.db.listEvents(runId);
-    const transcript = events.flatMap(({ event }): TranscriptMessage[] =>
-      event.kind === "message" ? [{ role: event.role, text: event.text }] : [],
-    );
-    const resume: RunResume = {
-      ...(row.session === undefined ? {} : { session: row.session }),
-      context: this.db.listRunContext(runId),
-      transcript,
-      turns: transcript.filter((message) => message.role === "user").length,
-    };
-    const model = row.requestedModel ?? legacyModel(row, events);
-    this.#load(row, engine, text, events.at(-1)?.seq ?? 0, model, resume);
+    this.#resume(row, text, 0);
   }
 
   answer(runId: string, approvalId: string, decision: ApprovalDecision): void {
@@ -229,6 +281,9 @@ export class RunManager {
       return;
     }
     if (!isBusy(loaded.row.status)) return;
+    // A pending automatic retry must not fire while the engine stops (Claude Code may take seconds).
+    clearTimeout(loaded.retry);
+    loaded.retry = undefined;
     await loaded.handle.stop();
     if (this.#loaded.get(runId) !== loaded) return;
     // A forwarded run already reported the worker's own `cancelled`.
@@ -243,6 +298,8 @@ export class RunManager {
   async release(runId: string, detail = "The agent was released during this turn."): Promise<void> {
     const loaded = this.#loaded.get(runId);
     if (!loaded) return;
+    clearTimeout(loaded.retry);
+    loaded.retry = undefined;
     if (isBusy(loaded.row.status)) {
       // Recording `interrupted` unloads the run and stops its engine.
       this.#record(loaded, { kind: "status", status: "interrupted", detail });
@@ -268,14 +325,28 @@ export class RunManager {
       const { session: _s, requestedModel: _m, accountId: _a, ...row } = loaded?.row ?? stored;
       // Projects are folders on this computer; a worker's folders are its own.
       const projectId = row.machineId === undefined ? projectFor(row.cwd, projects)?.id : undefined;
+      const failure = this.#failureOf(row.id, row.status);
       return {
         ...row,
         ...(projectId === undefined ? {} : { projectId }),
         pendingApprovals: loaded ? [...loaded.pending.values()] : [],
         pendingQuestions: loaded ? [...loaded.questions.values()] : [],
         undoable: loaded ? [...loaded.undoable] : [],
+        helpers: loaded ? loaded.helpers.list() : [],
+        ...(failure === undefined ? {} : { failure }),
       };
     });
+  }
+
+  /** The run's last failure; a run that ended before this service started has it read from its events once. */
+  #failureOf(runId: string, status: RunSummary["status"]): RunFailure | undefined {
+    let failure = this.#failures.get(runId);
+    if (failure === undefined) {
+      const ended = status === "failed" || status === "idle" || status === "done";
+      failure = ended ? failureFrom(this.db.listEvents(runId), status === "failed") : null;
+      this.#failures.set(runId, failure);
+    }
+    return failure ?? undefined;
   }
 
   /** Who started a run, loaded or stored; undefined for an unknown id. */
@@ -319,7 +390,27 @@ export class RunManager {
     }
   }
 
-  /** Starts an engine for the run with `prompt` as its next turn and keeps it loaded. */
+  /** Starts a new engine for a stored run that goes on with `text`, as a released run resumes. */
+  #resume(row: RunRow, text: string, retries: number): void {
+    const engine = this.#engineFor(row);
+    const events = this.db.listEvents(row.id);
+    const transcript = events.flatMap(({ event }): TranscriptMessage[] =>
+      event.kind === "message" ? [{ role: event.role, text: event.text }] : [],
+    );
+    const resume: RunResume = {
+      ...(row.session === undefined ? {} : { session: row.session }),
+      context: this.db.listRunContext(row.id),
+      transcript,
+      turns: transcript.filter((message) => message.role === "user").length,
+    };
+    const model = row.requestedModel ?? legacyModel(row, events);
+    this.#load(row, engine, text, events.at(-1)?.seq ?? 0, model, resume, retries);
+  }
+
+  /**
+   * Starts an engine for the run with `prompt` as its next turn and keeps it loaded. `retries` is above 0
+   * only when an automatic retry goes on with the user's turn; otherwise a new turn starts without failure.
+   */
   #load(
     row: RunRow,
     engine: Engine,
@@ -327,6 +418,7 @@ export class RunManager {
     seq: number,
     model: string | undefined,
     resume?: RunResume,
+    retries = 0,
   ): void {
     const loaded: LoadedRun = {
       row,
@@ -335,7 +427,10 @@ export class RunManager {
       pending: new Map(),
       questions: new Map(),
       undoable: new Set(),
+      helpers: new HelperTracker(() => this.listener.changed()),
+      retries,
     };
+    if (retries === 0) this.#failures.set(row.id, null);
     this.#loaded.set(row.id, loaded);
     this.#record(loaded, { kind: "message", role: "user", text: prompt });
     // An engine released since may still report; only the loaded one may change the run.
@@ -351,7 +446,10 @@ export class RunManager {
       },
       {
         emit: (event) => {
-          if (current()) this.#record(loaded, event);
+          if (!current()) return;
+          if (event.kind === "status" && ["idle", "done", "failed"].includes(event.status))
+            this.#settle(loaded, event);
+          else this.#record(loaded, event);
         },
         raw: (line) => this.listener.raw(row.id, line),
         session: (ref) => {
@@ -370,13 +468,74 @@ export class RunManager {
     this.listener.changed();
   }
 
+  /**
+   * The engine ended its turn. A turn that failed, or whose last word was an error, keeps that as the run's
+   * failure; a transient one is retried once instead of ending, so tasks, schedules and gateways see one
+   * turn. A worker's run is not retried here: the worker retries it and reports so (`RETRY_NOTE`).
+   */
+  #settle(loaded: LoadedRun, event: RunEvent & { kind: "status" }): void {
+    const { row } = loaded;
+    const message =
+      event.status === "failed" ? (event.detail ?? loaded.turnError ?? "The turn failed.") : loaded.turnError;
+    if (message === undefined) {
+      this.#failures.set(row.id, null);
+      this.#record(loaded, event);
+      return;
+    }
+    const failureClass = classifyFailure(message);
+    const retry =
+      TRANSIENT_FAILURES[failureClass] && loaded.retries < MAX_RETRIES && row.machineId === undefined;
+    if (retry) loaded.retries++;
+    this.#failures.set(row.id, { class: failureClass, message, retries: loaded.retries });
+    if (!retry) {
+      this.#record(loaded, event);
+      return;
+    }
+    this.#record(loaded, { kind: "status", status: "working", detail: `${RETRY_NOTE}${message}` });
+    loaded.turnError = undefined;
+    loaded.pending.clear();
+    loaded.questions.clear();
+    loaded.helpers.endTurn(new Date().toISOString());
+    const spent = event.status === "failed";
+    loaded.retry = setTimeout(() => this.#retry(loaded, spent), this.#retryAfterMs);
+    loaded.retry.unref?.();
+  }
+
+  /** Goes on with the user's turn after a transient failure: on the same engine, or a new one if it failed. */
+  #retry(loaded: LoadedRun, spent: boolean): void {
+    loaded.retry = undefined;
+    if (this.#loaded.get(loaded.row.id) !== loaded) return;
+    if (!spent) {
+      this.#record(loaded, { kind: "message", role: "user", text: RETRY_PROMPT });
+      loaded.handle.send(RETRY_PROMPT);
+      return;
+    }
+    void loaded.handle.stop().catch(() => {});
+    loaded.helpers.clear();
+    try {
+      this.#resume(loaded.row, RETRY_PROMPT, loaded.retries);
+    } catch (error) {
+      // A timer has no caller to tell: the turn ends failed with the reason the retry could not start.
+      if (this.#loaded.get(loaded.row.id) !== loaded) return;
+      const detail = error instanceof Error ? error.message : String(error);
+      this.#failures.set(loaded.row.id, {
+        class: classifyFailure(detail),
+        message: detail,
+        retries: loaded.retries,
+      });
+      this.#record(loaded, { kind: "status", status: "failed", detail });
+    }
+  }
+
   /** Forgets the run's engine and stops it; the stored run stays. */
   #unload(loaded: LoadedRun): Promise<void> {
     if (this.#loaded.get(loaded.row.id) === loaded) this.#loaded.delete(loaded.row.id);
     clearTimeout(loaded.release);
+    clearTimeout(loaded.retry);
     loaded.pending.clear();
     loaded.questions.clear();
     loaded.undoable.clear();
+    loaded.helpers.clear();
     this.listener.changed();
     // Undefined only while the engine is still starting; `#load` stops it then.
     return loaded.handle === undefined ? Promise.resolve() : loaded.handle.stop().catch(() => {});
@@ -388,11 +547,29 @@ export class RunManager {
     const { row } = loaded;
     this.db.appendEvent(row.id, stored);
 
-    let summaryChanged = false;
+    let summaryChanged = row.engine === "cockpit" && loaded.helpers.event(event, at);
     switch (event.kind) {
       case "status":
         row.status = event.status;
         summaryChanged = true;
+        if (event.status === "idle" || event.status === "done") loaded.helpers.endTurn(at);
+        else if (!isBusy(event.status)) loaded.helpers.clear();
+        if (event.status === "cancelled" || event.status === "interrupted") this.#failures.set(row.id, null);
+        // A worker's run retried on the worker: counted here as its own retries would be.
+        if (row.machineId !== undefined && event.detail?.startsWith(RETRY_NOTE)) {
+          const message = event.detail.slice(RETRY_NOTE.length);
+          loaded.retries++;
+          loaded.turnError = undefined;
+          this.#failures.set(row.id, { class: classifyFailure(message), message, retries: loaded.retries });
+        }
+        break;
+      case "message":
+        // The agent answered, or a new prompt went in: earlier errors no longer end the turn.
+        loaded.turnError = undefined;
+        break;
+      case "error":
+        // A helper's errors go back to the agent that started it; only the main agent's can end the turn.
+        if (!loaded.helpers.owns(event.message)) loaded.turnError = event.message;
         break;
       case "approval":
         loaded.pending.set(event.approvalId, {

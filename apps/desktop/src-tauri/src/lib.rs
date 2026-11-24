@@ -173,6 +173,8 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(second_instance));
     builder
+        // Desktop notifications when a conversation needs the user (`apps/desktop/src/notify.ts`).
+        .plugin(tauri_plugin_notification::init())
         .manage(OpenFiles(Mutex::new(launched_with)))
         .invoke_handler(tauri::generate_handler![take_open_files])
         .setup(|app| {

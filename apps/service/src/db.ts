@@ -564,6 +564,10 @@ export interface ServiceDatabase {
    */
   getLayout(userId: string): Layout | undefined;
   setLayout(userId: string, layout: Layout): void;
+  /** Another UI value the service keeps under `key` in `ui_state` (JSON); undefined when absent. */
+  getUiValue(key: string): unknown;
+  setUiValue(key: string, value: unknown): void;
+  deleteUiValue(key: string): void;
   /** Writes usage records; a record with a known id replaces the old one. */
   recordUsage(records: readonly UserUsageRecord[]): void;
   /**
@@ -820,6 +824,9 @@ export function openDatabase(path: string): ServiceDatabase {
   const setUi = db.query(
     `INSERT INTO ui_state (workspace_id, key, value, updated_at) VALUES ($workspace, $key, $value, $at)
      ON CONFLICT(workspace_id, key) DO UPDATE SET value = $value, updated_at = $at`,
+  );
+  const deleteUi = db.query<unknown, [string, string]>(
+    "DELETE FROM ui_state WHERE workspace_id = ? AND key = ?",
   );
   const listChatMessages = db.query<
     {
@@ -1343,6 +1350,18 @@ export function openDatabase(path: string): ServiceDatabase {
         value: JSON.stringify(layout),
         at: new Date().toISOString(),
       }),
+    getUiValue: (key) => {
+      const row = getUi.get(PERSONAL_WORKSPACE, key);
+      return row ? JSON.parse(row.value) : undefined;
+    },
+    setUiValue: (key, value) =>
+      setUi.run({
+        workspace: PERSONAL_WORKSPACE,
+        key,
+        value: JSON.stringify(value),
+        at: new Date().toISOString(),
+      }),
+    deleteUiValue: (key) => deleteUi.run(PERSONAL_WORKSPACE, key),
     recordUsage: (records) =>
       db.transaction(() => {
         for (const r of records) {

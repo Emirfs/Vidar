@@ -2,9 +2,9 @@
  * The message box of every conversation: the start screen, a chat and an agent run. Text, voice input,
  * conversation settings and Send, which becomes Stop while the agent's turn is in progress.
  */
-import { ApprovalMode, type ChatControls, type ThinkingEffort } from "@cockpit/protocol";
+import { ApprovalMode, type ChatControls, type QuickAction, type ThinkingEffort } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { MicIcon, PhoneIcon, StopIcon } from "./icons.tsx";
+import { MicIcon, PhoneIcon, SparkIcon, StopIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
@@ -26,6 +26,61 @@ const APPROVAL_MODES: { id: ApprovalMode; label: string; hint: string }[] = [
 interface ModelChoice {
   model: string;
   accountId: string;
+}
+
+/** A composer on screen, as the palette reaches it. */
+interface ComposerTarget {
+  insert(text: string, send: boolean): void;
+}
+/** Composers on screen, the one focused last first. */
+const composers: ComposerTarget[] = [];
+/** A quick action asked for while no composer was on screen; the next one to appear takes it. */
+let waiting: { text: string; send: boolean } | undefined;
+
+/**
+ * Puts a quick action's text into the message box focused last, and sends it when `send` says so. Returns
+ * false when no message box is on screen; the text then waits for the next one (open a conversation).
+ */
+export function insertIntoComposer(text: string, send: boolean): boolean {
+  const target = composers[0];
+  if (target) {
+    target.insert(text, send);
+    return true;
+  }
+  waiting = { text, send };
+  return false;
+}
+
+/** Joins inserted text to a draft, on a line of its own when the draft has text already. */
+const joined = (draft: string, text: string) => (draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text);
+
+/** Quick actions (Settings › Workspace) in the composer's bar: picking one inserts its text. */
+function QuickActionPicker({
+  actions,
+  onPick,
+}: {
+  actions: readonly QuickAction[];
+  onPick: (action: QuickAction) => void;
+}) {
+  return (
+    <Picker
+      label="Insert quick action"
+      chip="Quick actions"
+      chipTitle="Insert a saved prompt (Settings › Workspace)"
+      icon={<SparkIcon />}
+      placeholder="Search quick actions"
+      emptyMessage="No quick action matches. Add them in Settings › Workspace."
+      options={(query) =>
+        actions
+          .map((a) => ({ id: a.id, label: a.title, hint: a.text.slice(0, 60), group: "Quick actions" }))
+          .filter((o) => matchesQuery(`${o.label} ${o.hint}`, query))
+      }
+      onPick={({ id }) => {
+        const action = actions.find((a) => a.id === id);
+        if (action) onPick(action);
+      }}
+    />
+  );
 }
 
 function ModelPicker({
@@ -241,6 +296,27 @@ export function Composer({
   );
   const halt = useAction((req: Request) => request(req));
 
+  // A quick action from the palette or the picker; `sendSoon` sends it once the text is in place.
+  const [sendSoon, setSendSoon] = useState(false);
+  const target = useRef<ComposerTarget>({
+    insert: (inserted, andSend) => {
+      setText((draft) => joined(draft, inserted));
+      if (andSend) setSendSoon(true);
+      textRef.current?.focus();
+    },
+  });
+  useEffect(() => {
+    const self = target.current;
+    composers.push(self);
+    if (waiting) {
+      self.insert(waiting.text, waiting.send);
+      waiting = undefined;
+    }
+    return () => {
+      composers.splice(composers.indexOf(self), 1);
+    };
+  }, []);
+
   // Grows with its text up to a cap, like chat apps.
   // biome-ignore lint/correctness/useExhaustiveDependencies: measure on every text change.
   useEffect(() => {
@@ -265,6 +341,14 @@ export function Composer({
     if (canSend) void send.trigger();
   };
   const error = send.error ?? halt.error ?? recorder.error;
+  // One try: when the turn is busy or no model is chosen yet, the text stays in the box to send by hand.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fires when a quick action asks to be sent.
+  useEffect(() => {
+    if (!sendSoon) return;
+    setSendSoon(false);
+    submit();
+  }, [sendSoon]);
+  const quickActions = workspace?.quickActions ?? [];
 
   return (
     <form
@@ -281,6 +365,11 @@ export function Composer({
         placeholder={placeholder}
         aria-label="Message"
         onChange={(event) => setText(event.target.value)}
+        onFocus={() => {
+          // The palette's quick actions go to the message box used last.
+          composers.splice(composers.indexOf(target.current), 1);
+          composers.unshift(target.current);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
@@ -291,6 +380,12 @@ export function Composer({
       {modes}
       <div className="chat-composer-bar">
         {leading}
+        {quickActions.length > 0 && (
+          <QuickActionPicker
+            actions={quickActions}
+            onPick={(action) => target.current.insert(action.text, false)}
+          />
+        )}
         {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
         {withControls && (
           <ControlPickers

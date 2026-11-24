@@ -13,6 +13,7 @@ import {
   KeyIcon,
   RemoteIcon,
   SpendIcon,
+  SplitRightIcon,
   TeamIcon,
 } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
@@ -25,7 +26,8 @@ export type SettingsPage =
   | "projects"
   | "spend"
   | "remote"
-  | "team";
+  | "team"
+  | "workspace";
 
 export interface SettingsSection {
   page: SettingsPage;
@@ -72,6 +74,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     description: "Folders you work in, kept under a name",
     icon: <FolderIcon />,
     ownerOnly: true,
+  },
+  {
+    page: "workspace",
+    label: "Workspace",
+    description: "Quick actions, saved layouts, notifications and the status bar",
+    icon: <SplitRightIcon />,
   },
   {
     page: "spend",

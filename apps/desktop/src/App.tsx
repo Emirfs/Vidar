@@ -51,6 +51,7 @@ import {
 import { MenuProvider } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
+import { useNotifications } from "./notify.ts";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
 import { ServiceProvider, useStore } from "./store.tsx";
@@ -360,6 +361,8 @@ function Shell() {
   useEffect(() => {
     document.title = waitingCount > 0 ? `(${waitingCount}) cockpit` : "cockpit";
   }, [waitingCount]);
+
+  useNotifications((target) => openView(target, here));
 
   const visibleIds = useMemo(
     () =>

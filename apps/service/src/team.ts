@@ -47,6 +47,12 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   ledger_query: "read",
   // Each user has their own layout; saving it changes nobody else's view.
   layout_set: "read",
+  // Saved layouts and snapshots are as personal as the layout itself.
+  layout_template_save: "read",
+  layout_template_apply: "read",
+  layout_template_delete: "read",
+  layout_template_export: "read",
+  layout_snapshot_restore: "read",
   voice_speak: "read",
 
   run_start: "member",
@@ -76,6 +82,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   call_audio: "member",
   call_barge: "member",
   call_end: "member",
+  // A shared quick action shows in everyone's composer; only its author changes it (`QuickActions`).
+  quick_action_save: "member",
+  quick_action_delete: "member",
 
   project_add: "owner",
   project_remove: "owner",
@@ -144,6 +153,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   jira_move: "owner",
   jira_transition: "owner",
   jira_draft_comment: "owner",
+  // It runs a command on this computer every interval.
+  status_widget_set: "owner",
 };
 
 /** Requests taken only from the computer's own app, with what a device is told instead. */
@@ -163,6 +174,7 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   device_import: "Device files are imported only from the computer cockpit runs on.",
   // It reads the token file of this computer.
   jira_import_token_file: "The Jira token file is imported only from the computer cockpit runs on.",
+  status_widget_set: "The status bar command is set only from the computer cockpit runs on.",
 };
 
 /** Engines that use this computer's own logins rather than cockpit's accounts. */

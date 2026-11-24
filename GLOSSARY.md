@@ -82,7 +82,7 @@ The tabs and the tree of panes in each; kept by the service and shared by every 
 _Avoid_: session, arrangement
 
 **Settings**:
-The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Schedules, Projects, Spend, Remote access, Team. Each is a settings section: still its own page in the layout, shown beside the list of sections.
+The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Schedules, Projects, Spend, Remote access, Team, Workspace. Each is a settings section: still its own page in the layout, shown beside the list of sections.
 _Avoid_: preferences, options, admin
 
 **Chip**:
@@ -116,6 +116,26 @@ _Avoid_: risk level, permission level
 **Thinking**:
 How hard a reasoning model thinks in one chat turn: Auto (the model's default) or an effort the model accepts (low, medium, high).
 _Avoid_: reasoning budget (as the setting's name)
+
+**Helper agent**:
+An agent the `task` tool starts for a piece of independent work; listed under its conversation while it works and for a short while after.
+_Avoid_: subagent (in the UI), worker (a worker is a second PC)
+
+**Failure class**:
+Why a turn failed, grouped by how the user fixes it: auth, limit, timeout, provider, runtime, agent or other. Timeout and provider failures get one automatic retry.
+_Avoid_: error type, error code
+
+**Quick action**:
+A saved prompt offered in the composer and the command palette; personal, or shared with the team.
+_Avoid_: snippet, template (a template is a layout)
+
+**Layout template / layout snapshot**:
+A template is a layout the user saved under a name, to apply or export later. A snapshot is one of the last layouts the service kept by itself, to put back a lost or broken one.
+_Avoid_: preset, backup
+
+**Notice**:
+A desktop notification raised when one of your conversations starts waiting, finishes a turn or fails while cockpit is in the background.
+_Avoid_: alert (an alert is a budget crossing), toast
 
 **Raw drawer**:
 The opt-in panel that shows a run's raw process or terminal output.

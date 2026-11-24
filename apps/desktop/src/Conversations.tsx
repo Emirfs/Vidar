@@ -2,6 +2,7 @@ import type {
   ChatMessage,
   ChatSummary,
   EngineId,
+  HelperView,
   PaneView,
   RunSummary,
   WorkspaceState,
@@ -35,6 +36,7 @@ import {
   type CardHost,
   EventCard,
   type EventIndex,
+  FailureHint,
   indexEvents,
   Plan,
   ThreadScroll,
@@ -236,7 +238,43 @@ function ChatListItem({
           {remove.error ?? rename.error}
         </span>
       )}
+      <HelperList helpers={chat.helpers} />
     </div>
+  );
+}
+
+const HELPER_STATUS = {
+  working: { mark: "working", label: "working" },
+  done: { mark: "idle", label: "done" },
+  failed: { mark: "failed", label: "failed" },
+} as const;
+
+/**
+ * A conversation's helper agents, indented under it while they work. Finished ones fade out over the
+ * time the service keeps listing them; a negative delay starts the fade where it already is.
+ */
+function HelperList({ helpers }: { helpers: readonly HelperView[] }) {
+  if (helpers.length === 0) return null;
+  const now = Date.now();
+  return (
+    <ul className="helper-list" aria-label="Helper agents">
+      {helpers.map((helper) => (
+        <li
+          key={`${helper.name}@${helper.startedAt}`}
+          className="helper-item"
+          data-status={helper.status}
+          style={
+            helper.endedAt === undefined
+              ? undefined
+              : { animationDelay: `-${Math.max(0, now - Date.parse(helper.endedAt))}ms` }
+          }
+        >
+          <StatusMark status={HELPER_STATUS[helper.status].mark} />
+          <span className="helper-name">{helper.name}</span>
+          <span className="helper-status">{HELPER_STATUS[helper.status].label}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -267,6 +305,7 @@ function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean
         {unseen && <span className="unseen-dot" title="New since you last looked" />}
       </button>
       <RowButtons view={target} entries={entries} />
+      <HelperList helpers={run.helpers} />
     </div>
   );
 }
@@ -422,6 +461,7 @@ function MessageView({
       return (
         <li className="timeline-error" role="alert">
           {message.text}
+          <FailureHint message={message.text} />
         </li>
       );
     case "note":

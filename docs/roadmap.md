@@ -457,19 +457,31 @@ No protocol change.
    queues existing `.md`/`.markdown` files for `take_open_files`. Tauri's native drop stays off.
 3. ✓ Learn note "How does the Markdown reader open a file?" explains the drop path.
 
-## Planned: F9 Visibility and quick wins (added at the user's request, from the herdr/Multica/Tern/omp/Pi/opencode survey)
+## Built: F9 Visibility and quick wins (added at the user's request, from the herdr/Multica/Tern/omp/Pi/opencode survey; exit demo pending)
 
 Ideas only from Multica and Stencil's Tern (their licenses); omp, Pi and opencode are MIT, herdr Apache-2.0.
+Protocol v21, no schema change (new settings live in `ui_state`). Still to show: a real desktop
+notification with sound while a chat waits, and a real transient provider failure retried once.
 
-1. Markdown: Mermaid fences render as diagrams; a document or answer exports to PDF.
-2. Desktop notifications with an optional sound when a run or chat waits for the user, finishes or fails.
-3. Quick actions: saved prompts, personal or shared, offered in the composer and the palette.
-4. Layout templates (export, apply) and snapshots of the last layouts, so a broken layout can be restored.
-5. Failure classes (auth, limit, timeout, provider, runtime, agent, other) on failed runs and chats, with
-   the usual fix; transient failures retried a bounded number of times with the same account and session.
-6. Helper agents (`task`) listed under their conversation in the rail, with status, fading once done.
-7. Learn note on the security model: what runs with whose rights, what YOLO allows, how to isolate.
-8. Status bar widget that shows a command's output, refreshed on an interval.
+1. ✓ Markdown: Mermaid fences render as diagrams (`Mermaid.tsx`, loaded on first use); a document or an
+   answer saves as PDF through the system print dialog. Learn note "How are diagrams drawn and documents
+   saved as PDF?".
+2. ✓ Desktop notifications with an optional Web Audio chime when a conversation waits, finishes or fails
+   while the window is in the background (`notices.ts`, `notify.ts`, `tauri-plugin-notification`);
+   settings per device in Settings › Workspace. Learn note "How does cockpit tell me something needs me?".
+3. ✓ Quick actions: saved prompts, personal or shared, in the composer chip and the palette; only the
+   author changes one. Learn note "How do quick actions work?".
+4. ✓ Layout templates (save, apply, export, import as JSON) and the last 10 layout snapshots to restore.
+   Learn note "How is a broken layout put back?".
+5. ✓ Failure classes on failed runs (banner with the usual fix) and beside chat errors; timeout and
+   provider failures retried once per turn on the same or a resumed engine. Learn note "What happens
+   when a turn fails?".
+6. ✓ Helper agents (`task`) listed under their conversation in the rail, fading 90 s after they finish.
+   Learn note "How do helper agents show up in the list?".
+7. ✓ Learn note "What can the agent do on this computer?": rights, folder limits, approval modes, undo,
+   roles, how to isolate.
+8. ✓ Status bar command: owner-only, local-only, run every interval through `runShell`. Learn note "How
+   does the status bar command run?".
 
 ## Planned: F10 Agent profiles and memory
 

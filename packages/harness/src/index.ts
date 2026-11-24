@@ -15,3 +15,4 @@ export {
   type RunExtras,
 } from "./engine.ts";
 export { JIRA_COMMENT_MAX_CHARS, type JiraAccess, type JiraIssueForAgent } from "./jira.ts";
+export { runShell, type ShellResult } from "./shell.ts";

@@ -66,6 +66,7 @@ import {
   StatusMark,
   TASK_STATUS_LABEL,
 } from "./ui.tsx";
+import { WorkspaceSettings } from "./WorkspaceSettings.tsx";
 
 /** How a pane presents itself in its header and in the tab bar. */
 export interface ViewInfo {
@@ -125,6 +126,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Team", icon: <TeamIcon /> };
     case "devices":
       return { title: "Devices", icon: <ChipIcon /> };
+    case "workspace":
+      return { title: "Workspace", icon: <SplitRightIcon /> };
     case "task": {
       const task = workspace?.tasks.find((t) => t.task.id === view.taskId);
       const run = task?.runs[0];
@@ -197,6 +200,8 @@ function SettingsBody({ page }: { page: SettingsPage }) {
       <SpendPage />
     ) : page === "remote" ? (
       <RemotePage />
+    ) : page === "workspace" ? (
+      <WorkspaceSettings />
     ) : (
       <TeamPage />
     );
@@ -228,6 +233,7 @@ function PaneBody({
     case "spend":
     case "remote":
     case "team":
+    case "workspace":
       return <SettingsBody page={view.page} />;
     case "new":
       return <NewConversation />;
@@ -720,6 +726,10 @@ export function StatusBar({
       ? "warning"
       : undefined;
   const spend = workspace?.spendToday;
+  const widget = workspace?.statusWidget;
+  // Before the first run "…"; a failed run keeps the last good line beside its error.
+  const widgetText =
+    widget && (widget.text === undefined ? (widget.error ? undefined : "…") : widget.text || "No output");
   return (
     <footer className="statusbar">
       <span className="status-item">
@@ -746,6 +756,17 @@ export function StatusBar({
         <SpendIcon /> {money(spend?.billedUsd ?? 0)} · ≈{money(spend?.estimatedUsd ?? 0)} today
         {budgetState && ` · ${budgetState === "reached" ? "budget reached" : "budget over 80%"}`}
       </button>
+      {widget && (
+        <span
+          className="status-item status-widget"
+          data-state={widget.error ? "error" : undefined}
+          title={`${widget.command}${widget.error ? `\n${widget.error}` : ""}${widget.at ? `\nAt ${new Date(widget.at).toLocaleTimeString()}` : ""}`}
+        >
+          <TerminalIcon />
+          {widgetText && <span className="status-widget-text">{widgetText}</span>}
+          {widget.error && <span className="status-widget-error">{widget.error}</span>}
+        </span>
+      )}
       <span className="status-spacer" />
       <span className="status-item">
         Tab {tabIndex + 1}/{tabCount} · {paneCount} {paneCount === 1 ? "pane" : "panes"}

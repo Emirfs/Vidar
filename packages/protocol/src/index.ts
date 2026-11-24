@@ -6,6 +6,22 @@
 import { z } from "zod";
 import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
 import {
+  HelperView,
+  LayoutSnapshotRestore,
+  LayoutSnapshotView,
+  LayoutTemplateApply,
+  LayoutTemplateDelete,
+  LayoutTemplateExport,
+  LayoutTemplateMessage,
+  LayoutTemplateSave,
+  LayoutTemplateView,
+  QuickAction,
+  QuickActionDelete,
+  QuickActionSave,
+  StatusWidgetSet,
+  StatusWidgetView,
+} from "./conveniences.ts";
+import {
   DeviceAdd,
   DeviceChat,
   DeviceCommand,
@@ -16,6 +32,7 @@ import {
   DeviceRename,
   DevicesView,
 } from "./devices.ts";
+import { RunFailure } from "./failures.ts";
 import {
   GatewayId,
   GatewayNotify,
@@ -54,7 +71,9 @@ import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 import { InvitedRole, TeamView } from "./team.ts";
 
 export * from "./chats.ts";
+export * from "./conveniences.ts";
 export * from "./devices.ts";
+export * from "./failures.ts";
 export * from "./gateways.ts";
 export * from "./jira.ts";
 export * from "./layout.ts";
@@ -67,7 +86,7 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 20;
+export const PROTOCOL_VERSION = 21;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -480,6 +499,14 @@ export const ClientMessage = z.discriminatedUnion("type", [
   JiraTransitionApply,
   JiraTransitionsList,
   JiraDraftComment,
+  QuickActionSave,
+  QuickActionDelete,
+  LayoutTemplateSave,
+  LayoutTemplateApply,
+  LayoutTemplateDelete,
+  LayoutTemplateExport,
+  LayoutSnapshotRestore,
+  StatusWidgetSet,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -594,6 +621,10 @@ export const RunSummary = z.object({
   costIsEstimate: z.boolean(),
   /** Its answers and finish are sent to the paired gateways (`run_forward`); approvals go either way. */
   forward: z.boolean(),
+  /** Helper agents of the current turn and those that just finished. */
+  helpers: z.array(HelperView),
+  /** Set while the run's last turn failed: its class, message and automatic retries. */
+  failure: RunFailure.optional(),
 });
 export type RunSummary = z.infer<typeof RunSummary>;
 
@@ -678,6 +709,13 @@ export const WorkspaceState = z.object({
   devices: DevicesView,
   /** The Jira connection; the owner's only (others get `off`). */
   jira: JiraView,
+  /** The caller's quick actions and those others shared. */
+  quickActions: z.array(QuickAction),
+  /** The caller's saved layouts and the service's snapshots of its last ones, newest first. */
+  layoutTemplates: z.array(LayoutTemplateView),
+  layoutSnapshots: z.array(LayoutSnapshotView),
+  /** The owner's status bar command; absent for everyone else and while it is off. */
+  statusWidget: StatusWidgetView.optional(),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -795,6 +833,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   LedgerReportMessage,
   CallEventMessage,
   DeviceEventMessage,
+  LayoutTemplateMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

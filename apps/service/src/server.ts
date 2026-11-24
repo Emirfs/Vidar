@@ -31,12 +31,15 @@ import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { Inbox } from "./inbox.ts";
 import { JiraManager, type JiraManagerOptions } from "./jira.ts";
+import { Layouts } from "./layouts.ts";
 import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { findRepositories, newProject, pathKey } from "./projects.ts";
+import { QuickActions } from "./quick-actions.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
+import { StatusWidget } from "./status-widget.ts";
 import { TaskManager } from "./tasks.ts";
 import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
@@ -177,12 +180,8 @@ export function startService({
     ],
   });
 
-  /** Each user's layout, kept in memory: every state frame carries it, and only `layout_set` changes it. */
-  const layouts = new Map<string, WorkspaceState["layout"]>();
-  const layoutOf = (userId: string) => {
-    if (!layouts.has(userId)) layouts.set(userId, db.getLayout(userId));
-    return layouts.get(userId);
-  };
+  /** Each user's layout, saved layouts and snapshots; every state frame carries the layout. */
+  const layouts = new Layouts(db);
 
   /**
    * The workspace as `actor` may see it (ADR 0015). The owner sees everything; members and viewers see
@@ -196,7 +195,8 @@ export function startService({
     const projects = db.listProjects();
     const taken = new Set(projects.map((p) => pathKey(p.path)));
     const shared = db.sharedAccounts();
-    const layout = layoutOf(actor.userId);
+    const layout = layouts.get(actor.userId);
+    const widget = owner ? statusWidget.view() : undefined;
     const telegramView = telegram.view();
     const whatsappView = whatsapp.view();
     return {
@@ -235,6 +235,10 @@ export function startService({
       jira: owner
         ? jira.view()
         : { state: "off", intervalMinutes: JIRA_DEFAULT_INTERVAL_MINUTES, projectFolders: {}, projects: [] },
+      quickActions: quickActions.visibleTo(actor.userId),
+      layoutTemplates: layouts.templates(actor.userId),
+      layoutSnapshots: layouts.snapshots(actor.userId),
+      ...(widget ? { statusWidget: widget } : {}),
     };
   };
   const logins = new LoginRelay(llm);
@@ -308,6 +312,8 @@ export function startService({
   };
 
   const team = new Team(db, publishState);
+  const quickActions = new QuickActions(db, publishState);
+  const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
   const machines = new Machines(db, publishState, machinesOptions);
 
   const runs = new RunManager(
@@ -689,9 +695,35 @@ export function startService({
         await chats.undo(request.chatId, request.checkpointId);
         return undefined;
       case "layout_set":
-        db.setLayout(actor.userId, request.layout);
-        layouts.set(actor.userId, request.layout);
+        if (layouts.set(actor.userId, request.layout)) publishState();
+        return undefined;
+      case "layout_template_save": {
+        const templateId = layouts.saveTemplate(actor.userId, request.name, request.layout);
         publishState();
+        return templateId;
+      }
+      case "layout_template_apply":
+        layouts.applyTemplate(actor.userId, request.templateId);
+        publishState();
+        return undefined;
+      case "layout_template_delete":
+        layouts.deleteTemplate(actor.userId, request.templateId);
+        publishState();
+        return undefined;
+      case "layout_template_export":
+        send(ws, { type: "layout_template", ...layouts.template(actor.userId, request.templateId) });
+        return undefined;
+      case "layout_snapshot_restore":
+        layouts.restoreSnapshot(actor.userId, request.snapshotId);
+        publishState();
+        return undefined;
+      case "quick_action_save":
+        return quickActions.save(actor.userId, request);
+      case "quick_action_delete":
+        quickActions.delete(actor.userId, request.quickActionId);
+        return undefined;
+      case "status_widget_set":
+        statusWidget.set(request);
         return undefined;
       case "ledger_query":
         if (request.from > request.to) throw new RequestError("The first day comes after the last one.");
@@ -808,7 +840,8 @@ export function startService({
         devices.forgetUser(request.userId);
         runs.handOver(request.userId, OWNER_USER_ID);
         chats.handOver(request.userId, OWNER_USER_ID);
-        layouts.delete(request.userId);
+        layouts.forgetUser(request.userId);
+        quickActions.forgetUser(request.userId);
         for (const socket of connected)
           if (socket.data.userId === request.userId) socket.close(CLOSE_REVOKED, "user removed");
         return undefined;
@@ -1026,6 +1059,7 @@ export function startService({
   void worker.start();
   void espDevices.start();
   void jira.start();
+  statusWidget.start();
 
   return {
     port: server.port ?? port,
@@ -1041,6 +1075,7 @@ export function startService({
       machines.stop();
       espDevices.stop();
       jira.stop();
+      statusWidget.stop();
       await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);
       await Promise.all([remote.stop(), server.stop(true)]);

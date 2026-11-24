@@ -381,3 +381,60 @@ test("each user's spend is their own; the owner sees everyone's by user", async 
   const budgets = (await ana.client.next("state", (s) => s.state.budgets.length === 1)).state.budgets;
   expect(budgets[0]).toMatchObject({ budget: { id: "ana" }, spentUsd: 0.01 });
 });
+
+test("a shared quick action reaches the team, but only its author changes or removes it", async () => {
+  const { local, invite } = await team();
+  const ana = await invite("Ana", "member");
+  const shared = (
+    await local.request({
+      type: "quick_action_save",
+      title: "Review",
+      text: "Review the diff.",
+      shared: true,
+    })
+  ).createdId as string;
+  await local.request({ type: "quick_action_save", title: "Mine", text: "Only for me.", shared: false });
+  const seen = (await ana.client.next("state", (s) => s.state.quickActions.length > 0)).state.quickActions;
+  expect(seen.map((a) => a.title)).toEqual(["Review"]);
+
+  const refusal = {
+    ok: false,
+    error: "Only the person who saved this quick action can change or remove it.",
+  };
+  expect(await ana.client.request({ type: "quick_action_delete", quickActionId: shared })).toMatchObject(
+    refusal,
+  );
+  expect(
+    await ana.client.request({
+      type: "quick_action_save",
+      quickActionId: shared,
+      title: "Hijacked",
+      text: "x",
+      shared: true,
+    }),
+  ).toMatchObject(refusal);
+  // Her own one she may remove, and the owner may not.
+  const hers = (
+    await ana.client.request({ type: "quick_action_save", title: "Hers", text: "x", shared: true })
+  ).createdId as string;
+  expect(await local.request({ type: "quick_action_delete", quickActionId: hers })).toMatchObject(refusal);
+  expect(await ana.client.request({ type: "quick_action_delete", quickActionId: hers })).toMatchObject({
+    ok: true,
+  });
+  expect(await local.request({ type: "quick_action_delete", quickActionId: shared })).toMatchObject({
+    ok: true,
+  });
+});
+
+test("the status bar command is set only by the owner, from this computer", async () => {
+  const { local, invite, device } = await team();
+  const ana = await invite("Ana", "member");
+  const set = { type: "status_widget_set", command: "echo hi", intervalSeconds: 60 };
+  expect(await ana.client.request(set)).toMatchObject({ ok: false, error: "Only the owner can do this." });
+  expect(await local.request({ type: "remote_pair" })).toMatchObject({ ok: true });
+  const phone = await device(OWNER_USER_ID, "Owner's phone");
+  expect(await phone.client.request(set)).toMatchObject({
+    ok: false,
+    error: "The status bar command is set only from the computer cockpit runs on.",
+  });
+});

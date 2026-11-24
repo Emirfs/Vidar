@@ -4,6 +4,7 @@
  * run of the `cockpit` engine; unlike a run it never ends and can be continued, with any model, at any time.
  */
 import { z } from "zod";
+import { HelperView } from "./conveniences.ts";
 import { PendingApproval, PendingQuestion, RunEvent } from "./runs.ts";
 
 /**
@@ -56,6 +57,8 @@ export const ChatSummary = z.object({
    * an earlier service start (or of a folder the chat left) cannot be undone.
    */
   undoable: z.array(z.string()),
+  /** Helper agents of the current turn and those that just finished. */
+  helpers: z.array(HelperView),
 });
 export type ChatSummary = z.infer<typeof ChatSummary>;
 
