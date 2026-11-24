@@ -246,14 +246,12 @@ test("yolo runs a shell command unasked; a message without controls still asks",
   expect(yolo.store.events.some((event) => event.kind === "approval")).toBe(false);
   expect(yolo.store.events.find((event) => event.kind === "tool_result")).toMatchObject({ ok: true });
 
-  const chosen = openChat(
-    [scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w2" }))],
-    [],
-    true,
-  );
-  chosen.handle.send("Write beta");
-  expect(await chosen.store.next("approval")).toMatchObject({ approvalId: "w2" });
-  expect(chosen.requests[0]?.context.thinking).toBeUndefined();
+  const plain = openChat([
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w2" })),
+  ]);
+  plain.handle.send("Write beta");
+  expect(await plain.store.next("approval")).toMatchObject({ approvalId: "w2" });
+  expect(plain.requests[0]?.context.thinking).toBeUndefined();
 });
 
 test("the stored history, tool calls included, replays to the model in the next session", async () => {
