@@ -116,9 +116,16 @@ export class LoginRelay {
 }
 
 export function providerViews(llm: Llm): ProviderView[] {
-  return llm
-    .providers()
-    .map((p) => ({ id: p.id, name: p.name, methods: [...p.methods], rotation: llm.rotation(p.id) }));
+  return llm.providers().map((p) => {
+    const fallbackModel = llm.fallbackModel(p.id);
+    return {
+      id: p.id,
+      name: p.name,
+      methods: [...p.methods],
+      rotation: llm.rotation(p.id),
+      ...(fallbackModel === undefined ? {} : { fallbackModel }),
+    };
+  });
 }
 
 /** Opens a login page in the default browser of the machine the service runs on. */

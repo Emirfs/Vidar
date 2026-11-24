@@ -84,7 +84,10 @@ export interface LoginInteraction {
 export interface CallRequest {
   /** `provider/modelId`. */
   model: string;
-  /** A specific account, or undefined to let the provider's rotation mode choose. */
+  /**
+   * The account to try first, or undefined to let the provider's rotation mode choose. A preference: when it
+   * is limited or needs a login, the call moves on to the provider's other accounts like rotation does.
+   */
   accountId?: string;
   context: Context;
   signal: AbortSignal;
@@ -92,8 +95,18 @@ export interface CallRequest {
   sessionId: string;
   /** Called when the call moves to another account after a limit, before it retries. */
   onSwitch?: (from: Account, to: Account, reason: string) => void;
+  /**
+   * Called when every account of a provider is limited or needs a login and the call moves to that
+   * provider's fallback model (`provider/modelId`), before it is tried.
+   */
+  onFallback?: (from: string, to: string, reason: string) => void;
   /** Accounts rotation must not pick for this call, e.g. ones over a budget. */
   skipAccounts?: ReadonlySet<string>;
+  /**
+   * Use `accountId` alone: no other account, no fallback model. For calls whose data may reach only the
+   * account the user chose (memory selection).
+   */
+  onlyAccount?: boolean;
 }
 
 export interface ModelCall {
@@ -113,6 +126,9 @@ export interface AccountMetaStore {
   recordQuota?(id: string, quota: PlanQuota | null): void;
   rotation(provider: string): RotationMode;
   setRotation(provider: string, mode: RotationMode): void;
+  /** The model (`provider/modelId` of another provider) a call goes to when all of `provider`'s accounts are spent. */
+  fallbackModel(provider: string): string | undefined;
+  setFallbackModel(provider: string, model: string | undefined): void;
 }
 
 /** Secret storage keyed by account id (the OS credential store in production, memory in tests). */
@@ -139,6 +155,9 @@ export interface Llm {
   reorder(accountId: string, position: number): void;
   setRotation(provider: string, mode: RotationMode): void;
   rotation(provider: string): RotationMode;
+  /** Sets or clears `provider`'s fallback model; refuses a malformed reference or one of the same provider. */
+  setFallbackModel(provider: string, model: string | undefined): void;
+  fallbackModel(provider: string): string | undefined;
   call(request: CallRequest): ModelCall;
   /** Catalog price of a call in dollars; undefined when the provider or model is unknown. */
   price(

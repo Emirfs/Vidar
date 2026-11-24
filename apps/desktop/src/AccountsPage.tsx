@@ -179,10 +179,15 @@ function ProviderPanel({
   accounts: AccountView[];
   now: number;
 }) {
-  const { request } = useStore();
+  const { request, models } = useStore();
   const rotation = useAction((mode: RotationMode) =>
     request({ type: "rotation_set", provider: provider.id, mode }),
   );
+  const fallback = useAction((model: string | null) =>
+    request({ type: "provider_fallback_set", provider: provider.id, model }),
+  );
+  const choices = models.filter((m) => m.provider !== provider.id);
+  const current = provider.fallbackModel;
   return (
     <section className="panel" aria-labelledby={`provider-${provider.id}`}>
       <div className="panel-head">
@@ -222,9 +227,32 @@ function ProviderPanel({
       {accounts.length > 1 && (
         <p className="field-hint">
           {provider.rotation === "failover"
-            ? "Runs use the first ready account; when it hits a limit they move to the next one."
+            ? "Runs use the first ready account; when it hits a limit they move to the next one. A chat or run set to one account starts there and moves on the same way."
             : "Runs take turns across ready accounts, so limits fill evenly."}
         </p>
+      )}
+      <label className="field">
+        <span className="field-label">When every {provider.name} account is limited</span>
+        <select
+          value={current ?? ""}
+          disabled={fallback.busy}
+          onChange={(event) => fallback.trigger(event.target.value === "" ? null : event.target.value)}
+        >
+          <option value="">Stop with an error</option>
+          {current !== undefined && !choices.some((m) => m.ref === current) && (
+            <option value={current}>Switch to {current}</option>
+          )}
+          {choices.map((m) => (
+            <option key={m.ref} value={m.ref}>
+              Switch to {m.ref}
+            </option>
+          ))}
+        </select>
+      </label>
+      {fallback.error && (
+        <span className="inline-error" role="alert">
+          {fallback.error}
+        </span>
       )}
     </section>
   );

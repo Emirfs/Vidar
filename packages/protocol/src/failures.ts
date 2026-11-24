@@ -27,6 +27,9 @@ export const TRANSIENT_FAILURES: Record<FailureClass, boolean> = {
 };
 
 const PATTERNS: [FailureClass, RegExp][] = [
+  // packages/llm's text when every account of a provider is limited or signed out; it quotes the last
+  // account's error, which must not decide the class.
+  ["limit", /No .+ account (?:could take this request|is usable right now)/],
   [
     "auth",
     /OAuth refresh failed|No stored credential|login expired|(?<![a-z0-9])401(?![a-z0-9])|unauthori[sz]ed|authentication|invalid.?(?:x-)?api.?key|incorrect api key|api key not valid|needs? (?:a )?login/i,

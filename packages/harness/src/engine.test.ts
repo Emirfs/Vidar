@@ -38,6 +38,8 @@ function fakeLlm(steps: Step[], account: () => Account = () => apiAccount) {
     reorder: unsupported,
     setRotation: unsupported,
     rotation: () => "failover",
+    setFallbackModel: unsupported,
+    fallbackModel: () => undefined,
     price: () => undefined,
     call(request) {
       requests.push(request);

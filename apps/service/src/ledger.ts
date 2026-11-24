@@ -132,7 +132,7 @@ export class Ledger {
 
   /** No model/account fallback for private references. Identity is supplied by the authenticated service handler. */
   memoryCall(userId: string, request: CallRequest & { accountId: string }): ModelCall {
-    return this.call(this.llm, request, undefined, userId);
+    return this.call(this.llm, { ...request, onlyAccount: true }, undefined, userId);
   }
 
   /** The user whose run or chat a call belongs to; the owner for anything else. */

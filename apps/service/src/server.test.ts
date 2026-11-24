@@ -505,6 +505,25 @@ test("a chat answers, continues with its whole history, survives reopening, and 
   client.close();
 });
 
+test("a chat notes when a limit moved its answer to another account or model", async () => {
+  const reason = 'All "Fake" accounts hit their limits; switched to fake/fallback-1.';
+  const ownDb = openDatabase(":memory:");
+  const own = startTestService(ownDb, dir, { calls: [], script: [], fallbacks: [reason] }).service;
+  try {
+    const client = await connectTo(own.port);
+    client.send(hello);
+    expect(await client.request({ type: "chat_create", model: "fake/echo-1", text: "hi" })).toMatchObject({
+      ok: true,
+    });
+    expect((await client.next("chat_message", (m) => m.message.role === "note")).message.text).toBe(reason);
+    await client.next("chat_message", (m) => m.message.role === "assistant");
+    client.close();
+  } finally {
+    await own.stop();
+    ownDb.close();
+  }
+});
+
 test("a chat's agent reads freely, writes after approval, undoes the turn, and replays its tool calls after a restart", async () => {
   const folder = join(dir, "work");
   mkdirSync(folder);

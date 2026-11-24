@@ -16,6 +16,8 @@ export interface FakeModel {
   calls: CallRequest[];
   /** Answers the model gives before it falls back to echoing. */
   script: AssistantMessage[];
+  /** Reasons the next calls report through `onFallback`, one per call, as if a limit moved them to another model. */
+  fallbacks?: string[];
 }
 
 export const hello = { type: "hello", protocolVersion: PROTOCOL_VERSION, client: "web" };
@@ -230,9 +232,13 @@ export function fakeLlm(model: FakeModel): Llm {
     reorder: () => {},
     setRotation: () => {},
     rotation: () => "failover",
+    setFallbackModel: () => {},
+    fallbackModel: () => undefined,
     price: () => undefined,
     call(request): ModelCall {
       model.calls.push(request);
+      const fallback = model.fallbacks?.shift();
+      if (fallback !== undefined) request.onFallback?.(request.model, "fake/fallback-1", fallback);
       const last = request.context.messages.at(-1);
       const text = `echo: ${typeof last?.content === "string" ? last.content : ""} (${request.context.messages.length})`;
       const message: AssistantMessage = model.script.shift() ?? {

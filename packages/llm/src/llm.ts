@@ -261,22 +261,39 @@ export function createLlm(deps: LlmDeps): Llm {
     return { committed, message: final, held };
   }
 
-  async function drive(request: CallRequest, out: EventChannel, setUsed: (a: Account) => void) {
-    const fail = (provider: string, model: string, text: string, api?: string) => {
-      const message = errorMessage(provider, model, text, api);
+  /** Why a provider could not serve a call: every account it could use is limited, signed out or missing. */
+  interface Spent {
+    provider: string;
+    modelId: string;
+    text: string;
+    api?: string;
+  }
+
+  /**
+   * Serves the call on `model`'s provider. Ends `out` (answered, or failed for a reason switching cannot fix)
+   * and returns undefined, or returns why the provider's accounts are spent without touching `out`.
+   * `canFallBack` says whether a fallback model would take over after the last account.
+   */
+  async function serve(
+    request: CallRequest,
+    model: string,
+    accountId: string | undefined,
+    canFallBack: boolean,
+    out: EventChannel,
+    setUsed: (a: Account) => void,
+  ): Promise<Spent | undefined> {
+    const fail = (provider: string, modelId: string, text: string, api?: string) => {
+      const message = errorMessage(provider, modelId, text, api);
       out.push({ type: "error", reason: "error", error: message });
       out.end(message);
+      return undefined;
     };
-    const slash = request.model.indexOf("/");
-    if (slash <= 0 || slash === request.model.length - 1) {
-      return fail(
-        "unknown",
-        request.model,
-        `"${request.model}" is not a model reference; use provider/model`,
-      );
+    const slash = model.indexOf("/");
+    if (slash <= 0 || slash === model.length - 1) {
+      return fail("unknown", model, `"${model}" is not a model reference; use provider/model`);
     }
-    const provider = request.model.slice(0, slash);
-    const modelId = request.model.slice(slash + 1);
+    const provider = model.slice(0, slash);
+    const modelId = model.slice(slash + 1);
     if (provider !== LOCAL_PROVIDER) {
       const entry = catalog.get(provider);
       if (!entry) return fail(provider, modelId, `Unknown provider "${provider}"`);
@@ -285,23 +302,23 @@ export function createLlm(deps: LlmDeps): Llm {
       }
     }
 
-    const explicit = request.accountId !== undefined;
-    let candidates: Account[];
-    if (request.accountId !== undefined) {
-      const account = find(request.accountId);
-      if (!account || account.provider !== provider) {
-        return fail(
-          provider,
-          modelId,
-          `Account ${request.accountId} is not a ${providerName(provider)} account`,
-        );
+    let candidates = rotationOrder(provider, Date.now()).filter((a) => !request.skipAccounts?.has(a.id));
+    if (accountId !== undefined) {
+      const pinned = find(accountId);
+      if (!pinned || pinned.provider !== provider) {
+        return fail(provider, modelId, `Account ${accountId} is not a ${providerName(provider)} account`);
       }
-      if (account.needsLogin) {
-        return fail(provider, modelId, `"${account.label}" needs a new login before it can be used`);
+      candidates = candidates.filter((a) => a.id !== pinned.id);
+      const now = Date.now();
+      if (request.onlyAccount) candidates = pinned.needsLogin ? [] : [pinned];
+      // A pinned account is a preference: tried first while usable, otherwise rotation picks as if unpinned.
+      else if (!pinned.needsLogin && !isLimited(pinned, now)) candidates.unshift(pinned);
+      else if (candidates[0]) {
+        const reason = pinned.needsLogin
+          ? `"${pinned.label}" needs a new login`
+          : `"${pinned.label}" is limited, ${pinned.limitedUntil ? freesIn(pinned.limitedUntil, now) : "retry later"}`;
+        request.onSwitch?.(pinned, candidates[0], reason);
       }
-      candidates = [account];
-    } else {
-      candidates = rotationOrder(provider, Date.now()).filter((a) => !request.skipAccounts?.has(a.id));
     }
     if (provider === LOCAL_PROVIDER) {
       const served = await Promise.all(
@@ -317,25 +334,25 @@ export function createLlm(deps: LlmDeps): Llm {
       }
       candidates = reachable;
     }
-    if (candidates.length === 0) return fail(provider, modelId, exhaustedText(provider, [], Date.now()));
+    if (candidates.length === 0) return { provider, modelId, text: exhaustedText(provider, [], Date.now()) };
 
     const tried: string[] = [];
     for (const [i, candidate] of candidates.entries()) {
       const account = find(candidate.id) ?? candidate;
-      const next = explicit ? undefined : candidates[i + 1];
+      const next = candidates[i + 1];
       // Set before streaming: forwarding the final event resolves `result()`, and `account()` must be known by then.
       setUsed(account);
-      const result = await attempt(account, modelId, request, out, next !== undefined);
+      const result = await attempt(account, modelId, request, out, next !== undefined || canFallBack);
       const now = Date.now();
       const failure = classifyFailure(result.message, now);
       const updated = failure ? recordFailure(account, failure, now) : account;
       if (!failure && result.message.stopReason !== "error" && account.limitedUntil) {
         meta.upsert({ ...account, limitedUntil: undefined });
       }
-      if (result.committed || !failure || request.signal.aborted || explicit) {
+      if (result.committed || !failure || request.signal.aborted) {
         for (const event of result.held) out.push(event);
         out.end(result.message);
-        return;
+        return undefined;
       }
       const reason = describeFailure(updated, failure, now);
       tried.push(reason);
@@ -344,7 +361,48 @@ export function createLlm(deps: LlmDeps): Llm {
         continue;
       }
       const text = `${exhaustedText(provider, tried, now)}\nLast error: ${result.message.errorMessage ?? "unknown"}`;
-      return fail(provider, modelId, text, result.message.api);
+      return { provider, modelId, text, api: result.message.api };
+    }
+  }
+
+  /** The provider of a `provider/modelId` reference, or undefined when it is not one. */
+  const providerOf = (ref: string): string | undefined => {
+    const slash = ref.indexOf("/");
+    return slash > 0 && slash < ref.length - 1 ? ref.slice(0, slash) : undefined;
+  };
+
+  /**
+   * Serves the call on its model, then on each spent provider's fallback model in turn. The chain stops at a
+   * provider it already visited, so fallbacks that point back at each other end with the error.
+   */
+  async function drive(request: CallRequest, out: EventChannel, setUsed: (a: Account) => void) {
+    const visited = new Set<string>();
+    const spentTexts: string[] = [];
+    let model = request.model;
+    let accountId = request.accountId;
+    for (;;) {
+      const provider = providerOf(model);
+      if (provider) visited.add(provider);
+      const fallback = provider ? meta.fallbackModel(provider) : undefined;
+      const fallbackProvider = fallback ? providerOf(fallback) : undefined;
+      const canFallBack =
+        !request.onlyAccount && fallbackProvider !== undefined && !visited.has(fallbackProvider);
+      const spent = await serve(request, model, accountId, canFallBack, out, setUsed);
+      if (!spent) return;
+      spentTexts.push(spent.text);
+      if (!canFallBack || !fallback || request.signal.aborted) {
+        const message = errorMessage(spent.provider, spent.modelId, spentTexts.join("\n"), spent.api);
+        out.push({ type: "error", reason: "error", error: message });
+        out.end(message);
+        return;
+      }
+      request.onFallback?.(
+        model,
+        fallback,
+        `All "${providerName(spent.provider)}" accounts hit their limits; switched to ${fallback}.`,
+      );
+      model = fallback;
+      accountId = undefined;
     }
   }
 
@@ -478,6 +536,21 @@ export function createLlm(deps: LlmDeps): Llm {
 
     setRotation: (provider, mode) => meta.setRotation(provider, mode),
     rotation: (provider) => meta.rotation(provider),
+
+    setFallbackModel(provider, model) {
+      if (model === undefined) return meta.setFallbackModel(provider, undefined);
+      const target = providerOf(model);
+      if (!target) throw new Error(`"${model}" is not a model reference; use provider/model`);
+      if (target === provider) throw new Error("A fallback model must belong to another provider.");
+      if (target !== LOCAL_PROVIDER) {
+        const entry = requireProvider(target);
+        const modelId = model.slice(target.length + 1);
+        if (!entry.models().some((m) => m.id === modelId))
+          throw new Error(`${entry.name} has no model "${modelId}"`);
+      }
+      meta.setFallbackModel(provider, model);
+    },
+    fallbackModel: (provider) => meta.fallbackModel(provider),
 
     call(request): ModelCall {
       const out = new EventChannel();

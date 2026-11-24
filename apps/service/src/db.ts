@@ -971,6 +971,23 @@ export function openDatabase(path: string): ServiceDatabase {
     },
     rotation: (provider) => getRotation.get(provider)?.rotation ?? "failover",
     setRotation: (provider, rotation) => setRotation.run({ provider, rotation }),
+    // Kept in `ui_state` rather than a new `provider_settings` column, so no migration is needed.
+    fallbackModel: (provider) => {
+      const row = getUi.get(PERSONAL_WORKSPACE, `fallback_model:${provider}`);
+      const value: unknown = row ? JSON.parse(row.value) : undefined;
+      return typeof value === "string" ? value : undefined;
+    },
+    setFallbackModel: (provider, model) => {
+      const key = `fallback_model:${provider}`;
+      if (model === undefined) deleteUi.run(PERSONAL_WORKSPACE, key);
+      else
+        setUi.run({
+          workspace: PERSONAL_WORKSPACE,
+          key,
+          value: JSON.stringify(model),
+          at: new Date().toISOString(),
+        });
+    },
   };
 
   const recordUsage = db.query(

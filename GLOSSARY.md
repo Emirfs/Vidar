@@ -188,8 +188,12 @@ One way to pay a provider: an API key, a subscription login, or a local server. 
 _Avoid_: credential, key, login (when the whole account is meant)
 
 **Rotation**:
-How a run picks among one provider's accounts: *failover* uses the first ready one and moves on when it is limited; *spread* takes turns.
+How a run picks among one provider's accounts: *failover* uses the first ready one and moves on when it is limited; *spread* takes turns. A chat or run set to one account (*pinned*) starts there and moves on the same way when it is limited.
 _Avoid_: load balancing, round robin (as the setting's name)
+
+**Pinned account**:
+The account a chat or run asked for. A preference, not a cage: tried first whenever it is usable, otherwise the call rotates over the provider's other accounts.
+_Avoid_: locked account, explicit account
 
 **Limited**:
 An account that hit a provider's rate or usage limit; it is skipped until the time the provider (or cockpit's default) gives.
@@ -208,7 +212,7 @@ Billed: money actually charged (API-key calls). Estimated: what a call would cos
 _Avoid_: cost (alone, when it is unclear which)
 
 **Fallback chain**:
-The ordered list of models a run switches to when a budget or a provider limit stops its current model.
+The ordered list of models a run switches to when a budget or a provider limit stops its current model. Each provider can name one *fallback model* (another provider's model, Settings › Accounts) for when all its accounts are limited or signed out; the chain follows those until it reaches a provider it already tried.
 _Avoid_: backup model, failover
 
 ## Channels

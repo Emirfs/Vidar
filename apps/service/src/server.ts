@@ -844,6 +844,14 @@ export function startService({
         llm.setRotation(request.provider, request.mode);
         publishState();
         return undefined;
+      case "provider_fallback_set":
+        try {
+          llm.setFallbackModel(request.provider, request.model ?? undefined);
+        } catch (error) {
+          throw new RequestError(error instanceof Error ? error.message : String(error));
+        }
+        publishState();
+        return undefined;
       case "account_share":
         if (!llm.accounts().some((a) => a.id === request.accountId))
           throw new RequestError("This account no longer exists.");

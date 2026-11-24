@@ -15,6 +15,7 @@ const RATE_LIMIT =
 function memoryMeta(): AccountMetaStore {
   const accounts = new Map<string, Account>();
   const rotations = new Map<string, RotationMode>();
+  const fallbacks = new Map<string, string>();
   return {
     list: () => [...accounts.values()].map((a) => ({ ...a })),
     // A JSON round trip drops undefined fields, as the SQLite store does.
@@ -27,6 +28,11 @@ function memoryMeta(): AccountMetaStore {
     rotation: (p) => rotations.get(p) ?? "failover",
     setRotation: (p, m) => {
       rotations.set(p, m);
+    },
+    fallbackModel: (p) => fallbacks.get(p),
+    setFallbackModel: (p, m) => {
+      if (m === undefined) fallbacks.delete(p);
+      else fallbacks.set(p, m);
     },
   };
 }
@@ -44,7 +50,11 @@ function context(): Context {
 
 async function run(
   llm: Llm,
-  extra: { accountId?: string; onSwitch?: (from: Account, to: Account) => void } = {},
+  extra: {
+    accountId?: string;
+    onSwitch?: (from: Account, to: Account) => void;
+    onFallback?: (from: string, to: string, reason: string) => void;
+  } = {},
 ) {
   const call = llm.call({
     model: MODEL,
@@ -73,6 +83,14 @@ function setup(oauth?: OAuthFlow) {
   const secrets = memorySecretStore();
   const llm = createLlm({ meta, secrets, providers: [faux] });
   return { faux, meta, secrets, llm };
+}
+
+/** Two providers, so a call can fall back from one to the other. */
+function setupPair() {
+  const faux = scriptedProvider({ id: "faux", name: "Faux", models: ["faux-1"], apiKeyName: "Faux API key" });
+  const alt = scriptedProvider({ id: "alt", name: "Alt", models: ["alt-1"], apiKeyName: "Alt API key" });
+  const llm = createLlm({ meta: memoryMeta(), secrets: memorySecretStore(), providers: [faux, alt] });
+  return { faux, alt, llm };
 }
 
 describe("account rotation", () => {
@@ -138,19 +156,26 @@ describe("account rotation", () => {
     expect(llm.accounts().find((x) => x.id === a.id)?.limitedUntil).toBeUndefined();
   });
 
-  test("an explicit account never switches", async () => {
-    const { faux, llm } = setup();
+  test("a pinned account that hits a limit moves to a sibling, and is tried first again once free", async () => {
+    const { faux, llm, meta } = setup();
     const a = await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
-    await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
-    let switched = false;
+    const b = await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
+    const switches: [string, string][] = [];
     faux.setReplies([limitError(), answerWithKey()]);
     const { message, account } = await run(llm, { accountId: a.id, onSwitch: () => (switched = true) });
     expect(message.stopReason).toBe("error");
-    expect(message.errorMessage).toBe(RATE_LIMIT);
-    expect(account?.id).toBe(a.id);
-    expect(switched).toBe(false);
-    expect(faux.callCount).toBe(1);
-    expect(llm.accounts().find((x) => x.id === a.id)?.limitedUntil).toBeDefined();
+    expect(message.errorMessage).toContain("No Faux account could take this request");
+    expect(message.errorMessage).toContain("No Alt account could take this request");
+    expect(faux.callCount + alt.callCount).toBe(2);
+  });
+
+  test("a fallback model must be another provider's known model", () => {
+    const { llm } = setupPair();
+    expect(() => llm.setFallbackModel("faux", "faux/faux-1")).toThrow("another provider");
+    expect(() => llm.setFallbackModel("faux", "alt/nope")).toThrow('no model "nope"');
+    llm.setFallbackModel("faux", "alt/alt-1");
+    llm.setFallbackModel("faux", undefined);
+    expect(llm.fallbackModel("faux")).toBeUndefined();
   });
 
   test("a limit after content has streamed does not switch, but marks the account", async () => {

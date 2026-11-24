@@ -52,6 +52,8 @@ function fakeLlm(steps: (AssistantMessage | Hang)[]) {
     reorder: unsupported,
     setRotation: unsupported,
     rotation: () => "failover",
+    setFallbackModel: unsupported,
+    fallbackModel: () => undefined,
     price: () => undefined,
     call(request) {
       requests.push(request);

@@ -426,6 +426,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         onSwitch: (from: Account, to: Account, reason: string) => {
           switches.push(`Account "${from.label}" hit a limit (${reason}); switched to "${to.label}".`);
         },
+        // The destination's thinking support is re-checked by the wire (`thinkingFields`), not here.
+        onFallback: (_from: string, _to: string, reason: string) => {
+          switches.push(reason);
+        },
       });
       void forwardDeltas(call, agent, signal, live);
       // The abort wins even if the provider ignores the signal, so stop() never waits on the network.
@@ -451,6 +455,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         model: message.model,
         provider: message.provider,
         ...(reason === undefined ? {} : { reason }),
+        ...(switches.length > 0 ? { switched: true } : {}),
       });
     }
     const { usage } = message;

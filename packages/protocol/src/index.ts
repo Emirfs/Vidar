@@ -317,6 +317,14 @@ export const AccountMove = request("account_move", {
   position: z.number().int().min(0),
 });
 export const RotationSet = request("rotation_set", { provider: z.string(), mode: RotationMode });
+/**
+ * Sets the model (`provider/modelId` of another provider) a call moves to when every account of `provider`
+ * is limited or needs a login; null clears it.
+ */
+export const ProviderFallbackSet = request("provider_fallback_set", {
+  provider: z.string(),
+  model: z.string().min(3).nullable(),
+});
 /** Opens an http(s) URL in the default browser on the service's machine (login pages). */
 export const OpenExternal = request("open_external", { url: z.url({ protocol: /^https?$/ }) });
 /** Lets members use an account for their own runs and chats (owner only). */
@@ -584,6 +592,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   AccountRemove,
   AccountMove,
   RotationSet,
+  ProviderFallbackSet,
   OpenExternal,
   AccountShare,
   ChatCreate,
@@ -841,6 +850,8 @@ export const ProviderView = z.object({
   name: z.string(),
   methods: z.array(z.enum(["api_key", "oauth", "local"])),
   rotation: RotationMode,
+  /** Where calls go when all of this provider's accounts are spent; see `provider_fallback_set`. */
+  fallbackModel: z.string().optional(),
 });
 export type ProviderView = z.infer<typeof ProviderView>;
 

@@ -120,6 +120,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   account_move: "owner",
   account_share: "owner",
   rotation_set: "owner",
+  provider_fallback_set: "owner",
   open_external: "owner",
   budget_set: "owner",
   budget_remove: "owner",

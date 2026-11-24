@@ -452,6 +452,9 @@ export class ChatManager {
         return;
       case "model":
         session.model = event.provider === undefined ? event.model : `${event.provider}/${event.model}`;
+        // A limit moved the turn to another account or model: say so where the user reads the answers.
+        if (event.switched)
+          this.#append(session, "note", event.reason ?? `Switched to ${session.model} after a limit.`);
         return;
       case "usage":
         row.inputTokens += event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens;

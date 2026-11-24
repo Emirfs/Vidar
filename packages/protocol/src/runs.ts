@@ -125,6 +125,8 @@ export const RunEvent = z.discriminatedUnion("kind", [
     model: z.string(),
     provider: z.string().optional(),
     reason: z.string().optional(),
+    /** True when a limit moved the call to another account or to a fallback model; `reason` says which. */
+    switched: z.boolean().optional(),
   }),
   z.object({ kind: z.literal("error"), message: z.string() }),
   /** The agent's whole plan after it changed. The latest one is the current plan. */
