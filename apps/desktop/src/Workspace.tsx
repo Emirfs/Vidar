@@ -22,6 +22,7 @@ import {
   ChatIcon,
   ChipIcon,
   CloseIcon,
+  CodeIcon,
   DocIcon,
   FolderIcon,
   GatewayIcon,

@@ -15,7 +15,8 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 | F7 Remote access and calls      | Remote listener with paired devices, Tailscale and Cloudflare tunnels, the PWA, realtime voice calls with a chat's agent | A paired phone, over HTTPS from outside the home network, holds a call in which an approval is answered by voice |
 | F8+                             | Phone calls, team mode, second PC, final name                                                        | —                                                                                             |
 | F9 Visibility and quick wins    | Mermaid and PDF export in Markdown, desktop notifications with sound, quick actions, layout templates and snapshots, failure classes with a bounded retry, helper agents under their conversation, security model note, status bar command widget | A chat waiting for an approval raises a desktop notification with sound; a Mermaid fence renders; a failed run shows its failure class and a transient failure is retried once |
-| **F10 Agent profiles and memory** (current) | User-defined agent profiles, context notes that survive compaction, rewind, persistent memory, an advisor model, prewalk hand-off | A chat runs on a user profile; a note made before compaction is still known after it; the advisor flags a blocker in a real run; a prewalk run shows two models in the ledger |
+| F10 Agent profiles and memory   | User-defined agent profiles, context notes that survive compaction, rewind, persistent memory, an advisor model, prewalk hand-off | A chat runs on a user profile; a note made before compaction is still known after it; the advisor flags a blocker in a real run; a prewalk run shows two models in the ledger |
+| **F10b Everyday use** (current) | No caps on the agent's work, YOLO and a message queue for runs and chats, account and model fallback on limits, plan windows in view, a workflow panel, parallel reads, auto-scroll, a Fork-like Git client | A long run finishes with no call cap while messages queued during it are delivered; a limited account falls back without the user's help; a branch is created, merged and pushed from the Git client |
 | F11 Other agents and tools      | ACP client engine (opencode first), MCP client, automation API and CLI                               | An opencode run finishes with an approval card; an MCP server's tool is used in a chat; a script gets a turn's result as JSON with `prompt --wait` |
 | F12 Session trees and teams     | Forking a conversation at any message, persistent helper workers and a lead agent                    | A chat forks at a message and both branches go on; a lead agent hands work to two persistent workers |
 | F13 Work automation             | Wake-up rules, plans with dependencies, column hand-off rules, webhook autopilots, GitHub channel     | A task waits for a webhook or CI result and resumes by itself; a GitHub comment starts a run  |
@@ -511,6 +512,24 @@ Track the requested capabilities, phase gates and verification in the
 [agent workspace implementation checklist](agent-workspace.md). Its schema changes are v17 to v23 (they
 follow Jira's v16) and it shares protocol v32 with F10. Its sourced memory entries, notebook and team pool
 are a different store from F10's `memory` tool (see GLOSSARY). Existing pending exit demos stay open.
+
+## Current: F10b Everyday use (added at the user's request after a merge run stopped at the call cap)
+
+F10 and the agent workspace are merged into `main`. Protocol v34.
+
+1. ✓ No caps on the agent's work: no model-call cap per turn, helper or consultation, no shell timeout
+   (full output goes to a file the read tool can open), no caps on helpers, plan items, notes, memories,
+   templates, quick actions or profiles. Profiles lose `maxCalls`.
+2. ✓ Plan windows (5-hour and weekly) in the status bar and the composer's Account picker.
+3. ✓ A conversation follows content that grows and jumps to its end when the user sends.
+4. YOLO and thinking controls for runs and their follow-ups.
+5. Message queue like omp: Enter steers the running turn, Alt+Enter queues a follow-up.
+6. Fallback on limits: a pinned account falls back to its siblings; a provider's fallback model takes
+   over when all its accounts are limited; chats show the switch.
+7. Workflow panel: plan steps with the calls made in each, helpers and what the agent does now.
+8. Read-only tool calls of one model message run in parallel.
+9. Git client like Fork: branches, remotes, tags, stashes, commit graph, diffs, and fetch, pull, push,
+   merge, rebase, cherry-pick, revert, reset, stash and tag actions.
 
 ## Planned: F11 Other agents and tools
 

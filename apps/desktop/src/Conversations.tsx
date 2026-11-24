@@ -507,7 +507,11 @@ function Conversation({ chat }: { chat: ChatSummary }) {
   useEffect(() => setFolder(folderLabel(chat.cwd, home)), [chat.cwd, home]);
 
   return (
-    <>
+    <FlowLayout
+      panel={
+        flowOpen && <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />
+      }
+    >
       <ThreadScroll
         id={chat.id}
         follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}

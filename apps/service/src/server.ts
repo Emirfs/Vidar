@@ -8,14 +8,14 @@ import {
   type Ack,
   ClientMessage,
   type ClientRequest,
+  DEFAULT_PREFERENCES,
   type EngineInfo,
   type GatewayId,
   JIRA_DEFAULT_INTERVAL_MINUTES,
   type MachineInfo,
-  DEFAULT_PREFERENCES,
   OWNER_USER_ID,
-  type Preferences,
   PROTOCOL_VERSION,
+  type Preferences,
   parseFrame,
   type ServiceMessage,
   type ServiceStatus,
@@ -32,6 +32,7 @@ import { Devices } from "./devices.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
 import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp-devices.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
+import { GitOperations, readGit } from "./git.ts";
 import { Inbox } from "./inbox.ts";
 import { JiraManager, type JiraManagerOptions } from "./jira.ts";
 import { Layouts } from "./layouts.ts";
@@ -49,9 +50,9 @@ import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { StatusWidget } from "./status-widget.ts";
 import { TaskManager } from "./tasks.ts";
-import { detectTestHosts } from "./test-hosts.ts";
 import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
+import { detectTestHosts } from "./test-hosts.ts";
 import { VoiceService } from "./voice.ts";
 import { WhatsAppChannel } from "./whatsapp.ts";
 import { MAIN_PEER, WorkerLink } from "./worker.ts";
@@ -771,6 +772,27 @@ export function startService({
         }
         return undefined;
       }
+      case "git_read":
+      case "git_run": {
+        const project = db.listProjects().find((entry) => entry.id === request.projectId);
+        if (!project) throw new RequestError("This project no longer exists.");
+        try {
+          return {
+            git:
+              request.type === "git_read"
+                ? await readGit(project.path, request.query)
+                : {
+                    kind: "run",
+                    output: await gitOperations.run(project.path, request.opId, request.action),
+                  },
+          };
+        } catch (error) {
+          throw new RequestError(error instanceof Error ? error.message : "Git failed.");
+        }
+      }
+      case "git_cancel":
+        gitOperations.cancel(request.opId);
+        return undefined;
       case "run_start": {
         const { controls, ...params } = request;
         if (controls === undefined) return runs.start({ ...params, ownerUserId: actor.userId });

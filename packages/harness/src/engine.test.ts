@@ -772,3 +772,150 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
     ).toEqual(["Both helpers answered."]);
   });
 });
+
+describe("message queue and parallel reads", () => {
+  /** Jira's read tool with an `issue` the test controls: it decides when each read finishes. */
+  function testJira(read: (key: string) => Promise<void>): JiraAccess {
+    return {
+      linkedKey: () => undefined,
+      inScope: () => true,
+      async issue(key) {
+        await read(key);
+        return {
+          key,
+          url: `https://example.test/${key}`,
+          summary: `Issue ${key}`,
+          status: "To Do",
+          issueType: "Task",
+          description: "",
+          comments: [],
+        };
+      },
+      comment: async () => "",
+    };
+  }
+
+  function startQueued(steps: Step[], jira: JiraAccess) {
+    const { llm, requests } = fakeLlm(steps);
+    const rec = recorder();
+    const delivered: { id: string; after: number }[] = [];
+    const handle = createCockpitEngine(llm, () => ({ jira })).start(
+      { runId: "run-1", cwd: project, prompt: "Look at ABC-1", model: "faux/faux-1" },
+      { ...rec.sink, delivered: (id) => delivered.push({ id, after: rec.events.length }) },
+    );
+    handles.push(handle);
+    return { handle, rec, requests, delivered };
+  }
+
+  const userTexts = (messages: readonly Message[]) =>
+    messages.flatMap((message) =>
+      message.role === "user" && typeof message.content === "string" ? [message.content] : [],
+    );
+
+  test("a steer arrives after the running call; the model's other calls are skipped and the turn goes on", async () => {
+    await setup();
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { handle, rec, requests, delivered } = startQueued(
+      [
+        scriptedAnswer([
+          toolCallBlock("jira_issue", { key: "ABC-1" }, { id: "j1" }),
+          toolCallBlock("write", { path: "out.txt", content: "planned before the steer\n" }, { id: "w1" }),
+        ]),
+        scriptedAnswer("Switching to gamma."),
+      ],
+      testJira(async () => {
+        reading.resolve();
+        await release.promise;
+      }),
+    );
+    await reading.promise;
+    handle.send("Use gamma instead.", undefined, { mode: "steer", id: "s1" });
+    release.resolve();
+    await rec.next(isStatus("idle"));
+
+    expect(delivered.map((entry) => entry.id)).toEqual(["s1"]);
+    // One turn: the steer went into the same turn, which then ended once.
+    expect(statuses(rec.events)).toEqual(["starting", "working", "idle"]);
+    const messages = requests[1]?.context.messages ?? [];
+    expect(userTexts(messages).at(-1)).toBe("Use gamma instead.");
+    const skipped = messages.find(
+      (message): message is ToolResultMessage => message.role === "toolResult" && message.toolCallId === "w1",
+    );
+    expect(skipped && resultText(skipped)).toBe(SKIPPED_BY_STEER);
+    expect(await Bun.file(join(project, "out.txt")).exists()).toBe(false);
+    expect(rec.events.some(isKind("approval"))).toBe(false);
+  });
+
+  test("a follow-up waits for the end of the turn and then starts the next one", async () => {
+    await setup();
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const { handle, rec, requests, delivered } = startQueued(
+      [
+        scriptedAnswer(toolCallBlock("jira_issue", { key: "ABC-1" }, { id: "j1" })),
+        scriptedAnswer("ABC-1 is a task."),
+        scriptedAnswer("Beta checked."),
+      ],
+      testJira(async () => {
+        reading.resolve();
+        await release.promise;
+      }),
+    );
+    await reading.promise;
+    handle.send("Then check beta.", undefined, { mode: "follow_up", id: "f1" });
+    release.resolve();
+    await rec.next(isStatus("idle"));
+
+    expect(userTexts(requests[1]?.context.messages ?? [])).not.toContain("Then check beta.");
+    expect(userTexts(requests[2]?.context.messages ?? []).at(-1)).toBe("Then check beta.");
+    // Delivered only after the first turn's answer was out.
+    const [entry] = delivered;
+    expect(entry?.id).toBe("f1");
+    expect(
+      rec.events
+        .slice(0, entry?.after)
+        .some((event) => event.kind === "message" && event.text === "ABC-1 is a task."),
+    ).toBe(true);
+  });
+
+  test("consecutive reads run at once and their results keep the model's order; calls carry the plan step", async () => {
+    await setup();
+    const spans = new Map<string, { start: number; end: number }>();
+    const { rec, requests } = startQueued(
+      [
+        scriptedAnswer(
+          toolCallBlock("todo", { items: [{ text: "Read the issues", status: "in_progress" }] }),
+        ),
+        scriptedAnswer([
+          toolCallBlock("jira_issue", { key: "ABC-1" }, { id: "slow" }),
+          toolCallBlock("jira_issue", { key: "ABC-2" }, { id: "fast" }),
+          toolCallBlock("read", { path: "note.txt" }, { id: "file" }),
+        ]),
+        scriptedAnswer("Read both."),
+      ],
+      testJira(async (key) => {
+        const start = performance.now();
+        await Bun.sleep(key === "ABC-1" ? 80 : 10);
+        spans.set(key, { start, end: performance.now() });
+      }),
+    );
+    await rec.next(isStatus("idle"));
+
+    const slow = spans.get("ABC-1");
+    const fast = spans.get("ABC-2");
+    expect(slow && fast && fast.start < slow.end).toBe(true);
+    expect(slow && fast && fast.end < slow.end).toBe(true);
+    const results = (requests[2]?.context.messages ?? []).filter(
+      (message): message is ToolResultMessage => message.role === "toolResult",
+    );
+    expect(results.slice(-3).map((message) => message.toolCallId)).toEqual(["slow", "fast", "file"]);
+    expect(rec.events).toContainEqual({
+      kind: "tool_call",
+      callId: "slow",
+      name: "jira_issue",
+      input: { key: "ABC-1" },
+      step: "Read the issues",
+    });
+  });
+});

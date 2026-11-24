@@ -1,6 +1,4 @@
 import { Database } from "bun:sqlite";
-import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
-import { projectRooms, type ProjectRooms, ROOM_MIGRATION } from "./rooms.ts";
 import { type LogCursor, localDay, type SpendByScope, type UsageRecord } from "@cockpit/ledger";
 import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
 import {
@@ -15,8 +13,8 @@ import {
   type LedgerRow,
   type LedgerSource,
   MachineInfo,
-  MemoryEntry,
   type MemoryDraft,
+  MemoryEntry,
   MemoryRoute,
   type Notebook,
   OWNER_USER_ID,
@@ -33,6 +31,8 @@ import {
   TaskJira,
   type TaskRun,
 } from "@cockpit/protocol";
+import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
+import { type ProjectRooms, projectRooms, ROOM_MIGRATION } from "./rooms.ts";
 
 /**
  * Ordered schema migrations. Index + 1 is the schema version the migration produces.

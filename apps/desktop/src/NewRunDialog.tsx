@@ -1,5 +1,12 @@
 import type { EngineId } from "@cockpit/protocol";
 import { useEffect, useId, useRef, useState } from "react";
+import {
+  ControlPickers,
+  rememberApprovals,
+  rememberedApprovals,
+  rememberedThinking,
+  rememberThinking,
+} from "./Composer.tsx";
 import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
@@ -198,49 +205,66 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
             </div>
           ) : (
             <>
-            <div className="field-row">
-              <label className="field">
-                <span className="field-label">Model</span>
-                <input
-                  value={model}
-                  list={modelListId}
-                  placeholder="Type to search, e.g. anthropic/claude"
-                  onChange={(event) => {
-                    setModel(event.target.value);
-                    setAccountId("");
-                  }}
-                />
-                <datalist id={modelListId}>
-                  {models.map((m) => (
-                    <option key={m.ref} value={m.ref}>
-                      {m.name}
-                    </option>
-                  ))}
-                </datalist>
-                {model.trim() && !chosenModel && (
-                  <span className="inline-error">Pick a model from the list.</span>
-                )}
-              </label>
-              {!machine && (
+              <div className="field-row">
                 <label className="field">
-                  <span className="field-label">Account</span>
-                  <select
-                    value={accountId}
-                    disabled={!chosenModel}
-                    onChange={(event) => setAccountId(event.target.value)}
-                  >
-                    <option value="">
-                      Automatic ({rotation === "spread" ? "spread evenly" : "next one on limit"})
-                    </option>
-                    {modelAccounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.label}
+                  <span className="field-label">Model</span>
+                  <input
+                    value={model}
+                    list={modelListId}
+                    placeholder="Type to search, e.g. anthropic/claude"
+                    onChange={(event) => {
+                      setModel(event.target.value);
+                      setAccountId("");
+                    }}
+                  />
+                  <datalist id={modelListId}>
+                    {models.map((m) => (
+                      <option key={m.ref} value={m.ref}>
+                        {m.name}
                       </option>
                     ))}
-                  </select>
+                  </datalist>
+                  {model.trim() && !chosenModel && (
+                    <span className="inline-error">Pick a model from the list.</span>
+                  )}
                 </label>
+                {!machine && (
+                  <label className="field">
+                    <span className="field-label">Account</span>
+                    <select
+                      value={accountId}
+                      disabled={!chosenModel}
+                      onChange={(event) => setAccountId(event.target.value)}
+                    >
+                      <option value="">
+                        Automatic ({rotation === "spread" ? "spread evenly" : "next one on limit"})
+                      </option>
+                      {modelAccounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {!machine && (
+                <div className="chat-composer-bar">
+                  <ControlPickers
+                    levels={levels}
+                    thinking={thinking}
+                    approvals={approvals}
+                    onThinking={(next) => {
+                      setThinkingChoice(next ?? "");
+                      rememberThinking(next);
+                    }}
+                    onApprovals={(next) => {
+                      setApprovals(next);
+                      rememberApprovals(next);
+                    }}
+                  />
+                </div>
               )}
-            </div>
             </>
           )
         ) : (

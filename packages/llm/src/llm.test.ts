@@ -162,7 +162,72 @@ describe("account rotation", () => {
     const b = await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
     const switches: [string, string][] = [];
     faux.setReplies([limitError(), answerWithKey()]);
-    const { message, account } = await run(llm, { accountId: a.id, onSwitch: () => (switched = true) });
+    const onSwitch = (from: Account, to: Account) => switches.push([from.label, to.label]);
+    const first = await run(llm, { accountId: b.id, onSwitch });
+    expect(text(first.message)).toBe("key:key-a");
+    expect(first.account?.id).toBe(a.id);
+    expect(switches).toEqual([["B", "A"]]);
+
+    // Still limited: the next call goes straight to the sibling without asking the provider for B.
+    faux.setReplies([answerWithKey()]);
+    expect((await run(llm, { accountId: b.id })).account?.id).toBe(a.id);
+    expect(faux.callCount).toBe(3);
+
+    const limited = llm.accounts().find((x) => x.id === b.id);
+    if (!limited) throw new Error("account B vanished");
+    meta.upsert({ ...limited, limitedUntil: new Date(Date.now() - 1000).toISOString() });
+    faux.setReplies([answerWithKey()]);
+    expect((await run(llm, { accountId: b.id })).account?.id).toBe(b.id);
+  });
+
+  test("a call limited to its account never moves to another account or model", async () => {
+    const { faux, alt, llm } = setupPair();
+    const a = await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
+    await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
+    await llm.addApiKey({ provider: "alt", label: "Alt", key: "key-alt" });
+    llm.setFallbackModel("faux", "alt/alt-1");
+    faux.setReplies([limitError(), answerWithKey()]);
+    const call = llm.call({
+      model: MODEL,
+      accountId: a.id,
+      onlyAccount: true,
+      context: context(),
+      signal: new AbortController().signal,
+      sessionId: "s",
+    });
+    expect((await call.result()).stopReason).toBe("error");
+    expect(call.account()?.id).toBe(a.id);
+    expect(faux.callCount).toBe(1);
+    expect(alt.callCount).toBe(0);
+  });
+
+  test("when every account is limited the call moves to the provider's fallback model", async () => {
+    const { faux, alt, llm } = setupPair();
+    await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
+    const other = await llm.addApiKey({ provider: "alt", label: "Alt", key: "key-alt" });
+    llm.setFallbackModel("faux", "alt/alt-1");
+    expect(llm.fallbackModel("faux")).toBe("alt/alt-1");
+    faux.setReplies([limitError()]);
+    alt.setReplies([answerWithKey()]);
+    const fallbacks: string[] = [];
+    const { message, account } = await run(llm, {
+      onFallback: (_from, _to, reason) => fallbacks.push(reason),
+    });
+    expect(text(message)).toBe("key:key-alt");
+    expect(message.provider).toBe("alt");
+    expect(account?.id).toBe(other.id);
+    expect(fallbacks).toEqual(['All "Faux" accounts hit their limits; switched to alt/alt-1.']);
+  });
+
+  test("fallbacks that point back at each other end with every provider's error", async () => {
+    const { faux, alt, llm } = setupPair();
+    await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
+    await llm.addApiKey({ provider: "alt", label: "Alt", key: "key-alt" });
+    llm.setFallbackModel("faux", "alt/alt-1");
+    llm.setFallbackModel("alt", "faux/faux-1");
+    faux.setReplies([limitError()]);
+    alt.setReplies([limitError()]);
+    const { message } = await run(llm);
     expect(message.stopReason).toBe("error");
     expect(message.errorMessage).toContain("No Faux account could take this request");
     expect(message.errorMessage).toContain("No Alt account could take this request");

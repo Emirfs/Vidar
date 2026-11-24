@@ -203,6 +203,17 @@ export class ChatManager {
       }
     }
     if (session) session.handle.setModel(row.model, row.accountId);
+    if (session && busy) {
+      const message: QueuedMessage = {
+        id: crypto.randomUUID(),
+        text: params.text,
+        mode: params.mode ?? "steer",
+      };
+      session.queue.push(message);
+      session.handle.send(message.text, controls, { id: message.id, mode: message.mode });
+      this.listener.changed();
+      return;
+    }
     this.#ask(session ?? this.#start(row), params.text, controls);
   }
 

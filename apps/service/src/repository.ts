@@ -95,37 +95,21 @@ async function command(
   noMatchExit?: number,
   failure?: string,
 ): Promise<string> {
-  const executable = Bun.which(program);
-  if (!executable) throw new Error(`${program} is not installed on the service computer.`);
-  try {
-    return (
-      await exec(executable, args, {
-        timeout: 25_000,
-        maxBuffer: 4 * 1024 * 1024,
-        windowsHide: true,
-        env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", GH_PAGER: "cat" },
-      })
-    ).stdout;
-  } catch (error) {
-    if (noMatchExit !== undefined && error instanceof Error && "code" in error && error.code === noMatchExit)
-      return "";
-    if (program === "gh" && error instanceof Error && "stderr" in error && typeof error.stderr === "string") {
-      const stderr = error.stderr;
-      if (/rate limit/i.test(stderr))
-        throw new Error("GitHub API rate limit reached. Check API quota before retrying.");
-      if (/HTTP 401|gh auth login|GH_TOKEN/i.test(stderr))
-        throw new Error("Sign in to gh on the service computer.");
-      if (/HTTP (403|404)/i.test(stderr))
-        throw new Error("GitHub denied access or could not find this resource.");
-      if (/connect|resolve host|network|timeout/i.test(stderr))
-        throw new Error("Cannot reach GitHub. Check the service computer's network.");
-    }
-    throw new Error(
-      failure ??
-        (program === "git"
-          ? "Cannot read this repository. Check its path, ownership and output size."
-          : "GitHub is unavailable. Check the service computer's gh login, repository access and rate limit."),
-    );
+  const result = await spawnText(program, args, {
+    env: { GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", GH_PAGER: "cat" },
+  });
+  if (result.code === 0) return result.stdout;
+  if (noMatchExit !== undefined && result.code === noMatchExit) return "";
+  if (program === "gh") {
+    const stderr = result.stderr;
+    if (/rate limit/i.test(stderr))
+      throw new Error("GitHub API rate limit reached. Check API quota before retrying.");
+    if (/HTTP 401|gh auth login|GH_TOKEN/i.test(stderr))
+      throw new Error("Sign in to gh on the service computer.");
+    if (/HTTP (403|404)/i.test(stderr))
+      throw new Error("GitHub denied access or could not find this resource.");
+    if (/connect|resolve host|network|timeout/i.test(stderr))
+      throw new Error("Cannot reach GitHub. Check the service computer's network.");
   }
   throw new Error(
     failure ??

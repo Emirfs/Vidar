@@ -134,7 +134,18 @@ test("a run waits on its approval, finishes after it, and keeps its history", as
     pendingApprovals: [{ approvalId: "a1", tool: "Bash", summary: "echo hi" }],
   });
 
-  expect(await client.request({ type: "run_send", runId, text: "too early" })).toMatchObject({ ok: false });
+  // While the turn waits, a message joins the run's queue (a steer by default) and can be taken back.
+  expect(await client.request({ type: "run_send", runId, text: "too early" })).toMatchObject({ ok: true });
+  const queued = await client.next("state", (s) => (s.state.runs[0]?.queued.length ?? 0) > 0);
+  expect(queued.state.runs[0]?.queued).toEqual([
+    { id: expect.any(String), text: "too early", mode: "steer" },
+  ]);
+  const queuedId = queued.state.runs[0]?.queued[0]?.id ?? "";
+  expect(await client.request({ type: "run_unqueue", runId, queuedId })).toMatchObject({ ok: true });
+  expect(await client.request({ type: "run_unqueue", runId, queuedId })).toMatchObject({
+    ok: false,
+    error: "This message already reached the agent.",
+  });
   expect(await client.request({ type: "run_answer", runId, approvalId: "a1", allow: true })).toMatchObject({
     ok: true,
   });
@@ -794,5 +805,54 @@ test("Claude Code and omp logs are read into the ledger once, however often they
     ["claude-code", "claude-x", "C:\\work", 1, 100, 0, 1],
   ]);
   expect(report.importedAt).toBeDefined();
+  client.close();
+});
+
+test("a chat message sent while the agent waits steers the turn and is stored where the agent read it", async () => {
+  const folder = join(dir, "work");
+  mkdirSync(folder);
+  script.push(
+    scriptedAnswer([
+      toolCallBlock("write", { path: "one.txt", content: "one\n" }, { id: "w1" }),
+      toolCallBlock("write", { path: "two.txt", content: "two\n" }, { id: "w2" }),
+    ]),
+    scriptedAnswer("Stopping after one."),
+  );
+  const client = await connect();
+  client.send(hello);
+  const chatId = (
+    await client.request({ type: "chat_create", model: "fake/echo-1", cwd: folder, text: "Write both" })
+  ).createdId;
+  await client.next("state", (s) => s.state.chats[0]?.status === "waiting");
+
+  expect(await client.request({ type: "chat_send", chatId: chatId ?? "", text: "Only one." })).toMatchObject({
+    ok: true,
+  });
+  const queued = await client.next("state", (s) => (s.state.chats[0]?.queued.length ?? 0) > 0);
+  expect(queued.state.chats[0]?.queued).toEqual([
+    { id: expect.any(String), text: "Only one.", mode: "steer" },
+  ]);
+  await client.request({ type: "chat_answer", chatId: chatId ?? "", approvalId: "w1", allow: true });
+  const idle = await client.next("state", (s) => s.state.chats[0]?.status === "idle");
+  expect(idle.state.chats[0]?.queued).toEqual([]);
+
+  expect(existsSync(join(folder, "one.txt"))).toBe(true);
+  expect(existsSync(join(folder, "two.txt"))).toBe(false);
+  expect(calls[1]?.context.messages.at(-1)).toMatchObject({ role: "user", content: "Only one." });
+  client.send({ type: "chat_open", chatId: chatId ?? "", id: "h" });
+  const history = await client.next("chat_history");
+  expect(history.messages.map((m) => (m.role === "event" ? m.event?.kind : m.role))).toEqual([
+    "user",
+    "assistant",
+    "tool_call",
+    "approval",
+    "approval_resolved",
+    "tool_result",
+    "tool_call",
+    "tool_result",
+    "user",
+    "assistant",
+    "checkpoint",
+  ]);
   client.close();
 });

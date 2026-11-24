@@ -285,8 +285,11 @@ test("a cockpit run starts on a profile from its folder; other engines and unkno
   const controls = { approvals: "write", profile: "reviewer" } as const;
 
   expect(
-    await c.request({ type: "run_start", engine: "claude", cwd: folder, prompt: "go", profile: "reviewer" }),
-  ).toMatchObject({ ok: false, error: "Agent profiles work only with cockpit's engine." });
+    await c.request({ type: "run_start", engine: "claude", cwd: folder, prompt: "go", controls }),
+  ).toMatchObject({
+    ok: false,
+    error: "Approvals, thinking and agent profiles work only with cockpit's engine.",
+  });
   expect(
     await c.request({
       type: "run_start",
@@ -311,5 +314,39 @@ test("a cockpit run starts on a profile from its folder; other engines and unkno
   ).createdId;
   await c.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");
   expect(calls[0]?.context.systemPrompt).toContain("Review, do not edit.");
+  c.close();
+});
+
+test("a run message's YOLO controls run a write unasked, and later messages without controls keep them", async () => {
+  const c = await client();
+  const runId = (
+    await c.request({ type: "run_start", engine: "cockpit", model: "fake/echo-1", cwd: folder, prompt: "hi" })
+  ).createdId;
+  await c.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");
+
+  script.push(
+    scriptedAnswer(toolCallBlock("write", { path: "one.txt", content: "one\n" }, { id: "w1" })),
+    scriptedAnswer("Wrote one."),
+    scriptedAnswer(toolCallBlock("write", { path: "two.txt", content: "two\n" }, { id: "w2" })),
+    scriptedAnswer("Wrote two."),
+  );
+  expect(
+    await c.request({ type: "run_send", runId, text: "Write one", controls: { approvals: "yolo" } }),
+  ).toMatchObject({ ok: true });
+  await c.next(
+    "run_event",
+    (e) => e.runId === runId && e.event.kind === "message" && e.event.text === "Wrote one.",
+  );
+  await c.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");
+  // Like a gateway's or a schedule's message: no controls, so the run's last ones apply.
+  expect(await c.request({ type: "run_send", runId, text: "Write two" })).toMatchObject({ ok: true });
+  await c.next(
+    "run_event",
+    (e) => e.runId === runId && e.event.kind === "message" && e.event.text === "Wrote two.",
+  );
+
+  expect(existsSync(join(folder, "one.txt"))).toBe(true);
+  expect(existsSync(join(folder, "two.txt"))).toBe(true);
+  expect(db.listEvents(runId ?? "").some(({ event }) => event.kind === "approval")).toBe(false);
   c.close();
 });

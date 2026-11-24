@@ -842,47 +842,70 @@ export function RunView({
   const controlled = run.engine === "cockpit" && run.machineId === undefined;
   const runModel = models.find((m) => m.ref === run.model) ?? models.find((m) => m.id === run.model);
   return (
-    <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
-      <div className="run-convo">
-        <ThreadScroll
-          id={run.id}
-          follow={runEvents?.length ?? 0}
-          pin={runEvents?.filter(({ event }) => event.kind === "message" && event.role === "user").length}
-        >
-          {plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
-          {runEvents ? (
-            <RunThread
-              run={run}
-              events={runEvents}
-              speaker={speaker}
-              working={
-                (run.status === "working" || run.status === "starting") && (
-                  <WorkingLine
-                    since={runEvents.at(-1)?.at ?? run.updatedAt}
-                    rawOpen={rawOpen}
-                    onOpenRaw={onToggleRaw}
-                  />
-                )
-              }
-            />
-          ) : (
-            <ol className="chat-thread">
-              <li className="muted">Loading the conversation…</li>
-            </ol>
-          )}
-        </ThreadScroll>
-        {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
-        <Composer
-          key={run.id}
-          withModel={false}
-          busy={busy}
-          stop={{ type: "run_stop", runId: run.id }}
-          placeholder="Message the agent…"
-          onSend={(text) => ({ type: "run_send", runId: run.id, text })}
-        />
+    <FlowLayout
+      panel={
+        flowOpen && (
+          <WorkflowPanel
+            host={{ kind: "run", run }}
+            entries={runEvents ?? []}
+            onClose={() => setFlowOpen(false)}
+          />
+        )
+      }
+    >
+      <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
+        <div className="run-convo">
+          <ThreadScroll
+            id={run.id}
+            follow={runEvents?.length ?? 0}
+            pin={runEvents?.filter(({ event }) => event.kind === "message" && event.role === "user").length}
+          >
+            {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
+            {runEvents ? (
+              <RunThread
+                run={run}
+                events={runEvents}
+                speaker={speaker}
+                working={
+                  (run.status === "working" || run.status === "starting") && (
+                    <WorkingLine
+                      since={runEvents.at(-1)?.at ?? run.updatedAt}
+                      rawOpen={rawOpen}
+                      onOpenRaw={onToggleRaw}
+                    />
+                  )
+                }
+              />
+            ) : (
+              <ol className="chat-thread">
+                <li className="muted">Loading the conversation…</li>
+              </ol>
+            )}
+          </ThreadScroll>
+          {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
+          <Composer
+            key={run.id}
+            withModel={false}
+            initialModel={controlled ? (runModel?.ref ?? "") : ""}
+            withControls={controlled}
+            busy={busy}
+            stop={{ type: "run_stop", runId: run.id }}
+            queue={{
+              items: run.queued,
+              drop: (queuedId) => ({ type: "run_unqueue", runId: run.id, queuedId }),
+            }}
+            placeholder="Message the agent…"
+            onSend={(text, _model, _accountId, controls, mode) => ({
+              type: "run_send",
+              runId: run.id,
+              text,
+              ...(controlled ? { controls } : {}),
+              ...(mode === undefined ? {} : { mode }),
+            })}
+          />
+        </div>
+        {rawOpen && <RawDrawer runId={runId} onClose={onToggleRaw} />}
       </div>
-      {rawOpen && <RawDrawer runId={runId} onClose={onToggleRaw} />}
-    </div>
     </FlowLayout>
   );
 }
