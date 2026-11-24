@@ -35,8 +35,9 @@ const log = join(dataDir(), "service.log");
 
 // VBScript strings escape a quote by doubling it.
 const q = (path: string) => `""${path}""`;
+// cmd /s strips the outer quote pair after /c; the quotes around each path must survive.
 const script = `' Starts the cockpit service at sign-in. Remove with: bun run service:autostart uninstall
-CreateObject("WScript.Shell").Run "cmd /c ${q(process.execPath)} ${q(entry)} >> ${q(log)} 2>&1", 0, False
+CreateObject("WScript.Shell").Run "cmd /d /s /c ""${q(process.execPath)} ${q(entry)} >> ${q(log)} 2>&1""", 0, False
 `;
 
 switch (process.argv[2]) {
