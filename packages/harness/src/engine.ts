@@ -25,14 +25,13 @@ import {
 import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./context.ts";
 import { closeOpenToolCalls, plainAssistant, toModelMessages } from "./conversation.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
-import { ordinaryProjectFile } from "./files/auto-edit.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { ToolError } from "./paths.ts";
 import { chatPrompt, helperPrompt, type PromptContext, systemPrompt } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
 import { createTodo, renderTodo } from "./todo.ts";
-import type { HarnessTool, ToolContext, ToolOutcome } from "./tools.ts";
+import { type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
 import { validateArguments } from "./validate.ts";
 
@@ -67,8 +66,6 @@ export interface AgentStart {
   context?: string;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
   turns?: number;
-  /** The folder was chosen for this session: YOLO turns may write ordinary files in it without asking. */
-  autoEdit?: boolean;
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -231,12 +228,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     try {
       const args: Record<string, unknown> = validateArguments(tool.definition, call);
       const prepared = await tool.prepare(args, toolContext);
-      const autoApproved =
-        controls?.approvals === "yolo" &&
-        session.autoEdit === true &&
-        prepared.autoTarget !== undefined &&
-        (await ordinaryProjectFile(cwd, prepared.autoTarget));
-      if (!autoApproved && (prepared.needsApproval ?? tool.needsApproval)) {
+      // Without controls (runs, gateways, schedules) every change asks, as before approval modes.
+      if (needsApproval(prepared.tier ?? tool.tier, controls?.approvals ?? "always-ask")) {
         const decision = await askApproval(id, call, prepared.summary, agent);
         if (!decision.allow) {
           const reason = decision.message?.trim();
@@ -511,7 +504,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 
   const loadSkill = skillTool(() => skills);
   const helperTools = {
-    read: [...TOOLS.filter((tool) => !tool.needsApproval), loadSkill],
+    read: [...TOOLS.filter((tool) => tool.tier === "read"), loadSkill],
     write: [...TOOLS, loadSkill],
   };
 

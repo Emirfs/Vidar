@@ -2,7 +2,7 @@
  * The message box of every conversation: the start screen, a chat and an agent run. Text, voice input,
  * conversation settings and Send, which becomes Stop while the agent's turn is in progress.
  */
-import type { ChatControls, ThinkingEffort } from "@cockpit/protocol";
+import { ApprovalMode, type ChatControls, type ThinkingEffort } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { MicIcon, PhoneIcon, StopIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
@@ -16,6 +16,12 @@ export const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
 const APPROVALS_KEY = "cockpit.chatApprovals";
 const THINKING_KEY = "cockpit.chatThinking";
 const THINKING_LABEL: Record<ThinkingEffort, string> = { low: "Low", medium: "Medium", high: "High" };
+/** omp's approval modes, in omp's order from strictest. */
+const APPROVAL_MODES: { id: ApprovalMode; label: string; hint: string }[] = [
+  { id: "always-ask", label: "Always ask", hint: "Reads run; every change and command asks" },
+  { id: "write", label: "Write", hint: "File changes run; commands, devices and Jira ask" },
+  { id: "yolo", label: "YOLO", hint: "Everything runs without asking" },
+];
 
 interface ModelChoice {
   model: string;
@@ -156,21 +162,15 @@ function ControlPickers({
       <Picker
         label="Approvals"
         showLabel
-        chip={approvals === "yolo" ? "YOLO" : "Ask"}
+        chip={APPROVAL_MODES.find((m) => m.id === approvals)?.label ?? approvals}
         placeholder="Search approval modes"
         current={approvals}
         options={(query) =>
-          [
-            {
-              id: "yolo",
-              label: "YOLO",
-              hint: "Edits in the chosen folder run without asking",
-              group: "Approvals",
-            },
-            { id: "ask", label: "Ask", hint: "Every change waits for you", group: "Approvals" },
-          ].filter((o) => matchesQuery(`${o.label} ${o.hint}`, query))
+          APPROVAL_MODES.map((m) => ({ ...m, group: "Approvals" })).filter((o) =>
+            matchesQuery(`${o.label} ${o.hint}`, query),
+          )
         }
-        onPick={({ id }) => onApprovals(id === "ask" ? "ask" : "yolo")}
+        onPick={({ id }) => onApprovals(ApprovalMode.parse(id))}
       />
     </>
   );
@@ -221,8 +221,8 @@ export function Composer({
   const accountId = choice?.accountId ?? initialAccountId;
   // Once the service reflects a choice, follow subsequent changes from other clients again.
   if (choice && choice.model === initialModel && choice.accountId === initialAccountId) setChoice(undefined);
-  const [approvals, setApprovals] = useState<ChatControls["approvals"]>(() =>
-    localStorage.getItem(APPROVALS_KEY) === "ask" ? "ask" : "yolo",
+  const [approvals, setApprovals] = useState<ApprovalMode>(
+    () => ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo",
   );
   const [thinkingChoice, setThinkingChoice] = useState(() => localStorage.getItem(THINKING_KEY) ?? "");
   const textRef = useRef<HTMLTextAreaElement>(null);

@@ -155,7 +155,7 @@ export function skillTool(skills: () => readonly Skill[]): HarnessTool {
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare(args) {
       const name = String(args.name);
       const skill = skills().find((candidate) => candidate.name === name);

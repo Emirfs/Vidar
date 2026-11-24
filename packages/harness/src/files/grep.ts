@@ -331,7 +331,7 @@ export const grepTool: HarnessTool = {
       additionalProperties: false,
     },
   },
-  needsApproval: false,
+  tier: "read",
   async prepare(args, { root, signal }) {
     const pattern = stringArg(args, "pattern");
     const literal = args.literal === true;

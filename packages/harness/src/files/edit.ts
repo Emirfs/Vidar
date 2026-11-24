@@ -363,7 +363,7 @@ export const editTool: HarnessTool = {
       additionalProperties: false,
     },
   },
-  needsApproval: true,
+  tier: "write",
   async prepare(args, { root, beforeWrite }) {
     const path = await resolveInProject(root, stringArg(args, "path"));
     const shown = displayPath(root, path);
@@ -390,7 +390,6 @@ export const editTool: HarnessTool = {
     const summary = describeHunks(shown, planned.hunks);
     return {
       summary,
-      autoTarget: path,
       async run() {
         // The file may have changed while the approval was pending; anchors are checked again.
         const now = await readSnapshot(path, shown);

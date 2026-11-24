@@ -29,16 +29,16 @@ test("commands outside the firmware's list are refused before anything is sent",
 test("reads skip approval, changes ask for it; names fold case and Turkish letters", async () => {
   const command = tool("device_command");
   const read = await command.prepare({ device: "KLİMA", cmd: "GPIO READ 5" }, context);
-  expect(read.needsApproval).toBe(false);
+  expect(read.tier).toBe("read");
   const write = await command.prepare({ device: "lg", cmd: "GPIO WRITE 5 1" }, context);
-  expect(write.needsApproval).toBe(true);
+  expect(write.tier).toBe("exec");
   expect(write.summary).toBe("LG (fa-00000002): GPIO WRITE 5 1");
 });
 
 test("display lines are folded to the OLED's ASCII and must fit its rows", async () => {
   sent.length = 0;
   const display = tool("device_display");
-  expect(display.needsApproval).toBe(true);
+  expect(display.tier).toBe("exec");
   const call = await display.prepare(
     { device: "klima", lines: ["Işık açık, çok güzel bir gün bugün"] },
     context,

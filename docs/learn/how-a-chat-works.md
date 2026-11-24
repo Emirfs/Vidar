@@ -41,19 +41,24 @@ chat costs more per message than a short one, and why it gets compacted (summari
 model's context window.
 
 ## 3. Tools and approvals
-`read`, `grep`, `glob`, `web_search` and the other reading tools just run. `write`, `edit`, `move`,
-`delete` and `shell` wait: the chat shows an approval card with the command or the diff and *Allow* /
-*Deny* (`chat_answer`). Questions from the agent show their options as buttons (`chat_reply_question`).
-The agent's latest plan is pinned above the thread. A turn that changed files ends with a checkpoint
-card; *Undo changes of this turn* (`chat_undo`) puts the files back. The cards are the run view's own
-(`EventCard` in `RunView.tsx`).
+Every tool has a **tier**, graded as omp grades its tools (`ToolTier` in `tools.ts`): `read` changes
+nothing (`read`, `grep`, `glob`, `web_search`, read-only device commands), `write` changes files in the
+folder (`write`, `edit`, `move`, `delete`), and `exec` runs code or acts outside the folder (`shell`,
+device commands and the display, Jira comments). The turn's approval mode, omp's `tools.approvalMode`,
+decides which tiers wait (`needsApproval`):
 
-A **YOLO** turn skips the card for exactly one case: `write` or `edit` of an ordinary file in a folder
-the user chose (`autoEdit`, false for the home fallback). `runTool` in `engine.ts` checks the call's
-`autoTarget` with `ordinaryProjectFile` (`files/auto-edit.ts`): no links on the way, no hard links, no
-hidden (`.git`, `.env`) or Windows-special names. Everything else (`move`, `delete`, `shell`, device and
-Jira writes) still asks, and the checkpoint still lets you undo. Messages from gateways, calls or
-schedules carry no controls, so their turns always ask.
+| Mode | Runs unasked | Waits for you |
+| --- | --- | --- |
+| Always ask | read | write, exec |
+| Write | read, write | exec |
+| YOLO (default) | everything | nothing |
+
+A waiting call shows an approval card with the command or the diff and *Allow* / *Deny*
+(`chat_answer`). Messages from gateways, calls or schedules carry no controls, so their turns run as
+Always ask. Questions from the agent show their options as buttons (`chat_reply_question`).
+The agent's latest plan is pinned above the thread. A turn that changed files ends with a checkpoint
+card; *Undo changes of this turn* (`chat_undo`) puts the files back, whatever the mode. The cards are
+the run view's own (`EventCard` in `RunView.tsx`).
 
 Each tool call shows as one line, its name and main argument, that opens to show the output.
 

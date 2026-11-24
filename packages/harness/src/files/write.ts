@@ -31,7 +31,7 @@ export const writeTool: HarnessTool = {
       additionalProperties: false,
     },
   },
-  needsApproval: true,
+  tier: "write",
   async prepare(args, { root, beforeWrite }) {
     const path = await resolveInProject(root, stringArg(args, "path"));
     const shown = displayPath(root, path);
@@ -61,7 +61,6 @@ export const writeTool: HarnessTool = {
     }
     return {
       summary,
-      autoTarget: path,
       async run() {
         await mkdir(dirname(path), { recursive: true });
         await beforeWrite(path);
@@ -86,7 +85,7 @@ export const deleteTool: HarnessTool = {
       additionalProperties: false,
     },
   },
-  needsApproval: true,
+  tier: "write",
   async prepare(args, { root, beforeWrite }) {
     const path = await resolveInProject(root, stringArg(args, "path"));
     const shown = displayPath(root, path);
@@ -124,7 +123,7 @@ export const moveTool: HarnessTool = {
       additionalProperties: false,
     },
   },
-  needsApproval: true,
+  tier: "write",
   async prepare(args, { root, beforeWrite }) {
     const from = await resolveInProject(root, stringArg(args, "from"));
     const to = await resolveInProject(root, stringArg(args, "to"));

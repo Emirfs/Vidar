@@ -66,7 +66,7 @@ export function jiraTools(access: JiraAccess): HarnessTool[] {
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    tier: "read",
     async prepare(args) {
       const key = issueKey(access, optionalString(args, "key"));
       return {
@@ -106,7 +106,7 @@ export function jiraTools(access: JiraAccess): HarnessTool[] {
         additionalProperties: false,
       },
     },
-    needsApproval: true,
+    tier: "exec",
     async prepare(args) {
       const key = issueKey(access, optionalString(args, "key"));
       const text = stringArg(args, "text").trim();
@@ -118,7 +118,7 @@ export function jiraTools(access: JiraAccess): HarnessTool[] {
       return {
         // The approval card and the gateways show this whole: it is exactly what gets posted.
         summary: `Comment on ${key}:\n\n${text}`,
-        needsApproval: true,
+        tier: "exec",
         run: async () => ({
           ok: true,
           output: `Posted the comment on ${key}: ${await access.comment(key, text)}`,

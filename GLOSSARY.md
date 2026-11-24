@@ -106,8 +106,12 @@ A run's or chat's request for the user to allow an action before its agent conti
 _Avoid_: permission prompt, confirmation
 
 **Approval mode**:
-A chat turn's choice between Ask (every change waits for an approval) and YOLO (write and edit of ordinary files in the chosen folder run without one; everything else still asks). Chosen in the composer per message.
+omp's approval modes, chosen per chat message in the composer: Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default). Which calls ask follows the tool's tier.
 _Avoid_: auto mode, trust mode
+
+**Tier**:
+What a tool call can do, as omp grades it: read (changes nothing), write (changes files in the folder), exec (runs code or acts outside the folder: shell, devices, Jira).
+_Avoid_: risk level, permission level
 
 **Thinking**:
 How hard a reasoning model thinks in one chat turn: Auto (the model's default) or an effort the model accepts (low, medium, high).

@@ -353,7 +353,6 @@ export class ChatManager {
       this.llm,
       {
         chatId: row.id,
-        autoEdit: pathKey(row.cwd) !== pathKey(resolveFolder(this.homeDir)),
         cwd: row.cwd,
         model: row.model,
         accountId: row.accountId,

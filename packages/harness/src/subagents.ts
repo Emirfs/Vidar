@@ -66,7 +66,8 @@ export function taskTool(runHelper: RunHelper): HarnessTool {
         additionalProperties: false,
       },
     },
-    needsApproval: false,
+    // Starting a helper changes nothing; each of its own calls is approved by its tier.
+    tier: "read",
     async prepare(args) {
       const write = args.write === true;
       const taken = new Set<string>();

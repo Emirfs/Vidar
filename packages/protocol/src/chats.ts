@@ -16,9 +16,13 @@ export type ChatStatus = z.infer<typeof ChatStatus>;
 export const ThinkingEffort = z.enum(["low", "medium", "high"]);
 export type ThinkingEffort = z.infer<typeof ThinkingEffort>;
 
+/** omp's `tools.approvalMode` values, with the same meaning (see `needsApproval` in the harness). */
+export const ApprovalMode = z.enum(["always-ask", "write", "yolo"]);
+export type ApprovalMode = z.infer<typeof ApprovalMode>;
+
 /** Applies to one submitted turn, never to gateway, voice or scheduled follow-ups. */
 export const ChatControls = z.object({
-  approvals: z.enum(["ask", "yolo"]),
+  approvals: ApprovalMode,
   thinking: ThinkingEffort.optional(),
 });
 export type ChatControls = z.infer<typeof ChatControls>;

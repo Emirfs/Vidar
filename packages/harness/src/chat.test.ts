@@ -157,14 +157,10 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-function openChat(steps: (AssistantMessage | Hang)[], history: ChatHistoryItem[] = [], autoEdit = false) {
+function openChat(steps: (AssistantMessage | Hang)[], history: ChatHistoryItem[] = []) {
   const { llm, requests } = fakeLlm(steps);
   const store = chatStore();
-  const handle = startChat(
-    llm,
-    { chatId: "chat-1", cwd: folder, model: "faux/faux-1", history, autoEdit },
-    store.sink,
-  );
+  const handle = startChat(llm, { chatId: "chat-1", cwd: folder, model: "faux/faux-1", history }, store.sink);
   handles.push(handle);
   return { handle, store, requests };
 }
@@ -225,36 +221,30 @@ test("a write waits for the user's approval and happens only after allow", async
   expect(await stat(join(folder, "out.txt")).catch(() => undefined)).toBeUndefined();
 });
 
-test("a YOLO turn writes ordinary files in a chosen folder unasked; a hidden path still asks", async () => {
-  const { handle, store, requests } = openChat(
-    [
-      scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
-      scriptedAnswer(toolCallBlock("write", { path: ".env", content: "X=1\n" }, { id: "w2" })),
-      scriptedAnswer("Done."),
-    ],
-    [],
-    true,
-  );
-  handle.send("Write files", { approvals: "yolo", thinking: "high" });
+test("write mode changes files unasked but asks before a shell command", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
+    scriptedAnswer(toolCallBlock("shell", { command: "echo hi" }, { id: "s1" })),
+    scriptedAnswer("Done."),
+  ]);
+  handle.send("Write and run", { approvals: "write", thinking: "high" });
 
-  const approval = await store.next("approval");
-  expect(approval).toMatchObject({ approvalId: "w2", tool: "write" });
+  expect(await store.next("approval")).toMatchObject({ approvalId: "s1", tool: "shell" });
   expect(await readFile(join(folder, "out.txt"), "utf8")).toBe("beta\n");
   expect(requests[0]?.context.thinking).toBe("high");
-  handle.answer("w2", { allow: false });
+  handle.answer("s1", { allow: false });
   await store.idle(2);
-  expect(await stat(join(folder, ".env")).catch(() => undefined)).toBeUndefined();
 });
 
-test("YOLO asks in the home fallback folder, and a message without controls asks too", async () => {
-  const home = openChat([
-    scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w1" })),
-    scriptedAnswer("Stopped."),
+test("yolo runs a shell command unasked; a message without controls still asks", async () => {
+  const yolo = openChat([
+    scriptedAnswer(toolCallBlock("shell", { command: "echo hi" }, { id: "s1" })),
+    scriptedAnswer("Ran it."),
   ]);
-  home.handle.send("Write beta", { approvals: "yolo" });
-  expect(await home.store.next("approval")).toMatchObject({ approvalId: "w1" });
-  home.handle.answer("w1", { allow: false });
-  await home.store.idle(2);
+  yolo.handle.send("Run it", { approvals: "yolo" });
+  await yolo.store.idle(2);
+  expect(yolo.store.events.some((event) => event.kind === "approval")).toBe(false);
+  expect(yolo.store.events.find((event) => event.kind === "tool_result")).toMatchObject({ ok: true });
 
   const chosen = openChat(
     [scriptedAnswer(toolCallBlock("write", { path: "out.txt", content: "beta\n" }, { id: "w2" }))],
