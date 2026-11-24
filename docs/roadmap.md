@@ -14,6 +14,12 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 | F6 WhatsApp and voice notes     | Baileys and Cloud API adapters (user's choice), speech-to-text, text-to-speech                       | An approval is answered from WhatsApp; a voice note sent from the phone is answered with a voice note |
 | F7 Remote access and calls      | Remote listener with paired devices, Tailscale and Cloudflare tunnels, the PWA, realtime voice calls with a chat's agent | A paired phone, over HTTPS from outside the home network, holds a call in which an approval is answered by voice |
 | F8+                             | Phone calls, team mode, second PC, final name                                                        | —                                                                                             |
+| **F9 Visibility and quick wins** (current) | Mermaid and PDF export in Markdown, desktop notifications with sound, quick actions, layout templates and snapshots, failure classes with a bounded retry, helper agents under their conversation, security model note, status bar command widget | A chat waiting for an approval raises a desktop notification with sound; a Mermaid fence renders; a failed run shows its failure class and a transient failure is retried once |
+| F10 Agent profiles and memory   | User-defined agent profiles, context notes that survive compaction, rewind, persistent memory, an advisor model, prewalk hand-off | A chat runs on a user profile; a note made before compaction is still known after it; the advisor flags a blocker in a real run; a prewalk run shows two models in the ledger |
+| F11 Other agents and tools      | ACP client engine (opencode first), MCP client, automation API and CLI                               | An opencode run finishes with an approval card; an MCP server's tool is used in a chat; a script gets a turn's result as JSON with `prompt --wait` |
+| F12 Session trees and teams     | Forking a conversation at any message, persistent helper workers and a lead agent                    | A chat forks at a message and both branches go on; a lead agent hands work to two persistent workers |
+| F13 Work automation             | Wake-up rules, plans with dependencies, column hand-off rules, webhook autopilots, GitHub channel     | A task waits for a webhook or CI result and resumes by itself; a GitHub comment starts a run  |
+| F14 Workspace surfaces and extensions | Git panel, browser pane with "grab element", live blocks, extension system                     | An element grabbed in the browser pane reaches a chat; an extension adds a tool and a live block |
 
 ## Done: F0 Foundation
 
@@ -450,3 +456,54 @@ No protocol change.
    `cockpit:files-dropped` message from the app's own origin, reads each `ICoreWebView2File` path and
    queues existing `.md`/`.markdown` files for `take_open_files`. Tauri's native drop stays off.
 3. ✓ Learn note "How does the Markdown reader open a file?" explains the drop path.
+
+## Planned: F9 Visibility and quick wins (added at the user's request, from the herdr/Multica/Tern/omp/Pi/opencode survey)
+
+Ideas only from Multica and Stencil's Tern (their licenses); omp, Pi and opencode are MIT, herdr Apache-2.0.
+
+1. Markdown: Mermaid fences render as diagrams; a document or answer exports to PDF.
+2. Desktop notifications with an optional sound when a run or chat waits for the user, finishes or fails.
+3. Quick actions: saved prompts, personal or shared, offered in the composer and the palette.
+4. Layout templates (export, apply) and snapshots of the last layouts, so a broken layout can be restored.
+5. Failure classes (auth, limit, timeout, provider, runtime, agent, other) on failed runs and chats, with
+   the usual fix; transient failures retried a bounded number of times with the same account and session.
+6. Helper agents (`task`) listed under their conversation in the rail, with status, fading once done.
+7. Learn note on the security model: what runs with whose rights, what YOLO allows, how to isolate.
+8. Status bar widget that shows a command's output, refreshed on an interval.
+
+## Planned: F10 Agent profiles and memory
+
+1. Agent profiles in Markdown (project and user folders): model, approval mode, tool set, step limit.
+2. Context notes: a small notebook the agent keeps that survives compaction.
+3. Rewind: the agent folds an exploration into a short report instead of keeping every step.
+4. Persistent memory across sessions: recall, retain, reflect.
+5. Advisor: a second model reads the transcript and raises concerns or blockers on the run's timeline.
+6. Prewalk: a planning model hands the run to a cheaper model at the first file change.
+
+## Planned: F11 Other agents and tools
+
+1. ACP client engine: any agent that speaks the Agent Client Protocol becomes an engine; opencode first.
+2. MCP client: stdio and HTTP servers, OAuth, their tools offered to cockpit's agent with approval tiers.
+3. Automation API: `prompt --wait`, waiting on a run's status, named agents, a CLI with JSON output and
+   an exported protocol schema.
+
+## Planned: F12 Session trees and teams
+
+1. Conversation tree: fork or branch at any message, navigate branches, label them.
+2. Persistent helper workers that live across turns, and a lead agent that hands work to them with loop
+   limits.
+
+## Planned: F13 Work automation
+
+1. Wake-up rules on a task or chat: a time, a comment, a field change, CI, another task finishing.
+2. Plans with dependencies: steps that start when the ones they need are done, N at a time.
+3. Column hand-off rules on the board: hand to an agent or a person, send back when rejected.
+4. Webhook autopilots: signed, idempotent triggers with a delivery history.
+5. GitHub channel: a `/cockpit` comment on an issue or PR starts a run.
+
+## Planned: F14 Workspace surfaces and extensions
+
+1. Git panel: branch, changed files, PR state, a commit message written by the agent.
+2. Browser pane with "grab element": the clicked element's selector, text and box go to a chat.
+3. Live blocks: panes that run a small program and keep their state.
+4. Extension system: extensions add tools, commands, hooks and blocks; trust model in an ADR first.
