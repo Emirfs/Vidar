@@ -7,11 +7,15 @@ changes anything, and keeps a plan. This note follows one chat through the code.
 
 ## 1. You press Enter
 The start screen (`NewConversation` in `apps/desktop/src/Conversations.tsx`) sends the first message
-with the model and the folder you picked:
+with the selected model. No file or folder selection is required:
 
 ```json
-{ "type": "chat_create", "id": "r3", "model": "anthropic/claude-sonnet-4-5", "cwd": "~", "text": "What is in notes.md?" }
+{ "type": "chat_create", "id": "r3", "model": "anthropic/claude-sonnet-4-5", "text": "How does a rainbow form?" }
 ```
+
+The composer lets you choose a provider, a model from that provider, and either a specific account or
+automatic account selection. Choosing a folder adds `cwd`; otherwise the service uses home, even if
+your last agent run worked on a project.
 
 The `ack` carries the new chat's id (`createdId`), and the window opens it. Later messages are
 `chat_send`; they can carry another `model`, `accountId` or `cwd`, which the chat keeps from then on.

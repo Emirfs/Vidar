@@ -1,5 +1,5 @@
 /**
- * A chip that opens a searchable list, for the composer's folder and model. Built like the command palette:
+ * A chip that opens a searchable list, built like the command palette:
  * focus stays in the search field (a combobox) while the arrow keys move through the options, Enter picks,
  * Escape closes and gives focus back to the chip. The list floats above or below the chip, whichever has
  * room, and is rendered into `<body>` so a pane's clipping never cuts it off.
@@ -20,7 +20,7 @@ import { CheckIcon, ChevronIcon } from "./icons.tsx";
 export interface PickerOption {
   /** Unique in the list; also part of the option's DOM id. */
   id: string;
-  /** What the option chooses, when one choice is listed twice (a model under "Last used" and its provider). */
+  /** The chosen value when it differs from the option's unique DOM id. */
   value?: string;
   label: string;
   /** The heading the option is listed under; options of one group must be next to each other. */
@@ -78,24 +78,28 @@ function place(chip: DOMRect): Placement {
 
 export function Picker({
   label,
+  showLabel,
   chip,
   chipTitle,
   icon,
   placeholder,
+  emptyMessage,
   options,
   current,
   onPick,
   renderInput,
-  footer,
 }: {
   /** What is being chosen, e.g. "Folder"; names the chip and the list for screen readers. */
   label: string;
+  /** Show the field name beside its value when several choices share a toolbar. */
+  showLabel?: boolean;
   /** The chip's text: the current choice. */
   chip: string;
   /** The tooltip of the chip, e.g. the full path. */
   chipTitle?: string;
   icon?: ReactNode;
   placeholder: string;
+  emptyMessage?: string;
   /** The options for what is typed; the caller filters, so it can add its own (a typed path). */
   options: (query: string) => PickerOption[];
   /** The option shown as chosen. */
@@ -103,8 +107,6 @@ export function Picker({
   onPick: (option: PickerOption, query: string) => void;
   /** Replaces the plain search field; it must pass `field` on to an `<input>` showing `query`. */
   renderInput?: (field: PickerInputProps, query: string, search: (query: string) => void) => ReactNode;
-  /** More controls under the list (the model's account); `close` closes the picker. */
-  footer?: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -235,6 +237,7 @@ export function Picker({
         onClick={() => (open ? close(true) : setOpen(true))}
       >
         {icon}
+        {showLabel && <span className="chip-field">{label}</span>}
         <span className="chip-label">{chip}</span>
         <ChevronIcon />
       </button>
@@ -272,7 +275,11 @@ export function Picker({
               <input {...field} value={query} onChange={(event) => search(event.target.value)} />
             )}
             <div id={listId} role="listbox" aria-label={label} className="picker-list">
-              {list.length === 0 && <p className="picker-empty">Nothing matches “{query}”.</p>}
+              {list.length === 0 && (
+                <p className="picker-empty">
+                  {!query.trim() && emptyMessage ? emptyMessage : `Nothing matches “${query}”.`}
+                </p>
+              )}
               {groups.map((group) => (
                 // biome-ignore lint/a11y/useSemanticElements: a listbox's option groups are role="group"; a fieldset is for form controls.
                 <div key={group.name} role="group" aria-label={group.name} className="picker-group">
@@ -309,7 +316,6 @@ export function Picker({
                 </div>
               ))}
             </div>
-            {footer?.(() => close(true))}
           </div>,
           document.body,
         )}

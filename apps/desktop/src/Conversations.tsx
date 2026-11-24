@@ -563,8 +563,8 @@ function ModeChips({ mode, onChange }: { mode: StartMode; onChange: (mode: Start
 }
 
 /**
- * The start screen. Like opening a terminal: type, and it starts. Chats and agents work in a folder (the
- * last one used, else home). No project has to exist first.
+ * A new chat uses the service's home folder unless the user chooses another.
+ * Agent runs remember their last folder independently.
  */
 export function NewConversation() {
   const { models, workspace } = useStore();
@@ -574,7 +574,8 @@ export function NewConversation() {
     const stored = localStorage.getItem(START_MODE_KEY);
     return START_MODES.find((m) => m === stored) ?? "chat";
   });
-  const [folder, setFolder] = useState(lastFolder);
+  const [runFolder, setRunFolder] = useState(lastFolder);
+  const [chatFolder, setChatFolder] = useState("");
   const initialModel = useMemo(() => {
     const last = localStorage.getItem(LAST_CHAT_MODEL_KEY) ?? localStorage.getItem("cockpit.lastModel");
     return last && models.some((m) => m.ref === last) ? last : (models[0]?.ref ?? "");
@@ -582,7 +583,12 @@ export function NewConversation() {
   const usesModels = mode === "chat" || mode === "cockpit";
   const engine = engines.find((e) => e.id === mode);
 
-  const leading = <FolderPicker value={folder} onChange={setFolder} />;
+  const leading =
+    mode === "chat" ? (
+      <FolderPicker value={chatFolder} onChange={setChatFolder} />
+    ) : (
+      <FolderPicker value={runFolder} onChange={setRunFolder} />
+    );
 
   return (
     <div className="chat-start">
@@ -604,7 +610,7 @@ export function NewConversation() {
           <h1>{mode === "chat" ? "What's on your mind?" : "What should the agent do?"}</h1>
           <p className="muted">
             {mode === "chat"
-              ? "cockpit's assistant reads and searches this folder by itself; it asks before it changes files or runs commands."
+              ? "Ask a question, or choose a folder to work in. Without one, tools use your home folder."
               : `${mode === "cockpit" ? "cockpit's agent" : ENGINE_LABEL[mode]} works in this folder, like a terminal opened there.`}
           </p>
         </div>
@@ -615,20 +621,24 @@ export function NewConversation() {
         </p>
       )}
       <Composer
-        key={initialModel}
         initialModel={initialModel}
         withModel={usesModels}
         modes={<ModeChips mode={mode} onChange={setMode} />}
         leading={leading}
         placeholder={mode === "chat" ? "Ask anything…" : "Describe the task…"}
         onSend={(text, model, accountId): Request => {
-          const cwd = folder.trim() || "~";
           return mode === "chat"
-            ? { type: "chat_create", text, model, cwd, ...(accountId ? { accountId } : {}) }
+            ? {
+                type: "chat_create",
+                text,
+                model,
+                ...(chatFolder ? { cwd: chatFolder } : {}),
+                ...(accountId ? { accountId } : {}),
+              }
             : {
                 type: "run_start",
                 engine: mode,
-                cwd,
+                cwd: runFolder.trim() || "~",
                 prompt: text,
                 ...(mode === "cockpit" ? { model, ...(accountId ? { accountId } : {}) } : {}),
               };
@@ -636,7 +646,7 @@ export function NewConversation() {
         onSent={(ack) => {
           localStorage.setItem(START_MODE_KEY, mode);
           if (!ack.createdId) return;
-          rememberFolder(folder.trim() || "~");
+          if (mode !== "chat") rememberFolder(runFolder.trim() || "~");
           go(
             mode === "chat" ? { page: "chat", chatId: ack.createdId } : { page: "run", runId: ack.createdId },
           );

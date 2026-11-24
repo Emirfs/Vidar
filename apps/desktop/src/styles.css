@@ -1954,13 +1954,18 @@ h1 {
   color: var(--muted);
 }
 
+.chip-field {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
 .chip-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* A radio drawn as a chip: the mode row and the account choice. */
+/* A radio drawn as a chip for the start mode. */
 .chip-choice:has(input:checked) {
   border-color: var(--control);
   background: var(--surface);
@@ -2105,26 +2110,6 @@ h1 {
   color: var(--muted);
 }
 
-.picker-accounts {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 8px;
-  border: 0;
-  border-top: 1px solid var(--border);
-}
-
-.picker-accounts legend {
-  float: left;
-  width: 100%;
-  padding: 0 4px 4px;
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-
 .chat-composer-hint {
   flex: 0 1 auto;
   min-width: 0;
@@ -2142,10 +2127,6 @@ h1 {
 @container composer (max-width: 600px) {
   .chat-composer-hint {
     display: none;
-  }
-  /* One row: the folder and model chips shrink to an ellipsis before anything wraps. */
-  .chat-composer-bar {
-    flex-wrap: nowrap;
   }
   .chat-composer-bar .mic-button {
     margin-left: auto;
@@ -4247,7 +4228,7 @@ h1 {
     margin-bottom: 8px;
   }
 
-  /* Chips are thumb-sized; the folder and model chips share the row and give way before the buttons. */
+  /* Thumb-sized controls wrap rather than hiding their labels on narrow panes. */
   .chip {
     height: 36px;
   }

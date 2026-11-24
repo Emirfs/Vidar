@@ -164,7 +164,7 @@ function ProviderPanel({ provider, accounts }: { provider: ProviderView; account
 }
 
 export function AccountsPage() {
-  const { workspace } = useStore();
+  const { connection, workspace } = useStore();
   const { addAccount } = useNav();
   const accounts = workspace?.accounts ?? [];
   const providers = (workspace?.providers ?? []).filter((p) => accounts.some((a) => a.provider === p.id));
@@ -175,16 +175,20 @@ export function AccountsPage() {
         <div>
           <h1>Accounts</h1>
           <p className="title-line">
-            {accounts.length === 0
-              ? "Connect a model provider to run cockpit's own agent."
-              : `${accounts.length} account${accounts.length === 1 ? "" : "s"} across ${providers.length} provider${providers.length === 1 ? "" : "s"}.`}
+            {!workspace
+              ? connection.state === "connected"
+                ? "Loading accounts…"
+                : "Connect to the cockpit service to see your accounts."
+              : accounts.length === 0
+                ? "Connect a model provider to run cockpit's own agent."
+                : `${accounts.length} account${accounts.length === 1 ? "" : "s"} across ${providers.length} provider${providers.length === 1 ? "" : "s"}.`}
           </p>
         </div>
         <button type="button" className="button button-primary" onClick={() => addAccount()}>
           Add account
         </button>
       </div>
-      {accounts.length === 0 ? (
+      {workspace && accounts.length === 0 ? (
         <section className="panel">
           <div className="empty">
             <strong>No accounts yet.</strong>

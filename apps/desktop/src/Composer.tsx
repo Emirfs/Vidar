@@ -1,9 +1,9 @@
 /**
  * The message box of every conversation: the start screen, a chat and an agent run. Text, voice input,
- * chips (folder, model, mode) and Send, which becomes Stop while the agent's turn is in progress.
+ * conversation settings and Send, which becomes Stop while the agent's turn is in progress.
  */
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { MicIcon, PhoneIcon, SparkIcon, StopIcon } from "./icons.tsx";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { MicIcon, PhoneIcon, StopIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
@@ -13,113 +13,107 @@ import { useRecorder } from "./voice.ts";
 /** The model the last chat was started or continued with, offered first for a new chat. */
 export const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
 
-/**
- * The model chip: the model's name (and the account, when one is chosen), opening a searchable list grouped
- * by provider with the last used model first. A model the accounts no longer offer stays visible as
- * unavailable; a provider whose every account needs a login or is rate-limited is marked. When the model's
- * provider has more than one account, the account choice sits under the list.
- */
+interface ModelChoice {
+  model: string;
+  accountId: string;
+}
+
 function ModelPicker({
-  value,
+  model,
   accountId,
   onChange,
-  onAccount,
-}: {
-  value: string;
-  accountId: string;
-  onChange: (ref: string) => void;
-  onAccount: (accountId: string) => void;
-}) {
+}: ModelChoice & { onChange: (choice: ModelChoice) => void }) {
   const { models, workspace } = useStore();
-  const accountsOf = (provider: string | undefined) =>
-    (workspace?.accounts ?? []).filter((a) => a.provider === provider);
+  const current = models.find((m) => m.ref === model);
+  // A removed model still has a provider/modelId ref. Keep its scope visible so it can be replaced.
+  const provider = current?.provider ?? model.split("/")[0] ?? "";
   const providerName = (id: string) => workspace?.providers.find((p) => p.id === id)?.name ?? id;
-  const now = new Date().toISOString();
-  /** Why a provider's models may not answer now, when every one of its accounts is held up. */
-  const held = (provider: string): string | undefined => {
-    const list = accountsOf(provider);
-    if (list.length === 0) return undefined;
-    if (list.every((a) => a.needsLogin)) return "Needs login";
-    if (list.every((a) => a.needsLogin || (a.limitedUntil !== undefined && a.limitedUntil > now)))
-      return "Rate-limited";
-    return undefined;
-  };
-  const current = models.find((m) => m.ref === value);
-  const accounts = accountsOf(current?.provider);
+  const accounts = workspace?.accounts.filter((a) => a.provider === provider) ?? [];
   const account = accounts.find((a) => a.id === accountId);
+  const now = new Date().toISOString();
+  const accountStatus = (a: (typeof accounts)[number]) =>
+    a.needsLogin ? "Needs login" : a.limitedUntil && a.limitedUntil > now ? "Rate-limited" : "";
+  const held = (id: string) => {
+    const list = id === provider ? accounts : (workspace?.accounts.filter((a) => a.provider === id) ?? []);
+    if (list.length && list.every((a) => a.needsLogin)) return "Needs login";
+    return list.length && list.every(accountStatus) ? "Rate-limited" : "";
+  };
   const last = localStorage.getItem(LAST_CHAT_MODEL_KEY);
-  const radioName = useId();
 
   return (
-    <Picker
-      label="Model"
-      chip={
-        current ? (account ? `${current.name} · ${account.label}` : current.name) : value || "Pick a model"
-      }
-      chipTitle={current ? `${providerName(current.provider)} · ${current.name}` : "Pick a model"}
-      icon={<SparkIcon />}
-      placeholder="Search models"
-      current={value}
-      options={(query) => {
-        const list: PickerOption[] = [];
-        if (value && !current)
-          list.push({
-            id: `gone:${value}`,
-            value,
-            label: value,
-            hint: "Unavailable",
-            group: "Chosen",
-            disabled: true,
-          });
-        const lastModel = models.find((m) => m.ref === last);
-        if (lastModel)
-          list.push({
-            id: `last:${lastModel.ref}`,
-            value: lastModel.ref,
-            label: lastModel.name,
-            hint: held(lastModel.provider) ?? providerName(lastModel.provider),
-            group: "Last used",
-          });
-        for (const model of models)
-          list.push({
-            id: model.ref,
-            value: model.ref,
-            label: model.name,
-            ...(held(model.provider) ? { hint: held(model.provider) } : {}),
-            group: providerName(model.provider),
-          });
-        const typed = query.trim();
-        return typed ? list.filter((o) => matchesQuery(`${o.label} ${o.group} ${o.value}`, typed)) : list;
-      }}
-      onPick={(option) => {
-        if (option.value && option.value !== value) onChange(option.value);
-      }}
-      footer={(close) =>
-        accounts.length > 1 && (
-          <fieldset className="picker-accounts">
-            <legend>Account for {providerName(current?.provider ?? "")}</legend>
-            {[{ id: "", label: "Any account" }, ...accounts].map((a) => (
-              <label key={a.id || "any"} className="chip chip-choice">
-                <input
-                  type="radio"
-                  className="visually-hidden"
-                  name={radioName}
-                  checked={accountId === a.id}
-                  onChange={() => onAccount(a.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      close();
-                    }
-                  }}
-                />
-                {a.label}
-              </label>
-            ))}
-          </fieldset>
-        )
-      }
-    />
+    <>
+      <Picker
+        label="Provider"
+        showLabel
+        chip={provider ? providerName(provider) : "Choose"}
+        placeholder="Search providers"
+        emptyMessage="Add a model account to choose a provider."
+        current={provider}
+        options={(query) => {
+          const ids = new Set(models.map((m) => m.provider));
+          const unavailable = provider && !ids.has(provider) ? provider : undefined;
+          if (unavailable) ids.add(unavailable);
+          return Array.from(ids)
+            .filter((id) => matchesQuery(`${providerName(id)} ${id}`, query))
+            .map((id) => ({
+              id,
+              label: providerName(id),
+              group: "Providers",
+              hint: id === unavailable ? "Unavailable" : held(id),
+              disabled: id === unavailable,
+            }));
+        }}
+        onPick={({ id }) => {
+          if (provider === id && current) return;
+          const next =
+            models.find((m) => m.provider === id && m.ref === last) ?? models.find((m) => m.provider === id);
+          if (next) onChange({ model: next.ref, accountId: id === provider && account ? account.id : "" });
+        }}
+      />
+      <Picker
+        label="Model"
+        showLabel
+        chip={current?.name ?? (model ? `${model} (unavailable)` : "Choose")}
+        placeholder="Search models"
+        emptyMessage="Choose a provider to see its models."
+        current={model}
+        options={(query) => {
+          const list: PickerOption[] = [];
+          if (model && !current && matchesQuery(model, query))
+            list.push({ id: model, label: model, group: "Chosen", hint: "Unavailable", disabled: true });
+          const hint = held(provider);
+          const group = providerName(provider);
+          for (const m of models) {
+            if (m.provider !== provider || !matchesQuery(`${m.name} ${m.id}`, query)) continue;
+            const option = { id: m.ref, label: m.name, group, hint };
+            if (m.ref === last) list.unshift({ ...option, group: "Last used" });
+            else list.push(option);
+          }
+          return list;
+        }}
+        onPick={({ id }) => onChange({ model: id, accountId: account?.id ?? "" })}
+      />
+      {provider && (
+        <Picker
+          label="Account"
+          showLabel
+          chip={account?.label ?? (accountId ? "Unavailable" : "Automatic")}
+          placeholder="Search accounts"
+          current={accountId}
+          options={(query) => {
+            const list: PickerOption[] = [
+              { id: "", label: "Automatic", hint: "Use provider rotation", group: "Account selection" },
+            ];
+            if (accountId && !account)
+              list.push({ id: accountId, label: "Unavailable account", group: "Chosen", disabled: true });
+            for (const a of accounts)
+              list.push({ id: a.id, label: a.label, hint: accountStatus(a), group: providerName(provider) });
+            return list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
+          }}
+          onPick={({ id }) => onChange({ model, accountId: id })}
+        />
+      )}
+    </>
   );
 }
 
@@ -158,10 +152,13 @@ export function Composer({
   /** Starts a call with the agent (chats only). */
   onCall?: () => void;
 }) {
-  const { request } = useStore();
+  const { request, models, workspace } = useStore();
   const [text, setText] = useState("");
-  const [model, setModel] = useState(initialModel);
-  const [accountId, setAccountId] = useState(initialAccountId);
+  const [choice, setChoice] = useState<ModelChoice>();
+  const model = choice?.model ?? initialModel;
+  const accountId = choice?.accountId ?? initialAccountId;
+  // Once the service reflects a choice, follow subsequent changes from other clients again.
+  if (choice && choice.model === initialModel && choice.accountId === initialAccountId) setChoice(undefined);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const recorder = useRecorder((heard) => {
     setText((now) => (now.trim() ? `${now.trimEnd()} ${heard}` : heard));
@@ -171,8 +168,8 @@ export function Composer({
   const send = useAction(
     () => request(onSend(text.trim(), model, accountId)),
     (ack) => {
-      setText("");
-      if (model) localStorage.setItem(LAST_CHAT_MODEL_KEY, model);
+      setText((draft) => (draft === text ? "" : draft));
+      if (withModel && model) localStorage.setItem(LAST_CHAT_MODEL_KEY, model);
       onSent?.(ack);
     },
   );
@@ -187,7 +184,13 @@ export function Composer({
     area.style.height = `${Math.min(area.scrollHeight, 240)}px`;
   }, [text]);
 
-  const canSend = Boolean(text.trim() && (model || !withModel) && !busy && !send.busy);
+  const selectedModel = withModel ? models.find((m) => m.ref === model) : undefined;
+  const validChoice =
+    !withModel ||
+    (selectedModel &&
+      (!accountId ||
+        workspace?.accounts.some((a) => a.id === accountId && a.provider === selectedModel.provider)));
+  const canSend = Boolean(text.trim() && validChoice && !busy && !send.busy);
   const submit = () => {
     if (canSend) void send.trigger();
   };
@@ -218,17 +221,7 @@ export function Composer({
       {modes}
       <div className="chat-composer-bar">
         {leading}
-        {withModel && (
-          <ModelPicker
-            value={model}
-            accountId={accountId}
-            onChange={(ref) => {
-              setModel(ref);
-              setAccountId("");
-            }}
-            onAccount={setAccountId}
-          />
-        )}
+        {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
         {error && (
           <span className="inline-error" role="alert">
             {error}
