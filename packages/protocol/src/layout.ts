@@ -34,6 +34,8 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("task"), taskId: z.string() }),
   /** A Markdown document from the service's disk, read with `doc_read`. */
   z.object({ page: z.literal("doc"), path: z.string().min(1) }),
+  /** The Git client of a saved project (owner only). */
+  z.object({ page: z.literal("git"), projectId: z.string().min(1) }),
 ]);
 export type PaneView = z.infer<typeof PaneView>;
 

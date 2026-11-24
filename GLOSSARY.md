@@ -52,6 +52,10 @@ _Avoid_: ticket, Jira card, issue (the issue is Jira's; the task is cockpit's co
 A move Jira allows from an issue's current status to another ("Start progress", "Resolve"). A Jira task changes status only through one; dropping it on a column applies the one transition into that column, asks when there are several, and refuses when there is none.
 _Avoid_: status change, workflow step
 
+**Git client**:
+The pane that works on a project's repository like Fork: branches, remotes, tags, stashes and worktrees on the side, the commit graph with the selected commit's files and diff, and the local changes with staging and commit. Its actions run real `git` on the service computer.
+_Avoid_: repository inspector (that is the older read-mostly page under Settings › Projects), git GUI
+
 ## Agents
 
 **Engine**:

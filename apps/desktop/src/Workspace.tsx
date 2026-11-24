@@ -13,6 +13,7 @@ import { DevicesPage } from "./DevicesPage.tsx";
 import { DocPane } from "./DocView.tsx";
 import { docFolder, docName } from "./docPath.ts";
 import { GatewaysPage } from "./GatewaysPage.tsx";
+import { GitClient } from "./GitClient.tsx";
 import { InboxPage } from "./InboxPage.tsx";
 import {
   AppearanceIcon,
@@ -159,6 +160,14 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
         icon: <DocIcon />,
         meta: folderLabel(docFolder(view.path), workspace?.homeDir),
       };
+    case "git": {
+      const project = workspace?.projects.find((entry) => entry.id === view.projectId);
+      return {
+        title: `Git: ${project?.name ?? "project"}`,
+        icon: <CodeIcon />,
+        ...(project ? { meta: folderLabel(project.path, workspace?.homeDir) } : {}),
+      };
+    }
   }
 }
 
@@ -309,6 +318,8 @@ function PaneBody({
       );
     case "doc":
       return <DocPane path={view.path} />;
+    case "git":
+      return <GitClient projectId={view.projectId} />;
   }
 }
 

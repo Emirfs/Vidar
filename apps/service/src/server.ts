@@ -288,6 +288,8 @@ export function startService({
     };
   };
   const logins = new LoginRelay(llm);
+  /** The Git client's running actions, so a fetch or push can be cancelled. */
+  const gitOperations = new GitOperations();
 
   /** The model list depends on accounts; recomputed (local servers are queried) only when accounts change. */
   let modelsCache: Promise<ServiceMessage> | undefined;
@@ -1338,6 +1340,7 @@ export function startService({
       memorySelector.stop();
       consultations.stop();
       logins.cancelAll();
+      gitOperations.cancelAll();
       calls.stopAll();
       scheduler.stop();
       voice.stop();

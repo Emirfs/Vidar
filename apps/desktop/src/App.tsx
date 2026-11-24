@@ -496,6 +496,14 @@ function Shell() {
           },
         },
       );
+    // The Git client reads and changes the project's repository on the service computer: owner only.
+    for (const project of owner ? (workspace?.projects ?? []) : [])
+      list.push({
+        id: `git-${project.id}`,
+        title: `Git: ${project.name}`,
+        hint: project.path,
+        run: () => openView({ page: "git", projectId: project.id }, here),
+      });
     for (const device of owner ? (workspace?.devices.list ?? []) : [])
       list.push({
         id: `device-chat-${device.id}`,

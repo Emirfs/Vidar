@@ -51,6 +51,7 @@ import {
   WhatsAppView,
   WhisperModel,
 } from "./gateways.ts";
+import { GitCancel, GitId, GitPath, GitRead, GitReply, GitRun } from "./git.ts";
 import {
   JiraCommentAdd,
   JiraConnect,
@@ -99,6 +100,7 @@ export * from "./conveniences.ts";
 export * from "./devices.ts";
 export * from "./failures.ts";
 export * from "./gateways.ts";
+export * from "./git.ts";
 export * from "./jira.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
@@ -144,19 +146,8 @@ export const ProjectAdd = request("project_add", { path: z.string().min(1) });
 export const ProjectRemove = request("project_remove", { projectId: z.string() });
 export const Notebook = z.object({ revision: z.number().int().nonnegative(), text: z.string().max(100_000) });
 export type Notebook = z.infer<typeof Notebook>;
-const GitTreeId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
-/**
- * A path inside the repository, as Git prints it: relative, forward slashes, never absolute, never `..`
- * and never starting with `-`, so it cannot become an option or leave the work tree.
- */
-const RepositoryPath = z
-  .string()
-  .min(1)
-  .max(4096)
-  .refine(
-    (path) => !/^[-/]|^[a-z]:|\\|(?:^|\/)\.\.(?:\/|$)|\0/i.test(path),
-    "A repository-relative path without '..'.",
-  );
+const GitTreeId = GitId;
+const RepositoryPath = GitPath;
 const RepositoryView = z.enum([
   "changes",
   "history",
@@ -573,6 +564,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ProjectRemove,
   ProjectInspect,
   ProjectGit,
+  GitRead,
+  GitRun,
+  GitCancel,
   request("notebook_read", {}),
   request("notebook_save", Notebook.shape),
   request("memory_list", { query: z.string().max(200), projectId: z.string().optional() }),
@@ -767,6 +761,8 @@ export const AckMessage = z.object({
   /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start`, `team_invite` and `jira_draft_comment`: the id of what was created. */
   createdId: z.string().optional(),
   repository: RepositoryPage.optional(),
+  /** Set by `git_read` (what was asked) and `git_run` (the command's output). */
+  git: GitReply.optional(),
   notebook: Notebook.optional(),
   notebookConflict: z.literal(true).optional(),
   memories: z.array(MemoryEntry).max(30).optional(),

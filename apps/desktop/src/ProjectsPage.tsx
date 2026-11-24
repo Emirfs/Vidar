@@ -7,7 +7,7 @@ import { useAction } from "./ui.tsx";
 
 function ProjectRow({ project, inspect }: { project: Project; inspect: () => void }) {
   const { workspace, request } = useStore();
-  const { newRun } = useNav();
+  const { newRun, open } = useNav();
   const remove = useAction(() => request({ type: "project_remove", projectId: project.id }));
   const working = (workspace?.runs ?? []).filter(
     (r) => r.projectId === project.id && isBusy(r.status),
@@ -21,9 +21,19 @@ function ProjectRow({ project, inspect }: { project: Project; inspect: () => voi
       <span className="muted">{working > 0 ? `${working} working` : ""}</span>
       <div className="row-actions">
         {workspace?.team.me.role === "owner" && (
-          <button type="button" className="button button-secondary button-small" onClick={inspect}>
-            Inspect
-          </button>
+          <>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              title="Open the Git client (Ctrl+click: new tab, Shift+click: beside)"
+              onClick={(event) => open({ page: "git", projectId: project.id }, event)}
+            >
+              Git
+            </button>
+            <button type="button" className="button button-secondary button-small" onClick={inspect}>
+              Inspect
+            </button>
+          </>
         )}
         <button
           type="button"

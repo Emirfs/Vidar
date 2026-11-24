@@ -1,11 +1,9 @@
-import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { type Ack, type ClientRequest, RepositoryPage } from "@cockpit/protocol";
+import { gitArgs, spawnText } from "./git-process.ts";
 
-const exec = promisify(execFile);
 const PAGE = 30;
 /** Diff and blame pages are lines, read in bigger steps than lists. */
 const LINE_PAGE = 200;
@@ -129,6 +127,12 @@ async function command(
           : "GitHub is unavailable. Check the service computer's gh login, repository access and rate limit."),
     );
   }
+  throw new Error(
+    failure ??
+      (program === "git"
+        ? "Cannot read this repository. Check its path and ownership."
+        : "GitHub is unavailable. Check the service computer's gh login, repository access and rate limit."),
+  );
 }
 
 /** Only a canonical public host name, never a credential-bearing remote URL, reaches gh or the client. */
@@ -143,23 +147,13 @@ function githubSlug(remote: string): string {
   return `${match[1]}/${name}`;
 }
 
-const gitArgs = (folder: string, args: string[]) => [
-  "--no-pager",
-  "--no-optional-locks",
-  "-c",
-  "core.fsmonitor=false",
-  "-C",
-  folder,
-  ...args,
-];
-
 export type RepositoryChange = Extract<ClientRequest, { type: "project_git" }>["change"];
 
 /**
  * The diff a hunk is taken from: working tree against index (`worktree`) or index against HEAD (`index`).
  * The inspector shows exactly this output, so a hunk's position means the same on both sides.
  */
-const sideDiff = (side: "worktree" | "index", path: string) => [
+export const sideDiff = (side: "worktree" | "index", path: string) => [
   "diff",
   ...(side === "index" ? ["--cached"] : []),
   "--no-color",
