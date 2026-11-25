@@ -513,6 +513,34 @@ Track the requested capabilities, phase gates and verification in the
 follow Jira's v16) and it shares protocol v32 with F10. Its sourced memory entries, notebook and team pool
 are a different store from F10's `memory` tool (see GLOSSARY). Existing pending exit demos stay open.
 
+## Built: Full control of field boxes (added at the user's request; real-board demo pending)
+
+The owner asked to see everything their field-device boards report and to send every request the old
+system (field-device's host tools and Hermes MCP) sent, OTA, Wi-Fi, STM bootloader, camera and arm included.
+Built beside F10b; tested against a fake board that follows the firmware (`FakeFieldBox`), alone and behind
+the fake MQTT broker. Still to show: the two real boards listed with their status, a command and an OLED
+line sent from the app, and one update; no state-changing request goes to a real board without the owner's
+OK each time.
+
+Design decision: cockpit drives the boards step for step like field-device's host tools, installs signed
+releases as they are, signs with an imported key only when needed, and runs updates as per-device jobs
+(ADR 0020). Protocol v35, schema unchanged (v14 `esp_devices.info` holds the new facts).
+
+1. ✓ `packages/devices`: board kinds and the command catalog (`fieldai.ts`, browser-safe subpath
+   `catalog`), more STM reads count as reads, signed manifests and STM image checks (`firmware.ts`, checked
+   against real Python-signed releases), the ESP, STM app and STM bootloader flows (`updates.ts`), camera
+   photos with resends (`camera.ts`), chunk streams and event waits on `DeviceLink`, `FakeFieldBox`.
+2. ✓ `DeviceManager`: board kind from `devices.json`, event facts, `device_refresh`, `device_request`,
+   `device_camera`, `device_releases`, `device_firmware` jobs with cancel, `device_firmware_settings`
+   (releases folder, signing key in the credential store); a `firmware` event to the device's chat and topic.
+3. ✓ Agent tools `device_wifi`, `device_arm`, `device_camera`, `device_firmware`: reads run freely, changes
+   ask for approval.
+4. ✓ Desktop: "Details" under each device (`DeviceDetail.tsx`): overview and status, command box with the
+   board's catalog, OLED, Wi-Fi, camera, arm, firmware with progress; Ctrl+K "Device: <label>" and "Read
+   device status: <label>".
+5. ✓ ADR 0020, `docs/devices/protocol-v1.md`, learn note "How does a firmware update reach a field box?",
+   glossary.
+
 ## Current: F10b Everyday use (added at the user's request after a merge run stopped at the call cap)
 
 F10 and the agent workspace are merged into `main`. Protocol v34.

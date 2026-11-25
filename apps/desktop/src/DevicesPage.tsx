@@ -2,11 +2,13 @@
  * ESP devices (ADR 0017): boards anywhere on the internet that reach cockpit through public MQTT brokers,
  * the same field-device boards Hermes talks to. Each row shows whether the board is live, what it said about
  * itself in its last `online` event and its Telegram topic; actions add, import, generate, rename and remove
- * devices, open a device's own chat and read its status. Keys go to the service once and never come back,
- * except a generated one, shown here once to flash into the board.
+ * devices and open a device's own chat. "Details" opens everything else about a board under its row
+ * (`DeviceDetail.tsx`): status, commands, the OLED, Wi-Fi, camera, arm and firmware. Keys go to the service
+ * once and never come back, except a generated one, shown here once to flash into the board.
  */
 import type { DeviceEvent, DeviceSummary, TestHost } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
+import { DeviceDetail } from "./DeviceDetail.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
@@ -16,6 +18,13 @@ const KEY_HEX = /^[0-9a-fA-F]{64}$/;
 /** Events that only say the board is alive; the row's "last seen" already tells that. */
 const LIVENESS = new Set(["online", "offline", "heartbeat"]);
 const EVENTS_SHOWN = 8;
+const BOARD_NAMES: Record<string, string> = {
+  lg: "LG wired",
+  mhi: "MHI VRF",
+  toshiba: "Toshiba VRF",
+  rf: "RF board",
+  arm: "arm and camera",
+};
 
 function ErrorLine({ error }: { error: string | undefined }) {
   return error ? (
@@ -28,6 +37,10 @@ function ErrorLine({ error }: { error: string | undefined }) {
 function eventText(event: DeviceEvent): string {
   if (event.name === "usb_host")
     return event.data.connected === true ? "A computer was plugged into its USB port" : "USB unplugged";
+  if (event.name === "firmware")
+    return `${String(event.data.kind ?? "firmware")} ${String(event.data.version ?? "")} ${
+      event.data.ok === true ? "installed" : `failed: ${String(event.data.error ?? "")}`
+    }`;
   return event.name.replaceAll("_", " ");
 }
 
@@ -47,6 +60,20 @@ function takeAddRequest(): boolean {
   const asked = addRequested;
   addRequested = false;
   return asked;
+}
+
+/** Devices Ctrl+K asked to open in detail, until their row on the Devices page takes the request. */
+const openRequested = new Set<string>();
+const OPEN_EVENT = "cockpit:open-device";
+
+/** Opens a device's detail on the Devices page that is (or is about to be) shown. */
+export function requestOpenDevice(deviceId: string): void {
+  openRequested.add(deviceId);
+  window.dispatchEvent(new Event(OPEN_EVENT));
+}
+
+function takeOpenRequest(deviceId: string): boolean {
+  return openRequested.delete(deviceId);
 }
 
 /** Errors of actions run elsewhere (Ctrl+K), by device, until that device's row shows them. */
@@ -251,15 +278,24 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
   const [renaming, setRenaming] = useState(false);
   const [names, setNames] = useState({ label: device.label, aliases: device.aliases.join(", ") });
   const [confirming, setConfirming] = useState(false);
-  const [reply, setReply] = useState<Record<string, unknown>>();
+  const [expanded, setExpanded] = useState(
+    () => takeOpenRequest(device.id) || device.job?.state === "running",
+  );
   const [notice, setNotice] = useState(() => takeDeviceError(device.id));
   useEffect(() => {
     const onError = () => {
       const error = takeDeviceError(device.id);
       if (error) setNotice(error);
     };
+    const onOpen = () => {
+      if (takeOpenRequest(device.id)) setExpanded(true);
+    };
     window.addEventListener(ERROR_EVENT, onError);
-    return () => window.removeEventListener(ERROR_EVENT, onError);
+    window.addEventListener(OPEN_EVENT, onOpen);
+    return () => {
+      window.removeEventListener(ERROR_EVENT, onError);
+      window.removeEventListener(OPEN_EVENT, onOpen);
+    };
   }, [device.id]);
   const rename = useAction(
     () =>
@@ -275,10 +311,6 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
     () => setRenaming(false),
   );
   const remove = useAction(() => request({ type: "device_remove", deviceId: device.id }));
-  const status = useAction(
-    () => request({ type: "device_command", deviceId: device.id, cmd: "STATUS" }),
-    (ack) => setReply(ack.reply ?? {}),
-  );
   const chat = useAction(
     () => request({ type: "device_chat", deviceId: device.id }),
     (ack) => {
@@ -286,12 +318,15 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
     },
   );
   const events = (deviceEvents.get(device.id) ?? []).filter((event) => !LIVENESS.has(event.name));
-  const error = rename.error ?? remove.error ?? status.error ?? chat.error ?? notice;
+  const error = rename.error ?? remove.error ?? chat.error ?? notice;
+  const job = device.job;
   const facts = [
+    device.info?.board && BOARD_NAMES[device.info.board],
     device.info?.firmware && `firmware ${device.info.firmware}`,
     device.info?.ssid && `Wi-Fi ${device.info.ssid}`,
     device.info?.rssi !== undefined && `${device.info.rssi} dBm`,
     device.telegramTopic ? "Telegram topic" : "no Telegram topic",
+    job?.state === "running" && `updating ${job.target} ${job.version} (${job.stage})`,
   ].filter(Boolean);
 
   return (
@@ -368,13 +403,10 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
           <button
             type="button"
             className="button button-secondary button-small"
-            disabled={status.busy}
-            onClick={() => {
-              setNotice(undefined);
-              void status.trigger();
-            }}
+            aria-expanded={expanded}
+            onClick={() => setExpanded((now) => !now)}
           >
-            {status.busy ? "Reading…" : "Status"}
+            {expanded ? "Hide details" : "Details"}
           </button>
           <button
             type="button"
@@ -425,12 +457,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
           <ErrorLine error={error} />
         </p>
       )}
-      {reply && (
-        <details className="esp-reply esp-wide" open>
-          <summary>STATUS reply</summary>
-          <pre className="mono">{JSON.stringify(reply, null, 2)}</pre>
-        </details>
-      )}
+      {expanded && <DeviceDetail device={device} />}
       {events.length > 0 && (
         <ul className="esp-events esp-wide" aria-label={`Recent events of ${device.label}`}>
           {events

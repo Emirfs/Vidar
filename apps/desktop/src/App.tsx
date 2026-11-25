@@ -13,7 +13,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
-import { requestAddDevice, showDeviceError } from "./DevicesPage.tsx";
+import { requestAddDevice, requestOpenDevice, showDeviceError } from "./DevicesPage.tsx";
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
 import { FileDrop } from "./FileDrop.tsx";
@@ -504,6 +504,29 @@ function Shell() {
         hint: project.path,
         run: () => openView({ page: "git", projectId: project.id }, here),
       });
+    for (const device of owner ? (workspace?.devices.list ?? []) : [])
+      list.push(
+        {
+          id: `device-open-${device.id}`,
+          title: `Device: ${device.label}`,
+          hint: "status, commands, Wi-Fi, firmware",
+          run: () => {
+            requestOpenDevice(device.id);
+            openView({ page: "devices" }, here);
+          },
+        },
+        {
+          id: `device-status-${device.id}`,
+          title: `Read device status: ${device.label}`,
+          run: () => {
+            requestOpenDevice(device.id);
+            openView({ page: "devices" }, here);
+            void request({ type: "device_refresh", deviceId: device.id }).then((ack) => {
+              if (!ack.ok) showDeviceError(device.id, ack.error ?? "The device did not answer.");
+            });
+          },
+        },
+      );
     for (const device of owner ? (workspace?.devices.list ?? []) : [])
       list.push({
         id: `device-chat-${device.id}`,

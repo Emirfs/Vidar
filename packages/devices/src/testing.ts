@@ -118,6 +118,11 @@ export interface FakeDeviceOptions {
   /** The board's clock in milliseconds. */
   now?: () => number;
   command?: CommandHandler;
+  /** Answers every request instead (a `FakeFieldBox`); `emit` publishes chunks and events on `up`. */
+  handle?: (
+    message: Record<string, unknown>,
+    emit: (body: Record<string, unknown>) => void,
+  ) => Record<string, unknown>;
 }
 
 const statusReply =
@@ -234,6 +239,18 @@ export class FakeDevice {
     }
     this.received.push(message);
     const reply: Record<string, unknown> = { type: "reply", id: message.id ?? "" };
+    if (this.#options.handle) {
+      // Like the firmware: the reply leaves first, chunks and events follow.
+      let queued: Record<string, unknown>[] | undefined = [];
+      reply.data = this.#options.handle(message, (body) => {
+        if (queued) queued.push(body);
+        else this.#publish(body);
+      });
+      this.#publish(reply);
+      for (const body of queued) this.#publish(body);
+      queued = undefined;
+      return;
+    }
     if (message.type === "cmd")
       reply.data = (this.#options.command ?? statusReply(this.#options.id))(String(message.cmd));
     else if (message.type === "display") reply.data = { ok: true };
@@ -241,3 +258,5 @@ export class FakeDevice {
     this.#publish(reply);
   }
 }
+
+export { FakeFieldBox, type FakeFieldBoxOptions, fakeStmImage } from "./fake-box.ts";

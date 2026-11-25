@@ -32,6 +32,8 @@ the clock, or one more than last time, saved in the database so it keeps growing
 `DeviceLink.request` adds a random `id`, seals the request, posts it on both brokers and waits up to
 8 seconds. The board answers with `{"type":"reply","id":…}`; the link finds the waiting request by that id.
 Letters with `{"type":"event"}` (`online`, `heartbeat` every minute, `usb_host`) go to the service.
+A camera photo is too big for one letter: the board sends it as `{"type":"chunk"}` letters under the
+request's id, and the link hands them to the request that asked (`RequestOptions.chunk`).
 
 ## In the service
 
@@ -40,17 +42,21 @@ OS credential store (Windows Credential Manager) under `device:<id>`. It only co
 at least one board exists. Any letter that opens marks the board online; a watchdog marks it offline after
 150 seconds of silence.
 
-The agent reaches boards through four tools in `packages/harness/src/devices.ts`. `device_status` sends
+The agent reaches boards through tools in `packages/harness/src/devices.ts`. `device_status` sends
 `STATUS` and `STM STATUS`. `device_command` checks the line against the firmware's own list
 (`isAllowedCommand`) and asks for your approval unless it only reads (`isReadOnlyCommand`). `device_display`
-writes to the small screen, also after approval.
+writes to the small screen, also after approval. `device_wifi`, `device_arm`, `device_camera` and
+`device_firmware` read freely and ask before changing anything (switching Wi-Fi, moving the arm, an update).
 
 ## In the app
 
 The Devices page (`apps/desktop/src/DevicesPage.tsx`) lists the boards from `state.devices`: a filled dot
-while a board is online, when it was last seen and the firmware it reported. "Status" sends the read-only
-`STATUS` command (`device_command`) and shows the board's JSON answer; "Open device chat" asks for the
-board's own chat (`device_chat`), the same one its Telegram topic talks to. A key typed into "Add" goes to
+while a board is online, when it was last seen, its board kind and the firmware it reported. "Details"
+opens `DeviceDetail.tsx` under the row: an overview of everything the board reported ("Read status" asks
+`STATUS` and `STM STATUS` and keeps them, `device_refresh`), a command box with the commands its board's
+firmware has (`COMMANDS` in `packages/devices/src/fieldai.ts`), the OLED, Wi-Fi, the camera and the arm on
+an arm box, and firmware updates (see "How does a firmware update reach a field box?"). "Open device chat"
+asks for the board's own chat (`device_chat`), the same one its Telegram topic talks to. A key typed into "Add" goes to
 the credential store and never comes back; a generated key is shown once, for flashing.
 
 ## From Telegram

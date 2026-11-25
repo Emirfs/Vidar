@@ -3,6 +3,14 @@
  * device protocol v1, which is field-device's wire protocol (ADR 0017, docs/devices/protocol-v1.md).
  * The service's `DeviceManager` owns the registry and keys; this package only speaks the protocol.
  */
+
+export {
+  CameraError,
+  type CameraResolution,
+  type Snapshot,
+  type SnapshotOptions,
+  snapshot,
+} from "./camera.ts";
 export {
   DISPLAY_COLUMNS,
   DISPLAY_ROWS,
@@ -27,11 +35,63 @@ export {
   topicUp,
 } from "./envelope.ts";
 export {
+  ARM_OPS,
+  ARM_READ_OPS,
+  type ArmOp,
+  BOARD_KINDS,
+  BOARDS,
+  type BoardKind,
+  type BoardProfile,
+  boardOf,
+  CAMERA_RESOLUTIONS,
+  type CatalogCommand,
+  COMMANDS,
+  commandsFor,
+  isBoardKind,
+  WIFI_OPS,
+  WIFI_READ_OPS,
+  type WifiOp,
+} from "./fieldai.ts";
+export {
+  checkStmAppImage,
+  checkStmBootImage,
+  crc32,
+  crcHex,
+  FirmwareError,
+  type FirmwareManifest,
+  parseBootInfo,
+  parseManifest,
+  publicPem,
+  STM_BOOT_SIZE,
+  sha256Hex,
+  signedText,
+  signingKey,
+  signManifest,
+  verifyManifest,
+} from "./firmware.ts";
+export {
   BROKERS,
   type BrokerStatus,
+  type DeviceChannel,
   DeviceLink,
   type DeviceLinkOptions,
   type DeviceMessage,
   REQUEST_TIMEOUT_MS,
+  type RequestOptions,
 } from "./link.ts";
 export { type Broker, MqttClient, type MqttState } from "./mqtt.ts";
+export {
+  type BootUpdateOptions,
+  type BootUpdateResult,
+  type EspUpdateResult,
+  pushEspFirmware,
+  pushStmApp,
+  type StmImage,
+  type StmUpdateResult,
+  UPDATE_TIMING,
+  UpdateError,
+  type UpdateOptions,
+  type UpdateProgress,
+  type UpdateTiming,
+  updateStmBootloader,
+} from "./updates.ts";

@@ -44,7 +44,7 @@ export interface TopicDevices {
   /** The device's chat, if it has one. */
   chatOf(deviceId: string): string | undefined;
   /** Starts the device's chat with its first message; returns the chat id. */
-  startChat(deviceId: string, text: string): string;
+  startChat(deviceId: string, text: string): Promise<string>;
 }
 
 const topicName = (label: string) => `📟 ${label}`;

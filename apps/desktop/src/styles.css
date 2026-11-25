@@ -4269,6 +4269,161 @@ h1 {
   margin-top: var(--space-2);
 }
 
+/* A board in detail, under its row: tabs, then one section. */
+.esp-detail {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.esp-tabs {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.esp-detail-section {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.esp-subtitle {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* Facts as label/value pairs that wrap into as many columns as fit. */
+.esp-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  column-gap: var(--space-4);
+  margin: 0;
+}
+
+.esp-fact {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  border-top: 1px solid var(--rule);
+}
+
+.esp-fact > * {
+  margin: 0;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.esp-fact > dt {
+  color: var(--muted);
+}
+
+.esp-inline-field {
+  display: inline-grid;
+  gap: 2px;
+}
+
+.esp-inline-field input,
+.esp-inline-field select {
+  min-width: 0;
+  max-width: 160px;
+}
+
+.esp-command {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.esp-command input {
+  flex: 1;
+  min-width: 0;
+}
+
+.esp-catalog {
+  display: grid;
+  gap: 2px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.esp-catalog-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 4px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.esp-catalog-item:hover {
+  background: var(--raised);
+}
+
+.esp-badge {
+  color: var(--muted);
+}
+
+.esp-badge[data-change] {
+  color: var(--pill-warning-ink);
+}
+
+.esp-oled {
+  display: grid;
+  gap: 2px;
+  width: min(100%, 26ch);
+}
+
+.esp-oled input {
+  width: 100%;
+}
+
+.esp-arm-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+}
+
+.esp-arm-move input {
+  width: 80px;
+}
+
+.esp-photo {
+  margin: 0;
+}
+
+.esp-photo img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-card);
+}
+
+.esp-job {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+}
+
+.esp-job progress {
+  width: 100%;
+}
+
 @container pane (max-width: 560px) {
   .esp-row,
   .esp-fields {

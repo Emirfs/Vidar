@@ -171,6 +171,13 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   device_rename: "owner",
   device_command: "owner",
   device_chat: "owner",
+  device_refresh: "owner",
+  device_request: "owner",
+  device_camera: "owner",
+  device_releases: "owner",
+  device_firmware: "owner",
+  device_firmware_cancel: "owner",
+  device_firmware_settings: "owner",
   // Jira is the owner's account: its token, its name on every comment and transition (ADR 0019).
   jira_connect: "owner",
   jira_import_token_file: "owner",
@@ -209,6 +216,9 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   worker_leave: "Workers are managed only from the computer cockpit runs on.",
   // It reads a file of this computer by its path.
   device_import: "Device files are imported only from the computer cockpit runs on.",
+  // They read a firmware image or the signing key file of this computer by its path.
+  device_firmware: "Firmware is flashed only from the computer cockpit runs on.",
+  device_firmware_settings: "Firmware settings are changed only on the computer cockpit runs on.",
   // It reads the token file of this computer.
   jira_import_token_file: "The Jira token file is imported only from the computer cockpit runs on.",
   status_widget_set: "The status bar command is set only from the computer cockpit runs on.",

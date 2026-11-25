@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
+import { snapshot } from "./camera.ts";
 import { SeqClock } from "./envelope.ts";
 import { DeviceLink } from "./link.ts";
 import { MqttClient } from "./mqtt.ts";
-import { FakeBroker, FakeDevice } from "./testing.ts";
+import { FakeBroker, FakeDevice, FakeFieldBox } from "./testing.ts";
 
 const KEY = Buffer.alloc(32, 3);
 const ID = "fa-00000001";
@@ -108,4 +109,29 @@ test("a request to a silent board times out; one without a connection fails at o
   await expect(link.request(ID, { type: "cmd", cmd: "STATUS" }, 200)).rejects.toThrow("did not answer");
   link.setDevices(new Map());
   expect(link.connected).toBe(false);
+});
+
+test("over MQTT a photo's chunks reach its stream, and an OTA's online event its waiter", async () => {
+  const { broker, link } = await setup();
+  link.setDevices(new Map([[ID, KEY]]));
+  await until(() => link.connected && broker.subscribers(`fieldai/${ID}/up`) === 1);
+  const box = new FakeFieldBox({ board: "arm", dropChunks: [2] });
+  const board = new FakeDevice({
+    id: ID,
+    key: KEY,
+    broker: broker.broker,
+    handle: (m, emit) => box.handle(m, emit),
+  });
+  cleanup.push(() => board.stop());
+  await board.start();
+  const photo = await snapshot(link.channel(ID), { quietMs: 100 });
+  expect(Buffer.from(photo.jpeg).equals(box.frame)).toBe(true);
+  expect(photo.resendRounds).toBe(1);
+
+  const channel = link.channel(ID);
+  const online = channel.nextEvent((body) => body.event === "online", 2_000);
+  board.event("heartbeat");
+  board.event("online", { fw: "0.7.0" });
+  expect(await online).toMatchObject({ event: "online", fw: "0.7.0" });
+  await expect(channel.nextEvent(() => false, 50)).rejects.toThrow("no such event");
 });

@@ -62,6 +62,8 @@ approval cards, in the app or as Telegram buttons. Claude Code and omp do not ge
 Out of scope this round: OTA updates, the camera, the arm and STM bootloader updates (`ota_*`, `cam`, `arm`,
 `stm_bl`, `stm_blu` requests). The Wi-Fi request (`wifi`) is not offered either.
 
+**Later:** ADR 0020 adds all of them: firmware updates as jobs, Wi-Fi, the camera and the arm.
+
 ## 5. One Telegram topic per device
 
 Bots can open topics in a private chat once their threaded mode is on in @BotFather. cockpit opens one topic

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Engine, RunSink, RunStart } from "@cockpit/engines";
 import { createCockpitEngine } from "@cockpit/harness";
-import type { Account, AssistantMessage, CallRequest, Llm, ModelCall } from "@cockpit/llm";
+import type { Account, AssistantMessage, CallRequest, Llm, ModelCall, ModelInfo } from "@cockpit/llm";
 import { memorySecretStore } from "@cockpit/llm";
 import { PROTOCOL_VERSION, type RunEvent, type ServiceMessage } from "@cockpit/protocol";
 import type { ServiceDatabase } from "./db.ts";
@@ -18,6 +18,8 @@ export interface FakeModel {
   script: AssistantMessage[];
   /** Reasons the next calls report through `onFallback`, one per call, as if a limit moved them to another model. */
   fallbacks?: string[];
+  /** What `models()` lists, as if accounts offered them; none by default. */
+  offered?: ModelInfo[];
 }
 
 export const hello = { type: "hello", protocolVersion: PROTOCOL_VERSION, client: "web" };
@@ -198,7 +200,7 @@ export function fakeLlm(model: FakeModel): Llm {
   return {
     providers: () => [{ id: "anthropic", name: "Anthropic", methods: ["api_key", "oauth"] }],
     accounts: () => accounts,
-    models: async () => [],
+    models: async () => model.offered ?? [],
     addApiKey: unsupported,
     async addLocal(params) {
       const account: Account = {

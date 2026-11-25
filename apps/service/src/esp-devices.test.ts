@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeBroker, FakeDevice } from "@cockpit/devices/testing";
+import { publicPem, signManifest } from "@cockpit/devices";
+import { FakeBroker, FakeDevice, FakeFieldBox } from "@cockpit/devices/testing";
 import { FakeTelegram } from "@cockpit/gateways/testing";
-import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@cockpit/llm";
+import { memorySecretStore, type SecretStore } from "@cockpit/llm";
 import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
-import { keySecret } from "./esp-devices.ts";
+import { keySecret, SIGNING_SECRET } from "./esp-devices.ts";
 import type { RunningService } from "./server.ts";
-import { connect, hello, startTestService } from "./testing.ts";
+import { connect, type FakeModel, hello, startTestService } from "./testing.ts";
 
 const owner = { id: 7001, first_name: "Owner" };
 const DEVICE = "fa-0000beef";
@@ -23,7 +25,7 @@ let telegram: FakeTelegram;
 let secrets: SecretStore;
 let service: RunningService;
 let boards: FakeDevice[];
-const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
+const model: FakeModel = { calls: [], script: [] };
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "cockpit-devices-"));
@@ -43,6 +45,8 @@ beforeEach(async () => {
       offlineAfterMs: 600,
       watchdogMs: 50,
       retryMs: { min: 20, max: 100 },
+      updateTiming: { pollMs: 10, rebootTimeoutMs: 3_000, confirmTimeoutMs: 3_000, healthTimeoutMs: 1_000 },
+      cameraQuietMs: 100,
     },
   }).service;
 });
@@ -75,7 +79,7 @@ async function until(check: () => boolean, timeoutMs = 5_000): Promise<void> {
 async function withDevice() {
   const client = await connect(service.port);
   client.send(hello);
-  expect((await client.next("state")).state.devices).toEqual({ list: [], brokers: [] });
+  expect((await client.next("state")).state.devices).toEqual({ list: [], brokers: [], signingKey: false });
   expect(
     await client.request({ type: "device_add", deviceId: DEVICE, label: "Klima", keyHex: KEY_HEX }),
   ).toMatchObject({ ok: true });
@@ -306,25 +310,203 @@ test("devices are imported from a devices.json or generated, keys never leave th
   const listed = await client.next("state", (s) => s.state.devices.list.length === 3);
   expect(JSON.stringify(listed)).not.toContain(deviceKey as string);
 
-  // Without any chat there is no model for a device chat yet.
+  // With no chat and no account there is no model for a device chat yet.
   expect(await client.request({ type: "device_chat", deviceId: DEVICE })).toMatchObject({
     ok: false,
-    error: expect.stringContaining("No model"),
+    error: expect.stringContaining("add an account"),
   });
-  await client.request({ type: "chat_create", model: "fake/echo-1", text: "hi" });
-  await client.next("chat_message", (m) => m.message.role === "assistant");
+  // Without any chat, a device chat takes the first model the accounts offer, as a new chat in the app does.
+  model.offered = [{ ref: "fake/echo-1", provider: "fake", id: "echo-1", name: "Echo" }];
   const opened = await client.request({ type: "device_chat", deviceId: DEVICE });
+  delete model.offered;
   expect(opened.ok).toBe(true);
   const empty = await client.next("state", (s) =>
     s.state.devices.list.some((d) => d.chatId === opened.createdId),
   );
-  expect(empty.state.chats.find((c) => c.id === opened.createdId)).toMatchObject({ title: "📟 Klima (MHI)" });
-  expect(model.calls).toHaveLength(1);
+  expect(empty.state.chats.find((c) => c.id === opened.createdId)).toMatchObject({
+    title: "📟 Klima (MHI)",
+    model: "fake/echo-1",
+  });
+  // Opening it empty calls no model.
+  expect(model.calls).toHaveLength(0);
 
   expect(await client.request({ type: "device_remove", deviceId: DEVICE })).toMatchObject({ ok: true });
   expect(await secrets.get(keySecret(DEVICE))).toBeNull();
   expect(
     await client.request({ type: "device_add", deviceId: "fa/0", label: "Bad", keyHex: KEY_HEX }),
   ).toMatchObject({ ok: false, error: expect.stringContaining("device id") });
+  client.close();
+});
+
+/** A board behind the MQTT fake that behaves like field-device's firmware. */
+async function fieldBox(id: string, key: Buffer, box: FakeFieldBox): Promise<FakeDevice> {
+  const device = new FakeDevice({ id, key, broker: broker.broker, handle: (m, emit) => box.handle(m, emit) });
+  boards.push(device);
+  await device.start();
+  return device;
+}
+
+test("a field box shows its board and status, answers requests and takes a photo", async () => {
+  const ARM = "fa-0000a11e";
+  const ARM_HEX = "33".repeat(32);
+  const client = await connect(service.port);
+  client.send(hello);
+  await client.next("state");
+  const file = join(dir, "devices.json");
+  mkdirSync(join(dir, "fw_releases"));
+  writeFileSync(
+    file,
+    JSON.stringify({
+      [DEVICE]: { key: KEY_HEX, label: "mhi-vrf-gateway", name: "Klima (MHI)", board: "mhi" },
+      [ARM]: { key: ARM_HEX, label: "field-arm", name: "Arm" },
+    }),
+  );
+  await client.request({ type: "device_import", path: file });
+  const imported = await client.next(
+    "state",
+    (s) => s.state.devices.list.length === 2 && s.state.devices.list.every((d) => d.info?.board),
+  );
+  expect(imported.state.devices.list.map((d) => [d.label, d.info?.board])).toEqual([
+    ["Arm", "arm"],
+    ["Klima (MHI)", "mhi"],
+  ]);
+  expect(imported.state.devices.releasesDir).toBe(join(dir, "fw_releases"));
+  await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
+
+  const mhi = new FakeFieldBox({ board: "mhi", id: DEVICE });
+  await fieldBox(DEVICE, KEY, mhi);
+  const refreshed = await client.request({ type: "device_refresh", deviceId: DEVICE });
+  expect(refreshed.reply).toMatchObject({ esp: { version: "0.6.5" }, stm: { device: "mhi-vrf-stm32" } });
+  const stored = await client.next("state", (s) =>
+    s.state.devices.list.some((d) => d.info?.status !== undefined),
+  );
+  const row = stored.state.devices.list.find((d) => d.id === DEVICE);
+  expect(row?.info).toMatchObject({ board: "mhi", firmware: "0.6.5", ssid: "site-wifi" });
+  expect(row?.info?.status?.stm).toMatchObject({ version: "0.2.9", din_idle_high: true });
+
+  const shown = await client.request({
+    type: "device_request",
+    deviceId: DEVICE,
+    message: { type: "display", lines: ["Şantiye açık"], start: 3 },
+  });
+  expect(shown).toMatchObject({ ok: true, reply: { ok: true } });
+  expect(mhi.oled[3]).toBe("Santiye acik");
+  const scan = await client.request({
+    type: "device_request",
+    deviceId: DEVICE,
+    message: { type: "wifi", op: "scan" },
+  });
+  expect(scan.reply?.visible).toHaveLength(2);
+  // A raw firmware message is not one of the requests: the frame is refused before it reaches the board.
+  client.send({ type: "device_request", id: "raw", deviceId: DEVICE, message: { type: "ota_begin" } });
+  expect(await client.next("error")).toMatchObject({ code: "bad_frame" });
+  expect(mhi.received.some((m) => m.type === "ota_begin")).toBe(false);
+
+  const arm = new FakeFieldBox({ board: "arm", id: ARM, dropChunks: [0] });
+  await fieldBox(ARM, Buffer.from(ARM_HEX, "hex"), arm);
+  const moved = await client.request({
+    type: "device_request",
+    deviceId: ARM,
+    message: { type: "arm", op: "move", deg: [5, null, null, 40] },
+  });
+  expect(moved.reply).toMatchObject({ ok: true, started: true });
+  expect(arm.arm.deg).toEqual([5, 10, 20, 40]);
+  const photo = await client.request({ type: "device_camera", deviceId: ARM, resolution: "SVGA" });
+  expect(photo.ok).toBe(true);
+  expect(photo.photo).toMatchObject({ width: 640, height: 480, size: arm.frame.length });
+  expect(photo.photo?.dataUrl.startsWith("data:image/jpeg;base64,")).toBe(true);
+  expect(readFileSync(photo.photo?.path as string).equals(arm.frame)).toBe(true);
+  expect(photo.photo?.path.startsWith(join(dir, "data", "devices", ARM, "camera"))).toBe(true);
+  client.close();
+});
+
+test("firmware goes up as a job with progress; the signing key is stored and never shown", async () => {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const client = await connect(service.port);
+  client.send(hello);
+  await client.next("state");
+  const releases = join(dir, "fw_releases");
+  mkdirSync(releases);
+  const image = new Uint8Array(9_000).map((_, i) => (i * 3) & 0xff);
+  writeFileSync(join(releases, "esp-0.7.0.bin"), image);
+  writeFileSync(
+    join(releases, "esp-0.7.0.manifest.json"),
+    JSON.stringify(signManifest(pem, "esp", "0.7.0", image)),
+  );
+  writeFileSync(
+    join(releases, "esp-arm-0.1.0.manifest.json"),
+    JSON.stringify({ target: "esp-arm", version: "0.1.0" }),
+  );
+  const file = join(dir, "devices.json");
+  writeFileSync(
+    file,
+    JSON.stringify({ [DEVICE]: { key: KEY_HEX, label: "x", name: "Klima", board: "mhi" } }),
+  );
+  await client.request({ type: "device_import", path: file });
+  await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
+  const box = new FakeFieldBox({ board: "mhi", id: DEVICE, publicKeyPem: publicPem(pem) });
+  await fieldBox(DEVICE, KEY, box);
+
+  const listed = await client.request({ type: "device_releases", deviceId: DEVICE });
+  expect(listed.releases).toEqual([
+    { kind: "esp", target: "esp", version: "0.7.0", size: 9_000, path: join(releases, "esp-0.7.0.bin") },
+  ]);
+  // Without a manifest an image needs the signing key.
+  writeFileSync(join(dir, "loose.bin"), image);
+  const unsigned = await client.request({
+    type: "device_firmware",
+    deviceId: DEVICE,
+    kind: "esp",
+    path: join(dir, "loose.bin"),
+  });
+  expect(unsigned).toMatchObject({ ok: false, error: expect.stringContaining("no signing key") });
+  const boot = await client.request({
+    type: "device_firmware",
+    deviceId: DEVICE,
+    kind: "stm-boot",
+    path: join(dir, "loose.bin"),
+  });
+  expect(boot).toMatchObject({ ok: false, error: expect.stringContaining("signing key") });
+
+  expect(
+    await client.request({
+      type: "device_firmware",
+      deviceId: DEVICE,
+      kind: "esp",
+      path: join(releases, "esp-0.7.0.bin"),
+    }),
+  ).toMatchObject({ ok: true });
+  const running = await client.next("state", (s) => s.state.devices.list[0]?.job?.state === "running");
+  expect(running.state.devices.list[0]?.job).toMatchObject({ kind: "esp", target: "esp", version: "0.7.0" });
+  const done = await client.next("state", (s) => s.state.devices.list[0]?.job?.state !== "running");
+  expect(done.state.devices.list[0]?.job).toMatchObject({ state: "done", stage: "done" });
+  expect(box.espVersion).toBe("0.7.0");
+  const news = await client.next("device_event", (m) => m.event.name === "firmware");
+  expect(news.event.data).toMatchObject({ kind: "esp", version: "0.7.0", ok: true });
+
+  // The key file is read once into the credential store; the view only says there is one.
+  const keyFile = join(dir, "signing.pem");
+  writeFileSync(keyFile, pem);
+  expect(await client.request({ type: "device_firmware_settings", signingKeyPath: keyFile })).toMatchObject({
+    ok: true,
+  });
+  const keyed = await client.next("state", (s) => s.state.devices.signingKey);
+  expect(JSON.stringify(keyed)).not.toContain("PRIVATE KEY");
+  expect(await secrets.get(SIGNING_SECRET)).toBe(pem);
+  writeFileSync(join(dir, "not-a-key.pem"), "hello");
+  expect(
+    await client.request({ type: "device_firmware_settings", signingKeyPath: join(dir, "not-a-key.pem") }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("PEM") });
+  // With the key, a loose image is signed by cockpit for the board's target.
+  expect(
+    await client.request({
+      type: "device_firmware",
+      deviceId: DEVICE,
+      kind: "esp",
+      path: join(dir, "loose.bin"),
+    }),
+  ).toMatchObject({ ok: false, error: expect.stringContaining("version") });
+  expect(existsSync(join(dir, "data", "devices", DEVICE))).toBe(false);
   client.close();
 });

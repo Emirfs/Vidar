@@ -188,7 +188,7 @@ export interface GatewayOptions {
    * Makes this gateway one ESP device's topic (ADR 0017): it hears only that device's chat, reports no runs
    * and no inbox items, and the first message written there starts the device's chat.
    */
-  device?: { chatId(): string | undefined; startChat(text: string): string };
+  device?: { chatId(): string | undefined; startChat(text: string): Promise<string> };
   /** Chats a device topic reports: the main conversation leaves them to it. */
   elsewhere?(chatId: string): boolean;
 }
@@ -703,7 +703,7 @@ export class Gateway {
       }
       let created: string;
       if (device) {
-        created = device.startChat(text);
+        created = await device.startChat(text);
       } else {
         const source = (settings.chatId ? db.getChat(settings.chatId) : undefined) ?? db.listChats(1)[0];
         if (!source) {

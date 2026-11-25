@@ -8,5 +8,9 @@
   },
   "include": ["src"],
   "exclude": ["src/**/*.test.ts"],
-  "references": [{ "path": "../../packages/protocol" }, { "path": "./tsconfig.node.json" }]
+  "references": [
+    { "path": "../../packages/protocol" },
+    { "path": "../../packages/devices" },
+    { "path": "./tsconfig.node.json" }
+  ]
 }

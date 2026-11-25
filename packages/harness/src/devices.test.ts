@@ -4,15 +4,31 @@ import { ToolError } from "./paths.ts";
 import type { HarnessTool, ToolContext } from "./tools.ts";
 
 const sent: { deviceId: string; message: Record<string, unknown> }[] = [];
+const started: Record<string, unknown>[] = [];
 const access: DeviceAccess = {
   list: () => [
-    { id: "fa-00000001", label: "Klima (MHI)", aliases: ["klima"], online: true },
+    { id: "fa-00000001", label: "Klima (MHI)", aliases: ["klima"], online: true, board: "mhi" },
     { id: "fa-00000002", label: "LG", aliases: [], online: false },
   ],
   request: async (deviceId, message) => {
     sent.push({ deviceId, message });
     return { ok: true };
   },
+  camera: async () => ({
+    path: "/data/photo.jpg",
+    width: 640,
+    height: 480,
+    size: 5000,
+    sha256: "ab",
+    at: "now",
+  }),
+  releases: () => [
+    { kind: "stm", target: "stm-mhi", version: "0.2.9", size: 25648, path: "/r/stm-mhi-0.2.9.bin" },
+  ],
+  firmware: async (params) => {
+    started.push(params);
+  },
+  job: () => ({ state: "running", stage: "upload" }),
 };
 const context = {} as ToolContext;
 const tool = (name: string) => deviceTools(access).find((t) => t.definition.name === name) as HarnessTool;
@@ -53,4 +69,51 @@ test("display lines are folded to the OLED's ASCII and must fit its rows", async
   await expect(
     display.prepare({ device: "klima", lines: ["a", "b", "c"], start_row: 6 }, context),
   ).rejects.toThrow("do not fit");
+});
+
+test("Wi-Fi lists run freely; switching, adding and the portal password ask first", async () => {
+  sent.length = 0;
+  const wifi = tool("device_wifi");
+  expect((await wifi.prepare({ device: "klima", op: "scan" }, context)).tier).toBe("read");
+  const add = await wifi.prepare({ device: "klima", op: "add", ssid: "site", pass: "secret123" }, context);
+  expect(add.tier).toBe("exec");
+  expect(add.summary).not.toContain("secret123");
+  await add.run();
+  expect(sent[0]?.message).toEqual({ type: "wifi", op: "add", ssid: "site", pass: "secret123" });
+  expect((await wifi.prepare({ device: "klima", op: "ap" }, context)).tier).toBe("exec");
+  await expect(wifi.prepare({ device: "klima", op: "use" }, context)).rejects.toThrow("needs an ssid");
+});
+
+test("the arm's status reads freely, any motion asks first", async () => {
+  sent.length = 0;
+  const arm = tool("device_arm");
+  expect((await arm.prepare({ device: "klima", op: "status" }, context)).tier).toBe("read");
+  const move = await arm.prepare({ device: "klima", op: "move", deg: [10, null, 0, 5], speed: 30 }, context);
+  expect(move.tier).toBe("exec");
+  await move.run();
+  expect(sent[0]?.message).toEqual({ type: "arm", op: "move", deg: [10, null, 0, 5], speed: 30 });
+  await expect(arm.prepare({ device: "klima", op: "dance" }, context)).rejects.toThrow("op is one of");
+});
+
+test("a photo is a read; a firmware update asks first and says how it goes", async () => {
+  const camera = tool("device_camera");
+  expect(camera.tier).toBe("read");
+  const photo = await (await camera.prepare({ device: "klima" }, context)).run();
+  expect(JSON.parse(photo.output)).toMatchObject({ path: "/data/photo.jpg", width: 640 });
+  const firmware = tool("device_firmware");
+  const releases = await firmware.prepare({ device: "klima", op: "releases" }, context);
+  expect(releases.tier).toBe("read");
+  expect(JSON.parse((await releases.run()).output)[0]).toMatchObject({ target: "stm-mhi" });
+  const start = await firmware.prepare(
+    { device: "klima", op: "start", kind: "stm", path: "/r/stm-mhi-0.2.9.bin" },
+    context,
+  );
+  expect(start.tier).toBeUndefined();
+  expect(firmware.tier).toBe("exec");
+  const outcome = await start.run();
+  expect(started).toEqual([{ deviceId: "fa-00000001", kind: "stm", path: "/r/stm-mhi-0.2.9.bin" }]);
+  expect(JSON.parse(outcome.output)).toMatchObject({ started: true, job: { stage: "upload" } });
+  await expect(
+    firmware.prepare({ device: "klima", op: "start", kind: "ota", path: "x" }, context),
+  ).rejects.toThrow("kind is");
 });

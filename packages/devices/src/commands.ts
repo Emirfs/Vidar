@@ -24,8 +24,9 @@ export function isAllowedCommand(cmd: string): boolean {
 
 /**
  * True only for commands that clearly change nothing on the board: status, ping, listing and reading pins,
- * the radio's status, the STM bootloader's info. Everything else (GPIO mode/write, the OLED, the radio's
- * mode/config/TX and its receive queue, the bus, the bootloader) changes something and needs approval.
+ * the radio's and the bus's status, received frames by sequence number, the STM bootloader's info and bytes.
+ * Everything else (GPIO mode/write, the OLED, the radio's mode/config/TX and its receive queue, sending on
+ * or arming the bus, the bootloader) changes something and needs approval.
  */
 export function isReadOnlyCommand(cmd: string): boolean {
   if (!isAllowedCommand(cmd)) return false;
@@ -39,8 +40,23 @@ export function isReadOnlyCommand(cmd: string): boolean {
     return (
       words.length === 2 || third === "LIST" || ((third === "READ" || third === "PORT") && words.length === 4)
     );
-  return cmd === "STM RF STATUS" || cmd === "STM BLU INFO";
+  if (STM_READS.has(cmd)) return true;
+  // Reads at a position: frames from a sequence number, raw capture edges, bootloader bytes.
+  return /^STM (BUS READ \d+|RF RAW READ \d+|BLU R \d+ \d+)$/.test(cmd);
 }
+
+/** Whole STM commands that only report; `STM BUS PULL` and `STM RF READ` move a queue, so they are not here. */
+const STM_READS = new Set([
+  "STM RF STATUS",
+  "STM RF RAW STATUS",
+  "STM BLU INFO",
+  "STM BUS STATUS",
+  "STM BUS STATS",
+  "STM BUS CFG",
+  "STM BUS RXQ",
+  "STM BUS PINS",
+  "STM BUS MASTER STATUS",
+]);
 
 /** The OLED's text rows: 8 rows of 21 ASCII characters; rows 0-1 are the board's own status header. */
 export const DISPLAY_ROWS = 8;

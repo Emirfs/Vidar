@@ -277,7 +277,7 @@ export function startService({
       team: { ...team.view(actor), roomRevision: roomRevisions.get(actor.userId) ?? 0, poolRevision },
       machines: owner ? machines.view(actor.local) : { list: [] },
       worker: owner ? worker.view() : { state: "off" },
-      devices: owner ? espDevices.view() : { list: [], brokers: [] },
+      devices: owner ? espDevices.view() : { list: [], brokers: [], signingKey: false },
       jira: owner
         ? jira.view()
         : { state: "off", intervalMinutes: JIRA_DEFAULT_INTERVAL_MINUTES, projectFolders: {}, projects: [] },
@@ -397,6 +397,7 @@ export function startService({
   const espDevices = new DeviceManager({
     db,
     secrets,
+    dataDir,
     options: devicesOptions ?? {},
     listener: {
       changed: publishState,
@@ -414,18 +415,20 @@ export function startService({
     },
   });
   /**
-   * A device's own chat, with the model of the latest chat: started by the first message in its topic, or
-   * opened empty from the Devices page (`text` undefined), which reuses the one it already has.
+   * A device's own chat, with the model of the latest chat, else the first model the accounts offer (as a new
+   * chat in the app picks): started by the first message in its topic, or opened empty from the Devices page
+   * (`text` undefined), which reuses the one it already has.
    */
-  const startDeviceChat = (deviceId: string, text?: string): string => {
+  const startDeviceChat = async (deviceId: string, text?: string): Promise<string> => {
     const device = espDevices.get(deviceId);
     if (!device) throw new RequestError("This device was removed from cockpit.");
     if (text === undefined && device.chatId && db.getChat(device.chatId)) return device.chatId;
-    const source = db.listChats(1, OWNER_USER_ID)[0];
-    if (!source)
-      throw new RequestError(
-        "No model to use yet: start one chat in cockpit first, then this chat uses the same model.",
-      );
+    const latest = db.listChats(1, OWNER_USER_ID)[0];
+    const source = latest
+      ? { model: latest.model, accountId: latest.accountId }
+      : { model: (await llm.models())[0]?.ref, accountId: undefined };
+    if (!source.model)
+      throw new RequestError("No model to use yet: add an account in Settings › Accounts, then open this chat again.");
     return chats.create({
       model: source.model,
       ...(source.accountId ? { accountId: source.accountId } : {}),
@@ -1182,6 +1185,25 @@ export function startService({
         return startDeviceChat(request.deviceId);
       case "device_command":
         return { reply: await espDevices.command(request.deviceId, request.cmd) };
+      case "device_refresh":
+        return { reply: await espDevices.refresh(request.deviceId) };
+      case "device_request":
+        return { reply: await espDevices.request(request.deviceId, request.message) };
+      case "device_camera": {
+        const { deviceId, id: _id, type: _type, ...options } = request;
+        return { photo: await espDevices.camera(deviceId, options) };
+      }
+      case "device_releases":
+        return { releases: espDevices.releases(request.deviceId) };
+      case "device_firmware":
+        await espDevices.firmware(request);
+        return undefined;
+      case "device_firmware_cancel":
+        espDevices.cancelFirmware(request.deviceId);
+        return undefined;
+      case "device_firmware_settings":
+        await espDevices.firmwareSettings(request);
+        return undefined;
       case "jira_connect":
         await jira.connect(request);
         return undefined;

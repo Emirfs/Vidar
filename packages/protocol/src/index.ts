@@ -32,14 +32,23 @@ import {
 } from "./conveniences.ts";
 import {
   DeviceAdd,
+  DeviceCamera,
   DeviceChat,
   DeviceCommand,
   DeviceEventMessage,
+  DeviceFirmware,
+  DeviceFirmwareCancel,
+  DeviceFirmwareSettings,
   DeviceGenerate,
   DeviceImport,
+  DevicePhoto,
+  DeviceRefresh,
+  DeviceReleases,
   DeviceRemove,
   DeviceRename,
+  DeviceRequest,
   DevicesView,
+  FirmwareRelease,
 } from "./devices.ts";
 import { RunFailure } from "./failures.ts";
 import {
@@ -118,7 +127,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 34;
+export const PROTOCOL_VERSION = 35;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -684,6 +693,13 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceRename,
   DeviceCommand,
   DeviceChat,
+  DeviceRefresh,
+  DeviceRequest,
+  DeviceCamera,
+  DeviceReleases,
+  DeviceFirmware,
+  DeviceFirmwareCancel,
+  DeviceFirmwareSettings,
   JiraConnect,
   JiraImportTokenFile,
   JiraTest,
@@ -783,7 +799,11 @@ export const AckMessage = z.object({
   deviceKey: z.string().optional(),
   /** Set by `device_import`: the devices it added or updated. */
   deviceIds: z.array(z.string()).optional(),
-  /** Set by `device_command`: what the board answered. */
+  /** Set by `device_camera`: the photo. */
+  photo: DevicePhoto.optional(),
+  /** Set by `device_releases`: signed images that fit the device. */
+  releases: z.array(FirmwareRelease).optional(),
+  /** Set by `device_command`, `device_refresh` and `device_request`: what the board answered. */
   reply: z.record(z.string(), z.unknown()).optional(),
   /** Set by `jira_issue`: the issue as Jira has it now. */
   jiraIssue: JiraIssueDetail.optional(),

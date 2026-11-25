@@ -383,3 +383,23 @@ _Avoid_: thread, device group
 **Device chat**:
 The cockpit chat that belongs to one ESP device: started by the first message in its device topic, its agent told which device it is about.
 _Avoid_: device session
+
+**Board kind**:
+Which board sits behind an ESP device: an STM32 app for an LG, MHI or Toshiba air conditioner or the RF radio, or the arm and camera box. Read from field-device's `devices.json` (`board`, or its label) or set on the Devices page; it decides the firmware targets, the health check and the commands offered.
+_Avoid_: model, type, role
+
+**Command catalog**:
+The commands of a board kind's firmware with what each does and whether it only reads (`COMMANDS` in `packages/devices/src/fieldai.ts`); the device's command box offers it.
+_Avoid_: command list (the firmware's allow-list is wider), menu
+
+**Firmware manifest**:
+The signed description of a firmware image: target, version, size, SHA-256 and an ECDSA P-256 signature made with the firmware signing key. A board installs only images whose manifest its compiled-in public key accepts. A signed release is an image with its `.manifest.json` beside it.
+_Avoid_: firmware header, metadata file
+
+**Firmware signing key**:
+The private key that signs firmware manifests, made by field-device's `the signing tool`. Optional in cockpit (credential store `firmware:signing`): needed to sign images without a manifest and for STM bootloader updates.
+_Avoid_: device key (that one encrypts messages)
+
+**Firmware update**:
+Putting a new ESP firmware, STM app or STM bootloader on an ESP device over the broker, step for step like field-device's host tools. It runs in the service as the device's job, one at a time per device, with its stage and progress in `state`.
+_Avoid_: flash (only the bootloader copy is a flash in the narrow sense), OTA (that is the ESP part only)
