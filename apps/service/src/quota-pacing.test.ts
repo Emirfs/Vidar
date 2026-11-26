@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { quotaHold, weeklyPace } from "@cockpit/protocol";
+
 const now = Date.parse("2026-11-04T12:00:00Z");
 const sample = (usedPercent: number) => ({
   observedAt: new Date(now).toISOString(),

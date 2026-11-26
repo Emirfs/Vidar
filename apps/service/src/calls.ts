@@ -225,7 +225,10 @@ class CallSession {
     const event = message.event;
     if (event?.kind === "approval") {
       this.#muted = false;
-      this.#say(`The agent asks: ${event.summary.split("\n", 1)[0]}. Say allow or deny.`);
+      // Only the first line is spoken; a caller must hear when the action goes on beyond it.
+      const [first = "", ...rest] = event.summary.split("\n");
+      const more = rest.some((line) => line.trim() !== "") ? " There is more on the card." : "";
+      this.#say(`The agent asks: ${first}.${more} Say allow or deny.`);
     } else if (event?.kind === "question") {
       this.#muted = false;
       const options = event.options.length > 0 ? ` You can say: ${event.options.join(", ")}.` : "";

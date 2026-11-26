@@ -1,7 +1,7 @@
 import type { MemoryDraft, MemoryEntry, MemoryRoute } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
-import { useStore } from "./store.tsx";
 import { MemorySelection } from "./MemorySelection.tsx";
+import { useStore } from "./store.tsx";
 import { TeamPool } from "./TeamPool.tsx";
 
 export function MemoryPage() {

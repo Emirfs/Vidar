@@ -6,8 +6,8 @@
 import type { InboxItem, PaneView } from "@cockpit/protocol";
 import { useState } from "react";
 import { useNav } from "./nav.tsx";
-import { useStore } from "./store.tsx";
 import { ProjectMessages } from "./ProjectMessages.tsx";
+import { useStore } from "./store.tsx";
 import { formatCost, timeAgo, useAction, useNow } from "./ui.tsx";
 
 const TONE_LABEL: Record<InboxItem["tone"], string> = {

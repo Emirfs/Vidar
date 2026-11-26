@@ -18,7 +18,9 @@ import { ADVISOR_SYSTEM_PROMPT } from "./advisor.ts";
 import { type ChatStart, startChat } from "./chat.ts";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
 import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
+import type { DeviceAccess } from "./devices.ts";
 import type { AgentHandle, ConversationChange } from "./engine.ts";
+import type { JiraAccess } from "./jira.ts";
 import type { AgentProfile, MemoryAccess } from "./turn.ts";
 
 const oauthAccount: Account = {
@@ -441,6 +443,70 @@ test("prewalk hands the turn to the cheaper model at the first file change, and 
   const models = store.events.filter((event) => event.kind === "model");
   expect(models[1]).toMatchObject({ model: "cheap-1" });
   expect(models[1]?.kind === "model" ? models[1].reason : "").toContain("first file change");
+});
+
+test("yolo still asks before a Jira comment, and lets the agent update a board's firmware by itself", async () => {
+  const posted: string[] = [];
+  const jira: JiraAccess = {
+    linkedKey: () => "ABC-1",
+    inScope: () => true,
+    issue: async () => {
+      throw new Error("not used");
+    },
+    comment: async (key, text) => {
+      posted.push(`${key}: ${text}`);
+      return "https://jira.example/comment/1";
+    },
+  };
+  const commented = openChat(
+    [
+      scriptedAnswer(toolCallBlock("jira_comment", { text: "Fixed in main." }, { id: "j1" })),
+      scriptedAnswer("Posted."),
+    ],
+    [],
+    { jira },
+  );
+  commented.handle.send("Comment on it", { approvals: "yolo" });
+  const approval = await commented.store.next("approval");
+  expect(approval).toMatchObject({ approvalId: "j1", tool: "jira_comment" });
+  expect(approval.kind === "approval" ? approval.summary : "").toBe("Comment on ABC-1:\n\nFixed in main.");
+  expect(posted).toEqual([]);
+  commented.handle.answer("j1", { allow: true });
+  await commented.store.idle(2);
+  expect(posted).toEqual(["ABC-1: Fixed in main."]);
+
+  // A board is the agent's to work on in yolo: it updates the firmware on its own initiative.
+  const started: unknown[] = [];
+  const devices: DeviceAccess = {
+    list: () => [{ id: "fa-00000001", label: "Box", aliases: [], online: true }],
+    request: async () => ({ ok: true }),
+    camera: async () => {
+      throw new Error("not used");
+    },
+    releases: () => [],
+    firmware: async (params) => {
+      started.push(params);
+    },
+    job: () => ({ state: "running" }),
+  };
+  const flashed = openChat(
+    [
+      scriptedAnswer(
+        toolCallBlock(
+          "device_firmware",
+          { op: "start", kind: "esp", path: "build/fw.bin", version: "1.2.3" },
+          { id: "f1" },
+        ),
+      ),
+      scriptedAnswer("Updating."),
+    ],
+    [],
+    { devices },
+  );
+  flashed.handle.send("Fix the board", { approvals: "yolo" });
+  await flashed.store.idle(2);
+  expect(flashed.store.events.some((event) => event.kind === "approval")).toBe(false);
+  expect(started).toEqual([{ deviceId: "fa-00000001", kind: "esp", path: "build/fw.bin", version: "1.2.3" }]);
 });
 
 test("an advisor's blocker makes a call wait for approval even in yolo", async () => {

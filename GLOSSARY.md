@@ -114,7 +114,7 @@ A run's or chat's request for the user to allow an action before its agent conti
 _Avoid_: permission prompt, confirmation
 
 **Approval mode**:
-omp's approval modes, chosen per chat or cockpit run message in the composer (a run keeps its last choice): Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default). Which calls ask follows the tool's tier.
+omp's approval modes, chosen per chat or cockpit run message in the composer (a run keeps its last choice): Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default; only a Jira comment still waits). Which calls ask follows the tool's tier.
 _Avoid_: auto mode, trust mode
 
 **Queue**:

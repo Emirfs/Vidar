@@ -176,8 +176,29 @@ test("a run waits on its approval, finishes after it, and keeps its history", as
     "usage",
     "status",
   ]);
-  expect(history.events[6]?.event).toEqual({ kind: "message", role: "assistant", text: `ok in ${dir}` });
+  // The run works in the folder's canonical spelling; tmpdir() can be an 8.3 short path on Windows.
+  expect(history.events[6]?.event).toEqual({
+    kind: "message",
+    role: "assistant",
+    text: `ok in ${realpathSync.native(dir)}`,
+  });
   client.close();
+});
+
+test("a run's id is the service's own, never the request's id", async () => {
+  const first = await connect();
+  first.send(hello);
+  const one = await first.request({ type: "run_start", engine: "claude", prompt: "One" });
+  // Another connection (the app after a restart) counts its request ids from 1 again.
+  const second = await connect();
+  second.send(hello);
+  const two = await second.request({ type: "run_start", engine: "claude", prompt: "Two" });
+  expect(one).toMatchObject({ ok: true });
+  expect(two).toMatchObject({ ok: true });
+  expect(one.createdId).not.toBe(one.id);
+  expect(two.createdId).not.toBe(one.createdId);
+  first.close();
+  second.close();
 });
 
 test("a run's question is answered once, and its checkpoint is undone only when the turn is over", async () => {

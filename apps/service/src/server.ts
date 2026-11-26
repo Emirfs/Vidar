@@ -428,7 +428,9 @@ export function startService({
       ? { model: latest.model, accountId: latest.accountId }
       : { model: (await llm.models())[0]?.ref, accountId: undefined };
     if (!source.model)
-      throw new RequestError("No model to use yet: add an account in Settings › Accounts, then open this chat again.");
+      throw new RequestError(
+        "No model to use yet: add an account in Settings › Accounts, then open this chat again.",
+      );
     return chats.create({
       model: source.model,
       ...(source.accountId ? { accountId: source.accountId } : {}),
@@ -797,7 +799,9 @@ export function startService({
         gitOperations.cancel(request.opId);
         return undefined;
       case "run_start": {
-        const { controls, ...params } = request;
+        // The request's own `id` stays out: `RunParams.id` is the run's id, which only a worker's main
+        // service chooses. A client's request ids restart at 1 with every connection.
+        const { controls, id: _requestId, type: _type, ...params } = request;
         if (controls === undefined) return runs.start({ ...params, ownerUserId: actor.userId });
         const pinned = await runControls.pin(params, controls);
         try {

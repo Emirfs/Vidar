@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { memorySecretStore } from "@cockpit/llm";
@@ -153,7 +153,12 @@ test("a run on the second PC streams back, and an approval answered here goes th
   const history = (await local.next("run_history", (m) => m.runId === runId)).events.map((e) => e.event);
   // The prompt is recorded once, here; everything after it came from the second PC.
   expect(history.filter((e) => e.kind === "message" && e.role === "user")).toHaveLength(1);
-  expect(history).toContainEqual({ kind: "message", role: "assistant", text: `ok in ${workerHome}` });
+  // The worker runs in the folder's canonical spelling; tmpdir() can be an 8.3 short path on Windows.
+  expect(history).toContainEqual({
+    kind: "message",
+    role: "assistant",
+    text: `ok in ${realpathSync.native(workerHome)}`,
+  });
   expect(history).toContainEqual({ kind: "approval_resolved", approvalId: "a1", allowed: true });
   const done = (
     await local.next("state", (s) =>

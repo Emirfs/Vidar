@@ -1,5 +1,5 @@
+import type { MemoryExcerpt, MemoryRoute } from "@cockpit/protocol";
 import { useId, useState } from "react";
-import type { MemoryRoute, MemoryExcerpt } from "@cockpit/protocol";
 import { useStore } from "./store.tsx";
 
 export function MemorySelection({

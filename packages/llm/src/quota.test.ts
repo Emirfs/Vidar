@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { planQuota } from "./quota.ts";
+
 const at = new Date("2026-01-01T00:00:00Z");
 test("a missing measurement stays unknown; minutes, fractions and percents are not interchangeable", () => {
   const headers = new Headers({

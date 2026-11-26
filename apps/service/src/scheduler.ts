@@ -15,12 +15,12 @@ import {
   type FireTrigger,
   isBusy,
   quotaHold,
-  shortWindowReset,
   type RunEvent,
   type RunStatus,
   type Schedule,
   type ScheduleFire,
   type ScheduleView,
+  shortWindowReset,
 } from "@cockpit/protocol";
 import { checkSpec, nextFire, parseSpec, type ScheduleSpec, SpecError, withinWorkHours } from "./cron.ts";
 import type { ScheduleRow, ServiceDatabase } from "./db.ts";

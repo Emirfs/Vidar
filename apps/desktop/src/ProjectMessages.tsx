@@ -2,7 +2,7 @@ import type { RoomPage, RoomSend, WorkspaceState } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
-import { useStore, type Request } from "./store.tsx";
+import { type Request, useStore } from "./store.tsx";
 
 export function ProjectMessages({ workspace }: { workspace: WorkspaceState }) {
   const [project, setProject] = useState("");

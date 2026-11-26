@@ -1,0 +1,7 @@
+# LF in the repository and in every checkout, whatever `core.autocrlf` says on the machine. Biome formats
+# with LF and several tests compare fixtures byte for byte, so a CRLF checkout fails `bun run check`.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary

@@ -5,7 +5,21 @@ import { runShell } from "./shell.ts";
 
 /** What one shell result shows the model; the whole output past it goes to a file the result names. */
 const SHELL_OUTPUT_CHARS = 30_000;
-const SUMMARY_CHARS = 200;
+/** How much of a command an approval shows; past it the middle is left out and the summary says so. */
+export const COMMAND_SUMMARY_CHARS = 8_000;
+
+/**
+ * A command as an approval shows it: all of it, line breaks kept, so nothing the user allows is out of
+ * sight. Only a very long one loses its middle, and then the summary says how much.
+ */
+export function commandSummary(command: string): string {
+  const text = command.trim();
+  if (text.length <= COMMAND_SUMMARY_CHARS) return text;
+  const head = Math.floor(COMMAND_SUMMARY_CHARS * 0.75);
+  const tail = COMMAND_SUMMARY_CHARS - head;
+  const hidden = text.length - COMMAND_SUMMARY_CHARS;
+  return `${text.slice(0, head)}\n… [${hidden} characters of this command are not shown] …\n${text.slice(-tail)}`;
+}
 
 export type ToolArgs = Record<string, unknown>;
 
@@ -32,7 +46,10 @@ export interface ToolOutcome {
  */
 export type ToolTier = "read" | "write" | "exec";
 
-/** omp's approval modes: always-ask runs only reads unasked, write adds file changes, yolo runs everything. */
+/**
+ * omp's approval modes: always-ask runs only reads unasked, write adds file changes, yolo runs everything
+ * but the calls that say `PreparedCall.alwaysAsk`, which the loop asks about in every mode.
+ */
 export function needsApproval(tier: ToolTier, mode: ApprovalMode): boolean {
   if (tier === "read" || mode === "yolo") return false;
   return mode === "always-ask" || tier === "exec";
@@ -44,6 +61,12 @@ export interface PreparedCall {
   summary: string;
   /** Overrides the tool's `tier` for this call: a tool whose calls differ (device commands). */
   tier?: ToolTier;
+  /**
+   * Waits for the user in every approval mode, yolo included: for a call made in the user's name towards
+   * other people (a Jira comment). Device calls do not set it: an agent in yolo is meant to work on a
+   * board by itself, firmware updates included.
+   */
+  alwaysAsk?: boolean;
   run(): Promise<ToolOutcome>;
 }
 
@@ -93,9 +116,8 @@ export const shellTool: HarnessTool = {
   async prepare(args, { root, signal }) {
     const command = stringArg(args, "command");
     if (command.trim() === "") throw new ToolError("command is empty.");
-    const flat = command.replace(/\s+/g, " ").trim();
     return {
-      summary: flat.length <= SUMMARY_CHARS ? flat : `${flat.slice(0, SUMMARY_CHARS)}…`,
+      summary: commandSummary(command),
       async run() {
         const result = await runShell(command, {
           cwd: root,

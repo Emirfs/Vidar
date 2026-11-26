@@ -1,4 +1,4 @@
-import { OWNER_USER_ID, type MemoryEntry, type MemoryRoute, type MemoryExcerpt } from "@cockpit/protocol";
+import { type MemoryEntry, type MemoryExcerpt, type MemoryRoute, OWNER_USER_ID } from "@cockpit/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { RequestError } from "./runs.ts";

@@ -112,6 +112,8 @@ export function jiraTools(access: JiraAccess): HarnessTool[] {
         // The approval card and the gateways show this whole: it is exactly what gets posted.
         summary: `Comment on ${key}:\n\n${text}`,
         tier: "exec",
+        // Written in the user's name and not taken back from here: asked in every approval mode (ADR 0019).
+        alwaysAsk: true,
         run: async () => ({
           ok: true,
           output: `Posted the comment on ${key}: ${await access.comment(key, text)}`,

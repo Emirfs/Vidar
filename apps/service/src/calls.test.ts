@@ -218,7 +218,9 @@ test("approvals and questions are read out and answered by voice; talking over w
     }),
   );
   await call.next((e) => e.kind === "audio");
-  expect(call.spoken()).toEqual(["The agent asks: Run rm -rf build. Say allow or deny."]);
+  expect(call.spoken()).toEqual([
+    "The agent asks: Run rm -rf build. There is more on the card. Say allow or deny.",
+  ]);
 
   call.manager.audio(call.callId, call.owner, pcm("banana"), true);
   await call.next((e) => e.kind === "audio" && e.seq === 2);

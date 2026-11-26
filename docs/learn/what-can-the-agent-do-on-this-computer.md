@@ -27,10 +27,14 @@ device display, Jira comments). The turn's approval mode, omp's modes, picks whi
 | --- | --- | --- |
 | Always ask | read | write, exec |
 | Write | read, write | exec |
-| YOLO (the composer's default) | everything | nothing |
+| YOLO (the composer's default) | everything else | a Jira comment |
 
 So in YOLO a chat's agent can delete files in its folder, run any shell command, switch a relay on an
-ESP board and post a Jira comment without asking. Turns that start from Telegram, WhatsApp, a call or a
+ESP board and update that board's firmware without asking. The boards are left to it on purpose: the
+agent is meant to solve a problem there by itself, new firmware included. One call waits in every mode:
+`jira_comment` (`alwaysAsk` in `packages/harness/src/tools.ts`), because it is written in your name to
+other people. An approval card shows the whole command, line breaks included, so a harmless first line
+cannot hide what follows it; only a command over 8,000 characters loses its middle, and the card says so. Turns that start from Telegram, WhatsApp, a call or a
 schedule carry no mode and run as Always ask. Claude Code and omp runs use their own settings (omp's
 `tools.approvalMode`, Claude Code's permission prompts), not cockpit's composer.
 

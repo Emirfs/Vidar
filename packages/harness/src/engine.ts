@@ -321,8 +321,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const prepared = await tool.prepare(args, toolContext);
       const tier = prepared.tier ?? tool.tier;
       if (Object.hasOwn(FILE_CHANGE_TOOLS, tool.definition.name)) handOff();
-      // Without controls (runs, gateways, schedules) every change asks, as before approval modes.
-      if (blocker !== undefined || needsApproval(tier, controls?.approvals ?? "always-ask")) {
+      // Without controls (runs, gateways, schedules) every change asks, as before approval modes. A call
+      // that says `alwaysAsk` (a Jira comment) waits in every mode, like one the advisor objects to.
+      if (
+        blocker !== undefined ||
+        prepared.alwaysAsk === true ||
+        needsApproval(tier, controls?.approvals ?? "always-ask")
+      ) {
         const summary =
           blocker === undefined ? prepared.summary : `${prepared.summary}\n\nAdvisor's blocker: ${blocker}`;
         const decision = await askApproval(id, call, summary, agent);

@@ -6,8 +6,8 @@ import type { RunStart } from "@cockpit/engines";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
 import type { Schedule } from "@cockpit/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
-import type { RunningService } from "./server.ts";
 import { Scheduler } from "./scheduler.ts";
+import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
 
 let dir: string;

@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { type GrepResult, grepProject } from "./files/grep.ts";
 import { ToolError } from "./paths.ts";
 import { SHELL_SPILL_DIR } from "./shell.ts";
-import type { ToolArgs } from "./tools.ts";
+import { COMMAND_SUMMARY_CHARS, type ToolArgs } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
 
 let root: string;
@@ -367,6 +367,20 @@ describe("paths", () => {
       await expect(tool(name).prepare(args, context()), name).rejects.toThrow("outside the project");
     }
   });
+});
+
+test("an approval shows the whole shell command, and says so when a very long one is cut", async () => {
+  // A harmless start must not hide what follows it: every line of the command is in the summary.
+  const padded = `echo ${"safe ".repeat(60)}\nRemove-Item -Recurse -Force important`;
+  expect(await summaryOf("shell", { command: `  ${padded}\n` })).toBe(padded);
+
+  const long = `echo start ${"x".repeat(COMMAND_SUMMARY_CHARS * 2)} end-of-command`;
+  const summary = await summaryOf("shell", { command: long });
+  expect(summary.startsWith("echo start ")).toBe(true);
+  expect(summary.endsWith(" end-of-command")).toBe(true);
+  expect(summary).toContain(
+    `[${long.length - COMMAND_SUMMARY_CHARS} characters of this command are not shown]`,
+  );
 });
 
 test("a non-zero exit code is a failed shell result", async () => {

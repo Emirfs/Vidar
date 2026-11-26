@@ -51,10 +51,13 @@ decides which tiers wait (`needsApproval`):
 | --- | --- | --- |
 | Always ask | read | write, exec |
 | Write | read, write | exec |
-| YOLO (default) | everything | nothing |
+| YOLO (default) | everything else | a Jira comment |
 
-A waiting call shows an approval card with the command or the diff and *Allow* / *Deny*
-(`chat_answer`). Messages from gateways, calls or schedules carry no controls, so their turns run as
+One call waits in every mode: `jira_comment` sets `alwaysAsk` on its `PreparedCall`, because it is
+written in your name to other people. Device calls do not: in YOLO the agent works on a board by itself.
+
+A waiting call shows an approval card with the whole command (`commandSummary` in `tools.ts`) or the
+diff and *Allow* / *Deny* (`chat_answer`). Messages from gateways, calls or schedules carry no controls, so their turns run as
 Always ask. Questions from the agent show their options as buttons (`chat_reply_question`).
 The agent's latest plan is pinned above the thread. A turn that changed files ends with a checkpoint
 card; *Undo changes of this turn* (`chat_undo`) puts the files back, whatever the mode. The cards are

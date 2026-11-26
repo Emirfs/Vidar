@@ -3,7 +3,7 @@ import type { AssistantMessage } from "@cockpit/llm";
 import { openDatabase } from "./db.ts";
 import { Ledger } from "./ledger.ts";
 import { MemorySelector } from "./memory-selector.ts";
-import { fakeLlm, type FakeModel } from "./testing.ts";
+import { type FakeModel, fakeLlm } from "./testing.ts";
 
 const route = { accountId: "local-test", model: "local/selector" };
 const reply = (text: string): AssistantMessage => ({
