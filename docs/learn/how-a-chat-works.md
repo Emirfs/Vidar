@@ -42,8 +42,8 @@ model's context window.
 
 ## 3. Tools and approvals
 Every tool has a **tier**, graded as omp grades its tools (`ToolTier` in `tools.ts`): `read` changes
-nothing (`read`, `grep`, `glob`, `web_search`, read-only device commands), `write` changes files in the
-folder (`write`, `edit`, `move`, `delete`), and `exec` runs code or acts outside the folder (`shell`,
+nothing (`read`, `grep`, `glob`, `web_search`, `cd`, read-only device commands), `write` changes files,
+in any folder (`write`, `edit`, `move`, `delete`), and `exec` runs code or acts beyond files (`shell`,
 device commands and the display, Jira comments). The turn's approval mode, omp's `tools.approvalMode`,
 decides which tiers wait (`needsApproval`):
 

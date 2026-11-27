@@ -5,6 +5,8 @@
  * board (GPIO mode or level, the OLED, the radio, the bus, Wi-Fi, arm motion, a firmware update) waits for
  * the user's approval like a file edit or a shell command.
  */
+import { stat } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import {
   ARM_OPS,
   ARM_READ_OPS,
@@ -19,7 +21,8 @@ import {
   WIFI_OPS,
   WIFI_READ_OPS,
 } from "@cockpit/devices";
-import { ToolError } from "./paths.ts";
+import type { ProtocolCard } from "@cockpit/protocol";
+import { absolutePath, ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg, type ToolArgs } from "./tools.ts";
 
 /** A device as the agent sees it: never its key. */
@@ -67,6 +70,47 @@ export interface DeviceAccess {
     version?: string;
   }): Promise<void>;
   job(deviceId: string): Record<string, unknown> | undefined;
+  /**
+   * Adds or updates every device of a field-device `devices.json` at this absolute path; keys go straight
+   * to the credential store. Resolves with the ids; rejects with a message for the model.
+   */
+  import?(path: string): Promise<string[]>;
+  /** Adds a new device with a random key for a board that has none yet; the key is returned this once. */
+  generate?(params: { deviceId?: string; label: string }): Promise<{ id: string; key: string }>;
+  /** The device notebook (ADR 0021): its Markdown and revision (0 while empty). */
+  notes?(deviceId: string): { text: string; revision: number };
+  /** Replaces the notebook; resolves with the new revision. */
+  writeNotes?(deviceId: string, text: string): number;
+  /** The device's protocol cards, newest first. */
+  cards?(deviceId: string): ProtocolCard[];
+  /** Adds a card, or updates the one with `id`; returns it as stored. */
+  saveCard?(deviceId: string, card: ProtocolCardInput): ProtocolCard;
+  /** Marks the device agent's goal done with its summary; false when it has no goal in progress. */
+  finishGoal?(deviceId: string, summary: string): boolean;
+  /** Holds the goal's next step for `minutes` (the agent waits for something); false without a goal. */
+  waitGoal?(deviceId: string, minutes: number, reason: string): boolean;
+  /** The device whose own agent this session is: the device tools mean it when they name none. */
+  home?: string;
+}
+
+/** What an agent writes into a protocol card; the service adds the device, the time and a new id. */
+export type ProtocolCardInput = Omit<ProtocolCard, "deviceId" | "updatedAt" | "id"> & { id?: string };
+
+/** Where a field-device project keeps its devices.json, tried in this order inside a folder. */
+const DEVICES_FILES = ["devices.json", "private/devices.json", "server/devices.json", "config/devices.json"];
+
+/** The devices.json a path names: the file itself, or the first of `DEVICES_FILES` inside the folder. */
+async function devicesFile(path: string): Promise<string> {
+  const info = await stat(path).catch(() => undefined);
+  if (info === undefined) throw new ToolError(`There is nothing at ${path}.`);
+  if (info.isFile()) return path;
+  for (const candidate of DEVICES_FILES) {
+    const file = join(path, candidate);
+    if ((await stat(file).catch(() => undefined))?.isFile()) return file;
+  }
+  throw new ToolError(
+    `No devices.json in ${path} (looked for ${DEVICES_FILES.join(", ")}). Give the file's path, or use glob to find it.`,
+  );
 }
 
 /** The first rows of the OLED are the board's own header; the agent writes from row 2 by default. */
@@ -86,6 +130,9 @@ function resolve(access: DeviceAccess, args: ToolArgs): DeviceListing {
   const names = devices.map((device) => device.label).join(", ");
   const asked = optionalString(args, "device");
   if (asked === undefined) {
+    // A device's own agent means its own board when it names none.
+    const home = access.home === undefined ? undefined : devices.find((device) => device.id === access.home);
+    if (home) return home;
     if (devices.length === 1) return devices[0] as DeviceListing;
     throw new ToolError(`Say which device: ${names}.`);
   }
@@ -395,7 +442,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
       },
     },
     tier: "exec",
-    async prepare(args) {
+    async prepare(args, { root }) {
       const device = resolve(access, args);
       const op = stringArg(args, "op");
       if (op === "releases" || op === "status")
@@ -413,7 +460,9 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
       const kind = stringArg(args, "kind");
       if (kind !== "esp" && kind !== "stm" && kind !== "stm-boot")
         throw new ToolError("kind is esp, stm or stm-boot.");
-      const path = stringArg(args, "path");
+      // A relative path starts at the agent's working directory, not the service's.
+      const given = stringArg(args, "path");
+      const path = isAbsolute(given) ? given : absolutePath(root, given);
       const version = optionalString(args, "version");
       return {
         summary: `${named(device)}: install ${kind} ${version ?? ""} from ${path}`,
@@ -429,10 +478,270 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     },
   };
 
-  return [list, status, command, display, wifi, arm, camera, firmware];
+  const add: HarnessTool = {
+    definition: {
+      name: "device_add",
+      description:
+        "Add ESP devices to cockpit, so the other device_* tools reach them. " +
+        "op import {path}: every device of a field-device devices.json; path is the file or the project folder (its devices.json, private/devices.json … is found). Devices already added get their key and names updated; the keys go to the credential store and are never shown. " +
+        "op new {label, id?}: a new device with a random key for a board that has none yet; the key is returned once, to put into the board's firmware config.",
+      parameters: {
+        type: "object",
+        properties: {
+          op: { type: "string", enum: ["import", "new"] },
+          path: { type: "string", description: "import: the devices.json or the folder that holds it." },
+          label: { type: "string", description: "new: the device's name." },
+          id: { type: "string", description: "new: its id; a new fa-xxxxxxxx when left out." },
+        },
+        required: ["op"],
+        additionalProperties: false,
+      },
+    },
+    tier: "write",
+    async prepare(args, { root }) {
+      const op = stringArg(args, "op");
+      if (op === "import") {
+        if (!access.import) throw new ToolError("This session cannot add devices.");
+        const file = await devicesFile(absolutePath(root, stringArg(args, "path")));
+        const importFile = access.import;
+        return {
+          summary: `Add the devices of ${file}`,
+          run: async () => {
+            try {
+              const ids = await importFile(file);
+              const added = access.list().filter((device) => ids.includes(device.id));
+              return { ok: true, output: JSON.stringify({ file, added }) };
+            } catch (error) {
+              throw new ToolError(error instanceof Error ? error.message : String(error));
+            }
+          },
+        };
+      }
+      if (op !== "new") throw new ToolError("op is import or new.");
+      if (!access.generate) throw new ToolError("This session cannot add devices.");
+      const label = stringArg(args, "label").trim();
+      if (label === "") throw new ToolError("label is empty.");
+      const id = optionalString(args, "id");
+      const generate = access.generate;
+      return {
+        summary: `Add a new device "${label}"${id ? ` (${id})` : ""} with a new key`,
+        run: async () => {
+          try {
+            const created = await generate({ label, ...(id ? { deviceId: id } : {}) });
+            return {
+              ok: true,
+              output: JSON.stringify({
+                ...created,
+                note: "The key is shown only now; put it into the board's firmware config.",
+              }),
+            };
+          } catch (error) {
+            throw new ToolError(error instanceof Error ? error.message : String(error));
+          }
+        },
+      };
+    },
+  };
+
+  const notes: HarnessTool = {
+    definition: {
+      name: "device_notes",
+      description:
+        "The device's notebook: one living Markdown document about this board that every agent can read and the user watches live. Keep in it what you learn (how the board behaves, what you tried, open questions); put each protocol you work out on a protocol card too. op read returns it; op write replaces it whole, so include what you keep.",
+      parameters: {
+        type: "object",
+        properties: {
+          device: deviceParameter,
+          op: { type: "string", enum: ["read", "write"] },
+          text: { type: "string", description: "write: the whole notebook in Markdown." },
+        },
+        required: ["op"],
+        additionalProperties: false,
+      },
+    },
+    tier: "read",
+    async prepare(args) {
+      const device = resolve(access, args);
+      const op = stringArg(args, "op");
+      if (!access.notes || !access.writeNotes) throw new ToolError("This session has no device notebooks.");
+      if (op === "read") {
+        const read = access.notes;
+        return {
+          summary: `${named(device)} notebook`,
+          run: async () => {
+            const { text, revision } = read(device.id);
+            return { ok: true, output: revision === 0 ? "The notebook is empty." : text };
+          },
+        };
+      }
+      if (op !== "write") throw new ToolError("op is read or write.");
+      const text = stringArg(args, "text");
+      const write = access.writeNotes;
+      return {
+        summary: `${named(device)}: write the notebook (${text.length} characters)`,
+        // Only the device's own notebook changes, which the user sees live.
+        tier: "read",
+        run: async () => {
+          try {
+            return { ok: true, output: `Notebook saved (revision ${write(device.id, text)}).` };
+          } catch (error) {
+            throw new ToolError(error instanceof Error ? error.message : String(error));
+          }
+        },
+      };
+    },
+  };
+
+  const card: HarnessTool = {
+    definition: {
+      name: "protocol_card",
+      description:
+        "The device's protocol cards: one per protocol you work out (an air conditioner's RF or IR frames, a bus), with what is known so far. op list returns them; op save adds a card, or updates the card with id. confidence: guess, partial or confirmed.",
+      parameters: {
+        type: "object",
+        properties: {
+          device: deviceParameter,
+          op: { type: "string", enum: ["list", "save"] },
+          card: {
+            type: "object",
+            description: "save: the card; give id to update an existing one.",
+            properties: {
+              id: { type: "string" },
+              title: { type: "string" },
+              medium: { type: "string", description: "rf, ir, bus, uart, …" },
+              brand: { type: "string" },
+              model: { type: "string" },
+              frequency: { type: "string" },
+              encoding: { type: "string" },
+              layout: { type: "string", description: "The frame layout: fields, lengths, order." },
+              checksum: { type: "string" },
+              examples: { type: "array", items: { type: "string" }, description: "Captured frames." },
+              confidence: { type: "string", enum: ["guess", "partial", "confirmed"] },
+              notes: { type: "string" },
+            },
+            required: ["title", "confidence"],
+          },
+        },
+        required: ["op"],
+        additionalProperties: false,
+      },
+    },
+    tier: "read",
+    async prepare(args) {
+      const device = resolve(access, args);
+      const op = stringArg(args, "op");
+      if (!access.cards || !access.saveCard) throw new ToolError("This session has no protocol cards.");
+      if (op === "list") {
+        const cards = access.cards;
+        return {
+          summary: `${named(device)} protocol cards`,
+          run: async () => ({ ok: true, output: JSON.stringify(cards(device.id)) }),
+        };
+      }
+      if (op !== "save") throw new ToolError("op is list or save.");
+      const raw = args.card;
+      if (typeof raw !== "object" || raw === null) throw new ToolError("card is required to save.");
+      const input = raw as Record<string, unknown>;
+      const text = (key: string) =>
+        typeof input[key] === "string" ? (input[key] as string).trim() : undefined;
+      const title = text("title");
+      if (!title) throw new ToolError("card.title is required.");
+      const confidence = text("confidence");
+      if (confidence !== "guess" && confidence !== "partial" && confidence !== "confirmed")
+        throw new ToolError("card.confidence is guess, partial or confirmed.");
+      const examples = Array.isArray(input.examples)
+        ? input.examples.filter((example): example is string => typeof example === "string")
+        : [];
+      const fields: ProtocolCardInput = { title, confidence, examples };
+      for (const key of [
+        "id",
+        "medium",
+        "brand",
+        "model",
+        "frequency",
+        "encoding",
+        "layout",
+        "checksum",
+        "notes",
+      ] as const) {
+        const value = text(key);
+        if (value) fields[key] = value;
+      }
+      const save = access.saveCard;
+      return {
+        summary: `${named(device)}: ${fields.id ? "update" : "add"} protocol card "${title}"`,
+        run: async () => {
+          try {
+            return { ok: true, output: JSON.stringify(save(device.id, fields)) };
+          } catch (error) {
+            throw new ToolError(error instanceof Error ? error.message : String(error));
+          }
+        },
+      };
+    },
+  };
+
+  const goal: HarnessTool = {
+    definition: {
+      name: "device_goal",
+      description:
+        "The device agent's goal. op done {summary}: the goal is finished (or cannot be done); until then you are woken again after each turn. " +
+        "op wait {minutes, reason}: nothing to do for now (waiting for a measurement, for the user, for the board); the next goal step comes after that many minutes, or sooner on a board event or a message. " +
+        "While the board is offline, goal steps wait for it by themselves: do not poll it.",
+      parameters: {
+        type: "object",
+        properties: {
+          device: deviceParameter,
+          op: { type: "string", enum: ["done", "wait"], description: "done (default) or wait." },
+          summary: { type: "string", description: "done: what you did and found." },
+          minutes: { type: "integer", description: "wait: how long until the next goal step." },
+          reason: { type: "string", description: "wait: what you wait for." },
+        },
+        additionalProperties: false,
+      },
+    },
+    tier: "read",
+    async prepare(args) {
+      const device = resolve(access, args);
+      const op = optionalString(args, "op") ?? "done";
+      if (op === "wait") {
+        if (!access.waitGoal) throw new ToolError("This session has no device goals.");
+        const minutes = args.minutes;
+        if (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < 1)
+          throw new ToolError("minutes must be a whole number of at least 1.");
+        const reason = optionalString(args, "reason") ?? "";
+        const wait = access.waitGoal;
+        return {
+          summary: `${named(device)}: wait ${minutes} min${reason ? ` (${reason})` : ""}`,
+          run: async () =>
+            wait(device.id, minutes, reason)
+              ? {
+                  ok: true,
+                  output: `The next goal step comes in ${minutes} minutes, or sooner on an event or a message.`,
+                }
+              : { ok: false, output: `${named(device)} has no goal in progress.` },
+        };
+      }
+      if (op !== "done") throw new ToolError("op is done or wait.");
+      const summary = stringArg(args, "summary").trim();
+      if (!access.finishGoal) throw new ToolError("This session has no device goals.");
+      const finish = access.finishGoal;
+      return {
+        summary: `${named(device)}: goal done`,
+        run: async () =>
+          finish(device.id, summary)
+            ? { ok: true, output: "The goal is marked done; the agent stops working on it." }
+            : { ok: false, output: `${named(device)} has no goal in progress.` },
+      };
+    },
+  };
+
+  return [list, add, status, command, display, wifi, arm, camera, firmware, notes, card, goal];
 }
 
 /** What the system prompt says once devices are offered. */
 export const DEVICE_RULES = [
+  "- When the user wants a device in cockpit, add it yourself with device_add (import a project's devices.json, or new for a board without a key) instead of telling them to do it in the app.",
   "- The device_* tools reach the user's ESP devices over the internet. Read a device before changing it, say what you changed and what it answered, and never change a device the user did not ask about. Start a firmware update only when the user asked for that update.",
+  "- Keep what you learn about a board in its notebook (device_notes) and each protocol you work out on a protocol card (protocol_card); other agents and the user read them. Hand long or state-changing work on a board to its own agent with agent_send when you are not that agent.",
 ];

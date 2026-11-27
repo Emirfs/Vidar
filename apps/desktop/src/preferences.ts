@@ -34,6 +34,7 @@ export function applyPreferences(preferences: Preferences, theme: "light" | "dar
   const root = document.documentElement;
   root.dataset.theme = theme;
   root.dataset.accent = preferences.accent;
+  root.dataset.palette = preferences.palette;
   root.dataset.density = preferences.density;
   root.dataset.measure = preferences.lineLength;
   root.dataset.uiFont = preferences.uiFont;

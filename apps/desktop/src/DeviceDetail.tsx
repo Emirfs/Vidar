@@ -5,6 +5,7 @@
  * bootloader with their progress. The owner sends everything directly, without a confirmation step;
  * firmware updates start only from the app on the service's computer (they read files there).
  */
+
 import {
   type CatalogCommand,
   commandsFor,
@@ -13,13 +14,16 @@ import {
 } from "@cockpit/devices/catalog";
 import type {
   BoardKind,
+  BoxSnapshot,
+  DeviceEventRecord,
   DevicePhoto,
   DeviceRequestMessage,
   DeviceSummary,
   FirmwareKind,
   FirmwareRelease,
 } from "@cockpit/protocol";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { DeviceAgentPanel } from "./DeviceAgentPanel.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
@@ -51,7 +55,7 @@ const IDF_RESET: Record<number, string> = {
 };
 const RESOLUTIONS = ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA"] as const;
 
-type Tab = "overview" | "commands" | "display" | "wifi" | "camera" | "arm" | "firmware";
+type Tab = "agent" | "overview" | "history" | "commands" | "display" | "wifi" | "camera" | "arm" | "firmware";
 
 function ErrorLine({ error }: { error: string | undefined }) {
   return error ? (
@@ -950,10 +954,141 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
   );
 }
 
+/** What the box said lately: its events, and a telemetry sample every 15 minutes (ADR 0022). */
+function BoxHistory({ deviceId }: { deviceId: string }) {
+  const { request } = useStore();
+  const now = useNow(60_000);
+  const [samples, setSamples] = useState(false);
+  const [records, setRecords] = useState<readonly DeviceEventRecord[]>();
+  const load = useAction(
+    () => request({ type: "device_events_list", deviceId, limit: 500 }),
+    (ack) => setRecords(ack.deviceEvents ?? []),
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once per box; Refresh loads again.
+  useEffect(() => {
+    void load.trigger();
+  }, [deviceId]);
+  const shown = (records ?? []).filter((r) => samples || r.kind === "event");
+  return (
+    <div className="box-history">
+      <div className="row-actions">
+        <label className="check">
+          <input type="checkbox" checked={samples} onChange={(event) => setSamples(event.target.checked)} />
+          Show telemetry samples
+        </label>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={load.busy}
+          onClick={() => void load.trigger()}
+        >
+          Refresh
+        </button>
+      </div>
+      {load.error && <p className="inline-error">{load.error}</p>}
+      {records !== undefined && shown.length === 0 && (
+        <p className="muted">Nothing yet. Events are kept from now on, the newest 2000 per box.</p>
+      )}
+      <ol className="box-history-list">
+        {shown.map((record) => (
+          <li key={`${record.at}:${record.name}`} data-kind={record.kind} data-name={record.name}>
+            <span className="box-history-when" title={new Date(record.at).toLocaleString()}>
+              {timeAgo(record.at, now)}
+            </span>
+            <span className="box-history-name">{record.kind === "sample" ? "sample" : record.name}</span>
+            <code className="box-history-data">
+              {Object.entries(record.data)
+                .map(
+                  ([key, value]) =>
+                    `${key}=${typeof value === "object" ? JSON.stringify(value) : String(value)}`,
+                )
+                .join("  ")}
+            </code>
+          </li>
+        ))}
+      </ol>
+      <BoxBackups deviceId={deviceId} />
+    </div>
+  );
+}
+
+/** The box's backups (status and Wi-Fi networks), taken daily, before updates and on demand. */
+function BoxBackups({ deviceId }: { deviceId: string }) {
+  const { request } = useStore();
+  const now = useNow(60_000);
+  const [backups, setBackups] = useState<readonly BoxSnapshot[]>();
+  const [open, setOpen] = useState<string>();
+  const load = useAction(
+    () => request({ type: "box_snapshots_list", deviceId }),
+    (ack) => setBackups(ack.boxSnapshots ?? []),
+  );
+  const take = useAction(
+    () => request({ type: "box_snapshot_take", deviceId }),
+    () => void load.trigger(),
+  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: load once per box.
+  useEffect(() => {
+    void load.trigger();
+  }, [deviceId]);
+  return (
+    <section className="box-backups">
+      <div className="row-actions">
+        <span className="agent-section-label">Backups</span>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={take.busy}
+          onClick={() => void take.trigger()}
+        >
+          Back up now
+        </button>
+      </div>
+      {(take.error ?? load.error) && <p className="inline-error">{take.error ?? load.error}</p>}
+      {backups?.length === 0 && (
+        <p className="muted">None yet. Every online box is backed up once a day and before each update.</p>
+      )}
+      <ol className="box-history-list">
+        {(backups ?? []).map((backup) => (
+          <li key={backup.id}>
+            <span className="box-history-when" title={new Date(backup.at).toLocaleString()}>
+              {timeAgo(backup.at, now)}
+            </span>
+            <span className="box-history-name">{backup.reason}</span>
+            <span className="box-history-data">
+              {[backup.firmware, backup.ssid && `Wi-Fi ${backup.ssid}`, backup.by]
+                .filter(Boolean)
+                .join(" · ")}{" "}
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => setOpen(open === backup.id ? undefined : backup.id)}
+              >
+                {open === backup.id ? "Hide" : "Show"}
+              </button>
+              {open === backup.id && (
+                <code className="box-history-data">
+                  {JSON.stringify({ esp: backup.esp, stm: backup.stm, wifi: backup.wifi }, null, 1)}
+                </code>
+              )}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 export function DeviceDetail({ device }: { device: DeviceSummary }) {
   const board = device.info?.board;
   const tabs: [Tab, string][] = [
+    [
+      "agent",
+      device.agent.enabled && device.agent.state !== "listening" && device.agent.state !== "paused"
+        ? "Agent ●"
+        : "Agent",
+    ],
     ["overview", "Overview"],
+    ["history", "History"],
     ["commands", "Commands"],
     ...(board === "arm" ? [] : ([["display", "Display"]] as [Tab, string][])),
     ["wifi", "Wi-Fi"],
@@ -965,7 +1100,9 @@ export function DeviceDetail({ device }: { device: DeviceSummary }) {
       : []),
     ["firmware", device.job?.state === "running" ? "Firmware ●" : "Firmware"],
   ];
-  const [tab, setTab] = useState<Tab>(device.job?.state === "running" ? "firmware" : "overview");
+  const [tab, setTab] = useState<Tab>(
+    device.job?.state === "running" ? "firmware" : device.agent.enabled ? "agent" : "overview",
+  );
   const current = tabs.some(([id]) => id === tab) ? tab : "overview";
   return (
     <section className="esp-detail esp-wide" aria-label={`${device.label} in detail`}>
@@ -982,7 +1119,9 @@ export function DeviceDetail({ device }: { device: DeviceSummary }) {
           </label>
         ))}
       </div>
+      {current === "agent" && <DeviceAgentPanel device={device} />}
       {current === "overview" && <Overview device={device} />}
+      {current === "history" && <BoxHistory deviceId={device.id} />}
       {current === "commands" && <CommandBox device={device} />}
       {current === "display" && <DisplayForm device={device} />}
       {current === "wifi" && <WifiPanel device={device} />}

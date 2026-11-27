@@ -5,7 +5,7 @@
  */
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
-import { displayPath, resolveInProject, ToolError } from "../paths.ts";
+import { displayPath, resolvePath, ToolError } from "../paths.ts";
 import { type HarnessTool, optionalPositiveInt, optionalString, stringArg } from "../tools.ts";
 import { anchoredLine, decodeText, isBinary, splitLines, textTag } from "./text.ts";
 import { globFilter, walkFiles } from "./walk.ts";
@@ -329,12 +329,12 @@ export const grepTool: HarnessTool = {
     },
   },
   tier: "read",
-  async prepare(args, { root, signal }) {
+  async prepare(args, { root, confined, signal }) {
     const pattern = stringArg(args, "pattern");
     const literal = args.literal === true;
     const ignoreCase = args.ignore_case === true;
     compilePattern(pattern, literal, ignoreCase);
-    const start = await resolveInProject(root, optionalString(args, "path") ?? ".");
+    const start = await resolvePath({ root, confined }, optionalString(args, "path") ?? ".");
     const glob = optionalString(args, "glob");
     const context = typeof args.context === "number" ? Math.max(0, args.context) : 0;
     const limit = optionalPositiveInt(args, "limit") ?? DEFAULT_MATCHES;

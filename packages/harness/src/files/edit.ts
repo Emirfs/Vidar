@@ -3,7 +3,7 @@
  * replacement. Anchors carry a hash of the line, so an edit against lines that changed since the model
  * read them is refused instead of landing in the wrong place.
  */
-import { displayPath, resolveInProject, ToolError } from "../paths.ts";
+import { displayPath, resolvePath, ToolError } from "../paths.ts";
 import { type HarnessTool, optionalString, stringArg, type ToolArgs } from "../tools.ts";
 import {
   anchoredLine,
@@ -362,8 +362,8 @@ export const editTool: HarnessTool = {
     },
   },
   tier: "write",
-  async prepare(args, { root, beforeWrite }) {
-    const path = await resolveInProject(root, stringArg(args, "path"));
+  async prepare(args, { root, confined, beforeWrite }) {
+    const path = await resolvePath({ root, confined }, stringArg(args, "path"));
     const shown = displayPath(root, path);
     const ops = parseOps(args);
     const hasText = args.old_text !== undefined || args.new_text !== undefined;

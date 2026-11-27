@@ -1,5 +1,6 @@
 import type { AccountView, ProviderView, RotationMode } from "@cockpit/protocol";
 import { weeklyPace } from "@cockpit/protocol";
+import { useState } from "react";
 import { useNav } from "./nav.tsx";
 import { isStale, windowLabel } from "./quota.ts";
 import { useStore } from "./store.tsx";
@@ -85,12 +86,74 @@ function AccountRow({
   const share = useAction(() =>
     request({ type: "account_share", accountId: account.id, shared: !account.shared }),
   );
+  const [renaming, setRenaming] = useState(false);
+  const [label, setLabel] = useState(account.label);
+  const rename = useAction(
+    () => request({ type: "account_rename", accountId: account.id, label: label.trim() }),
+    () => setRenaming(false),
+  );
   const status = accountStatus(account, now);
   return (
     <li className="account-row">
       <span className="account-order num">{index + 1}</span>
       <div className="account-text">
-        <span className="account-label">{account.label}</span>
+        {renaming ? (
+          <form
+            className="account-rename"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (label.trim()) void rename.trigger();
+            }}
+          >
+            <input
+              // biome-ignore lint/a11y/noAutofocus: the user just asked to type a new name here.
+              autoFocus
+              aria-label={`New name for ${account.label}`}
+              value={label}
+              maxLength={80}
+              onChange={(event) => setLabel(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setLabel(account.label);
+                  setRenaming(false);
+                }
+              }}
+            />
+            <button
+              type="submit"
+              className="button button-primary button-small"
+              disabled={rename.busy || !label.trim()}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => {
+                setLabel(account.label);
+                setRenaming(false);
+              }}
+            >
+              Cancel
+            </button>
+            {rename.error && <span className="inline-error">{rename.error}</span>}
+          </form>
+        ) : (
+          <span className="account-label">
+            {account.label}
+            <button
+              type="button"
+              className="link-button account-rename-button"
+              aria-label={`Rename ${account.label}`}
+              onClick={() => {
+                setLabel(account.label);
+                setRenaming(true);
+              }}
+            >
+              Rename
+            </button>
+          </span>
+        )}
         <span className="muted account-meta">
           {KIND_LABEL[account.kind]}
           {account.baseUrl ? ` · ${account.baseUrl}` : ""}

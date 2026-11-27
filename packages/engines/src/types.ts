@@ -12,7 +12,15 @@ export interface RunStart {
   accountId?: string;
   /** Set when the run had an engine before (released when idle, or the service restarted): go on from there. */
   resume?: RunResume;
+  /**
+   * Start at rest, without a turn (`prompt` unused), to compact or clear a released run. Only engines that
+   * implement `RunHandle.compact` (cockpit's own) are started this way.
+   */
+  idle?: boolean;
 }
+
+/** `nothing`: too little conversation to summarise; `failed`: the summary call failed (reported as an error). */
+export type CompactOutcome = "compacted" | "nothing" | "failed";
 
 /** What a run that had an engine before needs to go on (ADR 0018). */
 export interface RunResume {
@@ -48,6 +56,8 @@ export interface RunSink {
   context?(entry: unknown): void;
   /** A message sent with `Queueing` reached the model (engines that queue, cockpit's own). */
   delivered?(id: string): void;
+  /** Live text of the agent's current model call, its answer or its thinking; not stored (cockpit's own). */
+  stream?(stream: "text" | "thinking", text: string): void;
 }
 
 /** A message sent while a turn works: it waits in the engine until `mode` says it reaches the model. */
@@ -70,6 +80,11 @@ export interface RunHandle {
    */
   unqueue?(id: string): boolean;
   answer(approvalId: string, decision: ApprovalDecision): void;
+  /**
+   * The model (`provider/modelId`) and account (undefined: the provider's rotation) for the next model
+   * calls. Only engines that use cockpit's models (cockpit's own) implement it.
+   */
+  setModel?(model: string, accountId: string | undefined): void;
   /** Answers a `question` event. Only engines that ask questions (cockpit's own) implement it. */
   reply?(questionId: string, answer: string): void;
   /**
@@ -78,6 +93,13 @@ export interface RunHandle {
    * Only engines that keep checkpoints (cockpit's own) implement it.
    */
   undo?(checkpointId: string): Promise<void>;
+  /**
+   * Summarises the conversation before the latest user message now, between turns; rejects while a turn
+   * works. Only engines that hold their own conversation (cockpit's own) implement it.
+   */
+  compact?(): Promise<CompactOutcome>;
+  /** Drops the whole conversation, plan and notes between turns; throws while a turn works. Like `compact`. */
+  clear?(): void;
   /**
    * Ends the engine: a turn in progress is cut off, open approvals and questions are settled, the process
    * exits. Emits no status: the service decides what the run's status is, and the run goes on with a new

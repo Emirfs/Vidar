@@ -18,6 +18,8 @@ export function renderTodo(items: readonly TodoItem[]): string {
 export interface Todo {
   tool: HarnessTool;
   items(): readonly TodoItem[];
+  /** Empties the plan, e.g. when the user cleared the conversation. */
+  clear(): void;
 }
 
 /** A plan for one agent; `onChange` gets the whole list after each change. */
@@ -93,5 +95,13 @@ export function createTodo(onChange: (items: readonly TodoItem[]) => void): Todo
       };
     },
   };
-  return { tool, items: () => items };
+  return {
+    tool,
+    items: () => items,
+    clear() {
+      if (items.length === 0) return;
+      items = [];
+      onChange(items);
+    },
+  };
 }

@@ -18,6 +18,7 @@ function fakeLlm(answer: AssistantMessage | Error) {
     login: unsupported,
     remove: unsupported,
     reorder: unsupported,
+    rename: unsupported,
     setRotation: unsupported,
     rotation: () => "failover",
     setFallbackModel: unsupported,

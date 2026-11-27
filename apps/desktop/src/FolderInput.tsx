@@ -87,7 +87,8 @@ export function FolderInput({
 }
 
 /** The last part of a folder as typed (`~\GitHub\cockpit` → `cockpit`); the home folder is "Home". */
-function shortFolder(folder: string): string {
+/** The folder's last part ("Home" for the home folder), as a chip shows it. */
+export function shortFolder(folder: string): string {
   const trimmed = folder.trim().replace(/[\\/]+$/, "");
   if (trimmed === "" || trimmed === "~") return "Home";
   return trimmed.split(/[\\/]/).at(-1) || trimmed;

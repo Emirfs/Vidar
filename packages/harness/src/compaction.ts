@@ -24,6 +24,11 @@ function estimateTokens(message: Message): number {
   return Math.ceil(JSON.stringify(message.content).length / 4);
 }
 
+/** Rough tokens of a whole conversation, for when no model call has reported the real number yet. */
+export function estimateConversationTokens(messages: readonly Message[]): number {
+  return messages.reduce((sum, message) => sum + estimateTokens(message), 0);
+}
+
 /**
  * Index of the first message to keep: the earliest boundary whose tail fits in `keepTokens`, or the latest
  * boundary when even the last exchange is larger. Undefined when nothing could be summarised.

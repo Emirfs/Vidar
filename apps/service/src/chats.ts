@@ -2,6 +2,7 @@ import {
   type AgentHandle,
   type ChatHistoryItem,
   type ChatStart,
+  type CompactOutcome,
   type ConversationChange,
   startChat,
   type TurnControls,
@@ -37,6 +38,8 @@ export interface ChatListener {
   deleted(chatId: string): void;
   /** The chat's agent changed status (working, waiting, idle…), e.g. to tell when a turn ended. */
   status(chatId: string, status: RunStatus): void;
+  /** The agent's thinking in its current model call, live; not stored. */
+  thinking?(chatId: string, text: string): void;
   /** The chat list (titles, statuses, approvals, totals) changed. */
   changed(): void;
 }
@@ -45,7 +48,10 @@ export interface ChatListener {
  * What a chat's agent gets beyond the folder and model: the owner's devices, other computers and Jira, a
  * device chat's context, the user's memory.
  */
-export type ChatExtras = Pick<ChatStart, "devices" | "peers" | "jira" | "context" | "memory">;
+export type ChatExtras = Pick<
+  ChatStart,
+  "devices" | "peers" | "jira" | "context" | "memory" | "agents" | "bot" | "field"
+>;
 
 /**
  * A chat whose agent is alive in this service: from its first message after the service started until
@@ -99,6 +105,8 @@ function chatStatus(status: RunStatus | undefined): ChatStatus {
  */
 export class ChatManager {
   readonly #sessions = new Map<string, ChatSession>();
+  /** Prompt tokens of each chat's latest agent call since the service started: how full its context is. */
+  readonly #contextTokens = new Map<string, number>();
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -256,6 +264,51 @@ export class ChatManager {
     }
   }
 
+  /**
+   * Compacts the chat's conversation now (`chat_compact`); resolves once the summary is stored. Refused while
+   * a turn works or when there is too little to summarise; a failed summary call shows in the chat.
+   */
+  async compact(chatId: string): Promise<void> {
+    const session = this.#idleSession(chatId, "compacted");
+    let outcome: CompactOutcome;
+    try {
+      outcome = await session.handle.compact();
+    } catch (error) {
+      throw new RequestError(error instanceof Error ? error.message : String(error));
+    }
+    if (outcome === "nothing")
+      throw new RequestError("There is not enough conversation to compact yet; send a few messages first.");
+    if (outcome === "compacted") {
+      // The context is smaller now; its size is known again after the next model call.
+      this.#contextTokens.delete(chatId);
+      this.listener.changed();
+    }
+  }
+
+  /**
+   * Clears the chat's conversation for its agent (`chat_clear`): the next message starts fresh in the same
+   * folder with the same model. The stored messages stay visible; the agent no longer reads them.
+   */
+  clear(chatId: string): void {
+    const session = this.#idleSession(chatId, "cleared");
+    try {
+      session.handle.clear();
+    } catch (error) {
+      throw new RequestError(error instanceof Error ? error.message : String(error));
+    }
+    this.#contextTokens.delete(chatId);
+    this.listener.changed();
+  }
+
+  /** The chat's live agent (started when it is not), refused while a turn works or waits on the user. */
+  #idleSession(chatId: string, what: string): ChatSession {
+    const row = this.#row(chatId);
+    const session = this.#sessions.get(chatId) ?? this.#start(row);
+    if (session.status !== "idle")
+      throw new RequestError(`The conversation can be ${what} once the agent's turn is over; stop it first.`);
+    return session;
+  }
+
   /** Ends the turn being worked on and empties its queue; the chat stays and takes the next message. */
   async stop(chatId: string): Promise<void> {
     const session = this.#sessions.get(chatId);
@@ -291,6 +344,54 @@ export class ChatManager {
     this.db.updateChat(row);
     this.listener.message(chatId, { ...message, role: "note" });
     this.listener.changed();
+  }
+
+  /**
+   * Stores an event in the chat as if its agent had reported it (a device agent's wake, a message between
+   * agents), whether its agent is alive or not. Clients see it at once.
+   */
+  record(chatId: string, event: RunEvent): void {
+    const session = this.#sessions.get(chatId);
+    if (session) {
+      this.#append(session, "event", "", { event });
+      this.listener.changed();
+      return;
+    }
+    const row = this.db.getChat(chatId);
+    if (!row) return;
+    const message: ChatMessageRow = {
+      seq: (this.db.listChatMessages(chatId).at(-1)?.seq ?? 0) + 1,
+      at: new Date().toISOString(),
+      role: "event",
+      text: "",
+      event,
+    };
+    this.db.appendChatMessage(chatId, message);
+    row.updatedAt = message.at;
+    this.db.updateChat(row);
+    this.listener.message(chatId, { ...message, role: "event" });
+    this.listener.changed();
+  }
+
+  /** The chat's agent status; idle while it is not alive. Undefined for an unknown chat. */
+  statusOf(chatId: string): RunStatus | undefined {
+    const session = this.#sessions.get(chatId);
+    if (session) return session.status;
+    return this.db.getChat(chatId) ? "idle" : undefined;
+  }
+
+  /** The last stored message number of a chat (0 for none). */
+  lastSeq(chatId: string): number {
+    return this.#sessions.get(chatId)?.seq ?? this.db.listChatMessages(chatId).at(-1)?.seq ?? 0;
+  }
+
+  /** The agent's answers stored after `afterSeq`, joined: what it said in reply to something. */
+  answersAfter(chatId: string, afterSeq: number): string {
+    return this.db
+      .listChatMessages(chatId)
+      .filter((message) => message.seq > afterSeq && message.role === "assistant" && message.text.trim())
+      .map((message) => message.text.trim())
+      .join("\n\n");
   }
 
   async stopAll(): Promise<void> {
@@ -340,8 +441,10 @@ export class ChatManager {
     return this.db.listChats(LISTED_CHATS, userId).map((stored) => {
       const session = this.#sessions.get(stored.id);
       const row = session?.row ?? stored;
+      const contextTokens = this.#contextTokens.get(stored.id);
       return {
         ...row,
+        ...(contextTokens === undefined ? {} : { contextTokens }),
         cwd: row.cwd ?? this.homeDir,
         status: chatStatus(session?.status),
         pendingApprovals: session ? [...session.pending.values()] : [],
@@ -351,6 +454,11 @@ export class ChatManager {
         queued: session ? [...session.queue] : [],
       };
     });
+  }
+
+  /** Whether the chat is still there (not deleted). */
+  exists(chatId: string): boolean {
+    return this.#sessions.has(chatId) || this.db.getChat(chatId) !== undefined;
   }
 
   /** Whose chat it is; undefined for an unknown id. */
@@ -422,6 +530,9 @@ export class ChatManager {
         ...(extras.peers ? { peers: extras.peers } : {}),
         ...(extras.jira ? { jira: extras.jira } : {}),
         ...(extras.memory ? { memory: extras.memory } : {}),
+        ...(extras.agents ? { agents: extras.agents } : {}),
+        ...(extras.bot ? { bot: extras.bot } : {}),
+        ...(extras.field ? { field: extras.field } : {}),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {
@@ -432,6 +543,7 @@ export class ChatManager {
           this.listener.delta(row.id, text);
         },
         conversation: (change) => this.#keep(session, change),
+        thinking: (text) => this.listener.thinking?.(row.id, text),
         delivered: (id) => this.#delivered(session, id),
       },
     );
@@ -506,6 +618,9 @@ export class ChatManager {
         row.outputTokens += event.outputTokens;
         row.costUsd += event.costUsd ?? 0;
         row.costIsEstimate ||= event.costIsEstimate;
+        // How full the agent's context is: what its latest call read. A helper's calls fill its own.
+        if (!event.helper)
+          this.#contextTokens.set(row.id, event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens);
         this.db.updateChat(row);
         if (event.helper) this.#append(session, "event", "", { event });
         this.listener.changed();
@@ -564,6 +679,12 @@ export class ChatManager {
         payload: change.message,
       });
       return;
+    }
+    if (change.kind === "directory") {
+      // The agent moved itself (`cd`): the chat works there from now on, after a restart too.
+      session.row.cwd = change.cwd;
+      this.db.updateChat(session.row);
+      this.listener.changed();
     }
     this.#append(session, "context", "", { payload: change });
   }

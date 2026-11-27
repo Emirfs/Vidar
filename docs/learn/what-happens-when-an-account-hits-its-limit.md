@@ -8,3 +8,9 @@ Every model call of cockpit's own agent goes through `call()` in `packages/llm/s
 4. **Tell the user.** The engine (`callModel` in `packages/harness/src/engine.ts`) turns those callbacks into a `model` event with `switched: true` and the reason. Runs show model events; a chat (`ChatManager`, `apps/service/src/chats.ts`) adds the reason as a note under the conversation.
 
 If nothing can answer, the error starts with "No Anthropic account could take this request" or "… is usable right now"; `classifyFailure` in `packages/protocol/src/failures.ts` files it as a `limit` failure, whose fix is to wait or add another account.
+
+Accounts are told apart by their names, in the Account picker, the status bar's plan windows and the
+reasons a call switched ("Account "Work" hit a limit…"). Two logins often both arrive as "Personal", so
+each row in Settings › Accounts has **Rename** (shown on hover). It sends `account_rename`, and the
+service calls `Llm.rename` (`packages/llm/src/llm.ts`). That changes only the label: the key or login, the
+order and every chat or run pinned to the account stay as they were.

@@ -13,6 +13,12 @@ import { useStore } from "./store.tsx";
 
 const LABELS = {
   theme: { system: "Follow the system", light: "Light", dark: "Dark" },
+  palette: {
+    graphite: "Graphite: neutral greys",
+    slate: "Slate: blue-grey with indigo",
+    black: "Black: true black, green accent",
+    sand: "Sand: warm paper with teal",
+  },
   density: { comfortable: "Comfortable", compact: "Compact" },
   lineLength: {
     narrow: "Narrow (about 62 characters)",
@@ -130,7 +136,7 @@ export function AppearancePage() {
     await save(parsed.data, "Preferences imported.");
   }
 
-  const radios = <K extends "theme" | "density" | "lineLength">(key: K, legend: string) => (
+  const radios = <K extends "theme" | "palette" | "density" | "lineLength">(key: K, legend: string) => (
     <fieldset className="appearance-group">
       <legend>{legend}</legend>
       {(Object.keys(LABELS[key]) as Preferences[K][]).map((value) => (
@@ -156,6 +162,7 @@ export function AppearancePage() {
         These choices are yours only and follow you to every window and device you use with this cockpit.
       </p>
       {radios("theme", "Theme")}
+      {radios("palette", "Colours")}
       <label className="field">
         <span className="field-label">Text size: {Math.round(preferences.textScale * 100)}%</span>
         <input

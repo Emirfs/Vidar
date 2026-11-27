@@ -105,6 +105,9 @@ All three honour `.gitignore` (and `.ignore`) files at every level (`walk.ts`), 
 `node_modules`, skip binary files, and cap their output so one search cannot fill the model's
 context.
 
-## 6. Staying inside the project
-Every path goes through `resolveInProject` (`paths.ts`) first: `..`, other drives and links that
-lead outside the project folder are refused before anything is read or written.
+## 6. Where paths lead
+Every path goes through `resolvePath` (`paths.ts`) first. A relative path starts at the agent's working
+directory, `~` is the home folder, and an absolute path on any drive works as it is: the agent can read
+and change files in any folder on the computer, and moves its working directory with the `cd` tool when
+the work is in another project. Only a consultation from another computer is confined: there `..`, other
+drives and links that lead out of the folder are refused before anything is read.

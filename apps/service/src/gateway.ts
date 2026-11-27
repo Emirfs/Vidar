@@ -8,6 +8,7 @@
  * Deny") and sends the answer once it is done.
  */
 import { type Choices, excerpt, type Messenger, StreamedReply } from "@cockpit/gateways";
+import type { FieldAccess } from "@cockpit/harness";
 import {
   type ChatMessage,
   type GatewayNotify,
@@ -40,6 +41,7 @@ export const DEFAULT_NOTIFY: GatewayNotify = {
   budgets: true,
   schedules: true,
   tasks: true,
+  incidents: true,
 };
 
 /**
@@ -50,6 +52,9 @@ const ITEM_SWITCH: Record<InboxKind, keyof GatewayNotify | undefined> = {
   task: "tasks",
   schedule: "schedules",
   budget: "budgets",
+  incident: "incidents",
+  // A customer notice waits for the owner like an approval does.
+  notice: "approvals",
   approval: undefined,
 };
 
@@ -72,6 +77,17 @@ export const COMMANDS = [
   { command: "stop", description: "Stop the turn of a run or a chat: /stop <id>" },
   { command: "ask", description: "Write to cockpit's agent: /ask <text>" },
   { command: "new", description: "Start a new chat with the next message" },
+  { command: "bots", description: "Your bots and what they are doing; write to one as @handle <text>" },
+  { command: "feedback", description: "Teach a bot a rule: /feedback @handle <rule>" },
+  { command: "incidents", description: "Open field incidents and who is on them" },
+  {
+    command: "maintenance",
+    description:
+      "Maintenance windows: /maintenance <site or box> <hours> [reason], /maintenance end <site, box or id>",
+  },
+  { command: "notices", description: "Customer notices waiting for you" },
+  { command: "approve", description: "Approve a customer notice and get its send link: /approve <id>" },
+  { command: "reject", description: "Reject a customer notice: /reject <id> [why]" },
   { command: "help", description: "What cockpit can do here" },
 ] as const;
 
@@ -79,6 +95,7 @@ export const COMMANDS = [
 export function helpText(name: string): string {
   return [
     `cockpit on ${name}. Write any message, or send a voice note, to talk to cockpit's agent (the same tools and approvals as in the app).`,
+    "Start a message with @handle to give it to one of your bots, e.g. @lead check the field boxes.",
     "",
     ...COMMANDS.map((c) => `/${c.command}: ${c.description}`),
   ].join("\n");
@@ -174,6 +191,39 @@ export interface GatewayServices {
   homeDir: string;
   version: string;
   startedAt: Date;
+  /** The owner's bots (ADR 0022): reached from the phone as @handle. */
+  bots?: GatewayBots;
+  /** The field: incidents and maintenance windows, acting as the owner. */
+  field?: FieldAccess;
+  /** Customer notices the bots drafted, for the owner to approve from the phone. */
+  notices?: GatewayNotices;
+}
+
+/** What the gateway needs of the customer notices. */
+export interface GatewayNotices {
+  /** Drafts waiting for the owner. */
+  drafts(): readonly { id: string; to: string; channel: string; body: string; site?: string }[];
+  /** Approves or rejects one; an approval answers with the link that opens it ready to send. */
+  decide(
+    id: string,
+    status: "approved" | "rejected",
+    note?: string,
+  ): { to: string; body: string; link?: string };
+}
+
+/** What the gateway needs of the bots. */
+export interface GatewayBots {
+  list(): readonly {
+    id: string;
+    name: string;
+    handle: string;
+    enabled: boolean;
+    state: string;
+    cards: number;
+  }[];
+  /** Wakes the bot with the owner's message; resolves with its chat. */
+  phone(botId: string, text: string): Promise<string>;
+  learn(botId: string, text: string): void;
 }
 
 export interface GatewayOptions {
@@ -251,6 +301,14 @@ export class Gateway {
   readonly #runAnswers = new Map<string, { answer?: string; error?: string }>();
   /** `/new` was sent: the next message starts a new chat. */
   #freshChat = false;
+  /**
+   * Bots the owner wrote to from here: once the bot's turn on it ends, its answers come back. `skip` counts
+   * turns that were already under way when the message went (it reaches the bot after them).
+   */
+  readonly #botReplies = new Map<
+    string,
+    { afterSeq: number; started: boolean; skip: number; handle: string }
+  >();
 
   constructor(options: GatewayOptions) {
     this.#options = options;
@@ -364,6 +422,7 @@ export class Gateway {
 
   chatStatus(chatId: string, status: RunStatus): void {
     if (!this.#mine(chatId)) return;
+    this.#botStatus(chatId, status);
     const stream = this.#streams.get(chatId);
     // A chat's agent reports `starting` and `idle` when it comes up, before the turn works.
     if (status === "working") {
@@ -433,6 +492,11 @@ export class Gateway {
     const command = /^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/.exec(text);
     if (!command) {
       if (await this.#numberedChoice(text, message.replyTo)) return;
+      const toBot = /^@([a-z0-9][a-z0-9-]*)[\s,:]+([\s\S]+)$/i.exec(text);
+      if (toBot && this.#services.bots) {
+        await this.#toBot(toBot[1] as string, (toBot[2] as string).trim());
+        return;
+      }
       // A reply to a question that takes own words answers it.
       const prompt = [...this.#prompts.values()].find(
         (p) => p.kind === "question" && message.replyTo !== undefined && p.messageId === message.replyTo,
@@ -470,6 +534,27 @@ export class Gateway {
       case "new":
         this.#freshChat = true;
         await this.send("The next message starts a new chat.");
+        return;
+      case "bots":
+        await this.send(this.#botsText());
+        return;
+      case "feedback":
+        await this.send(this.#feedback(argument));
+        return;
+      case "incidents":
+        await this.send(this.#incidentsText());
+        return;
+      case "maintenance":
+        await this.send(this.#maintenanceCommand(argument));
+        return;
+      case "notices":
+        await this.send(this.#noticesText());
+        return;
+      case "approve":
+      case "reject":
+        await this.send(
+          this.#decideNotice(command[1]?.toLowerCase() === "approve" ? "approve" : "reject", argument),
+        );
         return;
       default:
         await this.send("Unknown command. /help lists what cockpit can do here.");
@@ -658,6 +743,174 @@ export class Gateway {
   #mine(chatId: string): boolean {
     const { device, elsewhere } = this.#options;
     return device ? device.chatId() === chatId : !elsewhere?.(chatId);
+  }
+
+  #findBot(handle: string) {
+    const wanted = handle.replace(/^@/, "").toLowerCase();
+    return this.#services.bots?.list().find((bot) => bot.handle === wanted);
+  }
+
+  /** The owner wrote `@handle text`: the bot gets it, and its answer comes back once its turn ends. */
+  async #toBot(handle: string, text: string): Promise<void> {
+    const { bots, chats } = this.#services;
+    const bot = this.#findBot(handle);
+    if (!bots || !bot) {
+      await this.send(`No bot is called @${handle}. /bots lists them.`);
+      return;
+    }
+    try {
+      const before = bots.list().find((b) => b.id === bot.id);
+      const busy = before?.state === "thinking" || before?.state === "acting" || before?.state === "waiting";
+      const chatId = await bots.phone(bot.id, text);
+      this.#botReplies.set(chatId, {
+        afterSeq: chats.lastSeq(chatId),
+        started: false,
+        skip: busy ? 1 : 0,
+        handle: bot.handle,
+      });
+      await this.send(
+        busy
+          ? `@${bot.handle} is busy; it gets this when its current work is done, and its answer comes here.`
+          : `@${bot.handle} is on it.`,
+      );
+    } catch (error) {
+      await this.send(errorText(error));
+    }
+  }
+
+  #botStatus(chatId: string, status: RunStatus): void {
+    const waiting = this.#botReplies.get(chatId);
+    if (!waiting) return;
+    if (status === "working" || status === "waiting") {
+      waiting.started = true;
+      return;
+    }
+    if (status === "starting" || !waiting.started) return;
+    if (waiting.skip > 0) {
+      waiting.skip--;
+      waiting.started = false;
+      return;
+    }
+    this.#botReplies.delete(chatId);
+    const answer = this.#services.chats.answersAfter(chatId, waiting.afterSeq).trim();
+    void this.send(
+      status === "failed"
+        ? `@${waiting.handle} could not finish: its turn failed. Open it in cockpit to see why.`
+        : `@${waiting.handle}: ${excerpt(answer || "(No answer.)", ANSWER_CHARS)}`,
+    );
+  }
+
+  #botsText(): string {
+    const list = this.#services.bots?.list() ?? [];
+    if (list.length === 0) return "No bots yet. Add them on the Bots page in cockpit.";
+    return [
+      "Your bots (write to one as @handle <text>):",
+      ...list.map(
+        (bot) =>
+          `@${bot.handle} · ${bot.name}: ${bot.enabled ? bot.state : "off"}${bot.cards > 0 ? `, ${bot.cards} card${bot.cards === 1 ? "" : "s"}` : ""}`,
+      ),
+    ].join("\n");
+  }
+
+  #incidentsText(): string {
+    const { field } = this.#services;
+    if (!field) return "The field is not set up here.";
+    const open = field.incidents({ all: false });
+    if (open.length === 0) return "No open incidents.";
+    return [
+      "Open incidents:",
+      ...open.map((i) => {
+        const where = typeof i.where === "string" && i.where ? ` · ${i.where}` : "";
+        const bot = typeof i.bot === "string" ? ` · @${i.bot}` : "";
+        return `${String(i.id)} · ${String(i.severity)} · ${String(i.status)}: ${String(i.title)}${where}${bot}`;
+      }),
+    ].join("\n");
+  }
+
+  #maintenanceCommand(argument: string): string {
+    const { field } = this.#services;
+    if (!field) return "The field is not set up here.";
+    try {
+      if (!argument) {
+        const windows = field.maintenance();
+        if (windows.length === 0)
+          return "Nothing is in maintenance. Start one with /maintenance <site or box> <hours> [reason].";
+        return [
+          "In maintenance:",
+          ...windows.map(
+            (m) =>
+              `${String(m.id)} · ${String(m.title)} until ${new Date(String(m.until)).toLocaleString()}${m.reason ? ` (${String(m.reason)})` : ""}`,
+          ),
+        ].join("\n");
+      }
+      const end = /^end\s+(.+)$/i.exec(argument);
+      if (end) {
+        const wanted = (end[1] as string).trim().toLocaleLowerCase();
+        const window = field
+          .maintenance()
+          .find((m) => String(m.id) === wanted || String(m.title).toLocaleLowerCase() === wanted);
+        if (!window) return `Nothing called "${end[1]}" is in maintenance. /maintenance lists the windows.`;
+        field.endMaintenance(String(window.id));
+        return `Maintenance on ${String(window.title)} ended.`;
+      }
+      const start = /^(.+?)\s+(\d+(?:[.,]\d+)?)\s*h?(?:\s+([\s\S]+))?$/i.exec(argument);
+      if (!start)
+        return "Write it as /maintenance <site or box> <hours> [reason], e.g. /maintenance North site 2 filter change.";
+      const hours = Number((start[2] as string).replace(",", "."));
+      const window = field.startMaintenance((start[1] as string).trim(), hours, (start[3] ?? "").trim());
+      return `${String(window.title)} is in maintenance until ${new Date(String(window.until)).toLocaleString()}: nothing is raised for it and the bots leave it alone.`;
+    } catch (error) {
+      return errorText(error);
+    }
+  }
+
+  #noticesText(): string {
+    const { notices } = this.#services;
+    if (!notices) return "Customer notices are not set up here.";
+    const drafts = notices.drafts();
+    if (drafts.length === 0) return "No customer notices are waiting.";
+    return [
+      "Customer notices waiting for you (/approve <id> or /reject <id> [why]):",
+      ...drafts.map(
+        (n) =>
+          `${n.id} · ${n.channel} to ${n.to}${n.site ? ` (${n.site})` : ""}:\n${excerpt(n.body, ANSWER_CHARS)}`,
+      ),
+    ].join("\n\n");
+  }
+
+  #decideNotice(command: "approve" | "reject", argument: string): string {
+    const { notices } = this.#services;
+    if (!notices) return "Customer notices are not set up here.";
+    const parsed = /^(\S+)(?:\s+([\s\S]+))?$/.exec(argument.trim());
+    if (!parsed) return `Write it as /${command} <id>. /notices lists them.`;
+    try {
+      const notice = notices.decide(
+        parsed[1] as string,
+        command === "approve" ? "approved" : "rejected",
+        parsed[2]?.trim(),
+      );
+      if (command === "reject") return `The notice to ${notice.to} is rejected; its bot is told.`;
+      // cockpit never writes to the customer itself: the owner sends it from their own app.
+      return [
+        `Approved. Send it to ${notice.to} yourself${notice.link ? ` from this link:\n${notice.link}` : ":"}`,
+        "",
+        notice.body,
+        "",
+        "Mark it sent on the Field page afterwards.",
+      ].join("\n");
+    } catch (error) {
+      return errorText(error);
+    }
+  }
+
+  #feedback(argument: string): string {
+    const parsed = /^@?([a-z0-9][a-z0-9-]*)\s+([\s\S]+)$/i.exec(argument);
+    if (!parsed)
+      return "Write it as /feedback @handle <the rule>, e.g. /feedback @tech call me before restarting a box.";
+    const bot = this.#findBot(parsed[1] as string);
+    if (!bot || !this.#services.bots) return `No bot is called @${parsed[1]}. /bots lists them.`;
+    this.#services.bots.learn(bot.id, (parsed[2] as string).trim());
+    return `@${bot.handle} will follow that from now on.`;
   }
 
   /** Sends text to the gateway's chat (a cockpit chat), and answers with what the agent says. */

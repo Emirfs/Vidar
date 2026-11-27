@@ -18,13 +18,21 @@ import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
 import { FileDrop } from "./FileDrop.tsx";
 import {
+  AgentIcon,
+  AppearanceIcon,
+  ArtifactIcon,
   BoardIcon,
+  BotIcon,
+  ChevronIcon,
   ChipIcon,
   DocIcon,
+  FieldIcon,
   InboxIcon,
   Mark,
   MenuIcon,
+  NotebookIcon,
   PlusIcon,
+  SearchIcon,
   SettingsIcon,
   SidebarIcon,
   SunMoonIcon,
@@ -39,6 +47,7 @@ import {
   findView,
   focusPane,
   leaves,
+  movePane,
   moveTab,
   neighbor,
   newTab,
@@ -49,7 +58,7 @@ import {
   splitPane,
   toggleZoom,
 } from "./layout.ts";
-import { MenuProvider } from "./menu.tsx";
+import { type MenuEntry, MenuProvider, useMenu } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { useNotifications } from "./notify.ts";
@@ -164,9 +173,16 @@ const NAV_ITEMS: {
     badge: (workspace) => workspace?.inboxUnread ?? 0,
   },
   {
+    id: "artifacts",
+    label: "Artifacts",
+    icon: <ArtifactIcon />,
+    view: () => ({ page: "artifacts" }),
+    current: (view) => view.page === "artifacts",
+  },
+  {
     id: "notebook",
     label: "Notebook",
-    icon: <DocIcon />,
+    icon: <NotebookIcon />,
     view: () => ({ page: "notebook" }),
     current: (view) => view.page === "notebook",
   },
@@ -193,6 +209,30 @@ const NAV_ITEMS: {
     ownerOnly: true,
   },
   {
+    id: "agents",
+    label: "Agents",
+    icon: <AgentIcon />,
+    view: () => ({ page: "agents" }),
+    current: (view) => view.page === "agents",
+    ownerOnly: true,
+  },
+  {
+    id: "bots",
+    label: "Bots",
+    icon: <BotIcon />,
+    view: () => ({ page: "bots" }),
+    current: (view) => view.page === "bots",
+    ownerOnly: true,
+  },
+  {
+    id: "field",
+    label: "Field",
+    icon: <FieldIcon />,
+    view: () => ({ page: "field" }),
+    current: (view) => view.page === "field",
+    ownerOnly: true,
+  },
+  {
     id: "settings",
     label: "Settings",
     icon: <SettingsIcon />,
@@ -209,6 +249,52 @@ interface Binding {
   /** The first combo is the one shown; the others are alternatives (a browser keeps some for itself). */
   combos: readonly string[];
   run: () => void;
+}
+
+/** Up to two initials of a name, for the avatar in the sidebar's footer. */
+function initials(name: string): string {
+  const words = name.trim().split(/s+/).filter(Boolean);
+  const letters = words.length > 1 ? [words[0], words.at(-1)] : [words[0]];
+  return letters.map((word) => [...(word ?? "")][0]?.toLocaleUpperCase() ?? "").join("") || "?";
+}
+
+const ROLE_LABEL = { owner: "Owner", member: "Member", viewer: "Viewer" } as const;
+
+/** The sidebar's footer, like Claude's: who you are, and a menu with settings and the theme. */
+function ProfileButton({
+  name,
+  role,
+  settingsCurrent,
+  entries,
+}: {
+  name: string;
+  role: keyof typeof ROLE_LABEL;
+  settingsCurrent: boolean;
+  entries: MenuEntry[];
+}) {
+  const menu = useMenu();
+  return (
+    <button
+      type="button"
+      className="profile-button"
+      title={`${name} · ${ROLE_LABEL[role]}`}
+      aria-haspopup="menu"
+      aria-current={settingsCurrent ? "page" : undefined}
+      onClick={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        menu.at({ x: box.left, y: box.top - 4 }, entries);
+      }}
+    >
+      <span className="avatar" aria-hidden="true">
+        {initials(name)}
+      </span>
+      <span className="profile-text sidebar-label">
+        <span className="profile-name">{name}</span>
+        <span className="profile-role">{ROLE_LABEL[role]}</span>
+      </span>
+      <ChevronIcon />
+    </button>
+  );
 }
 
 function Shell() {
@@ -345,12 +431,41 @@ function Shell() {
         update((current) => addTab(closePane(current, tab.id, paneId), moved, tab.id));
         selectTab(moved.id);
       },
+      move: (tab, paneId, targetId, edge) =>
+        update((current) => movePane(current, tab.id, paneId, targetId, edge)),
     }),
     [navFor, update, selectTab],
   );
 
   const focusedNav = navFor(activeTab, focused);
   const here = useMemo(() => ({ tabId: activeTab.id, paneId: focused.id }), [activeTab.id, focused.id]);
+
+  /**
+   * New chat never takes away what you are looking at: an empty new conversation already open is focused;
+   * a conversation in the focused pane stays in its tab and the new one opens in a tab beside it (shown
+   * in the tab bar, Ctrl+Tab goes back). Other pages (settings, lists) are replaced as before. Ctrl or
+   * Shift with the click still pick a tab or a split.
+   */
+  const startNewChat = useCallback(
+    (event?: OpenModifiers) => {
+      if (event && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+        openView({ page: "new" }, here, event);
+        return;
+      }
+      const empty = findView(layout, (v) => v.page === "new");
+      if (empty) {
+        setMenuOpen(false);
+        update((current) => focusPane(current, empty.tabId, empty.paneId));
+        selectTab(empty.tabId);
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLTextAreaElement>(".chat-start .chat-composer textarea")?.focus(),
+        );
+        return;
+      }
+      openView({ page: "new" }, here, isConversation(focused.view) ? "tab" : "here");
+    },
+    [layout, here, focused.view, openView, update, selectTab],
+  );
 
   const runs = workspace?.runs ?? [];
   const chats = workspace?.chats ?? [];
@@ -861,46 +976,54 @@ function Shell() {
         </header>
 
         <nav className="sidebar" data-open={menuOpen} aria-label="Main">
-          <div className="sidebar-head">
-            <Mark size={22} />
-            <span className="product-name">cockpit</span>
+          {/* Part of the window's title bar: its empty space drags the window. */}
+          <div className="sidebar-head" data-tauri-drag-region>
             <IconButton
-              label="Hide sidebar"
+              label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
               combo={combosFor("sidebar", preferences.shortcuts)[0]}
               onClick={toggleSidebar}
               className="sidebar-hide"
+              tipSide="right"
             >
               <SidebarIcon />
             </IconButton>
+            <span className="product-name sidebar-label">cockpit</span>
           </div>
-          <button type="button" className="new-button" onClick={() => openTab()}>
-            <PlusIcon />
-            <span>New conversation</span>
-            <Keys combo={combosFor("new-tab", preferences.shortcuts)[0] ?? ""} />
+          <button
+            type="button"
+            className="new-button"
+            title="New chat"
+            onClick={(event) => startNewChat(event)}
+          >
+            <span className="new-plus">
+              <PlusIcon />
+            </span>
+            <span className="sidebar-label">New chat</span>
           </button>
-          <button type="button" className="palette-trigger" onClick={() => setPaletteOpen(true)}>
-            <span>Search and commands</span>
+          <button
+            type="button"
+            className="nav-item"
+            title="Search and commands"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <SearchIcon />
+            <span className="sidebar-label">Search</span>
             <Keys combo={combosFor("palette", preferences.shortcuts)[0] ?? ""} />
           </button>
-          <ConversationList
-            visibleIds={visibleIds}
-            focusedId={focusedConversation}
-            renamingId={renamingChat}
-            onRenameDone={() => setRenamingChat(undefined)}
-          />
           <div className="sidebar-pages">
-            {NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly).map((item) => {
+            {NAV_ITEMS.filter((nav) => (owner || !nav.ownerOnly) && nav.id !== "settings").map((item) => {
               const count = item.badge?.(workspace) ?? 0;
               return (
                 <button
                   key={item.id}
                   type="button"
                   className="nav-item"
+                  title={item.label}
                   aria-current={item.current(focused.view) ? "page" : undefined}
                   onClick={(event) => openView(item.view(owner), here, event)}
                 >
                   {item.icon}
-                  {item.label}
+                  <span className="sidebar-label">{item.label}</span>
                   {count > 0 && (
                     <span className="nav-badge nav-badge-quiet">
                       {count}
@@ -910,21 +1033,51 @@ function Shell() {
                 </button>
               );
             })}
-            <IconButton
-              label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              tipSide="above"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            >
-              <SunMoonIcon />
-            </IconButton>
           </div>
+          <div className="sidebar-recents">
+            <div className="nav-group-label">Recents</div>
+            <ConversationList
+              visibleIds={visibleIds}
+              focusedId={focusedConversation}
+              renamingId={renamingChat}
+              onRenameDone={() => setRenamingChat(undefined)}
+            />
+          </div>
+          <ProfileButton
+            name={workspace?.team.me.name ?? "You"}
+            role={workspace?.team.me.role ?? "owner"}
+            settingsCurrent={isSettingsPage(focused.view.page)}
+            entries={[
+              {
+                label: "Settings",
+                icon: <SettingsIcon />,
+                run: () => openView(settingsView(owner), here),
+              },
+              {
+                label: "Appearance",
+                icon: <AppearanceIcon />,
+                run: () => openView({ page: "appearance" }, here),
+              },
+              {
+                label: theme === "dark" ? "Light theme" : "Dark theme",
+                icon: <SunMoonIcon />,
+                run: () => setTheme(theme === "dark" ? "light" : "dark"),
+              },
+              null,
+              {
+                label: "Keyboard shortcuts and commands",
+                icon: <SearchIcon />,
+                combo: combosFor("palette", preferences.shortcuts)[0],
+                run: () => setPaletteOpen(true),
+              },
+            ]}
+          />
         </nav>
 
         <main className="workspace">
           <TabBar
             tabs={layout.tabs}
             activeId={activeTab.id}
-            sidebarOpen={sidebarOpen}
             onSelect={selectTab}
             onClose={(tabId) => update((current) => closeTab(current, tabId))}
             onCloseOthers={(tabId) => {
@@ -933,8 +1086,8 @@ function Shell() {
             }}
             onNew={openTab}
             onMove={(tabId, to) => update((current) => moveTab(current, tabId, to))}
-            onToggleSidebar={toggleSidebar}
             onSplit={(dir) => actions.split(activeTab, focused.id, dir)}
+            onPaneOut={(paneId) => actions.toTab(activeTab, paneId)}
           />
           <TabBody tab={activeTab} actions={actions} narrow={narrow} />
           <StatusBar

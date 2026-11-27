@@ -45,8 +45,10 @@ error ends it, or you stop it.
 3. Your answer arrives through `answer()`. *Allow* runs the tool. *Deny* sends the model an error
    result with your words in it, so it can change course instead of trying the same thing again.
 
-Every path goes through `resolveInProject` (`paths.ts`), which refuses anything outside the project
-folder: `..`, other drives, and links or junctions that point outside.
+Every path goes through `resolvePath` (`paths.ts`): relative paths start at the working directory, and
+any other folder on the computer is reachable by its absolute path. The `cd` tool moves the working
+directory; the loop reports the move as a `directory` conversation change, so the chat keeps the new
+folder and a resumed run starts in it. Only a consultation is confined to its folder.
 
 ## 4. What you see
 The loop turns its work into the same run events every engine uses:

@@ -240,7 +240,14 @@ test("a task's result reaches the paired chat instead of the run's own message, 
   );
   expect(telegram.sentTo(owner.id).filter((m) => m.text.includes("finished its turn"))).toHaveLength(0);
 
-  const notify = { approvals: false, finished: true, budgets: true, schedules: true, tasks: false };
+  const notify = {
+    approvals: false,
+    finished: true,
+    budgets: true,
+    schedules: true,
+    tasks: false,
+    incidents: true,
+  };
   await client.request({ type: "gateway_notify", gateway: "telegram", notify });
   await client.request({ type: "task_set", task: { ...task, id: "t2", title: "Quiet one" } });
   const quiet = (await client.request({ type: "task_start", taskId: "t2" })).createdId;
@@ -353,5 +360,30 @@ test("approvals of conversations that are not forwarded still reach Telegram, th
       .sentTo(owner.id)
       .filter((m) => m.text.includes("answered:") || m.text.includes("finished its turn")),
   ).toEqual([]);
+  client.close();
+});
+
+test("customer notices are listed and approved from the phone, which answers with the link to send it", async () => {
+  const client = await paired();
+  db.saveNotice({
+    id: "n1",
+    channel: "whatsapp",
+    to: "+1 555 0100",
+    body: "The heating is being fixed today.",
+    status: "draft",
+    by: "@fieldops",
+    createdAt: new Date().toISOString(),
+  });
+  telegram.say(owner, "/notices");
+  const list = await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Customer notices waiting")));
+  expect(list.text).toContain("n1 · whatsapp to +1 555 0100");
+  telegram.say(owner, "/approve n1");
+  const approved = await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Approved.")));
+  expect(approved.text).toContain("https://wa.me/15550100?text=");
+  expect(db.getNotice("n1")?.status).toBe("approved");
+  telegram.say(owner, "/reject n1");
+  await telegram.waitFor(sentTo(owner.id, (t) => t.includes("approved already") || t.includes("rejected")));
+  telegram.say(owner, "/notices");
+  await telegram.waitFor(sentTo(owner.id, (t) => t === "No customer notices are waiting."));
   client.close();
 });

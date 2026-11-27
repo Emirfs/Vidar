@@ -42,7 +42,12 @@ Everything the keys do can be done with the mouse:
   the tab bar it opens in a new tab.
 - **Right-click** a conversation, a tab or a pane header for a menu of what you can do there; each entry
   shows its keys, so the menu also teaches them. The "…" button on a list row opens the same menu.
-- **Double-click** a pane header to zoom it, again to restore; double-click the empty tab bar for a new tab.
+- **Drag a pane by its header** to move it. Over another pane of the tab, a blue half shows where it
+  lands: near an edge it goes beside that pane (`movePane` in `layout.ts` takes it out of its place and
+  splits the target there); in the middle the two swap. Dropped on the tab bar it gets a tab of its own.
+  The header's buttons stay clickable; a lone or zoomed pane has nowhere to go, so it does not drag.
+- **Double-click** a pane header to zoom it, again to restore; double-click the empty tab bar for a new tab
+  (in the desktop window the tab bar is the title bar, so there a double click maximizes the window).
 - Pane headers carry split, zoom and close buttons; tabs close with their × or a middle click and are
   reordered by dragging.
 

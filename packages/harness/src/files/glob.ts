@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { displayPath, resolveInProject, ToolError } from "../paths.ts";
+import { displayPath, resolvePath, ToolError } from "../paths.ts";
 import { type HarnessTool, optionalPositiveInt, optionalString, stringArg } from "../tools.ts";
 import { globFilter, walkFiles } from "./walk.ts";
 
@@ -32,9 +32,9 @@ export const globTool: HarnessTool = {
     },
   },
   tier: "read",
-  async prepare(args, { root, signal }) {
+  async prepare(args, { root, confined, signal }) {
     const pattern = stringArg(args, "pattern");
-    const start = await resolveInProject(root, optionalString(args, "path") ?? ".");
+    const start = await resolvePath({ root, confined }, optionalString(args, "path") ?? ".");
     const limit = optionalPositiveInt(args, "limit") ?? DEFAULT_PATHS;
     const shown = displayPath(root, start);
     return {

@@ -186,6 +186,51 @@ export function neighbor(root: PaneNode, paneId: string, direction: Direction): 
   return best?.id;
 }
 
+/** Where a dragged pane lands on another: beside one of its edges, or in its place (the two swap). */
+export type DropEdge = "left" | "right" | "top" | "bottom" | "center";
+
+/**
+ * Moves a pane by dragging it onto another pane of the same tab. On an edge it leaves its place (its
+ * sibling takes the space) and splits the target there, half and half; in the centre the two panes swap
+ * places. The moved pane keeps its id and view and takes the focus. Nothing changes for a pane dropped on
+ * itself.
+ */
+export function movePane(
+  layout: Layout,
+  tabId: string,
+  paneId: string,
+  targetId: string,
+  edge: DropEdge,
+): Layout {
+  if (paneId === targetId) return layout;
+  const tab = layout.tabs.find((t) => t.id === tabId);
+  const all = tab ? leaves(tab.root) : [];
+  const moving = all.find((leaf) => leaf.id === paneId);
+  const target = all.find((leaf) => leaf.id === targetId);
+  if (!tab || !moving || !target) return layout;
+  if (edge === "center") {
+    const swapped = mapLeaf(
+      mapLeaf(tab.root, paneId, () => ({ ...target, id: `${target.id}~` })),
+      targetId,
+      () => moving,
+    );
+    const root = mapLeaf(swapped, `${target.id}~`, () => target);
+    return replaceTab(layout, tabId, () => ({ ...tab, root, focus: paneId, zoomed: undefined }));
+  }
+  const rest = removeLeaf(tab.root, paneId);
+  if (rest === undefined) return layout;
+  const dir = edge === "left" || edge === "right" ? "row" : "column";
+  const first = edge === "left" || edge === "top";
+  const root = mapLeaf(rest, targetId, (leaf) => ({
+    kind: "split",
+    dir,
+    ratio: 0.5,
+    a: first ? moving : leaf,
+    b: first ? leaf : moving,
+  }));
+  return replaceTab(layout, tabId, () => ({ ...tab, root, focus: paneId, zoomed: undefined }));
+}
+
 /** Where a view is already open, so opening it again jumps there instead of showing it twice. */
 export function findView(
   layout: Layout,

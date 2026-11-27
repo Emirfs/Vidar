@@ -5,6 +5,7 @@ import {
   closePane,
   defaultLayout,
   leaves,
+  movePane,
   neighbor,
   newTab,
   setRatio,
@@ -68,4 +69,30 @@ test("dragging a divider changes only that split and stays within bounds", () =>
   const resized = setRatio(twice.layout, tab.id, ["b"], 0.99);
   const root = firstTab(resized).root;
   expect(root).toMatchObject({ kind: "split", dir: "row", ratio: 0.5, b: { dir: "column", ratio: 0.9 } });
+});
+
+test("a dragged pane lands beside a target's edge or swaps in its centre", () => {
+  // Two panes side by side: A | B. Drag B onto A's top edge: B above A, one column.
+  let layout = defaultLayout();
+  const tab = firstTab(layout);
+  const a = tab.focus;
+  const split = splitPane(layout, tab.id, a, "row", { page: "board" });
+  layout = split.layout;
+  const b = split.paneId;
+  const top = movePane(layout, tab.id, b, a, "top");
+  expect(firstTab(top).root).toMatchObject({
+    kind: "split",
+    dir: "column",
+    a: { id: b, view: { page: "board" } },
+    b: { id: a },
+  });
+  expect(firstTab(top).focus).toBe(b);
+
+  // The centre swaps them: B | A.
+  const swapped = movePane(layout, tab.id, b, a, "center");
+  expect(leaves(firstTab(swapped).root).map((leaf) => leaf.id)).toEqual([b, a]);
+  expect(leaves(firstTab(swapped).root).map((leaf) => leaf.view.page)).toEqual(["board", "new"]);
+
+  // On itself nothing changes.
+  expect(movePane(layout, tab.id, b, b, "left")).toBe(layout);
 });

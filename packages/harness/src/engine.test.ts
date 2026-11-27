@@ -37,6 +37,7 @@ function fakeLlm(steps: Step[], account: () => Account = () => apiAccount) {
     login: unsupported,
     remove: unsupported,
     reorder: unsupported,
+    rename: unsupported,
     setRotation: unsupported,
     rotation: () => "failover",
     setFallbackModel: unsupported,
@@ -258,31 +259,61 @@ describe("cockpit engine", () => {
     expect(await readFile(join(project, "twice.txt"), "utf8")).toBe("same\nsame\n");
   });
 
-  test("paths that escape the project are refused, including through a junction", async () => {
+  test("the agent reaches folders outside the project, and cd moves its working directory", async () => {
     await setup();
     await symlink(outside, join(project, "link"), "junction");
-    const { rec, requests } = startRun([
+    const { llm, requests } = fakeLlm([
       scriptedAnswer([
         toolCallBlock("read", { path: "../outside/secret.txt" }, { id: "p1" }),
         toolCallBlock("read", { path: join(outside, "secret.txt") }, { id: "p2" }),
         toolCallBlock("read", { path: "link/secret.txt" }, { id: "p3" }),
-        toolCallBlock("write", { path: "../outside/new.txt", content: "x" }, { id: "p4" }),
       ]),
-      scriptedAnswer("Those are outside the project."),
+      scriptedAnswer(toolCallBlock("cd", { path: "../outside" }, { id: "c1" })),
+      scriptedAnswer(toolCallBlock("read", { path: "secret.txt" }, { id: "p4" })),
+      scriptedAnswer("Read it there."),
+      scriptedAnswer("Still there."),
     ]);
-    await rec.next(isStatus("idle"));
+    const engine = createCockpitEngine(llm);
+    const context: unknown[] = [];
+    const first = recorder();
+    const handle = engine.start(
+      { runId: "run-1", cwd: project, prompt: "Read the other folder", model: "faux/faux-1" },
+      { ...first.sink, context: (entry) => context.push(entry) },
+    );
+    await first.next(isStatus("idle"));
+    await handle.stop();
 
-    const results = (requests[1]?.context.messages ?? []).filter(
+    const results = (requests[3]?.context.messages ?? []).filter(
       (message): message is ToolResultMessage => message.role === "toolResult",
     );
-    expect(results).toHaveLength(4);
-    for (const result of results) {
-      expect(result.isError).toBe(true);
-      expect(resultText(result)).toMatch(/outside the project/);
-      expect(resultText(result)).not.toContain("do not read");
-    }
-    expect(rec.events.some(isKind("approval"))).toBe(false);
-    expect(await Bun.file(join(outside, "new.txt")).exists()).toBe(false);
+    expect(results.map((result) => result.isError)).toEqual([false, false, false, false, false]);
+    for (const id of ["p1", "p2", "p3", "p4"])
+      expect(resultText(results.find((result) => result.toolCallId === id) as ToolResultMessage)).toContain(
+        "do not read",
+      );
+    expect(resultText(results.find((result) => result.toolCallId === "c1") as ToolResultMessage)).toContain(
+      `Working directory is now ${outside}`,
+    );
+    // Reads change nothing, and moving changes nothing on disk: none of it asked the user.
+    expect(first.events.some(isKind("approval"))).toBe(false);
+    expect(context).toContainEqual({ kind: "directory", cwd: outside });
+
+    // A resumed run goes on in the folder its agent moved to.
+    const second = recorder();
+    handles.push(
+      engine.start(
+        {
+          runId: "run-1",
+          cwd: project,
+          prompt: "And now?",
+          model: "faux/faux-1",
+          resume: { context, transcript: [], turns: 1 },
+        },
+        second.sink,
+      ),
+    );
+    await second.next(isStatus("idle"));
+    expect(requests[4]?.context.systemPrompt).toContain(`Working directory: ${outside}`);
   });
 
   test("a follow-up continues the same conversation", async () => {

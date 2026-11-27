@@ -6,35 +6,43 @@ import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState
 import { isBusy } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
+import { AgentCanvas } from "./AgentCanvas.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
+import { ArtifactsPage } from "./Artifacts.tsx";
 import { BoardPage } from "./BoardPage.tsx";
+import { BotsPage } from "./BotsPage.tsx";
 import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { DocPane } from "./DocView.tsx";
 import { docFolder, docName } from "./docPath.ts";
+import { FieldPage } from "./FieldPage.tsx";
 import { GatewaysPage } from "./GatewaysPage.tsx";
 import { GitClient } from "./GitClient.tsx";
 import { InboxPage } from "./InboxPage.tsx";
 import {
+  AgentIcon,
   AppearanceIcon,
+  ArtifactIcon,
   AutopilotIcon,
   BoardIcon,
+  BotIcon,
   ChatIcon,
   ChipIcon,
   CloseIcon,
   CodeIcon,
   DocIcon,
+  FieldIcon,
   FolderIcon,
   GatewayIcon,
   InboxIcon,
   JiraIcon,
   KeyIcon,
   NewTabIcon,
+  NotebookIcon,
   OverviewIcon,
   PlusIcon,
   RemoteIcon,
   RunsIcon,
-  SidebarIcon,
   SparkIcon,
   SpendIcon,
   SplitDownIcon,
@@ -45,12 +53,13 @@ import {
 } from "./icons.tsx";
 import { JiraPage } from "./JiraPage.tsx";
 import { IconButton, Keys } from "./keys.tsx";
-import { leaves, type SplitPath } from "./layout.ts";
+import { type DropEdge, leaves, type SplitPath } from "./layout.ts";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { NotebookPage } from "./NotebookPage.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { Overview } from "./Overview.tsx";
+import { PaneError } from "./PaneError.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
 import { quotaDetail, quotaSummary } from "./quota.ts";
 import { RemotePage } from "./RemotePage.tsx";
@@ -59,7 +68,7 @@ import { RunView } from "./RunView.tsx";
 import { SchedulesPage } from "./SchedulesPage.tsx";
 import { SettingsFrame, type SettingsPage } from "./Settings.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
-import { useShortcut } from "./shortcuts.ts";
+import { IN_TAURI, useShortcut } from "./shortcuts.ts";
 import { type Connection, useStore } from "./store.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
@@ -74,6 +83,7 @@ import {
   StatusMark,
   TASK_STATUS_LABEL,
 } from "./ui.tsx";
+import { WindowControls } from "./WindowControls.tsx";
 import { FlowButton } from "./WorkflowPanel.tsx";
 import { WorkspaceSettings } from "./WorkspaceSettings.tsx";
 
@@ -130,7 +140,9 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
     case "inbox":
       return { title: "Inbox", icon: <InboxIcon /> };
     case "notebook":
-      return { title: "Notebook", icon: <DocIcon /> };
+      return { title: "Notebook", icon: <NotebookIcon /> };
+    case "artifacts":
+      return { title: "Artifacts", icon: <ArtifactIcon /> };
     case "memory":
       return { title: "Memory", icon: <DocIcon /> };
     case "remote":
@@ -141,6 +153,22 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Appearance", icon: <AppearanceIcon /> };
     case "devices":
       return { title: "Devices", icon: <ChipIcon /> };
+    case "agents":
+      return { title: "Agents", icon: <AgentIcon /> };
+    case "bots": {
+      const bot = view.botId ? workspace?.bots.find((b) => b.id === view.botId) : undefined;
+      return bot
+        ? { title: bot.name, icon: <BotIcon />, meta: `@${bot.handle} · ${bot.state}` }
+        : { title: "Bots", icon: <BotIcon /> };
+    }
+    case "field": {
+      const open = workspace?.field.incidents.filter((i) => i.status !== "resolved").length ?? 0;
+      return {
+        title: "Field",
+        icon: <FieldIcon />,
+        ...(open > 0 ? { meta: `${open} open incident${open === 1 ? "" : "s"}` } : {}),
+      };
+    }
     case "workspace":
       return { title: "Workspace", icon: <SplitRightIcon /> };
     case "task": {
@@ -240,12 +268,10 @@ function SettingsBody({ page }: { page: SettingsPage }) {
 }
 
 function PaneBody({
-  paneId,
   view,
   rawOpen,
   onToggleRaw,
 }: {
-  paneId: string;
   view: PaneView;
   /** A run pane's raw engine output, switched from the pane header. */
   rawOpen: boolean;
@@ -288,15 +314,25 @@ function PaneBody({
         </Page>
       );
     case "notebook":
-      return (
-        <Page>
-          <NotebookPage paneId={paneId} />
-        </Page>
-      );
+      // A full-height app of its own, like the Git client: its list and editor scroll by themselves.
+      return <NotebookPage />;
+    case "agents":
+      // A full-height canvas with its own inspector, like the notebook.
+      return <AgentCanvas />;
+    case "bots":
+      return <BotsPage botId={view.botId} />;
+    case "field":
+      return <FieldPage incidentId={view.incidentId} tab={view.tab} />;
     case "memory":
       return (
         <Page>
           <MemoryPage />
+        </Page>
+      );
+    case "artifacts":
+      return (
+        <Page>
+          <ArtifactsPage />
         </Page>
       );
     case "inbox":
@@ -333,6 +369,33 @@ export interface PaneActions {
   resize(tab: LayoutTab, path: SplitPath, ratio: number): void;
   /** Moves a pane out of its tab into a new tab of its own. */
   toTab(tab: LayoutTab, paneId: string): void;
+  /** Moves a pane dragged by its header beside another pane's edge, or swaps the two (centre). */
+  move(tab: LayoutTab, paneId: string, targetId: string, edge: DropEdge): void;
+}
+
+/** The drag type of a pane picked up by its header; its id travels in `draggedPane` (see below). */
+export const PANE_TYPE = "application/x-cockpit-pane";
+/**
+ * The pane being dragged. A drag's data cannot be read until the drop, but the drop zones must know
+ * which pane it is while it moves (a pane is no target for itself), so the header keeps it here.
+ */
+let draggedPane: { tabId: string; paneId: string } | undefined;
+export const paneBeingDragged = () => draggedPane;
+export const carriesPane = (event: React.DragEvent): boolean => event.dataTransfer.types.includes(PANE_TYPE);
+
+/** Which edge of a pane the pointer is nearest; the middle (more than a quarter in from every edge) swaps. */
+function dropEdge(event: React.DragEvent<HTMLElement>): DropEdge {
+  const box = event.currentTarget.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width;
+  const y = (event.clientY - box.top) / box.height;
+  const near: [DropEdge, number][] = [
+    ["left", x],
+    ["right", 1 - x],
+    ["top", y],
+    ["bottom", 1 - y],
+  ];
+  const [edge, distance] = near.reduce((best, next) => (next[1] < best[1] ? next : best));
+  return distance < 0.25 ? edge : "center";
 }
 
 /** Where a conversation dropped on a pane goes: its right or bottom edge splits, the rest replaces. */
@@ -365,7 +428,12 @@ function Pane({
   const viewKey = JSON.stringify(leaf.view);
   const menu = useMenu();
   const [drop, setDrop] = useState<Exclude<Placement, "tab">>();
+  /** Where a pane dragged over this one would land. */
+  const [paneDrop, setPaneDrop] = useState<DropEdge>();
+  const [dragging, setDragging] = useState(false);
   const multiple = !single || zoomed;
+  // A pane is moved by its header among the panes of its tab; a lone or zoomed pane has nowhere to go.
+  const movable = !single && !zoomed;
   // Which run's raw output is open: switching the pane to another run closes it.
   const [rawRunId, setRawRunId] = useState<string>();
   const runId = leaf.view.page === "run" ? leaf.view.runId : undefined;
@@ -422,17 +490,37 @@ function Pane({
       tabIndex={-1}
       className="pane"
       data-focused={focused && !single ? "true" : undefined}
+      data-dragging={dragging || undefined}
       aria-label={info.title}
       onDragOver={(event) => {
+        if (carriesPane(event)) {
+          const from = paneBeingDragged();
+          if (!from || from.tabId !== tab.id || from.paneId === leaf.id) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          setPaneDrop(dropEdge(event));
+          return;
+        }
         if (!carriesView(event)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "copy";
         setDrop(dropPlacement(event));
       }}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrop(undefined);
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        setDrop(undefined);
+        setPaneDrop(undefined);
       }}
       onDrop={(event) => {
+        if (carriesPane(event)) {
+          const from = paneBeingDragged();
+          const edge = dropEdge(event);
+          setPaneDrop(undefined);
+          if (!from || from.tabId !== tab.id || from.paneId === leaf.id) return;
+          event.preventDefault();
+          actions.move(tab, from.paneId, leaf.id, edge);
+          return;
+        }
         const view = droppedView(event);
         const placement = dropPlacement(event);
         setDrop(undefined);
@@ -450,6 +538,25 @@ function Pane({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: double-click to zoom is a mouse shortcut; the button does the same. */}
       <header
         className="pane-head"
+        // Pick a pane up by its header and drop it beside another pane, in its middle to swap, or on
+        // the tab bar for a tab of its own.
+        draggable={movable}
+        data-movable={movable || undefined}
+        title={movable ? "Drag to move this pane" : undefined}
+        onDragStart={(event) => {
+          if (!movable || (event.target as HTMLElement).closest("button")) {
+            event.preventDefault();
+            return;
+          }
+          draggedPane = { tabId: tab.id, paneId: leaf.id };
+          event.dataTransfer.setData(PANE_TYPE, leaf.id);
+          event.dataTransfer.effectAllowed = "move";
+          setDragging(true);
+        }}
+        onDragEnd={() => {
+          draggedPane = undefined;
+          setDragging(false);
+        }}
         onContextMenu={menu.onContextMenu(entries)}
         onDoubleClick={(event) => {
           if (multiple && !(event.target as HTMLElement).closest("button")) actions.zoom(tab, leaf.id);
@@ -507,10 +614,14 @@ function Pane({
       </header>
       <div className="pane-body">
         <NavContext.Provider value={actions.navFor(tab, leaf)}>
-          <PaneBody paneId={leaf.id} view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
+          {/* A view that fails shows its error here; the rest of the window keeps working. */}
+          <PaneError key={viewKey}>
+            <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
+          </PaneError>
         </NavContext.Provider>
       </div>
       {drop && <div className="drop-zone" data-place={drop} aria-hidden="true" />}
+      {paneDrop && <div className="pane-drop" data-edge={paneDrop} aria-hidden="true" />}
     </section>
   );
 }
@@ -613,32 +724,30 @@ export function TabBody({ tab, actions, narrow }: { tab: LayoutTab; actions: Pan
 export function TabBar({
   tabs,
   activeId,
-  sidebarOpen,
   onSelect,
   onClose,
   onCloseOthers,
   onNew,
   onMove,
-  onToggleSidebar,
   onSplit,
+  onPaneOut,
 }: {
+  /** A pane of the active tab dragged onto the bar: it moves into a tab of its own. */
+  onPaneOut?: (paneId: string) => void;
   tabs: readonly LayoutTab[];
   activeId: string;
-  sidebarOpen: boolean;
   onSelect: (tabId: string) => void;
   onClose: (tabId: string) => void;
   onCloseOthers: (tabId: string) => void;
   /** Opens a new tab, on the start screen or showing a view dropped on the tab bar. */
   onNew: (view?: PaneView) => void;
   onMove: (tabId: string, to: number) => void;
-  onToggleSidebar: () => void;
   onSplit: (dir: "row" | "column") => void;
 }) {
   const { workspace } = useStore();
   const dragged = useRef<string | undefined>(undefined);
   const menu = useMenu();
   const [dropping, setDropping] = useState(false);
-  const sidebarKeys = useShortcut("sidebar");
   const newTabKeys = useShortcut("new-tab");
   const splitRightKeys = useShortcut("split-right");
   const splitDownKeys = useShortcut("split-down");
@@ -646,13 +755,22 @@ export function TabBar({
     // biome-ignore lint/a11y/noStaticElementInteractions: dropping a conversation here and double-clicking are mouse shortcuts for "New tab".
     <div
       className="tabbar"
+      // One tab reads like Claude's window: no tab strip, the pane's own header names the conversation.
+      // The desktop window keeps the strip, which is its title bar.
+      data-single={tabs.length === 1 ? "true" : undefined}
+      data-window={IN_TAURI ? "true" : undefined}
       data-dropping={dropping ? "true" : undefined}
+      // Empty space drags the window, and a double click there maximizes it (Tauri handles both).
+      data-tauri-drag-region
       onDoubleClick={(event) => {
+        // In the window a double click on the strip maximizes, as Windows does; in a browser it opens a tab.
+        if (IN_TAURI) return;
         const target = event.target as HTMLElement;
         if (target === event.currentTarget || target.classList.contains("tabs")) onNew();
       }}
       onDragOver={(event) => {
-        if (!carriesView(event)) return;
+        // A conversation dragged here opens in a new tab; a pane dragged here moves into one.
+        if (!carriesView(event) && !(carriesPane(event) && onPaneOut)) return;
         event.preventDefault();
         setDropping(true);
       }}
@@ -661,18 +779,20 @@ export function TabBar({
       }}
       onDrop={(event) => {
         setDropping(false);
+        if (carriesPane(event)) {
+          const from = paneBeingDragged();
+          if (!from || !onPaneOut) return;
+          event.preventDefault();
+          onPaneOut(from.paneId);
+          return;
+        }
         const view = droppedView(event);
         if (!view) return;
         event.preventDefault();
         onNew(view);
       }}
     >
-      {!sidebarOpen && (
-        <IconButton label="Show sidebar" combo={sidebarKeys} onClick={onToggleSidebar}>
-          <SidebarIcon />
-        </IconButton>
-      )}
-      <div className="tabs" role="tablist" aria-label="Tabs">
+      <div className="tabs" role="tablist" aria-label="Tabs" data-tauri-drag-region>
         {tabs.map((tab, index) => {
           const focused = leaves(tab.root).find((leaf) => leaf.id === tab.focus) ?? leaves(tab.root)[0];
           const info = focused ? describeView(focused.view, workspace) : { title: "Tab", icon: null };
@@ -741,6 +861,7 @@ export function TabBar({
           <SplitDownIcon />
         </IconButton>
       </div>
+      <WindowControls />
     </div>
   );
 }

@@ -184,6 +184,29 @@ export const TrashIcon = () => (
   </Icon>
 );
 
+/** Compact: two arrows pressing the lines between them together. */
+export const CompactIcon = () => (
+  <Icon>
+    <path d="M8 1.5v4M6 3.75L8 5.75l2-2M8 14.5v-4M6 12.25l2-2 2 2M3 8h10" />
+  </Icon>
+);
+
+/** Clear context: an eraser over a line. */
+export const EraserIcon = () => (
+  <Icon>
+    <path d="M9.25 2.75l4 4-6 6H4.5l-2-2a1 1 0 0 1 0-1.4z" />
+    <path d="M6.25 5.75l4 4M7.5 13.5h6" />
+  </Icon>
+);
+
+/** New chat: a speech bubble with a plus. */
+export const NewChatIcon = () => (
+  <Icon>
+    <path d="M13.5 8v1.5A1.5 1.5 0 0 1 12 11H7l-3 2.5V11a1.5 1.5 0 0 1-1.5-1.5V4A1.5 1.5 0 0 1 4 2.5h4.5" />
+    <path d="M12 1.5v4.5M9.75 3.75h4.5" />
+  </Icon>
+);
+
 export const NewTabIcon = () => (
   <Icon>
     <rect x="2" y="3" width="12" height="10" rx="1.5" />
@@ -211,6 +234,46 @@ export const PhoneIcon = () => (
 );
 
 /** A paper plane: the conversation is sent on to Telegram and WhatsApp. */
+export const SearchIcon = () => (
+  <Icon>
+    <circle cx="7" cy="7" r="4.5" />
+    <path d="M10.5 10.5L14 14" />
+  </Icon>
+);
+
+/** Send in the composer: an arrow up, as Claude's. */
+export const ArrowUpIcon = () => (
+  <Icon>
+    <path d="M8 13.5v-11M3.5 7L8 2.5 12.5 7" />
+  </Icon>
+);
+
+/** An artifact: a page with a corner and a spark, made by the agent. */
+export const ArtifactIcon = () => (
+  <Icon>
+    <rect x="2" y="2" width="12" height="12" rx="2" />
+    <path d="M5 11l2-2.5 1.5 1.5L11 6.5" />
+  </Icon>
+);
+
+/** A notebook: a bound book with lines. */
+export const NotebookIcon = () => (
+  <Icon>
+    <rect x="3" y="1.75" width="10.5" height="12.5" rx="1.5" />
+    <path d="M6 1.75v12.5M8.5 5h3M8.5 7.5h3" />
+  </Icon>
+);
+
+/** Git: three commits on two branches. */
+export const BranchIcon = () => (
+  <Icon>
+    <circle cx="4.5" cy="3.5" r="1.5" />
+    <circle cx="4.5" cy="12.5" r="1.5" />
+    <circle cx="11.5" cy="5.5" r="1.5" />
+    <path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-7 4" />
+  </Icon>
+);
+
 export const SendIcon = () => (
   <Icon>
     <path d="M14 2L2 6.5 7 9l2.5 5zM14 2L7 9" />
@@ -234,6 +297,14 @@ export const TeamIcon = () => (
 );
 
 /** A chip with pins on two sides: an ESP device. */
+/** The field: a map pin. */
+export const FieldIcon = () => (
+  <Icon>
+    <path d="M8 14.5s4.5-4.1 4.5-7.75a4.5 4.5 0 0 0-9 0C3.5 10.4 8 14.5 8 14.5z" />
+    <circle cx="8" cy="6.75" r="1.6" />
+  </Icon>
+);
+
 export const ChipIcon = () => (
   <Icon>
     <rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.25" />
@@ -281,6 +352,17 @@ export const JiraIcon = () => (
 );
 
 /** cockpit's own agent: a dial's needle in a circle, the mark without its frame. */
+/** A bot: a rounded head with an antenna and two eyes. */
+export const BotIcon = () => (
+  <Icon>
+    <rect x="2.5" y="5" width="11" height="8.5" rx="2.5" />
+    <path d="M8 5V2.5M6.5 13.5v1M9.5 13.5v1" />
+    <circle cx="8" cy="2" r="0.6" />
+    <circle cx="5.75" cy="9" r="0.75" />
+    <circle cx="10.25" cy="9" r="0.75" />
+  </Icon>
+);
+
 export const AgentIcon = () => (
   <Icon>
     <circle cx="8" cy="8" r="6" />
@@ -324,3 +406,43 @@ export function Mark({ size = 28 }: { size?: number }) {
     </svg>
   );
 }
+
+/** Fetch: a cloud with an arrow coming down, as Fork's toolbar. */
+export const FetchIcon = () => (
+  <Icon>
+    <path d="M4.5 11.5a3 3 0 0 1-.4-6A4 4 0 0 1 11.9 5a2.75 2.75 0 0 1 .1 5.5" />
+    <path d="M8 8v6M6 12l2 2 2-2" />
+  </Icon>
+);
+
+/** Pull: an arrow down onto a line. */
+export const PullIcon = () => (
+  <Icon>
+    <path d="M8 2v9M4.5 7.5L8 11l3.5-3.5M3 14h10" />
+  </Icon>
+);
+
+/** Push: an arrow up from a line. */
+export const PushIcon = () => (
+  <Icon>
+    <path d="M8 13V4M4.5 7.5L8 4l3.5 3.5M3 2h10" />
+  </Icon>
+);
+
+/** Stash: a box with a lid. */
+export const StashIcon = () => (
+  <Icon>
+    <rect x="2" y="3" width="12" height="3" rx="0.75" />
+    <path d="M3 6v6.5a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5V6M6.5 9h3" />
+  </Icon>
+);
+
+/** Three sliders: the conversation's options (account, thinking, approvals, profile). */
+export const SlidersIcon = () => (
+  <Icon>
+    <path d="M2.5 4h6M11.5 4h2M2.5 8h2M7.5 8h6M2.5 12h7M12.5 12h1" />
+    <circle cx="10" cy="4" r="1.5" />
+    <circle cx="6" cy="8" r="1.5" />
+    <circle cx="11" cy="12" r="1.5" />
+  </Icon>
+);

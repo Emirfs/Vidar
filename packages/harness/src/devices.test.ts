@@ -117,3 +117,51 @@ test("a photo is a read; a firmware update asks first and says how it goes", asy
     firmware.prepare({ device: "klima", op: "start", kind: "ota", path: "x" }, context),
   ).rejects.toThrow("kind is");
 });
+
+test("device_add imports a project's devices.json from its folder, and a new device gets a key once", async () => {
+  const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const project = await mkdtemp(join(tmpdir(), "cockpit-devices-"));
+  const imported: string[] = [];
+  const generated: Record<string, unknown>[] = [];
+  const adding: DeviceAccess = {
+    ...access,
+    import: async (path) => {
+      imported.push(path);
+      return ["fa-00000001"];
+    },
+    generate: async (params) => {
+      generated.push(params);
+      return { id: "fa-0000abcd", key: "00".repeat(32) };
+    },
+  };
+  const add = deviceTools(adding).find((t) => t.definition.name === "device_add") as HarnessTool;
+  const at = { root: project } as ToolContext;
+  try {
+    await mkdir(join(project, "private"));
+    await writeFile(join(project, "private", "devices.json"), "{}");
+    // The folder is enough: its private/devices.json is found. Adding changes cockpit, so it is a write.
+    expect(add.tier).toBe("write");
+    const prepared = await add.prepare({ op: "import", path: "." }, at);
+    expect(prepared.summary).toContain("devices.json");
+    const result = await prepared.run();
+    expect(imported).toEqual([join(project, "private", "devices.json")]);
+    expect(result.output).toContain("Klima (MHI)");
+    await expect(add.prepare({ op: "import", path: "nowhere" }, at)).rejects.toThrow("There is nothing");
+
+    const created = await (await add.prepare({ op: "new", label: "Arm box" }, at)).run();
+    expect(generated).toEqual([{ label: "Arm box" }]);
+    expect(created.output).toContain("fa-0000abcd");
+  } finally {
+    await rm(project, { recursive: true, force: true });
+  }
+});
+
+test("a device's own agent means its own board when a tool names none", async () => {
+  const home = deviceTools({ ...access, home: "fa-00000002" });
+  const status = home.find((t) => t.definition.name === "device_status") as HarnessTool;
+  expect((await status.prepare({}, context)).summary).toContain("fa-00000002");
+  // Without a home, two devices need a name.
+  await expect(tool("device_status").prepare({}, context)).rejects.toThrow("Say which device");
+});

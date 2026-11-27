@@ -1,210 +1,529 @@
-import { Notebook } from "@cockpit/protocol";
-import { useEffect, useRef, useState } from "react";
+/**
+ * The notebook: one user's private Markdown notes, as a notes app. The list on the left (pinned first,
+ * then the most recent, with a search), the open note on the right with its title, an editor, a live
+ * preview or both, and saves on their own a moment after typing stops. Saves are revision-checked: when
+ * another window saved first, nothing is overwritten and both texts are offered. A tab keeps unsaved text
+ * in sessionStorage, so a reload brings it back. Notes never reach agents, broadcasts or the team.
+ */
+import type { Note, NoteSummary } from "@cockpit/protocol";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { NotebookIcon, PlusIcon, SearchIcon, TrashIcon } from "./icons.tsx";
+import { IconButton } from "./keys.tsx";
+import { MarkdownText } from "./markdown.tsx";
 import { SERVICE_URL } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 
-export function NotebookPage({ paneId }: { paneId: string }) {
+/** How long typing must pause before the note saves itself. */
+const AUTOSAVE_MS = 800;
+const MODE_KEY = "cockpit.notes.mode";
+const LAST_KEY = "cockpit.notes.last";
+
+type Mode = "edit" | "split" | "preview";
+type SaveState = "saved" | "unsaved" | "saving" | "conflict" | "error";
+
+function storedMode(): Mode {
+  try {
+    const value = localStorage.getItem(MODE_KEY);
+    return value === "edit" || value === "preview" || value === "split" ? value : "split";
+  } catch {
+    return "split";
+  }
+}
+
+function when(iso: string): string {
+  const date = new Date(iso);
+  const today = new Date();
+  return date.toDateString() === today.toDateString()
+    ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function words(text: string): number {
+  return text.trim() === "" ? 0 : text.trim().split(/\s+/).length;
+}
+
+export function NotebookPage() {
   const { workspace } = useStore();
   if (!workspace) return <p role="status">Waiting for the service…</p>;
   const { userId, role } = workspace.team.me;
-  const key = JSON.stringify(["cockpit.notebook", new URL(SERVICE_URL).origin, userId, paneId]);
-  return <Editor key={key} draftKey={key} readOnly={role === "viewer"} />;
+  const scope = JSON.stringify(["cockpit.notes", new URL(SERVICE_URL).origin, userId]);
+  return <Notes key={scope} scope={scope} readOnly={role === "viewer"} />;
 }
 
-function Editor({ draftKey, readOnly }: { draftKey: string; readOnly: boolean }) {
+interface Draft {
+  revision: number;
+  title: string;
+  text: string;
+}
+
+function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
   const { request } = useStore();
-  const [base, setBase] = useState<Notebook>();
-  const [conflict, setConflict] = useState<Notebook>();
-  const [text, setText] = useState("");
-  const [notice, setNotice] = useState("");
-  const [reload, setReload] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const [list, setList] = useState<NoteSummary[]>();
+  const [listError, setListError] = useState<string>();
   const [query, setQuery] = useState("");
-  const [found, setFound] = useState("");
-  const editor = useRef<HTMLTextAreaElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `reload` is a refresh trigger; a change means read again.
+  const [selected, setSelected] = useState<string | undefined>(() => {
+    try {
+      return localStorage.getItem(`${LAST_KEY}:${scope}`) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  /** The note as the service last had it. */
+  const [base, setBase] = useState<Note>();
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
+  const [state, setState] = useState<SaveState>("saved");
+  const [conflict, setConflict] = useState<Note>();
+  const [notice, setNotice] = useState("");
+  const [mode, setModeState] = useState<Mode>(storedMode);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  /** Narrow panes show the list or the note, not both. */
+  const [narrowView, setNarrowView] = useState<"list" | "note">("list");
+  const titleRef = useRef<HTMLInputElement>(null);
+  const draftKey = useCallback((noteId: string) => `${scope}:draft:${noteId}`, [scope]);
+
+  const setMode = (next: Mode) => {
+    setModeState(next);
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      /* The choice lasts for this window. */
+    }
+  };
+
+  const loadList = useCallback(async () => {
+    const ack = await request({ type: "note_list" });
+    if (ack.ok) {
+      setList(ack.notes ?? []);
+      setListError(undefined);
+    } else setListError(ack.error ?? "Could not load your notes.");
+  }, [request]);
+
   useEffect(() => {
-    let active = true;
-    void request({ type: "notebook_read" }).then((ack) => {
-      if (!active) return;
-      const latest = ack.notebook;
-      if (!ack.ok || !latest) {
-        setNotice(ack.error ?? "Could not load notebook.");
+    void loadList();
+  }, [loadList]);
+
+  // Opens the selected note, with an unsaved draft from this tab if there is one.
+  useEffect(() => {
+    if (!selected) {
+      setBase(undefined);
+      return;
+    }
+    let live = true;
+    try {
+      localStorage.setItem(`${LAST_KEY}:${scope}`, selected);
+    } catch {
+      /* Remembering the last note is a convenience. */
+    }
+    void request({ type: "note_read", noteId: selected }).then((ack) => {
+      if (!live) return;
+      if (!ack.ok || !ack.note) {
+        setBase(undefined);
+        setSelected(undefined);
         return;
       }
-      setBase(latest);
-      setText(latest.text);
-      setNotice("");
+      const note = ack.note;
+      setBase(note);
+      setConflict(undefined);
+      setConfirmDelete(false);
+      let draft: Draft | undefined;
       try {
-        const stored = sessionStorage.getItem(draftKey);
-        if (!stored || readOnly) return;
-        const draft = Notebook.safeParse(JSON.parse(stored));
-        if (!draft.success || draft.data.text === latest.text) {
-          sessionStorage.removeItem(draftKey);
-          return;
-        }
-        setText(draft.data.text);
-        if (draft.data.revision !== latest.revision) {
-          setBase({ text: latest.text, revision: draft.data.revision });
-          setConflict(latest);
-        }
-        setNotice("Recovered an unsaved draft from this tab.");
+        const raw = sessionStorage.getItem(draftKey(note.id));
+        draft = raw ? (JSON.parse(raw) as Draft) : undefined;
       } catch {
-        setNotice("Tab recovery storage is unavailable.");
+        draft = undefined;
+      }
+      if (draft && !readOnly && (draft.title !== note.title || draft.text !== note.text)) {
+        setTitle(draft.title);
+        setText(draft.text);
+        setNotice("Recovered unsaved changes from this tab.");
+        if (draft.revision !== note.revision) {
+          setConflict(note);
+          setState("conflict");
+          setBase({ ...note, revision: draft.revision });
+        } else setState("unsaved");
+      } else {
+        setTitle(note.title);
+        setText(note.text);
+        setNotice("");
+        setState("saved");
       }
     });
     return () => {
-      active = false;
+      live = false;
     };
-  }, [request, draftKey, readOnly, reload]);
-  function remember(value: string, revision: number) {
-    try {
-      sessionStorage.setItem(draftKey, JSON.stringify({ revision, text: value }));
-    } catch {
-      setNotice("Draft recovery is unavailable. Save or export before leaving.");
+  }, [request, selected, readOnly, scope, draftKey]);
+
+  const dirty = base !== undefined && (title !== base.title || text !== base.text);
+
+  const save = useCallback(async (): Promise<boolean> => {
+    if (!base || readOnly || conflict) return false;
+    const sent = { title, text };
+    setState("saving");
+    const ack = await request({ type: "note_save", noteId: base.id, revision: base.revision, ...sent });
+    if (!ack.ok || !ack.note) {
+      setState("error");
+      setNotice(ack.error ?? "Saving failed. Your text is still here.");
+      return false;
     }
-  }
-  async function save() {
-    if (!base || conflict || saving || readOnly) return;
-    setSaving(true);
-    const ack = await request({ type: "notebook_save", revision: base.revision, text });
-    setSaving(false);
-    if (!ack.ok || !ack.notebook) {
-      setNotice(ack.error ?? "Save failed. Your draft is still here.");
-      return;
+    if (ack.noteConflict) {
+      setConflict(ack.note);
+      setState("conflict");
+      return false;
     }
-    if (ack.notebookConflict && ack.notebook.text !== text) {
-      setConflict(ack.notebook);
-      return;
-    }
-    setBase(ack.notebook);
+    setBase(ack.note);
+    setState("saved");
     setNotice("");
     try {
-      sessionStorage.removeItem(draftKey);
+      sessionStorage.removeItem(draftKey(ack.note.id));
     } catch {
-      /* The service copy is committed. */
+      /* The service holds the saved copy. */
+    }
+    void loadList();
+    return true;
+  }, [base, readOnly, conflict, title, text, request, loadList, draftKey]);
+
+  // Saves itself a moment after typing stops.
+  useEffect(() => {
+    if (!dirty || conflict || readOnly) return;
+    setState((current) => (current === "saving" ? current : "unsaved"));
+    const timer = window.setTimeout(() => void save(), AUTOSAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [dirty, conflict, readOnly, save]);
+
+  function edit(next: Partial<Draft>) {
+    if (!base) return;
+    const draft: Draft = { revision: base.revision, title, text, ...next };
+    if (next.title !== undefined) setTitle(next.title);
+    if (next.text !== undefined) setText(next.text);
+    try {
+      sessionStorage.setItem(draftKey(base.id), JSON.stringify(draft));
+    } catch {
+      setNotice("This tab cannot keep a draft; the note still saves itself.");
     }
   }
-  function find() {
-    const field = editor.current;
-    if (!field || !query) return;
-    let at = text.indexOf(query, field.selectionEnd);
-    if (at < 0) at = text.indexOf(query);
-    if (at < 0) {
-      setFound("No matches.");
+
+  async function open(noteId: string) {
+    if (noteId === selected) {
+      setNarrowView("note");
       return;
     }
-    field.focus();
-    field.setSelectionRange(at, at + query.length);
-    setFound(`Match at character ${at + 1}.`);
+    if (dirty && !conflict) await save();
+    setSelected(noteId);
+    setNarrowView("note");
   }
+
+  async function create() {
+    if (readOnly) return;
+    if (dirty && !conflict) await save();
+    const ack = await request({ type: "note_save", revision: 0, title: "Untitled", text: "" });
+    if (!ack.ok || !ack.note) {
+      setListError(ack.error ?? "Could not create a note.");
+      return;
+    }
+    await loadList();
+    setSelected(ack.note.id);
+    setNarrowView("note");
+    setMode(mode === "preview" ? "split" : mode);
+    window.setTimeout(() => titleRef.current?.select(), 50);
+  }
+
+  async function remove() {
+    if (!base) return;
+    const ack = await request({ type: "note_delete", noteId: base.id });
+    if (!ack.ok) {
+      setNotice(ack.error ?? "Could not delete the note.");
+      return;
+    }
+    try {
+      sessionStorage.removeItem(draftKey(base.id));
+    } catch {
+      /* Nothing left to recover. */
+    }
+    setSelected(undefined);
+    setNarrowView("list");
+    await loadList();
+  }
+
+  async function pin(note: NoteSummary) {
+    await request({ type: "note_pin", noteId: note.id, pinned: !note.pinned });
+    await loadList();
+  }
+
   function download() {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+    const name = (title.trim() || "note").replace(/[\\/:*?"<>|]+/g, "-");
+    const url = URL.createObjectURL(
+      new Blob([`# ${title}\n\n${text}`], { type: "text/markdown;charset=utf-8" }),
+    );
     const link = document.createElement("a");
     link.href = url;
-    link.download = "notebook.md";
+    link.download = `${name}.md`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return (list ?? []).filter(
+      (note) => !needle || `${note.title} ${note.excerpt}`.toLowerCase().includes(needle),
+    );
+  }, [list, query]);
+
+  const status =
+    state === "saving"
+      ? "Saving…"
+      : state === "conflict"
+        ? "Saved elsewhere too"
+        : state === "error"
+          ? "Not saved"
+          : dirty || state === "unsaved"
+            ? "Editing"
+            : base
+              ? `Saved ${when(base.updatedAt)}`
+              : "";
+
   return (
-    <section className="panel notebook" aria-label="Private notebook">
-      <h2 className="panel-title">Private notebook</h2>
-      <p className="muted">
-        Only your account can open this notebook. Notes are not sent to agents or teammates.
-      </p>
-      {!base ? (
-        <>
-          <p role="status">{notice || "Loading notebook…"}</p>
-          {notice && (
-            <button type="button" onClick={() => setReload(reload + 1)}>
-              Retry
-            </button>
+    <div className="notes" data-view={narrowView}>
+      <aside className="notes-list" aria-label="Notes">
+        <div className="notes-list-head">
+          <h1>
+            <NotebookIcon />
+            Notebook
+          </h1>
+          {!readOnly && (
+            <IconButton label="New note" onClick={() => void create()}>
+              <PlusIcon />
+            </IconButton>
           )}
-        </>
-      ) : (
-        <>
-          <form
-            className="repo-controls"
-            onSubmit={(e) => {
-              e.preventDefault();
-              find();
-            }}
-          >
-            <label>
-              Find text{" "}
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setFound("");
-                }}
-              />
-            </label>
-            <button type="submit" className="button button-secondary" disabled={!query}>
-              Find next
-            </button>
-            <span role="status">{found}</span>
-          </form>
-          <label>
-            Notebook text
-            <textarea
-              ref={editor}
-              readOnly={readOnly || saving}
-              maxLength={100_000}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                remember(e.target.value, base.revision);
-              }}
-            />
-          </label>
-          {conflict && (
-            <div>
-              <p role="alert">A newer revision was saved elsewhere. Compare it before saving your draft.</p>
-              <label>
-                Saved version
-                <textarea readOnly value={conflict.text} />
-              </label>
+        </div>
+        <label className="notes-search">
+          <SearchIcon />
+          <input
+            type="search"
+            placeholder="Search notes"
+            aria-label="Search notes"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+        {listError && <p className="inline-error">{listError}</p>}
+        {!list && !listError && <p className="muted notes-empty">Loading…</p>}
+        {list && filtered.length === 0 && (
+          <p className="muted notes-empty">
+            {list.length === 0 ? "No notes yet. Only you can read what you write here." : "No note matches."}
+          </p>
+        )}
+        <ul>
+          {filtered.map((note) => (
+            <li key={note.id}>
               <button
                 type="button"
-                className="button button-secondary"
+                className="note-item"
+                aria-current={note.id === selected ? "true" : undefined}
+                onClick={() => void open(note.id)}
+              >
+                <span className="note-item-title">
+                  {note.pinned && (
+                    <span className="note-pin" title="Pinned">
+                      <PinGlyph />
+                    </span>
+                  )}
+                  {note.title || "Untitled"}
+                </span>
+                <span className="note-item-meta">
+                  <span className="note-item-date">{when(note.updatedAt)}</span>
+                  <span className="note-item-excerpt">{note.excerpt || "No text"}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p className="notes-private muted">Private to you. Never sent to agents or the team.</p>
+      </aside>
+
+      <section className="note-editor" aria-label="Note">
+        {!base ? (
+          <div className="note-blank">
+            <NotebookIcon />
+            <p>{list && list.length > 0 ? "Choose a note, or start a new one." : "Write your first note."}</p>
+            {!readOnly && (
+              <button type="button" className="button button-primary" onClick={() => void create()}>
+                New note
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="note-toolbar">
+              <button type="button" className="link-button note-back" onClick={() => setNarrowView("list")}>
+                ‹ Notes
+              </button>
+              <fieldset className="segmented note-modes">
+                <legend className="visually-hidden">View</legend>
+                {(["edit", "split", "preview"] as const).map((choice) => (
+                  <label key={choice} className="segment">
+                    <input
+                      type="radio"
+                      className="visually-hidden"
+                      name="note-mode"
+                      checked={mode === choice}
+                      onChange={() => setMode(choice)}
+                    />
+                    {choice === "edit" ? "Write" : choice === "split" ? "Split" : "Read"}
+                  </label>
+                ))}
+              </fieldset>
+              <span className="note-status muted" role="status" data-state={state}>
+                {status}
+              </span>
+              <IconButton
+                label={list?.find((n) => n.id === base.id)?.pinned ? "Unpin" : "Pin to the top"}
+                pressed={list?.find((n) => n.id === base.id)?.pinned ?? false}
+                disabled={readOnly}
                 onClick={() => {
-                  setBase(conflict);
-                  remember(text, conflict.revision);
-                  setConflict(undefined);
-                  setNotice("Edit your draft, then save the merged version.");
+                  const summary = list?.find((n) => n.id === base.id);
+                  if (summary) void pin(summary);
                 }}
               >
-                Use this revision as merge base
-              </button>
+                <PinGlyph />
+              </IconButton>
+              <IconButton label="Export as Markdown" onClick={download}>
+                <DownloadGlyph />
+              </IconButton>
+              {!readOnly &&
+                (confirmDelete ? (
+                  <span className="note-confirm">
+                    Delete this note?
+                    <button type="button" className="link-button link-danger" onClick={() => void remove()}>
+                      Delete
+                    </button>
+                    <button type="button" className="link-button" onClick={() => setConfirmDelete(false)}>
+                      Keep
+                    </button>
+                  </span>
+                ) : (
+                  <IconButton label="Delete note" onClick={() => setConfirmDelete(true)}>
+                    <TrashIcon />
+                  </IconButton>
+                ))}
             </div>
-          )}
-          <div className="repo-controls">
-            <button
-              type="button"
-              className="button"
-              disabled={readOnly || saving || !!conflict || text === base.text}
-              onClick={() => void save()}
-            >
-              Save notebook
-            </button>
-            <button type="button" className="button button-secondary" onClick={download}>
-              Export Markdown
-            </button>
-            <span role="status">
-              {saving
-                ? "Saving…"
-                : conflict
-                  ? "Conflict"
-                  : text !== base.text
-                    ? "Unsaved changes"
-                    : `Saved · revision ${base.revision}`}
-            </span>
-          </div>
-          {notice && <p role="status">{notice}</p>}
-        </>
-      )}
-    </section>
+            {conflict && (
+              <div className="note-conflict" role="alert">
+                <p>
+                  <strong>This note was saved in another window.</strong> Your text is still here; choose
+                  which to keep.
+                </p>
+                <div>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => {
+                      // Mine wins: save it on top of the newer revision.
+                      setBase(conflict);
+                      setConflict(undefined);
+                      setState("unsaved");
+                    }}
+                  >
+                    Keep mine
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => {
+                      setBase(conflict);
+                      setTitle(conflict.title);
+                      setText(conflict.text);
+                      setConflict(undefined);
+                      setState("saved");
+                      try {
+                        sessionStorage.removeItem(draftKey(conflict.id));
+                      } catch {
+                        /* Nothing to drop. */
+                      }
+                    }}
+                  >
+                    Use the saved one
+                  </button>
+                </div>
+              </div>
+            )}
+            {notice && !conflict && <p className="note-notice muted">{notice}</p>}
+            <div className="note-body" data-mode={mode}>
+              {mode !== "preview" && (
+                <div className="note-write">
+                  <input
+                    ref={titleRef}
+                    className="note-title"
+                    aria-label="Title"
+                    placeholder="Title"
+                    maxLength={200}
+                    readOnly={readOnly}
+                    value={title}
+                    onChange={(event) => edit({ title: event.target.value })}
+                  />
+                  <textarea
+                    className="note-text"
+                    aria-label="Note text"
+                    placeholder="Start writing. Markdown works: # headings, - lists, **bold**, ```code```."
+                    readOnly={readOnly}
+                    maxLength={200_000}
+                    value={text}
+                    onChange={(event) => edit({ text: event.target.value })}
+                    onKeyDown={(event) => {
+                      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+                        event.preventDefault();
+                        void save();
+                      }
+                    }}
+                  />
+                </div>
+              )}
+              {mode !== "edit" && (
+                <article className="note-read">
+                  {mode === "preview" && <h1 className="note-read-title">{title || "Untitled"}</h1>}
+                  {text.trim() ? <MarkdownText text={text} /> : <p className="muted">Nothing written yet.</p>}
+                </article>
+              )}
+            </div>
+            <footer className="note-foot muted">
+              {words(text)} words · {text.length} characters · created {when(base.createdAt)}
+            </footer>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
+
+const PinGlyph = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M10 1.75l4.25 4.25-2.5 1-2.25 2.25.25 3L8 14 2 8l1.75-1.75 3 .25L9 4.25z" />
+    <path d="M5 11l-3 3" />
+  </svg>
+);
+
+const DownloadGlyph = () => (
+  <svg
+    width="16"
+    height="16"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M8 2v8.5M4.5 7L8 10.5 11.5 7M2.5 13.5h11" />
+  </svg>
+);

@@ -22,6 +22,8 @@ export const GatewayNotify = z.object({
   schedules: z.boolean(),
   /** A task's run finished its turn (the task is ready for review) or failed. */
   tasks: z.boolean(),
+  /** A field incident was opened, escalated to you, or resolved. */
+  incidents: z.boolean(),
 });
 export type GatewayNotify = z.infer<typeof GatewayNotify>;
 

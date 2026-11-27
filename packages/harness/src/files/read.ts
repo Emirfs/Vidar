@@ -2,7 +2,7 @@ import type { Dirent } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { extname, isAbsolute, relative } from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
-import { displayPath, resolveInProject, ToolError } from "../paths.ts";
+import { displayPath, resolvePath, ToolError } from "../paths.ts";
 import { SHELL_SPILL_DIR } from "../shell.ts";
 import { type HarnessTool, optionalPositiveInt, optionalString, stringArg } from "../tools.ts";
 import { openArchive } from "./archive.ts";
@@ -247,7 +247,7 @@ export const readTool: HarnessTool = {
     },
   },
   tier: "read",
-  async prepare(args, { root }) {
+  async prepare(args, { root, confined }) {
     const target = parseReadPath(stringArg(args, "path"));
     const offset = optionalPositiveInt(args, "offset");
     const limit = optionalPositiveInt(args, "limit");
@@ -263,7 +263,7 @@ export const readTool: HarnessTool = {
       throw new ToolError(`The range ends (${target.to}) before it starts (${target.from}).`);
     }
     const spilled = await spillFile(target.file);
-    const path = spilled ?? (await resolveInProject(root, target.file));
+    const path = spilled ?? (await resolvePath({ root, confined }, target.file));
     const shown = spilled ?? displayPath(root, path);
     const where = target.member === undefined ? shown : `${shown}:${target.member}`;
     const range =

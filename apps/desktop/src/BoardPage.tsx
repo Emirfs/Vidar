@@ -163,6 +163,11 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
               → {userName(task.assigneeId, workspace)}
             </span>
           )}
+          {task.botId && (
+            <span className="task-label task-bot" title="Handed to a bot">
+              🤖 @{workspace?.bots.find((b) => b.id === task.botId)?.handle ?? "bot"}
+            </span>
+          )}
         </span>
       </button>
     </li>

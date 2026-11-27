@@ -288,7 +288,14 @@ test("notifications are channel-agnostic: one approval reaches Telegram with but
   expect(card.keyboard).toEqual([]);
 
   // A switched-off kind stays quiet on one gateway and not on the other.
-  const notify = { approvals: true, finished: false, budgets: true, schedules: true, tasks: true };
+  const notify = {
+    approvals: true,
+    finished: false,
+    budgets: true,
+    schedules: true,
+    tasks: true,
+    incidents: true,
+  };
   await client.request({ type: "gateway_notify", gateway: "whatsapp", notify });
   await client.request({ type: "chat_create", model: "fake/echo-1", text: "hello" });
   await telegram.waitFor(() =>

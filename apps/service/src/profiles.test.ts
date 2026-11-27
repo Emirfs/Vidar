@@ -317,6 +317,43 @@ test("a cockpit run starts on a profile from its folder; other engines and unkno
   c.close();
 });
 
+test("a cockpit run switches model mid-conversation and shows how full its context is", async () => {
+  const c = await client();
+  const runId =
+    (
+      await c.request({
+        type: "run_start",
+        engine: "cockpit",
+        model: "fake/echo-1",
+        cwd: folder,
+        prompt: "hi",
+      })
+    ).createdId ?? "";
+  const first = await c.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");
+  // The fake model's call read 10 tokens; the run shows its model so the picker can start from it.
+  expect(first.state.runs.find((r) => r.id === runId)).toMatchObject({
+    modelRef: "fake/echo-1",
+    contextTokens: 10,
+  });
+
+  expect(await c.request({ type: "run_send", runId, text: "Go on", model: "other/model-2" })).toMatchObject({
+    ok: true,
+  });
+  const switched = await c.next(
+    "state",
+    (s) => s.state.runs.find((r) => r.id === runId)?.modelRef === "other/model-2",
+  );
+  expect(switched.state.runs.find((r) => r.id === runId)?.modelRef).toBe("other/model-2");
+  await c.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");
+  expect(calls.at(-1)?.model).toBe("other/model-2");
+  expect(db.getRun(runId)?.requestedModel).toBe("other/model-2");
+
+  expect(await c.request({ type: "run_send", runId, text: "x", model: "not a ref" })).toMatchObject({
+    ok: false,
+  });
+  c.close();
+});
+
 test("a run message's YOLO controls run a write unasked, and later messages without controls keep them", async () => {
   const c = await client();
   const runId = (

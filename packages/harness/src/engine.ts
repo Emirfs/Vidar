@@ -1,4 +1,13 @@
-import type { Engine, Queueing, RunHandle, RunResume, RunSink, RunStart } from "@cockpit/engines";
+import { existsSync } from "node:fs";
+import type {
+  CompactOutcome,
+  Engine,
+  Queueing,
+  RunHandle,
+  RunResume,
+  RunSink,
+  RunStart,
+} from "@cockpit/engines";
 import type {
   Account,
   AssistantMessage,
@@ -11,12 +20,16 @@ import type {
 } from "@cockpit/llm";
 import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
 import { advise } from "./advisor.ts";
+import { AGENT_RULES, type AgentAccess, agentTools } from "./agents.ts";
+import { artifactTool } from "./artifacts.ts";
+import { BOT_RULES, type BotAccess, botTools } from "./bots.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import {
   COMPACT_AT,
   compactedMessages,
   compactionCut,
   DEFAULT_CONTEXT_WINDOW,
+  estimateConversationTokens,
   KEEP_SHARE,
   promptTokens,
   SUMMARY_SYSTEM_PROMPT,
@@ -28,11 +41,14 @@ import { findRules, findSkills, type Skill, skillRoots, skillTool } from "./cont
 import {
   type ChatHistoryItem,
   closeOpenToolCalls,
+  directoryFrom,
   notesFrom,
   plainAssistant,
   toModelMessages,
 } from "./conversation.ts";
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
+import { cdTool } from "./directory.ts";
+import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { memoryTool } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
@@ -58,19 +74,22 @@ import { validateArguments } from "./validate.ts";
 const FILE_CHANGE_TOOLS: Record<string, true> = { edit: true, write: true, delete: true, move: true };
 /**
  * Read-tier tools that still run one at a time: they ask the user (ask), change the session's state
- * (todo, notes, rewind), start helpers (task) or may turn into a write when prepared (memory).
+ * (todo, notes, rewind, cd), start helpers (task) or may turn into a write when prepared (memory).
  */
 const SEQUENTIAL_READS: Record<string, true> = {
   ask: true,
   todo: true,
   notes: true,
   rewind: true,
+  cd: true,
   task: true,
   memory: true,
 };
 /** The result of a call the model planned before the user steered: it is not run. */
 export const SKIPPED_BY_STEER = "Skipped: the user sent a message.";
 const EVENT_OUTPUT_CHARS = 4096;
+/** How much of one call's thinking a `thinking` event keeps. */
+const THINKING_CHARS = 16_000;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
 
 /** How a session of the loop starts: as a run of the `cockpit` engine, or as a chat. */
@@ -96,6 +115,12 @@ export interface AgentStart {
   devices?: DeviceAccess;
   /** Other joined computers the session may consult, through the peer_* tools; only the owner's chats. */
   peers?: PeerAccess;
+  /** The user's other agents (chats, runs, device agents), reached through agent_* (ADR 0021). */
+  agents?: AgentAccess;
+  /** The session is a bot (ADR 0022): its cards, lessons, recipes and goal, through the bot tools. */
+  bot?: BotAccess;
+  /** Sites, boxes, their history, incidents and maintenance (ADR 0022), through the field tools. */
+  field?: FieldAccess;
   /** The user's Jira issues, offered through jira_issue and jira_comment (ADR 0019). */
   jira?: JiraAccess;
   /** Added to the system prompt, e.g. which device a device's chat is about. */
@@ -116,13 +141,19 @@ export type ConversationChange =
   /** Compaction or a rewind replaced the whole conversation with `messages`. */
   | { kind: "compacted"; messages: Message[] }
   /** The agent rewrote its context notes (`notes` tool); `text` is the whole notebook. */
-  | { kind: "notes"; text: string };
+  | { kind: "notes"; text: string }
+  /** The agent moved its working directory (`cd` tool) to `cwd`. */
+  | { kind: "directory"; cwd: string };
 
 export interface AgentSink extends RunSink {
   /** Text the main agent is writing in the current model call, as it arrives (chats show it live). */
   delta?(text: string): void;
+  /** The main agent's thinking in the current model call, as it arrives; not stored (see `thinking`). */
+  thinking?(text: string): void;
   conversation?(change: ConversationChange): void;
 }
+
+export type { CompactOutcome };
 
 export interface AgentHandle extends Required<RunHandle> {
   /**
@@ -140,6 +171,17 @@ export interface AgentHandle extends Required<RunHandle> {
   setModel(model: string, accountId: string | undefined): void;
   /** Told to the model in front of the user's next message, e.g. what a device did meanwhile. */
   note(text: string): void;
+  /**
+   * Compacts the conversation now, between turns: what came before the user's latest message becomes a
+   * summary the model writes. `nothing`: too little to summarise; `failed`: the summary call failed (reported
+   * as an `error` event). Messages sent meanwhile wait and run after it.
+   */
+  compact(): Promise<CompactOutcome>;
+  /**
+   * Drops the whole conversation, its plan and its notes, between turns: the next message starts fresh in
+   * the same folder with the same model and tools.
+   */
+  clear(): void;
 }
 
 /** One conversation the loop drives: the session's own agent, or a helper the `task` tool started. */
@@ -201,10 +243,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let controls: TurnControls | undefined;
   /** Told to the model in front of the user's next message (e.g. that files were undone). */
   const notices: string[] = [];
-  const { cwd } = session;
-  const checkpoints = new Checkpoints(cwd);
+  /** The working directory: where the session started, until the `cd` tool moves it. */
+  let cwd = session.cwd;
+  const checkpoints = new Checkpoints(session.cwd);
   const toolContext: ToolContext = {
-    root: cwd,
+    get root() {
+      return cwd;
+    },
+    // A consultation answers another computer from its folder only; the user's own sessions reach every path.
+    confined: session.mode === "consult",
     get signal() {
       return abort.signal;
     },
@@ -237,6 +284,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let undoing: Promise<unknown> = Promise.resolve();
   /** Text the main agent has written in the current model call; kept as its answer when interrupted. */
   let liveText = "";
+  /** Prompt tokens of the main agent's latest model call; undefined until one in this session. */
+  let lastPromptTokens: number | undefined;
   const stoppedOutput = (): string =>
     interrupting ? "The user stopped this turn." : "The turn was stopped.";
   /** Failed or stopped: nothing is emitted any more, and the session takes no more messages. */
@@ -426,6 +475,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           liveText += event.delta;
           sink.delta?.(event.delta);
         }
+        // The main agent's thinking streams live too; it is stored once the call ends (`thinking` event).
+        if (agent.name === undefined && event.type === "thinking_delta") sink.thinking?.(event.delta);
         if (pending.length > 400 || Date.now() - flushedAt > 500) flush();
       }
     } catch {
@@ -499,6 +550,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         ...(switches.length > 0 ? { switched: true } : {}),
       });
     }
+    // What the model thought, kept for the decision log: helpers' too, tagged with their name.
+    const thought = message.content
+      .flatMap((block) => (block.type === "thinking" && !block.redacted ? [block.thinking] : []))
+      .join("\n\n")
+      .trim();
+    if (thought !== "")
+      emit({
+        kind: "thinking",
+        text: thought.length > THINKING_CHARS ? `${thought.slice(0, THINKING_CHARS)}\n…` : thought,
+        ...tagOf(agent),
+      });
     const { usage } = message;
     if (usage.input + usage.output + usage.cacheRead + usage.cacheWrite > 0 || usage.cost.total > 0) {
       emit({
@@ -535,11 +597,24 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return size;
   };
 
-  /** Replaces the agent's older messages with a summary the model writes; on failure the conversation stays. */
-  const compact = async (agent: Agent, tokens: number): Promise<void> => {
+  /**
+   * Replaces the agent's older messages with a summary the model writes; on failure the conversation stays.
+   * `requested`: the user asked for it between turns, so everything before their latest message goes (or
+   * more, when that exchange alone is large; a single small exchange is left as it is).
+   */
+  const compact = async (agent: Agent, tokens: number, requested = false): Promise<CompactOutcome> => {
     const window = await contextWindow();
-    const cut = compactionCut(agent.messages, window * KEEP_SHARE);
-    if (cut === undefined) return;
+    const keep = window * KEEP_SHARE;
+    const fits = compactionCut(agent.messages, keep);
+    const lastUser = agent.messages.findLastIndex((message) => message.role === "user");
+    const cut = !requested
+      ? fits
+      : lastUser >= 1
+        ? Math.max(lastUser, fits ?? 0)
+        : estimateConversationTokens(agent.messages) > keep
+          ? fits
+          : undefined;
+    if (cut === undefined || cut < 1) return "nothing";
     const older = agent.messages.slice(0, cut);
     const answer = await callModel(agent, {
       systemPrompt: SUMMARY_SYSTEM_PROMPT,
@@ -548,16 +623,23 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         { role: "user", content: summaryRequest(transcript(older, window * 2)), timestamp: Date.now() },
       ],
     });
-    if (answer === undefined) return;
+    if (answer === undefined) return "failed";
     const summary = textOf(answer);
     if (summary === "") {
       report(agent, "The summary for compaction came back empty; the conversation goes on uncompacted.");
-      return;
+      return "failed";
     }
     const plan = agent.name === undefined && todo.items().length > 0 ? renderTodo(todo.items()) : undefined;
     agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan);
     if (agent.name === undefined) sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
-    emit({ kind: "compacted", messages: older.length, tokens, ...tagOf(agent) });
+    emit({
+      kind: "compacted",
+      messages: older.length,
+      tokens,
+      ...(requested ? { requested } : {}),
+      ...tagOf(agent),
+    });
+    return "compacted";
   };
 
   /** Adds a message to the agent's conversation; the main agent's changes are reported for storage. */
@@ -664,6 +746,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       }
       keep(agent, message);
       const tokens = promptTokens(message.usage);
+      if (agent.name === undefined) lastPromptTokens = tokens;
       if (tokens > COMPACT_AT * (await contextWindow())) agent.compactFrom = tokens;
       const text = textOf(message);
       // A helper's text goes back to the agent that started it, not to the user.
@@ -730,7 +813,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     }
   };
 
-  /** Rules and skills of the folder, found once per session. */
+  /** Rules and skills of the working directory, found once per session and again after a `cd`. */
   const prepare = (): Promise<PromptContext> => {
     promptContext ??= Promise.all([findRules(cwd), findSkills(skillRoots(cwd))]).then(([rules, found]) => {
       manualSkills = found.filter((skill) => skill.manual);
@@ -808,7 +891,20 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         ...(session.devices ? deviceTools(session.devices) : []),
         ...(session.peers ? peerTools(session.peers) : []),
         ...(session.jira ? jiraTools(session.jira) : []),
+        ...(session.agents ? agentTools(session.agents) : []),
+        ...(session.bot ? botTools(session.bot) : []),
+        ...(session.field ? fieldTools(session.field) : []),
         todo.tool,
+        artifactTool(emit),
+        cdTool({
+          get: () => cwd,
+          set(path) {
+            cwd = path;
+            // The next turn's system prompt names the new folder and carries its rules and skills.
+            promptContext = undefined;
+            sink.conversation?.({ kind: "directory", cwd: path });
+          },
+        }),
         askTool(askQuestion),
         taskTool(runHelper, emit),
         loadSkill,
@@ -839,6 +935,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
       ...(session.devices ? DEVICE_RULES : []),
       ...(session.jira ? JIRA_RULES : []),
+      ...(session.agents ? AGENT_RULES : []),
+      ...(session.bot ? BOT_RULES : []),
+      ...(session.field ? FIELD_RULES : []),
       ...(session.context ? ["", session.context] : []),
       ...profileSection(profile),
     ].join("\n");
@@ -988,6 +1087,44 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     note(text) {
       notices.push(text);
     },
+    async compact() {
+      if (ended || stopping || !modelOk) throw new Error("This conversation's agent has stopped.");
+      if (status !== "idle")
+        throw new Error("The conversation can be compacted once the agent's turn is over.");
+      setStatus("working");
+      let outcome: CompactOutcome = "failed";
+      const tokens = lastPromptTokens ?? estimateConversationTokens(main.messages);
+      const work = async (): Promise<void> => {
+        try {
+          outcome = await compact(main, tokens, true);
+        } catch (error) {
+          report(main, errorMessage(error));
+        }
+        // Messages sent while the summary was written run now, steers first.
+        inbox.unshift(...steering.splice(0));
+        if (halted()) return;
+        if (inbox.length > 0) await drive();
+        else setStatus("idle");
+      };
+      driving = work();
+      await driving;
+      return outcome;
+    },
+    clear() {
+      if (ended || stopping) throw new Error("This conversation's agent has stopped.");
+      if (status !== "idle")
+        throw new Error("The conversation can be cleared once the agent's turn is over.");
+      const removed = main.messages.length;
+      const tokens = lastPromptTokens ?? estimateConversationTokens(main.messages);
+      main.messages = [];
+      main.compactFrom = undefined;
+      lastPromptTokens = undefined;
+      notices.length = 0;
+      todo.clear();
+      if (notebookText !== "") notebook.write("");
+      sink.conversation?.({ kind: "compacted", messages: [] });
+      emit({ kind: "compacted", messages: removed, tokens, requested: true, cleared: true });
+    },
     async stop() {
       if (ended || stopping) {
         await driving;
@@ -1019,7 +1156,7 @@ function resumedItems(resume: RunResume | undefined): ChatHistoryItem[] {
 }
 
 /** What a run of the cockpit engine gets beyond its folder and model, decided by the service per run. */
-export type RunExtras = Pick<AgentStart, "jira" | "memory" | "controls">;
+export type RunExtras = Pick<AgentStart, "jira" | "memory" | "controls" | "devices" | "agents" | "field">;
 
 /**
  * `extras` is asked once per run, as it starts (a resumed run too); the service uses it for Jira's tools,
@@ -1034,22 +1171,27 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
     start: (run, sink) => {
       const items = resumedItems(run.resume);
       const notes = notesFrom(items);
-      const { jira, memory, controls } = extras?.(run) ?? {};
+      // A resumed run goes on in the folder its agent last moved to, while that folder still exists.
+      const moved = directoryFrom(items);
+      const { jira, memory, controls, devices, agents, field } = extras?.(run) ?? {};
       return startAgent(
         llm,
         {
           sessionId: run.runId,
-          cwd: run.cwd,
+          cwd: moved !== undefined && existsSync(moved) ? moved : run.cwd,
           model: run.model,
           accountId: run.accountId,
           mode: "run",
-          prompt: run.prompt,
+          ...(run.idle ? {} : { prompt: run.prompt }),
           history: toModelMessages(items),
           turns: run.resume?.turns ?? 0,
           ...(notes === undefined ? {} : { notes }),
           ...(jira === undefined ? {} : { jira }),
           ...(memory === undefined ? {} : { memory }),
           ...(controls === undefined ? {} : { controls }),
+          ...(devices === undefined ? {} : { devices }),
+          ...(agents === undefined ? {} : { agents }),
+          ...(field === undefined ? {} : { field }),
         },
         {
           emit: (event) => sink.emit(event),
@@ -1057,6 +1199,9 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
           // The service stores the conversation for the run, so a later agent can go on with it.
           conversation: (change) => sink.context?.(change),
           delivered: (id) => sink.delivered?.(id),
+          // What the agent writes and thinks, live, for the Agents canvas and the run's view.
+          delta: (text) => sink.stream?.("text", text),
+          thinking: (text) => sink.stream?.("thinking", text),
         },
       );
     },

@@ -48,6 +48,13 @@ The agent reaches boards through tools in `packages/harness/src/devices.ts`. `de
 writes to the small screen, also after approval. `device_wifi`, `device_arm`, `device_camera` and
 `device_firmware` read freely and ask before changing anything (switching Wi-Fi, moving the arm, an update).
 
+The agent can also add boards itself with `device_add`. `import` takes a field-device `devices.json`, or
+the project folder, where it finds `devices.json` or `private/devices.json`. The service stores the keys in
+the credential store and the agent never sees them. `new` creates a board with a fresh key, shown once, to
+flash into its firmware. The owner's chats and cockpit runs always get the device tools, even before the
+first board exists, so "add the ESP devices in field-device" works from any conversation. Adding is a
+`write` call, so in YOLO it runs without asking.
+
 ## In the app
 
 The Devices page (`apps/desktop/src/DevicesPage.tsx`) lists the boards from `state.devices`: a filled dot

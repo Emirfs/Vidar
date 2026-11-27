@@ -13,6 +13,9 @@ import {
   MemoryDelete,
   MemoryView,
 } from "./agents.ts";
+import { ARTIFACT_CHARS, ArtifactSummary } from "./artifacts.ts";
+import { Bot, BotDraft, BotView } from "./bots.ts";
+import { AgentGraph, AgentStreamMessage } from "./canvas.ts";
 import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
 import {
   HelperView,
@@ -32,6 +35,7 @@ import {
 } from "./conveniences.ts";
 import {
   DeviceAdd,
+  DeviceAgentSet,
   DeviceCamera,
   DeviceChat,
   DeviceCommand,
@@ -41,6 +45,8 @@ import {
   DeviceFirmwareSettings,
   DeviceGenerate,
   DeviceImport,
+  DeviceNotes,
+  DeviceNotesRead,
   DevicePhoto,
   DeviceRefresh,
   DeviceReleases,
@@ -49,8 +55,23 @@ import {
   DeviceRequest,
   DevicesView,
   FirmwareRelease,
+  ProtocolCard,
+  ProtocolCardList,
 } from "./devices.ts";
+import { EngineeringSettings, EngineeringView } from "./engineering.ts";
 import { RunFailure } from "./failures.ts";
+import {
+  BoxSnapshot,
+  DeviceEventRecord,
+  FieldSettings,
+  FieldTarget,
+  FieldView,
+  IncidentSeverity,
+  IncidentStatus,
+  MAINTENANCE_MAX_HOURS,
+  SiteDraft,
+} from "./field.ts";
+import { NoticeStatus, StockDraft, WorkOrderDraft, WorkOrderStatus } from "./field-ops.ts";
 import {
   GatewayId,
   GatewayNotify,
@@ -61,6 +82,7 @@ import {
   WhisperModel,
 } from "./gateways.ts";
 import { GitCancel, GitId, GitPath, GitRead, GitReply, GitRun } from "./git.ts";
+import { InfraSettings } from "./infra.ts";
 import {
   JiraCommentAdd,
   JiraConnect,
@@ -83,6 +105,7 @@ import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
 import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryRoute } from "./memory.ts";
+import { Note, NoteSave, NoteSummary } from "./notes.ts";
 import { PoolPage } from "./pool.ts";
 import { Preferences } from "./preferences.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
@@ -104,17 +127,25 @@ import { InvitedRole, TeamView } from "./team.ts";
 import { TestHost } from "./test-hosts.ts";
 
 export * from "./agents.ts";
+export * from "./artifacts.ts";
+export * from "./bots.ts";
+export * from "./canvas.ts";
 export * from "./chats.ts";
 export * from "./conveniences.ts";
 export * from "./devices.ts";
+export * from "./engineering.ts";
 export * from "./failures.ts";
+export * from "./field.ts";
+export * from "./field-ops.ts";
 export * from "./gateways.ts";
 export * from "./git.ts";
+export * from "./infra.ts";
 export * from "./jira.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
 export * from "./machines.ts";
 export * from "./memory.ts";
+export * from "./notes.ts";
 export * from "./pool.ts";
 export * from "./preferences.ts";
 export * from "./quota-pacing.ts";
@@ -127,7 +158,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 35;
+export const PROTOCOL_VERSION = 45;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -153,8 +184,6 @@ export const PingMessage = z.object({
 
 export const ProjectAdd = request("project_add", { path: z.string().min(1) });
 export const ProjectRemove = request("project_remove", { projectId: z.string() });
-export const Notebook = z.object({ revision: z.number().int().nonnegative(), text: z.string().max(100_000) });
-export type Notebook = z.infer<typeof Notebook>;
 const GitTreeId = GitId;
 const RepositoryPath = GitPath;
 const RepositoryView = z.enum([
@@ -268,13 +297,17 @@ export const RunStart = request("run_start", {
  * the service restarted) resumes its engine first; a run on a worker that is offline is refused with a
  * message saying so. While a turn works it waits in the run's `queued` list: `mode` steer (the default)
  * or follow-up. `controls` replace the run's approvals and thinking from this message on; its profile
- * stays unless `controls.profile` names another.
+ * stays unless `controls.profile` names another. `model` (`provider/modelId`) and `accountId` (empty: the
+ * provider's rotation) switch a cockpit run on this computer to another model from this message on, any
+ * provider's; other engines pick their own model and refuse them.
  */
 export const RunSend = request("run_send", {
   runId: z.string(),
   text: z.string().min(1),
   controls: ChatControls.optional(),
   mode: QueueMode.optional(),
+  model: z.string().min(1).optional(),
+  accountId: z.string().optional(),
 });
 /** Drops a message from the run's `queued` list before it reaches the agent. */
 export const RunUnqueue = request("run_unqueue", { runId: z.string(), queuedId: z.string() });
@@ -332,6 +365,11 @@ export const LoginAnswer = request("login_answer", {
 });
 export const LoginCancel = request("login_cancel", { loginId: z.string() });
 export const AccountRemove = request("account_remove", { accountId: z.string() });
+/** Gives an account another name (owner only); its key, login and order stay. */
+export const AccountRename = request("account_rename", {
+  accountId: z.string(),
+  label: z.string().trim().min(1).max(80),
+});
 /** Moves an account among its provider's accounts; position 0 is tried first. */
 export const AccountMove = request("account_move", {
   accountId: z.string(),
@@ -405,6 +443,167 @@ export const ChatReplyQuestion = request("chat_reply_question", {
  * the chat is idle, and only for checkpoints in its `undoable` list.
  */
 export const ChatUndo = request("chat_undo", { chatId: z.string(), checkpointId: z.string() });
+/**
+ * Compacts a chat's conversation now: what came before the latest message becomes a summary the model
+ * writes, shown as a `compacted` event with `requested`. Only while the chat is idle; the ack comes when
+ * the summary is done.
+ */
+export const ChatCompact = request("chat_compact", { chatId: z.string() });
+/**
+ * Clears a chat's conversation for its agent: the next message starts fresh (same folder, model and tools).
+ * The messages stay visible above a `compacted` event with `cleared`. Only while the chat is idle.
+ */
+export const ChatClear = request("chat_clear", { chatId: z.string() });
+/** `chat_compact` for a run of cockpit's own agent on this computer; a released agent wakes at rest first. */
+export const RunCompact = request("run_compact", { runId: z.string() });
+/** `chat_clear` for a run of cockpit's own agent on this computer. */
+export const RunClear = request("run_clear", { runId: z.string() });
+/** Adds a bot (owner only); it starts off, with its own chat and folder. The ack's `createdId` is its id. */
+export const BotCreate = request("bot_create", { bot: BotDraft });
+/**
+ * Sets up a ready-made team, all off: the field operations team is a lead with a technician, an
+ * infrastructure bot, an engineer and a field operations bot, each with its job written out. The ack's
+ * `createdId` is the lead's id.
+ */
+export const BotTeamCreate = request("bot_team_create", {
+  team: z.literal("field_ops"),
+  model: z.string().min(1),
+  accountId: z.string().optional(),
+});
+/**
+ * Changes a bot: what is given changes, `null` clears (lead, check, goal); a new goal turns it on and wakes
+ * it. `accountId` "" returns it to the provider's rotation.
+ */
+export const BotSet = request("bot_set", {
+  botId: z.string(),
+  name: Bot.shape.name.optional(),
+  handle: Bot.shape.handle.optional(),
+  job: Bot.shape.job.optional(),
+  instructions: Bot.shape.instructions.optional(),
+  model: z.string().min(1).optional(),
+  accountId: z.string().optional(),
+  workspace: z.string().min(1).optional(),
+  enabled: z.boolean().optional(),
+  paused: z.boolean().optional(),
+  leadId: z.string().nullable().optional(),
+  intervalMinutes: z.number().int().min(1).max(1_440).nullable().optional(),
+  goal: z.string().trim().min(1).max(4_000).nullable().optional(),
+});
+/** Removes a bot; its chat, lessons and recipes stay readable in its folder, its cards lose it. */
+export const BotRemove = request("bot_remove", { botId: z.string() });
+/** Forgets one thing the user taught a bot. */
+export const BotLessonRemove = request("bot_lesson_remove", { botId: z.string(), lessonId: z.string() });
+/** Adds a site (no `id`) or replaces one; the ack's `createdId` is its id. */
+export const SiteSave = request("site_save", { site: SiteDraft });
+/** Removes a site; its boxes stay, without a site. */
+export const SiteRemove = request("site_remove", { siteId: z.string() });
+/** Changes a box's identity card: what is given changes, `null` clears. */
+export const BoxProfileSet = request("box_profile_set", {
+  deviceId: z.string(),
+  siteId: z.string().nullable().optional(),
+  system: z.string().max(200).optional(),
+  installedAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  notes: z.string().max(8_000).optional(),
+});
+/** Starts a maintenance window on a site or a box for `hours`; the ack's `createdId` is its id. */
+export const MaintenanceStart = request("maintenance_start", {
+  target: FieldTarget,
+  hours: z.number().positive().max(MAINTENANCE_MAX_HOURS),
+  reason: z.string().trim().max(500),
+});
+export const MaintenanceEnd = request("maintenance_end", { maintenanceId: z.string() });
+/** Opens an incident by hand; with `botId` that bot takes it. The ack's `createdId` is its id. */
+export const IncidentOpen = request("incident_open", {
+  title: z.string().trim().min(1).max(200),
+  severity: IncidentSeverity,
+  siteId: z.string().optional(),
+  deviceId: z.string().optional(),
+  detail: z.string().max(8_000).optional(),
+  botId: z.string().optional(),
+});
+/** Changes an incident: its status, a note in its log, the bot on it (`null`: none), its issue link. */
+export const IncidentUpdate = request("incident_update", {
+  incidentId: z.string(),
+  status: IncidentStatus.optional(),
+  note: z.string().trim().min(1).max(4_000).optional(),
+  botId: z.string().nullable().optional(),
+  issueUrl: z.string().url().nullable().optional(),
+});
+/** Asks for a box's history; answered in the ack's `deviceEvents`. */
+export const DeviceEventsList = request("device_events_list", {
+  deviceId: z.string(),
+  limit: z.number().int().min(1).max(2_000).optional(),
+});
+/** Changes the health rules' limits (only what is given); the next check uses them. */
+export const FieldSettingsSet = request("field_settings_set", { settings: FieldSettings.partial() });
+/** Runs the health rules now instead of at the next check. */
+export const FieldScan = request("field_scan", {});
+/** Backs up a box's status and Wi-Fi networks now; the ack's `createdId` is the backup's id. */
+export const BoxSnapshotTake = request("box_snapshot_take", { deviceId: z.string() });
+/** A box's backups, newest first; answered in the ack's `boxSnapshots`. */
+export const BoxSnapshotsList = request("box_snapshots_list", { deviceId: z.string() });
+/**
+ * Starts a staged rollout of the release `version` of `kind` from the releases folder: the boxes given (all
+ * that take such an image when omitted), the first one alone. The ack's `createdId` is its id.
+ */
+export const RolloutStart = request("rollout_start", {
+  kind: z.enum(["esp", "stm"]),
+  version: z.string().min(1),
+  deviceIds: z.array(z.string()).min(1).optional(),
+  batchSize: z.number().int().min(1).max(50).optional(),
+  watchMinutes: z.number().int().min(1).max(1_440).optional(),
+});
+export const RolloutControl = request("rollout_control", {
+  rolloutId: z.string(),
+  action: z.enum(["pause", "resume", "stop"]),
+});
+/** One of an incident's photos; answered in the ack's `photo`. */
+export const IncidentPhoto = request("incident_photo", {
+  incidentId: z.string(),
+  index: z.number().int().nonnegative(),
+});
+/** Changes the infrastructure checks' limits (only what is given). */
+export const InfraSettingsSet = request("infra_settings_set", { settings: InfraSettings.partial() });
+/** Changes the engineering watcher's settings (only what is given). */
+export const EngineeringSettingsSet = request("engineering_settings_set", {
+  settings: EngineeringSettings.omit({ workingCopy: true }).partial(),
+});
+/**
+ * Gives a bot a working copy of a repository on a `bot/<handle>` branch: `source` is a local git repository
+ * (a worktree of it is made in the bot's folder) or a GitHub `owner/name` (cloned there). The bot then works
+ * in it, and the watcher follows that repository.
+ */
+export const EngineeringLink = request("engineering_link", {
+  botId: z.string(),
+  source: z.string().trim().min(1).max(1_000),
+});
+/** Looks at GitHub now instead of at the next poll. */
+export const EngineeringPoll = request("engineering_poll", {});
+/** Writes a work order (no `id`) or changes one; it goes on the board for its technician. The ack's `createdId` is its id. */
+export const WorkOrderSave = request("work_order_save", { order: WorkOrderDraft });
+/** The technician (or the owner) reports on a work order: scheduled, done with what was found and done, or cancelled. */
+export const WorkOrderReport = request("work_order_report", {
+  workOrderId: z.string(),
+  status: WorkOrderStatus.exclude(["open"]),
+  result: z.string().trim().max(8_000).optional(),
+  visitAt: z.iso.datetime().optional(),
+});
+/** The owner decides on a customer notice: approve (optionally with changed text), reject, or mark it sent. */
+export const NoticeDecide = request("notice_decide", {
+  noticeId: z.string(),
+  status: NoticeStatus.exclude(["draft"]),
+  body: z.string().trim().min(1).max(4_000).optional(),
+  note: z.string().trim().max(1_000).optional(),
+});
+/** Adds a stock item (no `id`) or replaces one. */
+export const StockSave = request("stock_save", { item: StockDraft });
+export const StockRemove = request("stock_remove", { itemId: z.string() });
+/** Runs the infrastructure probes and rules now. */
+export const InfraScan = request("infra_scan", {});
 /** Replaces the workspace layout (tabs and panes); every window gets it back in `state`. */
 export const LayoutSet = request("layout_set", { layout: Layout });
 /** Replaces the asker's own preferences; every window and device of theirs gets them back in `state`. */
@@ -576,8 +775,20 @@ export const ClientMessage = z.discriminatedUnion("type", [
   GitRead,
   GitRun,
   GitCancel,
-  request("notebook_read", {}),
-  request("notebook_save", Notebook.shape),
+  request("note_list", {}),
+  request("note_read", { noteId: z.string().min(1) }),
+  request("note_save", NoteSave.shape),
+  request("note_delete", { noteId: z.string().min(1) }),
+  request("note_pin", { noteId: z.string().min(1), pinned: z.boolean() }),
+  /** Hosts a page (or an image wrapped in one) for an artifact preview; `createdId` is its address token. */
+  request("artifact_preview", {
+    html: z
+      .string()
+      .min(1)
+      .max(ARTIFACT_CHARS + 10_000),
+  }),
+  /** The latest version of every artifact in the caller's conversations, newest first. */
+  request("artifact_list", {}),
   request("memory_list", { query: z.string().max(200), projectId: z.string().optional() }),
   request("memory_save", { draft: MemoryDraft }),
   request("memory_forget", { memoryId: z.uuid(), revision: z.number().int().positive() }),
@@ -623,6 +834,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   LoginCancel,
   AccountRemove,
   AccountMove,
+  AccountRename,
   RotationSet,
   ProviderFallbackSet,
   OpenExternal,
@@ -638,6 +850,40 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatAnswer,
   ChatReplyQuestion,
   ChatUndo,
+  ChatCompact,
+  ChatClear,
+  RunCompact,
+  RunClear,
+  BotCreate,
+  BotTeamCreate,
+  BotSet,
+  BotRemove,
+  BotLessonRemove,
+  SiteSave,
+  SiteRemove,
+  BoxProfileSet,
+  MaintenanceStart,
+  MaintenanceEnd,
+  IncidentOpen,
+  IncidentUpdate,
+  DeviceEventsList,
+  FieldSettingsSet,
+  FieldScan,
+  BoxSnapshotTake,
+  BoxSnapshotsList,
+  RolloutStart,
+  RolloutControl,
+  IncidentPhoto,
+  InfraSettingsSet,
+  InfraScan,
+  WorkOrderSave,
+  WorkOrderReport,
+  NoticeDecide,
+  StockSave,
+  StockRemove,
+  EngineeringSettingsSet,
+  EngineeringLink,
+  EngineeringPoll,
   LayoutSet,
   PreferencesSet,
   LedgerQuery,
@@ -700,6 +946,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceFirmware,
   DeviceFirmwareCancel,
   DeviceFirmwareSettings,
+  DeviceAgentSet,
+  DeviceNotesRead,
+  ProtocolCardList,
   JiraConnect,
   JiraImportTokenFile,
   JiraTest,
@@ -779,8 +1028,13 @@ export const AckMessage = z.object({
   repository: RepositoryPage.optional(),
   /** Set by `git_read` (what was asked) and `git_run` (the command's output). */
   git: GitReply.optional(),
-  notebook: Notebook.optional(),
-  notebookConflict: z.literal(true).optional(),
+  /** Set by `note_list`. */
+  notes: z.array(NoteSummary).optional(),
+  /** Set by `note_read` and `note_save` (the saved note, or with `noteConflict` the newer one). */
+  note: Note.optional(),
+  noteConflict: z.literal(true).optional(),
+  /** Set by `artifact_list`. */
+  artifacts: z.array(ArtifactSummary).optional(),
   memories: z.array(MemoryEntry).max(30).optional(),
   memoryRoute: MemoryRoute.nullable().optional(),
   memoryDigest: z.array(MemoryExcerpt).max(3).optional(),
@@ -799,6 +1053,14 @@ export const AckMessage = z.object({
   deviceKey: z.string().optional(),
   /** Set by `device_import`: the devices it added or updated. */
   deviceIds: z.array(z.string()).optional(),
+  /** Set by `device_notes_read`: the device notebook (or the asked revision). */
+  deviceNotes: DeviceNotes.optional(),
+  /** Set by `device_events_list`: the box's events and samples, newest first. */
+  deviceEvents: z.array(DeviceEventRecord).optional(),
+  /** Set by `box_snapshots_list`: the box's backups, newest first. */
+  boxSnapshots: z.array(BoxSnapshot).optional(),
+  /** Set by `protocol_card_list`: the device's protocol cards, newest first. */
+  protocolCards: z.array(ProtocolCard).optional(),
   /** Set by `device_camera`: the photo. */
   photo: DevicePhoto.optional(),
   /** Set by `device_releases`: signed images that fit the device. */
@@ -838,6 +1100,15 @@ export const RunSummary = z.object({
   title: z.string(),
   status: RunStatus,
   model: z.string().optional(),
+  /** A cockpit run's `provider/modelId` for the next turns (`run_send` changes it). */
+  modelRef: z.string().optional(),
+  /** A cockpit run's chosen account; omitted for the provider's rotation. */
+  accountId: z.string().optional(),
+  /**
+   * Prompt tokens of the agent's latest model call: how full its context is. Omitted until a call was made
+   * since the service started, and for engines that report no usage.
+   */
+  contextTokens: z.number().int().nonnegative().optional(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   /**
@@ -971,6 +1242,14 @@ export const WorkspaceState = z.object({
   statusWidget: StatusWidgetView.optional(),
   /** What the agent remembers for the caller, newest change first. */
   memories: z.array(MemoryView),
+  /** The owner's agents at work and what passes between them (the Agents canvas); empty for others. */
+  agentGraph: AgentGraph,
+  /** The owner's bots (ADR 0022), leads first; empty for others. */
+  bots: z.array(BotView),
+  /** The engineer's repository and its CI and pull requests (phase 5); the owner's only. */
+  engineering: EngineeringView,
+  /** Sites, box identity cards, maintenance windows and incidents; the owner's only (others get them empty). */
+  field: FieldView,
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -1090,6 +1369,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   DeviceEventMessage,
   LayoutTemplateMessage,
   AgentProfilesMessage,
+  AgentStreamMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

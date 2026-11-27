@@ -541,6 +541,60 @@ releases as they are, signs with an imported key only when needed, and runs upda
 5. ✓ ADR 0020, `docs/devices/protocol-v1.md`, learn note "How does a firmware update reach a field box?",
    glossary.
 
+## Built: Claude-like workspace, artifacts and notes (added at the user's request)
+
+The owner asked for the layout of Claude Desktop, artifacts, a Git client that looks like Fork and a proper
+notebook app. Protocol 36, schema v24. Checked in a browser against a throwaway service with a scripted
+model: the sidebar and its icon rail in both themes, an HTML artifact opened by itself beside the chat and
+its page running in the preview (the in-app test browser refuses sandboxed frames, so the preview was
+checked in an unsandboxed copy of the same address), a document artifact, the Artifacts page, a note
+created, saved by itself and listed, and the Git client on a repository with a merge. Not yet seen in the
+built desktop app (WebView2).
+
+1. ✓ Shell: warm palette and the Clay accent (the new default), a sidebar with New chat, Search, the
+   pages, Recents and a profile menu (Settings, Appearance, theme), folding to an icon rail; one tab hides
+   the tab strip; a serif greeting over a larger composer with a round send button.
+2. ✓ Artifacts: the agent's `artifact` tool and RunEvent, a card in the thread, the panel beside it
+   (Preview/Code, versions, copy, download), isolated page previews served by the service, the Artifacts
+   page. Learn note "How does an artifact preview stay apart from cockpit?".
+3. ✓ Git client in Fork's look: labelled toolbar icons, upper-case sidebar sections, coloured branch,
+   remote and tag labels, author avatars, bolder lanes.
+4. ✓ Notebook as a notes app: many notes, pinned first, search, Write/Split/Read, autosave with revision
+   checks, export, delete; the old notebook became the first note. Learn note "Who can see my notebook?"
+   rewritten.
+
+## Built: Device agents, messages between agents and the Agents canvas (added at the user's request; real-board demo pending)
+
+The owner asked for four things:
+
+- Each device's AI works on its own: it listens, decides and acts, and keeps going on a goal.
+- AIs and devices talk to each other.
+- Every piece of work is visible as diagrams, live thinking, a decision log and plans.
+- What a device's AI works out (an air conditioner's protocol) is kept as notes that update live.
+
+Design in ADR 0021. Protocol v38, schema v25. Still to show: one real board's agent turned on, given a
+goal, writing its notebook and a protocol card, and a chat handing it work with `agent_send`.
+
+1. ✓ `DeviceAgents`:
+   - Wakes on board events, a goal (until `device_goal`), periodic checks and messages.
+   - Gathers triggers while busy; runs in YOLO.
+   - Slows down past 80 % of the 5-hour window.
+   - `device_agents` table; `device_agent_set`.
+2. ✓ Device notebook (`device_notes`, 50 revisions) and protocol cards (`protocol_card`); `device_notes_read`,
+   `protocol_card_list`; revisions in the device summary.
+3. ✓ `AgentDirectory` and the `agent_list`, `agent_send` (with `wait`), `agent_read` tools.
+   - `agent_message` stored in both conversations; chains stop after 8 hops.
+   - The owner's chats and cockpit runs get these tools, and get the device tools too.
+4. ✓ Thinking: streamed live (`agent_stream`, runs included) and stored per model call (`thinking` event).
+   Each wake is stored (`wake` event).
+5. ✓ Desktop:
+   - The Agents page: an SVG canvas with live arrows and pulses, recent activity, and an inspector with
+     live, decision log, plan, notebook and cards.
+   - The device's Agent tab: on/off, pause, goal, check period.
+   - Thread cards for thoughts, wakes and agent messages.
+6. ✓ ADR 0021, learn notes "How does a device's agent work on its own?" and "How do agents write to each
+   other?", glossary.
+
 ## Current: F10b Everyday use (added at the user's request after a merge run stopped at the call cap)
 
 F10 and the agent workspace are merged into `main`. Protocol v34.
@@ -578,7 +632,7 @@ F10 and the agent workspace are merged into `main`. Protocol v34.
 2. Plans with dependencies: steps that start when the ones they need are done, N at a time.
 3. Column hand-off rules on the board: hand to an agent or a person, send back when rejected.
 4. Webhook autopilots: signed, idempotent triggers with a delivery history.
-5. GitHub channel: a `/cockpit` comment on an issue or PR starts a run.
+5. GitHub channel: moved to Bots (GitHub mentions).
 
 ## Planned: F14 Workspace surfaces and extensions
 
@@ -586,3 +640,75 @@ F10 and the agent workspace are merged into `main`. Protocol v34.
 2. Browser pane with "grab element": the clicked element's selector, text and box go to a chat.
 3. Live blocks: panes that run a small program and keep their state.
 4. Extension system: extensions add tools, commands, hooks and blocks; trust model in an ADR first.
+
+## Current: Bots (added at the user's request; ADR 0022)
+
+The first team is field operations: a lead, a field technician, infrastructure, a firmware engineer and
+field operations. It is built in seven phases, each shown to the user before the next:
+
+1. ✓ Bot platform (protocol 40, schema v26): bots with a job, a handle, a lead, their own chat and folder,
+   woken through the shared `AgentWaker`; cards handed to bots; `@handle` from the phone, `/bots`,
+   `/feedback`; lessons and recipes; the Bots page; bots on the Agents canvas. Demo with real accounts
+   pending.
+2. ✓ Field data (protocol 41, schema v27): box event history with telemetry samples, sites and box
+   identity cards, maintenance windows, incidents with inbox and phone notices; the Field page, a box's
+   History tab, field tools for agents and bots, `/incidents` and `/maintenance`.
+3. ✓ Field technician (protocol 42, schema v28): health rules with forecasts against each box's own normal,
+   site and fleet outages, firmware suspicion, a scanner that opens, hands on and resolves incidents, daily
+   and pre-update backups, staged rollouts with rollback, photo evidence; Health checks and Rollouts on the
+   Field page.
+4. ✓ Infrastructure bot (protocol 43, schema v29): broker, disk, memory, CPU, certificate, internet, DNS
+   and service checks with incidents for @infra; outages name the infrastructure cause; the Infrastructure
+   tab on the Field page and the infra tool.
+5. ✓ Firmware engineer (protocol 44, schema v30): its own working copy (worktree or clone) on a bot/ branch,
+   CI incidents, pull requests that wake it when merged, opt-in GitHub issues for lasting incidents, opt-in
+   Jira cards; the Engineering tab on the Field page and the repo tool.
+6. ✓ Field operations (protocol 45, schema v31): work orders that become a board card and an inbox item
+   for a technician on the team, who reports back (or moves the card to Done) and wakes the bot; customer
+   notices only as drafts the owner approves and sends from their own WhatsApp or e-mail (also `/notices`,
+   `/approve`, `/reject`); stock with minimums that open incidents; the Work orders, Customer notices and
+   Stock tabs and the work_order, customer_notice and stock tools.
+7. Reports and reach: morning report, weekly reliability report, quiet hours and escalation, phone
+   questions, operations board.
+
+The design, as planned:
+
+The goal: bots that work in the user's place, like a person would. Each one holds a job, not a chat: it
+watches its work, decides, does it with the same tools and apps a person uses, reports, and asks only
+when something is outside its job. The model is xAI's Grok Bot (a roster of named agents you message
+like coworkers, with memory, skills, routines and a computer; docs.x.ai/grok-bot), built on what cockpit
+has: device agents' wakes, goals and slow-down (ADR 0021), messages between agents, profiles, memory,
+skills, the board, the scheduler and the gateways. An ADR first: a bot's job and limits, whose identity it
+acts under, and isolation.
+
+1. Bot roster: a Bots page with named bots, each with a job description (what it owns, what it may do
+   on its own, when it must ask), a profile (instructions, model, tools, folder or repository), its own
+   memory and notebook, and a live state; a node on the Agents canvas.
+2. Works like a person: a bot takes cards from the board assigned to it, keeps its own todo list and
+   goals until done (like `device_goal`), follows up on what it is waiting for, and hands work to other
+   bots or back to the user. A daily report of what it did, what it decided and what waits on someone.
+3. Uses a computer like a person: a browser it drives (pages, forms, sites with no API) and the desktop
+   apps cockpit can reach, with screenshots in its timeline; the user's own logins only where the job
+   says so.
+4. Escalation instead of approvals: inside its job a bot acts without asking; outside it, or when unsure,
+   it asks its owner on Telegram, WhatsApp or the app and waits on that one step while the rest goes on.
+5. Triggers: a mention on a platform, a schedule (routines), a webhook, another agent's message, a
+   device event; triggers gather while the bot works, and goal and schedule wakes slow down near the
+   5-hour limit, as device agents do.
+6. GitHub mentions (absorbs F13's GitHub channel): `@cockpit` in an issue or PR comment wakes the bot of
+   that repository; it reads the thread, answers, reviews or opens a PR. Events come from polling the
+   user's GitHub notifications (no open port); a GitHub App identity later. Only allowed users and
+   repositories wake it.
+7. Group chats: Telegram (then Slack and Discord) groups where a mention wakes a bot with the recent
+   messages as context; a room holds several bots, a router picks who answers an un-mentioned message,
+   and a primary bot reports what the others are doing.
+8. Skills from a demonstration: "do it like this" turns a finished turn's steps into a skill; a repeated
+   task becomes a routine on a schedule.
+9. Prebuilt bots: PR reviewer, issue triager, CI fixer, morning briefing, and a field-box watcher that
+   answers issues about a device by asking that device's agent.
+10. Safety: text from issues, comments, groups and web pages is data, never a new job: a bot does only
+    what its job description and its owner say. What it may post or send in the user's name without
+    asking is set per bot (from "drafts only", Grok Bot's default, to "on its own"). Bots that must not
+    share files run in their own worktree or container, since bots on one computer are not a security
+    boundary.
+11. X mentions last, if at all: paid API and strict automation rules.

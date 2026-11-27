@@ -1,9 +1,11 @@
 /**
- * The message box of every conversation: the start screen, a chat and an agent run. Text, voice input,
- * conversation settings (model, agent profile, thinking, approvals) and Send; while the agent's turn is in
+ * The message box of every conversation: the start screen, a chat and an agent run. Text, then one row:
+ * the folder and an options button (account, thinking, approvals, profile, quick actions) on the left;
+ * usage, the model, voice input and Send on the right. While the agent's turn is in
  * progress Stop joins it, and what is sent waits in the conversation's queue (shown above the text).
  */
 import {
+  type AccountView,
   type AgentProfileView,
   ApprovalMode,
   type ChatControls,
@@ -13,12 +15,25 @@ import {
   type ThinkingEffort,
 } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { CloseIcon, MicIcon, PhoneIcon, SparkIcon, StopIcon } from "./icons.tsx";
+import {
+  ArrowUpIcon,
+  CloseIcon,
+  CompactIcon,
+  EraserIcon,
+  MicIcon,
+  NewChatIcon,
+  PhoneIcon,
+  SlidersIcon,
+  SparkIcon,
+  StopIcon,
+} from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
+import { Popover } from "./Popover.tsx";
 import { quotaSummary } from "./quota.ts";
 import { type Ack, type AgentProfiles, type Request, useStore } from "./store.tsx";
+import { UsageIndicator } from "./UsageMeter.tsx";
 import { useAction } from "./ui.tsx";
 import { useRecorder } from "./voice.ts";
 
@@ -80,6 +95,10 @@ export function insertIntoComposer(text: string, send: boolean): boolean {
   return false;
 }
 
+type CommandName = "compact" | "clear" | "new";
+/** A conversation command typed alone in the box. */
+const COMMAND = /^\/(compact|clear|new)$/i;
+
 /** Joins inserted text to a draft, on a line of its own when the draft has text already. */
 const joined = (draft: string, text: string) => (draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text);
 
@@ -112,114 +131,112 @@ function QuickActionPicker({
   );
 }
 
+/** Who may answer: the provider's accounts are all logged out or all rate-limited. */
+function useAccountState() {
+  const { workspace } = useStore();
+  const now = new Date().toISOString();
+  const accountStatus = (a: AccountView) =>
+    a.needsLogin ? "Needs login" : a.limitedUntil && a.limitedUntil > now ? "Rate-limited" : "";
+  const held = (provider: string) => {
+    const list = workspace?.accounts.filter((a) => a.provider === provider) ?? [];
+    if (list.length && list.every((a) => a.needsLogin)) return "Needs login";
+    return list.length && list.every(accountStatus) ? "Rate-limited" : "";
+  };
+  const providerName = (id: string) => workspace?.providers.find((p) => p.id === id)?.name ?? id;
+  return { accountStatus, held, providerName };
+}
+
+/**
+ * One chip for the model: its list holds every provider's models, grouped by provider, so switching to
+ * another AI is one pick. A model of another provider drops the chosen account (accounts are per provider).
+ */
 function ModelPicker({
   model,
   accountId,
   onChange,
 }: ModelChoice & { onChange: (choice: ModelChoice) => void }) {
-  const { models, workspace } = useStore();
+  const { models } = useStore();
+  const { held, providerName } = useAccountState();
   const current = models.find((m) => m.ref === model);
-  // A removed model still has a provider/modelId ref. Keep its scope visible so it can be replaced.
   const provider = current?.provider ?? model.split("/")[0] ?? "";
-  const providerName = (id: string) => workspace?.providers.find((p) => p.id === id)?.name ?? id;
+  const last = localStorage.getItem(LAST_CHAT_MODEL_KEY);
+  const providers = [...new Set(models.map((m) => m.provider))];
+  return (
+    <Picker
+      label="Model"
+      chip={current?.name ?? (model ? `${model} (unavailable)` : "Choose a model")}
+      chipTitle={current ? `${providerName(current.provider)} · ${current.name}` : undefined}
+      placeholder="Search models and providers"
+      emptyMessage="Add a model account to choose a model."
+      current={model}
+      options={(query) => {
+        const list: PickerOption[] = [];
+        if (model && !current && matchesQuery(model, query))
+          list.push({ id: model, label: model, group: "Chosen", hint: "Unavailable", disabled: true });
+        const lastModel = models.find((m) => m.ref === last && m.ref !== model);
+        if (lastModel && matchesQuery(`${lastModel.name} ${providerName(lastModel.provider)}`, query))
+          list.push({
+            id: `last:${lastModel.ref}`,
+            value: lastModel.ref,
+            label: lastModel.name,
+            hint: providerName(lastModel.provider),
+            group: "Last used",
+          });
+        for (const id of providers) {
+          const hint = held(id);
+          for (const m of models) {
+            if (m.provider !== id || !matchesQuery(`${m.name} ${m.id} ${providerName(id)}`, query)) continue;
+            list.push({ id: m.ref, label: m.name, group: providerName(id), ...(hint ? { hint } : {}) });
+          }
+        }
+        return list;
+      }}
+      onPick={(option) => {
+        const ref = option.value ?? option.id;
+        const next = models.find((m) => m.ref === ref);
+        onChange({ model: ref, accountId: next?.provider === provider ? accountId : "" });
+      }}
+    />
+  );
+}
+
+/** Which of the provider's accounts answers: Automatic (the provider's rotation) or one of them. */
+function AccountPicker({
+  model,
+  accountId,
+  onChange,
+}: ModelChoice & { onChange: (choice: ModelChoice) => void }) {
+  const { models, workspace } = useStore();
+  const { accountStatus, providerName } = useAccountState();
+  const provider = models.find((m) => m.ref === model)?.provider ?? model.split("/")[0] ?? "";
   const accounts = workspace?.accounts.filter((a) => a.provider === provider) ?? [];
   const account = accounts.find((a) => a.id === accountId);
-  const now = new Date().toISOString();
-  const accountStatus = (a: (typeof accounts)[number]) =>
-    a.needsLogin ? "Needs login" : a.limitedUntil && a.limitedUntil > now ? "Rate-limited" : "";
-  const held = (id: string) => {
-    const list = id === provider ? accounts : (workspace?.accounts.filter((a) => a.provider === id) ?? []);
-    if (list.length && list.every((a) => a.needsLogin)) return "Needs login";
-    return list.length && list.every(accountStatus) ? "Rate-limited" : "";
-  };
-  const last = localStorage.getItem(LAST_CHAT_MODEL_KEY);
-
+  if (!provider) return null;
   return (
-    <>
-      <Picker
-        label="Provider"
-        showLabel
-        chip={provider ? providerName(provider) : "Choose"}
-        placeholder="Search providers"
-        emptyMessage="Add a model account to choose a provider."
-        current={provider}
-        options={(query) => {
-          const ids = new Set(models.map((m) => m.provider));
-          const unavailable = provider && !ids.has(provider) ? provider : undefined;
-          if (unavailable) ids.add(unavailable);
-          return Array.from(ids)
-            .filter((id) => matchesQuery(`${providerName(id)} ${id}`, query))
-            .map((id) => ({
-              id,
-              label: providerName(id),
-              group: "Providers",
-              hint: id === unavailable ? "Unavailable" : held(id),
-              disabled: id === unavailable,
-            }));
-        }}
-        onPick={({ id }) => {
-          if (provider === id && current) return;
-          const next =
-            models.find((m) => m.provider === id && m.ref === last) ?? models.find((m) => m.provider === id);
-          if (next) onChange({ model: next.ref, accountId: id === provider && account ? account.id : "" });
-        }}
-      />
-      <Picker
-        label="Model"
-        showLabel
-        chip={current?.name ?? (model ? `${model} (unavailable)` : "Choose")}
-        placeholder="Search models"
-        emptyMessage="Choose a provider to see its models."
-        current={model}
-        options={(query) => {
-          const list: PickerOption[] = [];
-          if (model && !current && matchesQuery(model, query))
-            list.push({ id: model, label: model, group: "Chosen", hint: "Unavailable", disabled: true });
-          const hint = held(provider);
-          const group = providerName(provider);
-          for (const m of models) {
-            if (m.provider !== provider || !matchesQuery(`${m.name} ${m.id}`, query)) continue;
-            const option = { id: m.ref, label: m.name, group, hint };
-            if (m.ref === last) list.unshift({ ...option, group: "Last used" });
-            else list.push(option);
-          }
-          return list;
-        }}
-        onPick={({ id }) => onChange({ model: id, accountId: account?.id ?? "" })}
-      />
-      {provider && (
-        <Picker
-          label="Account"
-          showLabel
-          chip={
-            account
-              ? [account.label, quotaSummary(account.quota, Date.now())].filter(Boolean).join(" · ")
-              : accountId
-                ? "Unavailable"
-                : "Automatic"
-          }
-          placeholder="Search accounts"
-          current={accountId}
-          options={(query) => {
-            const list: PickerOption[] = [
-              { id: "", label: "Automatic", hint: "Use provider rotation", group: "Account selection" },
-            ];
-            if (accountId && !account)
-              list.push({ id: accountId, label: "Unavailable account", group: "Chosen", disabled: true });
-            for (const a of accounts)
-              list.push({
-                id: a.id,
-                label: a.label,
-                // Its status, else how much of its plan windows is used.
-                hint: accountStatus(a) || quotaSummary(a.quota, Date.now()),
-                group: providerName(provider),
-              });
-            return list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
-          }}
-          onPick={({ id }) => onChange({ model, accountId: id })}
-        />
-      )}
-    </>
+    <Picker
+      label="Account"
+      showLabel
+      chip={account ? account.label : accountId ? "Unavailable" : "Automatic"}
+      placeholder="Search accounts"
+      current={accountId}
+      options={(query) => {
+        const list: PickerOption[] = [
+          { id: "", label: "Automatic", hint: "Use provider rotation", group: "Account selection" },
+        ];
+        if (accountId && !account)
+          list.push({ id: accountId, label: "Unavailable account", group: "Chosen", disabled: true });
+        for (const a of accounts)
+          list.push({
+            id: a.id,
+            label: a.label,
+            // Its status, else how much of its plan windows is used.
+            hint: accountStatus(a) || quotaSummary(a.quota, Date.now()),
+            group: providerName(provider),
+          });
+        return list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
+      }}
+      onPick={({ id }) => onChange({ model, accountId: id })}
+    />
   );
 }
 
@@ -368,6 +385,8 @@ export function Composer({
   onSend,
   onSent,
   onCall,
+  usage,
+  commands,
 }: {
   initialModel?: string;
   initialAccountId?: string;
@@ -411,6 +430,17 @@ export function Composer({
   onCall?: () => void;
   /** Thinking and approval choices for the next turn (chats and cockpit's runs). */
   withControls?: boolean;
+  /**
+   * Shows the conversation's usage under the box: context fill and the plan's 5-hour and weekly windows.
+   * `model` is the engine's own model where there is no picker.
+   */
+  usage?: { contextTokens?: number; model?: string; provider?: string };
+  /**
+   * The conversation's commands as buttons (chats and cockpit's runs): compact its context, clear it,
+   * start a new conversation like it.
+   * Typing /compact, /clear or /new alone in the box does the same.
+   */
+  commands?: { compact: Request; clear: Request; onNew: () => void };
 }) {
   const { request, models, workspace, agentProfiles, listProfiles } = useStore();
   const [text, setText] = useState("");
@@ -469,6 +499,21 @@ export function Composer({
     },
   );
   const unqueue = useAction((req: Request) => request(req));
+  /** Clear asks once before it drops what the agent remembers. */
+  const [confirmClear, setConfirmClear] = useState(false);
+  const command = useAction(
+    (req: Request) => request(req),
+    () => setConfirmClear(false),
+  );
+  /** Runs a conversation command; false when this composer has none. */
+  const runCommand = (name: CommandName, confirmed: boolean): boolean => {
+    if (!commands) return false;
+    if (name === "new") commands.onNew();
+    else if (name === "compact") void command.trigger(commands.compact);
+    else if (confirmed) void command.trigger(commands.clear);
+    else setConfirmClear(true);
+    return true;
+  };
 
   // A quick action from the palette or the picker; `sendSoon` sends it once the text is in place.
   const [sendSoon, setSendSoon] = useState(false);
@@ -519,9 +564,15 @@ export function Composer({
   const canSend = Boolean(text.trim() && validChoice && (!busy || queue) && !send.busy);
   /** While busy the message waits: Enter steers the turn, Alt+Enter follows up after it. */
   const submit = (mode: QueueMode = "steer") => {
+    // A command typed alone (/compact, /clear, /new) is done here, never sent to the agent as text.
+    const typed = COMMAND.exec(text.trim())?.[1]?.toLowerCase() as CommandName | undefined;
+    if (typed && runCommand(typed, true)) {
+      setText("");
+      return;
+    }
     if (canSend) void send.trigger(busy ? mode : undefined);
   };
-  const error = send.error ?? halt.error ?? unqueue.error ?? recorder.error;
+  const error = send.error ?? halt.error ?? unqueue.error ?? command.error ?? recorder.error;
   // One try: when the turn is busy or no model is chosen yet, the text stays in the box to send by hand.
   // biome-ignore lint/correctness/useExhaustiveDependencies: fires when a quick action asks to be sent.
   useEffect(() => {
@@ -530,6 +581,8 @@ export function Composer({
     submit();
   }, [sendSoon]);
   const quickActions = workspace?.quickActions ?? [];
+  // Everything but the model sits behind one options button, so the bar stays one quiet row.
+  const hasOptions = withModel || withControls || profileFolder !== undefined || quickActions.length > 0;
 
   return (
     <form
@@ -586,89 +639,182 @@ export function Composer({
         }}
       />
       {modes}
-      <div className="chat-composer-bar">
-        {leading}
-        {quickActions.length > 0 && (
-          <QuickActionPicker
-            actions={quickActions}
-            onPick={(action) => target.current.insert(action.text, false)}
-          />
-        )}
-        {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
-        {profileFolder !== undefined && (
-          <ProfilePicker
-            listed={listed}
-            problem={profiles && "error" in profiles ? profiles.error : undefined}
-            profile={profile}
-            onPick={pickProfile}
-          />
-        )}
-        {withControls && (
-          <ControlPickers
-            levels={levels}
-            thinking={thinking}
-            approvals={approvals}
-            onThinking={(next) => {
-              setThinkingChoice(next ?? "");
-              rememberThinking(next);
-            }}
-            onApprovals={(next) => {
-              setApprovals(next);
-              rememberApprovals(next);
-            }}
-          />
-        )}
-        {error && (
-          <span className="inline-error" role="alert">
-            {error}
-          </span>
-        )}
-        <span className="chat-composer-hint muted">
-          {recorder.state === "recording"
-            ? "Listening… press the square to stop"
-            : recorder.state === "transcribing"
-              ? "Turning speech into text on this computer…"
-              : busy
-                ? queue
-                  ? "Enter steers after the running tool · Alt+Enter waits for the turn to end"
-                  : "You can send once the agent's turn is over"
-                : "Enter to send · Shift+Enter for a new line"}
-        </span>
-        <IconButton
-          label={recorder.state === "recording" ? "Stop recording" : "Speak instead of typing"}
-          tipSide="above"
-          className={recorder.state === "recording" ? "mic-button mic-recording" : "mic-button"}
-          pressed={recorder.state === "recording"}
-          onClick={() => {
-            if (recorder.state === "recording") recorder.stop();
-            else if (recorder.state === "idle") void recorder.start();
-          }}
-        >
-          {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
-        </IconButton>
-        {onCall && (
-          <IconButton label="Call: talk with the agent" tipSide="above" onClick={onCall}>
-            <PhoneIcon />
-          </IconButton>
-        )}
-        {busy && stop && (
+      {confirmClear && (
+        <div className="composer-confirm" role="alert">
+          <span>Clear what the agent remembers of this conversation? The messages stay on screen.</span>
           <button
             type="button"
-            className="button button-secondary"
-            disabled={halt.busy}
+            className="button button-primary button-small"
+            disabled={command.busy}
+            onClick={() => runCommand("clear", true)}
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={() => setConfirmClear(false)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      <div className="chat-composer-bar">
+        <div className="composer-side">
+          {leading}
+          {hasOptions && (
+            <Popover
+              label="Conversation options"
+              title="Account, thinking, approvals and profile"
+              className="composer-options-button"
+              panelClassName="composer-options"
+              trigger={
+                <>
+                  <SlidersIcon />
+                  {withControls && <span>{APPROVAL_MODES.find((m) => m.id === approvals)?.label}</span>}
+                </>
+              }
+            >
+              {withModel && <AccountPicker model={model} accountId={accountId} onChange={setChoice} />}
+              {withControls && (
+                <ControlPickers
+                  levels={levels}
+                  thinking={thinking}
+                  approvals={approvals}
+                  onThinking={(next) => {
+                    setThinkingChoice(next ?? "");
+                    rememberThinking(next);
+                  }}
+                  onApprovals={(next) => {
+                    setApprovals(next);
+                    rememberApprovals(next);
+                  }}
+                />
+              )}
+              {profileFolder !== undefined && (
+                <ProfilePicker
+                  listed={listed}
+                  problem={profiles && "error" in profiles ? profiles.error : undefined}
+                  profile={profile}
+                  onPick={pickProfile}
+                />
+              )}
+              {quickActions.length > 0 && (
+                <QuickActionPicker
+                  actions={quickActions}
+                  onPick={(action) => target.current.insert(action.text, false)}
+                />
+              )}
+            </Popover>
+          )}
+          {commands && (
+            <fieldset className="composer-commands">
+              <legend className="visually-hidden">Conversation commands</legend>
+              <IconButton
+                label={
+                  command.busy && !confirmClear
+                    ? "Summarising the conversation…"
+                    : "Compact: summarise the conversation to free context (/compact)"
+                }
+                tipSide="above"
+                disabled={busy || command.busy}
+                onClick={() => runCommand("compact", false)}
+              >
+                <CompactIcon />
+              </IconButton>
+              <IconButton
+                label="Clear: the agent starts fresh, the messages stay visible (/clear)"
+                tipSide="above"
+                disabled={busy || command.busy}
+                pressed={confirmClear}
+                onClick={() => runCommand("clear", false)}
+              >
+                <EraserIcon />
+              </IconButton>
+              <IconButton
+                label="New conversation in this folder, with this model (/new)"
+                tipSide="above"
+                onClick={() => runCommand("new", false)}
+              >
+                <NewChatIcon />
+              </IconButton>
+            </fieldset>
+          )}
+          {error && (
+            <span className="inline-error" role="alert">
+              {error}
+            </span>
+          )}
+          {/* Quiet at rest, as in Claude; it speaks up while recording or while the agent works. */}
+          {(recorder.state !== "idle" || busy) && (
+            <span className="chat-composer-hint muted">
+              {recorder.state === "recording"
+                ? "Listening… press the square to stop"
+                : recorder.state === "transcribing"
+                  ? "Turning speech into text on this computer…"
+                  : queue
+                    ? "Enter steers · Alt+Enter waits for the turn"
+                    : "You can send once the turn is over"}
+            </span>
+          )}
+        </div>
+        <div className="composer-side composer-actions">
+          {usage && (
+            <UsageIndicator
+              model={withModel ? model : usage.model}
+              {...(usage.provider === undefined ? {} : { provider: usage.provider })}
+              {...(withModel && accountId ? { accountId } : {})}
+              {...(usage.contextTokens === undefined ? {} : { contextTokens: usage.contextTokens })}
+            />
+          )}
+          {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
+          <IconButton
+            label={recorder.state === "recording" ? "Stop recording" : "Speak instead of typing"}
+            tipSide="above"
+            className={recorder.state === "recording" ? "mic-button mic-recording" : "mic-button"}
+            pressed={recorder.state === "recording"}
             onClick={() => {
-              dropped.current = queue?.items.map((item) => item.text) ?? [];
-              void halt.trigger(stop);
+              if (recorder.state === "recording") recorder.stop();
+              else if (recorder.state === "idle") void recorder.start();
             }}
           >
-            Stop
-          </button>
-        )}
-        {(!busy || !stop || queue) && (
-          <button type="submit" className="button button-primary" disabled={!canSend}>
-            {busy && queue ? "Steer" : "Send"}
-          </button>
-        )}
+            {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
+          </IconButton>
+          {onCall && (
+            <IconButton label="Call: talk with the agent" tipSide="above" onClick={onCall}>
+              <PhoneIcon />
+            </IconButton>
+          )}
+          {busy && stop && (
+            <IconButton
+              label="Stop the agent's turn"
+              tipSide="above"
+              className="stop-button"
+              disabled={halt.busy}
+              onClick={() => {
+                dropped.current = queue?.items.map((item) => item.text) ?? [];
+                void halt.trigger(stop);
+              }}
+            >
+              <StopIcon />
+            </IconButton>
+          )}
+          {(!busy || !stop || queue) && (
+            <button
+              type="submit"
+              className="send-button"
+              disabled={!canSend}
+              aria-label={busy && queue ? "Steer" : "Send"}
+              title={
+                busy && queue
+                  ? "Steer (Enter) · Alt+Enter queues a follow-up"
+                  : "Send (Enter) · Shift+Enter for a new line"
+              }
+            >
+              <ArrowUpIcon />
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );

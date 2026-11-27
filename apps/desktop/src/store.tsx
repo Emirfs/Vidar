@@ -8,6 +8,7 @@ import {
   type ModelView,
   PROTOCOL_VERSION,
   parseFrame,
+  type RunEvent,
   ServiceMessage,
   type ServiceStatus,
   type StoredRunEvent,
@@ -51,6 +52,11 @@ export interface ServiceStore {
   logins: ReadonlyMap<string, LoginState>;
   /** The last ledger report this window asked for (`ledger_query`). */
   ledger?: LedgerReport;
+  /**
+   * What each agent is writing and thinking right now (`agent_stream`), by `chat:<id>` or `run:<id>`: the
+   * current model call's text so far, kept until a stored message or thinking event replaces it.
+   */
+  streams: ReadonlyMap<string, AgentStreamText>;
   /** Recent events of each ESP device since this window connected, newest last (heartbeats included). */
   deviceEvents: ReadonlyMap<string, readonly DeviceEvent[]>;
   /** The latest `agent_profiles` answer for each folder this window asked about, by canonical folder. */
@@ -69,6 +75,29 @@ export interface ServiceStore {
   /** Hears this window's call events (audio, transcripts) as they arrive; they are not kept. Returns the unsubscribe. */
   onCallEvent(listener: (message: CallEventMessage) => void): () => void;
 }
+
+/** An agent's live text in its current model call. */
+export interface AgentStreamText {
+  thinking: string;
+  text: string;
+  /** When the last piece arrived (ms). */
+  at?: number;
+}
+
+/** How much of a live stream is kept: enough to read along, not a transcript. */
+const STREAM_LIMIT = 6_000;
+
+/** A stored answer or thinking ends the live text it was streamed from. */
+/** The map without one agent's live text. */
+const clearStream = (map: ReadonlyMap<string, AgentStreamText>, key: string) => {
+  if (!map.has(key)) return map;
+  const next = new Map(map);
+  next.delete(key);
+  return next;
+};
+
+const endsStream = (event: RunEvent | undefined): boolean =>
+  event?.kind === "thinking" || event?.kind === "message" || event?.kind === "status";
 
 export interface LoginState {
   events: readonly LoginEvent[];
@@ -121,6 +150,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
   const [ledger, setLedger] = useState<LedgerReport>();
   const [deviceEvents, setDeviceEvents] = useState<ReadonlyMap<string, readonly DeviceEvent[]>>(new Map());
+  const [streams, setStreams] = useState<ReadonlyMap<string, AgentStreamText>>(new Map());
   const [agentProfiles, setAgentProfiles] = useState<ReadonlyMap<string, AgentProfiles>>(new Map());
   const [generation, setGeneration] = useState(0);
 
@@ -195,6 +225,10 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             setEvents((map) =>
               new Map(map).set(message.runId, mergeBySeq<StoredRunEvent>(map.get(message.runId), [message])),
             );
+            if (endsStream(message.event) && message.event.kind !== "status")
+              setStreams((map) => clearStream(map, `run:${message.runId}`));
+            else if (message.event.kind === "status" && message.event.status !== "working")
+              setStreams((map) => clearStream(map, `run:${message.runId}`));
             break;
           case "run_raw":
             setRaw((map) => {
@@ -252,6 +286,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
               next.delete(chatId);
               return next;
             });
+            if (message.message.role === "assistant" || endsStream(message.message.event))
+              setStreams((map) => clearStream(map, `chat:${chatId}`));
             break;
           }
           case "chat_delta":
@@ -276,6 +312,19 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
           case "call_event":
             for (const listener of callListeners.current) listener(message);
             break;
+          case "agent_stream": {
+            const streamKey = `${message.target.kind}:${message.target.id}`;
+            const { stream, text } = message;
+            setStreams((map) => {
+              const current = map.get(streamKey) ?? { thinking: "", text: "" };
+              return new Map(map).set(streamKey, {
+                ...current,
+                [stream]: (current[stream] + text).slice(-STREAM_LIMIT),
+                at: Date.now(),
+              });
+            });
+            break;
+          }
           case "device_event":
             setDeviceEvents((map) =>
               new Map(map).set(message.deviceId, [
@@ -388,6 +437,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         logins,
         ledger,
         deviceEvents,
+        streams,
         agentProfiles,
         listProfiles,
         request,

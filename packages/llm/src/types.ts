@@ -153,6 +153,8 @@ export interface Llm {
   remove(accountId: string): Promise<void>;
   /** Moves an account among its provider's accounts (0 = first). */
   reorder(accountId: string, position: number): void;
+  /** Gives an account another name; its key, login and order stay. */
+  rename(accountId: string, label: string): void;
   setRotation(provider: string, mode: RotationMode): void;
   rotation(provider: string): RotationMode;
   /** Sets or clears `provider`'s fallback model; refuses a malformed reference or one of the same provider. */

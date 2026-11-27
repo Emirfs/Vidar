@@ -101,8 +101,111 @@ export const DeviceSummary = z.object({
   telegramTopic: z.boolean(),
   /** A firmware update running now, or the last one, kept in memory only. */
   job: DeviceJob.optional(),
+  /** Its own agent, which works on its own (ADR 0021); off until the owner turns it on. */
+  agent: z.lazy(() => DeviceAgentView),
+  /** The device notebook's revision (0: empty); a change means `device_notes_read` has news. */
+  notesRevision: z.number().int().nonnegative(),
+  /** How many protocol cards the device's agent keeps, and their revision for re-reading. */
+  protocolCards: z.number().int().nonnegative(),
+  cardsRevision: z.number().int().nonnegative(),
 });
 export type DeviceSummary = z.infer<typeof DeviceSummary>;
+
+/**
+ * What a device's agent is doing. `listening`: on and idle, waiting for a board event, its goal's next
+ * step, its periodic check or a message · `thinking`/`acting`: in a turn (acting while a tool runs) ·
+ * `waiting`: a question for the user · `paused` · `slowed`: the plan's 5-hour window is above 80 %, so
+ * goal steps and checks wait until `slowedUntil` (events and messages still wake it) · `offline`: the
+ * board is offline, so goal steps and checks wait until it comes back (its `online` event wakes it) · `off`.
+ */
+export const DeviceAgentState = z.enum([
+  "off",
+  "listening",
+  "thinking",
+  "acting",
+  "waiting",
+  "paused",
+  "slowed",
+  "offline",
+]);
+export type DeviceAgentState = z.infer<typeof DeviceAgentState>;
+
+export const DeviceAgentView = z.object({
+  enabled: z.boolean(),
+  paused: z.boolean(),
+  state: DeviceAgentState,
+  /** What it works on until it says it is done (`device_goal`). */
+  goal: z.string().optional(),
+  goalState: z.enum(["active", "done"]).optional(),
+  /** Its own words when it finished the goal. */
+  goalSummary: z.string().optional(),
+  /** Minutes between periodic checks; none when absent. */
+  intervalMinutes: z.number().int().positive().optional(),
+  slowedUntil: z.iso.datetime().optional(),
+  /** The agent asked to wait (`device_goal` wait): the next goal step is not before this. */
+  waitUntil: z.iso.datetime().optional(),
+  lastWakeAt: z.iso.datetime().optional(),
+  /** Why it woke last. */
+  lastTrigger: z.enum(["event", "goal", "interval", "agent"]).optional(),
+  /** Triggers that arrived while it worked; they reach it together once its turn ends. */
+  pending: z.number().int().nonnegative(),
+});
+export type DeviceAgentView = z.infer<typeof DeviceAgentView>;
+
+/** One protocol the device's agent worked out (an air conditioner's RF frames, a bus): what it knows so far. */
+export const ProtocolCard = z.object({
+  id: z.string(),
+  deviceId: z.string(),
+  title: z.string().min(1).max(200),
+  /** rf, ir, bus, uart, … */
+  medium: z.string().max(40).optional(),
+  brand: z.string().max(80).optional(),
+  model: z.string().max(80).optional(),
+  frequency: z.string().max(80).optional(),
+  encoding: z.string().max(400).optional(),
+  /** The frame layout: fields, lengths, order. */
+  layout: z.string().max(4000).optional(),
+  checksum: z.string().max(400).optional(),
+  /** Captured frames, as hex or the board's own text. */
+  examples: z.array(z.string().max(1000)).max(50),
+  confidence: z.enum(["guess", "partial", "confirmed"]),
+  notes: z.string().max(8000).optional(),
+  updatedAt: z.iso.datetime(),
+});
+export type ProtocolCard = z.infer<typeof ProtocolCard>;
+
+/** The device notebook: one living Markdown document its agent keeps, with its last versions. */
+export const DeviceNotes = z.object({
+  deviceId: z.string(),
+  text: z.string(),
+  revision: z.number().int().nonnegative(),
+  updatedAt: z.iso.datetime().optional(),
+  /** Earlier revisions, newest first (their text with `device_notes_read` and `revision`). */
+  versions: z.array(z.object({ revision: z.number().int().positive(), at: z.iso.datetime() })),
+});
+export type DeviceNotes = z.infer<typeof DeviceNotes>;
+
+/** The longest device notebook the service keeps. */
+export const DEVICE_NOTES_CHARS = 200_000;
+
+/**
+ * Turns a device's agent on or off, pauses it, sets or clears its goal (`null` clears; a new goal starts at
+ * once) and its periodic check (`null`: none). Owner only.
+ */
+export const DeviceAgentSet = request("device_agent_set", {
+  deviceId: z.string(),
+  enabled: z.boolean().optional(),
+  paused: z.boolean().optional(),
+  goal: z.string().trim().min(1).max(4000).nullable().optional(),
+  intervalMinutes: z.number().int().min(1).max(10_080).nullable().optional(),
+});
+/** The device notebook; with `revision`, that earlier version's text. The ack's `deviceNotes`. */
+export const DeviceNotesRead = request("device_notes_read", {
+  deviceId: z.string(),
+  revision: z.number().int().positive().optional(),
+});
+/** The device's protocol cards, newest first. The ack's `protocolCards`. */
+export const ProtocolCardList = request("protocol_card_list", { deviceId: z.string() });
 
 /** One MQTT broker connection: connected only while at least one device is configured. */
 export const DeviceBrokerView = z.object({

@@ -1,0 +1,745 @@
+/**
+ * Bots (ADR 0022): named agents that work in the user's place. Each bot holds a job and works in its own
+ * chat, in its own folder, woken by the service (`AgentWaker`): a board card handed to it, a message from
+ * the user's phone, another agent, its periodic check, its goal. Its turns run in YOLO, like a person who
+ * does their job without asking for every step; its job says when it must ask. What the user teaches it
+ * (lessons) and the recipes it saves from finished work (skills in its folder) shape its next turns.
+ */
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type BotAccess, type BotCard, frontMatter } from "@cockpit/harness";
+import {
+  type AccountView,
+  type Bot,
+  type BotDraft,
+  type BotLesson,
+  type BotRole,
+  type BotSkill,
+  type BotState,
+  type BotView,
+  type Incident,
+  OWNER_USER_ID,
+  type RunEvent,
+  type RunStatus,
+  type Task,
+  type TaskStatus,
+  type TaskView,
+  type WakeTrigger,
+} from "@cockpit/protocol";
+import { AgentWaker } from "./agent-waker.ts";
+import { FIELD_OPS_TEAM } from "./bot-teams.ts";
+import type { BotRow, ServiceDatabase } from "./db.ts";
+import type { NewInboxItem } from "./inbox.ts";
+import { RequestError } from "./runs.ts";
+
+type PlanQuota = NonNullable<AccountView["quota"]>;
+
+const TRIGGER_TITLE: Partial<Record<WakeTrigger, string>> = {
+  agent: "Message",
+  card: "Card handed over",
+  phone: "Message from your phone",
+  interval: "Periodic check",
+  goal: "Goal",
+  finding: "Health check",
+  schedule: "Routine",
+  github: "GitHub",
+};
+/** Wakes that wait while the plan window is nearly spent: the bot's own initiative, not someone asking. */
+const SLOW_TRIGGERS: ReadonlySet<WakeTrigger> = new Set(["goal", "interval"]);
+const CHECK_TEXT =
+  "Look over your job: what you own, your open cards, anything you wait on. Act where something needs it; say only what is new.";
+/** A card description keeps at most this much; the oldest notes go first. */
+const DESCRIPTION_CHARS = 20_000;
+const ROLE_LABEL: Record<BotRole, string> = {
+  lead: "team lead",
+  technician: "field technician",
+  infra: "infrastructure",
+  engineer: "firmware and software engineer",
+  field_ops: "field operations",
+  custom: "teammate",
+};
+const STATUS_ORDER: Record<TaskStatus, number> = { in_progress: 0, todo: 1, review: 2, backlog: 3, done: 4 };
+const PRIORITY_ORDER = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
+
+export interface BotDeps {
+  db: ServiceDatabase;
+  /** Bots' own folders live under `<dataDir>/bots`. */
+  dataDir: string;
+  chats: {
+    create(params: {
+      model: string;
+      accountId?: string;
+      cwd?: string;
+      title: string;
+      forward?: boolean;
+    }): string;
+    send(params: {
+      chatId: string;
+      text: string;
+      model?: string;
+      accountId?: string;
+      cwd?: string;
+      controls?: { approvals: "always-ask" | "write" | "yolo" };
+    }): Promise<void>;
+    record(chatId: string, event: RunEvent): void;
+    statusOf(chatId: string): RunStatus | undefined;
+    exists(chatId: string): boolean;
+  };
+  tasks: {
+    views(): TaskView[];
+    set(task: Task): void;
+    move(taskId: string, status: TaskStatus): void;
+    isJira(taskId: string): boolean;
+  };
+  inbox: { add(item: NewInboxItem, userId: string): void };
+  quotaOf(chatId: string): PlanQuota | undefined;
+  changed(): void;
+  now?: () => number;
+  goalStepMs?: number;
+}
+
+export class BotManager {
+  readonly #rows = new Map<string, BotRow>();
+  readonly #skills = new Map<string, { name: string; description: string }[]>();
+  readonly #waker: AgentWaker;
+  readonly #now: () => number;
+  /** The field (phase 2): open incidents a bot holds, and a picture of the field for every bot's prompt. */
+  field?: { assigned(botId: string): Incident[]; context(): string };
+
+  constructor(private readonly deps: BotDeps) {
+    this.#now = deps.now ?? Date.now;
+    this.#waker = new AgentWaker({
+      chats: {
+        // Every wake carries the bot's model, account and folder: changing them takes effect on the next.
+        send: (params) => {
+          const row = this.#byChat(params.chatId);
+          return deps.chats.send({
+            ...params,
+            ...(row
+              ? { model: row.bot.model, accountId: row.bot.accountId ?? "", cwd: row.bot.workspace }
+              : {}),
+          });
+        },
+        record: deps.chats.record,
+        statusOf: deps.chats.statusOf,
+      },
+      target: (id) => {
+        const bot = this.#rows.get(id)?.bot;
+        if (!bot) return undefined;
+        return {
+          enabled: bot.enabled,
+          paused: bot.paused,
+          ...(bot.goalState === "active" && bot.goal ? { goal: bot.goal } : {}),
+        };
+      },
+      chatOf: (id) => Promise.resolve(this.chatOf(id)),
+      quotaOf: deps.quotaOf,
+      title: (trigger) => TRIGGER_TITLE[trigger] ?? trigger,
+      slow: SLOW_TRIGGERS,
+      goalReminder: (goal) =>
+        `\n\nYour goal, until it is done: ${goal}\nWhen it is done (or cannot be done), call bot_goal with a summary; until then you go on after each turn.`,
+      changed: deps.changed,
+      ...(deps.now ? { now: deps.now } : {}),
+      ...(deps.goalStepMs !== undefined ? { goalStepMs: deps.goalStepMs } : {}),
+    });
+  }
+
+  /** Loads the bots and starts their checks; a goal in progress goes on. */
+  start(): void {
+    for (const row of this.deps.db.listBots()) this.#rows.set(row.bot.id, row);
+    for (const row of this.#rows.values()) {
+      this.#loadSkills(row.bot);
+      this.#arm(row.bot);
+      if (row.bot.enabled && !row.bot.paused && row.bot.goalState === "active")
+        this.#waker.scheduleGoal(row.bot.id);
+    }
+  }
+
+  stop(): void {
+    this.#waker.stop();
+  }
+
+  // Lookup.
+
+  #require(id: string): BotRow {
+    const row = this.#rows.get(id);
+    if (!row) throw new RequestError("This bot was removed.");
+    return row;
+  }
+
+  #byChat(chatId: string): BotRow | undefined {
+    for (const row of this.#rows.values()) if (row.chatId === chatId) return row;
+    return undefined;
+  }
+
+  /** The bot whose chat this is, if any. */
+  botOfChat(chatId: string): Bot | undefined {
+    return this.#byChat(chatId)?.bot;
+  }
+
+  byHandle(handle: string): Bot | undefined {
+    const wanted = handle.replace(/^@/, "").toLowerCase();
+    for (const row of this.#rows.values()) if (row.bot.handle === wanted) return row.bot;
+    return undefined;
+  }
+
+  /** The bot's chat, made again when it was deleted. */
+  chatOf(id: string): string {
+    const row = this.#require(id);
+    if (row.chatId && this.deps.chats.exists(row.chatId)) return row.chatId;
+    const { bot } = row;
+    const chatId = this.deps.chats.create({
+      model: bot.model,
+      ...(bot.accountId ? { accountId: bot.accountId } : {}),
+      cwd: bot.workspace,
+      title: `🤖 ${bot.name}`,
+      forward: false,
+    });
+    row.chatId = chatId;
+    this.deps.db.saveBot(row);
+    return chatId;
+  }
+
+  // Settings.
+
+  #save(row: BotRow): void {
+    row.bot = { ...row.bot, updatedAt: new Date(this.#now()).toISOString() };
+    this.#rows.set(row.bot.id, row);
+    this.deps.db.saveBot(row);
+    this.deps.changed();
+  }
+
+  #checkHandle(handle: string, self?: string): void {
+    const taken = this.byHandle(handle);
+    if (taken && taken.id !== self) throw new RequestError(`@${handle} is taken by ${taken.name}.`);
+  }
+
+  #checkLead(leadId: string, self?: string): void {
+    if (leadId === self) throw new RequestError("A bot cannot lead itself.");
+    if (!this.#rows.has(leadId)) throw new RequestError("That lead bot was removed.");
+    // A lead's chain must not come back to this bot.
+    for (let at: string | undefined = leadId; at; at = this.#rows.get(at)?.bot.leadId)
+      if (at === self) throw new RequestError("That would make the bots lead each other in a circle.");
+  }
+
+  /** `bot_create`: a new bot, off, with its folder and chat. Returns its id. */
+  create(draft: BotDraft): string {
+    this.#checkHandle(draft.handle);
+    if (draft.leadId) this.#checkLead(draft.leadId);
+    const id = crypto.randomUUID();
+    const workspace = draft.workspace ?? join(this.deps.dataDir, "bots", draft.handle);
+    mkdirSync(workspace, { recursive: true });
+    const now = new Date(this.#now()).toISOString();
+    const bot: Bot = {
+      id,
+      name: draft.name,
+      handle: draft.handle,
+      role: draft.role,
+      job: draft.job,
+      instructions: draft.instructions,
+      model: draft.model,
+      ...(draft.accountId ? { accountId: draft.accountId } : {}),
+      workspace,
+      enabled: false,
+      paused: false,
+      ...(draft.leadId ? { leadId: draft.leadId } : {}),
+      ...(draft.intervalMinutes ? { intervalMinutes: draft.intervalMinutes } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const row: BotRow = { bot };
+    this.#rows.set(id, row);
+    this.deps.db.saveBot(row);
+    this.#loadSkills(bot);
+    this.chatOf(id);
+    this.deps.changed();
+    return id;
+  }
+
+  /** `bot_team_create`: the field operations team, all off. Returns the lead's id. */
+  createTeam(model: string, accountId?: string): string {
+    const taken = FIELD_OPS_TEAM.filter((member) => this.byHandle(member.handle));
+    if (taken.length > 0)
+      throw new RequestError(
+        `Bots called ${taken.map((m) => `@${m.handle}`).join(", ")} exist already; remove or rename them first.`,
+      );
+    let leadId: string | undefined;
+    for (const member of FIELD_OPS_TEAM) {
+      const id = this.create({
+        name: member.name,
+        handle: member.handle,
+        role: member.role,
+        job: member.job,
+        instructions: "",
+        model,
+        ...(accountId ? { accountId } : {}),
+        ...(member.lead || leadId === undefined ? {} : { leadId }),
+      });
+      if (member.lead) leadId = id;
+    }
+    return leadId as string;
+  }
+
+  /** `bot_set`. Turning a bot on delivers the cards waiting for it; a new goal wakes it. */
+  set(params: {
+    botId: string;
+    name?: string;
+    handle?: string;
+    job?: string;
+    instructions?: string;
+    model?: string;
+    accountId?: string;
+    workspace?: string;
+    enabled?: boolean;
+    paused?: boolean;
+    leadId?: string | null;
+    intervalMinutes?: number | null;
+    goal?: string | null;
+  }): void {
+    const row = this.#require(params.botId);
+    const bot: Bot = { ...row.bot };
+    const wasOn = bot.enabled && !bot.paused;
+    if (params.handle !== undefined && params.handle !== bot.handle) {
+      this.#checkHandle(params.handle, bot.id);
+      bot.handle = params.handle;
+    }
+    if (params.leadId === null) delete bot.leadId;
+    else if (params.leadId !== undefined) {
+      this.#checkLead(params.leadId, bot.id);
+      bot.leadId = params.leadId;
+    }
+    if (params.workspace !== undefined && params.workspace !== bot.workspace) {
+      mkdirSync(params.workspace, { recursive: true });
+      bot.workspace = params.workspace;
+    }
+    for (const key of ["name", "job", "instructions", "model", "enabled", "paused"] as const)
+      if (params[key] !== undefined) Object.assign(bot, { [key]: params[key] });
+    if (params.accountId !== undefined) {
+      if (params.accountId) bot.accountId = params.accountId;
+      else delete bot.accountId;
+    }
+    if (params.intervalMinutes === null) delete bot.intervalMinutes;
+    else if (params.intervalMinutes !== undefined) bot.intervalMinutes = params.intervalMinutes;
+    const newGoal = typeof params.goal === "string" && params.goal !== bot.goal;
+    if (params.goal === null) {
+      delete bot.goal;
+      delete bot.goalState;
+      delete bot.goalSummary;
+    } else if (typeof params.goal === "string") {
+      bot.goal = params.goal;
+      bot.goalState = "active";
+      delete bot.goalSummary;
+      this.#waker.clearGoal(bot.id);
+      // Giving a goal is asking the bot to work: it turns on.
+      if (params.enabled === undefined) bot.enabled = true;
+    }
+    row.bot = bot;
+    this.#save(row);
+    if (params.workspace !== undefined) this.#loadSkills(bot);
+    this.#arm(bot);
+    if (!bot.enabled || bot.paused) {
+      this.#waker.hold(bot.id);
+      return;
+    }
+    if (newGoal && bot.goal) void this.#waker.wake(bot.id, "goal", `New goal: ${bot.goal}`);
+    else if (!wasOn) {
+      // Turned on or unpaused: cards that waited for it, then what was gathered, then its goal.
+      for (const card of this.cards(bot.id).filter((c) => c.status === "todo"))
+        void this.#waker.wake(bot.id, "card", cardText(card));
+      for (const incident of this.field?.assigned(bot.id) ?? [])
+        void this.#waker.wake(bot.id, "finding", incidentText(incident));
+      this.#waker.resume(bot.id);
+    }
+  }
+
+  /** `bot_remove`: its chat stays readable; its cards and team members are let go. */
+  remove(botId: string): void {
+    const row = this.#require(botId);
+    this.#waker.forget(botId);
+    this.#rows.delete(botId);
+    this.#skills.delete(botId);
+    this.deps.db.removeBot(botId);
+    for (const other of this.#rows.values())
+      if (other.bot.leadId === botId) {
+        const { leadId: _gone, ...rest } = other.bot;
+        other.bot = rest;
+        this.deps.db.saveBot(other);
+      }
+    for (const view of this.deps.tasks.views())
+      if (view.task.botId === botId) {
+        const { botId: _gone, ...task } = view.task;
+        this.deps.tasks.set(task);
+      }
+    void row;
+    this.deps.changed();
+  }
+
+  #arm(bot: Bot): void {
+    this.#waker.every(bot.id, bot.intervalMinutes, "interval", CHECK_TEXT);
+  }
+
+  // Triggers.
+
+  /** A message from another agent: reaches the bot even while it is off (asking it is using it). */
+  async message(botId: string, text: string): Promise<string> {
+    const chatId = this.chatOf(botId);
+    await this.#waker.wake(botId, "agent", text, true);
+    return chatId;
+  }
+
+  /** The user wrote to the bot from their phone (`@handle …`); resolves with its chat. */
+  async phone(botId: string, text: string): Promise<string> {
+    const chatId = this.chatOf(botId);
+    await this.#waker.wake(botId, "phone", text, true);
+    return chatId;
+  }
+
+  /** A card was saved: one that reached To do handed to a bot that is on wakes it. */
+  cardChanged(task: Task, before: Task | undefined): void {
+    if (!task.botId || task.status !== "todo") return;
+    if (before?.status === "todo" && before.botId === task.botId) return;
+    if (!this.#rows.has(task.botId)) return;
+    void this.#waker.wake(task.botId, "card", cardText(toCard(task)));
+  }
+
+  /** GitHub has news for the bot (its pull request was merged or closed); one that is off is not woken. */
+  notify(botId: string, text: string): void {
+    if (this.#rows.has(botId)) void this.#waker.wake(botId, "github", text);
+  }
+
+  /** An incident was handed to the bot: it is woken with it (one that is off takes it once on). */
+  assignIncident(botId: string, incident: Incident): void {
+    if (!this.#rows.has(botId)) return;
+    void this.#waker.wake(botId, "finding", incidentText(incident));
+  }
+
+  /** The user pressed Start on a card handed to a bot: it wakes even when off. */
+  async takeCard(taskId: string): Promise<string> {
+    const view = this.deps.tasks.views().find((v) => v.task.id === taskId);
+    if (!view?.task.botId) throw new RequestError("This card is not handed to a bot.");
+    const chatId = this.chatOf(view.task.botId);
+    await this.#waker.wake(view.task.botId, "card", cardText(toCard(view.task)), true);
+    return chatId;
+  }
+
+  /** The bot's chat changed status. */
+  chatStatus(chatId: string, status: RunStatus): void {
+    const row = this.#byChat(chatId);
+    if (row) this.#waker.chatStatus(row.bot.id, status);
+  }
+
+  chatEvent(chatId: string, event: RunEvent): void {
+    const row = this.#byChat(chatId);
+    if (row) this.#waker.chatEvent(row.bot.id, event);
+  }
+
+  // Cards.
+
+  cards(botId: string): BotCard[] {
+    return this.deps.tasks
+      .views()
+      .filter((view) => view.task.botId === botId && view.task.status !== "done")
+      .map((view) => toCard(view.task))
+      .sort(
+        (a, b) =>
+          STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
+          PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority],
+      );
+  }
+
+  updateCard(
+    botId: string,
+    params: { cardId: string; status?: TaskStatus; note?: string; handTo?: string },
+  ): string {
+    const self = this.#require(botId).bot;
+    const view = this.deps.tasks.views().find((v) => v.task.id === params.cardId);
+    if (!view || view.task.botId !== botId)
+      throw new RequestError(`Card ${params.cardId} is not handed to you; card list shows yours.`);
+    const jira = this.deps.tasks.isJira(view.task.id);
+    let task: Task = { ...view.task };
+    const done: string[] = [];
+    if (params.note) {
+      if (jira)
+        throw new RequestError("This card follows Jira: write your note as a Jira comment (jira_comment).");
+      task.description = withNote(task.description, `@${self.handle}`, params.note, this.#now());
+      done.push("note added");
+    }
+    let status = params.status;
+    if (params.handTo) {
+      const to = params.handTo.trim();
+      if (to.toLowerCase() === "user") {
+        const { botId: _me, ...rest } = task;
+        task = rest;
+        status ??= "review";
+        done.push("handed back to the user");
+      } else {
+        const target = this.byHandle(to);
+        if (!target) throw new RequestError(`No bot is called ${to}; agent_list shows who there is.`);
+        if (target.id === botId) throw new RequestError("The card is yours already.");
+        task.botId = target.id;
+        status ??= "todo";
+        done.push(`handed to ${target.name}`);
+      }
+    }
+    if (status !== undefined && status !== task.status) {
+      if (jira) this.deps.tasks.move(task.id, status);
+      else task.status = status;
+      done.push(`moved to ${status}`);
+    }
+    if (!jira || params.handTo) this.deps.tasks.set(task);
+    if (status === "review" && view.task.status !== "review")
+      this.deps.inbox.add(
+        {
+          kind: "task",
+          tone: "ok",
+          title: `${self.name} finished "${task.title}"`,
+          detail: params.note ?? "Ready for your review.",
+          taskId: task.id,
+        },
+        OWNER_USER_ID,
+      );
+    return `Card "${task.title}": ${done.join(", ") || "unchanged"}.`;
+  }
+
+  // Lessons and recipes.
+
+  learn(botId: string, text: string): BotLesson {
+    this.#require(botId);
+    const lesson: BotLesson = {
+      id: crypto.randomUUID().slice(0, 8),
+      text: text.trim(),
+      at: new Date(this.#now()).toISOString(),
+    };
+    this.deps.db.addBotLesson(botId, lesson);
+    this.deps.changed();
+    return lesson;
+  }
+
+  forgetLesson(botId: string, lessonId: string): void {
+    this.#require(botId);
+    if (!this.deps.db.removeBotLesson(botId, lessonId))
+      throw new RequestError("That lesson was removed already.");
+    this.deps.changed();
+  }
+
+  #skillsDir(bot: Bot): string {
+    return join(bot.workspace, ".cockpit", "skills");
+  }
+
+  #loadSkills(bot: Bot): void {
+    const dir = this.#skillsDir(bot);
+    const found: { name: string; description: string }[] = [];
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      entries = [];
+    }
+    for (const entry of entries.sort()) {
+      try {
+        const fields = frontMatter(readFileSync(join(dir, entry, "SKILL.md"), "utf8"));
+        found.push({ name: fields.name || entry, description: fields.description ?? "" });
+      } catch {
+        // Not a recipe folder.
+      }
+    }
+    this.#skills.set(bot.id, found);
+  }
+
+  saveSkill(botId: string, params: { name: string; description: string; steps: string }): string {
+    const { bot } = this.#require(botId);
+    const dir = join(this.#skillsDir(bot), params.name);
+    mkdirSync(dir, { recursive: true });
+    const description = params.description.replace(/\s+/g, " ").replaceAll('"', "'");
+    const file = join(dir, "SKILL.md");
+    writeFileSync(
+      file,
+      `---\nname: ${params.name}\ndescription: "${description}"\n---\n\n${params.steps.trim()}\n`,
+      "utf8",
+    );
+    this.#loadSkills(bot);
+    this.deps.changed();
+    return file;
+  }
+
+  skillUsed(botId: string, name: string, worked: boolean): void {
+    this.#require(botId);
+    this.deps.db.countBotSkill(botId, name, worked);
+    this.deps.changed();
+  }
+
+  // Goal.
+
+  finishGoal(botId: string, summary: string): boolean {
+    const row = this.#rows.get(botId);
+    if (row?.bot.goalState !== "active") return false;
+    this.#waker.clearGoal(botId);
+    row.bot = { ...row.bot, goalState: "done", goalSummary: summary };
+    this.#save(row);
+    return true;
+  }
+
+  waitGoal(botId: string, minutes: number): boolean {
+    const row = this.#rows.get(botId);
+    if (row?.bot.goalState !== "active") return false;
+    this.#waker.waitGoal(botId, minutes);
+    return true;
+  }
+
+  // What a bot's session gets.
+
+  /** The bot tools' access, in this bot's name. */
+  access(botId: string): BotAccess {
+    const bot = this.#require(botId).bot;
+    return {
+      self: { id: bot.id, name: bot.name, handle: bot.handle },
+      cards: () => this.cards(botId),
+      updateCard: (params) => this.updateCard(botId, params),
+      learn: (text) => {
+        this.learn(botId, text);
+      },
+      saveSkill: async (params) => this.saveSkill(botId, params),
+      skillUsed: (name, worked) => this.skillUsed(botId, name, worked),
+      finishGoal: (summary) => this.finishGoal(botId, summary),
+      waitGoal: (minutes) => this.waitGoal(botId, minutes),
+    };
+  }
+
+  /** Added to the bot's system prompt: who it is, its job and team, what it was taught, its recipes. */
+  context(botId: string): string {
+    const { bot } = this.#require(botId);
+    const lead = bot.leadId ? this.#rows.get(bot.leadId)?.bot : undefined;
+    const team = [...this.#rows.values()].map((r) => r.bot).filter((b) => b.leadId === bot.id);
+    const lessons = this.deps.db.listBotLessons(bot.id);
+    const skills = this.#skillViews(bot.id);
+    const cards = this.cards(bot.id);
+    return [
+      `You are ${bot.name} (@${bot.handle}), the user's ${ROLE_LABEL[bot.role]} bot. You work in ${bot.workspace}.`,
+      "",
+      "Your job:",
+      bot.job,
+      ...(bot.instructions.trim() ? ["", "Also:", bot.instructions.trim()] : []),
+      ...(lead
+        ? [
+            "",
+            `Your lead is ${lead.name} (@${lead.handle}): report to it with agent_send, and ask it when work is unclear.`,
+          ]
+        : []),
+      ...(team.length > 0
+        ? [
+            "",
+            "Your team (hand work to them with agent_send to @handle, then follow up):",
+            ...team.map(
+              (b) =>
+                `- @${b.handle}: ${b.name}, ${ROLE_LABEL[b.role]}${b.enabled ? "" : " (off: it still answers messages)"}`,
+            ),
+          ]
+        : []),
+      ...(lessons.length > 0
+        ? ["", "What the user taught you (follow these):", ...lessons.map((l) => `- ${l.text}`)]
+        : []),
+      ...(skills.length > 0
+        ? [
+            "",
+            "Your recipes (load one with the skill tool before a job it fits):",
+            ...skills.map(
+              (s) => `- ${s.name}: ${s.description} (used ${s.uses} times, worked ${s.successes})`,
+            ),
+          ]
+        : []),
+      "",
+      cards.length > 0
+        ? `Cards handed to you: ${cards.map((c) => `"${c.title}" (${c.status})`).join(", ")}. The card tool lists and updates them.`
+        : "No cards are handed to you right now.",
+      ...(this.field ? ["", "The field now:", this.field.context()] : []),
+    ].join("\n");
+  }
+
+  // Views.
+
+  #skillViews(botId: string): BotSkill[] {
+    const stats = new Map(this.deps.db.listBotSkillStats(botId).map((s) => [s.name, s]));
+    return (this.#skills.get(botId) ?? []).map((skill) => ({
+      ...skill,
+      uses: stats.get(skill.name)?.uses ?? 0,
+      successes: stats.get(skill.name)?.successes ?? 0,
+    }));
+  }
+
+  view(botId: string): BotView {
+    const row = this.#require(botId);
+    const { bot } = row;
+    const slowed = this.#waker.slowedUntil(bot.id);
+    const activity = this.#waker.activity(bot.id);
+    const state: BotState = !bot.enabled
+      ? (activity ?? "off")
+      : bot.paused
+        ? "paused"
+        : (activity ?? (slowed !== undefined ? "slowed" : "listening"));
+    const last = this.#waker.last(bot.id);
+    const waitUntil = this.#waker.waitUntil(bot.id);
+    return {
+      ...bot,
+      ...(row.chatId ? { chatId: row.chatId } : {}),
+      state,
+      ...(slowed !== undefined ? { slowedUntil: new Date(slowed).toISOString() } : {}),
+      ...(waitUntil !== undefined ? { waitUntil: new Date(waitUntil).toISOString() } : {}),
+      ...(last ? { lastWakeAt: last.at, lastTrigger: last.trigger } : {}),
+      pending: this.#waker.pending(bot.id),
+      cards: this.cards(bot.id).length,
+      lessons: this.deps.db.listBotLessons(bot.id),
+      skills: this.#skillViews(bot.id),
+    };
+  }
+
+  /** Every bot, leads before the bots they lead. */
+  list(): BotView[] {
+    const bots = [...this.#rows.values()].map((row) => row.bot);
+    const ordered: Bot[] = [];
+    const place = (bot: Bot) => {
+      if (ordered.includes(bot)) return;
+      ordered.push(bot);
+      for (const member of bots.filter((b) => b.leadId === bot.id)) place(member);
+    };
+    for (const bot of bots.filter((b) => !b.leadId || !this.#rows.has(b.leadId))) place(bot);
+    return ordered.map((bot) => this.view(bot.id));
+  }
+}
+
+function toCard(task: Task): BotCard {
+  return {
+    id: task.id,
+    title: task.title,
+    description: task.description,
+    status: task.status,
+    priority: task.priority,
+    labels: task.labels,
+  };
+}
+
+function incidentText(incident: Incident): string {
+  return [
+    `Incident ${incident.id}: "${incident.title}" (${incident.severity}, ${incident.status}${incident.count > 1 ? `, seen ${incident.count} times` : ""}).`,
+    incident.evidence.trim(),
+    "It is yours: look at it with the incident and box tools, set it to fixing, log each step with note, and resolve it with what fixed it (or escalate it to the user).",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function cardText(card: BotCard): string {
+  return [
+    `Card ${card.id}: "${card.title}" (${card.priority} priority${card.labels.length > 0 ? `, ${card.labels.join(", ")}` : ""}).`,
+    card.description.trim(),
+    "Take it: move it to in_progress with the card tool, do it, keep notes on it, and move it to review when your part is done.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** The description with a dated note at its end; the oldest text goes when it would grow too long. */
+function withNote(description: string, who: string, note: string, now: number): string {
+  const stamp = new Date(now).toISOString().slice(0, 16).replace("T", " ");
+  const next = `${description.trimEnd()}\n\n**${who} · ${stamp}:** ${note.trim()}`.trimStart();
+  return next.length <= DESCRIPTION_CHARS ? next : `…${next.slice(next.length - DESCRIPTION_CHARS + 1)}`;
+}

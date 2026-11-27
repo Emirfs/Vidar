@@ -1,6 +1,6 @@
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
-import { displayPath, resolveInProject, ToolError } from "../paths.ts";
+import { displayPath, resolvePath, ToolError } from "../paths.ts";
 import { type HarnessTool, stringArg } from "../tools.ts";
 import { describeHunks } from "./edit.ts";
 import {
@@ -32,8 +32,8 @@ export const writeTool: HarnessTool = {
     },
   },
   tier: "write",
-  async prepare(args, { root, beforeWrite }) {
-    const path = await resolveInProject(root, stringArg(args, "path"));
+  async prepare(args, { root, confined, beforeWrite }) {
+    const path = await resolvePath({ root, confined }, stringArg(args, "path"));
     const shown = displayPath(root, path);
     let content = stringArg(args, "content");
     const info = await stat(path).catch(() => undefined);
@@ -86,8 +86,8 @@ export const deleteTool: HarnessTool = {
     },
   },
   tier: "write",
-  async prepare(args, { root, beforeWrite }) {
-    const path = await resolveInProject(root, stringArg(args, "path"));
+  async prepare(args, { root, confined, beforeWrite }) {
+    const path = await resolvePath({ root, confined }, stringArg(args, "path"));
     const shown = displayPath(root, path);
     const info = await stat(path).catch(() => undefined);
     if (info === undefined) throw new ToolError(`${shown} does not exist.`);
@@ -124,9 +124,9 @@ export const moveTool: HarnessTool = {
     },
   },
   tier: "write",
-  async prepare(args, { root, beforeWrite }) {
-    const from = await resolveInProject(root, stringArg(args, "from"));
-    const to = await resolveInProject(root, stringArg(args, "to"));
+  async prepare(args, { root, confined, beforeWrite }) {
+    const from = await resolvePath({ root, confined }, stringArg(args, "from"));
+    const to = await resolvePath({ root, confined }, stringArg(args, "to"));
     const shownFrom = displayPath(root, from);
     const shownTo = displayPath(root, to);
     const info = await stat(from).catch(() => undefined);

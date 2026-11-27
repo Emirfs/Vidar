@@ -9,7 +9,8 @@ const LANE = 14;
 const OVERSCAN = 12;
 /** Ask for the next page this many rows before the end. */
 const AHEAD = 60;
-const COLORS = ["#2563d9", "#d9480f", "#2f9e44", "#ae3ec9", "#e8590c", "#0c8599", "#c2255c", "#5f3dc4"];
+/** Fork-like lane colours, readable on both themes. */
+const COLORS = ["#3b82f6", "#d97757", "#22a06b", "#a855f7", "#e5a50a", "#0ea5b7", "#e0457b", "#6366f1"];
 const colorOf = (index: number) => COLORS[index % COLORS.length];
 
 export interface RefBadge {
@@ -50,6 +51,21 @@ function Lanes({ row, width }: { row: GraphRow; width: number }) {
         strokeWidth={1.5}
       />
     </svg>
+  );
+}
+
+/** An author's initials on a colour of their own, as Fork shows them beside each commit. */
+function Avatar({ name, email }: { name: string; email: string }) {
+  let hash = 0;
+  for (const char of email || name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const initials = (words.length > 1 ? [words[0], words.at(-1)] : [words[0]])
+    .map((word) => [...(word ?? "")][0]?.toUpperCase() ?? "")
+    .join("");
+  return (
+    <span className="git-avatar" style={{ background: colorOf(hash) }} aria-hidden="true">
+      {initials || "?"}
+    </span>
   );
 }
 
@@ -179,7 +195,8 @@ export function GitGraph({
                 <span className="git-subject-text">{commit.subject}</span>
               </span>
               <span className="git-author" title={commit.email}>
-                {commit.author}
+                <Avatar name={commit.author} email={commit.email} />
+                <span className="git-author-name">{commit.author}</span>
               </span>
               <span className="git-date">{date(commit.time)}</span>
               <span className="git-sha mono">{commit.id.slice(0, 8)}</span>

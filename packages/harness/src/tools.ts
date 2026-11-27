@@ -24,8 +24,13 @@ export function commandSummary(command: string): string {
 export type ToolArgs = Record<string, unknown>;
 
 export interface ToolContext {
-  /** Canonical absolute project directory; every path stays inside it. */
+  /**
+   * The session's canonical absolute working directory: relative paths and shell commands start there.
+   * The `cd` tool moves it.
+   */
   root: string;
+  /** Paths must stay inside `root` (a consultation from another computer); otherwise any path works. */
+  confined?: boolean;
   /** Aborted by `stop()`; long tools end early when it fires. */
   signal: AbortSignal;
   /**

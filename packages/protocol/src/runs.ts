@@ -3,6 +3,7 @@
  * One model for all engines (ADR 0003), so the UI never branches on the engine.
  */
 import { z } from "zod";
+import { ARTIFACT_CHARS, ArtifactId, ArtifactType } from "./artifacts.ts";
 
 export const EngineId = z.enum(["cockpit", "claude", "omp"]);
 export type EngineId = z.infer<typeof EngineId>;
@@ -60,6 +61,25 @@ export type CheckpointFile = z.infer<typeof CheckpointFile>;
 
 /** Set on events a helper agent (the cockpit engine's `task` tool) caused: the helper's name. */
 const agent = z.string().optional();
+
+/**
+ * Why an agent that works on its own woke up. event: a board event · goal: the next step of its goal ·
+ * interval: its periodic check · agent: another agent wrote · card: a board card was handed to it · phone:
+ * the owner wrote to it from Telegram or WhatsApp · finding: a health rule found something · schedule: one
+ * of its routines (the morning report) came due · github: one of its pull requests was merged or closed.
+ */
+export const WakeTrigger = z.enum([
+  "event",
+  "goal",
+  "interval",
+  "agent",
+  "card",
+  "phone",
+  "finding",
+  "schedule",
+  "github",
+]);
+export type WakeTrigger = z.infer<typeof WakeTrigger>;
 
 export const RunEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("status"), status: RunStatus, detail: z.string().optional() }),
@@ -137,6 +157,20 @@ export const RunEvent = z.discriminatedUnion("kind", [
     switched: z.boolean().optional(),
   }),
   z.object({ kind: z.literal("error"), message: z.string() }),
+  /**
+   * Something the agent made for the user to look at beside the conversation: a page, an image, a
+   * document, a diagram or a file (cockpit's own engine, its `artifact` tool). A later event with the
+   * same `artifactId` in the same conversation is its next version.
+   */
+  z.object({
+    kind: z.literal("artifact"),
+    artifactId: ArtifactId,
+    title: z.string().min(1).max(200),
+    type: ArtifactType,
+    /** For `code`: the file's language (ts, py, …), for highlighting and the download's extension. */
+    language: z.string().max(40).optional(),
+    content: z.string().max(ARTIFACT_CHARS),
+  }),
   /** The agent's whole plan after it changed. The latest one is the current plan. */
   z.object({ kind: z.literal("todo"), items: z.array(TodoItem) }),
   /** The run is blocked until the user answers: one of `options`, or own words when `allowText`. */
@@ -158,16 +192,52 @@ export const RunEvent = z.discriminatedUnion("kind", [
     files: z.array(CheckpointFile),
   }),
   z.object({ kind: z.literal("checkpoint_undone"), checkpointId: z.string() }),
-  /** Older messages were replaced by a summary because the context window was filling up. */
+  /**
+   * Older messages were replaced by a summary because the context window was filling up, or because the
+   * user asked (`requested`); with `cleared` the user dropped them all, without a summary.
+   */
   z.object({
     kind: z.literal("compacted"),
-    /** How many messages the summary replaced. */
+    /** How many messages the summary replaced (or, cleared, were dropped). */
     messages: z.number().int().nonnegative(),
-    /** Input tokens of the call that triggered it. */
+    /** Input tokens of the call that triggered it; for a request, of the latest call (or an estimate). */
     tokens: z.number().int().nonnegative(),
+    requested: z.boolean().optional(),
+    cleared: z.boolean().optional(),
     agent,
   }),
+  /**
+   * What the model thought before one of its answers or tool calls, as the provider streamed it (some
+   * models send a summary, some nothing). Stored once the call ends; `agent_stream` shows it live.
+   */
+  z.object({ kind: z.literal("thinking"), text: z.string(), agent }),
+  /**
+   * A device agent or a bot woke up on its own: why (`WakeTrigger`) and what it was told. Each one starts
+   * an entry of its decision log.
+   */
+  z.object({
+    kind: z.literal("wake"),
+    trigger: WakeTrigger,
+    text: z.string(),
+  }),
+  /**
+   * One agent wrote to another (`agent_send`); stored in both conversations, `direction` from this one's
+   * side. `hop` counts the messages of one chain, which stops after `AGENT_HOPS`.
+   */
+  z.object({
+    kind: z.literal("agent_message"),
+    messageId: z.string(),
+    direction: z.enum(["out", "in"]),
+    peer: z.object({ kind: z.enum(["chat", "run", "device", "bot"]), id: z.string(), title: z.string() }),
+    text: z.string(),
+    hop: z.number().int().positive(),
+    /** The sender waits for the answer (`agent_send` with `wait`). */
+    wait: z.boolean().optional(),
+  }),
 ]);
+
+/** How many agent messages one chain may have before it stops: two agents cannot answer each other forever. */
+export const AGENT_HOPS = 8;
 export type RunEvent = z.infer<typeof RunEvent>;
 
 export const ApprovalDecision = z.object({ allow: z.boolean(), message: z.string().optional() });

@@ -28,6 +28,7 @@ const NOTIFY_LABEL: Record<keyof GatewayNotify, string> = {
   budgets: "Daily budgets at 80% and 100%",
   schedules: "Schedule results",
   tasks: "Task results: ready for review or failed",
+  incidents: "Field incidents: opened, handed to you, resolved",
 };
 const NOTIFY_KEYS = Object.keys(NOTIFY_LABEL) as (keyof GatewayNotify)[];
 

@@ -30,6 +30,11 @@ export const Task = z.object({
   machineId: z.string().optional(),
   /** The user the task is for; its results land in their inbox. Anyone on the board can be assigned. */
   assigneeId: z.string().optional(),
+  /**
+   * The bot the card is handed to (ADR 0022): it wakes when the card reaches To do, works on it, moves it
+   * and writes what it did. Its runs are the bot's turns, not runs of the card's engine.
+   */
+  botId: z.string().optional(),
   status: TaskStatus,
   priority: TaskPriority,
   labels: z.array(z.string().trim().min(1).max(40)).max(20),
@@ -71,7 +76,7 @@ export type TaskView = z.infer<typeof TaskView>;
  * schedule could not start · approval: a run or chat waits for an approval or an answer · budget: a daily
  * budget passed 80% or 100%.
  */
-export const InboxKind = z.enum(["task", "schedule", "approval", "budget"]);
+export const InboxKind = z.enum(["task", "schedule", "approval", "budget", "incident", "notice"]);
 export type InboxKind = z.infer<typeof InboxKind>;
 
 /** ok: finished · failed: ended with an error · waiting: needs an answer · warning: a budget alert. */
@@ -96,6 +101,10 @@ export const InboxItem = z.object({
   runId: z.string().optional(),
   chatId: z.string().optional(),
   scheduleId: z.string().optional(),
+  /** An `incident` item: the incident it is about. */
+  incidentId: z.string().optional(),
+  /** A `notice` item: the customer notice waiting for the owner. */
+  noticeId: z.string().optional(),
   readAt: z.iso.datetime().optional(),
   /** Archived items leave the inbox; an answered approval is archived by itself. */
   archivedAt: z.iso.datetime().optional(),

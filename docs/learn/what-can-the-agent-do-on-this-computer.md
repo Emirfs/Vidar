@@ -9,19 +9,26 @@ folder. Every engine and every tool runs inside that process or as its child: co
 (`packages/harness`), Claude Code and omp. They can read and change what that user can, reach the
 network and start programs. Nothing runs as an administrator unless the user started the service as one.
 
-## 2. What the folder limits, and what it does not
+## 2. The folder is where the agent starts, not a fence
+A chat or run starts in its folder (your home folder when you chose none). That folder is the agent's
+**working directory**: relative paths, `glob`, `grep` and `shell` commands start there. It is not a limit.
 The file tools (`read`, `write`, `edit`, `move`, `delete`, `grep`, `glob`) resolve every path with
-`resolveInProject` (`packages/harness/src/paths.ts`): a path outside the chat's or run's folder, or a link
-that leads out of it, is refused. A chat with no chosen folder works in your home folder, so the whole
-home folder is in reach.
+`resolvePath` (`packages/harness/src/paths.ts`), which takes an absolute path on any drive, `..`, or `~`
+for your home folder, so `C:\code\my-app\main.c` works from a chat that started in your home
+folder. Files outside the working directory show with their whole path.
 
-`shell` is different: it runs a PowerShell command whose working directory is the folder, but the command
-itself can touch anything the user can. The same holds for Claude Code's and omp's own tools.
+When the work is in another project, the agent moves there itself with the `cd` tool
+(`packages/harness/src/directory.ts`): it checks the folder exists, makes it the working directory, and
+the next turn reads that folder's `AGENTS.md` rules and skills. The chat remembers the new folder (the
+chat list shows it), and a resumed run goes on there, so you never have to pick the folder for it.
+
+Only a consultation from another joined computer (`how-do-two-computers-consult.md`) is confined to its
+folder: `resolvePath` refuses `..`, other drives and links that lead out of it.
 
 ## 3. What the approval mode decides
-Every tool has a tier (`ToolTier` in `packages/harness/src/tools.ts`): `read` changes nothing, `write`
-changes files in the folder, `exec` runs code or acts outside the folder (shell, device commands, the
-device display, Jira comments). The turn's approval mode, omp's modes, picks which tiers wait for you:
+Every tool has a tier (`ToolTier` in `packages/harness/src/tools.ts`): `read` changes nothing (moving
+the working directory with `cd` included), `write` changes files, wherever they are, and `exec` runs code
+or acts beyond files (shell, device commands, the device display, Jira comments). The turn's approval mode, omp's modes, picks which tiers wait for you:
 
 | Mode | Runs unasked | Waits for you |
 | --- | --- | --- |
@@ -29,7 +36,7 @@ device display, Jira comments). The turn's approval mode, omp's modes, picks whi
 | Write | read, write | exec |
 | YOLO (the composer's default) | everything else | a Jira comment |
 
-So in YOLO a chat's agent can delete files in its folder, run any shell command, switch a relay on an
+So in YOLO a chat's agent can change or delete files anywhere your user can, run any shell command, switch a relay on an
 ESP board and update that board's firmware without asking. The boards are left to it on purpose: the
 agent is meant to solve a problem there by itself, new firmware included. One call waits in every mode:
 `jira_comment` (`alwaysAsk` in `packages/harness/src/tools.ts`), because it is written in your name to
@@ -52,5 +59,5 @@ schedule carry no mode and run as Always ask. Claude Code and omp runs use their
 
 ## 5. If you want a harder boundary
 Run the service as a separate Windows user that owns only the project folders, or inside a virtual
-machine, and give it its own accounts. Use Always ask or Write for work in folders that hold anything you
+machine, and give it its own accounts. Use Always ask for work near folders that hold anything you
 cannot restore, and keep backups: an approval card is a pause for judgement, not a security boundary.

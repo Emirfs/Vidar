@@ -232,6 +232,7 @@ export function fakeLlm(model: FakeModel): Llm {
     },
     remove: async () => {},
     reorder: () => {},
+    rename: () => {},
     setRotation: () => {},
     rotation: () => "failover",
     setFallbackModel: () => {},

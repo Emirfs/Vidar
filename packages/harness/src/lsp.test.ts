@@ -120,7 +120,7 @@ describe("lsp tool", () => {
 
   test("clear errors before anything starts", async () => {
     const prepare = (tool: typeof lsp, args: ToolArgs) =>
-      tool.prepare(args, { root, signal: never, beforeWrite: async () => {} });
+      tool.prepare(args, { root, confined: true, signal: never, beforeWrite: async () => {} });
     await expect(prepare(lsp, { action: "definition", path: "main.toy" })).rejects.toThrow(
       /needs a position/,
     );

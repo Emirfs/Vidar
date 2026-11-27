@@ -69,6 +69,8 @@ export interface RemoteDeps {
   socketData(device: DeviceView): Connection;
   /** What a worker's WebSocket carries. */
   workerSocketData(workerId: string): Connection;
+  /** An artifact preview for a paired device's app (`artifacts.ts`), or undefined for other paths. */
+  artifacts?(pathname: string): Response | undefined;
   /** Webhooks reachable without a token: each checks its sender's signature itself. */
   webhook: { path(): string; handle(request: Request): Promise<Response> };
   changed(): void;
@@ -172,6 +174,8 @@ function appCsp(host: string): string {
     `connect-src 'self' ws://${host} wss://${host}`,
     "worker-src 'self'",
     "manifest-src 'self'",
+    // Artifact previews come from this listener and isolate themselves (artifacts.ts).
+    "frame-src 'self'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
     "form-action 'self'",
@@ -378,6 +382,9 @@ export class RemoteAccess {
       if (server.upgrade(request, { data: this.#deps.socketData(device) })) return undefined;
       return respond("Connect over WebSocket.", 426);
     }
+    // Shown in the app's own iframe: the preview's response carries its own policy, not the app's.
+    const preview = this.#deps.artifacts?.(url.pathname);
+    if (preview) return preview;
     if (url.pathname === DEVICE_PATH)
       return respond(JSON.stringify({ id: device.id, name: device.name }), 200, {
         "content-type": "application/json",

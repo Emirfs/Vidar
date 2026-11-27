@@ -4,10 +4,13 @@
  * chat goes on after the service restarted.
  */
 import type { Llm } from "@cockpit/llm";
+import type { AgentAccess } from "./agents.ts";
+import type { BotAccess } from "./bots.ts";
 import type { PeerAccess } from "./consult.ts";
 import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
 import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
+import type { FieldAccess } from "./field.ts";
 import type { JiraAccess } from "./jira.ts";
 import type { MemoryAccess } from "./turn.ts";
 
@@ -32,6 +35,12 @@ export interface ChatStart {
   memory?: MemoryAccess;
   /** The agent's context notes; `notesFrom(history)` when not given. */
   notes?: string;
+  /** The user's other agents, for the agent_* tools; only the owner's chats get them. */
+  agents?: AgentAccess;
+  /** The chat is a bot (ADR 0022): its cards, lessons, recipes and goal, for the bot tools. */
+  bot?: BotAccess;
+  /** Sites, boxes, their history, incidents and maintenance, for the field tools; owner only. */
+  field?: FieldAccess;
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
@@ -51,6 +60,9 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.jira ? { jira: chat.jira } : {}),
       ...(chat.context ? { context: chat.context } : {}),
       ...(chat.memory ? { memory: chat.memory } : {}),
+      ...(chat.agents ? { agents: chat.agents } : {}),
+      ...(chat.bot ? { bot: chat.bot } : {}),
+      ...(chat.field ? { field: chat.field } : {}),
       ...(notes === undefined ? {} : { notes }),
     },
     sink,

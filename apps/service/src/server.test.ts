@@ -458,6 +458,53 @@ test("an idle run's engine is released after a while and the next message resume
   client.close();
 });
 
+test("a released cockpit run wakes at rest to be compacted or cleared, and goes on from there", async () => {
+  await service.stop();
+  service = startTestService(
+    db,
+    dir,
+    { calls, script },
+    { cockpitEngine: true, runs: { releaseAfterMs: 20 } },
+  ).service;
+  const client = await connect();
+  client.send(hello);
+  const runId = (
+    await client.request({ type: "run_start", engine: "cockpit", model: "fake/echo-1", prompt: "one" })
+  ).createdId as string;
+  await client.next("run_event", (e) => e.event.kind === "message" && e.event.text === "echo: one (1)");
+  await client.request({ type: "run_send", runId, text: "two" });
+  await client.next("run_event", (e) => e.event.kind === "message" && e.event.text === "echo: two (3)");
+  await client.next("state", (s) => s.state.runs[0]?.status === "idle");
+  // A real wait: the release timer runs inside the service.
+  await Bun.sleep(60);
+
+  expect(await client.request({ type: "run_compact", runId })).toMatchObject({ ok: true });
+  expect((await client.next("run_event", (e) => e.event.kind === "compacted")).event).toMatchObject({
+    messages: 2,
+    requested: true,
+  });
+  await client.request({ type: "run_send", runId, text: "three" });
+  // The summary joined to "two", its answer, and "three".
+  await client.next("run_event", (e) => e.event.kind === "message" && e.event.text === "echo: three (3)");
+  await client.next("state", (s) => s.state.runs[0]?.status === "idle");
+  await Bun.sleep(60);
+
+  expect(await client.request({ type: "run_clear", runId })).toMatchObject({ ok: true });
+  expect(
+    (await client.next("run_event", (e) => e.event.kind === "compacted" && e.event.cleared === true)).event,
+  ).toMatchObject({ messages: 4 });
+  await client.request({ type: "run_send", runId, text: "four" });
+  await client.next("run_event", (e) => e.event.kind === "message" && e.event.text === "echo: four (1)");
+
+  const claude = (await client.request({ type: "run_start", engine: "claude", prompt: "Hi" }))
+    .createdId as string;
+  expect(await client.request({ type: "run_clear", runId: claude })).toMatchObject({
+    ok: false,
+    error: "Only cockpit's own agent on this computer can be cleared.",
+  });
+  client.close();
+});
+
 test("a run starts without a project, in the home folder by default, and joins a project added later", async () => {
   const client = await connect();
   client.send(hello);
@@ -537,6 +584,193 @@ test("a chat answers, continues with its whole history, survives reopening, and 
   client.close();
 });
 
+test("a chat compacts and clears its agent's context on request, and its messages stay visible", async () => {
+  const client = await connect();
+  client.send(hello);
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "one" }))
+    .createdId as string;
+  // Every model call reads 10 input tokens: the chat's total tells how many calls are done.
+  const idleAfter = (calls: number) =>
+    client.next(
+      "state",
+      (s) => s.state.chats[0]?.status === "idle" && s.state.chats[0]?.inputTokens === calls * 10,
+    );
+  await idleAfter(1);
+  // One small exchange: there is nothing before the latest message to summarise.
+  expect(await client.request({ type: "chat_compact", chatId })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("not enough conversation"),
+  });
+
+  await client.request({ type: "chat_send", chatId, text: "two" });
+  await idleAfter(2);
+  expect(await client.request({ type: "chat_compact", chatId })).toMatchObject({ ok: true });
+  const compacted = await client.next("chat_message", (m) => m.message.event?.kind === "compacted");
+  expect(compacted.message.event).toMatchObject({ messages: 2, requested: true });
+  await idleAfter(3);
+  await client.request({ type: "chat_send", chatId, text: "three" });
+  // The model read the summary joined to "two", its answer, and "three".
+  expect(
+    (await client.next("chat_message", (m) => m.message.text.startsWith("echo: three"))).message.text,
+  ).toBe("echo: three (3)");
+  await idleAfter(4);
+
+  expect(await client.request({ type: "chat_clear", chatId })).toMatchObject({ ok: true });
+  const cleared = await client.next("chat_message", (m) => m.message.event?.kind === "compacted");
+  expect(cleared.message.event).toMatchObject({ cleared: true, messages: 4 });
+  await client.request({ type: "chat_send", chatId, text: "four" });
+  expect(
+    (await client.next("chat_message", (m) => m.message.text.startsWith("echo: four"))).message.text,
+  ).toBe("echo: four (1)");
+
+  client.send({ type: "chat_open", chatId, id: "h" });
+  const history = await client.next("chat_history");
+  expect(history.messages.filter((m) => m.role === "user").map((m) => m.text)).toEqual([
+    "one",
+    "two",
+    "three",
+    "four",
+  ]);
+  client.close();
+});
+
+test("the field operations team is set up off, and a card handed to its lead wakes it in its own chat", async () => {
+  const client = await connect();
+  client.send(hello);
+  const created = await client.request({ type: "bot_team_create", team: "field_ops", model: "fake/echo-1" });
+  expect(created.ok).toBe(true);
+  const leadId = created.createdId as string;
+  const listed = await client.next("state", (s) => s.state.bots.length === 5);
+  expect(listed.state.bots.map((b) => `${b.handle}:${b.state}`)).toEqual([
+    "lead:off",
+    "tech:off",
+    "infra:off",
+    "engineer:off",
+    "fieldops:off",
+  ]);
+  const leadChat = listed.state.bots[0]?.chatId as string;
+  expect(listed.state.agentGraph.nodes.filter((n) => n.kind === "bot")).toHaveLength(5);
+  expect(listed.state.agentGraph.edges.filter((e) => e.kind === "team")).toHaveLength(4);
+
+  expect(await client.request({ type: "bot_set", botId: leadId, enabled: true })).toMatchObject({ ok: true });
+  const taskId = crypto.randomUUID();
+  await client.request({
+    type: "task_set",
+    task: {
+      id: taskId,
+      title: "Look at the north site",
+      description: "",
+      engine: "cockpit",
+      model: "fake/echo-1",
+      status: "todo",
+      priority: "normal",
+      labels: [],
+      botId: leadId,
+    },
+  });
+  const woke = await client.next(
+    "chat_message",
+    (m) => m.chatId === leadChat && m.message.role === "event" && m.message.event?.kind === "wake",
+  );
+  expect(woke.message.event).toMatchObject({ kind: "wake", trigger: "card" });
+  const answer = await client.next(
+    "chat_message",
+    (m) => m.chatId === leadChat && m.message.role === "assistant",
+  );
+  expect(answer.message.text).toContain("Look at the north site");
+  // The lead works in its own chat, not as a run of the card.
+  const board = await client.next("state", (s) => s.state.tasks.some((t) => t.task.id === taskId));
+  expect(board.state.tasks.find((t) => t.task.id === taskId)?.runs).toEqual([]);
+  // Only the owner sets up bots.
+  expect(await client.request({ type: "bot_remove", botId: "nope" })).toMatchObject({ ok: false });
+  client.close();
+});
+
+test("the field: a site, a maintenance window, and an incident handed to a bot that wakes it", async () => {
+  const client = await connect();
+  client.send(hello);
+  const siteId = (
+    await client.request({
+      type: "site_save",
+      site: { name: "North plant", customer: "ACME", address: "", contact: "", notes: "" },
+    })
+  ).createdId as string;
+  expect(
+    await client.request({
+      type: "maintenance_start",
+      target: { kind: "site", id: siteId },
+      hours: 1,
+      reason: "filter change",
+    }),
+  ).toMatchObject({ ok: true });
+  const leadId = (await client.request({ type: "bot_team_create", team: "field_ops", model: "fake/echo-1" }))
+    .createdId as string;
+  await client.request({ type: "bot_set", botId: leadId, enabled: true });
+  const opened = await client.request({
+    type: "incident_open",
+    title: "Customer says the AC is warm",
+    severity: "warning",
+    siteId,
+    botId: leadId,
+  });
+  expect(opened.ok).toBe(true);
+  const state = await client.next("state", (s) => s.state.field.incidents.length === 1);
+  expect(state.state.field).toMatchObject({
+    sites: [{ id: siteId, name: "North plant" }],
+    maintenance: [{ title: "North plant", reason: "filter change", by: "you" }],
+    incidents: [{ title: "Customer says the AC is warm", botId: leadId, status: "open" }],
+  });
+  expect(
+    state.state.inbox.some((item) => item.kind === "incident" && item.incidentId === opened.createdId),
+  ).toBe(true);
+  const leadChat = state.state.bots.find((b) => b.id === leadId)?.chatId;
+  const woke = await client.next(
+    "chat_message",
+    (m) => m.chatId === leadChat && m.message.role === "event" && m.message.event?.kind === "wake",
+  );
+  expect(woke.message.event).toMatchObject({ kind: "wake", trigger: "finding" });
+  client.close();
+});
+
+test("field operations: a work order on the board, stock below its minimum, a customer notice approved", async () => {
+  const client = await connect();
+  client.send(hello);
+  const workOrderId = (
+    await client.request({
+      type: "work_order_save",
+      order: { kind: "visit", title: "Swap the box", symptom: "Offline", steps: "1. Swap it", parts: [] },
+    })
+  ).createdId as string;
+  expect(
+    await client.request({
+      type: "stock_save",
+      item: { name: "Spare box", kind: "box", quantity: 0, minimum: 1, location: "", notes: "" },
+    }),
+  ).toMatchObject({ ok: true });
+  const state = await client.next("state", (s) => s.state.field.ops.stock.length === 1);
+  const order = state.state.field.ops.workOrders.find((o) => o.id === workOrderId);
+  expect(order).toMatchObject({ title: "Swap the box", status: "open" });
+  expect(
+    state.state.tasks.some((t) => t.task.id === order?.taskId && t.task.title === "Work order: Swap the box"),
+  ).toBe(true);
+  expect(state.state.field.incidents.some((i) => i.rule === "stock_low" && i.status === "open")).toBe(true);
+  expect(
+    await client.request({ type: "work_order_report", workOrderId, status: "done", result: "Swapped it." }),
+  ).toMatchObject({ ok: true });
+  // A notice the owner did not see is not marked sent.
+  expect(await client.request({ type: "notice_decide", noticeId: "nope", status: "approved" })).toMatchObject(
+    {
+      ok: false,
+    },
+  );
+  const done = await client.next(
+    "state",
+    (s) => s.state.field.ops.workOrders.find((o) => o.id === workOrderId)?.status === "done",
+  );
+  expect(done.state.field.ops.workOrders.find((o) => o.id === workOrderId)?.result).toBe("Swapped it.");
+  client.close();
+});
+
 test("a chat notes when a limit moved its answer to another account or model", async () => {
   const reason = 'All "Fake" accounts hit their limits; switched to fake/fallback-1.';
   const ownDb = openDatabase(":memory:");
@@ -554,6 +788,39 @@ test("a chat notes when a limit moved its answer to another account or model", a
     await own.stop();
     ownDb.close();
   }
+});
+
+test("a chat's agent moves itself to another folder with cd, and the chat keeps that folder", async () => {
+  const start = join(dir, "cd-start");
+  const target = join(dir, "cd-target");
+  mkdirSync(start);
+  mkdirSync(target);
+  writeFileSync(join(target, "far.txt"), "far away\n");
+  script.push(
+    scriptedAnswer(toolCallBlock("cd", { path: target }, { id: "c1" })),
+    scriptedAnswer(toolCallBlock("read", { path: "far.txt" }, { id: "r1" })),
+    scriptedAnswer("It says far away."),
+  );
+  const client = await connect();
+  client.send(hello);
+  const { createdId } = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    cwd: start,
+    text: "Read far.txt in the other folder",
+  });
+  const moved = await client.next(
+    "state",
+    (s) => s.state.chats.find((chat) => chat.id === createdId)?.status === "idle",
+  );
+  expect(moved.state.chats.find((chat) => chat.id === createdId)?.cwd).toBe(realpathSync.native(target));
+  client.send({ type: "chat_open", chatId: createdId, id: "h" });
+  const history = await client.next("chat_history");
+  const result = history.messages.find(
+    (m) => m.role === "event" && m.event?.kind === "tool_result" && m.event.callId === "r1",
+  );
+  expect(result?.event).toMatchObject({ ok: true });
+  client.close();
 });
 
 test("a chat's agent reads freely, writes after approval, undoes the turn, and replays its tool calls after a restart", async () => {
@@ -875,5 +1142,84 @@ test("a chat message sent while the agent waits steers the turn and is stored wh
     "assistant",
     "checkpoint",
   ]);
+  client.close();
+});
+
+test("an artifact the agent makes is listed, and its page previews in an isolated document", async () => {
+  script.push(
+    scriptedAnswer([
+      textBlock("Here it is."),
+      toolCallBlock(
+        "artifact",
+        { id: "hello-page", title: "Hello page", type: "html", content: "<h1>Hello</h1><script>1</script>" },
+        { id: "a1" },
+      ),
+    ]),
+    scriptedAnswer("Shown on the right."),
+  );
+  const client = await connect();
+  client.send(hello);
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "Make a page" }))
+    .createdId;
+  const event = await client.next("chat_message", (m) => m.message.event?.kind === "artifact");
+  expect(event.message.event).toMatchObject({ kind: "artifact", artifactId: "hello-page", type: "html" });
+  await client.next("chat_message", (m) => m.message.text === "Shown on the right.");
+
+  const listed = await client.request({ type: "artifact_list" });
+  expect(listed.artifacts).toEqual([
+    expect.objectContaining({
+      artifactId: "hello-page",
+      title: "Hello page",
+      versions: 1,
+      conversation: { kind: "chat", id: chatId, title: "Make a page" },
+    }),
+  ]);
+
+  const preview = await client.request({ type: "artifact_preview", html: "<h1>Hello</h1>" });
+  const page = await fetch(`http://127.0.0.1:${service.port}/artifacts/${preview.createdId}`);
+  expect(page.status).toBe(200);
+  expect(await page.text()).toBe("<h1>Hello</h1>");
+  const policy = page.headers.get("content-security-policy") ?? "";
+  // Scripts run in an opaque origin that reaches nothing: no cockpit, no network but the script CDNs.
+  expect(policy).toContain("sandbox allow-scripts");
+  expect(policy).not.toContain("allow-same-origin");
+  expect(policy).toContain("connect-src 'none'");
+  expect(policy).toContain("frame-ancestors tauri://localhost");
+  expect((await fetch(`http://127.0.0.1:${service.port}/artifacts/${"0".repeat(32)}`)).status).toBe(404);
+  client.close();
+});
+
+test("notes are the caller's own, saved by revision, pinned and deleted", async () => {
+  const client = await connect();
+  client.send(hello);
+  const created = await client.request({ type: "note_save", revision: 0, title: " ", text: "first" });
+  const note = created.note;
+  if (!note) throw new Error("no note");
+  expect(note).toMatchObject({ title: "Untitled", text: "first", revision: 1 });
+  const saved = await client.request({
+    type: "note_save",
+    noteId: note.id,
+    revision: 1,
+    title: "Plan",
+    text: "second",
+  });
+  expect(saved.note).toMatchObject({ revision: 2, title: "Plan" });
+  // A save from an older revision is refused with the newer note, never written over it.
+  const stale = await client.request({
+    type: "note_save",
+    noteId: note.id,
+    revision: 1,
+    title: "x",
+    text: "y",
+  });
+  expect(stale).toMatchObject({ ok: true, noteConflict: true, note: { revision: 2, text: "second" } });
+  expect(await client.request({ type: "note_pin", noteId: note.id, pinned: true })).toMatchObject({
+    ok: true,
+  });
+  expect((await client.request({ type: "note_list" })).notes).toEqual([
+    expect.objectContaining({ id: note.id, pinned: true, excerpt: "second" }),
+  ]);
+  expect(await client.request({ type: "note_delete", noteId: note.id })).toMatchObject({ ok: true });
+  expect(await client.request({ type: "note_read", noteId: note.id })).toMatchObject({ ok: false });
   client.close();
 });

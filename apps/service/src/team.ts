@@ -48,8 +48,15 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // Each user has their own layout and preferences; saving them changes nobody else's view.
   layout_set: "read",
   preferences_set: "read",
-  notebook_read: "read",
-  notebook_save: "member",
+  // Notes are the caller's own: the service keys every one of these by the caller.
+  note_list: "read",
+  note_read: "read",
+  note_save: "member",
+  note_delete: "member",
+  note_pin: "member",
+  // A preview hosts content the caller already has; the list shows only conversations they may see.
+  artifact_preview: "read",
+  artifact_list: "read",
   memory_list: "read",
   memory_save: "member",
   memory_forget: "member",
@@ -79,6 +86,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   run_answer: "member",
   run_reply_question: "member",
   run_undo: "member",
+  run_compact: "member",
+  run_clear: "member",
   run_stop: "member",
   run_forward: "member",
   chat_create: "member",
@@ -91,6 +100,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   chat_answer: "member",
   chat_reply_question: "member",
   chat_undo: "member",
+  chat_compact: "member",
+  chat_clear: "member",
   task_set: "member",
   task_move: "member",
   task_remove: "member",
@@ -123,6 +134,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   login_cancel: "owner",
   account_remove: "owner",
   account_move: "owner",
+  account_rename: "owner",
   account_share: "owner",
   rotation_set: "owner",
   provider_fallback_set: "owner",
@@ -166,6 +178,40 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // ESP devices are the owner's: their keys, their commands.
   device_add: "owner",
   device_import: "owner",
+  device_agent_set: "owner",
+  bot_create: "owner",
+  bot_team_create: "owner",
+  bot_set: "owner",
+  bot_remove: "owner",
+  bot_lesson_remove: "owner",
+  site_save: "owner",
+  site_remove: "owner",
+  box_profile_set: "owner",
+  maintenance_start: "owner",
+  maintenance_end: "owner",
+  incident_open: "owner",
+  incident_update: "owner",
+  device_events_list: "owner",
+  field_settings_set: "owner",
+  field_scan: "owner",
+  box_snapshot_take: "owner",
+  box_snapshots_list: "owner",
+  rollout_start: "owner",
+  rollout_control: "owner",
+  incident_photo: "owner",
+  infra_settings_set: "owner",
+  infra_scan: "owner",
+  engineering_settings_set: "owner",
+  engineering_link: "owner",
+  engineering_poll: "owner",
+  work_order_save: "owner",
+  // The technician reports on their own work order (checked by the handler).
+  work_order_report: "member",
+  notice_decide: "owner",
+  stock_save: "owner",
+  stock_remove: "owner",
+  device_notes_read: "owner",
+  protocol_card_list: "owner",
   device_generate: "owner",
   device_remove: "owner",
   device_rename: "owner",
@@ -342,6 +388,8 @@ export class Team {
       case "run_answer":
       case "run_reply_question":
       case "run_undo":
+      case "run_compact":
+      case "run_clear":
       case "run_forward":
       case "run_stop": {
         const run = this.#db.getRun(request.runId);
@@ -368,6 +416,8 @@ export class Team {
       case "chat_answer":
       case "chat_reply_question":
       case "chat_undo":
+      case "chat_compact":
+      case "chat_clear":
       case "call_start":
         this.#chat(actor, request.chatId);
         return;

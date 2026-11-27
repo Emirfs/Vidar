@@ -2,34 +2,52 @@ import { Database } from "bun:sqlite";
 import { type LogCursor, localDay, type SpendByScope, type UsageRecord } from "@cockpit/ledger";
 import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
 import {
+  Bot,
+  type BotLesson,
+  BoxProfile,
+  BoxSnapshot,
   BUSY_STATUSES,
   Budget,
   ChatMessage,
+  CustomerNotice,
+  DEVICE_EVENTS_KEPT,
+  DeviceEventRecord,
   DeviceInfo,
+  EngineeringSettings,
   type EngineId,
+  FieldSettings,
   InboxItem,
+  Incident,
+  InfraSettings,
   Layout,
   type LedgerDay,
   type LedgerRow,
   type LedgerSource,
   MachineInfo,
+  Maintenance,
   type MemoryDraft,
   MemoryEntry,
   MemoryRoute,
-  type Notebook,
+  type Note,
+  type NoteSummary,
   OWNER_USER_ID,
   PlanQuota,
   Preferences,
   type Project,
+  ProtocolCard,
   type Role,
+  Rollout,
   RunEvent,
   type RunStatus,
   Schedule,
   ScheduleFire,
+  Site,
+  StockItem,
   type StoredRunEvent,
   Task,
   TaskJira,
   type TaskRun,
+  WorkOrder,
 } from "@cockpit/protocol";
 import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
 import { type ProjectRooms, projectRooms, ROOM_MIGRATION } from "./rooms.ts";
@@ -365,7 +383,123 @@ export const MIGRATIONS: readonly string[] = [
   ROOM_MIGRATION,
   "ALTER TABLE workers ADD COLUMN consult_projects TEXT NOT NULL DEFAULT '[]';",
   POOL_MIGRATION,
+  // 24: the notebook becomes notes, many per user. A user's old notebook, if it held anything, is their
+  // first note; the `notebooks` table stays (migrations only add) but nothing reads it any more.
+  `CREATE TABLE notes (
+     id TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     title TEXT NOT NULL,
+     text TEXT NOT NULL,
+     revision INTEGER NOT NULL,
+     pinned INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX notes_by_user ON notes(user_id, pinned DESC, updated_at DESC);
+   INSERT INTO notes (id, user_id, title, text, revision, pinned, created_at, updated_at)
+     SELECT lower(hex(randomblob(16))), user_id, 'Notebook', text, 1, 0,
+            strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     FROM notebooks WHERE trim(text) <> '';`,
+  // 25: device agents (ADR 0021): each device's agent settings, its living notebook with recent versions,
+  // and the protocol cards it keeps. Rows go with their device (no foreign key: devices are removed by id).
+  `CREATE TABLE device_agents (
+     device_id TEXT PRIMARY KEY,
+     enabled INTEGER NOT NULL DEFAULT 0,
+     paused INTEGER NOT NULL DEFAULT 0,
+     goal TEXT,
+     goal_state TEXT,
+     goal_summary TEXT,
+     interval_minutes INTEGER,
+     updated_at TEXT NOT NULL
+   ) WITHOUT ROWID;
+   CREATE TABLE device_notes (
+     device_id TEXT NOT NULL,
+     revision INTEGER NOT NULL,
+     text TEXT NOT NULL,
+     at TEXT NOT NULL,
+     PRIMARY KEY (device_id, revision)
+   ) WITHOUT ROWID;
+   CREATE TABLE protocol_cards (
+     id TEXT PRIMARY KEY,
+     device_id TEXT NOT NULL,
+     card TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE INDEX protocol_cards_by_device ON protocol_cards(device_id, updated_at DESC);`,
+  // 26: bots (ADR 0022): each bot's settings as JSON and its chat; what the user taught it; how often each
+  // of its recipes (skills, kept as files in its folder) was used and worked.
+  `CREATE TABLE bots (
+     id TEXT PRIMARY KEY,
+     bot TEXT NOT NULL,
+     chat_id TEXT,
+     updated_at TEXT NOT NULL
+   ) WITHOUT ROWID;
+   CREATE TABLE bot_lessons (
+     id TEXT PRIMARY KEY,
+     bot_id TEXT NOT NULL,
+     text TEXT NOT NULL,
+     at TEXT NOT NULL
+   );
+   CREATE INDEX bot_lessons_by_bot ON bot_lessons(bot_id, at);
+   CREATE TABLE bot_skills (
+     bot_id TEXT NOT NULL,
+     name TEXT NOT NULL,
+     uses INTEGER NOT NULL DEFAULT 0,
+     successes INTEGER NOT NULL DEFAULT 0,
+     PRIMARY KEY (bot_id, name)
+   ) WITHOUT ROWID;`,
+  // 27: the field (ADR 0022, phase 2): each box's events and telemetry samples (the newest
+  // DEVICE_EVENTS_KEPT per box), sites, box identity cards, maintenance windows and incidents, as JSON.
+  `CREATE TABLE device_events (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     device_id TEXT NOT NULL,
+     at TEXT NOT NULL,
+     record TEXT NOT NULL
+   );
+   CREATE INDEX device_events_by_device ON device_events(device_id, id DESC);
+   CREATE TABLE sites (id TEXT PRIMARY KEY, site TEXT NOT NULL) WITHOUT ROWID;
+   CREATE TABLE box_profiles (device_id TEXT PRIMARY KEY, profile TEXT NOT NULL) WITHOUT ROWID;
+   CREATE TABLE maintenance (id TEXT PRIMARY KEY, entry TEXT NOT NULL, until TEXT NOT NULL) WITHOUT ROWID;
+   CREATE TABLE incidents (
+     id TEXT PRIMARY KEY,
+     incident TEXT NOT NULL,
+     status TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   ) WITHOUT ROWID;
+   CREATE INDEX incidents_by_update ON incidents(status, updated_at DESC);`,
+  // 28: the field technician (ADR 0022, phase 3): the health rules' limits, each box's backups (the newest
+  // BOX_SNAPSHOTS_KEPT), and staged firmware rollouts, as JSON.
+  `CREATE TABLE field_settings (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);
+   CREATE TABLE box_snapshots (
+     id TEXT PRIMARY KEY,
+     device_id TEXT NOT NULL,
+     at TEXT NOT NULL,
+     snapshot TEXT NOT NULL
+   );
+   CREATE INDEX box_snapshots_by_device ON box_snapshots(device_id, at DESC);
+   CREATE TABLE rollouts (
+     id TEXT PRIMARY KEY,
+     rollout TEXT NOT NULL,
+     status TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   ) WITHOUT ROWID;`,
+  // 29: the infrastructure checks' limits (ADR 0022, phase 4), as JSON.
+  "CREATE TABLE infra_settings (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);",
+  // 30: the engineer's repository watcher (ADR 0022, phase 5): its settings, and what it saw on GitHub last
+  // (pull request states, issues opened for incidents) so a restart does not report them again.
+  `CREATE TABLE engineering_settings (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);
+   CREATE TABLE github_state (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;`,
+  // 31: field operations (ADR 0022, phase 6): work orders, customer notices and stock, as JSON.
+  `CREATE TABLE work_orders (id TEXT PRIMARY KEY, work_order TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+   CREATE TABLE customer_notices (id TEXT PRIMARY KEY, notice TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
+   CREATE TABLE stock_items (id TEXT PRIMARY KEY, item TEXT NOT NULL) WITHOUT ROWID;`,
 ];
+
+/** Backups kept per box; older ones are dropped as new ones are taken. */
+export const BOX_SNAPSHOTS_KEPT = 30;
+
+/** Device notebook revisions kept per device; older ones are dropped as new ones are written. */
+export const DEVICE_NOTE_VERSIONS = 50;
 
 /** The workspace every v1 record belongs to. */
 export const PERSONAL_WORKSPACE = "personal";
@@ -412,6 +546,31 @@ export interface WorkerRow {
 export interface TelegramTopic {
   chatId: number;
   threadId: number;
+}
+
+/** A device agent's settings (ADR 0021); its conversation is the device's chat. */
+export interface DeviceAgentRow {
+  deviceId: string;
+  enabled: boolean;
+  paused: boolean;
+  goal?: string;
+  goalState?: "active" | "done";
+  goalSummary?: string;
+  intervalMinutes?: number;
+  updatedAt: string;
+}
+
+/** A bot (ADR 0022) as stored: its settings and its chat. */
+export interface BotRow {
+  bot: Bot;
+  chatId?: string;
+}
+
+/** How often one of a bot's recipes was used, and how often that worked. */
+export interface BotSkillStats {
+  name: string;
+  uses: number;
+  successes: number;
 }
 
 /** An ESP device (ADR 0017); its key is in the credential store, not here. */
@@ -571,8 +730,24 @@ export interface ServiceDatabase {
   readonly rooms: ProjectRooms;
   readonly pool: MemoryPool;
   countWorkspaces(): number;
-  getNotebook(userId: string): Notebook;
-  saveNotebook(userId: string, revision: number, text: string): boolean;
+  /** The user's notes, pinned first, then the most recently changed. */
+  listNotes(userId: string): NoteSummary[];
+  getNote(userId: string, noteId: string): Note | undefined;
+  /** A new note at revision 1. */
+  createNote(userId: string, title: string, text: string): Note;
+  /** False when the note is gone or another save moved it past `revision`. */
+  updateNote(userId: string, noteId: string, revision: number, title: string, text: string): boolean;
+  deleteNote(userId: string, noteId: string): boolean;
+  pinNote(userId: string, noteId: string, pinned: boolean): boolean;
+  /** Every stored `artifact` event, oldest first, with its conversation (Artifacts page). */
+  listArtifactEvents(): {
+    source: "chat" | "run";
+    id: string;
+    title: string;
+    owner: string;
+    at: string;
+    event: RunEvent;
+  }[];
   listMemory(userId: string, query: string, projectId?: string): MemoryEntry[];
   saveMemory(userId: string, draft: MemoryDraft): boolean;
   forgetMemory(userId: string, id: string, revision: number): boolean;
@@ -733,6 +908,84 @@ export interface ServiceDatabase {
   saveEspDevice(device: EspDeviceRow): void;
   /** Deletes the device; false when there was none with that id. */
   removeEspDevice(id: string): boolean;
+  /** Stores what a box said and keeps the newest `DEVICE_EVENTS_KEPT` of that box. */
+  addDeviceEvent(record: DeviceEventRecord): void;
+  /** A box's records, newest first; with `since`, only those at or after it. */
+  listDeviceEvents(deviceId: string, limit: number, since?: string): DeviceEventRecord[];
+  listSites(): Site[];
+  saveSite(site: Site): void;
+  removeSite(id: string): boolean;
+  listBoxProfiles(): BoxProfile[];
+  saveBoxProfile(profile: BoxProfile): void;
+  removeBoxProfile(deviceId: string): void;
+  /** Maintenance windows that end after `now`. */
+  listMaintenance(now: string): Maintenance[];
+  saveMaintenance(entry: Maintenance): void;
+  removeMaintenance(id: string): boolean;
+  /** Open incidents and those changed since `since`, newest change first. */
+  listIncidents(since: string): Incident[];
+  getIncident(id: string): Incident | undefined;
+  saveIncident(incident: Incident): void;
+  /** The health rules' limits as saved; undefined until first changed. */
+  getFieldSettings(): Partial<FieldSettings> | undefined;
+  saveFieldSettings(settings: FieldSettings): void;
+  /** Open and scheduled work orders, and those changed since `since`; newest change first. */
+  listWorkOrders(since: string): WorkOrder[];
+  getWorkOrder(id: string): WorkOrder | undefined;
+  saveWorkOrder(order: WorkOrder): void;
+  /** Drafts and approved notices, and those changed since `since`; newest change first. */
+  listNotices(since: string): CustomerNotice[];
+  getNotice(id: string): CustomerNotice | undefined;
+  saveNotice(notice: CustomerNotice): void;
+  listStock(): StockItem[];
+  saveStock(item: StockItem): void;
+  removeStock(id: string): boolean;
+  /** The engineering watcher's settings as saved; undefined until first changed. */
+  getEngineeringSettings(): Partial<EngineeringSettings> | undefined;
+  saveEngineeringSettings(settings: EngineeringSettings): void;
+  /** What the watcher remembers from GitHub, by key (`pr:<number>`, `issue:<incident id>`). */
+  getGithubState(key: string): string | undefined;
+  setGithubState(key: string, value: string): void;
+  /** The infrastructure checks' limits as saved; undefined until first changed. */
+  getInfraSettings(): Partial<InfraSettings> | undefined;
+  saveInfraSettings(settings: InfraSettings): void;
+  /** Keeps the backup and drops the box's oldest beyond `BOX_SNAPSHOTS_KEPT`. */
+  addBoxSnapshot(snapshot: BoxSnapshot): void;
+  /** A box's backups, newest first. */
+  listBoxSnapshots(deviceId: string, limit: number): BoxSnapshot[];
+  /** Rollouts running or paused, and those changed since `since`; newest change first. */
+  listRollouts(since: string): Rollout[];
+  saveRollout(rollout: Rollout): void;
+  /** Every bot (ADR 0022), oldest first. */
+  listBots(): BotRow[];
+  /** Adds the bot, or replaces the one with its id. */
+  saveBot(row: BotRow): void;
+  /** Deletes the bot with its lessons and recipe counts; false when there was none. */
+  removeBot(id: string): boolean;
+  /** What the user taught the bot, oldest first. */
+  listBotLessons(botId: string): BotLesson[];
+  addBotLesson(botId: string, lesson: BotLesson): void;
+  /** False when the bot had no such lesson. */
+  removeBotLesson(botId: string, lessonId: string): boolean;
+  listBotSkillStats(botId: string): BotSkillStats[];
+  /** Counts one use of a recipe, and one success when it worked. */
+  countBotSkill(botId: string, name: string, worked: boolean): void;
+  /** Every device agent's settings (ADR 0021). */
+  listDeviceAgents(): DeviceAgentRow[];
+  saveDeviceAgent(agent: DeviceAgentRow): void;
+  /** The newest notebook revision of a device, or a given one. */
+  getDeviceNotes(
+    deviceId: string,
+    revision?: number,
+  ): { revision: number; text: string; at: string } | undefined;
+  /** Revisions kept for a device, newest first. */
+  listDeviceNoteVersions(deviceId: string): { revision: number; at: string }[];
+  /** Stores the next revision and drops the oldest beyond `DEVICE_NOTE_VERSIONS`; returns its number. */
+  addDeviceNotes(deviceId: string, text: string, at: string): number;
+  listProtocolCards(deviceId: string): ProtocolCard[];
+  saveProtocolCard(card: ProtocolCard): void;
+  /** Forgets a removed device's agent, notebook and cards. */
+  removeDeviceAgentData(deviceId: string): void;
   /** Account metadata for packages/llm; never holds secrets. */
   readonly accounts: AccountMetaStore;
   close(): void;
@@ -769,12 +1022,50 @@ export function openDatabase(path: string): ServiceDatabase {
   db.run("PRAGMA foreign_keys = ON");
 
   const countWorkspaces = db.query<{ count: number }, []>("SELECT count(*) AS count FROM workspaces");
-  const notebook = db.query<Notebook, [string]>("SELECT text, revision FROM notebooks WHERE user_id = ?");
-  const createNotebook = db.query(
-    "INSERT OR IGNORE INTO notebooks (user_id, revision, text) VALUES (?, 1, ?)",
+  interface NoteRecord {
+    id: string;
+    title: string;
+    text: string;
+    revision: number;
+    pinned: number;
+    created_at: string;
+    updated_at: string;
+  }
+  const noteOf = (row: NoteRecord): Note => ({
+    id: row.id,
+    title: row.title,
+    text: row.text,
+    revision: row.revision,
+    pinned: row.pinned === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+  const listNotes = db.query<NoteRecord, [string]>(
+    "SELECT * FROM notes WHERE user_id = ? ORDER BY pinned DESC, updated_at DESC",
   );
-  const updateNotebook = db.query(
-    "UPDATE notebooks SET revision = revision + 1, text = ? WHERE user_id = ? AND revision = ?",
+  const getNote = db.query<NoteRecord, [string, string]>("SELECT * FROM notes WHERE user_id = ? AND id = ?");
+  const insertNote = db.query(
+    `INSERT INTO notes (id, user_id, title, text, revision, pinned, created_at, updated_at)
+     VALUES ($id, $userId, $title, $text, 1, 0, $at, $at)`,
+  );
+  const updateNote = db.query(
+    `UPDATE notes SET title = $title, text = $text, revision = revision + 1, updated_at = $at
+     WHERE user_id = $userId AND id = $id AND revision = $revision`,
+  );
+  const deleteNote = db.query("DELETE FROM notes WHERE user_id = ? AND id = ?");
+  const pinNote = db.query("UPDATE notes SET pinned = ? WHERE user_id = ? AND id = ?");
+  const listArtifactEvents = db.query<
+    { source: "chat" | "run"; id: string; title: string; owner: string; at: string; event: string },
+    []
+  >(
+    `SELECT 'chat' AS source, m.chat_id AS id, c.title AS title, c.owner_user_id AS owner, m.at AS at, m.event AS event
+       FROM chat_messages m JOIN chats c ON c.id = m.chat_id
+      WHERE m.event LIKE '{"kind":"artifact"%'
+     UNION ALL
+     SELECT 'run', e.run_id, r.title, r.owner_user_id, e.at, e.event
+       FROM run_events e JOIN runs r ON r.id = e.run_id
+      WHERE e.event LIKE '{"kind":"artifact"%'
+     ORDER BY at`,
   );
   const listProjects = db.query<{ id: string; name: string; path: string; added_at: string }, []>(
     "SELECT id, name, path, added_at FROM projects ORDER BY name COLLATE NOCASE",
@@ -788,7 +1079,8 @@ export function openDatabase(path: string): ServiceDatabase {
      VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $requestedModel, $accountId, $session, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward)`,
   );
   const updateRun = db.query(
-    `UPDATE runs SET status = $status, model = $model, session = $session, updated_at = $updatedAt,
+    `UPDATE runs SET cwd = $cwd, status = $status, model = $model, requested_model = $requestedModel,
+       account_id = $accountId, session = $session, updated_at = $updatedAt,
        input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd,
        cost_is_estimate = $costIsEstimate, forward = $forward
      WHERE id = $id`,
@@ -1171,6 +1463,178 @@ export function openDatabase(path: string): ServiceDatabase {
        online = $online, info = $info, chat_id = $chatId, topics = $topics`,
   );
   const removeEspDevice = db.query("DELETE FROM esp_devices WHERE id = ?");
+  interface DeviceAgentRecord {
+    device_id: string;
+    enabled: number;
+    paused: number;
+    goal: string | null;
+    goal_state: string | null;
+    goal_summary: string | null;
+    interval_minutes: number | null;
+    updated_at: string;
+  }
+  const addDeviceEvent = db.query(
+    "INSERT INTO device_events (device_id, at, record) VALUES ($deviceId, $at, $record)",
+  );
+  const trimDeviceEvents = db.query(
+    `DELETE FROM device_events WHERE device_id = $deviceId AND id <= (
+       SELECT id FROM device_events WHERE device_id = $deviceId ORDER BY id DESC LIMIT 1 OFFSET $kept)`,
+  );
+  const listDeviceEvents = db.query<{ record: string }, [string, string, number]>(
+    "SELECT record FROM device_events WHERE device_id = ? AND at >= ? ORDER BY id DESC LIMIT ?",
+  );
+  const listSites = db.query<{ site: string }, []>("SELECT site FROM sites");
+  const saveSite = db.query(
+    "INSERT INTO sites (id, site) VALUES ($id, $site) ON CONFLICT(id) DO UPDATE SET site = $site",
+  );
+  const removeSite = db.query("DELETE FROM sites WHERE id = ?");
+  const listBoxProfiles = db.query<{ profile: string }, []>("SELECT profile FROM box_profiles");
+  const saveBoxProfile = db.query(
+    `INSERT INTO box_profiles (device_id, profile) VALUES ($deviceId, $profile)
+     ON CONFLICT(device_id) DO UPDATE SET profile = $profile`,
+  );
+  const removeBoxProfile = db.query("DELETE FROM box_profiles WHERE device_id = ?");
+  const listMaintenance = db.query<{ entry: string }, [string]>(
+    "SELECT entry FROM maintenance WHERE until > ? ORDER BY until",
+  );
+  const saveMaintenance = db.query(
+    `INSERT INTO maintenance (id, entry, until) VALUES ($id, $entry, $until)
+     ON CONFLICT(id) DO UPDATE SET entry = $entry, until = $until`,
+  );
+  const removeMaintenance = db.query("DELETE FROM maintenance WHERE id = ?");
+  const listIncidents = db.query<{ incident: string }, [string]>(
+    "SELECT incident FROM incidents WHERE status <> 'resolved' OR updated_at >= ? ORDER BY updated_at DESC",
+  );
+  const getIncident = db.query<{ incident: string }, [string]>("SELECT incident FROM incidents WHERE id = ?");
+  const saveIncident = db.query(
+    `INSERT INTO incidents (id, incident, status, updated_at) VALUES ($id, $incident, $status, $updatedAt)
+     ON CONFLICT(id) DO UPDATE SET incident = $incident, status = $status, updated_at = $updatedAt`,
+  );
+  const getFieldSettings = db.query<{ settings: string }, []>(
+    "SELECT settings FROM field_settings WHERE id = 1",
+  );
+  const listWorkOrders = db.query<{ work_order: string }, [string]>(
+    "SELECT work_order FROM work_orders WHERE status IN ('open', 'scheduled') OR updated_at >= ? ORDER BY updated_at DESC",
+  );
+  const getWorkOrder = db.query<{ work_order: string }, [string]>(
+    "SELECT work_order FROM work_orders WHERE id = ?",
+  );
+  const saveWorkOrder = db.query(
+    `INSERT INTO work_orders (id, work_order, status, updated_at) VALUES ($id, $order, $status, $updatedAt)
+     ON CONFLICT(id) DO UPDATE SET work_order = $order, status = $status, updated_at = $updatedAt`,
+  );
+  const listNotices = db.query<{ notice: string }, [string]>(
+    "SELECT notice FROM customer_notices WHERE status IN ('draft', 'approved') OR updated_at >= ? ORDER BY updated_at DESC",
+  );
+  const getNotice = db.query<{ notice: string }, [string]>(
+    "SELECT notice FROM customer_notices WHERE id = ?",
+  );
+  const saveNotice = db.query(
+    `INSERT INTO customer_notices (id, notice, status, updated_at) VALUES ($id, $notice, $status, $updatedAt)
+     ON CONFLICT(id) DO UPDATE SET notice = $notice, status = $status, updated_at = $updatedAt`,
+  );
+  const listStock = db.query<{ item: string }, []>("SELECT item FROM stock_items");
+  const saveStock = db.query(
+    "INSERT INTO stock_items (id, item) VALUES ($id, $item) ON CONFLICT(id) DO UPDATE SET item = $item",
+  );
+  const removeStock = db.query("DELETE FROM stock_items WHERE id = ?");
+  const getEngineeringSettings = db.query<{ settings: string }, []>(
+    "SELECT settings FROM engineering_settings WHERE id = 1",
+  );
+  const saveEngineeringSettings = db.query(
+    "INSERT INTO engineering_settings (id, settings) VALUES (1, $settings) ON CONFLICT(id) DO UPDATE SET settings = $settings",
+  );
+  const getGithubState = db.query<{ value: string }, [string]>(
+    "SELECT value FROM github_state WHERE key = ?",
+  );
+  const setGithubState = db.query(
+    "INSERT INTO github_state (key, value) VALUES ($key, $value) ON CONFLICT(key) DO UPDATE SET value = $value",
+  );
+  const getInfraSettings = db.query<{ settings: string }, []>(
+    "SELECT settings FROM infra_settings WHERE id = 1",
+  );
+  const saveInfraSettings = db.query(
+    "INSERT INTO infra_settings (id, settings) VALUES (1, $settings) ON CONFLICT(id) DO UPDATE SET settings = $settings",
+  );
+  const saveFieldSettings = db.query(
+    "INSERT INTO field_settings (id, settings) VALUES (1, $settings) ON CONFLICT(id) DO UPDATE SET settings = $settings",
+  );
+  const addBoxSnapshot = db.query(
+    "INSERT INTO box_snapshots (id, device_id, at, snapshot) VALUES ($id, $deviceId, $at, $snapshot)",
+  );
+  const trimBoxSnapshots = db.query(
+    `DELETE FROM box_snapshots WHERE device_id = $deviceId AND id NOT IN (
+       SELECT id FROM box_snapshots WHERE device_id = $deviceId ORDER BY at DESC LIMIT $kept)`,
+  );
+  const listBoxSnapshots = db.query<{ snapshot: string }, [string, number]>(
+    "SELECT snapshot FROM box_snapshots WHERE device_id = ? ORDER BY at DESC LIMIT ?",
+  );
+  const listRollouts = db.query<{ rollout: string }, [string]>(
+    "SELECT rollout FROM rollouts WHERE status IN ('running', 'paused') OR updated_at >= ? ORDER BY updated_at DESC",
+  );
+  const saveRollout = db.query(
+    `INSERT INTO rollouts (id, rollout, status, updated_at) VALUES ($id, $rollout, $status, $updatedAt)
+     ON CONFLICT(id) DO UPDATE SET rollout = $rollout, status = $status, updated_at = $updatedAt`,
+  );
+  const listBots = db.query<{ bot: string; chat_id: string | null }, []>(
+    "SELECT bot, chat_id FROM bots ORDER BY json_extract(bot, '$.createdAt'), id",
+  );
+  const saveBot = db.query(
+    `INSERT INTO bots (id, bot, chat_id, updated_at) VALUES ($id, $bot, $chatId, $updatedAt)
+     ON CONFLICT(id) DO UPDATE SET bot = $bot, chat_id = $chatId, updated_at = $updatedAt`,
+  );
+  const removeBot = db.query("DELETE FROM bots WHERE id = ?");
+  const removeBotLessons = db.query("DELETE FROM bot_lessons WHERE bot_id = ?");
+  const removeBotSkills = db.query("DELETE FROM bot_skills WHERE bot_id = ?");
+  const listBotLessons = db.query<{ id: string; text: string; at: string }, [string]>(
+    "SELECT id, text, at FROM bot_lessons WHERE bot_id = ? ORDER BY at, id",
+  );
+  const addBotLesson = db.query(
+    "INSERT INTO bot_lessons (id, bot_id, text, at) VALUES ($id, $botId, $text, $at)",
+  );
+  const removeBotLesson = db.query("DELETE FROM bot_lessons WHERE bot_id = ? AND id = ?");
+  const listBotSkills = db.query<BotSkillStats, [string]>(
+    "SELECT name, uses, successes FROM bot_skills WHERE bot_id = ? ORDER BY name",
+  );
+  const countBotSkill = db.query(
+    `INSERT INTO bot_skills (bot_id, name, uses, successes) VALUES ($botId, $name, 1, $worked)
+     ON CONFLICT(bot_id, name) DO UPDATE SET uses = uses + 1, successes = successes + $worked`,
+  );
+  const listDeviceAgents = db.query<DeviceAgentRecord, []>("SELECT * FROM device_agents");
+  const saveDeviceAgent = db.query(
+    `INSERT INTO device_agents (device_id, enabled, paused, goal, goal_state, goal_summary, interval_minutes, updated_at)
+     VALUES ($deviceId, $enabled, $paused, $goal, $goalState, $goalSummary, $intervalMinutes, $updatedAt)
+     ON CONFLICT(device_id) DO UPDATE SET enabled = $enabled, paused = $paused, goal = $goal,
+       goal_state = $goalState, goal_summary = $goalSummary, interval_minutes = $intervalMinutes,
+       updated_at = $updatedAt`,
+  );
+  const latestDeviceNotes = db.query<{ revision: number; text: string; at: string }, [string]>(
+    "SELECT revision, text, at FROM device_notes WHERE device_id = ? ORDER BY revision DESC LIMIT 1",
+  );
+  const deviceNotesAt = db.query<{ revision: number; text: string; at: string }, [string, number]>(
+    "SELECT revision, text, at FROM device_notes WHERE device_id = ? AND revision = ?",
+  );
+  const deviceNoteVersions = db.query<{ revision: number; at: string }, [string]>(
+    "SELECT revision, at FROM device_notes WHERE device_id = ? ORDER BY revision DESC",
+  );
+  const insertDeviceNotes = db.query(
+    "INSERT INTO device_notes (device_id, revision, text, at) VALUES ($deviceId, $revision, $text, $at)",
+  );
+  const trimDeviceNotes = db.query(
+    "DELETE FROM device_notes WHERE device_id = $deviceId AND revision <= $below",
+  );
+  const listProtocolCards = db.query<{ card: string }, [string]>(
+    "SELECT card FROM protocol_cards WHERE device_id = ? ORDER BY updated_at DESC",
+  );
+  const saveProtocolCard = db.query(
+    `INSERT INTO protocol_cards (id, device_id, card, updated_at) VALUES ($id, $deviceId, $card, $updatedAt)
+     ON CONFLICT(id) DO UPDATE SET card = $card, updated_at = $updatedAt`,
+  );
+  const removeDeviceAgentData = [
+    "DELETE FROM device_agents WHERE device_id = $deviceId",
+    "DELETE FROM device_notes WHERE device_id = $deviceId",
+    "DELETE FROM protocol_cards WHERE device_id = $deviceId",
+  ].map((sql) => db.query(sql));
   const removeWorker = db.query("DELETE FROM workers WHERE id = ?");
   const setWorkerSeen = db.query("UPDATE workers SET last_seen_at = $at WHERE id = $id");
   const setWorkerInfo = db.query("UPDATE workers SET last_seen_at = $at, info = $info WHERE id = $id");
@@ -1404,24 +1868,53 @@ export function openDatabase(path: string): ServiceDatabase {
       );
     },
     forgetMemory: (userId, id, revision) => memoryDelete.run(userId, id, revision).changes > 0,
-    getNotebook: (id) => notebook.get(id) ?? { text: "", revision: 0 },
-    saveNotebook: (id, revision, text) =>
-      (revision === 0 ? createNotebook.run(id, text) : updateNotebook.run(text, id, revision)).changes === 1,
+    listNotes: (userId) =>
+      listNotes.all(userId).map((row) => {
+        const { text, ...note } = noteOf(row);
+        // The start of the text without Markdown's marks, for the list.
+        const excerpt = text
+          .replace(/^\s*(?:#{1,6}|[-*+>]|\d+\.)\s+/gm, "")
+          .replace(/[*_`~]/g, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 160);
+        return { ...note, excerpt };
+      }),
+    getNote: (userId, noteId) => {
+      const row = getNote.get(userId, noteId);
+      return row === null ? undefined : noteOf(row);
+    },
+    createNote: (userId, title, text) => {
+      const id = crypto.randomUUID();
+      insertNote.run({ id, userId, title, text, at: new Date().toISOString() });
+      return noteOf(getNote.get(userId, id) as NoteRecord);
+    },
+    updateNote: (userId, noteId, revision, title, text) =>
+      updateNote.run({ id: noteId, userId, revision, title, text, at: new Date().toISOString() }).changes ===
+      1,
+    deleteNote: (userId, noteId) => deleteNote.run(userId, noteId).changes === 1,
+    pinNote: (userId, noteId, pinned) => pinNote.run(pinned ? 1 : 0, userId, noteId).changes === 1,
+    listArtifactEvents: () =>
+      listArtifactEvents.all().flatMap((row) => {
+        try {
+          return [{ ...row, event: JSON.parse(row.event) as RunEvent }];
+        } catch {
+          return [];
+        }
+      }),
     listProjects: () =>
       listProjects.all().map((p) => ({ id: p.id, name: p.name, path: p.path, addedAt: p.added_at })),
     addProject: (p) => insertProject.run({ ...p, workspace: PERSONAL_WORKSPACE }),
     removeProject: (id) => deleteProject.run({ id }),
     insertRun: (run) => insertRun.run({ ...runParams(run), workspace: PERSONAL_WORKSPACE }),
     updateRun: (run) => {
+      // The folder moves when the agent does (`cd`); the model and account when the user switches them.
       const {
-        cwd: _w,
         engine: _e,
         ownerUserId: _o,
         machineId: _m,
         title: _t,
         createdAt: _c,
-        requestedModel: _r,
-        accountId: _a,
         ...rest
       } = runParams(run);
       updateRun.run(rest);
@@ -1796,6 +2289,190 @@ export function openDatabase(path: string): ServiceDatabase {
         topics: JSON.stringify(device.topics),
       }),
     removeEspDevice: (id) => removeEspDevice.run(id).changes > 0,
+    addDeviceEvent: (record) =>
+      db.transaction(() => {
+        addDeviceEvent.run({ deviceId: record.deviceId, at: record.at, record: JSON.stringify(record) });
+        trimDeviceEvents.run({ deviceId: record.deviceId, kept: DEVICE_EVENTS_KEPT });
+      })(),
+    listDeviceEvents: (deviceId, limit, since = "") =>
+      listDeviceEvents.all(deviceId, since, limit).map((r) => DeviceEventRecord.parse(JSON.parse(r.record))),
+    listSites: () =>
+      listSites
+        .all()
+        .map((r) => Site.parse(JSON.parse(r.site)))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    saveSite: (site) => saveSite.run({ id: site.id, site: JSON.stringify(site) }),
+    removeSite: (id) => removeSite.run(id).changes > 0,
+    listBoxProfiles: () => listBoxProfiles.all().map((r) => BoxProfile.parse(JSON.parse(r.profile))),
+    saveBoxProfile: (profile) =>
+      saveBoxProfile.run({ deviceId: profile.deviceId, profile: JSON.stringify(profile) }),
+    removeBoxProfile: (deviceId) => {
+      removeBoxProfile.run(deviceId);
+    },
+    listMaintenance: (now) => listMaintenance.all(now).map((r) => Maintenance.parse(JSON.parse(r.entry))),
+    saveMaintenance: (entry) =>
+      saveMaintenance.run({ id: entry.id, entry: JSON.stringify(entry), until: entry.until }),
+    removeMaintenance: (id) => removeMaintenance.run(id).changes > 0,
+    listIncidents: (since) => listIncidents.all(since).map((r) => Incident.parse(JSON.parse(r.incident))),
+    getIncident: (id) => {
+      const row = getIncident.get(id);
+      return row ? Incident.parse(JSON.parse(row.incident)) : undefined;
+    },
+    saveIncident: (incident) =>
+      saveIncident.run({
+        id: incident.id,
+        incident: JSON.stringify(incident),
+        status: incident.status,
+        updatedAt: incident.updatedAt,
+      }),
+    getFieldSettings: () => {
+      const row = getFieldSettings.get();
+      return row ? FieldSettings.partial().parse(JSON.parse(row.settings)) : undefined;
+    },
+    saveFieldSettings: (settings) => saveFieldSettings.run({ settings: JSON.stringify(settings) }),
+    listWorkOrders: (since) =>
+      listWorkOrders.all(since).map((r) => WorkOrder.parse(JSON.parse(r.work_order))),
+    getWorkOrder: (id) => {
+      const row = getWorkOrder.get(id);
+      return row ? WorkOrder.parse(JSON.parse(row.work_order)) : undefined;
+    },
+    saveWorkOrder: (order) =>
+      saveWorkOrder.run({
+        id: order.id,
+        order: JSON.stringify(order),
+        status: order.status,
+        updatedAt: order.updatedAt,
+      }),
+    listNotices: (since) => listNotices.all(since).map((r) => CustomerNotice.parse(JSON.parse(r.notice))),
+    getNotice: (id) => {
+      const row = getNotice.get(id);
+      return row ? CustomerNotice.parse(JSON.parse(row.notice)) : undefined;
+    },
+    saveNotice: (notice) =>
+      saveNotice.run({
+        id: notice.id,
+        notice: JSON.stringify(notice),
+        status: notice.status,
+        updatedAt: notice.decidedAt ?? notice.createdAt,
+      }),
+    listStock: () =>
+      listStock
+        .all()
+        .map((r) => StockItem.parse(JSON.parse(r.item)))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    saveStock: (item) => saveStock.run({ id: item.id, item: JSON.stringify(item) }),
+    removeStock: (id) => removeStock.run(id).changes > 0,
+    getEngineeringSettings: () => {
+      const row = getEngineeringSettings.get();
+      return row ? EngineeringSettings.partial().parse(JSON.parse(row.settings)) : undefined;
+    },
+    saveEngineeringSettings: (settings) =>
+      saveEngineeringSettings.run({ settings: JSON.stringify(settings) }),
+    getGithubState: (key) => getGithubState.get(key)?.value,
+    setGithubState: (key, value) => {
+      setGithubState.run({ key, value });
+    },
+    getInfraSettings: () => {
+      const row = getInfraSettings.get();
+      return row ? InfraSettings.partial().parse(JSON.parse(row.settings)) : undefined;
+    },
+    saveInfraSettings: (settings) => saveInfraSettings.run({ settings: JSON.stringify(settings) }),
+    addBoxSnapshot: (snapshot) =>
+      db.transaction(() => {
+        addBoxSnapshot.run({
+          id: snapshot.id,
+          deviceId: snapshot.deviceId,
+          at: snapshot.at,
+          snapshot: JSON.stringify(snapshot),
+        });
+        trimBoxSnapshots.run({ deviceId: snapshot.deviceId, kept: BOX_SNAPSHOTS_KEPT });
+      })(),
+    listBoxSnapshots: (deviceId, limit) =>
+      listBoxSnapshots.all(deviceId, limit).map((r) => BoxSnapshot.parse(JSON.parse(r.snapshot))),
+    listRollouts: (since) => listRollouts.all(since).map((r) => Rollout.parse(JSON.parse(r.rollout))),
+    saveRollout: (rollout) =>
+      saveRollout.run({
+        id: rollout.id,
+        rollout: JSON.stringify(rollout),
+        status: rollout.status,
+        updatedAt: rollout.updatedAt,
+      }),
+    listBots: () =>
+      listBots.all().map(
+        (r): BotRow => ({
+          bot: Bot.parse(JSON.parse(r.bot)),
+          ...(r.chat_id === null ? {} : { chatId: r.chat_id }),
+        }),
+      ),
+    saveBot: (row) =>
+      saveBot.run({
+        id: row.bot.id,
+        bot: JSON.stringify(row.bot),
+        chatId: row.chatId ?? null,
+        updatedAt: row.bot.updatedAt,
+      }),
+    removeBot: (id) =>
+      db.transaction(() => {
+        removeBotLessons.run(id);
+        removeBotSkills.run(id);
+        return removeBot.run(id).changes > 0;
+      })(),
+    listBotLessons: (botId) => listBotLessons.all(botId),
+    addBotLesson: (botId, lesson) => addBotLesson.run({ ...lesson, botId }),
+    removeBotLesson: (botId, lessonId) => removeBotLesson.run(botId, lessonId).changes > 0,
+    listBotSkillStats: (botId) => listBotSkills.all(botId),
+    countBotSkill: (botId, name, worked) => countBotSkill.run({ botId, name, worked: worked ? 1 : 0 }),
+    listDeviceAgents: () =>
+      listDeviceAgents.all().map(
+        (r): DeviceAgentRow => ({
+          deviceId: r.device_id,
+          enabled: r.enabled === 1,
+          paused: r.paused === 1,
+          ...(r.goal === null ? {} : { goal: r.goal }),
+          ...(r.goal_state === "active" || r.goal_state === "done" ? { goalState: r.goal_state } : {}),
+          ...(r.goal_summary === null ? {} : { goalSummary: r.goal_summary }),
+          ...(r.interval_minutes === null ? {} : { intervalMinutes: r.interval_minutes }),
+          updatedAt: r.updated_at,
+        }),
+      ),
+    saveDeviceAgent: (agent) =>
+      saveDeviceAgent.run({
+        deviceId: agent.deviceId,
+        enabled: agent.enabled ? 1 : 0,
+        paused: agent.paused ? 1 : 0,
+        goal: agent.goal ?? null,
+        goalState: agent.goalState ?? null,
+        goalSummary: agent.goalSummary ?? null,
+        intervalMinutes: agent.intervalMinutes ?? null,
+        updatedAt: agent.updatedAt,
+      }),
+    getDeviceNotes: (deviceId, revision) =>
+      (revision === undefined ? latestDeviceNotes.get(deviceId) : deviceNotesAt.get(deviceId, revision)) ??
+      undefined,
+    listDeviceNoteVersions: (deviceId) => deviceNoteVersions.all(deviceId),
+    addDeviceNotes: (deviceId, text, at) =>
+      db.transaction(() => {
+        const revision = (latestDeviceNotes.get(deviceId)?.revision ?? 0) + 1;
+        insertDeviceNotes.run({ deviceId, revision, text, at });
+        trimDeviceNotes.run({ deviceId, below: revision - DEVICE_NOTE_VERSIONS });
+        return revision;
+      })(),
+    listProtocolCards: (deviceId) =>
+      listProtocolCards.all(deviceId).flatMap(({ card }) => {
+        const parsed = ProtocolCard.safeParse(JSON.parse(card));
+        return parsed.success ? [parsed.data] : [];
+      }),
+    saveProtocolCard: (card) =>
+      saveProtocolCard.run({
+        id: card.id,
+        deviceId: card.deviceId,
+        card: JSON.stringify(card),
+        updatedAt: card.updatedAt,
+      }),
+    removeDeviceAgentData: (deviceId) =>
+      db.transaction(() => {
+        for (const query of removeDeviceAgentData) query.run({ deviceId });
+      })(),
     listJiraLinks: () => listJiraLinks.all().flatMap(toJiraLinkRow),
     getJiraLink: (taskId) => {
       const record = getJiraLink.get(taskId);

@@ -34,6 +34,9 @@ export function TaskDialog({
   /** A Jira task: Jira owns its title, description and status, and the service keeps them on save. */
   const fromJira = Boolean(task && workspace?.tasks.find((t) => t.task.id === task.id)?.jira);
   const [assigneeId, setAssigneeId] = useState(task?.assigneeId ?? "");
+  const [botId, setBotId] = useState(task?.botId ?? "");
+  const bots = workspace?.bots ?? [];
+  const bot = bots.find((b) => b.id === botId);
   const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
   const [folder, setFolder] = useState(
@@ -60,7 +63,8 @@ export function TaskDialog({
   const cockpit = engine === "cockpit";
   const chosenModel = models.find((m) => m.ref === model.trim());
   const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
-  const valid = Boolean(title.trim() && (!cockpit || (machineId ? model.trim() : chosenModel)));
+  // A card handed to a bot is worked on by the bot, with its own model: the engine fields do not matter.
+  const valid = Boolean(title.trim() && (bot || !cockpit || (machineId ? model.trim() : chosenModel)));
 
   const build = (): Task => ({
     id: task?.id ?? crypto.randomUUID(),
@@ -71,10 +75,11 @@ export function TaskDialog({
     priority,
     labels: parseLabels(labels),
     ...(folder.trim() && folder.trim() !== "~" ? { cwd: folder.trim() } : {}),
-    ...(model.trim() ? { model: model.trim() } : {}),
+    ...(model.trim() ? { model: model.trim() } : bot && cockpit ? { model: bot.model } : {}),
     ...(cockpit && accountId && !machineId ? { accountId } : {}),
     ...(machineId ? { machineId } : {}),
     ...(assigneeId ? { assigneeId } : {}),
+    ...(bot ? { botId: bot.id } : {}),
   });
 
   const save = useAction(() => request({ type: "task_set", task: build() }), onClose);
@@ -300,9 +305,23 @@ export function TaskDialog({
             </label>
           )}
         </div>
+        {bots.length > 0 && (
+          <label className="field">
+            <span className="field-label">Hand to a bot</span>
+            <select value={botId} onChange={(event) => setBotId(event.target.value)}>
+              <option value="">No bot: start it as a run</option>
+              {bots.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} (@{b.handle}){b.enabled ? "" : " · off"}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <p className="field-hint">
-          Starting a task runs its engine in its folder. Approvals work as in any run: reads go ahead, writes
-          and commands wait for you.
+          {bot
+            ? `${bot.name} takes the card when it reaches To do (or when you press Start): it moves it, writes notes on it and puts it in Review when its part is done.${bot.enabled ? "" : " It is off now: it takes the card once you turn it on, or right away when you press Start."}`
+            : "Starting a task runs its engine in its folder. Approvals work as in any run: reads go ahead, writes and commands wait for you."}
         </p>
 
         <div className="dialog-actions">

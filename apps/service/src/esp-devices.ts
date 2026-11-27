@@ -16,6 +16,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import {
   BOARDS,
@@ -325,6 +326,19 @@ export class DeviceManager {
     return this.#rows.size;
   }
 
+  /**
+   * The agent, notebook and card fields of a device summary; the device agents fill them in (server.ts).
+   * Until then each device's agent is off with nothing written.
+   */
+  agentFields: (
+    deviceId: string,
+  ) => Pick<DeviceSummary, "agent" | "notesRevision" | "protocolCards" | "cardsRevision"> = () => ({
+    agent: { enabled: false, paused: false, state: "off", pending: 0 },
+    notesRevision: 0,
+    protocolCards: 0,
+    cardsRevision: 0,
+  });
+
   view(): DevicesView {
     return {
       list: [...this.#rows.values()]
@@ -341,6 +355,7 @@ export class DeviceManager {
             ...(row.chatId ? { chatId: row.chatId } : {}),
             telegramTopic: row.topics.telegram !== undefined,
             ...(this.#jobs.has(row.id) ? { job: { ...(this.#jobs.get(row.id) as RunningJob).job } } : {}),
+            ...this.agentFields(row.id),
           }),
         ),
       brokers: this.#brokers.map(({ host, port, state, error }) => ({
@@ -857,6 +872,9 @@ export class DeviceManager {
       releases: (deviceId) => this.releases(deviceId),
       firmware: (params) => this.firmware(params),
       job: (deviceId) => this.#jobs.get(deviceId)?.job,
+      // The agent passes an absolute path, so no home folder is needed to resolve it.
+      import: (path) => this.import(path, homedir()),
+      generate: (params) => this.generate(params),
     };
   }
 

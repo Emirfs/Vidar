@@ -48,8 +48,12 @@ come later.
 
 ## Look and feel
 
-Linear and Raycast density (keyboard first, command palette) combined with Notion and Arc calm
-(airy, sidebar-led). Light and dark themes. No terminal aesthetics in the default view.
+Laid out like Claude Desktop: a quiet sidebar (New chat, the pages, Recents, a profile menu) that folds
+to an icon rail, a greeting over a large composer, and artifacts beside the conversation. Styled like
+Arc: a soft colour field tinted by the palette's signal hue behind everything, and panes, the composer,
+tabs and popovers as frosted glass on it; the focused pane is the clearest and closest. Raycast's
+keyboard-first command palette stays. Light and dark themes, four palettes. No terminal aesthetics in
+the default view. The Git client follows Fork's look; the notebook reads like a notes app.
 
 ## Engines
 

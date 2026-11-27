@@ -6,7 +6,7 @@
 import { stat } from "node:fs/promises";
 import { extname, isAbsolute } from "node:path";
 import { type Diagnostic, LspClient, LspError, type Position, type Range, uriToPath } from "./lsp-client.ts";
-import { displayPath, resolveInProject, ToolError } from "./paths.ts";
+import { displayPath, resolvePath, ToolError } from "./paths.ts";
 import type { HarnessTool } from "./tools.ts";
 
 const IDLE_MS = 5 * 60 * 1000;
@@ -382,13 +382,13 @@ export function createLspTool(
       },
     },
     tier: "read",
-    async prepare(args, { root, signal }) {
+    async prepare(args, { root, confined, signal }) {
       const action = args.action as Action;
       if (!ACTIONS.includes(action)) throw new ToolError(`action must be one of ${ACTIONS.join(", ")}.`);
       const target = parseTarget(typeof args.path === "string" ? args.path : "");
       const symbol =
         typeof args.symbol === "string" && args.symbol.trim() !== "" ? args.symbol.trim() : undefined;
-      const path = await resolveInProject(root, target.path);
+      const path = await resolvePath({ root, confined }, target.path);
       const shown = displayPath(root, path);
       const info = await stat(path).catch(() => undefined);
       if (info === undefined) throw new ToolError(`${shown} does not exist.`);

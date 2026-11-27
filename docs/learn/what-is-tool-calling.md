@@ -42,8 +42,8 @@ Nothing has happened yet. It is only a request. Each provider has its own wire f
 `ToolCall` shape, so the harness never sees the difference (ADR 0009).
 
 ## 3. We run it, or refuse to
-The harness checks the arguments against the schema (`validateArguments` in `packages/harness`), checks
-that the path stays inside the project, and then runs the tool. Tools that change something
+The harness checks the arguments against the schema (`validateArguments` in `packages/harness`), resolves
+the path against the agent's working directory, and then runs the tool. Tools that change something
 (`write`, `edit`, `shell`) first ask the user with an approval card.
 
 Whatever happens, the model gets an answer. If the edit worked, it hears so; if `old_text` matched
@@ -64,5 +64,5 @@ That repetition is the agent loop, explained in "How does the agent loop work?".
 
 ## Why the model cannot cheat
 The model never touches the computer. It can only *ask*, and the harness decides what a request is
-allowed to do: which tools exist, which paths are inside the project, which calls need the user's
+allowed to do: which tools exist, where a path leads, which calls need the user's
 yes. Everything the model learns about the files comes back through tool results that we wrote.

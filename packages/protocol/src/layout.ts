@@ -20,6 +20,8 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("board") }),
   z.object({ page: z.literal("inbox") }),
   z.object({ page: z.literal("notebook") }),
+  /** Every artifact the agent made in the user's conversations, like Claude's Artifacts page. */
+  z.object({ page: z.literal("artifacts") }),
   z.object({ page: z.literal("memory") }),
   z.object({ page: z.literal("remote") }),
   z.object({ page: z.literal("team") }),
@@ -27,6 +29,16 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("appearance") }),
   /** ESP devices (ADR 0017); the owner's. */
   z.object({ page: z.literal("devices") }),
+  /** The Agents canvas: every agent at work and what passes between them. */
+  z.object({ page: z.literal("agents") }),
+  /** The bots (ADR 0022); `botId` opens one of them. */
+  z.object({ page: z.literal("bots"), botId: z.string().optional() }),
+  /** The field (sites, incidents, maintenance); `incidentId` opens one incident, `tab` another of its tabs. */
+  z.object({
+    page: z.literal("field"),
+    incidentId: z.string().optional(),
+    tab: z.enum(["work_orders", "notices", "stock"]).optional(),
+  }),
   /** Settings › Jira (ADR 0019); the owner's. */
   z.object({ page: z.literal("jira") }),
   /** Settings › Workspace: quick actions, layouts, notifications, the status bar command. */

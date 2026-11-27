@@ -106,6 +106,18 @@ describe("account rotation", () => {
     }
   });
 
+  test("rename gives an account a new name and keeps its key and place", async () => {
+    const { faux, llm } = setup();
+    const a = await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
+    await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
+    llm.rename(a.id, "  Work account  ");
+    expect(llm.accounts().map((x) => x.label)).toEqual(["Work account", "B"]);
+    faux.setReplies([answerWithKey()]);
+    expect(text((await run(llm)).message)).toBe("key:key-a");
+    expect(() => llm.rename(a.id, "   ")).toThrow("needs a name");
+    expect(() => llm.rename("nope", "X")).toThrow("No account");
+  });
+
   test("reorder changes which account failover picks", async () => {
     const { faux, llm } = setup();
     await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });

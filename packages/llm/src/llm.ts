@@ -534,6 +534,14 @@ export function createLlm(deps: LlmDeps): Llm {
       }
     },
 
+    rename(accountId, label) {
+      const account = find(accountId);
+      if (!account) throw new Error(`No account ${accountId}; it may have been removed.`);
+      const name = label.trim();
+      if (name === "") throw new Error("An account needs a name.");
+      if (name !== account.label) meta.upsert({ ...account, label: name });
+    },
+
     setRotation: (provider, mode) => meta.setRotation(provider, mode),
     rotation: (provider) => meta.rotation(provider),
 

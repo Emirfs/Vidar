@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises";
-import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** A failure the model should see and can act on; the loop turns it into an error tool result. */
 export class ToolError extends Error {}
@@ -27,12 +28,31 @@ async function realPathOfNearest(path: string): Promise<string> {
   }
 }
 
+/** `input` as an absolute path: `~` is the user's home, anything else relative to `cwd`. */
+export function absolutePath(cwd: string, input: string): string {
+  if (input === "~") return homedir();
+  if (input.startsWith("~/") || input.startsWith("~\\")) return join(homedir(), input.slice(2));
+  return resolve(cwd, input);
+}
+
+/** Where a tool's paths may lead: the session's working directory, and whether paths must stay inside it. */
+export interface PathScope {
+  /** Canonical absolute working directory: relative paths start here. */
+  root: string;
+  /**
+   * Paths must stay inside `root`: a consultation from another computer reads only its folder. The user's
+   * own chats and runs are not confined; they reach every path the service's user can.
+   */
+  confined?: boolean;
+}
+
 /**
- * Resolves a path the model gave against the project directory. Refuses anything outside it, both
- * lexically (`..`, other drives) and through symbolic links or junctions inside the project.
+ * Resolves a path the model gave against the working directory. A confined scope refuses anything outside
+ * it, both lexically (`..`, other drives) and through symbolic links or junctions inside the folder.
  */
-export async function resolveInProject(root: string, input: string): Promise<string> {
-  const absolute = resolve(root, input);
+export async function resolvePath({ root, confined }: PathScope, input: string): Promise<string> {
+  const absolute = absolutePath(root, input);
+  if (!confined) return absolute;
   if (!isInside(root, absolute)) {
     throw new ToolError(
       `"${input}" is outside the project directory (${root}). Only paths inside the project are allowed.`,
@@ -47,8 +67,12 @@ export async function resolveInProject(root: string, input: string): Promise<str
   return absolute;
 }
 
-/** The path as the model and the user should see it: relative to the project, with forward slashes. */
+/**
+ * The path as the model and the user should see it: relative to the working directory with forward
+ * slashes, or the whole absolute path when it lies elsewhere.
+ */
 export function displayPath(root: string, absolute: string): string {
+  if (!isInside(root, absolute)) return absolute.split(sep).join("/");
   const rel = relative(root, absolute);
   return rel === "" ? "." : rel.split(sep).join("/");
 }

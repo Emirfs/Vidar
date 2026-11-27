@@ -1,4 +1,4 @@
-import type { Engine, RunHandle, RunResume, TranscriptMessage } from "@cockpit/engines";
+import type { CompactOutcome, Engine, RunHandle, RunResume, TranscriptMessage } from "@cockpit/engines";
 import {
   type ApprovalDecision,
   classifyFailure,
@@ -70,6 +70,8 @@ interface QueuedRunMessage extends QueuedMessage {
 export interface RunListener {
   event(runId: string, stored: StoredRunEvent): void;
   raw(runId: string, line: string): void;
+  /** Live text of a cockpit run's agent (its answer or thinking), not stored. */
+  stream?(runId: string, stream: "text" | "thinking", text: string): void;
   /** The run list (statuses, approvals, totals) changed. */
   changed(): void;
 }
@@ -111,6 +113,13 @@ export interface RunManagerOptions {
    * cockpit's ignore them.
    */
   controls?: (runId: string) => unknown;
+}
+
+const MODEL_REF = /^[^/\s]+\/\S+$/;
+
+/** Everything a model call read: how full the context was. */
+function promptTokensOf(usage: Extract<RunEvent, { kind: "usage" }>): number {
+  return usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
 }
 
 /** The model a run from before ADR 0018 goes on with: the last one its engine reported. */
@@ -167,6 +176,8 @@ export class RunManager {
   readonly #controls: (runId: string) => unknown;
   /** Each run's last failure; null once known to have none (`#failureOf` reads older runs' back once). */
   readonly #failures = new Map<string, RunFailure | null>();
+  /** Prompt tokens of each run's latest main-agent call; null when it reported none (`#contextOf`). */
+  readonly #contextTokens = new Map<string, number | null>();
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -363,6 +374,53 @@ export class RunManager {
     }
   }
 
+  /**
+   * Compacts a cockpit run's conversation now (`run_compact`), waking its released agent at rest first;
+   * resolves once the summary is stored. Refused while a turn works or when there is nothing to summarise.
+   */
+  async compact(runId: string): Promise<void> {
+    const loaded = this.#atRest(runId, "compacted");
+    let outcome: CompactOutcome | undefined;
+    try {
+      outcome = await loaded.handle.compact?.();
+    } catch (error) {
+      throw new RequestError(error instanceof Error ? error.message : String(error));
+    }
+    if (outcome === "nothing")
+      throw new RequestError("There is not enough conversation to compact yet; send a few messages first.");
+    if (outcome === "compacted") {
+      // The context is smaller now; its size is known again after the next model call.
+      this.#contextTokens.set(runId, null);
+      this.listener.changed();
+    }
+  }
+
+  /** Clears a cockpit run's conversation for its agent (`run_clear`); the events stay visible. */
+  clear(runId: string): void {
+    const loaded = this.#atRest(runId, "cleared");
+    try {
+      loaded.handle.clear?.();
+    } catch (error) {
+      throw new RequestError(error instanceof Error ? error.message : String(error));
+    }
+    this.#contextTokens.set(runId, null);
+    this.listener.changed();
+  }
+
+  /** The run's cockpit agent at rest on this computer; a released one is started again without a turn. */
+  #atRest(runId: string, what: string): LoadedRun {
+    const row = this.#loaded.get(runId)?.row ?? this.db.getRun(runId);
+    if (!row) throw new RequestError("This conversation no longer exists.");
+    if (row.engine !== "cockpit" || row.machineId !== undefined)
+      throw new RequestError(`Only cockpit's own agent on this computer can be ${what}.`);
+    if (!this.#loaded.has(runId)) this.#resume(row, undefined, 0);
+    const loaded = this.#loaded.get(runId);
+    if (!loaded) throw new RequestError("The run's agent could not start.");
+    if (isBusy(loaded.row.status))
+      throw new RequestError(`The conversation can be ${what} once the agent's turn is over; stop it first.`);
+    return loaded;
+  }
+
   /** Stops the turn in progress (`cancelled`) and empties its queue; the next message resumes the run. */
   async stop(runId: string): Promise<void> {
     const loaded = this.#loaded.get(runId);
@@ -413,12 +471,18 @@ export class RunManager {
     return this.db.listRuns(LISTED_RUNS, visibleTo).map((stored) => {
       const loaded = this.#loaded.get(stored.id);
       // Resume details stay in the service.
-      const { session: _s, requestedModel: _m, accountId: _a, ...row } = loaded?.row ?? stored;
+      const { session: _s, requestedModel, accountId, ...row } = loaded?.row ?? stored;
       // Projects are folders on this computer; a worker's folders are its own.
       const projectId = row.machineId === undefined ? projectFor(row.cwd, projects)?.id : undefined;
       const failure = this.#failureOf(row.id, row.status);
+      const contextTokens = this.#contextOf(row.id);
+      // A cockpit run's model can change between messages, so clients see which one it is set to.
+      const switchable = row.engine === "cockpit" && row.machineId === undefined;
       return {
         ...row,
+        ...(switchable && requestedModel !== undefined ? { modelRef: requestedModel } : {}),
+        ...(switchable && accountId !== undefined ? { accountId } : {}),
+        ...(contextTokens === undefined ? {} : { contextTokens }),
         ...(projectId === undefined ? {} : { projectId }),
         pendingApprovals: loaded ? [...loaded.pending.values()] : [],
         pendingQuestions: loaded ? [...loaded.questions.values()] : [],
@@ -439,6 +503,83 @@ export class RunManager {
       this.#failures.set(runId, failure);
     }
     return failure ?? undefined;
+  }
+
+  /** How full the run's context is; a run that has not called the model since this start reads it back once. */
+  #contextOf(runId: string): number | undefined {
+    let tokens = this.#contextTokens.get(runId);
+    if (tokens === undefined) {
+      const usage = this.db
+        .listEvents(runId)
+        .findLast(({ event }) => event.kind === "usage" && event.helper === undefined)?.event;
+      tokens = usage?.kind === "usage" ? promptTokensOf(usage) : null;
+      this.#contextTokens.set(runId, tokens);
+    }
+    return tokens ?? undefined;
+  }
+
+  /**
+   * Switches a cockpit run on this computer to another model (any provider's) and account (empty: the
+   * provider's rotation) from its next model call on; the loaded agent takes it at once.
+   */
+  setModel(runId: string, model: string | undefined, accountId: string | undefined): void {
+    const loaded = this.#loaded.get(runId);
+    const row = loaded?.row ?? this.db.getRun(runId);
+    if (!row) throw new RequestError("This conversation no longer exists.");
+    if (row.engine !== "cockpit" || row.machineId !== undefined)
+      throw new RequestError("Only cockpit's own agent on this computer can change its model mid-run.");
+    const next = model?.trim();
+    if (next !== undefined && !MODEL_REF.test(next))
+      throw new RequestError(`"${next}" is not a model reference; pick one as provider/model.`);
+    if (next !== undefined) row.requestedModel = next;
+    if (accountId !== undefined) row.accountId = accountId || undefined;
+    if (row.requestedModel === undefined) throw new RequestError("Pick a model for this run first.");
+    this.db.updateRun(row);
+    loaded?.handle.setModel?.(row.requestedModel, row.accountId);
+    this.listener.changed();
+  }
+
+  /**
+   * Stores an event in a run as if its engine had reported it (a message from another agent), loaded or
+   * not. Clients that watch the run get it at once.
+   */
+  record(runId: string, event: RunEvent): void {
+    const loaded = this.#loaded.get(runId);
+    if (loaded) {
+      this.#record(loaded, event);
+      return;
+    }
+    const row = this.db.getRun(runId);
+    if (!row) return;
+    const stored: StoredRunEvent = {
+      seq: (this.db.listEvents(runId).at(-1)?.seq ?? 0) + 1,
+      at: new Date().toISOString(),
+      event,
+    };
+    this.db.appendEvent(runId, stored);
+    this.listener.event(runId, stored);
+  }
+
+  /** The run's status; undefined for an unknown run. */
+  statusOf(runId: string): RunSummary["status"] | undefined {
+    return (this.#loaded.get(runId)?.row ?? this.db.getRun(runId))?.status;
+  }
+
+  /** The last stored event number of a run (0 for none). */
+  lastSeq(runId: string): number {
+    return this.#loaded.get(runId)?.seq ?? this.db.listEvents(runId).at(-1)?.seq ?? 0;
+  }
+
+  /** The agent's messages stored after `afterSeq`, joined. */
+  answersAfter(runId: string, afterSeq: number): string {
+    return this.db
+      .listEvents(runId)
+      .flatMap(({ seq, event }) =>
+        seq > afterSeq && event.kind === "message" && event.role === "assistant" && event.text.trim()
+          ? [event.text.trim()]
+          : [],
+      )
+      .join("\n\n");
   }
 
   /** Who started a run, loaded or stored; undefined for an unknown id. */
@@ -482,8 +623,11 @@ export class RunManager {
     }
   }
 
-  /** Starts a new engine for a stored run that goes on with `text`, as a released run resumes. */
-  #resume(row: RunRow, text: string, retries: number): void {
+  /**
+   * Starts a new engine for a stored run that goes on with `text`, as a released run resumes; without
+   * `text` the engine starts at rest (to compact or clear it).
+   */
+  #resume(row: RunRow, text: string | undefined, retries: number): void {
     const engine = this.#engineFor(row);
     const events = this.db.listEvents(row.id);
     const transcript = events.flatMap(({ event }): TranscriptMessage[] =>
@@ -500,13 +644,14 @@ export class RunManager {
   }
 
   /**
-   * Starts an engine for the run with `prompt` as its next turn and keeps it loaded. `retries` is above 0
-   * only when an automatic retry goes on with the user's turn; otherwise a new turn starts without failure.
+   * Starts an engine for the run with `prompt` as its next turn and keeps it loaded; without a prompt it
+   * starts at rest. `retries` is above 0 only when an automatic retry goes on with the user's turn;
+   * otherwise a new turn starts without failure.
    */
   #load(
     row: RunRow,
     engine: Engine,
-    prompt: string,
+    prompt: string | undefined,
     seq: number,
     model: string | undefined,
     resume?: RunResume,
@@ -525,14 +670,14 @@ export class RunManager {
     };
     if (retries === 0) this.#failures.set(row.id, null);
     this.#loaded.set(row.id, loaded);
-    this.#record(loaded, { kind: "message", role: "user", text: prompt });
+    if (prompt !== undefined) this.#record(loaded, { kind: "message", role: "user", text: prompt });
     // An engine released since may still report; only the loaded one may change the run.
     const current = () => this.#loaded.get(row.id) === loaded;
     const handle = engine.start(
       {
         runId: row.id,
         cwd: row.cwd,
-        prompt,
+        ...(prompt === undefined ? { prompt: "", idle: true } : { prompt }),
         ...(model === undefined ? {} : { model }),
         ...(row.accountId === undefined ? {} : { accountId: row.accountId }),
         ...(resume === undefined ? {} : { resume }),
@@ -551,10 +696,21 @@ export class RunManager {
           this.db.updateRun(row);
         },
         context: (entry) => {
-          if (current()) this.db.appendRunContext(row.id, entry);
+          if (!current()) return;
+          this.db.appendRunContext(row.id, entry);
+          // cockpit's agent moved itself (`cd`): the run now works in that folder, as its list shows.
+          const moved = entry as { kind?: unknown; cwd?: unknown };
+          if (moved.kind === "directory" && typeof moved.cwd === "string" && row.machineId === undefined) {
+            row.cwd = moved.cwd;
+            this.db.updateRun(row);
+            this.listener.changed();
+          }
         },
         delivered: (id) => {
           if (current()) this.#delivered(loaded, id);
+        },
+        stream: (stream, text) => {
+          if (current()) this.listener.stream?.(row.id, stream, text);
         },
       },
     );
@@ -707,6 +863,8 @@ export class RunManager {
         break;
       case "usage":
         row.inputTokens += event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens;
+        // A helper's calls fill its own context, not the agent's.
+        if (event.helper === undefined) this.#contextTokens.set(row.id, promptTokensOf(event));
         row.outputTokens += event.outputTokens;
         row.costUsd += event.costUsd ?? 0;
         row.costIsEstimate ||= event.costIsEstimate;

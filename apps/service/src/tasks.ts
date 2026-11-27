@@ -68,6 +68,8 @@ const JIRA_COLUMNS: readonly TaskStatus[] = ["todo", "in_progress", "done"];
 export class TaskManager {
   /** Turns being worked on, by run id. */
   readonly #turns = new Map<string, Turn>();
+  /** Told every card that was saved, with what it was before (bots wake on cards handed to them). */
+  onCard?: (task: Task, before: Task | undefined) => void;
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -138,6 +140,7 @@ export class TaskManager {
       updatedAt: now,
     });
     this.listener.changed();
+    this.onCard?.(stored, existing?.task);
   }
 
   /** A card dropped on another column. A Jira task enters Jira's columns only through a transition. */
@@ -279,8 +282,10 @@ export class TaskManager {
   }
 
   #save(row: TaskRow, status: TaskStatus): void {
-    this.db.saveTask({ ...row, task: { ...row.task, status }, updatedAt: new Date().toISOString() });
+    const task = { ...row.task, status };
+    this.db.saveTask({ ...row, task, updatedAt: new Date().toISOString() });
     this.listener.changed();
+    this.onCard?.(task, row.task);
   }
 
   #end(runId: string, turn: Turn, outcome: "ok" | "failed"): void {

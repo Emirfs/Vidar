@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import {
   type Account,
   type AssistantMessage,
@@ -52,6 +52,7 @@ function fakeLlm(steps: (AssistantMessage | Hang)[]) {
     login: unsupported,
     remove: unsupported,
     reorder: unsupported,
+    rename: unsupported,
     setRotation: unsupported,
     rotation: () => "failover",
     setFallbackModel: unsupported,
@@ -372,6 +373,70 @@ test("a note written before a compaction stays in the system prompt and survives
   expect(second.requests[0]?.context.systemPrompt).toContain("Goal: ship F10.");
 });
 
+test("compact on request summarises everything before the latest message, and replay starts from it", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer("First answer."),
+    scriptedAnswer("Second answer."),
+    scriptedAnswer("## Goal\nTwo questions."),
+    scriptedAnswer("Third answer."),
+  ]);
+  // Every compaction works between idles, so each one counts an idle too.
+  expect(await handle.compact()).toBe("nothing");
+  handle.send("First question?");
+  await store.idle(3);
+  // One small exchange only: its user message is the latest, so nothing comes before it.
+  expect(await handle.compact()).toBe("nothing");
+  handle.send("Second question?");
+  await store.idle(5);
+
+  expect(await handle.compact()).toBe("compacted");
+  expect(requests[2]?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
+  expect(store.events.find((event) => event.kind === "compacted")).toMatchObject({
+    messages: 2,
+    requested: true,
+  });
+  handle.send("Third question?");
+  await store.idle(7);
+  const after = requests[3]?.context.messages ?? [];
+  // The summary joined the kept user message; the latest exchange stays word for word.
+  expect(userText(after[0])).toContain("summarised");
+  expect(userText(after[0])).toContain("Second question?");
+  expect(after).toHaveLength(3);
+  expect(toModelMessages(store.history)).toHaveLength(4);
+});
+
+test("clear drops the conversation, plan and notes; the next message starts fresh and so does replay", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(toolCallBlock("notes", { action: "write", text: "Goal: old." }, { id: "n1" })),
+    scriptedAnswer("Noted."),
+    scriptedAnswer("Fresh answer."),
+  ]);
+  handle.send("Remember: old.");
+  await store.idle(2);
+
+  handle.clear();
+  expect(store.events.at(-1)).toMatchObject({ kind: "compacted", cleared: true, messages: 4 });
+  handle.send("Hello again.");
+  await store.idle(3);
+  const fresh = requests[2]?.context;
+  expect(fresh?.messages).toHaveLength(1);
+  expect(userText(fresh?.messages[0])).toBe("Hello again.");
+  expect(fresh?.systemPrompt).not.toContain("Goal: old.");
+  await handle.stop();
+
+  expect(notesFrom(store.history)).toBe("");
+  expect(toModelMessages(store.history).map((message) => message.role)).toEqual(["user", "assistant"]);
+});
+
+test("compact and clear are refused while a turn works", async () => {
+  const { handle, store } = openChat([{ hang: ["Thinking"] }]);
+  handle.send("Go.");
+  await store.drafted("Thinking");
+  await expect(handle.compact()).rejects.toThrow("turn is over");
+  expect(() => handle.clear()).toThrow("turn is over");
+  await handle.interrupt();
+});
+
 test("rewind replaces the turn's exploration with the report, for the model and for replay", async () => {
   const { handle, store, requests } = openChat([
     scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r1" })),
@@ -506,7 +571,16 @@ test("yolo still asks before a Jira comment, and lets the agent update a board's
   flashed.handle.send("Fix the board", { approvals: "yolo" });
   await flashed.store.idle(2);
   expect(flashed.store.events.some((event) => event.kind === "approval")).toBe(false);
-  expect(started).toEqual([{ deviceId: "fa-00000001", kind: "esp", path: "build/fw.bin", version: "1.2.3" }]);
+  // A relative image path starts at the agent's working directory, so the service gets it whole.
+  expect(started).toEqual([
+    {
+      deviceId: "fa-00000001",
+      kind: "esp",
+      path: expect.stringMatching(/[\\/]build[\\/]fw\.bin$/),
+      version: "1.2.3",
+    },
+  ]);
+  expect(isAbsolute((started[0] as { path: string }).path)).toBe(true);
 });
 
 test("an advisor's blocker makes a call wait for approval even in yolo", async () => {

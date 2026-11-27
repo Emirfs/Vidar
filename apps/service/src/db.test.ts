@@ -114,23 +114,50 @@ test("upgrading to team mode makes everything so far the owner's, and removing a
   db.close();
 });
 
-test("notebook revisions survive restart, reject stale writes and never cross users", () => {
+test("notes survive restart, reject stale saves and never cross users", () => {
   const path = tempDbPath();
   const db = openDatabase(path);
   db.addUser({ id: "member", name: "Member", role: "member", createdAt: new Date().toISOString() });
-  expect(db.saveNotebook("member", 0, "private")).toBe(true);
-  expect(db.saveNotebook("member", 0, "stale")).toBe(false);
-  expect(db.saveNotebook("owner", 1, "overwrite")).toBe(false);
-  expect(db.getNotebook("owner")).toEqual({ revision: 0, text: "" });
+  const note = db.createNote("member", "Ideas", "private");
+  expect(note).toMatchObject({ title: "Ideas", text: "private", revision: 1, pinned: false });
+  expect(db.updateNote("member", note.id, 1, "Ideas", "first edit")).toBe(true);
+  expect(db.updateNote("member", note.id, 1, "Ideas", "stale")).toBe(false);
+  expect(db.updateNote("owner", note.id, 2, "Ideas", "overwrite")).toBe(false);
+  expect(db.getNote("owner", note.id)).toBeUndefined();
+  expect(db.listNotes("owner")).toEqual([]);
   db.close();
   const again = openDatabase(path);
-  expect(again.getNotebook("member")).toEqual({ revision: 1, text: "private" });
-  expect(again.saveNotebook("member", 1, "new")).toBe(true);
-  expect(again.saveNotebook("member", 1, "old")).toBe(false);
-  expect(again.getNotebook("member")).toEqual({ revision: 2, text: "new" });
+  expect(again.getNote("member", note.id)).toMatchObject({ revision: 2, text: "first edit" });
+  const later = again.createNote("member", "Later", "# Heading\n\nSome *text*.");
+  expect(again.pinNote("member", note.id, true)).toBe(true);
+  // Pinned first, then the most recent; the list carries an excerpt, not the text.
+  expect(again.listNotes("member").map((n) => [n.id, n.pinned])).toEqual([
+    [note.id, true],
+    [later.id, false],
+  ]);
+  expect(again.listNotes("member")[1]?.excerpt).toBe("Heading Some text.");
+  expect(again.deleteNote("owner", later.id)).toBe(false);
+  expect(again.deleteNote("member", later.id)).toBe(true);
   again.removeUser("member");
-  expect(again.getNotebook("member")).toEqual({ revision: 0, text: "" });
+  expect(again.getNote("member", note.id)).toBeUndefined();
   again.close();
+});
+
+test("an old notebook becomes the user's first note", () => {
+  const path = tempDbPath();
+  // A database from just before migration 24 (notes): build it up to there, write a notebook, then open it.
+  const NOTES_MIGRATION = 24;
+  const before = new Database(path);
+  before.run("PRAGMA user_version = 0");
+  for (const sql of MIGRATIONS.slice(0, NOTES_MIGRATION - 1)) before.run(sql);
+  before.run(`PRAGMA user_version = ${NOTES_MIGRATION - 1}`);
+  before.run("INSERT INTO notebooks (user_id, revision, text) VALUES ('owner', 3, 'kept text')");
+  before.close();
+  const db = openDatabase(path);
+  const [first] = db.listNotes("owner");
+  expect(first).toMatchObject({ title: "Notebook", revision: 1 });
+  expect(db.getNote("owner", first?.id ?? "")?.text).toBe("kept text");
+  db.close();
 });
 
 test("memory retrieval isolates owners and projects across edits, forget and expiry", () => {

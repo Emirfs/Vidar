@@ -130,8 +130,12 @@ A queued message that waits for the turn to end and then starts the next one. Al
 _Avoid_: next prompt
 
 **Tier**:
-What a tool call can do, as omp grades it: read (changes nothing), write (changes files in the folder), exec (runs code or acts outside the folder: shell, devices, Jira).
+What a tool call can do, as omp grades it: read (changes nothing), write (changes files, in any folder), exec (runs code or acts beyond files: shell, devices, Jira).
 _Avoid_: risk level, permission level
+
+**Working directory**:
+Where a chat's or run's agent is working: its folder at first, until the agent moves itself with the `cd` tool. Relative paths and shell commands start there; any other folder stays reachable by its full path. Only a consultation is confined to it.
+_Avoid_: sandbox, project root (as a limit)
 
 **Thinking**:
 How hard a reasoning model thinks in one chat turn: Auto (the model's default) or an effort the model accepts (low, medium, high).
@@ -158,7 +162,7 @@ A sourced record (title, text, source, optionally a project and an expiry) a use
 _Avoid_: memory (the agent's own facts), note
 
 **Notebook**:
-One user's private, revision-checked text in the app, saved with `notebook_save`; a stale revision is refused, never overwritten.
+One user's private Markdown notes in the app, each with a title, pinnable, saved by itself a moment after typing stops; a save from a stale revision is refused, never written over the newer one.
 _Avoid_: context notes (the agent's notebook inside one conversation)
 
 **Advisor**:
@@ -345,6 +349,10 @@ _Avoid_: interrupt (in UI text), cancel
 The todo list a run's agent keeps for its current work; shown pinned in the run view, or in the Flow panel while that is open.
 _Avoid_: tasks (a task is F5's unit of work)
 
+**Artifact**:
+Something the agent made for the user to look at beside the conversation, as in Claude: a page, an SVG image, a Markdown document, a Mermaid diagram or a code file, made with its `artifact` tool. Calling it again with the same id makes the next version. Pages preview in a sandboxed document the service hosts.
+_Avoid_: attachment, output, file (a file is on disk; an artifact lives in the conversation)
+
 **Flow panel**:
 The panel beside (or above) a chat's or run's thread that shows the agent's workflow live: the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. Opened per conversation from the pane header.
 _Avoid_: timeline (the thread is the timeline), activity log
@@ -361,7 +369,11 @@ A short-lived agent the run's agent starts with the `task` tool for one self-con
 _Avoid_: subagent (in UI text), worker
 
 **Compaction**:
-Replacing older messages of a long run with a summary so it fits the model's context window.
+Replacing older messages of a long run with a summary so it fits the model's context window. Automatic past 75% of the window; the Compact button of a chat or cockpit run (`/compact`) does it on request.
+
+**Clear context**:
+Dropping everything a chat's agent remembers (conversation, plan, notes) while the messages stay visible; the next message starts fresh in the same folder with the same model. The Clear button of a chat or cockpit run, or `/clear`.
+_Avoid_: delete chat (deleting removes the chat and its messages)
 
 **Anchor**:
 A line number plus a short hash of the line (`12#a3f`) that `read` shows and `edit` uses, so an edit never lands on a line that changed.
@@ -403,3 +415,103 @@ _Avoid_: device key (that one encrypts messages)
 **Firmware update**:
 Putting a new ESP firmware, STM app or STM bootloader on an ESP device over the broker, step for step like field-device's host tools. It runs in the service as the device's job, one at a time per device, with its stage and progress in `state`.
 _Avoid_: flash (only the bootloader copy is a flash in the narrow sense), OTA (that is the ESP part only)
+
+**Device agent**:
+A device's own chat, woken by the service instead of the user: on board events, on its goal until it calls `device_goal`, on periodic checks and on messages from other agents (ADR 0021). Runs in YOLO; slows down past 80 % of the plan's 5-hour window.
+_Avoid_: device bot (a bot is a teammate with a job, see Bot), autopilot (that is the schedule timer)
+
+**Wake**:
+One time the service starts a device agent's or a bot's turn, and why (event, goal, interval, agent, card, phone, finding, schedule); stored as a `wake` event that heads a decision log entry.
+_Avoid_: tick, trigger run
+
+**Agent message**:
+What one agent sends another with `agent_send`, stored in both conversations as `agent_message`; a chain stops after `AGENT_HOPS` (8).
+_Avoid_: ping, relay
+
+**Device notebook**:
+One living Markdown document per device that its agent keeps (`device_notes`), with its last 50 revisions; every agent reads it, the owner watches it live.
+_Avoid_: device notes file, log
+
+**Protocol card**:
+One protocol a device agent worked out (an air conditioner's RF frames, a bus), with its layout, checksum, captured frames and confidence (guess, partial, confirmed).
+_Avoid_: protocol note, decoder
+
+**Agents canvas**:
+The Agents page: every agent at work as a card and what passes between them as arrows, with an inspector for live thinking, the decision log, the plan, the notebook and the cards.
+_Avoid_: agent map, graph view
+
+**Bot**:
+A named agent with a job that works in the user's place (ADR 0022): its own chat and folder, an `@handle`, a job description, woken by cards handed to it, the user's phone, other agents, its check and its goal. Runs in YOLO; its job says when it must ask.
+_Avoid_: assistant, agent (in UI text for bots), worker (that is a second PC)
+
+**Job description**:
+What a bot owns, what it does on its own and when it must ask; the first part of its prompt, edited on the Bots page.
+_Avoid_: system prompt, persona
+
+**Lead**:
+A bot that other bots report to (`leadId`): it takes work, hands it to its team with `agent_send`, follows up and reports to the user.
+_Avoid_: manager, orchestrator
+
+**Lesson**:
+A rule the user taught a bot (`lesson` tool, or `/feedback @handle …` from the phone), in its prompt until the user removes it.
+_Avoid_: memory (that is the user's memory across chats), feedback item
+
+**Recipe**:
+How a bot did a job that worked, saved as a skill in its folder (`skill_save`), with how often it was used and worked.
+_Avoid_: playbook, macro
+
+**Site**:
+A place with field boxes (a customer's building, a plant room): customer, address, contact details (kept on this computer only) and notes.
+_Avoid_: location, project (that is a folder)
+
+**Box identity card**:
+What is known about one field box beyond its board: its site, the system it drives, when it was installed, notes (`BoxProfile`).
+_Avoid_: asset record, device profile (that is a board profile in packages/devices)
+
+**Maintenance window**:
+A site or a box someone works on, until a time: nothing is raised for it except by the owner, its device agent is not woken by its events, and bots leave it alone.
+_Avoid_: mute, silence
+
+**Incident**:
+A field problem followed until it is resolved: severity, status (open, being fixed, waiting, needs you, resolved), place, the bot on it, evidence and a log of who did what. The same problem is counted again rather than opened twice.
+_Avoid_: alert, ticket (a ticket is a board card or a Jira issue)
+
+**Health rule**:
+A check of the field the service runs every few minutes without a model (`HEALTH_RULES`): it opens an incident while its condition holds and resolves it when it stops.
+_Avoid_: alert rule, monitor
+
+**Forecast**:
+A health rule that warns before a box fails: its signal or its restarts getting worse than its own normal.
+_Avoid_: prediction (it is a trend, not a model)
+
+**Rollout**:
+A firmware release going out in stages: the canary alone, then batches; each box backed up before and watched after its update, and a bad box stops it and is rolled back.
+_Avoid_: deployment, mass update
+
+**Box backup**:
+A box's STATUS, STM STATUS and saved Wi-Fi networks at one moment (daily and before an update); never its Wi-Fi passwords.
+_Avoid_: snapshot (in UI text), image
+
+**Infrastructure check**:
+The service's own read-only probes of what the field depends on (brokers, disk, memory, CPU, certificates, internet, DNS, its event loop), every few minutes; a finding opens an incident for the infrastructure bot.
+_Avoid_: uptime monitor, ping
+
+**Working copy (of a bot)**:
+The engineer bot's own checkout of a repository on a `bot/<handle>` branch, a git worktree or a clone in its folder; the user's checkout is never touched.
+_Avoid_: fork, sandbox
+
+**Work order**:
+A technician's visit to a site, written by a bot or the owner: the box, what is wrong, the steps, the parts and a planned time. It is a board card for that technician, and their report wakes the bot on its incident.
+_Avoid_: job, ticket, service call
+
+**Customer notice**:
+A message to a site's customer. Bots only draft it; the owner approves it and sends it from their own WhatsApp or mail app.
+_Avoid_: customer message (in UI text), notification
+
+**Stock item**:
+A spare box or part with a quantity, a minimum and a place; falling below the minimum opens an incident.
+_Avoid_: inventory, part (for the whole list)
+
+**Decision log**:
+An agent's history grouped by what started each turn (a wake, a message): what it thought, each call with its result, what it said.
+_Avoid_: audit log, trace

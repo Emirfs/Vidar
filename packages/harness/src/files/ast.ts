@@ -5,7 +5,7 @@
 import { stat } from "node:fs/promises";
 import { extname } from "node:path";
 import { Lang, parseAsync, type SgNode } from "@ast-grep/napi";
-import { displayPath, resolveInProject, ToolError } from "../paths.ts";
+import { displayPath, resolvePath, ToolError } from "../paths.ts";
 import { type HarnessTool, optionalPositiveInt, optionalString, stringArg } from "../tools.ts";
 import { anchoredLine, decodeText, isBinary, splitLines, textTag } from "./text.ts";
 import { globFilter, walkFiles } from "./walk.ts";
@@ -87,9 +87,9 @@ export const astGrepTool: HarnessTool = {
     },
   },
   tier: "read",
-  async prepare(args, { root, signal }) {
+  async prepare(args, { root, confined, signal }) {
     const pattern = stringArg(args, "pattern");
-    const start = await resolveInProject(root, optionalString(args, "path") ?? ".");
+    const start = await resolvePath({ root, confined }, optionalString(args, "path") ?? ".");
     const langName = optionalString(args, "lang");
     const forced = langName === undefined ? undefined : LANGUAGES[langName];
     if (langName !== undefined && forced === undefined) {

@@ -17,6 +17,8 @@
         "height": 820,
         "minWidth": 380,
         "minHeight": 480,
+        "decorations": false,
+        "shadow": true,
         "dragDropEnabled": false
       }
     ],
@@ -24,6 +26,7 @@
       "csp": {
         "default-src": "'self'",
         "connect-src": "ipc: http://ipc.localhost ws://127.0.0.1:7420",
+        "frame-src": "http://127.0.0.1:7420",
         "style-src": "'self' 'unsafe-inline'",
         "font-src": "'self'",
         "img-src": "'self' data:",

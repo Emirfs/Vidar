@@ -2,12 +2,15 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Engine, RunStart } from "@cockpit/engines";
 import type { WhatsAppLink, WhatsAppLinkEvents } from "@cockpit/gateways";
-import type { RunExtras } from "@cockpit/harness";
+import type { ProtocolCardInput, RunExtras } from "@cockpit/harness";
 import type { Llm, SecretStore } from "@cockpit/llm";
 import {
   type Ack,
   ClientMessage,
   type ClientRequest,
+  DEFAULT_ENGINEERING_SETTINGS,
+  DEFAULT_FIELD_SETTINGS,
+  DEFAULT_INFRA_SETTINGS,
   DEFAULT_PREFERENCES,
   type EngineInfo,
   type GatewayId,
@@ -24,16 +27,25 @@ import {
 import type { ToolboxOptions } from "@cockpit/voice";
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
+import { AgentDirectory } from "./agents.ts";
+import { ArtifactPreviews, summarizeArtifacts } from "./artifacts.ts";
+import { BotManager } from "./bots.ts";
 import { CallManager } from "./calls.ts";
 import { ChatManager } from "./chats.ts";
 import { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
+import { DeviceAgents } from "./device-agents.ts";
 import { Devices } from "./devices.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
+import { EngineeringManager } from "./engineering.ts";
 import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp-devices.ts";
+import { BY_USER, FieldManager } from "./field.ts";
+import { FieldOps } from "./field-ops.ts";
+import { FieldScanner } from "./field-scan.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { GitOperations, readGit } from "./git.ts";
 import { Inbox } from "./inbox.ts";
+import { InfraScanner } from "./infra-health.ts";
 import { JiraManager, type JiraManagerOptions } from "./jira.ts";
 import { Layouts } from "./layouts.ts";
 import type { Ledger } from "./ledger.ts";
@@ -46,6 +58,7 @@ import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from
 import { QuickActions } from "./quick-actions.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { changeRepository, inspectRepository } from "./repository.ts";
+import { RolloutManager } from "./rollouts.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { StatusWidget } from "./status-widget.ts";
@@ -285,6 +298,37 @@ export function startService({
       layoutTemplates: layouts.templates(actor.userId),
       layoutSnapshots: layouts.snapshots(actor.userId),
       memories: memories.views(actor.userId),
+      agentGraph: owner ? agents.graph() : { nodes: [], edges: [] },
+      bots: owner ? bots.list() : [],
+      engineering: owner
+        ? engineering.view()
+        : { settings: DEFAULT_ENGINEERING_SETTINGS, ci: [], pullRequests: [] },
+      field: owner
+        ? field.view({
+            settings: scanner.settings(),
+            rollouts: rollouts.list(),
+            lastScanAt: scanner.lastScanAt,
+            ops: fieldOps.view(),
+            infra: {
+              settings: infra.settings(),
+              ...(infra.reading ? { reading: infra.reading } : {}),
+            },
+          })
+        : {
+            sites: [],
+            boxes: [],
+            maintenance: [],
+            incidents: [],
+            infra: { settings: DEFAULT_INFRA_SETTINGS },
+            // A technician on the team sees the work orders they are sent on, to report back.
+            ops: {
+              workOrders: fieldOps.view().workOrders.filter((o) => o.technicianId === actor.userId),
+              notices: [],
+              stock: [],
+            },
+            settings: DEFAULT_FIELD_SETTINGS,
+            rollouts: [],
+          },
       ...(widget ? { statusWidget: widget } : {}),
     };
   };
@@ -361,6 +405,8 @@ export function startService({
   };
 
   const team = new Team(db, publishState);
+  /** Pages of artifacts, kept in memory for the app's preview iframes (`/artifacts/<token>`). */
+  const artifactPreviews = new ArtifactPreviews();
   const consultations = new Consultations(llm);
   const quickActions = new QuickActions(db, publishState);
   const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
@@ -378,6 +424,8 @@ export function startService({
         scheduler.runEvent(runId, stored.event);
         tasks.runEvent(runId, stored.event);
         inbox.runEvent(runId, stored.event);
+        agents.event("run", runId, stored.event);
+        if (stored.event.kind === "status") agents.status("run", runId, stored.event.status);
         // A run the main service forwarded to this computer reports back to it.
         worker.runEvent(runId, stored.event);
       },
@@ -385,6 +433,11 @@ export function startService({
         for (const ws of sockets) if (ws.data.rawRuns.has(runId)) send(ws, { type: "run_raw", runId, line });
         worker.runRaw(runId, line);
       },
+      stream: (runId, stream, text) =>
+        publish(
+          { type: "agent_stream", target: { kind: "run", id: runId }, stream, text },
+          runVisible(runId),
+        ),
       changed: publishState,
     },
     homeDir,
@@ -403,10 +456,17 @@ export function startService({
       changed: publishState,
       event: (deviceId, event) => {
         publish({ type: "device_event", deviceId, event }, (actor) => actor.role === "owner");
+        field.record(deviceId, event);
+        scanner.event(deviceId, event);
+        rollouts.event(deviceId, event);
+        // A device with its agent on wakes it; the agent gets the event itself instead of a note. A box in
+        // maintenance is left alone: someone is working on it.
+        if (!field.maintenanceOf({ deviceId })) deviceAgents.event(deviceId, event);
         const device = espDevices.get(deviceId);
         const text = device && deviceEventText(device.label, event);
         if (!device || !text) return;
-        if (device.chatId && db.getChat(device.chatId)) chats.note(device.chatId, text);
+        if (device.chatId && db.getChat(device.chatId) && !deviceAgents.view(deviceId).enabled)
+          chats.note(device.chatId, text);
         void telegram.deviceNews(deviceId, device.label, text);
       },
       added: () => void telegram.syncTopics(),
@@ -443,7 +503,7 @@ export function startService({
     });
   };
 
-  const chats = new ChatManager(
+  const chats: ChatManager = new ChatManager(
     db,
     llm,
     {
@@ -453,7 +513,17 @@ export function startService({
         scheduler.chatMessage(chatId, message);
         inbox.chatMessage(chatId, message);
         calls.chatMessage(chatId, message);
+        if (message.role === "event" && message.event) {
+          agents.event("chat", chatId, message.event);
+          deviceAgents.chatEvent(chatId, message.event);
+          bots.chatEvent(chatId, message.event);
+        }
       },
+      thinking: (chatId, text) =>
+        publish(
+          { type: "agent_stream", target: { kind: "chat", id: chatId }, stream: "thinking", text },
+          chatVisible(chatId),
+        ),
       delta: (chatId, text) => {
         publish({ type: "chat_delta", chatId, text }, chatVisible(chatId));
         if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatDelta(chatId, text);
@@ -469,6 +539,9 @@ export function startService({
         if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatStatus(chatId, chatStatus);
         scheduler.chatStatus(chatId, chatStatus);
         calls.chatStatus(chatId, chatStatus);
+        deviceAgents.chatStatus(chatId, chatStatus);
+        bots.chatStatus(chatId, chatStatus);
+        agents.status("chat", chatId, chatStatus);
       },
       changed: publishState,
     },
@@ -481,10 +554,28 @@ export function startService({
       if (row.ownerUserId !== OWNER_USER_ID) return { memory };
       const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
       const linked = machines.peers().length > 0 || worker.peers().length > 0;
+      // A bot's chat is that bot (ADR 0022): its tools, its job in the prompt, and it writes in its own name.
+      const bot = bots.botOfChat(row.id);
+      if (bot)
+        return {
+          memory,
+          devices: deviceAccess(),
+          agents: agents.accessFor({ kind: "bot", id: bot.id }),
+          bot: bots.access(bot.id),
+          field: field.access(`@${bot.handle}`, bot.id),
+          context: bots.context(bot.id),
+          ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
+        };
       return {
         memory,
-        ...(espDevices.count === 0 ? {} : { devices: espDevices.access() }),
-        ...(device ? { context: espDevices.chatContext(device.id) } : {}),
+        // Always offered to the owner: with no device yet the agent can still add them (`device_add`).
+        devices: deviceAccess(device?.id),
+        field: field.access(device ? `${device.label}'s agent` : "your agent"),
+        // A device's chat is that device's agent: it writes to others in the device's name.
+        agents: agents.accessFor(device ? { kind: "device", id: device.id } : { kind: "chat", id: row.id }),
+        ...(device
+          ? { context: [espDevices.chatContext(device.id), deviceAgents.context(device.id)].join("\n") }
+          : {}),
         ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
         ...(linked
           ? {
@@ -502,6 +593,58 @@ export function startService({
       };
     },
   );
+
+  /** The plan quota a chat spends: its pinned account's, else its provider's freshest snapshot. */
+  const quotaOf = (chatId: string) => {
+    const row = db.getChat(chatId);
+    if (!row) return undefined;
+    const accounts = llm.accounts();
+    if (row.accountId) return accounts.find((a) => a.id === row.accountId)?.quota;
+    const provider = row.model.split("/")[0];
+    return accounts
+      .filter((a) => a.provider === provider && a.quota)
+      .sort((a, b) => Date.parse(b.quota?.observedAt ?? "") - Date.parse(a.quota?.observedAt ?? ""))[0]
+      ?.quota;
+  };
+
+  /** Device agents (ADR 0021): each device's chat, woken by events, its goal, checks and other agents. */
+  const deviceAgents: DeviceAgents = new DeviceAgents({
+    db,
+    devices: espDevices,
+    chats,
+    chatOf: (deviceId) => startDeviceChat(deviceId),
+    quotaOf,
+    changed: publishState,
+  });
+  espDevices.agentFields = (deviceId) => deviceAgents.summary(deviceId);
+  /** What the owner's agents get for the devices: the boards, and each one's notebook, cards and goal. */
+  const deviceAccess = (home?: string) => ({
+    ...espDevices.access(),
+    notes: (deviceId: string) => deviceAgents.notes(deviceId),
+    writeNotes: (deviceId: string, text: string) => deviceAgents.writeNotes(deviceId, text),
+    cards: (deviceId: string) => deviceAgents.cards(deviceId),
+    saveCard: (deviceId: string, card: ProtocolCardInput) => deviceAgents.saveCard(deviceId, card),
+    finishGoal: (deviceId: string, summary: string) => deviceAgents.finishGoal(deviceId, summary),
+    waitGoal: (deviceId: string, minutes: number, reason: string) =>
+      deviceAgents.waitGoal(deviceId, minutes, reason),
+    ...(home === undefined ? {} : { home }),
+  });
+  /** The owner's agents as one directory they write to each other through, and the Agents canvas. */
+  const agents: AgentDirectory = new AgentDirectory({
+    db,
+    chats,
+    runs,
+    devices: espDevices,
+    deviceAgents,
+    deviceChat: (deviceId) => startDeviceChat(deviceId),
+    bots: {
+      list: () => bots.list(),
+      message: (botId, text) => bots.message(botId, text),
+      chatOf: async (botId) => bots.chatOf(botId),
+    },
+    owner: OWNER_USER_ID,
+    changed: publishState,
+  });
 
   const inbox = new Inbox(
     db,
@@ -522,6 +665,114 @@ export function startService({
     { changed: publishState },
     homeDir,
   );
+
+  /** Bots (ADR 0022): named agents that hold a job, each in its own chat and folder, woken by the service. */
+  const bots: BotManager = new BotManager({
+    db,
+    dataDir,
+    chats: {
+      create: (params) => chats.create(params),
+      send: (params) => chats.send(params),
+      record: (chatId, event) => chats.record(chatId, event),
+      statusOf: (chatId) => chats.statusOf(chatId),
+      exists: (chatId) => chats.exists(chatId),
+    },
+    tasks: {
+      views: () => tasks.views(),
+      set: (task) => tasks.set(task),
+      move: (taskId, status) => tasks.move(taskId, status),
+      isJira: (taskId) => db.getJiraLink(taskId) !== undefined,
+    },
+    inbox,
+    quotaOf,
+    changed: publishState,
+  });
+  tasks.onCard = (task, before) => {
+    engineering.cardSaved(task, before);
+    fieldOps.cardSaved(task, before);
+    bots.cardChanged(task, before);
+  };
+
+  /** The field (ADR 0022, phase 2): box history, sites, identity cards, maintenance and incidents. */
+  const field: FieldManager = new FieldManager({
+    db,
+    devices: espDevices,
+    inbox,
+    bots: {
+      list: () => bots.list(),
+      assign: (botId, incident) => bots.assignIncident(botId, incident),
+    },
+    camera: (deviceId) => espDevices.camera(deviceId),
+    changed: publishState,
+  });
+  bots.field = { assigned: (botId) => field.assigned(botId), context: () => field.context() };
+  /** The health rules (phase 3): every few minutes and soon after a box drops, restarts or errs. */
+  const scanner: FieldScanner = new FieldScanner({
+    db,
+    field,
+    devices: espDevices,
+    bots: { list: () => bots.list() },
+    changed: publishState,
+  });
+  /** Staged firmware rollouts (phase 3): canary first, each box backed up before and watched after. */
+  const rollouts: RolloutManager = new RolloutManager({
+    db,
+    devices: espDevices,
+    field,
+    scanner,
+    inbox,
+    owner: OWNER_USER_ID,
+    changed: publishState,
+  });
+  /** The infrastructure checks (phase 4): brokers, disk, memory, CPU, certificates, the way out. */
+  const infra: InfraScanner = new InfraScanner({
+    db,
+    field,
+    probes: { brokers: () => espDevices.view().brokers, dataDir },
+    bots: { list: () => bots.list() },
+    changed: publishState,
+  });
+  /** The engineer's repository (phase 5): CI and pull requests on GitHub, issues for lasting incidents. */
+  const engineering: EngineeringManager = new EngineeringManager({
+    db,
+    field,
+    bots: {
+      list: () => bots.list(),
+      setWorkspace: (botId, path) => bots.set({ botId, workspace: path }),
+      notify: (botId, text) => bots.notify(botId, text),
+    },
+    tasks: {
+      set: (task) => tasks.set(task),
+      isJira: (taskId) => db.getJiraLink(taskId) !== undefined,
+    },
+    changed: publishState,
+  });
+  field.onResolved = (incident) => engineering.resolved(incident);
+  /** Field operations (phase 6): work orders, customer notices (drafts the owner approves), stock. */
+  const fieldOps: FieldOps = new FieldOps({
+    db,
+    field,
+    devices: espDevices,
+    tasks: { set: (task) => tasks.set(task) },
+    inbox,
+    users: () => db.listUsers().map((user) => ({ id: user.id, name: user.name })),
+    bots: { list: () => bots.list(), notify: (botId, text) => bots.notify(botId, text) },
+    changed: publishState,
+  });
+  // A field outage says when the infrastructure is down at the same time.
+  scanner.cause = () => infra.cause();
+  field.ops = {
+    infraStatus: () => infra.reading,
+    engineering: () => engineering.view(),
+    fieldOps: (by) => fieldOps.tools(by),
+    engineeringPoll: () => engineering.poll().then(() => engineering.view()),
+    infraCheck: () => infra.scan(true).then(() => infra.reading),
+    snapshot: (deviceId, by) => scanner.snapshot(deviceId, "asked for", by),
+    snapshots: (deviceId) => scanner.snapshots(deviceId),
+    rollouts: () => rollouts.list(),
+    startRollout: (params) => rollouts.begin(params),
+    controlRollout: (id, action) => rollouts.control(id, action),
+  };
 
   /** Jira Cloud (ADR 0019): the owner's connection, synced into Jira tasks on the board. */
   const jira = new JiraManager({
@@ -575,6 +826,37 @@ export function startService({
     homeDir,
     version,
     startedAt,
+    field: field.access(BY_USER),
+    notices: {
+      drafts: () => {
+        const sites = new Map(db.listSites().map((s) => [s.id, s.name]));
+        return fieldOps
+          .view()
+          .notices.filter((n) => n.status === "draft")
+          .map((n) => ({
+            id: n.id,
+            to: n.to,
+            channel: n.channel,
+            body: n.body,
+            ...(n.siteId && sites.has(n.siteId) ? { site: sites.get(n.siteId) as string } : {}),
+          }));
+      },
+      decide: (id, status, note) => {
+        const notice = fieldOps.decide(id, { status, ...(note ? { note } : {}) });
+        return {
+          to: notice.to,
+          body: notice.body,
+          ...(status === "approved" ? { link: FieldOps.sendLink(notice) } : {}),
+        };
+      },
+    },
+    bots: {
+      list: () => bots.list(),
+      phone: (botId, text) => bots.phone(botId, text),
+      learn: (botId, text) => {
+        bots.learn(botId, text);
+      },
+    },
   };
   const telegram = new TelegramChannel({
     services,
@@ -737,14 +1019,55 @@ export function startService({
         if (!db.forgetMemory(actor.userId, request.memoryId, request.revision))
           throw new RequestError("Memory changed or is unavailable. Reload before forgetting.");
         return undefined;
-      case "notebook_read":
-        return { notebook: db.getNotebook(actor.userId) };
-      case "notebook_save": {
-        const saved = db.saveNotebook(actor.userId, request.revision, request.text);
-        return saved
-          ? { notebook: { revision: request.revision + 1, text: request.text } }
-          : { notebook: db.getNotebook(actor.userId), notebookConflict: true };
+      case "note_list":
+        return { notes: db.listNotes(actor.userId) };
+      case "note_read": {
+        const note = db.getNote(actor.userId, request.noteId);
+        if (!note) throw new RequestError("This note no longer exists.");
+        return { note };
       }
+      case "note_save": {
+        const title = request.title.trim() || "Untitled";
+        if (request.noteId === undefined) return { note: db.createNote(actor.userId, title, request.text) };
+        if (db.updateNote(actor.userId, request.noteId, request.revision, title, request.text)) {
+          return { note: db.getNote(actor.userId, request.noteId) };
+        }
+        const saved = db.getNote(actor.userId, request.noteId);
+        if (!saved) throw new RequestError("This note was deleted elsewhere. Copy your text before leaving.");
+        return { note: saved, noteConflict: true };
+      }
+      case "note_delete":
+        db.deleteNote(actor.userId, request.noteId);
+        return undefined;
+      case "note_pin":
+        if (!db.pinNote(actor.userId, request.noteId, request.pinned))
+          throw new RequestError("This note no longer exists.");
+        return undefined;
+      case "artifact_preview":
+        return { createdId: artifactPreviews.add(request.html) };
+      case "artifact_list":
+        return {
+          artifacts: summarizeArtifacts(
+            db.listArtifactEvents().flatMap((row) => {
+              const visible =
+                row.source === "chat"
+                  ? team.canSeeChat(actor, row.owner)
+                  : team.canSeeRun(actor, { id: row.id, ownerUserId: row.owner });
+              return visible
+                ? [
+                    {
+                      source: row.source,
+                      conversationId: row.id,
+                      conversationTitle: row.title,
+                      ownerUserId: row.owner,
+                      at: row.at,
+                      event: row.event,
+                    },
+                  ]
+                : [];
+            }),
+          ),
+        };
       case "project_add": {
         const project = newProject(request.path, db.listProjects());
         db.addProject(project);
@@ -817,6 +1140,8 @@ export function startService({
           if (!run) throw new RequestError("This conversation no longer exists.");
           await runControls.update(run, request.controls);
         }
+        if (request.model !== undefined || request.accountId !== undefined)
+          runs.setModel(request.runId, request.model, request.accountId);
         runs.send(request.runId, request.text, request.mode);
         return undefined;
       }
@@ -831,6 +1156,12 @@ export function startService({
         return undefined;
       case "run_undo":
         await runs.undo(request.runId, request.checkpointId);
+        return undefined;
+      case "run_compact":
+        await runs.compact(request.runId);
+        return undefined;
+      case "run_clear":
+        runs.clear(request.runId);
         return undefined;
       case "run_forward":
         runs.setForward(request.runId, request.forward);
@@ -874,6 +1205,10 @@ export function startService({
         return undefined;
       case "account_remove":
         await llm.remove(request.accountId);
+        accountsChanged();
+        return undefined;
+      case "account_rename":
+        llm.rename(request.accountId, request.label);
         accountsChanged();
         return undefined;
       case "account_move":
@@ -956,6 +1291,12 @@ export function startService({
         return undefined;
       case "chat_undo":
         await chats.undo(request.chatId, request.checkpointId);
+        return undefined;
+      case "chat_compact":
+        await chats.compact(request.chatId);
+        return undefined;
+      case "chat_clear":
+        chats.clear(request.chatId);
         return undefined;
       case "layout_set":
         if (layouts.set(actor.userId, request.layout)) publishState();
@@ -1086,6 +1427,11 @@ export function startService({
         tasks.remove(request.taskId);
         return undefined;
       case "task_start":
+        // A card handed to a bot is the bot's to work on: Start wakes it instead of starting a run.
+        if (db.getTask(request.taskId)?.task.botId) {
+          await bots.takeCard(request.taskId);
+          return undefined;
+        }
         return tasks.start(request.taskId, actor.role === "owner" ? undefined : actor.userId);
       case "inbox_read":
         inbox.read(request.itemIds, request.read);
@@ -1181,7 +1527,141 @@ export function startService({
       }
       case "device_remove":
         await espDevices.remove(request.deviceId);
+        deviceAgents.forget(request.deviceId);
+        field.forgetBox(request.deviceId);
         return undefined;
+      case "site_save":
+        return field.saveSite(request.site);
+      case "site_remove":
+        field.removeSite(request.siteId);
+        return undefined;
+      case "box_profile_set": {
+        const { type: _type, id: _id, ...params } = request;
+        field.setBox(params);
+        return undefined;
+      }
+      case "maintenance_start":
+        return field.startMaintenance(request.target, request.hours, request.reason, BY_USER);
+      case "maintenance_end":
+        field.endMaintenance(request.maintenanceId);
+        return undefined;
+      case "incident_open": {
+        const { incident } = field.open({
+          title: request.title,
+          severity: request.severity,
+          ...(request.siteId ? { siteId: request.siteId } : {}),
+          ...(request.deviceId ? { deviceId: request.deviceId } : {}),
+          ...(request.detail ? { evidence: request.detail } : {}),
+          ...(request.botId ? { botId: request.botId } : {}),
+          by: BY_USER,
+        });
+        return incident.id;
+      }
+      case "incident_update":
+        field.update(request.incidentId, {
+          ...(request.status ? { status: request.status } : {}),
+          ...(request.note ? { note: request.note } : {}),
+          ...(request.botId === undefined ? {} : { botId: request.botId }),
+          ...(request.issueUrl === undefined ? {} : { issueUrl: request.issueUrl }),
+          by: BY_USER,
+        });
+        return undefined;
+      case "device_events_list":
+        return { deviceEvents: field.history(request.deviceId, request.limit ?? 500) };
+      case "field_settings_set":
+        scanner.setSettings(request.settings);
+        return undefined;
+      case "field_scan":
+        scanner.scan();
+        return undefined;
+      case "box_snapshot_take":
+        return (await scanner.snapshot(request.deviceId, "asked for", BY_USER)).id;
+      case "box_snapshots_list":
+        return { boxSnapshots: scanner.snapshots(request.deviceId) };
+      case "rollout_start":
+        return rollouts.begin({
+          kind: request.kind,
+          version: request.version,
+          ...(request.deviceIds ? { deviceIds: request.deviceIds } : {}),
+          ...(request.batchSize ? { batchSize: request.batchSize } : {}),
+          ...(request.watchMinutes ? { watchMinutes: request.watchMinutes } : {}),
+          by: BY_USER,
+        });
+      case "rollout_control":
+        rollouts.control(request.rolloutId, request.action);
+        return undefined;
+      case "work_order_save":
+        return fieldOps.saveOrder(request.order, BY_USER);
+      case "work_order_report": {
+        const order = db.getWorkOrder(request.workOrderId);
+        if (actor.role !== "owner" && order?.technicianId !== actor.userId)
+          throw new RequestError("Only the owner and this work order's technician report on it.");
+        const reporter =
+          actor.role === "owner"
+            ? BY_USER
+            : (db.listUsers().find((u) => u.id === actor.userId)?.name ?? "the technician");
+        fieldOps.report(
+          request.workOrderId,
+          {
+            status: request.status,
+            ...(request.result ? { result: request.result } : {}),
+            ...(request.visitAt ? { visitAt: request.visitAt } : {}),
+          },
+          reporter,
+        );
+        return undefined;
+      }
+      case "notice_decide":
+        fieldOps.decide(request.noticeId, {
+          status: request.status,
+          ...(request.body ? { body: request.body } : {}),
+          ...(request.note ? { note: request.note } : {}),
+        });
+        return undefined;
+      case "stock_save":
+        return fieldOps.saveStock(request.item);
+      case "stock_remove":
+        fieldOps.removeStock(request.itemId);
+        return undefined;
+      case "engineering_settings_set":
+        engineering.setSettings(request.settings);
+        return undefined;
+      case "engineering_link":
+        await engineering.link(request.botId, request.source);
+        return undefined;
+      case "engineering_poll":
+        await engineering.poll();
+        return undefined;
+      case "infra_settings_set":
+        infra.setSettings(request.settings);
+        return undefined;
+      case "infra_scan":
+        await infra.scan(true);
+        return undefined;
+      case "incident_photo":
+        return { photo: field.readPhoto(request.incidentId, request.index) };
+      case "device_agent_set":
+        deviceAgents.set(request);
+        return undefined;
+      case "bot_create":
+        return bots.create(request.bot);
+      case "bot_team_create":
+        return bots.createTeam(request.model, request.accountId);
+      case "bot_set": {
+        const { type: _type, id: _id, ...params } = request;
+        bots.set(params);
+        return undefined;
+      }
+      case "bot_remove":
+        bots.remove(request.botId);
+        return undefined;
+      case "bot_lesson_remove":
+        bots.forgetLesson(request.botId, request.lessonId);
+        return undefined;
+      case "device_notes_read":
+        return { deviceNotes: deviceAgents.readNotes(request.deviceId, request.revision) };
+      case "protocol_card_list":
+        return { protocolCards: deviceAgents.cards(request.deviceId) };
       case "device_rename":
         espDevices.rename(request);
         return undefined;
@@ -1337,6 +1817,7 @@ export function startService({
       userId: device.userId,
     }),
     workerSocketData: (workerId) => ({ greeted: false, rawRuns: new Set(), logins: new Set(), workerId }),
+    artifacts: (pathname) => artifactPreviews.serve(pathname, "'self'"),
     webhook: { path: () => whatsapp.webhookPath(), handle: (request) => whatsapp.handleWebhook(request) },
     changed: publishState,
     options: remoteOptions ?? {},
@@ -1347,8 +1828,12 @@ export function startService({
     hostname: "127.0.0.1",
     port,
     fetch(request, server) {
+      const { pathname } = new URL(request.url);
       // Meta's webhook for the WhatsApp Cloud API; it reaches this loopback address through a tunnel.
-      if (new URL(request.url).pathname === whatsapp.webhookPath()) return whatsapp.handleWebhook(request);
+      if (pathname === whatsapp.webhookPath()) return whatsapp.handleWebhook(request);
+      // An artifact preview in the app's iframe: a page load carries no Origin, and the token is the key.
+      const preview = artifactPreviews.serve(pathname, [...LOCAL_ORIGINS].join(" "));
+      if (preview) return preview;
       const origin = request.headers.get("origin");
       if (origin !== null && !LOCAL_ORIGINS.has(origin))
         return new Response("This page may not connect to cockpit.", { status: 403 });
@@ -1368,6 +1853,12 @@ export function startService({
   void whatsapp.start();
   void worker.start();
   void espDevices.start();
+  deviceAgents.start();
+  bots.start();
+  scanner.start();
+  rollouts.start();
+  infra.start();
+  engineering.start();
   void jira.start();
   statusWidget.start();
 
@@ -1380,6 +1871,14 @@ export function startService({
         ...(owner === undefined ? {} : { memory: memories.accessFor(() => runs.ownerOf(run.runId)) }),
         ...(jira.connected && owner === OWNER_USER_ID
           ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
+          : {}),
+        // The owner's devices, as in the owner's chats: a run can add and work on boards too.
+        ...(owner === OWNER_USER_ID
+          ? {
+              devices: deviceAccess(),
+              agents: agents.accessFor({ kind: "run", id: run.runId }),
+              field: field.access("your agent"),
+            }
           : {}),
         ...(controls === undefined ? {} : { controls }),
       };
@@ -1394,6 +1893,12 @@ export function startService({
       voice.stop();
       machines.stop();
       espDevices.stop();
+      deviceAgents.stop();
+      bots.stop();
+      scanner.stop();
+      rollouts.stop();
+      infra.stop();
+      engineering.stop();
       jira.stop();
       statusWidget.stop();
       await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);

@@ -52,6 +52,8 @@ export const ChatSummary = z.object({
   outputTokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative(),
   costIsEstimate: z.boolean(),
+  /** Prompt tokens of the agent's latest model call: how full its context is. Omitted until one since start. */
+  contextTokens: z.number().int().nonnegative().optional(),
   pendingApprovals: z.array(PendingApproval),
   pendingQuestions: z.array(PendingQuestion),
   /**

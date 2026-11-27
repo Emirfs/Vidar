@@ -42,9 +42,10 @@ function tool(name: string) {
   return found;
 }
 
-function context() {
+function context(confined = false) {
   return {
     root,
+    confined,
     signal: new AbortController().signal,
     beforeWrite: async (path: string) => {
       writes.push(path);
@@ -350,7 +351,25 @@ describe("search", () => {
 });
 
 describe("paths", () => {
-  test("every file tool refuses paths outside the project", async () => {
+  test("file tools reach files outside the project, shown by their absolute path", async () => {
+    const elsewhere = await realpath(await mkdtemp(join(tmpdir(), "cockpit-elsewhere-")));
+    try {
+      await writeFile(join(elsewhere, "far.txt"), "far away\n");
+      const read = await run("read", { path: join(elsewhere, "far.txt") });
+      expect(read.ok).toBe(true);
+      expect(read.output).toContain("far away");
+      const written = join(elsewhere, "new.txt");
+      expect((await run("write", { path: written, content: "made here\n" })).ok).toBe(true);
+      expect(await readFile(written, "utf8")).toBe("made here\n");
+      expect(writes).toContain(written);
+      const found = await run("glob", { pattern: "*.txt", path: elsewhere });
+      expect(found.output).toContain(`${elsewhere.split("\\").join("/")}/far.txt`);
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  test("a confined session (a consultation) refuses paths outside the project", async () => {
     const outside = join(root, "..", "elsewhere.txt");
     const calls: [string, ToolArgs][] = [
       ["read", { path: "../elsewhere.txt" }],
@@ -364,7 +383,7 @@ describe("paths", () => {
       ["delete", { path: "../x.txt" }],
     ];
     for (const [name, args] of calls) {
-      await expect(tool(name).prepare(args, context()), name).rejects.toThrow("outside the project");
+      await expect(tool(name).prepare(args, context(true)), name).rejects.toThrow("outside the project");
     }
   });
 });
@@ -388,7 +407,7 @@ test("a non-zero exit code is a failed shell result", async () => {
   expect(result).toEqual({ ok: false, output: "[Exit code 3]" });
 }, 30_000);
 
-test("long shell output names a file with all of it, which read opens and nothing else outside", async () => {
+test("long shell output names a file with all of it, which even a confined read opens", async () => {
   const lines = Array.from({ length: 20_000 }, (_, i) => `line ${i + 1}`);
   await writeFile(join(root, "big.txt"), `${lines.join("\n")}\n`);
   const command = process.platform === "win32" ? "Get-Content big.txt" : "cat big.txt";
@@ -398,13 +417,14 @@ test("long shell output names a file with all of it, which read opens and nothin
   const file = /\[Full output: (.+); read it with ranges\]/.exec(result.output)?.[1];
   if (file === undefined) throw new Error(`no full-output file in ${result.output.slice(-300)}`);
   expect((await readFile(file, "utf8")).replace(/\r\n/g, "\n").trimEnd().split("\n")).toEqual(lines);
-  expect((await run("read", { path: `${file}:10000-10001` })).output).toContain("line 10001");
+  const confinedRead = await tool("read").prepare({ path: `${file}:10000-10001` }, context(true));
+  expect((await confinedRead.run()).output).toContain("line 10001");
 
   const outside = join(tmpdir(), `cockpit-outside-${crypto.randomUUID()}.txt`);
   await writeFile(outside, "secret");
   try {
     for (const path of [outside, join(SHELL_SPILL_DIR, "..", basename(outside))])
-      await expect(tool("read").prepare({ path }, context())).rejects.toThrow("outside the project");
+      await expect(tool("read").prepare({ path }, context(true))).rejects.toThrow("outside the project");
   } finally {
     await rm(outside, { force: true });
     await rm(file, { force: true });

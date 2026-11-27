@@ -1,7 +1,23 @@
 # Who can see my notebook?
 
-Open **Notebook** in the sidebar. The service reads the notebook for the authenticated connection, not a user ID supplied by the editor. It never puts the text in workspace broadcasts, agent prompts, or team messages. Like the rest of the local database, notes are not encrypted against someone with access to the service's disk.
+Open **Notebook** in the sidebar. It is a notes app: your notes on the left, pinned ones first and then the
+most recently changed, with a search over titles and text; the open note on the right with its title and
+text. **Write** shows only the editor, **Read** only the rendered Markdown, **Split** both side by side.
 
-**Save notebook** commits the text to SQLite. A revision check prevents two windows from silently overwriting one another. If there is a conflict, compare the saved text with your draft, choose the new base, edit and save. **Find next** selects a literal match and wraps at the end. **Export Markdown** downloads the text currently in the editor, including unsaved changes.
+Only you. The service reads and writes notes for the authenticated connection (`note_list`, `note_read`,
+`note_save`, `note_delete`, `note_pin` in `apps/service/src/server.ts`), keyed by your user in the `notes`
+table, never by a user id the page sends. Notes never go into workspace broadcasts, agent prompts or team
+messages, so no agent can read them. Like the rest of the local database, they are not encrypted against
+someone with access to the service's disk. Removing a team user deletes their notes.
 
-Unsaved work is stored in this tab's session storage, scoped to the service, user and pane. Returning to the notebook after a reload restores the draft. Closing the tab or clearing its storage can discard the draft; only a successful save is durable across devices. A viewer cannot write. Removing a team user deletes that user's saved notebook, rather than giving it to the owner.
+A note saves itself a moment after you stop typing (Ctrl+S saves at once). Every save names the revision
+it started from; when another window saved the note first, the service refuses the save and sends the
+newer note back instead of writing over it. The page then shows both choices: keep yours (saved on top of
+the newer one) or use the saved one.
+
+Until a save succeeds, the text also sits in this tab's session storage, so a reload brings it back with a
+note saying so. Closing the tab can lose text that never saved. **Export** downloads the open note as a
+Markdown file. A viewer can read notes but not write them.
+
+The notebook used to be one text per user. When the service updated its database (migration 24), each
+non-empty old notebook became that user's first note, titled "Notebook".

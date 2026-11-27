@@ -10,13 +10,23 @@ import {
   type StoredRunEvent,
   type TodoItem,
 } from "@cockpit/protocol";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArtifactCard,
+  type ArtifactEvent,
+  ArtifactPanel,
+  collectArtifacts,
+  useArtifactAutoOpen,
+  useShownArtifact,
+} from "./Artifacts.tsx";
 import { Composer } from "./Composer.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
+import { startLike } from "./newStart.ts";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { type Request, useStore } from "./store.tsx";
+import { FolderChip } from "./UsageMeter.tsx";
 import { StatusMark, useAction, useNow } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
 import { FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
@@ -360,6 +370,8 @@ export interface EventIndex {
   checkpointIds: readonly string[];
   /** Approvals and questions a later `status` event follows: the run moved on since they were asked. */
   passed: ReadonlySet<string>;
+  /** Each artifact's versions, oldest first. */
+  artifacts: Map<string, ArtifactEvent[]>;
 }
 
 export function indexEvents(events: Iterable<RunEvent>): EventIndex {
@@ -372,7 +384,10 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
   const checkpointIds: string[] = [];
   const passed = new Set<string>();
   let asked: string[] = [];
+  const artifacts = new Map<string, ArtifactEvent[]>();
   for (const event of events) {
+    if (event.kind === "artifact")
+      artifacts.set(event.artifactId, [...(artifacts.get(event.artifactId) ?? []), event]);
     if (event.kind === "helper_batch") {
       helpers.set(event.batchId, new Map(event.assignments.map(({ name }) => [name, {}])));
     } else if (event.kind === "helper_state") {
@@ -401,10 +416,23 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
       asked = [];
     }
   }
-  return { helpers, results, calls, resolutions, answers, undone, checkpointIds, passed };
+  return { helpers, results, calls, resolutions, answers, undone, checkpointIds, passed, artifacts };
 }
 
 /** Events shown as a card of their own; the others only update one (results, answers, undos) or show elsewhere. */
+/** What woke a device agent, as its thread says it. */
+const WAKE_LABEL: Record<Of<"wake">["trigger"], string> = {
+  event: "Board event",
+  goal: "Goal step",
+  interval: "Periodic check",
+  agent: "Message from an agent",
+  card: "Card handed over",
+  phone: "Message from your phone",
+  finding: "Health check found something",
+  schedule: "Routine",
+  github: "GitHub",
+};
+
 export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   helper_batch: true,
   tool_call: true,
@@ -413,6 +441,10 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   checkpoint: true,
   compacted: true,
   advice: true,
+  artifact: true,
+  thinking: true,
+  wake: true,
+  agent_message: true,
 };
 
 const ADVICE_LABEL: Record<Of<"advice">["level"], string> = {
@@ -450,7 +482,43 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
     case "helper_batch":
       return <HelperGraph batch={event} activity={index.helpers.get(event.batchId)} atRest={atRest(host)} />;
     case "tool_call":
+      // An artifact shows as its own card below; its call would only repeat it.
+      if (event.name === "artifact") return null;
       return <ToolCall call={event} result={index.results.get(event.callId)} />;
+    case "thinking":
+      return (
+        <details className="thread-thinking">
+          <summary>Thought{event.agent ? ` (${event.agent})` : ""}</summary>
+          <p>{event.text}</p>
+        </details>
+      );
+    case "wake":
+      return (
+        <div className="thread-wake" data-trigger={event.trigger}>
+          <span className="log-trigger" data-trigger={event.trigger}>
+            {WAKE_LABEL[event.trigger]}
+          </span>
+          <span className="thread-wake-text">{event.text}</span>
+        </div>
+      );
+    case "agent_message":
+      return (
+        <div className="thread-agent-message" data-direction={event.direction}>
+          <span className="thread-agent-peer">
+            {event.direction === "out" ? `To ${event.peer.title}` : `From ${event.peer.title}`}
+            {event.wait && event.direction === "out" ? " · waits for the answer" : ""}
+          </span>
+          <MarkdownText text={event.text} />
+        </div>
+      );
+    case "artifact":
+      return (
+        <ArtifactCard
+          conversation={host.kind === "run" ? `run:${host.run.id}` : `chat:${host.chat.id}`}
+          artifact={event}
+          artifacts={index.artifacts}
+        />
+      );
     case "approval":
       return (
         <ApprovalCard
@@ -485,7 +553,9 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
         <div className="timeline-divider">
           <span>
             {event.agent ? `${event.agent}: ` : ""}
-            {event.messages} earlier messages summarised to free context
+            {event.cleared
+              ? "Context cleared: the agent starts fresh from here and no longer reads the messages above"
+              : `${event.messages} earlier messages summarised to free context${event.requested ? ", as you asked" : ""}`}
           </span>
         </div>
       );
@@ -811,12 +881,15 @@ export function RunView({
   onToggleRaw: () => void;
 }) {
   const { workspace, events, models, openRun } = useStore();
-  const { go } = useNav();
+  const { go, open } = useNav();
   const run = workspace?.runs.find((r) => r.id === runId);
   const runEvents = events.get(runId);
   const plan = runEvents?.findLast((stored) => stored.event.kind === "todo")?.event;
   const speaker = useSpeaker();
   const [flowOpen, setFlowOpen] = useFlowOpen(`run:${runId}`);
+  const artifacts = useMemo(() => collectArtifacts((runEvents ?? []).map(({ event }) => event)), [runEvents]);
+  const shownArtifact = useShownArtifact(`run:${runId}`);
+  useArtifactAutoOpen(`run:${runId}`, artifacts, runEvents !== undefined);
 
   useEffect(() => {
     openRun(runId);
@@ -841,15 +914,21 @@ export function RunView({
   // Approvals and thinking reach cockpit's own engine on this computer only.
   const controlled = run.engine === "cockpit" && run.machineId === undefined;
   const runModel = models.find((m) => m.ref === run.model) ?? models.find((m) => m.id === run.model);
+  const lastModel = runEvents?.findLast(({ event }) => event.kind === "model")?.event;
+  const lastProvider = lastModel?.kind === "model" ? lastModel.provider : undefined;
   return (
     <FlowLayout
       panel={
-        flowOpen && (
-          <WorkflowPanel
-            host={{ kind: "run", run }}
-            entries={runEvents ?? []}
-            onClose={() => setFlowOpen(false)}
-          />
+        shownArtifact && artifacts.has(shownArtifact.artifactId) ? (
+          <ArtifactPanel conversation={`run:${run.id}`} artifacts={artifacts} />
+        ) : (
+          flowOpen && (
+            <WorkflowPanel
+              host={{ kind: "run", run }}
+              entries={runEvents ?? []}
+              onClose={() => setFlowOpen(false)}
+            />
+          )
         )
       }
     >
@@ -885,9 +964,17 @@ export function RunView({
           {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
           <Composer
             key={run.id}
-            withModel={false}
-            initialModel={controlled ? (runModel?.ref ?? "") : ""}
+            // cockpit's own agent can go on with any provider's model from the next message.
+            withModel={controlled}
+            initialModel={controlled ? (run.modelRef ?? runModel?.ref ?? "") : ""}
+            initialAccountId={run.accountId ?? ""}
             withControls={controlled}
+            leading={<FolderChip cwd={run.cwd} />}
+            usage={{
+              ...(run.contextTokens === undefined ? {} : { contextTokens: run.contextTokens }),
+              ...(run.model === undefined ? {} : { model: run.model }),
+              ...(lastProvider === undefined ? {} : { provider: lastProvider }),
+            }}
             busy={busy}
             stop={{ type: "run_stop", runId: run.id }}
             queue={{
@@ -895,13 +982,33 @@ export function RunView({
               drop: (queuedId) => ({ type: "run_unqueue", runId: run.id, queuedId }),
             }}
             placeholder="Message the agent…"
-            onSend={(text, _model, _accountId, controls, mode) => ({
+            onSend={(text, model, accountId, controls, mode) => ({
               type: "run_send",
               runId: run.id,
               text,
               ...(controlled ? { controls } : {}),
+              // Only a change goes along: the run keeps its model otherwise.
+              ...(controlled && model && model !== (run.modelRef ?? runModel?.ref) ? { model } : {}),
+              ...(controlled && accountId !== (run.accountId ?? "") ? { accountId } : {}),
               ...(mode === undefined ? {} : { mode }),
             })}
+            // cockpit's own agent holds its conversation, so it can be compacted and cleared like a chat's.
+            {...(controlled
+              ? {
+                  commands: {
+                    compact: { type: "run_compact", runId: run.id },
+                    clear: { type: "run_clear", runId: run.id },
+                    onNew: () => {
+                      startLike({
+                        folder: run.cwd,
+                        model: run.modelRef ?? runModel?.ref ?? "",
+                        mode: "cockpit",
+                      });
+                      open({ page: "new" }, "tab");
+                    },
+                  },
+                }
+              : {})}
           />
         </div>
         {rawOpen && <RawDrawer runId={runId} onClose={onToggleRaw} />}

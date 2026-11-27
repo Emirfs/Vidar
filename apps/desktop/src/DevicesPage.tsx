@@ -8,6 +8,7 @@
  */
 import type { DeviceEvent, DeviceSummary, TestHost } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
+import { AgentStateBadge } from "./DeviceAgentPanel.tsx";
 import { DeviceDetail } from "./DeviceDetail.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
@@ -385,6 +386,14 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
             {device.lastSeen ? `last seen ${timeAgo(device.lastSeen, now)}` : "never seen"} ·{" "}
             {facts.join(" · ")}
           </span>
+          {device.agent.enabled && (
+            <span className="esp-agent">
+              <AgentStateBadge device={device} />
+              {device.agent.goal && device.agent.goalState === "active" && (
+                <span className="muted esp-agent-goal">Goal: {device.agent.goal}</span>
+              )}
+            </span>
+          )}
         </div>
       </div>
       {!renaming && (

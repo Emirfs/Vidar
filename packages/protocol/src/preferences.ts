@@ -5,7 +5,10 @@
  */
 import { z } from "zod";
 
-export const ACCENTS = ["blue", "green", "violet", "orange", "rose", "graphite"] as const;
+/** auto: the palette's own accent. */
+export const ACCENTS = ["auto", "blue", "green", "violet", "orange", "rose", "graphite"] as const;
+/** The colours of every surface: neutral graphite, blue slate, true black, warm sand. */
+export const PALETTES = ["graphite", "slate", "black", "sand"] as const;
 export const TEXT_SCALE_MIN = 0.85;
 export const TEXT_SCALE_MAX = 1.5;
 
@@ -26,6 +29,8 @@ export const Preferences = z.object({
   /** How wide conversations and documents run: about 62, 72 or 92 characters a line. */
   lineLength: z.enum(["narrow", "medium", "wide"]),
   accent: z.enum(ACCENTS),
+  /** Preferences saved before palettes existed read as graphite. */
+  palette: z.enum(PALETTES).default("graphite"),
   uiFont: z.enum(["geist", "system", "legible", "serif"]),
   codeFont: z.enum(["geist", "system"]),
   /** Replaces the keys of a command, by its id; a command not listed keeps its defaults. */
@@ -41,7 +46,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   textScale: 1,
   density: "comfortable",
   lineLength: "medium",
-  accent: "blue",
+  accent: "auto",
+  palette: "graphite",
   uiFont: "geist",
   codeFont: "geist",
   shortcuts: {},

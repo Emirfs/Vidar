@@ -11,6 +11,7 @@ import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } fr
 import { GitChanges } from "./GitChanges.tsx";
 import { GitCommitView } from "./GitCommit.tsx";
 import { GitGraph, type RefBadge } from "./GitGraph.tsx";
+import { BranchIcon, FetchIcon, PullIcon, PushIcon, StashIcon, SyncIcon } from "./icons.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useStore } from "./store.tsx";
 
@@ -648,6 +649,9 @@ export function GitClient({ projectId }: { projectId: string }) {
     <div className="git-pane">
       <div className="git-client">
         <header className="git-toolbar">
+          <span className="git-repo-icon" aria-hidden="true">
+            <BranchIcon />
+          </span>
           <strong className="git-title">{project.name}</strong>
           <span className="git-head muted">
             {overview?.head.branch
@@ -662,15 +666,16 @@ export function GitClient({ projectId }: { projectId: string }) {
           <span className="git-toolbar-actions">
             <button
               type="button"
-              className="button button-secondary button-small"
+              className="git-tool"
               disabled={busy}
               onClick={() => void act("Fetch", { action: "fetch" })}
             >
-              Fetch
+              <FetchIcon />
+              <span>Fetch</span>
             </button>
             <button
               type="button"
-              className="button button-secondary button-small"
+              className="git-tool"
               disabled={busy || !current?.upstream}
               title={current?.upstream ? `Pull from ${current.upstream}` : "This branch has no upstream"}
               onClick={(event) =>
@@ -680,41 +685,36 @@ export function GitClient({ projectId }: { projectId: string }) {
                 ])
               }
             >
-              Pull
+              <PullIcon />
+              <span>Pull</span>
+            </button>
+            <button type="button" className="git-tool" disabled={busy || !current} onClick={() => push()}>
+              <PushIcon />
+              <span>Push</span>
             </button>
             <button
               type="button"
-              className="button button-secondary button-small"
-              disabled={busy || !current}
-              onClick={() => push()}
-            >
-              Push
-            </button>
-            <button
-              type="button"
-              className="button button-secondary button-small"
+              className="git-tool"
               disabled={busy || !overview?.head.commit}
               onClick={() => overview?.head.commit && newBranch(overview.head.commit, target)}
             >
-              Branch
+              <BranchIcon />
+              <span>Branch</span>
+            </button>
+            <button type="button" className="git-tool" disabled={busy || changesCount === 0} onClick={stash}>
+              <StashIcon />
+              <span>Stash</span>
             </button>
             <button
               type="button"
-              className="button button-secondary button-small"
-              disabled={busy || changesCount === 0}
-              onClick={stash}
-            >
-              Stash
-            </button>
-            <button
-              type="button"
-              className="button button-secondary button-small"
+              className="git-tool"
               onClick={() => {
                 void refresh();
                 setGeneration((count) => count + 1);
               }}
             >
-              Refresh
+              <SyncIcon />
+              <span>Refresh</span>
             </button>
           </span>
         </header>

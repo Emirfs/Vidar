@@ -4,18 +4,23 @@
  * runs the same loop for a chat.
  */
 
+export type { AgentAccess, AgentListing } from "./agents.ts";
+export type { BotAccess, BotCard } from "./bots.ts";
 export { type ChatStart, startChat } from "./chat.ts";
 export type { PeerAccess, PeerListing } from "./consult.ts";
 export { answerConsultation, type ConsultStart } from "./consultation.ts";
+export { frontMatter } from "./context.ts";
 export { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
-export type { DeviceAccess, DeviceListing } from "./devices.ts";
+export type { DeviceAccess, DeviceListing, ProtocolCardInput } from "./devices.ts";
 export {
   type AgentHandle,
   type AgentSink,
+  type CompactOutcome,
   type ConversationChange,
   createCockpitEngine,
   type RunExtras,
 } from "./engine.ts";
+export type { FieldAccess } from "./field.ts";
 export type { JiraAccess, JiraIssueForAgent } from "./jira.ts";
 export { memoryTool } from "./memory.ts";
 export {

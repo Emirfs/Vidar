@@ -9,6 +9,7 @@ import type {
 } from "@cockpit/protocol";
 import { isBusy } from "@cockpit/protocol";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
 import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
@@ -21,6 +22,7 @@ import {
   MoreIcon,
   NewTabIcon,
   SendIcon,
+  SparkIcon,
   SplitDownIcon,
   SplitRightIcon,
   TerminalIcon,
@@ -30,6 +32,7 @@ import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { dragViewProps, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
+import { forgetStart, pendingStart, startLike } from "./newStart.ts";
 import {
   AgentMessage,
   CARD_EVENTS,
@@ -493,8 +496,11 @@ function Conversation({ chat }: { chat: ChatSummary }) {
     [messages],
   );
   const [flowOpen, setFlowOpen] = useFlowOpen(`chat:${chat.id}`);
+  const shownArtifact = useShownArtifact(`chat:${chat.id}`);
+  useArtifactAutoOpen(`chat:${chat.id}`, index.artifacts, messages !== undefined);
   const speaker = useSpeaker();
   const [call, setCall] = useState<CallClient>();
+  const { open } = useNav();
 
   // A call ends with the view it was started from.
   useEffect(() => () => call?.end(), [call]);
@@ -509,7 +515,11 @@ function Conversation({ chat }: { chat: ChatSummary }) {
   return (
     <FlowLayout
       panel={
-        flowOpen && <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />
+        shownArtifact && index.artifacts.has(shownArtifact.artifactId) ? (
+          <ArtifactPanel conversation={`chat:${chat.id}`} artifacts={index.artifacts} />
+        ) : (
+          flowOpen && <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />
+        )
       }
     >
       <ThreadScroll
@@ -520,9 +530,16 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
         <ol className="chat-thread">
           {messages === undefined && <li className="muted">Loading the chat…</li>}
-          {messages?.map((message) => (
-            <MessageView key={message.seq} message={message} host={host} index={index} speaker={speaker} />
-          ))}
+          {messages?.map((message, position) => {
+            // A device agent's wake card already shows what it was told: the message that delivered it
+            // (the same text, with the goal reminder) would only repeat it.
+            const before = messages[position - 1]?.event;
+            if (message.role === "user" && before?.kind === "wake" && message.text.startsWith(before.text))
+              return null;
+            return (
+              <MessageView key={message.seq} message={message} host={host} index={index} speaker={speaker} />
+            );
+          })}
           {chat.status === "working" && (
             <li className="chat-msg chat-msg-assistant" aria-live="polite">
               {draft ? (
@@ -556,6 +573,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         leading={<FolderPicker value={folder} onChange={setFolder} />}
         withControls
         profileFolder={folder}
+        usage={chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }}
         placeholder="Reply…"
         onSend={(text, model, accountId, controls, mode) => {
           const cwd = folder.trim() || "~";
@@ -572,6 +590,15 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         }}
         // The click itself creates the call: browsers play audio only after a user gesture.
         onCall={() => setCall(new CallClient(chat.id, request, onCallEvent))}
+        commands={{
+          compact: { type: "chat_compact", chatId: chat.id },
+          clear: { type: "chat_clear", chatId: chat.id },
+          // This chat stays in its tab; the new one starts beside it in the same folder with the same model.
+          onNew: () => {
+            startLike({ folder: folder.trim(), model: chat.model, mode: "chat" });
+            open({ page: "new" }, "tab");
+          },
+        }}
       />
       {call && <CallView chat={chat} call={call} onClose={() => setCall(undefined)} />}
     </FlowLayout>
@@ -632,24 +659,41 @@ function ModeChips({ mode, onChange }: { mode: StartMode; onChange: (mode: Start
   );
 }
 
+/** Claude's start line: the time of day and the user's first name. */
+function greeting(name: string | undefined, now = new Date()): string {
+  const hour = now.getHours();
+  const part =
+    hour < 5 ? "Working late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const first = name?.trim().split(/s+/)[0];
+  return first && first.toLowerCase() !== "owner" ? `${part}, ${first}` : part;
+}
+
 /**
- * A new chat uses the service's home folder unless the user chooses another.
- * Agent runs remember their last folder independently.
+ * A new chat uses the service's home folder unless the user chooses another; one started from a chat's
+ * New chat button begins in that chat's folder with its model. Agent runs remember their last folder
+ * independently.
  */
 export function NewConversation() {
   const { models, workspace } = useStore();
   const { go, addAccount } = useNav();
   const engines = workspace?.engines ?? [];
+  const [from] = useState(pendingStart);
+  // Taken once: the next start screen opened another way begins as usual.
+  useEffect(forgetStart, []);
   const [mode, setMode] = useState<StartMode>(() => {
+    if (from) return from.mode;
     const stored = localStorage.getItem(START_MODE_KEY);
     return START_MODES.find((m) => m === stored) ?? "chat";
   });
-  const [runFolder, setRunFolder] = useState(lastFolder);
-  const [chatFolder, setChatFolder] = useState("");
+  const [runFolder, setRunFolder] = useState(() =>
+    from?.mode === "cockpit" && from.folder ? from.folder : lastFolder(),
+  );
+  const [chatFolder, setChatFolder] = useState(from?.mode === "chat" ? from.folder : "");
   const initialModel = useMemo(() => {
-    const last = localStorage.getItem(LAST_CHAT_MODEL_KEY) ?? localStorage.getItem("cockpit.lastModel");
+    const last =
+      from?.model ?? localStorage.getItem(LAST_CHAT_MODEL_KEY) ?? localStorage.getItem("cockpit.lastModel");
     return last && models.some((m) => m.ref === last) ? last : (models[0]?.ref ?? "");
-  }, [models]);
+  }, [models, from]);
   const usesModels = mode === "chat" || mode === "cockpit";
   const engine = engines.find((e) => e.id === mode);
 
@@ -677,7 +721,12 @@ export function NewConversation() {
         </div>
       ) : (
         <div className="chat-welcome">
-          <h1>{mode === "chat" ? "What's on your mind?" : "What should the agent do?"}</h1>
+          <h1>
+            <span className="greeting-mark" aria-hidden="true">
+              <SparkIcon />
+            </span>
+            {mode === "chat" ? greeting(workspace?.team.me.name) : "What should the agent do?"}
+          </h1>
           <p className="muted">
             {mode === "chat"
               ? "Ask a question, or choose a folder to work in. Without one, tools use your home folder."

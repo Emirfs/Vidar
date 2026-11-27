@@ -37,7 +37,17 @@ function isChange(value: unknown): value is ConversationChange {
   if (!isObject(value)) return false;
   if (value.kind === "message") return isMessage(value.message);
   if (value.kind === "notes") return typeof value.text === "string";
+  if (value.kind === "directory") return typeof value.cwd === "string";
   return value.kind === "compacted" && Array.isArray(value.messages) && value.messages.every(isMessage);
+}
+
+/** The folder the agent last moved to with `cd`, from the stored items; undefined when it never moved. */
+export function directoryFrom(history: readonly ChatHistoryItem[]): string | undefined {
+  for (let index = history.length - 1; index >= 0; index--) {
+    const { role, payload } = history[index] as ChatHistoryItem;
+    if (role === "context" && isChange(payload) && payload.kind === "directory") return payload.cwd;
+  }
+  return undefined;
 }
 
 /** The agent's context notes as last written (`notes` tool), from the stored items; undefined when never. */
@@ -64,7 +74,7 @@ export function toModelMessages(history: readonly ChatHistoryItem[]): Message[] 
         isMessage(payload) && payload.role === "assistant" ? payload : plainAssistant(item.text, timestamp),
       );
     } else if (isChange(payload)) {
-      // Notes are not messages: the loop shows them in the system prompt (`notesFrom`).
+      // Notes and directories are not messages: the loop shows them in the system prompt.
       if (payload.kind === "compacted") messages = [...payload.messages];
       else if (payload.kind === "message") messages.push(payload.message);
     }
