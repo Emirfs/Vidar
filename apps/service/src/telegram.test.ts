@@ -247,6 +247,7 @@ test("a task's result reaches the paired chat instead of the run's own message, 
     schedules: true,
     tasks: false,
     incidents: true,
+    reports: true,
   };
   await client.request({ type: "gateway_notify", gateway: "telegram", notify });
   await client.request({ type: "task_set", task: { ...task, id: "t2", title: "Quiet one" } });
@@ -385,5 +386,16 @@ test("customer notices are listed and approved from the phone, which answers wit
   await telegram.waitFor(sentTo(owner.id, (t) => t.includes("approved already") || t.includes("rejected")));
   telegram.say(owner, "/notices");
   await telegram.waitFor(sentTo(owner.id, (t) => t === "No customer notices are waiting."));
+  client.close();
+});
+
+test("/ack takes up a critical incident from the phone", async () => {
+  const client = await paired();
+  const opened = await client.request({ type: "incident_open", title: "Site down", severity: "critical" });
+  const id = opened.createdId as string;
+  telegram.say(owner, `/ack ${id}`);
+  await telegram.waitFor(sentTo(owner.id, (t) => t === 'You have "Site down": its escalation stopped.'));
+  telegram.say(owner, "/ack nope");
+  await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("No open incident nope")));
   client.close();
 });

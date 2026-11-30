@@ -24,6 +24,8 @@ export const GatewayNotify = z.object({
   tasks: z.boolean(),
   /** A field incident was opened, escalated to you, or resolved. */
   incidents: z.boolean(),
+  /** The morning and weekly reports (phase 7). */
+  reports: z.boolean(),
 });
 export type GatewayNotify = z.infer<typeof GatewayNotify>;
 

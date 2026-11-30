@@ -76,7 +76,7 @@ export type TaskView = z.infer<typeof TaskView>;
  * schedule could not start · approval: a run or chat waits for an approval or an answer · budget: a daily
  * budget passed 80% or 100%.
  */
-export const InboxKind = z.enum(["task", "schedule", "approval", "budget", "incident", "notice"]);
+export const InboxKind = z.enum(["task", "schedule", "approval", "budget", "incident", "notice", "report"]);
 export type InboxKind = z.infer<typeof InboxKind>;
 
 /** ok: finished · failed: ended with an error · waiting: needs an answer · warning: a budget alert. */
@@ -105,6 +105,8 @@ export const InboxItem = z.object({
   incidentId: z.string().optional(),
   /** A `notice` item: the customer notice waiting for the owner. */
   noticeId: z.string().optional(),
+  /** A `report` item: the morning or weekly report. */
+  reportId: z.string().optional(),
   readAt: z.iso.datetime().optional(),
   /** Archived items leave the inbox; an answered approval is archived by itself. */
   archivedAt: z.iso.datetime().optional(),

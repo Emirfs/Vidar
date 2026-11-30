@@ -89,6 +89,10 @@ export interface FieldAccess {
     body: string;
   }): Json;
   stock?(): Json[];
+  /** The counted facts of the last `days` (phase 7): incidents, repairs, uptime, the team's work. */
+  reportFacts?(days: number): Json;
+  /** The words of a report the service asked for; it goes to the user if it has not yet. */
+  publishReport?(id: string, text: string): Json;
   adjustStock?(name: string, delta: number, note?: string): Json;
   startRollout?(params: {
     kind: "esp" | "stm";
@@ -750,7 +754,60 @@ export function fieldTools(access: FieldAccess): HarnessTool[] {
     },
   };
 
-  return [site, box, history, incident, maintenance, backup, rollout, infra, repo, workOrder, notice, stock];
+  const report: HarnessTool = {
+    definition: {
+      name: "report",
+      description:
+        "Reports and questions about how the field went. op facts {days 1-30}: the counted facts of the last days: incidents opened and resolved, mean repair time, what waits on whom, forecasts that came true, uptime per box and site, what each bot resolved, work orders, notices, low stock. " +
+        "Use it to answer the user's questions with numbers. op publish {id, text}: the words of a report you were asked to write (Markdown, short); it goes to the user's inbox and phone.",
+      parameters: {
+        type: "object",
+        properties: {
+          op: { type: "string", enum: ["facts", "publish"], description: "facts (default) or publish." },
+          days: { type: "integer", description: "facts: how many days back (default 1)." },
+          id: { type: "string", description: "publish: the report's id from the request." },
+          text: { type: "string", description: "publish: the report." },
+        },
+        additionalProperties: false,
+      },
+    },
+    tier: "write",
+    async prepare(args) {
+      const which = op(args, "facts", ["facts", "publish"]);
+      if (which === "facts") {
+        const facts = access.reportFacts;
+        if (!facts) throw new ToolError("Reports are not reachable here.");
+        const days = typeof args.days === "number" ? Math.round(args.days) : 1;
+        if (days < 1 || days > 30) throw new ToolError("days is 1 to 30.");
+        return {
+          summary: `Field facts, last ${days} day${days === 1 ? "" : "s"}`,
+          run: () => attempt(() => facts(days)),
+        };
+      }
+      const publish = access.publishReport;
+      if (!publish) throw new ToolError("Reports are not reachable here.");
+      const id = stringArg(args, "id");
+      const text = stringArg(args, "text").trim();
+      if (!text) throw new ToolError("text is the report.");
+      return { summary: `Publish report ${id}`, run: () => attempt(() => publish(id, text)) };
+    },
+  };
+
+  return [
+    site,
+    box,
+    history,
+    incident,
+    maintenance,
+    backup,
+    rollout,
+    infra,
+    repo,
+    workOrder,
+    notice,
+    stock,
+    report,
+  ];
 }
 
 /** What the system prompt says once the field tools are there. */

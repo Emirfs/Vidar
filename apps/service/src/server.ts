@@ -12,6 +12,7 @@ import {
   DEFAULT_FIELD_SETTINGS,
   DEFAULT_INFRA_SETTINGS,
   DEFAULT_PREFERENCES,
+  DEFAULT_REACH_SETTINGS,
   type EngineInfo,
   type GatewayId,
   JIRA_DEFAULT_INTERVAL_MINUTES,
@@ -56,6 +57,7 @@ import { MemorySelector } from "./memory-selector.ts";
 import { deleteProfile, listProfiles, RunControls, saveProfile } from "./profiles.ts";
 import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from "./projects.ts";
 import { QuickActions } from "./quick-actions.ts";
+import { Reach } from "./reach.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { changeRepository, inspectRepository } from "./repository.ts";
 import { RolloutManager } from "./rollouts.ts";
@@ -300,6 +302,9 @@ export function startService({
       memories: memories.views(actor.userId),
       agentGraph: owner ? agents.graph() : { nodes: [], edges: [] },
       bots: owner ? bots.list() : [],
+      reach: owner
+        ? reports.view()
+        : { settings: DEFAULT_REACH_SETTINGS, reports: [], escalations: [], held: 0, quietNow: false },
       engineering: owner
         ? engineering.view()
         : { settings: DEFAULT_ENGINEERING_SETTINGS, ci: [], pullRequests: [] },
@@ -646,13 +651,17 @@ export function startService({
     changed: publishState,
   });
 
+  /** Reports, quiet hours and escalation (phase 7); set up once the field and the bots are. */
+  let reach: Reach | undefined;
   const inbox = new Inbox(
     db,
     llm,
     {
       changed: publishState,
       added: (item, userId) => {
-        if (userId === OWNER_USER_ID) for (const gateway of gateways()) gateway.inboxItem(item);
+        // Quiet hours hold back everything but critical incidents.
+        if (userId === OWNER_USER_ID && (reach?.pass(item) ?? true))
+          for (const gateway of gateways()) gateway.inboxItem(item);
       },
     },
     ledger.budgets(),
@@ -759,12 +768,26 @@ export function startService({
     bots: { list: () => bots.list(), notify: (botId, text) => bots.notify(botId, text) },
     changed: publishState,
   });
+  reach = new Reach({
+    db,
+    field,
+    devices: espDevices,
+    bots: { list: () => bots.list(), wake: (botId, text) => bots.schedule(botId, text) },
+    ops: fieldOps,
+    users: () => db.listUsers().map((user) => ({ id: user.id, name: user.name })),
+    inbox,
+    gateways: () => gateways().filter((gateway) => gateway.forOwner),
+    changed: publishState,
+  });
+  const reports: Reach = reach;
   // A field outage says when the infrastructure is down at the same time.
   scanner.cause = () => infra.cause();
   field.ops = {
     infraStatus: () => infra.reading,
     engineering: () => engineering.view(),
     fieldOps: (by) => fieldOps.tools(by),
+    reportFacts: (days) => reports.facts(days),
+    publishReport: (id, text, by) => reports.publish(id, text, by),
     engineeringPoll: () => engineering.poll().then(() => engineering.view()),
     infraCheck: () => infra.scan(true).then(() => infra.reading),
     snapshot: (deviceId, by) => scanner.snapshot(deviceId, "asked for", by),
@@ -827,6 +850,14 @@ export function startService({
     version,
     startedAt,
     field: field.access(BY_USER),
+    reach: {
+      ack: (incidentId) => {
+        const incident = field.openIncidents().find((i) => i.id === incidentId);
+        if (!incident) return `No open incident ${incidentId}. /incidents lists them.`;
+        reports.ack(incident.id);
+        return `You have "${incident.title}": its escalation stopped.`;
+      },
+    },
     notices: {
       drafts: () => {
         const sites = new Map(db.listSites().map((s) => [s.id, s.name]));
@@ -1565,6 +1596,8 @@ export function startService({
           ...(request.issueUrl === undefined ? {} : { issueUrl: request.issueUrl }),
           by: BY_USER,
         });
+        // Changing an incident in the app takes it up: its escalation stops.
+        reports.ack(request.incidentId);
         return undefined;
       case "device_events_list":
         return { deviceEvents: field.history(request.deviceId, request.limit ?? 500) };
@@ -1589,6 +1622,16 @@ export function startService({
         });
       case "rollout_control":
         rollouts.control(request.rolloutId, request.action);
+        return undefined;
+      case "reach_settings_set":
+        reports.setSettings(request.settings);
+        return undefined;
+      case "report_make":
+        return reports.make(request.kind);
+      case "incident_ack":
+        if (!field.openIncidents().some((i) => i.id === request.incidentId))
+          throw new RequestError("That incident is resolved or gone.");
+        reports.ack(request.incidentId);
         return undefined;
       case "work_order_save":
         return fieldOps.saveOrder(request.order, BY_USER);
@@ -1859,6 +1902,7 @@ export function startService({
   rollouts.start();
   infra.start();
   engineering.start();
+  reports.start();
   void jira.start();
   statusWidget.start();
 
@@ -1899,6 +1943,7 @@ export function startService({
       rollouts.stop();
       infra.stop();
       engineering.stop();
+      reports.stop();
       jira.stop();
       statusWidget.stop();
       await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);

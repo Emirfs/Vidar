@@ -305,6 +305,15 @@ export const FieldIcon = () => (
   </Icon>
 );
 
+export const OperationsIcon = () => (
+  <Icon>
+    <rect x="2" y="2.5" width="5" height="5" rx="1" />
+    <rect x="9" y="2.5" width="5" height="5" rx="1" />
+    <rect x="2" y="9.5" width="5" height="4" rx="1" />
+    <path d="M9 11.5h1.5l1-2 1 4 .75-2H14" />
+  </Icon>
+);
+
 export const ChipIcon = () => (
   <Icon>
     <rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.25" />

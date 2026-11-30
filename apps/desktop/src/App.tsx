@@ -31,6 +31,7 @@ import {
   Mark,
   MenuIcon,
   NotebookIcon,
+  OperationsIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
@@ -62,6 +63,7 @@ import { type MenuEntry, MenuProvider, useMenu } from "./menu.tsx";
 import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { useNotifications } from "./notify.ts";
+import { EscalationAlert } from "./OperationsPage.tsx";
 import { usePreferences } from "./preferences.ts";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
@@ -222,6 +224,14 @@ const NAV_ITEMS: {
     icon: <BotIcon />,
     view: () => ({ page: "bots" }),
     current: (view) => view.page === "bots",
+    ownerOnly: true,
+  },
+  {
+    id: "operations",
+    label: "Operations",
+    icon: <OperationsIcon />,
+    view: () => ({ page: "operations" }),
+    current: (view) => view.page === "operations",
     ownerOnly: true,
   },
   {
@@ -1089,6 +1099,7 @@ function Shell() {
             onSplit={(dir) => actions.split(activeTab, focused.id, dir)}
             onPaneOut={(paneId) => actions.toTab(activeTab, paneId)}
           />
+          <EscalationAlert />
           <TabBody tab={activeTab} actions={actions} narrow={narrow} />
           <StatusBar
             tabIndex={tabIndex}

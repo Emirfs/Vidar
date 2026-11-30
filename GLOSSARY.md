@@ -512,6 +512,22 @@ _Avoid_: customer message (in UI text), notification
 A spare box or part with a quantity, a minimum and a place; falling below the minimum opens an incident.
 _Avoid_: inventory, part (for the whole list)
 
+**Report**:
+The morning or weekly account of the field: facts the service counts (incidents, repair times, uptime, forecasts, the team's work), in the lead bot's words when it is on.
+_Avoid_: digest (that is what quiet hours send), summary
+
+**Quiet hours**:
+A nightly window in which only critical incidents reach the phone; the rest go as one message when it ends.
+_Avoid_: do not disturb, mute
+
+**Escalation**:
+A critical incident nobody took up climbing a ladder: a voice note, then the app rings, then the backup person is told. Taking it up (/ack, "I'm on it") stops it.
+_Avoid_: paging, alarm
+
+**Uptime**:
+A box's share of a period online, counted from its online and offline events; a site's is the mean of its boxes.
+_Avoid_: availability (in UI text), SLA
+
 **Decision log**:
 An agent's history grouped by what started each turn (a wake, a message): what it thought, each call with its result, what it said.
 _Avoid_: audit log, trace

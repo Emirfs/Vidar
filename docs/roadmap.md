@@ -668,8 +668,11 @@ field operations. It is built in seven phases, each shown to the user before the
    notices only as drafts the owner approves and sends from their own WhatsApp or e-mail (also `/notices`,
    `/approve`, `/reject`); stock with minimums that open incidents; the Work orders, Customer notices and
    Stock tabs and the work_order, customer_notice and stock tools.
-7. Reports and reach: morning report, weekly reliability report, quiet hours and escalation, phone
-   questions, operations board.
+7. ✓ Reports and reach (protocol 46, schema v32): morning and weekly reports counted by the service and
+   written by the lead (the counted text when the lead is off or late), quiet hours that hold all but
+   critical incidents, an escalation ladder (voice note, the app rings, the backup person) stopped by
+   `/ack` or "I'm on it", the lead answering field questions from the phone with the report tool, and the
+   Operations page (board, reports with an uptime chart, settings). All of it starts off.
 
 The design, as planned:
 

@@ -295,6 +295,7 @@ test("notifications are channel-agnostic: one approval reaches Telegram with but
     schedules: true,
     tasks: true,
     incidents: true,
+    reports: true,
   };
   await client.request({ type: "gateway_notify", gateway: "whatsapp", notify });
   await client.request({ type: "chat_create", model: "fake/echo-1", text: "hello" });

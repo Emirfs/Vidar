@@ -81,6 +81,9 @@ export class FieldManager {
     engineering(): unknown;
     /** Work orders, customer notices and stock (phase 6), acting as `by`. */
     fieldOps?(by: string): FieldOpsTools;
+    /** The counted facts of the last days, and a report's words from the lead (phase 7). */
+    reportFacts?(days: number): unknown;
+    publishReport?(id: string, text: string, by: string): unknown;
     engineeringPoll(): Promise<unknown>;
     snapshot(deviceId: string, by: string): Promise<BoxSnapshot>;
     snapshots(deviceId: string): BoxSnapshot[];
@@ -708,6 +711,13 @@ export class FieldManager {
           ),
       rollouts: () => this.#ops().rollouts(),
       ...this.#fieldOps(by),
+      ...(this.ops?.reportFacts && this.ops.publishReport
+        ? {
+            reportFacts: (days: number) => this.ops?.reportFacts?.(days) as Record<string, unknown>,
+            publishReport: (id: string, text: string) =>
+              this.ops?.publishReport?.(id, text, by) as Record<string, unknown>,
+          }
+        : {}),
       repo: async (fresh) => {
         const ops = this.#ops();
         return (fresh ? await ops.engineeringPoll() : ops.engineering()) as Record<string, unknown>;

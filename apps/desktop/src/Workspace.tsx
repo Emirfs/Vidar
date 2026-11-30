@@ -39,6 +39,7 @@ import {
   KeyIcon,
   NewTabIcon,
   NotebookIcon,
+  OperationsIcon,
   OverviewIcon,
   PlusIcon,
   RemoteIcon,
@@ -58,6 +59,7 @@ import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { NotebookPage } from "./NotebookPage.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
+import { OperationsPage } from "./OperationsPage.tsx";
 import { Overview } from "./Overview.tsx";
 import { PaneError } from "./PaneError.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
@@ -160,6 +162,14 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return bot
         ? { title: bot.name, icon: <BotIcon />, meta: `@${bot.handle} · ${bot.state}` }
         : { title: "Bots", icon: <BotIcon /> };
+    }
+    case "operations": {
+      const ringing = workspace?.reach.escalations.filter((e) => e.step !== "notified").length ?? 0;
+      return {
+        title: "Operations",
+        icon: <OperationsIcon />,
+        ...(ringing > 0 ? { meta: `${ringing} escalating` } : {}),
+      };
     }
     case "field": {
       const open = workspace?.field.incidents.filter((i) => i.status !== "resolved").length ?? 0;
@@ -320,9 +330,23 @@ function PaneBody({
       // A full-height canvas with its own inspector, like the notebook.
       return <AgentCanvas />;
     case "bots":
-      return <BotsPage botId={view.botId} />;
+      return (
+        <Page>
+          <BotsPage botId={view.botId} />
+        </Page>
+      );
+    case "operations":
+      return (
+        <Page>
+          <OperationsPage reportId={view.reportId} />
+        </Page>
+      );
     case "field":
-      return <FieldPage incidentId={view.incidentId} tab={view.tab} />;
+      return (
+        <Page>
+          <FieldPage incidentId={view.incidentId} tab={view.tab} />
+        </Page>
+      );
     case "memory":
       return (
         <Page>

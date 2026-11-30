@@ -42,6 +42,7 @@ export const DEFAULT_NOTIFY: GatewayNotify = {
   schedules: true,
   tasks: true,
   incidents: true,
+  reports: true,
 };
 
 /**
@@ -55,6 +56,7 @@ const ITEM_SWITCH: Record<InboxKind, keyof GatewayNotify | undefined> = {
   incident: "incidents",
   // A customer notice waits for the owner like an approval does.
   notice: "approvals",
+  report: "reports",
   approval: undefined,
 };
 
@@ -85,6 +87,7 @@ export const COMMANDS = [
     description:
       "Maintenance windows: /maintenance <site or box> <hours> [reason], /maintenance end <site, box or id>",
   },
+  { command: "ack", description: "Take up a critical incident and stop its escalation: /ack <id>" },
   { command: "notices", description: "Customer notices waiting for you" },
   { command: "approve", description: "Approve a customer notice and get its send link: /approve <id>" },
   { command: "reject", description: "Reject a customer notice: /reject <id> [why]" },
@@ -95,7 +98,7 @@ export const COMMANDS = [
 export function helpText(name: string): string {
   return [
     `cockpit on ${name}. Write any message, or send a voice note, to talk to cockpit's agent (the same tools and approvals as in the app).`,
-    "Start a message with @handle to give it to one of your bots, e.g. @lead check the field boxes.",
+    "Start a message with @handle to give it to one of your bots, e.g. @lead check the field boxes, or ask your lead about the field: @lead why did the AC box go offline yesterday?",
     "",
     ...COMMANDS.map((c) => `/${c.command}: ${c.description}`),
   ].join("\n");
@@ -197,6 +200,8 @@ export interface GatewayServices {
   field?: FieldAccess;
   /** Customer notices the bots drafted, for the owner to approve from the phone. */
   notices?: GatewayNotices;
+  /** Taking up a critical incident stops its escalation (phase 7). */
+  reach?: { ack(incidentId: string): string };
 }
 
 /** What the gateway needs of the customer notices. */
@@ -329,6 +334,17 @@ export class Gateway {
       console.error(`Sending a ${this.#options.name} message failed:`, messenger.redact(errorText(error)));
       return [];
     }
+  }
+
+  /** The owner's own gateway (not a device's topic): reports, digests and alerts go only here. */
+  get forOwner(): boolean {
+    return !this.#options.device;
+  }
+
+  /** Something that cannot wait: the text, then the same as a voice note (when voice works). */
+  async alert(text: string): Promise<void> {
+    await this.send(text);
+    await this.#speak(text);
   }
 
   /** Sends the test message, or says why it cannot. */
@@ -550,6 +566,19 @@ export class Gateway {
       case "notices":
         await this.send(this.#noticesText());
         return;
+      case "ack": {
+        const { reach } = this.#services;
+        if (!reach) await this.send("Escalation is not set up here.");
+        else if (!argument) await this.send("Write it as /ack <id>. /incidents lists them.");
+        else {
+          try {
+            await this.send(reach.ack(argument.split(/\s+/)[0] as string));
+          } catch (error) {
+            await this.send(errorText(error));
+          }
+        }
+        return;
+      }
       case "approve":
       case "reject":
         await this.send(

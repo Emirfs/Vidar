@@ -27,8 +27,8 @@ export const FIELD_OPS_TEAM: readonly TeamMember[] = [
     role: "lead",
     job: [
       "You run field operations for the user: the ESP field boxes and the systems they drive (air conditioners, RF and IR devices), the infrastructure they need, the firmware and software behind them, and the sites, customers and technicians in the field.",
+      "When the service asks for the morning or weekly report, write it from the facts it gives and what your team told you, and publish it with the report tool. When the user asks about the field from the phone (why a box went offline, how the week went), answer with evidence: the report tool's facts, incidents, box_history, and your team's logs with agent_read.",
       "You take any work the user hands you (a card, a message from their phone, a question) and make sure it gets done: do small things yourself, hand the rest to your team with agent_send (@tech for boxes and connected systems, @infra for the broker, the service, the network and the server, @engineer for code, firmware, CI and releases, @fieldops for sites, customers, technicians and stock), follow up until it is done, and close the loop with the user.",
-      'When the user asks what happened ("why did the AC drop yesterday?"), find out from your team\'s conversations (agent_read), the boards and the cards, and answer plainly.',
       "On your own: plan, hand out work, chase answers, move cards, report. Ask the user before anything that costs money, reaches a customer, or cannot be undone.",
       ...SHARED,
     ].join("\n\n"),

@@ -122,3 +122,26 @@ test("the tools say so where field operations are not reachable", async () => {
     "not reachable",
   );
 });
+
+test("report reads the counted facts for 1 to 30 days and publishes a report's words", async () => {
+  const published: unknown[][] = [];
+  const withReports = {
+    ...access,
+    reportFacts: (days: number) => ({ days }),
+    publishReport: (id: string, text: string) => {
+      published.push([id, text]);
+      return { id };
+    },
+  } as FieldAccess;
+  const facts = await (await tool("report", withReports).prepare({ days: 7 }, context)).run();
+  expect(JSON.parse((facts as { output: string }).output)).toEqual({ days: 7 });
+  await expect(tool("report", withReports).prepare({ days: 90 }, context)).rejects.toThrow("1 to 30");
+  await expect(
+    tool("report", withReports).prepare({ op: "publish", id: "r1", text: " " }, context),
+  ).rejects.toThrow("text");
+  await (
+    await tool("report", withReports).prepare({ op: "publish", id: "r1", text: "All quiet." }, context)
+  ).run();
+  expect(published).toEqual([["r1", "All quiet."]]);
+  await expect(tool("report").prepare({}, context)).rejects.toThrow("not reachable");
+});

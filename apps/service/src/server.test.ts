@@ -732,6 +732,28 @@ test("the field: a site, a maintenance window, and an incident handed to a bot t
   client.close();
 });
 
+test("reports and reach: a report made on request reaches the inbox, and the settings start off", async () => {
+  const client = await connect();
+  client.send(hello);
+  const first = await client.next("state");
+  expect(first.state.reach.settings).toMatchObject({
+    morningReport: false,
+    quietHours: false,
+    escalate: false,
+  });
+  const reportId = (await client.request({ type: "report_make", kind: "morning" })).createdId as string;
+  const state = await client.next("state", (s) => s.state.reach.reports.some((r) => r.id === reportId));
+  // No lead bot on: the service's own words go out at once.
+  expect(state.state.reach.reports[0]).toMatchObject({ id: reportId, kind: "morning", by: "cockpit" });
+  expect(state.state.reach.reports[0]?.deliveredAt).toBeDefined();
+  expect(state.state.inbox.some((i) => i.kind === "report" && i.reportId === reportId)).toBe(true);
+  expect(await client.request({ type: "reach_settings_set", settings: { quietHours: true } })).toMatchObject({
+    ok: true,
+  });
+  expect(await client.request({ type: "incident_ack", incidentId: "nope" })).toMatchObject({ ok: false });
+  client.close();
+});
+
 test("field operations: a work order on the board, stock below its minimum, a customer notice approved", async () => {
   const client = await connect();
   client.send(hello);

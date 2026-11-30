@@ -205,6 +205,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   engineering_link: "owner",
   engineering_poll: "owner",
   work_order_save: "owner",
+  reach_settings_set: "owner",
+  report_make: "owner",
+  incident_ack: "owner",
   // The technician reports on their own work order (checked by the handler).
   work_order_report: "member",
   notice_decide: "owner",

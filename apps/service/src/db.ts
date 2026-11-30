@@ -15,6 +15,7 @@ import {
   DeviceInfo,
   EngineeringSettings,
   type EngineId,
+  Escalation,
   FieldSettings,
   InboxItem,
   Incident,
@@ -35,6 +36,9 @@ import {
   Preferences,
   type Project,
   ProtocolCard,
+  ReachSettings,
+  Report,
+  type ReportKind,
   type Role,
   Rollout,
   RunEvent,
@@ -493,6 +497,11 @@ export const MIGRATIONS: readonly string[] = [
   `CREATE TABLE work_orders (id TEXT PRIMARY KEY, work_order TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
    CREATE TABLE customer_notices (id TEXT PRIMARY KEY, notice TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL) WITHOUT ROWID;
    CREATE TABLE stock_items (id TEXT PRIMARY KEY, item TEXT NOT NULL) WITHOUT ROWID;`,
+  // 32: reports and reach (ADR 0022, phase 7): settings, reports and escalations, as JSON.
+  `CREATE TABLE reach_settings (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);
+   CREATE TABLE reports (id TEXT PRIMARY KEY, kind TEXT NOT NULL, report TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
+   CREATE INDEX reports_by_kind ON reports (kind, created_at);
+   CREATE TABLE escalations (incident_id TEXT PRIMARY KEY, escalation TEXT NOT NULL) WITHOUT ROWID;`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -947,6 +956,16 @@ export interface ServiceDatabase {
   getGithubState(key: string): string | undefined;
   setGithubState(key: string, value: string): void;
   /** The infrastructure checks' limits as saved; undefined until first changed. */
+  getReachSettings(): Partial<ReachSettings> | undefined;
+  saveReachSettings(settings: ReachSettings): void;
+  /** The newest reports, newest first. */
+  listReports(limit: number): Report[];
+  getReport(id: string): Report | undefined;
+  latestReport(kind: ReportKind): Report | undefined;
+  saveReport(report: Report): void;
+  listEscalations(): Escalation[];
+  saveEscalation(escalation: Escalation): void;
+  removeEscalation(incidentId: string): void;
   getInfraSettings(): Partial<InfraSettings> | undefined;
   saveInfraSettings(settings: InfraSettings): void;
   /** Keeps the backup and drops the box's oldest beyond `BOX_SNAPSHOTS_KEPT`. */
@@ -1550,6 +1569,28 @@ export function openDatabase(path: string): ServiceDatabase {
   const setGithubState = db.query(
     "INSERT INTO github_state (key, value) VALUES ($key, $value) ON CONFLICT(key) DO UPDATE SET value = $value",
   );
+  const getReachSettings = db.query<{ settings: string }, []>(
+    "SELECT settings FROM reach_settings WHERE id = 1",
+  );
+  const saveReachSettings = db.query(
+    "INSERT INTO reach_settings (id, settings) VALUES (1, $settings) ON CONFLICT(id) DO UPDATE SET settings = $settings",
+  );
+  const listReports = db.query<{ report: string }, [number]>(
+    "SELECT report FROM reports ORDER BY created_at DESC LIMIT ?",
+  );
+  const getReport = db.query<{ report: string }, [string]>("SELECT report FROM reports WHERE id = ?");
+  const latestReport = db.query<{ report: string }, [string]>(
+    "SELECT report FROM reports WHERE kind = ? ORDER BY created_at DESC LIMIT 1",
+  );
+  const saveReport = db.query(
+    `INSERT INTO reports (id, kind, report, created_at) VALUES ($id, $kind, $report, $createdAt)
+     ON CONFLICT(id) DO UPDATE SET report = $report`,
+  );
+  const listEscalations = db.query<{ escalation: string }, []>("SELECT escalation FROM escalations");
+  const saveEscalation = db.query(
+    "INSERT INTO escalations (incident_id, escalation) VALUES ($id, $escalation) ON CONFLICT(incident_id) DO UPDATE SET escalation = $escalation",
+  );
+  const removeEscalation = db.query("DELETE FROM escalations WHERE incident_id = ?");
   const getInfraSettings = db.query<{ settings: string }, []>(
     "SELECT settings FROM infra_settings WHERE id = 1",
   );
@@ -2371,6 +2412,33 @@ export function openDatabase(path: string): ServiceDatabase {
     getGithubState: (key) => getGithubState.get(key)?.value,
     setGithubState: (key, value) => {
       setGithubState.run({ key, value });
+    },
+    getReachSettings: () => {
+      const row = getReachSettings.get();
+      return row ? ReachSettings.partial().parse(JSON.parse(row.settings)) : undefined;
+    },
+    saveReachSettings: (settings) => saveReachSettings.run({ settings: JSON.stringify(settings) }),
+    listReports: (limit) => listReports.all(limit).map((r) => Report.parse(JSON.parse(r.report))),
+    getReport: (id) => {
+      const row = getReport.get(id);
+      return row ? Report.parse(JSON.parse(row.report)) : undefined;
+    },
+    latestReport: (kind) => {
+      const row = latestReport.get(kind);
+      return row ? Report.parse(JSON.parse(row.report)) : undefined;
+    },
+    saveReport: (report) =>
+      saveReport.run({
+        id: report.id,
+        kind: report.kind,
+        report: JSON.stringify(report),
+        createdAt: report.createdAt,
+      }),
+    listEscalations: () => listEscalations.all().map((r) => Escalation.parse(JSON.parse(r.escalation))),
+    saveEscalation: (escalation) =>
+      saveEscalation.run({ id: escalation.incidentId, escalation: JSON.stringify(escalation) }),
+    removeEscalation: (incidentId) => {
+      removeEscalation.run(incidentId);
     },
     getInfraSettings: () => {
       const row = getInfraSettings.get();

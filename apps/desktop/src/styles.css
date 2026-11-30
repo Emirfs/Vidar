@@ -10251,3 +10251,245 @@ select option {
 .incident-log-who[data-ok] {
   color: var(--positive, #3a3);
 }
+
+/* The operations board (ADR 0022, phase 7). */
+
+.ops-counters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.ops-counter {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.ops-counter-value {
+  font-size: 1.6em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ops-counter-label {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.ops-counter-alarm .ops-counter-value {
+  color: var(--negative);
+}
+
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.ops-sites {
+  grid-column: 1 / -1;
+}
+
+.ops-site + .ops-site {
+  margin-top: 12px;
+}
+
+.ops-site-name {
+  margin-bottom: 6px;
+}
+
+.ops-boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-box {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ops-box:hover {
+  background: var(--paper-active);
+}
+
+.ops-box-dot {
+  grid-row: span 2;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.ops-box-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ops-box-state {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.ops-box-ok .ops-box-dot {
+  background: var(--signal);
+}
+
+.ops-box-incident .ops-box-dot,
+.ops-box-maintenance .ops-box-dot {
+  background: var(--warning);
+}
+
+.ops-box-maintenance .ops-box-dot {
+  background: transparent;
+  border: 2px solid var(--warning);
+}
+
+.ops-box-offline .ops-box-dot,
+.ops-box-critical .ops-box-dot {
+  background: var(--negative);
+}
+
+.ops-box-critical {
+  border-color: var(--negative);
+}
+
+.ops-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ops-list .link-button {
+  align-self: flex-start;
+  text-align: left;
+}
+
+.ops-selected {
+  font-weight: 600;
+}
+
+.ops-reports {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 640px) {
+  .ops-reports {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ops-report {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ops-chart {
+  margin: 0;
+}
+
+.ops-chart figcaption {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.ops-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-bars li {
+  display: grid;
+  grid-template-columns: minmax(80px, 160px) 1fr 52px;
+  gap: 8px;
+  align-items: center;
+}
+
+.ops-bar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ops-bar-track {
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+  background: var(--paper-rule);
+}
+
+.ops-bar {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--signal);
+}
+
+.ops-bars li:hover .ops-bar {
+  filter: brightness(1.15);
+}
+
+.ops-bar-value {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ops-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 16px;
+  border-bottom: 2px solid var(--negative);
+  background: var(--paper-pill-negative-bg);
+  color: var(--pill-negative-ink);
+}
+
+.ops-alert-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ops-alert-row .row-actions {
+  margin-left: auto;
+}

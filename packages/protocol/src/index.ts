@@ -108,6 +108,7 @@ import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryRoute } from "./memory.t
 import { Note, NoteSave, NoteSummary } from "./notes.ts";
 import { PoolPage } from "./pool.ts";
 import { Preferences } from "./preferences.ts";
+import { ReachSettings, ReachView, ReportKind } from "./reach.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
 import { RoomPage, RoomSend } from "./rooms.ts";
@@ -149,6 +150,7 @@ export * from "./notes.ts";
 export * from "./pool.ts";
 export * from "./preferences.ts";
 export * from "./quota-pacing.ts";
+export * from "./reach.ts";
 export * from "./remote.ts";
 export * from "./rooms.ts";
 export * from "./runs.ts";
@@ -158,7 +160,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 45;
+export const PROTOCOL_VERSION = 46;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -604,6 +606,12 @@ export const StockSave = request("stock_save", { item: StockDraft });
 export const StockRemove = request("stock_remove", { itemId: z.string() });
 /** Runs the infrastructure probes and rules now. */
 export const InfraScan = request("infra_scan", {});
+/** Changes the reports, quiet hours and escalation (phase 7). */
+export const ReachSettingsSet = request("reach_settings_set", { settings: ReachSettings.partial() });
+/** Makes a report now, whatever the time; the lead writes it when it is on. The ack's `createdId` is its id. */
+export const ReportMake = request("report_make", { kind: ReportKind });
+/** The owner takes up an incident: its escalation stops. */
+export const IncidentAck = request("incident_ack", { incidentId: z.string() });
 /** Replaces the workspace layout (tabs and panes); every window gets it back in `state`. */
 export const LayoutSet = request("layout_set", { layout: Layout });
 /** Replaces the asker's own preferences; every window and device of theirs gets them back in `state`. */
@@ -876,6 +884,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   IncidentPhoto,
   InfraSettingsSet,
   InfraScan,
+  ReachSettingsSet,
+  ReportMake,
+  IncidentAck,
   WorkOrderSave,
   WorkOrderReport,
   NoticeDecide,
@@ -1250,6 +1261,8 @@ export const WorkspaceState = z.object({
   engineering: EngineeringView,
   /** Sites, box identity cards, maintenance windows and incidents; the owner's only (others get them empty). */
   field: FieldView,
+  /** Reports, quiet hours and escalations (phase 7); the owner's only. */
+  reach: ReachView,
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 

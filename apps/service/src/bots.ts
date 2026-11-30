@@ -407,6 +407,11 @@ export class BotManager {
     if (this.#rows.has(botId)) void this.#waker.wake(botId, "github", text);
   }
 
+  /** A scheduled job for the bot (a report to write); one that is off is not woken. */
+  schedule(botId: string, text: string): void {
+    if (this.#rows.has(botId)) void this.#waker.wake(botId, "schedule", text);
+  }
+
   /** An incident was handed to the bot: it is woken with it (one that is off takes it once on). */
   assignIncident(botId: string, incident: Incident): void {
     if (!this.#rows.has(botId)) return;
