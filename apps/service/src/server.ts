@@ -556,7 +556,7 @@ export function startService({
     // Everyone's agent gets the memory of whoever owns the chat at each call (a hand-over moves it).
     // Devices, other computers and Jira are the owner's: only the owner's chats get their tools, once set up.
     (row) => {
-      const memory = memories.accessFor(() => chats.ownerOf(row.id));
+      const memory = memories.accessFor(() => chats.ownerOf(row.id), `chat:${row.id}`);
       if (row.ownerUserId !== OWNER_USER_ID) return { memory };
       const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
       const linked = machines.peers().length > 0 || worker.peers().length > 0;
@@ -1919,7 +1919,9 @@ export function startService({
       const owner = runs.ownerOf(run.runId);
       const controls = runControls.controls(run.runId);
       return {
-        ...(owner === undefined ? {} : { memory: memories.accessFor(() => runs.ownerOf(run.runId)) }),
+        ...(owner === undefined
+          ? {}
+          : { memory: memories.accessFor(() => runs.ownerOf(run.runId), `run:${run.runId}`) }),
         ...(jira.connected && owner === OWNER_USER_ID
           ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
           : {}),

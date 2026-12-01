@@ -32,50 +32,87 @@ function store(): { memories: Memories; db: ServiceDatabase; changes: string[] }
 
 test("a nearly identical fact updates the one kept instead of adding a second", () => {
   const { memories, db, changes } = store();
-  const first = memories.retain("u1", "The user's projects use Bun, not Node.", ["Tooling"]);
-  const again = memories.retain("u1", "  the user's project uses bun, not node ", ["bun", "tooling"]);
-  memories.retain("u1", "The user writes commit messages in English.", []);
+  const first = memories.retain(OWNER_USER_ID, "The user's projects use Bun, not Node.", ["Tooling"]);
+  const again = memories.retain(OWNER_USER_ID, "  the user's project uses bun, not node ", [
+    "bun",
+    "tooling",
+  ]);
+  memories.retain(OWNER_USER_ID, "The user writes commit messages in English.", []);
   expect(again.id).toBe(first.id);
-  const views = memories.views("u1");
+  const views = memories.views(OWNER_USER_ID);
   expect(views.map((m) => m.text)).toEqual([
     "The user writes commit messages in English.",
     "the user's project uses bun, not node",
   ]);
   expect(views[1]?.tags).toEqual(["bun", "tooling"]);
   expect(views[1]?.createdAt).not.toBe(views[1]?.updatedAt);
-  expect(changes).toEqual(["u1", "u1", "u1"]);
+  expect(changes).toEqual([OWNER_USER_ID, OWNER_USER_ID, OWNER_USER_ID]);
   // Saved: a fresh store on the same database reads it back.
-  expect(new Memories(db, () => {}).views("u1")).toEqual(views);
+  expect(new Memories(db, () => {}).views(OWNER_USER_ID)).toEqual(views);
 });
 
 test("recall puts the best match first, counts tags, and gives the newest for an empty query", () => {
   const { memories } = store();
-  memories.retain("u1", "Deploys of cockpit go through the release workflow.", ["cockpit"]);
-  memories.retain("u1", "The user runs tests with bun test before every commit.", ["testing"]);
-  memories.retain("u1", "The user likes short answers.", []);
-  expect(memories.recall("u1", "how do I run the tests?", 5).map((m) => m.text)[0]).toBe(
+  memories.retain(OWNER_USER_ID, "Deploys of cockpit go through the release workflow.", ["cockpit"]);
+  memories.retain(OWNER_USER_ID, "The user runs tests with bun test before every commit.", ["testing"]);
+  memories.retain(OWNER_USER_ID, "The user likes short answers.", []);
+  expect(memories.recall(OWNER_USER_ID, "how do I run the tests?", 5).map((m) => m.text)[0]).toBe(
     "The user runs tests with bun test before every commit.",
   );
-  expect(memories.recall("u1", "cockpit", 5).map((m) => m.text)).toEqual([
+  expect(memories.recall(OWNER_USER_ID, "cockpit", 5).map((m) => m.text)).toEqual([
     "Deploys of cockpit go through the release workflow.",
   ]);
-  expect(memories.recall("u1", "kubernetes", 5)).toEqual([]);
-  expect(memories.recall("u1", "", 2).map((m) => m.text)).toEqual([
+  expect(memories.recall(OWNER_USER_ID, "kubernetes", 5)).toEqual([]);
+  expect(memories.recall(OWNER_USER_ID, "", 2).map((m) => m.text)).toEqual([
     "The user likes short answers.",
     "The user runs tests with bun test before every commit.",
   ]);
-  expect(memories.recall("u2", "", 5)).toEqual([]);
+  expect(memories.recall("nobody", "", 5)).toEqual([]);
 });
 
 test("forget removes one memory; deleting an unknown one is refused", async () => {
   const { memories } = store();
-  const kept = memories.retain("u1", "Keep this fact.", []);
-  const gone = memories.retain("u1", "Drop that other one.", []);
-  const access = memories.accessFor(() => "u1");
+  const kept = memories.retain(OWNER_USER_ID, "Keep this fact.", []);
+  const gone = memories.retain(OWNER_USER_ID, "Drop that other one.", []);
+  const access = memories.accessFor(() => OWNER_USER_ID);
   await access.forget(gone.id);
   await access.forget("m-unknown");
   expect((await access.all()).map((m) => m.id)).toEqual([kept.id]);
-  expect(() => memories.delete("u1", gone.id)).toThrow("This memory no longer exists.");
+  expect(() => memories.delete(OWNER_USER_ID, gone.id)).toThrow("This memory no longer exists.");
+});
+
+test("cards: kinds filter recall, get reads them whole and counts a use, replaces hides the old one", async () => {
+  const { memories } = store();
+  const access = memories.accessFor(() => OWNER_USER_ID, "chat:c1");
+  const old = await access.retain("Releases go out on Fridays.", ["release"], { kind: "decision" });
+  const pref = await access.retain("The user wants answers in Turkish.", [], { kind: "preference" });
+  const pinned = await access.retain("Big features live in a separate worktree.", ["git"], { pinned: true });
+  const fixed = await access.retain("Releases go out on Mondays after the canary.", ["release"], {
+    kind: "decision",
+    replaces: old.id,
+  });
+  expect((await access.recall("release", 5)).map((m) => m.id)).toEqual([fixed.id]);
+  expect((await access.recall("", 5, { kind: "preference" })).map((m) => m.id)).toEqual([pref.id]);
+  const [card] = (await access.get?.([fixed.id])) ?? [];
+  expect(card).toMatchObject({ source: "chat:c1", kind: "decision", uses: 1 });
+  expect((await access.pinned?.())?.map((m) => m.id)).toEqual([pinned.id, pref.id]);
+  // The replaced card stays for the timeline.
+  expect(memories.views(OWNER_USER_ID).find((m) => m.id === old.id)?.supersededBy).toBe(fixed.id);
+});
+
+test("facts kept in the old per-user list move into memory_items once", () => {
+  const db = openDatabase(":memory:");
+  cleanups.push(() => db.close());
+  const at = "2026-11-01T10:00:00.000Z";
+  db.setUiValue(`memories:${OWNER_USER_ID}`, [
+    { id: "m-00000001", text: "The user likes Bun.", tags: ["bun"], createdAt: at, updatedAt: at },
+  ]);
+  const memories = new Memories(db, () => {});
+  expect(memories.views(OWNER_USER_ID)).toMatchObject([
+    { id: "m-00000001", text: "The user likes Bun.", updatedAt: at },
+  ]);
+  expect(db.getUiValue(`memories:${OWNER_USER_ID}`)).toBeUndefined();
+  expect(db.listMemory(OWNER_USER_ID, "Bun").map((m) => m.id)).toEqual(["m-00000001"]);
 });
 
 /** A service on a fresh database; `seed` writes memories before it starts. */

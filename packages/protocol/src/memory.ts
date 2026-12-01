@@ -1,12 +1,32 @@
 import { z } from "zod";
+/** What a memory card holds (ADR 0028): its kind says how the agent uses it. */
+export const MemoryKind = z.enum(["fact", "decision", "preference", "lesson", "project", "task", "log"]);
+export type MemoryKind = z.infer<typeof MemoryKind>;
+
 export const MemoryDraft = z.object({
-  id: z.uuid(),
+  /** A UUID for entries written on the memory page; `m-xxxxxxxx` for the agent's cards. */
+  id: z.string().min(1).max(80),
   revision: z.number().int().nonnegative(),
   title: z.string().trim().min(1).max(120),
   text: z.string().trim().min(1).max(4000),
+  /** Where it came from: a person's note, or the agent's session (`chat:<id>`, `run:<id>`). */
   source: z.string().trim().min(1).max(500),
   projectId: z.string().optional(),
   expiresAt: z.iso.datetime().optional(),
+  // Card fields (ADR 0028): all optional, so entries from before stay valid.
+  kind: MemoryKind.optional(),
+  tags: z.array(z.string()).max(20).optional(),
+  /** Sent to every new session in the fixed memory block. */
+  pinned: z.boolean().optional(),
+  /** How sure the writer was, 0–1; distilled cards say so. */
+  confidence: z.number().min(0).max(1).optional(),
+  /** How often recall returned it and the agent then read it whole (`get`): what learning weighs. */
+  uses: z.number().int().nonnegative().optional(),
+  /** A newer card that replaces this one: kept for the timeline, left out of recall. */
+  supersededBy: z.string().optional(),
+  /** Written by the session-end distillation, not by a call of the agent (M2). */
+  distilled: z.boolean().optional(),
+  createdAt: z.iso.datetime().optional(),
 });
 export const MemoryEntry = MemoryDraft.extend({
   revision: z.number().int().positive(),

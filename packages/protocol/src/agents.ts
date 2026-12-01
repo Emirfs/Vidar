@@ -80,6 +80,13 @@ export const MemoryView = z.object({
   tags: z.array(z.string()),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
+  /** Card fields (ADR 0028). */
+  kind: z.string().optional(),
+  pinned: z.boolean().optional(),
+  source: z.string().optional(),
+  uses: z.number().int().nonnegative().optional(),
+  supersededBy: z.string().optional(),
+  distilled: z.boolean().optional(),
 });
 export type MemoryView = z.infer<typeof MemoryView>;
 

@@ -42,6 +42,9 @@ export type {
   AdviceLevel,
   AgentProfile,
   MemoryAccess,
+  MemoryCard,
+  MemoryCardKind,
+  MemoryFilter,
   MemoryItem,
   TurnControls,
 } from "./turn.ts";

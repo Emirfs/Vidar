@@ -60,7 +60,7 @@ import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
 import { HANDOVER_AT, HANDOVER_NUDGE, type Handover, handoverTool } from "./handover.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
-import { memoryTool } from "./memory.ts";
+import { memoryTool, pinnedBlock } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
 import { ToolError } from "./paths.ts";
 import {
@@ -1139,12 +1139,22 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   let driving: Promise<void> = Promise.resolve();
+  /** The fixed memory block was considered for this session (ADR 0028). */
+  let pinnedShown = false;
 
   const drive = async (): Promise<void> => {
     try {
       // A message sent right after an undo must see the restored files.
       await undoing;
       const context = await prepare();
+      // A new conversation starts with the fixed memory block, once, in its first message (ADR 0028).
+      if (!pinnedShown) {
+        pinnedShown = true;
+        if (main.messages.length === 0 && session.memory?.pinned) {
+          const block = pinnedBlock(await session.memory.pinned().catch(() => []));
+          if (block !== undefined) notices.push(block);
+        }
+      }
       for (let next = inbox.shift(); next !== undefined && !halted(); next = inbox.shift()) {
         turn++;
         controls = next.controls ?? session.controls;

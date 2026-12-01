@@ -765,7 +765,12 @@ export interface ServiceDatabase {
     event: RunEvent;
   }[];
   listMemory(userId: string, query: string, projectId?: string): MemoryEntry[];
-  saveMemory(userId: string, draft: MemoryDraft): boolean;
+  /** Every unexpired entry of the user, newest change first: the agent's cards and the page's entries (ADR 0028). */
+  allMemory(userId: string): MemoryEntry[];
+  /** Every entry of the user, any project, for forgetting a user or clearing their memory. */
+  clearMemory(userId: string): void;
+  /** Saves at `draft.revision + 1` when the stored revision is `draft.revision`; `at` is its change time (now). */
+  saveMemory(userId: string, draft: MemoryDraft, at?: string): boolean;
   forgetMemory(userId: string, id: string, revision: number): boolean;
   memoryRoute(userId: string): MemoryRoute | null;
   setMemoryRoute(userId: string, route: MemoryRoute | null): void;
@@ -1888,6 +1893,10 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const memoryDelete = db.query("DELETE FROM memory_items WHERE user_id=?1 AND id=?2 AND revision=?3");
   const memoryExpire = db.query("DELETE FROM memory_items WHERE expires_at <= ?1");
+  const memoryAll = db.query<{ record: string }, [string, string]>(
+    "SELECT record FROM memory_items WHERE user_id = ?1 AND (expires_at IS NULL OR expires_at > ?2) ORDER BY updated_at DESC, id",
+  );
+  const memoryClear = db.query("DELETE FROM memory_items WHERE user_id = ?1");
   const readRoute = db.query<{ memory_route: string | null }, [string]>(
     "SELECT memory_route FROM users WHERE id=?",
   );
@@ -1915,12 +1924,12 @@ export function openDatabase(path: string): ServiceDatabase {
           : memoryList.all(userId, projectId ?? null, now);
       return rows.map((row) => MemoryEntry.parse(JSON.parse(row.record)));
     },
-    saveMemory: (userId, draft) => {
+    saveMemory: (userId, draft, at) => {
       const next: MemoryEntry = {
         ...draft,
         ...(draft.expiresAt ? { expiresAt: new Date(draft.expiresAt).toISOString() } : {}),
         revision: draft.revision + 1,
-        updatedAt: new Date().toISOString(),
+        updatedAt: at ?? new Date().toISOString(),
       };
       const args = [
         draft.id,
@@ -1937,6 +1946,14 @@ export function openDatabase(path: string): ServiceDatabase {
       );
     },
     forgetMemory: (userId, id, revision) => memoryDelete.run(userId, id, revision).changes > 0,
+    allMemory: (userId) =>
+      memoryAll.all(userId, new Date().toISOString()).flatMap((row) => {
+        const parsed = MemoryEntry.safeParse(JSON.parse(row.record));
+        return parsed.success ? [parsed.data] : [];
+      }),
+    clearMemory: (userId) => {
+      memoryClear.run(userId);
+    },
     listNotes: (userId) =>
       listNotes.all(userId).map((row) => {
         const { text, ...note } = noteOf(row);

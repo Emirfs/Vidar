@@ -1,20 +1,51 @@
 /**
- * The agent's persistent memory (F10): one `memory` tool over the user's `MemoryAccess`, which the service
- * keeps per user across chats and runs. Reading (recall, reflect) runs unasked; storing and deleting
- * (retain, forget) are `write` calls, so the "Always ask" mode asks before the agent changes what it knows.
+ * The agent's persistent memory (F10; cards since ADR 0028): one `memory` tool over the user's
+ * `MemoryAccess`, which the service keeps per user across chats and runs. Search goes in three steps, each
+ * cheaper than reading everything: recall lists matching cards by title, get reads the chosen ones whole
+ * with their source, and the source (a session) can be read with the agent tools. Reading runs unasked;
+ * storing and deleting (retain, forget) are `write` calls, so "Always ask" asks before the agent changes
+ * what it knows.
  */
 import { ToolError } from "./paths.ts";
-import { type HarnessTool, optionalPositiveInt, stringArg, type ToolArgs } from "./tools.ts";
-import type { MemoryAccess, MemoryItem } from "./turn.ts";
+import { type HarnessTool, optionalPositiveInt, optionalString, stringArg, type ToolArgs } from "./tools.ts";
+import { MEMORY_KINDS, type MemoryAccess, type MemoryCardKind, type MemoryItem } from "./turn.ts";
 
-const ACTIONS = ["recall", "retain", "forget", "reflect"] as const;
+const ACTIONS = ["recall", "get", "retain", "forget", "reflect"] as const;
 type Action = (typeof ACTIONS)[number];
 const DEFAULT_RECALL = 8;
 const SUMMARY_CHARS = 160;
 
-function render(item: MemoryItem): string {
+const label = (item: MemoryItem): string => {
   const tags = item.tags.length > 0 ? ` [${item.tags.join(", ")}]` : "";
-  return `- ${item.id}${tags} (${item.updatedAt.slice(0, 10)}): ${item.text}`;
+  const kind = item.kind ? `${item.kind}${item.pinned ? ", pinned" : ""}: ` : item.pinned ? "pinned: " : "";
+  return `${item.id}${tags} (${item.updatedAt.slice(0, 10)})`.concat(kind ? ` ${kind}` : ": ");
+};
+
+function render(item: MemoryItem): string {
+  return `- ${label(item)}${item.text}`;
+}
+
+/** The first step of a search: what each card is about, not what it says. */
+function line(item: MemoryItem): string {
+  return `- ${label(item)}${item.title ?? clip(item.text)}`;
+}
+
+/** The second step: the whole card and where it came from. */
+function whole(item: MemoryItem): string {
+  return [
+    `## ${item.id}${item.title ? ` — ${item.title}` : ""}`,
+    item.text,
+    `(${[item.kind, item.source && `from ${item.source}`, `changed ${item.updatedAt.slice(0, 10)}`, item.tags.length > 0 && `tags ${item.tags.join(", ")}`].filter(Boolean).join("; ")})`,
+  ].join("\n");
+}
+
+/** The fixed block a new session starts with (ADR 0028): what the agent must know about the user first. */
+export function pinnedBlock(items: readonly MemoryItem[]): string | undefined {
+  if (items.length === 0) return undefined;
+  return [
+    "What you remember about this user (pinned memory; recall finds the rest):",
+    ...items.map((item) => `- ${item.text} (${item.id})`),
+  ].join("\n");
 }
 
 const clip = (text: string) => (text.length > SUMMARY_CHARS ? `${text.slice(0, SUMMARY_CHARS - 1)}…` : text);
@@ -27,17 +58,34 @@ function tagsArg(args: ToolArgs): string[] {
   return value as string[];
 }
 
+function kindArg(args: ToolArgs): MemoryCardKind | undefined {
+  const kind = optionalString(args, "kind");
+  if (kind === undefined) return undefined;
+  if (!(MEMORY_KINDS as readonly string[]).includes(kind))
+    throw new ToolError(`kind must be one of ${MEMORY_KINDS.join(", ")}.`);
+  return kind as MemoryCardKind;
+}
+
+function idsArg(args: ToolArgs): string[] {
+  const value = args.ids;
+  if (!Array.isArray(value) || value.length === 0 || value.some((id) => typeof id !== "string"))
+    throw new ToolError('"ids" must list the memory ids recall showed.');
+  return value as string[];
+}
+
 export function memoryTool(access: MemoryAccess): HarnessTool {
   return {
     definition: {
       name: "memory",
       description:
-        "Your memory of this user that lasts across chats and runs. recall finds what you remembered " +
-        "(search it when earlier knowledge could help); retain stores one durable fact: who the user is, " +
-        "their projects, preferences, decisions and conventions, not the state of the current task, and " +
-        "never passwords, tokens or other secrets; a near-identical fact is updated instead of duplicated. " +
-        "forget deletes one memory by id when it is wrong or outdated. reflect lists everything so you can " +
-        "merge duplicates and fix stale facts. The user can see and delete every memory.",
+        "Your memory of this user that lasts across chats and runs, as cards. Search in steps: recall lists " +
+        "matching cards by title (filter by kind, tag, since); get reads the chosen ones whole with their " +
+        "source. retain stores one durable card: who the user is, their projects, preferences, decisions, " +
+        "lessons and conventions, not the state of the current task, and never passwords, tokens or other " +
+        "secrets; a near-identical card is updated instead of duplicated, and replaces marks an outdated one. " +
+        "pinned cards (and preferences) are shown to every new session, so pin only what always matters. " +
+        "forget deletes one card by id. reflect lists everything so you can merge duplicates and fix stale " +
+        "cards. The user can see, undo and delete every memory.",
       parameters: {
         type: "object",
         properties: {
@@ -48,16 +96,27 @@ export function memoryTool(access: MemoryAccess): HarnessTool {
             minimum: 1,
             description: `recall: how many to return. Default ${DEFAULT_RECALL}.`,
           },
+          kind: {
+            type: "string",
+            enum: [...MEMORY_KINDS],
+            description: "recall: only this kind. retain: the card's kind.",
+          },
+          tag: { type: "string", description: "recall: only cards with this tag." },
+          since: { type: "string", description: "recall: only cards changed since this date (YYYY-MM-DD)." },
+          ids: { type: "array", items: { type: "string" }, description: "get: the cards to read whole." },
           text: {
             type: "string",
             minLength: 1,
-            description: "retain: the fact, one or two self-contained sentences.",
+            description: "retain: the card, one or two self-contained sentences.",
           },
+          title: { type: "string", description: "retain: a few words recall shows for it." },
           tags: {
             type: "array",
             items: { type: "string", minLength: 1 },
             description: "retain: a few short lowercase words to find it by (a project, a topic).",
           },
+          pinned: { type: "boolean", description: "retain: show it to every new session." },
+          replaces: { type: "string", description: "retain: the id of the card this one corrects." },
           id: { type: "string", minLength: 1, description: "forget: the memory's id." },
         },
         required: ["action"],
@@ -71,14 +130,38 @@ export function memoryTool(access: MemoryAccess): HarnessTool {
         case "recall": {
           const query = typeof args.query === "string" ? args.query.trim() : "";
           const limit = optionalPositiveInt(args, "limit") ?? DEFAULT_RECALL;
+          const kind = kindArg(args);
+          const tag = optionalString(args, "tag")?.trim();
+          const since = optionalString(args, "since")?.trim();
+          const filter = { ...(kind ? { kind } : {}), ...(tag ? { tag } : {}), ...(since ? { since } : {}) };
           return {
             summary: query === "" ? "recall the newest memories" : `recall: ${clip(query)}`,
             tier: "read",
             async run() {
-              const items = await access.recall(query, limit);
+              const items = await access.recall(query, limit, filter);
               if (items.length === 0)
                 return { ok: true, output: query === "" ? "You remember nothing yet." : "Nothing matches." };
-              return { ok: true, output: items.map(render).join("\n") };
+              // Without get, the cards come whole as before; with it, titles first (ADR 0028).
+              if (!access.get) return { ok: true, output: items.map(render).join("\n") };
+              return {
+                ok: true,
+                output: `${items.map(line).join("\n")}\n\nRead the ones you need whole with get and their ids.`,
+              };
+            },
+          };
+        }
+        case "get": {
+          const ids = idsArg(args);
+          const get = access.get;
+          if (!get) throw new ToolError("recall shows whole cards here; get is not needed.");
+          return {
+            summary: `read memories ${ids.join(", ")}`,
+            tier: "read",
+            async run() {
+              const items = await get(ids);
+              if (items.length === 0)
+                return { ok: false, output: "None of these ids exists; recall shows the ids." };
+              return { ok: true, output: items.map(whole).join("\n\n") };
             },
           };
         }
@@ -86,12 +169,24 @@ export function memoryTool(access: MemoryAccess): HarnessTool {
           const text = stringArg(args, "text").trim();
           if (text === "") throw new ToolError("text is empty.");
           const tags = tagsArg(args);
+          const kind = kindArg(args);
+          const title = optionalString(args, "title")?.trim();
+          const replaces = optionalString(args, "replaces")?.trim();
+          const pinned = args.pinned === true;
           return {
-            summary: `remember: ${clip(text)}`,
+            summary: `remember${pinned ? " (pinned)" : ""}: ${clip(text)}`,
             tier: "write",
             async run() {
-              const item = await access.retain(text, tags);
-              return { ok: true, output: `Remembered as ${item.id}.` };
+              const item = await access.retain(text, tags, {
+                ...(kind ? { kind } : {}),
+                ...(title ? { title } : {}),
+                ...(pinned ? { pinned } : {}),
+                ...(replaces ? { replaces } : {}),
+              });
+              return {
+                ok: true,
+                output: `Remembered as ${item.id}${replaces ? `, replacing ${replaces}` : ""}.`,
+              };
             },
           };
         }
