@@ -38,7 +38,7 @@ export type CallEventMessage = Extract<ServiceMessage, { type: "call_event" }>;
 /** One of the agent's calls into a CAD pane this window holds (ADR 0023). */
 export type CadCallMessage = Extract<ServiceMessage, { type: "cad_call" }>;
 /** The agent's calls into this window's preview panes, and pins that changed (ADR 0026). */
-export type UiMessage = Extract<ServiceMessage, { type: "ui_call" | "ui_pins" }>;
+export type UiMessage = Extract<ServiceMessage, { type: "ui_call" | "ui_pins" | "ui_flows" }>;
 /** The agent profiles of one folder (`agent_profiles`), the folder canonical. */
 export type AgentProfiles = Omit<Extract<ServiceMessage, { type: "agent_profiles" }>, "type">;
 
@@ -339,6 +339,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             break;
           case "ui_call":
           case "ui_pins":
+          case "ui_flows":
             for (const listener of uiListeners.current) listener(message);
             break;
           case "agent_stream": {

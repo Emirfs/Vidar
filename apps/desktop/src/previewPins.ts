@@ -3,15 +3,16 @@
  * proxy's addresses as the upstream's, and an element's short name. The pins themselves are the service's
  * (`apps/service/src/ui-pins.ts`), which also writes the message Send to the agent sends.
  */
-import type { UiElement, UiTweak } from "@cockpit/protocol";
+import type { UiElement, UiFlowStep, UiTweak } from "@cockpit/protocol";
 
 /** An element the owner picked in the page, as the bridge (`apps/service/src/ui-bridge.ts`) describes it. */
 export type PickedElement = UiElement;
 
-/** The pane's widths: the pane's own, a tablet's and a phone's. */
-export type PreviewWidth = "full" | "tablet" | "phone";
+/** The pane's widths: the pane's own, a desktop's (scaled down to fit), a tablet's and a phone's. */
+export type PreviewWidth = "full" | "desktop" | "tablet" | "phone";
 export const WIDTH_PX: Record<PreviewWidth, number | undefined> = {
   full: undefined,
+  desktop: 1280,
   tablet: 768,
   phone: 390,
 };
@@ -103,4 +104,15 @@ export function tweaksOf(element: UiElement, tried: Record<string, string>): UiT
     const from = property === "text" ? element.text : (element.computed?.[property] ?? "");
     return to.trim() !== "" && to !== from ? [{ property, from, to }] : [];
   });
+}
+
+/**
+ * A recorded step added to a recording: typing into the same field again replaces the text typed before,
+ * so a field edited twice is one step.
+ */
+export function withStep(steps: readonly UiFlowStep[], step: UiFlowStep): UiFlowStep[] {
+  const last = steps.at(-1);
+  if (last && step.op === "type" && last.op === "type" && last.selector === step.selector)
+    return [...steps.slice(0, -1), step];
+  return [...steps, step];
 }

@@ -649,6 +649,10 @@ _Avoid_: watcher, local server
 The preview pane on a device that cannot reach the preview proxy (the phone): pictures of the page as it runs in the service's headless browser, where a tap is a click and typed text goes into the page.
 _Avoid_: stream, remote desktop, mirror
 
+**Recorded flow**:
+The way from a page in the preview to a state of it (a dialog open, a form filled): steps recorded by the owner or saved by the agent, played again by either.
+_Avoid_: macro, script, test, scenario
+
 **Tweak**:
 Trying a change on a picked element in the preview (its text, colours, sizes, spaces) before pinning it; the pin carries the tried values as the change wanted.
 _Avoid_: live edit, devtools, inspector

@@ -99,6 +99,7 @@ import { TaskManager } from "./tasks.ts";
 import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
 import { detectTestHosts } from "./test-hosts.ts";
+import { flowsText, outcomeText, runFlow, UiFlows } from "./ui-flows.ts";
 import { HeadlessPreviews } from "./ui-headless.ts";
 import { pinsText, UiPins, fixMessage as uiFixMessage } from "./ui-pins.ts";
 import { UiPreviews } from "./ui-preview.ts";
@@ -822,6 +823,10 @@ export function startService({
   const uiPins = new UiPins(db.uiPins, (conversation, pins) =>
     publish({ type: "ui_pins", conversation, pins }, (actor) => actor.role === "owner"),
   );
+  /** Recorded flows, the owner's like the pins. */
+  const uiFlows = new UiFlows(db.uiFlows, (conversation, flows) =>
+    publish({ type: "ui_flows", conversation, flows }, (actor) => actor.role === "owner"),
+  );
   /** Dev servers started from cockpit (phase 4), kept while the service runs. */
   const devServers = new DevServers(publishState);
   /** How long starting a dev server waits for it to print its address. */
@@ -878,6 +883,24 @@ export function startService({
       // The resolved elements as they look now, beside how they looked when pinned; never in the way.
       void pictureResolved(conversation, resolved);
       return resolved.map((pin) => pin.n);
+    },
+    flows: {
+      list: async () => flowsText(uiFlows.list(conversation)),
+      run: async (name, signal) => {
+        const flow = uiFlows.named(conversation, name);
+        if (!flow) {
+          const names = uiFlows.list(conversation).map((f) => `"${f.name}"`);
+          throw new RequestError(
+            `No flow named "${name}"${names.length > 0 ? `; the flows are ${names.join(", ")}` : ""}.`,
+          );
+        }
+        const access = uiAccessFor(conversation);
+        const outcome = await runFlow(flow, (call) => access.call(call, signal), signal);
+        return { ok: !outcome.failed, text: outcomeText(flow, outcome) };
+      },
+      save: async (name, start, steps) => {
+        uiFlows.save(conversation, { name, start, steps, by: "agent" });
+      },
     },
     devServer: {
       scripts: async (folder) => devScripts(folder),
@@ -1909,6 +1932,28 @@ export function startService({
         return undefined;
       case "dev_server_logs":
         return { devLogs: devServers.logs(request.serverId) };
+      case "ui_flow_list":
+        return { uiFlows: uiFlows.list(previewConversation(actor, request.conversation)) };
+      case "ui_flow_save": {
+        const conversation = previewConversation(actor, request.conversation);
+        return uiFlows.save(conversation, {
+          name: request.name,
+          start: request.start,
+          steps: request.steps,
+          by: "owner",
+        });
+      }
+      case "ui_flow_delete":
+        uiFlows.delete(request.flowId, (c) => canSeePreview(actor, c));
+        return undefined;
+      case "ui_flow_run": {
+        const conversation = previewConversation(actor, request.conversation);
+        const flow = uiFlows.get(request.flowId, (c) => c === conversation);
+        const access = uiAccessFor(conversation);
+        const outcome = await runFlow(flow, (call) => access.call(call));
+        if (outcome.failed) throw new RequestError(outcomeText(flow, outcome));
+        return undefined;
+      }
       case "artifact_list":
         return {
           artifacts: summarizeArtifacts(

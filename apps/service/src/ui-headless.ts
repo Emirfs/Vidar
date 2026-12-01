@@ -474,11 +474,16 @@ export class HeadlessPreviews {
     return join(this.#options.dir, mine);
   }
 
-  async #viewport(tab: Tab, cdp: Cdp, size: { width: number; height: number }): Promise<void> {
+  async #viewport(
+    tab: Tab,
+    cdp: Cdp,
+    size: { width: number; height: number },
+    mobile = false,
+  ): Promise<void> {
     tab.size = { width: Math.round(size.width), height: Math.round(size.height) };
     await cdp.send(
       "Emulation.setDeviceMetricsOverride",
-      { width: Math.round(size.width), height: Math.round(size.height), deviceScaleFactor: 1, mobile: false },
+      { width: Math.round(size.width), height: Math.round(size.height), deviceScaleFactor: 1, mobile },
       tab.sessionId,
     );
   }
@@ -562,6 +567,18 @@ export class HeadlessPreviews {
         await cdp.send("Page.reload", {}, tab.sessionId);
         await loaded;
         return this.#where(tab, cdp);
+      }
+      case "viewport": {
+        // A phone's width is laid out as a phone lays it out (its meta viewport counts).
+        const width = call.width ?? HEADLESS_VIEWPORT.width;
+        await this.#viewport(
+          tab,
+          cdp,
+          { width, height: tab.size?.height ?? HEADLESS_VIEWPORT.height },
+          call.width !== undefined && width < 600,
+        );
+        await Bun.sleep(250);
+        return { ...(await this.#where(tab, cdp)), width };
       }
       case "screenshot": {
         if (!call.selector)

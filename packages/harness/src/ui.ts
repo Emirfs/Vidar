@@ -5,7 +5,7 @@
  * it touches. UI pins (notes the user pinned to elements) are read and resolved with `ui_pins`.
  */
 import type { JsonObject } from "@cockpit/llm";
-import type { RunEvent, UiCall } from "@cockpit/protocol";
+import type { RunEvent, UiCall, UiFlowStep } from "@cockpit/protocol";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg, type ToolOutcome, type ToolTier } from "./tools.ts";
 
@@ -21,6 +21,17 @@ export interface UiAccess {
   resolve(numbers: readonly number[], note: string): Promise<number[]>;
   /** The dev servers of a folder (phase 4): its scripts, and those started from cockpit. */
   devServer?: DevServerAccess;
+  /** The conversation's recorded flows: the way to a state of a page, played again. */
+  flows?: UiFlowAccess;
+}
+
+export interface UiFlowAccess {
+  /** The flows, as text for the agent. */
+  list(): Promise<string>;
+  /** Plays the flow of that name where the page is open; `text` says how it went. */
+  run(name: string, signal?: AbortSignal): Promise<{ ok: boolean; text: string }>;
+  /** Saves steps as a flow under a name, replacing one of the same name. */
+  save(name: string, start: string, steps: UiFlowStep[]): Promise<void>;
 }
 
 /** What a dev server looks like to the agent. */
@@ -54,12 +65,17 @@ export const UI_RULES = [
   "- The user pins notes to elements of the page (UI pins), numbered per conversation. ui_pins list shows them with the element's selector, text and component; when you have changed what a pin asks and checked it on the page, resolve it with its number and a line saying what you did.",
   "- ui_dev_server starts the project's dev server (a package.json script such as dev) in the conversation's folder, waits for its address and tells you; then ui_open it. It keeps running for the user; read its output with logs when the page shows an error.",
   "- The dev server reloads the page by itself when you save a file; if it does not, ui_navigate reload.",
+  "- ui_responsive lays the page out at several widths (a phone's, a tablet's, a desktop's by default) and tells you, for each, what overflows sideways, which text is cut and which targets are too small to tap, with a picture: use it after a layout change.",
+  "- A flow is the way to a state of a page (a dialog open, a form filled), recorded by the user or saved by you. ui_flows list shows them; ui_flows run plays one, to reach the state a pin is about before you look; after you found the way to a state yourself, ui_flows save keeps your steps since your last ui_open under a name, for the user and for later.",
 ];
 
 /** With no window holding the page, the app is asked to show it again after this long. */
 const ANNOUNCE_AGAIN_MS = 60_000;
 /** A screenshot's width unless the model asks for another. */
 const SCREENSHOT_WIDTH = 1280;
+
+/** The widths ui_responsive tries unless the model names others: a phone's, a tablet's, a desktop's. */
+const RESPONSIVE_WIDTHS = [375, 768, 1280];
 
 /** Outlines longer than this are cut, with a note. */
 const OUTLINE_CHARS = 16_000;
@@ -121,6 +137,34 @@ export function uiTools(access: UiAccess, emit: (event: RunEvent) => void): Harn
   let lastUrl: string | undefined;
   /** When the app was last asked to show the page: with no window, not again for every step. */
   let announced = { url: "", at: 0 };
+  /** The agent's steps since its last ui_open, with the elements as stable selectors: a flow to save. */
+  let trail: { start: string; steps: UiFlowStep[] } | undefined;
+  const remember = (step: UiFlowStep) => {
+    if (trail && trail.steps.length < 100) trail.steps.push(step);
+  };
+  /** A step as a flow step, its element named the way the bridge reported it. */
+  const asStep = (call: UiCall, done: Record<string, unknown>): UiFlowStep | undefined => {
+    const target = record(done.target);
+    const selector = typeof target.selector === "string" ? target.selector : call.selector;
+    const name = typeof target.name === "string" ? target.name : undefined;
+    switch (call.op) {
+      case "click":
+      case "hover":
+        return selector ? { op: call.op, selector, ...(name ? { text: name } : {}) } : undefined;
+      case "type":
+        return selector
+          ? { op: "type", selector, text: call.text ?? "", clear: true, ...(name ? { field: name } : {}) }
+          : undefined;
+      case "press":
+        return { op: "press", key: call.key ?? "Enter", ...(selector ? { selector } : {}) };
+      case "scroll":
+        return selector
+          ? { op: "scroll", selector, ...(name ? { text: name } : {}) }
+          : { op: "scroll", dy: call.dy ?? 600 };
+      default:
+        return undefined;
+    }
+  };
 
   const inPane = async (call: UiCall): Promise<unknown> => {
     if (!access.holds()) {
@@ -138,6 +182,8 @@ export function uiTools(access: UiAccess, emit: (event: RunEvent) => void): Harn
   /** An action, then where the page stands (with a short outline), so the next step needs no extra call. */
   const act = async (call: UiCall): Promise<ToolOutcome> => {
     const done = record(await inPane(call));
+    const step = asStep(call, done);
+    if (step) remember(step);
     const after = record(await inPane({ op: "snapshot" }));
     const errors = [
       ...(Array.isArray(done.errors) ? done.errors : []),
@@ -188,6 +234,7 @@ export function uiTools(access: UiAccess, emit: (event: RunEvent) => void): Harn
           async run() {
             const opened = record(await inPane({ op: "open", url, label: label(args, `Open ${url}`) }));
             lastUrl = typeof opened.url === "string" ? opened.url : url;
+            trail = { start: lastUrl, steps: [] };
             return { ok: true, output: pageText(await inPane({ op: "snapshot" })) };
           },
         };
@@ -241,6 +288,68 @@ export function uiTools(access: UiAccess, emit: (event: RunEvent) => void): Harn
         };
       },
     ),
+    tool(
+      "ui_responsive",
+      "Lays the page in the preview out at several widths in turn (the user sees it change) and reports, for each, what overflows the viewport sideways, which text its box cuts and which controls are smaller than 24 px, with a picture of each; then puts the page back at its width.",
+      {
+        widths: {
+          type: "array",
+          items: { type: "integer", minimum: 240, maximum: 2560 },
+          maxItems: 5,
+          description: `CSS pixel widths; ${RESPONSIVE_WIDTHS.join(", ")} by default.`,
+        },
+        pictures: { type: "boolean", description: "Pictures of each width; true by default." },
+      },
+      [],
+      "read",
+      async (args) => {
+        const asked = Array.isArray(args.widths)
+          ? args.widths
+              .filter((w): w is number => typeof w === "number" && Number.isFinite(w))
+              .map((w) => Math.min(Math.max(Math.trunc(w), 240), 2560))
+              .slice(0, 5)
+          : [];
+        const widths = asked.length > 0 ? asked : RESPONSIVE_WIDTHS;
+        const pictures = args.pictures !== false;
+        return {
+          summary: `Check the page at ${widths.join(", ")} px`,
+          async run(): Promise<ToolOutcome> {
+            const lines: string[] = [];
+            const images: { mimeType: string; data: string }[] = [];
+            let page = "";
+            try {
+              for (const width of widths) {
+                await inPane({ op: "viewport", width, label: `${width} px` });
+                const measured = record(await inPane({ op: "layout" }));
+                if (typeof measured.url === "string") page = measured.url;
+                lines.push(layoutText(width, measured));
+                if (!pictures) continue;
+                const shot = record(await inPane({ op: "screenshot", maxWidth: Math.min(width, 900) }));
+                const image =
+                  typeof shot.image === "string"
+                    ? /^data:(image\/[a-z]+);base64,(.+)$/.exec(shot.image)
+                    : null;
+                if (image?.[1] && image[2]) images.push({ mimeType: image[1], data: image[2] });
+              }
+            } finally {
+              await inPane({ op: "viewport" }).catch(() => undefined);
+            }
+            return {
+              ok: true,
+              output: [
+                page ? `Page: ${page}` : "",
+                ...lines,
+                pictures ? `Pictures, in order: ${widths.map((w) => `${w} px`).join(", ")}.` : "",
+              ]
+                .filter(Boolean)
+                .join("\n\n"),
+              ...(images.length > 0 ? { images } : {}),
+            };
+          },
+        };
+      },
+    ),
+    ...(access.flows ? [flowsTool(access.flows, () => trail)] : []),
     tool(
       "ui_click",
       "Clicks an element of the page in the preview (the user sees your cursor move there), then returns the page's outline.",
@@ -370,6 +479,11 @@ export function uiTools(access: UiAccess, emit: (event: RunEvent) => void): Harn
               }),
             );
             if (typeof moved.url === "string") lastUrl = moved.url;
+            if (action === "go" && url) remember({ op: "navigate", url });
+            else if (action === "reload") {
+              // A reload starts over from where the page is.
+              if (typeof moved.url === "string") trail = { start: moved.url, steps: [] };
+            } else trail = undefined;
             return { ok: true, output: pageText(await inPane({ op: "snapshot" }), AFTER_ACTION_CHARS) };
           },
         };
@@ -494,6 +608,109 @@ export function uiTools(access: UiAccess, emit: (event: RunEvent) => void): Harn
       },
     ),
   ];
+}
+
+/** What `layout` found at one width, for the model. */
+export function layoutText(width: number, measured: Record<string, unknown>): string {
+  const list = (value: unknown) =>
+    Array.isArray(value) ? value.map((item) => record(item)) : ([] as Record<string, unknown>[]);
+  const name = (item: Record<string, unknown>) =>
+    `\`${String(item.selector ?? "")}\`${item.text ? ` "${String(item.text)}"` : ""}`;
+  const wide = list(measured.overflow);
+  const cut = list(measured.cut);
+  const small = list(measured.small);
+  const shown = typeof measured.width === "number" ? measured.width : width;
+  const scrollWidth = typeof measured.scrollWidth === "number" ? measured.scrollWidth : shown;
+  const lines = [
+    `At ${width} px (${shown}×${typeof measured.height === "number" ? measured.height : "?"} viewport):`,
+    scrollWidth > shown + 1
+      ? `- The page scrolls sideways: it is ${scrollWidth} px wide.`
+      : "- Nothing overflows sideways.",
+    ...wide.map(
+      (item) => `  - ${name(item)} reaches ${String(item.right)} px (${String(item.width)} px wide)`,
+    ),
+    ...(cut.length > 0
+      ? [
+          "- Text cut by its box:",
+          ...cut.map((item) => `  - ${name(item)}: shows ${String(item.shown)} of ${String(item.needs)} px`),
+        ]
+      : []),
+    ...(small.length > 0
+      ? ["- Controls smaller than 24 px:", ...small.map((item) => `  - ${name(item)}: ${String(item.size)}`)]
+      : []),
+  ];
+  const errors = Array.isArray(measured.errors) ? measured.errors.filter((e) => typeof e === "string") : [];
+  if (errors.length > 0) lines.push("- Console errors:", ...errors.map((e) => `  - ${e}`));
+  return lines.join("\n");
+}
+
+/** The conversation's recorded flows: list, play one, save the agent's own steps. */
+function flowsTool(
+  flows: UiFlowAccess,
+  trail: () => { start: string; steps: UiFlowStep[] } | undefined,
+): HarnessTool {
+  return {
+    definition: {
+      name: "ui_flows",
+      description:
+        "Recorded flows: ways to reach a state of a page (a dialog open, a form filled), recorded by the user in the preview or saved by you. list shows them with their steps; run plays one by name in the preview (the user watches) and returns where the page ended; save keeps your own steps since your last ui_open under a name.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["list", "run", "save"] },
+          name: { type: "string", description: "For run and save: the flow's name." },
+        },
+        required: ["action"],
+        additionalProperties: false,
+      },
+    },
+    tier: "read",
+    async prepare(args, context) {
+      const action = stringArg(args, "action");
+      const name = optionalString(args, "name")?.trim();
+      switch (action) {
+        case "list":
+          return {
+            summary: "List the recorded flows",
+            async run() {
+              return { ok: true, output: await flows.list() };
+            },
+          };
+        case "run":
+          if (!name) throw new ToolError("run needs the flow's name.");
+          return {
+            summary: `Play the flow "${name}"`,
+            // Its steps click and type in the page, as ui_click and ui_type do.
+            tier: "write",
+            async run() {
+              const played = await flows.run(name, context.signal);
+              return { ok: played.ok, output: played.text };
+            },
+          };
+        case "save": {
+          if (!name) throw new ToolError("save needs a name for the flow.");
+          const now = trail();
+          if (!now || now.steps.length === 0)
+            throw new ToolError(
+              "No steps to save: open the page with ui_open, take the steps (ui_click, ui_type, ui_press…), then save.",
+            );
+          const steps = [...now.steps];
+          return {
+            summary: `Save ${steps.length} step${steps.length === 1 ? "" : "s"} as the flow "${name}"`,
+            async run() {
+              await flows.save(name, now.start, steps);
+              return {
+                ok: true,
+                output: `Saved the flow "${name}": ${steps.length} step${steps.length === 1 ? "" : "s"} from ${now.start}.`,
+              };
+            },
+          };
+        }
+        default:
+          throw new ToolError("action is list, run or save.");
+      }
+    },
+  };
 }
 
 const serverLine = (server: DevServerInfo) =>

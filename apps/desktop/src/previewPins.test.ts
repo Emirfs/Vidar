@@ -9,6 +9,7 @@ import {
   toProxy,
   toUpstream,
   tweaksOf,
+  withStep,
 } from "./previewPins.ts";
 
 test("typed addresses", () => {
@@ -69,4 +70,16 @@ test("what was tried on an element becomes the pin's wanted values", () => {
     { property: "padding", from: "8px 14px", to: "12px 20px" },
     { property: "text", from: "Save", to: "Save changes" },
   ]);
+});
+
+test("typing into the same field again replaces the text recorded before", () => {
+  const field = { op: "type" as const, selector: "#name", text: "Gr", clear: true };
+  const steps = withStep(withStep([{ op: "click", selector: "#edit" }], field), { ...field, text: "Grace" });
+  expect(steps).toEqual([
+    { op: "click", selector: "#edit" },
+    { op: "type", selector: "#name", text: "Grace", clear: true },
+  ]);
+  // Another field, or the same one after a click, is a step of its own.
+  expect(withStep(steps, { ...field, selector: "#email" })).toHaveLength(3);
+  expect(withStep(withStep(steps, { op: "click", selector: "#save" }), field)).toHaveLength(4);
 });

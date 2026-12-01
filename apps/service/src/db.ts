@@ -65,6 +65,7 @@ import {
 import { PARTS_MIGRATION, type PartStore, partStore } from "./parts.ts";
 import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
 import { type ProjectRooms, projectRooms, ROOM_MIGRATION } from "./rooms.ts";
+import { UI_FLOWS_MIGRATION, type UiFlowStore, uiFlowStore } from "./ui-flows.ts";
 import { UI_PINS_MIGRATION, type UiPinStore, uiPinStore } from "./ui-pins.ts";
 
 /**
@@ -538,6 +539,8 @@ export const MIGRATIONS: readonly string[] = [
   // after it (JSON, NULL when it did not exist), so any change can be undone.
   `CREATE TABLE memory_changes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, at TEXT NOT NULL, action TEXT NOT NULL, memory_id TEXT NOT NULL, before TEXT, after TEXT, undone INTEGER NOT NULL DEFAULT 0);
    CREATE INDEX memory_changes_by_user ON memory_changes (user_id, at);`,
+  // 43: recorded flows of the preview pane, per conversation (ADR 0026, beyond the phases).
+  UI_FLOWS_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -790,6 +793,7 @@ export interface ServiceDatabase {
   readonly imports: ImportStore;
   readonly uiPins: UiPinStore;
   readonly parts: PartStore;
+  readonly uiFlows: UiFlowStore;
   countWorkspaces(): number;
   /** The user's notes, pinned first, then the most recently changed. */
   listNotes(userId: string): NoteSummary[];
@@ -1978,6 +1982,7 @@ export function openDatabase(path: string): ServiceDatabase {
     imports: importStore(db),
     uiPins: uiPinStore(db),
     parts: partStore(db),
+    uiFlows: uiFlowStore(db),
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
     memoryRoute: (userId) => {
       const raw = readRoute.get(userId)?.memory_route;

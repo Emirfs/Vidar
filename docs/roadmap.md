@@ -796,6 +796,13 @@ Beyond the phases (at the user's request to keep growing it):
 - ✓ Pictures before and after on pins (`before` taken by the desktop app at the pick, `after` by the service
   when the agent resolves). Element pictures tested against a real Edge; the desktop picture not yet seen in
   the rebuilt app.
+- ✓ Widths: a Desktop width (1280 px, scaled down to fit the pane), and `ui_responsive` for the agent: the
+  page laid out at several widths, with what overflows, what text is cut and which controls are too small,
+  and a picture of each (protocol 58). Measured against a real Edge; Desktop seen in the dev web app.
+- ✓ Recorded flows (schema v43): Record in the pane's Flows list, played again with one click or by the agent
+  (`ui_flows`), which can also save its own steps. Shown in the dev web app: a dialog opened, an email typed
+  and saved, recorded as three steps, then played back after a reload. A changed selector found again by its
+  label, against a real Edge.
 
 ## Current: Circuit boards (added at the user's request; ADR 0027)
 

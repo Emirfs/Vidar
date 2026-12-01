@@ -18,6 +18,8 @@ import type {
   RunEvent,
   UiCall,
   UiElement,
+  UiFlow,
+  UiFlowStep,
   UiPin,
 } from "@cockpit/protocol";
 import {
@@ -43,6 +45,7 @@ import {
   ReloadIcon,
 } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
+import { FlowList, RecordingBar, useUiFlows } from "./PreviewFlows.tsx";
 import {
   artifactAddress,
   artifactOf,
@@ -56,6 +59,7 @@ import {
   toUpstream,
   tweaksOf,
   WIDTH_PX,
+  withStep,
 } from "./previewPins.ts";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
@@ -100,7 +104,10 @@ function read(conversation: string): PreviewSide {
         ...(typeof saved.url === "string" ? { url: saved.url } : {}),
         ratio: clamp(typeof saved.ratio === "number" ? saved.ratio : DEFAULT.ratio),
         wide: saved.wide === true,
-        width: saved.width === "tablet" || saved.width === "phone" ? saved.width : "full",
+        width:
+          saved.width === "tablet" || saved.width === "phone" || saved.width === "desktop"
+            ? saved.width
+            : "full",
       };
   } catch {
     side = DEFAULT;
@@ -369,7 +376,8 @@ interface PageAt {
 
 interface BridgeEvent {
   cockpitUi: 1;
-  event?: "location" | "leaving" | "picked" | "pickEnd" | "pin" | "pinMissing";
+  event?: "location" | "leaving" | "picked" | "pickEnd" | "pin" | "pinMissing" | "recorded";
+  step?: UiFlowStep;
   reply?: string;
   ok?: boolean;
   result?: unknown;
@@ -396,6 +404,7 @@ const LOAD_WAIT_MS = 20_000;
 
 const WIDTHS: { value: PreviewWidth; label: string }[] = [
   { value: "full", label: msg("Full width") },
+  { value: "desktop", label: msg("Desktop") },
   { value: "tablet", label: msg("Tablet") },
   { value: "phone", label: msg("Phone") },
 ];
@@ -411,6 +420,8 @@ const STEP_LABELS: Partial<Record<UiCall["op"], string>> = {
   console: msg("Reading the console"),
   wait: msg("Waiting for the page"),
   screenshot: msg("Taking a picture of the page"),
+  layout: msg("Measuring the layout"),
+  viewport: msg("Changing the page's width"),
 };
 
 const WORKING = msg("Working in the page");
@@ -460,7 +471,7 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
   const [status, setStatus] = useState<string>();
   const [sending, setSending] = useState(false);
   /** What the agent is doing in the page now, for the person watching. */
-  const [agentStep, setAgentStep] = useState<{ label: string; busy: boolean }>();
+  const [agentStep, setAgentStep] = useState<{ label: string; busy: boolean; flow?: boolean }>();
   /** The draft pin's element as it looked when picked (the desktop app's own picture of it). */
   const [before, setBefore] = useState<string>();
   /** What the owner tried on the draft pin's element (Tweak): property → value. */
@@ -468,6 +479,17 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
   /** The conversation's folder and its package.json scripts, for starting its dev server here. */
   const [dev, setDev] = useState<DevScripts>();
   const [logsOpen, setLogsOpen] = useState(false);
+  const flows = useUiFlows(conversation);
+  const [flowsOpen, setFlowsOpen] = useState(false);
+  /** The flow being recorded: where it started and the steps so far. */
+  const [recording, setRecording] = useState<{ start: string; steps: UiFlowStep[] }>();
+  /** The flow being played (its id). */
+  const [playing, setPlaying] = useState<string>();
+  /** The page's width while the agent tries one (ui_responsive); the owner's choice otherwise. */
+  const [forced, setForced] = useState<number>();
+  /** The stage's size: a page wider than it is shown scaled down to fit. */
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState<{ width: number; height: number }>();
   /** The dev server started from this pane: its page opens by itself once it says its address. */
   const openWhenReady = useRef<string | undefined>(undefined);
 
@@ -478,6 +500,9 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
   const waiters = useRef(new Set<(page: PageAt) => void>());
   const steps = useRef(new Map<string, PendingStep>());
   loadedRef.current = loaded;
+
+  /** How much the frame is scaled down to fit the stage (1: not at all). */
+  const scaleRef = useRef(1);
 
   const postTo = useCallback((message: Record<string, unknown>) => {
     const target = loadedRef.current;
@@ -498,10 +523,12 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
       const stage = frame.current?.parentElement?.getBoundingClientRect();
       if (!outer || !stage) return undefined;
       const margin = 12;
-      const left = Math.max(stage.left, outer.left + box.x - margin);
-      const top = Math.max(stage.top, outer.top + box.y - margin);
-      const right = Math.min(stage.right, outer.left + box.x + box.width + margin);
-      const bottom = Math.min(stage.bottom, outer.top + box.y + box.height + margin);
+      // A page shown scaled down to fit: its own pixels are smaller on the screen.
+      const k = scaleRef.current;
+      const left = Math.max(stage.left, outer.left + box.x * k - margin);
+      const top = Math.max(stage.top, outer.top + box.y * k - margin);
+      const right = Math.min(stage.right, outer.left + (box.x + box.width) * k + margin);
+      const bottom = Math.min(stage.bottom, outer.top + (box.y + box.height) * k + margin);
       if (right - left < 2 || bottom - top < 2) return undefined;
       return captureBox({ left, top, width: right - left, height: bottom - top }, maxWidth, "image/jpeg");
     },
@@ -622,8 +649,23 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
   pinsRef.current = pinsMessage;
   const pickingRef = useRef(picking);
   pickingRef.current = picking;
+  const recordingRef = useRef(recording !== undefined);
+  recordingRef.current = recording !== undefined;
   useEffect(() => postTo({ op: "pins", pins: pinsMessage }), [postTo, pinsMessage]);
   useEffect(() => postTo({ op: "pick", on: picking }), [postTo, picking]);
+  const isRecording = recording !== undefined;
+  useEffect(() => postTo({ op: "record", on: isRecording }), [postTo, isRecording]);
+
+  // The stage's size, for a page wider than it (Desktop, or a width the agent tries).
+  useEffect(() => {
+    const element = stageRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() =>
+      setStage({ width: element.clientWidth, height: element.clientHeight }),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   /** Resolves with the next place the page reports, or undefined after `ms`. */
   const nextPage = useCallback(
@@ -685,6 +727,7 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
             // A new document: it needs the pins and Pick again, and the steps left waiting on the old one.
             postTo({ op: "pins", pins: pinsRef.current });
             postTo({ op: "pick", on: pickingRef.current });
+            postTo({ op: "record", on: recordingRef.current });
             for (const [id, step] of steps.current) {
               if (step.doc === at.doc) continue;
               if (REPEATABLE.has(step.call.op)) {
@@ -728,6 +771,11 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
         case "pinMissing":
           setMissing(new Set(data.ids ?? []));
           return;
+        case "recorded": {
+          const recorded = data.step;
+          if (recorded) setRecording((now) => (now ? { ...now, steps: withStep(now.steps, recorded) } : now));
+          return;
+        }
       }
     };
     window.addEventListener("message", onMessage);
@@ -833,6 +881,16 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
             height: Math.round(box.height),
           };
         }
+        case "viewport": {
+          if (!target || !pageRef.current)
+            throw new Error("No page is open in the preview yet; use ui_open.");
+          setForced(call.width);
+          // Two frames for the frame's new width, then a moment for the page to lay itself out again.
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          await new Promise((resolve) => window.setTimeout(resolve, 300));
+          const now = pageRef.current;
+          return { url: now?.url ?? "", title: now?.title ?? "", width: call.width ?? null };
+        }
         case "back":
         case "forward":
         case "reload":
@@ -870,7 +928,11 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
       if (answering.get(conversation) !== me) return;
       const { callId, call } = message;
       window.clearTimeout(idle);
-      setAgentStep({ label: call.label || t(STEP_LABELS[call.op] ?? WORKING), busy: true });
+      setAgentStep({
+        label: call.label || t(STEP_LABELS[call.op] ?? WORKING),
+        busy: true,
+        flow: call.actor === "flow",
+      });
       void handleRef
         .current(call)
         .then(
@@ -936,6 +998,40 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
     if (ack.createdId) setSelected(ack.createdId);
   };
 
+  const startRecording = () => {
+    if (!current) return;
+    dropDraft();
+    setPicking(false);
+    setRecording({ start: current.url, steps: [] });
+  };
+
+  const saveFlow = async (name: string) => {
+    if (!recording || recording.steps.length === 0) return;
+    const ack = await request({
+      type: "ui_flow_save",
+      conversation,
+      name,
+      start: recording.start,
+      steps: recording.steps,
+    });
+    if (!ack.ok) {
+      setError(ack.error ?? t("The flow could not be saved."));
+      return;
+    }
+    setRecording(undefined);
+    setFlowsOpen(true);
+    setStatus(t("Saved the flow “{name}”.", { name }));
+  };
+
+  const playFlow = async (flow: UiFlow) => {
+    if (playing) return;
+    setPlaying(flow.id);
+    setError(undefined);
+    const ack = await request({ type: "ui_flow_run", conversation, flowId: flow.id });
+    setPlaying(undefined);
+    if (!ack.ok) setError(ack.error ?? t("The flow could not be played."));
+  };
+
   const sendPins = async () => {
     if (openPins.length === 0 || sending) return;
     setSending(true);
@@ -956,7 +1052,23 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
     return () => window.clearTimeout(timer);
   }, [status]);
 
-  const widthPx = WIDTH_PX[side.width];
+  const widthPx = forced ?? WIDTH_PX[side.width];
+  const scale = widthPx && stage && stage.width > 0 && widthPx > stage.width ? stage.width / widthPx : 1;
+  scaleRef.current = scale;
+  const frameStyle =
+    widthPx === undefined
+      ? undefined
+      : scale < 1 && stage
+        ? {
+            width: `${widthPx}px`,
+            height: `${stage.height / scale}px`,
+            transform: `scale(${scale})`,
+            transformOrigin: "0 0",
+            // The frame takes the room it is drawn in, not its unscaled size.
+            marginRight: `${-widthPx * (1 - scale)}px`,
+            marginBottom: `${-(stage.height / scale) * (1 - scale)}px`,
+          }
+        : { width: `${widthPx}px` };
 
   return (
     <div className="preview-pane">
@@ -982,6 +1094,9 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
           className="preview-address"
           onSubmit={(event) => {
             event.preventDefault();
+            const url = normalizeAddress(address);
+            if (recording && url)
+              setRecording({ ...recording, steps: withStep(recording.steps, { op: "navigate", url }) });
             void open(address);
             addressInput.current?.blur();
           }}
@@ -1007,7 +1122,7 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
               <input
                 type="radio"
                 name={`preview-width-${conversation}`}
-                checked={side.width === width.value}
+                checked={side.width === width.value && forced === undefined}
                 onChange={() => change({ width: width.value })}
               />
               {t(width.label)}
@@ -1032,10 +1147,26 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
           type="button"
           className="button button-secondary"
           aria-expanded={listOpen}
-          onClick={() => setListOpen((on) => !on)}
+          onClick={() => {
+            setListOpen((on) => !on);
+            setFlowsOpen(false);
+          }}
         >
           {t("Pins")}
           {openPins.length > 0 ? ` (${openPins.length})` : ""}
+        </button>
+        <button
+          type="button"
+          className={`button ${recording ? "button-primary" : "button-secondary"}`}
+          aria-expanded={flowsOpen}
+          title={t("Recorded ways to a state of the page, played again with one click")}
+          onClick={() => {
+            setFlowsOpen((on) => !on);
+            setListOpen(false);
+          }}
+        >
+          {t("Flows")}
+          {flows.length > 0 ? ` (${flows.length})` : ""}
         </button>
         <IconButton
           label={t("Open in the browser")}
@@ -1057,9 +1188,21 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
           onStart={() => void startDev(server.script)}
         />
       )}
+      {recording && (
+        <RecordingBar
+          steps={recording.steps.length}
+          onSave={(name) => void saveFlow(name)}
+          onDiscard={() => setRecording(undefined)}
+        />
+      )}
       {error && <p className="inline-error preview-error">{error}</p>}
       <div className="preview-body">
-        <div className="preview-stage" data-width={side.width}>
+        <div
+          ref={stageRef}
+          className="preview-stage"
+          data-width={forced ? "forced" : side.width}
+          data-scaled={scale < 1 || undefined}
+        >
           {loaded ? (
             <iframe
               ref={frame}
@@ -1067,7 +1210,7 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
               className="preview-frame"
               title={current?.title || t("UI preview")}
               src={loaded.src}
-              style={widthPx ? { width: `${widthPx}px` } : undefined}
+              style={frameStyle}
               allow="clipboard-read; clipboard-write; fullscreen"
               {...(loaded.sandboxed ? { sandbox: "allow-scripts allow-modals allow-downloads" } : {})}
               onLoad={() => postTo({ op: "hello" })}
@@ -1135,7 +1278,7 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
           {agentStep && (
             <p className="preview-agent" role="status" data-busy={agentStep.busy}>
               <span className="preview-agent-dot" aria-hidden="true" />
-              <span className="preview-agent-who">{t("Agent")}</span>
+              <span className="preview-agent-who">{agentStep.flow ? t("Flow") : t("Agent")}</span>
               <span className="preview-agent-label">{agentStep.label}</span>
             </p>
           )}
@@ -1196,7 +1339,20 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
             <DevLogs serverId={server.id} onClose={() => setLogsOpen(false)} />
           </aside>
         )}
-        {listOpen && !logsOpen && (
+        {flowsOpen && !logsOpen && (
+          <aside className="preview-side" aria-label={t("Flows")}>
+            <FlowList
+              flows={flows}
+              recording={recording}
+              playing={playing}
+              canRecord={current !== undefined}
+              onRecord={startRecording}
+              onPlay={(flow) => void playFlow(flow)}
+              onDelete={(flow) => void request({ type: "ui_flow_delete", flowId: flow.id })}
+            />
+          </aside>
+        )}
+        {listOpen && !logsOpen && !flowsOpen && (
           <aside className="preview-side" aria-label={t("Pins")}>
             <PinList
               pins={pins}

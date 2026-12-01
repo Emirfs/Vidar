@@ -812,17 +812,31 @@ function (origins) {
     switch (call.op) {
       case "snapshot":
         return Promise.resolve(snapshot());
-      case "click":
-        return click(findTarget(call), text).then(function () { return { errors: takeErrors() }; });
-      case "hover":
-        return hover(findTarget(call), text).then(function () { return { errors: takeErrors() }; });
-      case "type":
-        return typeInto(findTarget(call), call, text).then(function () { return { errors: takeErrors() }; });
+      case "click": {
+        var clicked = findTarget(call);
+        var clickedAs = stepTarget(clicked);
+        return click(clicked, text).then(function () { return { errors: takeErrors(), target: clickedAs }; });
+      }
+      case "hover": {
+        var pointed = findTarget(call);
+        var pointedAs = stepTarget(pointed);
+        return hover(pointed, text).then(function () { return { errors: takeErrors(), target: pointedAs }; });
+      }
+      case "type": {
+        var field = findTarget(call);
+        var fieldAs = stepTarget(field);
+        return typeInto(field, call, text).then(function () { return { errors: takeErrors(), target: fieldAs }; });
+      }
       case "press": {
         var element = call.ref || call.selector || call.text ? findTarget(call) : null;
         var ready = element ? reach(element, text) : Promise.resolve();
-        return ready.then(function () { return press(element, call.key || "Enter"); }).then(function () { return { errors: takeErrors() }; });
+        var pressedAs = element ? stepTarget(element) : null;
+        return ready.then(function () { return press(element, call.key || "Enter"); }).then(function () {
+          return pressedAs ? { errors: takeErrors(), target: pressedAs } : { errors: takeErrors() };
+        });
       }
+      case "layout":
+        return Promise.resolve(layout());
       case "scroll":
         return scrollPage(call, text);
       case "read":
@@ -842,6 +856,141 @@ function (origins) {
       default:
         return Promise.reject(new Error("The page cannot do " + call.op + "."));
     }
+  }
+
+  // --- Layout: what breaks at a width ------------------------------------------------------------------------
+  // An element overflows when it reaches past the right edge and no box around it clips or scrolls it.
+  function clippedByAncestor(element) {
+    for (var node = element.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      if (getComputedStyle(node).overflowX !== "visible") return true;
+    }
+    return false;
+  }
+  function brief(element) {
+    return { selector: selectorOf(element), text: clip(textOf(element), 80) };
+  }
+  function layout() {
+    var width = document.documentElement.clientWidth;
+    var scrollWidth = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0);
+    var overflowing = new Set();
+    var wide = [];
+    var cut = [];
+    var small = [];
+    var all = document.querySelectorAll("body *");
+    var limit = Math.min(all.length, 6000);
+    for (var i = 0; i < limit; i++) {
+      var element = all[i];
+      if (element === host) continue;
+      var tag = element.tagName.toLowerCase();
+      if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") continue;
+      var rect = element.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      var computed = getComputedStyle(element);
+      if (computed.visibility === "hidden" || computed.display === "none" || computed.position === "fixed") continue;
+      // Sideways overflow, when the page does scroll sideways: only the outermost element causing it.
+      if (rect.right > width + 1 && scrollWidth > width + 1 && !clippedByAncestor(element)) {
+        overflowing.add(element);
+        if (!overflowing.has(element.parentElement) && wide.length < 10) {
+          var entry = brief(element);
+          entry.right = Math.round(rect.right + window.scrollX);
+          entry.width = Math.round(rect.width);
+          wide.push(entry);
+        }
+      }
+      // Text cut by its own box: an ellipsis, or text running past a box that hides it.
+      if (cut.length < 10 && computed.overflowX !== "visible" && element.scrollWidth > element.clientWidth + 1 &&
+          element.children.length === 0 && textOf(element)) {
+        var cutEntry = brief(element);
+        cutEntry.shown = Math.round(element.clientWidth);
+        cutEntry.needs = Math.round(element.scrollWidth);
+        cut.push(cutEntry);
+      }
+      // Targets smaller than 24 px either way (WCAG 2.2 target size); links inside text are exempt.
+      if (small.length < 10 && element.matches(INTERACTIVE) && tag !== "a" && (rect.width < 24 || rect.height < 24) &&
+          !(tag === "input" && /checkbox|radio/.test(element.type) && element.closest("label"))) {
+        var smallEntry = brief(element);
+        smallEntry.text = clip(nameOf(element), 80);
+        smallEntry.size = Math.round(rect.width) + "x" + Math.round(rect.height);
+        small.push(smallEntry);
+      }
+    }
+    return {
+      url: location.href,
+      width: width,
+      height: window.innerHeight,
+      scrollWidth: scrollWidth,
+      overflow: wide,
+      cut: cut,
+      small: small,
+      errors: takeErrors(),
+    };
+  }
+
+  // --- Recording a flow: what the person does, as steps the pane keeps ---------------------------------------
+  var recording = false;
+  // The value each field was last recorded with: Enter records the text first, and its change then does not.
+  var recordedValues = new WeakMap();
+  function stepTarget(element) {
+    var name = clip(nameOf(element), 80);
+    var result = { selector: selectorOf(element) };
+    if (name) result.name = name;
+    return result;
+  }
+  function isTextField(element) {
+    if (element.tagName === "TEXTAREA") return true;
+    if (element.tagName !== "INPUT") return false;
+    return !/^(checkbox|radio|submit|button|reset|image|file|range|color|hidden)$/i.test(element.type || "text");
+  }
+  function recordStep(step) {
+    post({ event: "recorded", step: step });
+  }
+  function recordValue(element) {
+    // Passwords stay out of flows.
+    if (element.type === "password") return;
+    var value = element.tagName === "SELECT"
+      ? (element.options[element.selectedIndex] ? element.options[element.selectedIndex].text : "")
+      : element.value;
+    if (recordedValues.get(element) === value) return;
+    recordedValues.set(element, value);
+    var named = stepTarget(element);
+    var step = { op: "type", selector: named.selector, text: String(value), clear: true };
+    if (named.name) step.field = named.name;
+    recordStep(step);
+  }
+  function onRecordClick(event) {
+    if (!recording || picking || !event.isTrusted) return;
+    var element = event.target;
+    if (!element || element === host || element.nodeType !== 1) return;
+    var actionable = element.closest(INTERACTIVE) || element;
+    // Clicking into a field is no step; what is typed there is.
+    if (isTextField(actionable) || actionable.tagName === "SELECT" || actionable.isContentEditable) return;
+    var named = stepTarget(actionable);
+    var step = { op: "click", selector: named.selector };
+    if (named.name) step.text = named.name;
+    recordStep(step);
+  }
+  function onRecordChange(event) {
+    if (!recording || !event.isTrusted) return;
+    var element = event.target;
+    if (element && element.nodeType === 1 && (isTextField(element) || element.tagName === "SELECT")) recordValue(element);
+  }
+  function onRecordKey(event) {
+    if (!recording || picking || !event.isTrusted) return;
+    var element = event.target;
+    if (event.key === "Enter" && element && element.nodeType === 1 && element.tagName === "INPUT" && isTextField(element)) {
+      recordValue(element);
+      recordStep({ op: "press", key: "Enter", selector: selectorOf(element) });
+    } else if (event.key === "Escape") {
+      recordStep({ op: "press", key: "Escape" });
+    }
+  }
+  function setRecording(on) {
+    if (on === recording) return;
+    recording = on;
+    var method = on ? "addEventListener" : "removeEventListener";
+    window[method]("click", onRecordClick, true);
+    window[method]("change", onRecordChange, true);
+    window[method]("keydown", onRecordKey, true);
   }
 
   if (headless) {
@@ -865,6 +1014,9 @@ function (origins) {
         break;
       case "pick":
         setPicking(data.on === true);
+        break;
+      case "record":
+        setRecording(data.on === true);
         break;
       case "agent": {
         var id = data.id;

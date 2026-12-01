@@ -513,3 +513,15 @@ export const PickIcon = () => (
     <path d="M8.5 8.5l4 4" />
   </Icon>
 );
+
+export const PlayIcon = () => (
+  <Icon>
+    <path d="M5 3.5v9l7-4.5z" />
+  </Icon>
+);
+
+export const RecordIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="4" />
+  </Icon>
+);

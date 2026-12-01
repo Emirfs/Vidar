@@ -119,6 +119,10 @@ export const UiCall = z.object({
     "wait",
     "screenshot",
     "box",
+    // What overflows the viewport sideways, text cut by its box, targets too small to tap.
+    "layout",
+    // The page's width for a while (`width`), or back to the pane's own without it.
+    "viewport",
   ]),
   url: z.string().max(PREVIEW_URL_CHARS).optional(),
   ref: z.string().max(20).optional(),
@@ -134,7 +138,11 @@ export const UiCall = z.object({
   timeoutMs: z.number().int().min(0).max(60_000).optional(),
   /** For `screenshot`: the picture's largest width in pixels. */
   maxWidth: z.number().int().min(200).max(2_000).optional(),
+  /** For `viewport`: the page's width in CSS pixels. */
+  width: z.number().int().min(240).max(2_560).optional(),
   label: z.string().max(300).optional(),
+  /** Who takes the step, for the person watching: the agent, or a recorded flow being played. */
+  actor: z.enum(["agent", "flow"]).optional(),
 });
 export type UiCall = z.infer<typeof UiCall>;
 
@@ -154,6 +162,51 @@ export const UiPinsMessage = z.object({
   pins: z.array(UiPin),
 });
 export type UiPinsMessage = z.infer<typeof UiPinsMessage>;
+
+/** The longest flow, in steps. */
+export const UI_FLOW_STEPS = 100;
+
+/**
+ * One step of a recorded flow: what a person did in the page, with the element named by a selector and,
+ * where it helps when the selector no longer matches, its visible text (`text`) or field label (`field`).
+ * For `type`, `text` is what was typed.
+ */
+export const UiFlowStep = z.object({
+  op: z.enum(["navigate", "click", "hover", "type", "press", "scroll", "wait"]),
+  selector: z.string().max(2_000).optional(),
+  text: z.string().max(20_000).optional(),
+  field: z.string().max(500).optional(),
+  key: z.string().max(40).optional(),
+  url: z.string().max(PREVIEW_URL_CHARS).optional(),
+  clear: z.boolean().optional(),
+  dy: z.number().optional(),
+});
+export type UiFlowStep = z.infer<typeof UiFlowStep>;
+
+/**
+ * A recorded flow: the way from a page to a state of it (a dialog open, a form filled), recorded by the
+ * owner in the preview pane or saved by the agent, kept per conversation and played again by either.
+ */
+export const UiFlow = z.object({
+  id: z.string(),
+  conversation: PreviewConversation,
+  name: z.string(),
+  /** The address it starts at (the upstream's). */
+  start: z.string(),
+  steps: z.array(UiFlowStep).max(UI_FLOW_STEPS),
+  by: z.enum(["owner", "agent"]),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type UiFlow = z.infer<typeof UiFlow>;
+
+/** A conversation's flows changed: all of them, by name. */
+export const UiFlowsMessage = z.object({
+  type: z.literal("ui_flows"),
+  conversation: PreviewConversation,
+  flows: z.array(UiFlow),
+});
+export type UiFlowsMessage = z.infer<typeof UiFlowsMessage>;
 
 /** A dev server started from cockpit (phase 4): a `package.json` script running in a project's folder. */
 export const DevServerView = z.object({
@@ -255,4 +308,19 @@ export const PREVIEW_REQUESTS = {
   dev_server_stop: { serverId: z.string().min(1) },
   /** The server's last output lines (`devLogs` in the ack). */
   dev_server_logs: { serverId: z.string().min(1) },
+  /** A conversation's recorded flows (`uiFlows` in the ack). */
+  ui_flow_list: { conversation: PreviewConversation },
+  /** Saves a flow under its name (replacing one of the same name); `createdId` is its id. */
+  ui_flow_save: {
+    conversation: PreviewConversation,
+    name: z.string().trim().min(1).max(120),
+    start: PreviewUrl,
+    steps: z.array(UiFlowStep).min(1).max(UI_FLOW_STEPS),
+  },
+  ui_flow_delete: { flowId: z.string().min(1) },
+  /**
+   * Plays a flow where the conversation's page is open (the pane, or the headless browser); answered once it
+   * ended, with an error naming the step that failed.
+   */
+  ui_flow_run: { conversation: PreviewConversation, flowId: z.string().min(1) },
 } as const;

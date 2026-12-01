@@ -116,6 +116,10 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   dev_server_start: "owner",
   dev_server_stop: "owner",
   dev_server_logs: "owner",
+  ui_flow_list: "owner",
+  ui_flow_save: "owner",
+  ui_flow_delete: "owner",
+  ui_flow_run: "owner",
   // A Claude export becomes the caller's own chats (ADR 0025); search reads only their own.
   import_upload: "member",
   claude_import: "member",

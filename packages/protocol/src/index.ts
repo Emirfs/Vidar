@@ -136,6 +136,8 @@ import {
   PREVIEW_REQUESTS,
   UiCallMessage,
   UiElement,
+  UiFlow,
+  UiFlowsMessage,
   UiPin,
   UiPinsMessage,
 } from "./previews.ts";
@@ -196,7 +198,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 57;
+export const PROTOCOL_VERSION = 58;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -887,6 +889,10 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("dev_server_start", PREVIEW_REQUESTS.dev_server_start),
   request("dev_server_stop", PREVIEW_REQUESTS.dev_server_stop),
   request("dev_server_logs", PREVIEW_REQUESTS.dev_server_logs),
+  request("ui_flow_list", PREVIEW_REQUESTS.ui_flow_list),
+  request("ui_flow_save", PREVIEW_REQUESTS.ui_flow_save),
+  request("ui_flow_delete", PREVIEW_REQUESTS.ui_flow_delete),
+  request("ui_flow_run", PREVIEW_REQUESTS.ui_flow_run),
   request("memory_list", { query: z.string().max(200), projectId: z.string().optional() }),
   request("memory_save", { draft: MemoryDraft }),
   request("memory_forget", { memoryId: z.uuid(), revision: z.number().int().positive() }),
@@ -1155,6 +1161,8 @@ export const AckMessage = z.object({
   designComments: z.array(DesignComment).optional(),
   /** Set by `ui_pin_list`. */
   uiPins: z.array(UiPin).optional(),
+  /** Set by `ui_flow_list`. */
+  uiFlows: z.array(UiFlow).optional(),
   /** Set by `preview_live` and `preview_input`. */
   livePage: LivePage.optional(),
   /** Set by `preview_describe`: the element at the point, or none. */
@@ -1523,6 +1531,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   CadCallMessage,
   UiCallMessage,
   UiPinsMessage,
+  UiFlowsMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

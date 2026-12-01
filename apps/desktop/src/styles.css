@@ -12167,3 +12167,99 @@ select option {
   color: var(--muted);
   font-size: calc(11px * var(--text-scale));
 }
+
+/* --- Preview: wider pages scaled to fit, recorded flows (ADR 0026, beyond the phases) --- */
+
+.preview-stage[data-width="desktop"] .preview-frame,
+.preview-stage[data-width="forced"] .preview-frame {
+  flex: 0 0 auto;
+  border-inline: 1px solid var(--border);
+  box-shadow: var(--float-shadow);
+}
+
+.preview-stage[data-scaled] {
+  /* A page scaled down to fit has nothing to scroll sideways. */
+  overflow-x: hidden;
+}
+
+.preview-recording {
+  background: var(--raised);
+}
+
+.preview-recording input {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 2px 8px;
+  font-size: var(--fs-small);
+}
+
+.preview-recording-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--negative);
+  animation: preview-agent-pulse 1.2s ease-in-out infinite;
+}
+
+.preview-flow-list {
+  flex: 1;
+  margin: 0;
+  padding: var(--space-2);
+  overflow-y: auto;
+  list-style: none;
+}
+
+.preview-flow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.preview-flow[data-playing="true"] {
+  background: var(--raised);
+}
+
+.preview-flow-body {
+  flex: 1;
+  min-width: 0;
+  padding-top: 4px;
+}
+
+.preview-flow-body summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.preview-flow-name {
+  font-weight: 600;
+}
+
+.preview-flow-start {
+  margin: var(--space-1) 0 0;
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.preview-flow-steps {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.4em;
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.preview-flow-recording {
+  padding: var(--space-2) var(--space-3);
+  overflow-y: auto;
+}
+
+.preview-flow-recording p {
+  margin: var(--space-1) 0 0;
+}
+
+.preview-pins-foot .button svg {
+  margin-right: 4px;
+  vertical-align: -3px;
+}

@@ -120,7 +120,32 @@ again when it only reads, and ends with a note otherwise.
   server has had a moment to reload, and keeps it as `after` when the page is the pin's. The pin list shows
   both. Never in the way: a pin is resolved whether or not a picture comes.
 
-## 7. Phases
+## 7. Beyond the phases: widths, and recorded flows
+
+- **Widths.** Besides the pane's own width, a tablet's and a phone's, the pane offers a desktop's (1280 px).
+  A page wider than the pane is laid out at its width and drawn scaled down to fit (a CSS transform on the
+  frame, its room shrunk with negative margins), so a desktop layout is seen whole in a narrow pane; element
+  pictures account for the scale.
+- **The agent tries widths** with `ui_responsive`: for each width (375, 768 and 1280 px unless it names
+  others) the pane takes that width for a while (`viewport` call; the headless browser emulates it, a
+  phone's width as a phone with its meta viewport), the bridge measures the page (`layout`: whether it
+  scrolls sideways and the outermost elements that cause it, text its box cuts, controls under 24 px), and
+  a picture is taken; then the width goes back, even after a failure. The measures come as text, so the
+  model does not have to find a 4 px overflow in a picture.
+- **Recorded flows.** A flow is the way from a page to a state of it (a dialog open, a form filled), kept
+  per conversation in the service (table `ui_flows`, unique by name). The owner records one with Record in
+  the pane's Flows list: while it is on, the bridge reports each trusted click, each field's final text
+  (`change`, or Enter in a text field) and Escape as a step, with the element's selector and its visible
+  name; script events (the agent's, a flow's) are not trusted and are never recorded, and password fields
+  are left out. The agent saves its own steps since its last `ui_open` with `ui_flows save` (the bridge
+  answers every action with the element's selector, so refs become stable selectors).
+- **Playing a flow** is the service's (`runFlow` in `ui-flows.ts`), for the owner (`ui_flow_run`) and the
+  agent (`ui_flows run`) alike, through the same calls as the agent's steps, so it plays in the pane with
+  the cursor (labelled as a flow) or in the headless tab: the start loaded anew, then each step, waiting up
+  to 5 s for its element; a step whose selector no longer matches is tried again by its visible text or
+  field label, so a flow outlives a renamed class. A failing step ends the play with its number and why.
+
+## 8. Phases
 
 1. Proxy and bridge, the pane beside the conversation (address bar, back, forward, reload, desktop/tablet/
    phone widths, open in the browser), Pick, pins and Fix.

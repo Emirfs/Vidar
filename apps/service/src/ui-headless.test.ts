@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ArtifactPreviews } from "./artifacts.ts";
+import { runFlow } from "./ui-flows.ts";
 import { findBrowser, HeadlessPreviews } from "./ui-headless.ts";
 import { UiPreviews } from "./ui-preview.ts";
 
@@ -10,7 +11,7 @@ import { UiPreviews } from "./ui-preview.ts";
 const browser = findBrowser();
 
 const page = (body: string) =>
-  `<!doctype html><html><head><title>Form</title></head><body>${body}
+  `<!doctype html><html><head><title>Form</title><meta name="viewport" content="width=device-width"></head><body>${body}
 <script>
 const name = document.querySelector("input[name=name]");
 if (name) {
@@ -52,7 +53,9 @@ beforeAll(() => {
           ? '<style>body{margin:0}#n{position:absolute;left:10px;top:10px;width:200px;height:30px;box-sizing:border-box}#save{position:absolute;left:10px;top:60px;width:100px;height:30px}#status{position:absolute;top:120px}</style><input id="n" name="name" value="Ada"><p id="greet"></p><button id="save">Save</button><p id="status"></p>'
           : pathname === "/about"
             ? "<h1>About</h1><p>Version 2</p>"
-            : '<h1>Settings</h1><label>Name <input name="name" value="Ada"></label><p id="greet">Hello, Ada</p><button id="save">Save</button><p id="status"></p><a href="/about">About</a>';
+            : pathname === "/wide"
+              ? '<style>body{margin:8px}</style><div id="hero" style="width:600px">Wide hero</div><p id="title" style="width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">A very long product title that is cut</p><button id="x" style="width:16px;height:16px;padding:0">x</button><div style="overflow-x:auto"><div id="slides" style="width:900px">Slides</div></div>'
+              : '<h1>Settings</h1><label>Name <input name="name" value="Ada"></label><p id="greet">Hello, Ada</p><button id="save">Save</button><p id="status"></p><a href="/about">About</a>';
       return new Response(page(body), { headers: { "content-type": "text/html" } });
     },
   });
@@ -89,8 +92,13 @@ test.skipIf(!browser)(
     expect(outline.outline).toContain('button "Save"');
 
     await headless.call(c, { op: "type", field: "Name", text: "Grace", clear: true });
-    const clicked = (await headless.call(c, { op: "click", text: "Save" })) as { errors: string[] };
+    const clicked = (await headless.call(c, { op: "click", text: "Save" })) as {
+      errors: string[];
+      target: unknown;
+    };
     expect(clicked.errors).toEqual(["save is not wired"]);
+    // What was clicked, named so the step can be played again (a flow the agent saves).
+    expect(clicked.target).toEqual({ selector: "#save", name: "Save" });
     expect(await headless.call(c, { op: "read", selector: "#status" })).toMatchObject({
       text: "Saved Grace",
     });
@@ -122,6 +130,62 @@ test.skipIf(!browser)(
     // A pane that takes the page over ends the headless tab.
     headless.close(c);
     expect(headless.active(c)).toBe(false);
+  },
+  60_000,
+);
+
+test.skipIf(!browser)(
+  "a page is laid out at a phone's width and what breaks there is named",
+  async () => {
+    const c = "chat:wide";
+    await headless.call(c, { op: "open", url: `${base}/wide` });
+    expect(await headless.call(c, { op: "viewport", width: 375 })).toMatchObject({ width: 375 });
+    const narrow = (await headless.call(c, { op: "layout" })) as {
+      width: number;
+      scrollWidth: number;
+      overflow: { selector: string }[];
+      cut: { selector: string; shown: number; needs: number }[];
+      small: { selector: string; size: string }[];
+    };
+    expect(narrow.width).toBe(375);
+    expect(narrow.scrollWidth).toBeGreaterThan(600);
+    // The hero overflows; the slides scroll inside their own box, which is no overflow of the page.
+    expect(narrow.overflow.map((o) => o.selector)).toEqual(["#hero"]);
+    expect(narrow.cut).toMatchObject([{ selector: "#title", shown: 120 }]);
+    expect(narrow.cut[0]?.needs).toBeGreaterThan(120);
+    expect(narrow.small).toMatchObject([{ selector: "#x", size: "16x16" }]);
+
+    await headless.call(c, { op: "viewport" });
+    const wide = (await headless.call(c, { op: "layout" })) as { width: number; overflow: unknown[] };
+    expect(wide.width).toBe(1280);
+    expect(wide.overflow).toEqual([]);
+    headless.close(c);
+  },
+  60_000,
+);
+
+test.skipIf(!browser)(
+  "a recorded flow plays again, finding a changed element by its label",
+  async () => {
+    const c = "chat:flow";
+    await headless.call(c, { op: "open", url: `${base}/about` });
+    const outcome = await runFlow(
+      {
+        name: "Save a name",
+        start: `${base}/`,
+        steps: [
+          // Recorded when the field had another selector: found again by its label.
+          { op: "type", selector: "#gone", field: "Name", text: "Grace", clear: true },
+          { op: "click", selector: "#save", text: "Save" },
+        ],
+      },
+      (call) => headless.call(c, call),
+    );
+    expect(outcome).toEqual({ done: 2 });
+    expect(await headless.call(c, { op: "read", selector: "#status" })).toMatchObject({
+      text: "Saved Grace",
+    });
+    headless.close(c);
   },
   60_000,
 );
