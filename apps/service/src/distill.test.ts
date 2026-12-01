@@ -49,7 +49,8 @@ test("a quiet chat becomes cards once: distilled, sourced, secrets dropped, an o
   const { memories, requests, distiller } = setup(answer);
   expect(await distiller.distill("chat:c1")).toBe(2);
   const cards = memories.views(OWNER_USER_ID);
-  expect(cards.map((card) => [card.kind, card.source, card.distilled])).toEqual([
+  // Written in the same millisecond, so in either order.
+  expect(cards.map((card) => [card.kind, card.source, card.distilled]).sort()).toEqual([
     ["log", "chat:c1", true],
     ["preference", "chat:c1", true],
   ]);

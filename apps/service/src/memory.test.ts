@@ -100,6 +100,28 @@ test("cards: kinds filter recall, get reads them whole and counts a use, replace
   expect(memories.views(OWNER_USER_ID).find((m) => m.id === old.id)?.supersededBy).toBe(fixed.id);
 });
 
+test("the timeline lists each change; undo puts a deleted card back and removes a created one", () => {
+  const { memories } = store();
+  const kept = memories.retain(OWNER_USER_ID, "The user deploys on Mondays.", [], { source: "chat:c1" });
+  const wrong = memories.retain(OWNER_USER_ID, "The user hates tests.", [], {
+    source: "chat:c2",
+    distilled: true,
+  });
+  memories.delete(OWNER_USER_ID, kept.id);
+  const changes = memories.changes(OWNER_USER_ID);
+  expect(changes.map((c) => [c.action, c.memoryId])).toEqual([
+    ["deleted", kept.id],
+    ["created", wrong.id],
+    ["created", kept.id],
+  ]);
+  expect(changes[1]).toMatchObject({ source: "chat:c2", distilled: true });
+  memories.undo(OWNER_USER_ID, changes[0]?.id as string);
+  memories.undo(OWNER_USER_ID, changes[1]?.id as string);
+  expect(memories.views(OWNER_USER_ID).map((m) => m.text)).toEqual(["The user deploys on Mondays."]);
+  expect(memories.changes(OWNER_USER_ID)[0]?.undone).toBe(true);
+  expect(() => memories.undo(OWNER_USER_ID, changes[0]?.id as string)).toThrow("undone already");
+});
+
 test("facts kept in the old per-user list move into memory_items once", () => {
   const db = openDatabase(":memory:");
   cleanups.push(() => db.close());

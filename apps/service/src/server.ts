@@ -305,6 +305,7 @@ export function startService({
       layoutTemplates: layouts.templates(actor.userId),
       layoutSnapshots: layouts.snapshots(actor.userId),
       memories: memories.views(actor.userId),
+      memoryChanges: memories.changes(actor.userId),
       agentGraph: owner ? agents.graph() : { nodes: [], edges: [] },
       bots: owner ? bots.list() : [],
       reach: owner
@@ -1439,6 +1440,9 @@ export function startService({
         return undefined;
       case "memory_clear":
         memories.clear(actor.userId);
+        return undefined;
+      case "memory_undo":
+        memories.undo(actor.userId, request.changeId);
         return undefined;
       case "status_widget_set":
         statusWidget.set(request);

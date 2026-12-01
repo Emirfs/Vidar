@@ -9,8 +9,10 @@ import {
   AgentProfileSave,
   AgentProfilesList,
   AgentProfilesMessage,
+  MemoryChange,
   MemoryClear,
   MemoryDelete,
+  MemoryUndo,
   MemoryView,
 } from "./agents.ts";
 import { ARTIFACT_CHARS, ArtifactSummary } from "./artifacts.ts";
@@ -987,6 +989,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   AgentProfileDelete,
   MemoryDelete,
   MemoryClear,
+  MemoryUndo,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -1256,6 +1259,8 @@ export const WorkspaceState = z.object({
   statusWidget: StatusWidgetView.optional(),
   /** What the agent remembers for the caller, newest change first. */
   memories: z.array(MemoryView),
+  /** The caller's latest memory changes, newest first, with undo (ADR 0028). */
+  memoryChanges: z.array(MemoryChange).default([]),
   /** The owner's agents at work and what passes between them (the Agents canvas); empty for others. */
   agentGraph: AgentGraph,
   /** The owner's bots (ADR 0022), leads first; empty for others. */

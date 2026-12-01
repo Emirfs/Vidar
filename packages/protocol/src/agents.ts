@@ -93,3 +93,20 @@ export type MemoryView = z.infer<typeof MemoryView>;
 export const MemoryDelete = request("memory_delete", { memoryId: z.string() });
 /** Forgets every memory of the caller. */
 export const MemoryClear = request("memory_clear", {});
+
+/** One automatic or manual change to the user's memory, for the timeline (ADR 0028, M3). */
+export const MemoryChange = z.object({
+  id: z.string(),
+  at: z.iso.datetime(),
+  action: z.enum(["created", "updated", "replaced", "deleted"]),
+  memoryId: z.string(),
+  /** The card's text after the change (before it, for a deletion). */
+  text: z.string(),
+  /** Who changed it: the session (`chat:<id>`, `run:<id>`), `you`, or the distillation's session. */
+  source: z.string().optional(),
+  distilled: z.boolean().optional(),
+  undone: z.boolean().optional(),
+});
+export type MemoryChange = z.infer<typeof MemoryChange>;
+/** Puts the memory back as it was before one change. */
+export const MemoryUndo = request("memory_undo", { changeId: z.string() });

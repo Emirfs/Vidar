@@ -7,7 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { MemoryAccess, MemoryCard, MemoryFilter, MemoryItem } from "@cockpit/harness";
-import { type MemoryEntry, MemoryView } from "@cockpit/protocol";
+import { type MemoryChange, MemoryEntry, MemoryView } from "@cockpit/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 
@@ -87,6 +87,16 @@ const toView = (entry: MemoryEntry): MemoryView => ({
   ...(entry.supersededBy ? { supersededBy: entry.supersededBy } : {}),
   ...(entry.distilled ? { distilled: true } : {}),
 });
+
+const parseEntry = (json: string | undefined): MemoryEntry | undefined => {
+  if (json === undefined) return undefined;
+  try {
+    const parsed = MemoryEntry.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 /** Live cards: those no newer card replaced. */
 const live = (entry: MemoryEntry): boolean => entry.supersededBy === undefined;
@@ -219,10 +229,14 @@ export class Memories {
       updatedAt: at,
     };
     const saved = this.#write(userId, entry);
+    this.#log(userId, old ? "updated" : "created", id, old, saved);
     // A card that replaces another keeps the old one for the timeline, out of recall.
     const replaced =
       card.replaces === undefined ? undefined : items.find((item) => item.id === card.replaces);
-    if (replaced && replaced.id !== id) this.#write(userId, { ...replaced, supersededBy: id });
+    if (replaced && replaced.id !== id) {
+      const after = this.#write(userId, { ...replaced, supersededBy: id });
+      this.#log(userId, "replaced", replaced.id, replaced, after);
+    }
     this.#changed(userId);
     return toItem(saved);
   }
@@ -235,13 +249,68 @@ export class Memories {
   clear(userId: string): void {
     if (this.#of(userId).length === 0) return;
     this.#db.clearMemory(userId);
+    this.#db.clearMemoryChanges(userId);
     this.#changed(userId);
   }
 
   /** A user removed from the team takes their memories with them. */
   forgetUser(userId: string): void {
     this.#db.clearMemory(userId);
+    this.#db.clearMemoryChanges(userId);
     this.#db.deleteUiValue(keyOf(userId));
+  }
+
+  /** The timeline (ADR 0028, M3): the user's latest memory changes, newest first. */
+  changes(userId: string, limit = 40): MemoryChange[] {
+    return this.#db.listMemoryChanges(userId, limit).map((change) => {
+      const card = parseEntry(change.after ?? change.before);
+      return {
+        id: change.id,
+        at: change.at,
+        action: change.action,
+        memoryId: change.memoryId,
+        text: card?.text ?? "",
+        ...(card?.source ? { source: card.source } : {}),
+        ...(card?.distilled ? { distilled: true } : {}),
+        ...(change.undone ? { undone: true } : {}),
+      };
+    });
+  }
+
+  /** Puts the card back as it was before one change: a creation is deleted, a deletion comes back. */
+  undo(userId: string, changeId: string): void {
+    const change = this.#db.listMemoryChanges(userId, 1_000).find((candidate) => candidate.id === changeId);
+    if (change === undefined) throw new RequestError("This memory change no longer exists.");
+    if (change.undone) throw new RequestError("This change was undone already.");
+    const current = this.#of(userId).find((entry) => entry.id === change.memoryId);
+    const before = parseEntry(change.before);
+    if (before === undefined) {
+      if (current) this.#db.forgetMemory(userId, current.id, current.revision);
+    } else {
+      const { revision: _r, updatedAt, ...card } = before;
+      if (!this.#db.saveMemory(userId, { ...card, revision: current?.revision ?? 0 }, updatedAt))
+        throw new RequestError("The memory changed meanwhile; try again.");
+    }
+    this.#db.markMemoryChangeUndone(userId, changeId);
+    this.#changed(userId);
+  }
+
+  #log(
+    userId: string,
+    action: MemoryChange["action"],
+    memoryId: string,
+    before?: MemoryEntry,
+    after?: MemoryEntry,
+  ) {
+    this.#db.addMemoryChange({
+      id: `mc-${randomUUID().slice(0, 12)}`,
+      userId,
+      at: new Date(this.#now()).toISOString(),
+      action,
+      memoryId,
+      ...(before ? { before: JSON.stringify(before) } : {}),
+      ...(after ? { after: JSON.stringify(after) } : {}),
+    });
   }
 
   #newId(items: readonly MemoryEntry[]): string {
@@ -267,6 +336,7 @@ export class Memories {
     const entry = this.#of(userId).find((item) => item.id === memoryId);
     if (entry === undefined) return false;
     const removed = this.#db.forgetMemory(userId, memoryId, entry.revision);
+    if (removed) this.#log(userId, "deleted", memoryId, entry);
     if (removed) this.#changed(userId);
     return removed;
   }

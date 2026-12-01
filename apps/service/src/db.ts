@@ -509,6 +509,10 @@ export const MIGRATIONS: readonly string[] = [
   // 34: self handover (ADR 0028): the chat a full chat's agent handed its work over to.
   `CREATE TABLE chat_links (from_id TEXT PRIMARY KEY, to_id TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
    CREATE INDEX chat_links_to ON chat_links (to_id);`,
+  // 35: the memory timeline (ADR 0028, M3): each change to a user's memory cards with the card before and
+  // after it (JSON, NULL when it did not exist), so any change can be undone.
+  `CREATE TABLE memory_changes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, at TEXT NOT NULL, action TEXT NOT NULL, memory_id TEXT NOT NULL, before TEXT, after TEXT, undone INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX memory_changes_by_user ON memory_changes (user_id, at);`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -689,6 +693,18 @@ export interface ChatRow {
   forward: boolean;
 }
 
+/** One change to a user's memory cards (ADR 0028, M3), with the card as JSON before and after it. */
+export interface StoredMemoryChange {
+  id: string;
+  userId: string;
+  at: string;
+  action: "created" | "updated" | "replaced" | "deleted";
+  memoryId: string;
+  before?: string;
+  after?: string;
+  undone?: boolean;
+}
+
 /**
  * A stored chat row: what clients see plus what only the service needs to replay the conversation to the
  * model. `payload` holds the model's own message; `context` rows (tool results, compactions) hold only a
@@ -815,6 +831,12 @@ export interface ServiceDatabase {
   linkChats(from: string, to: string, at: string): void;
   /** Every handover link, oldest first. */
   chatLinks(): { from: string; to: string }[];
+  /** Logs one memory change (ADR 0028, M3); `before`/`after` are the card as JSON. */
+  addMemoryChange(change: StoredMemoryChange): void;
+  /** The user's latest changes, newest first. */
+  listMemoryChanges(userId: string, limit: number): StoredMemoryChange[];
+  markMemoryChangeUndone(userId: string, id: string): void;
+  clearMemoryChanges(userId: string): void;
   appendChatMessage(chatId: string, message: ChatMessageRow): void;
   /** Replaces a stored message's payload, e.g. the user's message as the model got it. */
   setChatMessagePayload(chatId: string, seq: number, payload: unknown): void;
@@ -1224,6 +1246,24 @@ export function openDatabase(path: string): ServiceDatabase {
   const chatLinks = db.query<{ from: string; to: string }, []>(
     'SELECT from_id AS "from", to_id AS "to" FROM chat_links ORDER BY created_at',
   );
+  const addMemoryChange = db.query(
+    "INSERT INTO memory_changes (id, user_id, at, action, memory_id, before, after) VALUES ($id, $userId, $at, $action, $memoryId, $before, $after)",
+  );
+  const listMemoryChanges = db.query<
+    {
+      id: string;
+      user_id: string;
+      at: string;
+      action: string;
+      memory_id: string;
+      before: string | null;
+      after: string | null;
+      undone: number;
+    },
+    [string, number]
+  >("SELECT * FROM memory_changes WHERE user_id = ? ORDER BY at DESC, rowid DESC LIMIT ?");
+  const undoMemoryChange = db.query("UPDATE memory_changes SET undone = 1 WHERE user_id = ? AND id = ?");
+  const clearMemoryChanges = db.query("DELETE FROM memory_changes WHERE user_id = ?");
   const appendChatMessage = db.query(
     `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload, event)
      VALUES ($chatId, $seq, $at, $role, $text, $model, $payload, $event)`,
@@ -2062,6 +2102,33 @@ export function openDatabase(path: string): ServiceDatabase {
     getArchive: (id) => getArchive.get(id)?.messages,
     linkChats: (from, to, at) => linkChats.run({ from, to, at }),
     chatLinks: () => chatLinks.all(),
+    addMemoryChange: (change) =>
+      addMemoryChange.run({
+        id: change.id,
+        userId: change.userId,
+        at: change.at,
+        action: change.action,
+        memoryId: change.memoryId,
+        before: change.before ?? null,
+        after: change.after ?? null,
+      }),
+    listMemoryChanges: (userId, limit) =>
+      listMemoryChanges.all(userId, limit).map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        at: row.at,
+        action: row.action as StoredMemoryChange["action"],
+        memoryId: row.memory_id,
+        ...(row.before === null ? {} : { before: row.before }),
+        ...(row.after === null ? {} : { after: row.after }),
+        undone: row.undone === 1,
+      })),
+    markMemoryChangeUndone: (userId, id) => {
+      undoMemoryChange.run(userId, id);
+    },
+    clearMemoryChanges: (userId) => {
+      clearMemoryChanges.run(userId);
+    },
     appendChatMessage: (chatId, { payload, ...message }) =>
       appendChatMessage.run({
         chatId,
