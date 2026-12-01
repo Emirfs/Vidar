@@ -5,6 +5,7 @@
  */
 import type { InboxItem, PaneView } from "@vidar/protocol";
 import { useState } from "react";
+import { AsciiScene } from "./AsciiIntro.tsx";
 import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { ProjectMessages } from "./ProjectMessages.tsx";
@@ -169,6 +170,7 @@ export function InboxPage() {
       <section className="panel" aria-label={archived ? t("Archived items") : t("Inbox items")}>
         {items.length === 0 ? (
           <div className="empty">
+            <AsciiScene scene="horizon" />
             <strong>{archived ? t("Nothing archived yet.") : t("Nothing waits for you.")}</strong>
             <span className="muted">
               {archived

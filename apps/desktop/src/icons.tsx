@@ -441,7 +441,7 @@ export function Wordmark({ height = 16, title = "Vidar" }: { height?: number; ti
       role="img"
       aria-label={title}
     >
-      <g transform="scale(.7) translate(3 0)">
+      <g className="wordmark-mark" transform="scale(.7) translate(3 0)">
         {VIDAR_MARK_PATHS.map((d) => (
           <path key={d} d={d} />
         ))}

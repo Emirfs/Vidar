@@ -4,6 +4,7 @@
  * and Remove.
  */
 import type { ScheduleFire, ScheduleView, WorkspaceState } from "@vidar/protocol";
+import { AsciiScene } from "./AsciiIntro.tsx";
 import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
@@ -199,6 +200,7 @@ export function SchedulesPage() {
       {schedules.length === 0 ? (
         <section className="panel">
           <div className="empty">
+            <AsciiScene scene="night" />
             <strong>{t("No schedules yet.")}</strong>
             <span className="muted">
               {t(

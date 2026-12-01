@@ -4,6 +4,7 @@
  * new tab).
  */
 import { useState } from "react";
+import { AsciiScene } from "./AsciiIntro.tsx";
 import { t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
@@ -153,6 +154,7 @@ export function DesignsPage() {
       {error && <p className="inline-error">{error}</p>}
       {designs.length === 0 && (
         <div className="empty">
+          {!workspace?.designs.length && <AsciiScene scene="mark" />}
           <strong>{workspace?.designs.length ? t("Nothing matches") : t("No designs yet")}</strong>
           <span className="muted">
             {workspace?.designs.length

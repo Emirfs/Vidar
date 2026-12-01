@@ -6,6 +6,7 @@
  */
 import type { ArtifactSummary, ArtifactType, RunEvent } from "@vidar/protocol";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AsciiScene } from "./AsciiIntro.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ArtifactIcon, CheckIcon, CloseIcon, CodeIcon, DocIcon, PickIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
@@ -488,6 +489,7 @@ export function ArtifactsPage() {
       {!list && !error && <p className="muted">{t("Loading…")}</p>}
       {list && shownList.length === 0 && (
         <div className="empty">
+          {list.length === 0 && <AsciiScene scene="mark" />}
           <strong>{list.length === 0 ? t("No artifacts yet") : t("Nothing matches")}</strong>
           <span className="muted">
             {list.length === 0

@@ -84,7 +84,7 @@ export function ComposerAscii({
         for (let col = 0; col < cols; col++) {
           const nx = (col + 0.5) / cols;
           // At rest the fog keeps to the bottom and the right edge, under the buttons, never under the text.
-          const rest = Math.max(smoothstep(0.5, 1, ny) * 0.9, smoothstep(0.72, 1, nx) * 0.55 * ny);
+          const rest = Math.max(smoothstep(0.55, 1, ny) * 0.7, smoothstep(0.75, 1, nx) * 0.4 * ny);
           let boost = 0;
           let decoding = false;
           for (const r of ripples.current) {
@@ -109,7 +109,7 @@ export function ComposerAscii({
           if (char === " ") continue;
           const sparkCell = decoding && hash(k, 11) > 0.9;
           if (sparkCell) ctx.fillStyle = spark;
-          ctx.globalAlpha = sparkCell ? 0.8 : Math.min(0.5, 0.1 + 0.45 * level);
+          ctx.globalAlpha = sparkCell ? 0.6 : Math.min(0.28, 0.04 + 0.26 * level);
           ctx.fillText(char, col * CELL_W, row * CELL_H);
           if (sparkCell) ctx.fillStyle = ink;
         }

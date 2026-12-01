@@ -11,6 +11,7 @@ import type {
 import { isBusy } from "@vidar/protocol";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
+import { AsciiIntro } from "./AsciiIntro.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
 import { requestAddDevice, requestOpenDevice, showDeviceError } from "./DevicesPage.tsx";
@@ -138,12 +139,55 @@ function useSharedLayout(): [Layout, (change: (layout: Layout) => Layout) => voi
   return [layout, update];
 }
 
+/**
+ * The wordmark tells how Vidar is: its letters sink into the fog while the service is out of reach, and the V
+ * breathes while an agent works (a run or a chat). Styled in `styles.css` under `.product-name`.
+ */
+function LiveWordmark({ height }: { height: number }) {
+  const { connection, workspace } = useStore();
+  const working =
+    (workspace?.runs ?? []).some((run) => isBusy(run.status)) ||
+    (workspace?.chats ?? []).some((chat) => chat.status === "working");
+  return (
+    <span className="product-name" data-connection={connection.state} data-working={working || undefined}>
+      <Wordmark height={height} />
+    </span>
+  );
+}
+
+/**
+ * Until the service first answers: Vidar's mark decoding out of the night (`AsciiIntro`), the wordmark and
+ * how the connection is going. It fades away once the workspace arrives, and does not come back on a later
+ * reconnect (the status bar and the wordmark say that).
+ */
+function Splash() {
+  const { workspace, connection } = useStore();
+  const ready = workspace !== undefined;
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setTimeout(() => setGone(true), 700);
+    return () => clearTimeout(timer);
+  }, [ready]);
+  if (gone) return null;
+  return (
+    <div className="splash" data-ready={ready || undefined} aria-hidden={ready || undefined}>
+      <AsciiIntro />
+      <Wordmark height={22} />
+      <p className="splash-state" role="status">
+        {connection.state === "incompatible" ? t("Version mismatch") : t("Connecting…")}
+      </p>
+    </div>
+  );
+}
+
 export function App() {
   return (
     <ServiceProvider>
       <LanguageScope>
         <MenuProvider>
           <Shell />
+          <Splash />
         </MenuProvider>
       </LanguageScope>
     </ServiceProvider>
@@ -1145,9 +1189,7 @@ function Shell() {
       <div className="shell" data-sidebar={sidebarOpen ? "open" : "closed"}>
         <header className="topbar">
           <div className="product">
-            <span className="product-name">
-              <Wordmark height={16} />
-            </span>
+            <LiveWordmark height={16} />
           </div>
           <button
             type="button"
@@ -1255,9 +1297,7 @@ function Shell() {
           {/* The panel: the conversations, and nothing else. */}
           <div className="sidebar-panel">
             <div className="sidebar-panel-head" data-tauri-drag-region>
-              <span className="product-name">
-                <Wordmark height={15} />
-              </span>
+              <LiveWordmark height={15} />
             </div>
             <button
               type="button"

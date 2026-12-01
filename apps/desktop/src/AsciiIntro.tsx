@@ -70,15 +70,17 @@ export function AsciiIntro() {
         for (let col = 0; col < cols; col++) {
           const k = row * cols + col;
           const mark = coverage.current[k] ?? 0;
+          const dx = (col - cols / 2) / (cols / 2);
+          const dy = (row - rows / 2) / (rows / 2);
+          // The mist thins out towards the picture's edges, so it melts into the field around it, never a box.
+          const edge = 1 - smoothstep(0.4, 0.95, Math.hypot(dx, dy));
           const drift = fog(col * 0.11 + t * 0.35, row * 0.3 - t * 0.08);
-          const mist = Math.max(0, drift - 0.5) * 0.9 * (0.4 + (0.6 * row) / rows);
+          const mist = Math.max(0, drift - 0.5) * 0.9 * (0.4 + (0.6 * row) / rows) * edge;
           let level = Math.max(mark, mist * (1 - mark));
           if (!still && mark > 0.6 && settled === 1) level += (hash(k, frame) - 0.5) * 0.14;
           level = clamp01(level);
           let char = rampChar(level);
           // Settling: cells near the middle find their character first.
-          const dx = (col - cols / 2) / (cols / 2);
-          const dy = (row - rows / 2) / (rows / 2);
           const order = Math.min(1, Math.hypot(dx, dy) * 0.7 + hash(k, 3) * 0.3);
           if (order > settled) {
             if (order > settled + 0.2 || level < 0.05) continue;
@@ -87,7 +89,7 @@ export function AsciiIntro() {
           if (char === " ") continue;
           const sparkCell = mark > 0.35 && mark < 0.75 && hash(k, Math.floor(t * 2)) > 0.985;
           ctx.fillStyle = sparkCell ? spark : ink;
-          ctx.globalAlpha = sparkCell ? 1 : mark > 0.05 ? 0.45 + 0.55 * level : 0.18 + 0.5 * level;
+          ctx.globalAlpha = sparkCell ? 1 : mark > 0.05 ? 0.45 + 0.55 * level : (0.18 + 0.5 * level) * edge;
           ctx.fillText(char, col * CELL_W, row * CELL_H);
         }
     },
@@ -144,7 +146,7 @@ export function AsciiField() {
           const k = row * cols + col;
           // Settling: the edges find their characters first, the middle last.
           const order = clamp01((1 - weight) * 0.75 + hash(k, 5) * 0.25);
-          let char = rampChar(level * 0.8);
+          let char = rampChar(level * 0.55);
           if (order > settled) {
             if (order > settled + 0.15) continue;
             char = noiseChar(k, frame);
@@ -180,6 +182,101 @@ export function AsciiField() {
         return () => screen.removeEventListener("pointermove", move);
       }}
     >
+      <canvas ref={ref} />
+    </div>
+  );
+}
+
+/** The quiet pictures of empty pages: a sun on the horizon, a night with a moon, the mark in fog. */
+export type AsciiSceneName = "horizon" | "night" | "mark";
+const SCENE_ROWS = 12;
+/** A cell is taller than wide: distances across are scaled by this to keep circles round. */
+const ASPECT = CELL_W / CELL_H;
+
+/**
+ * A small picture above an empty page's words, drawn like the start screen's mark: still enough to read past,
+ * moving slowly (the sea, the stars, the fog). Decoration only.
+ */
+export function AsciiScene({ scene }: { scene: AsciiSceneName }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const coverage = useRef<Float32Array>(new Float32Array(0));
+  useAsciiCanvas(ref, {
+    cellW: CELL_W,
+    cellH: CELL_H,
+    fps: 8,
+    burstMs: 900,
+    size: (width) => ({ cols: Math.max(24, Math.min(64, Math.floor(width / CELL_W))), rows: SCENE_ROWS }),
+    layout: (cols, rows) => {
+      if (scene === "mark") coverage.current = markCoverage(cols, rows);
+    },
+    paint: ({ ctx, cols, rows, ink, spark, still, t, frame }) => {
+      const settled = still ? 1 : Math.min(1, (t * 1000) / 900);
+      const cx = cols / 2;
+      const horizon = Math.round(rows * 0.68);
+      for (let row = 0; row < rows; row++)
+        for (let col = 0; col < cols; col++) {
+          const k = row * cols + col;
+          const dx = (col - cx) / cx;
+          const dy = (row - rows / 2) / (rows / 2);
+          const edge = 1 - smoothstep(0.45, 0.98, Math.hypot(dx, dy));
+          const drift = fog(col * 0.12 + t * 0.3, row * 0.32 - t * 0.06);
+          let level = 0;
+          let char: string | undefined;
+          let lit = false;
+          if (scene === "horizon") {
+            const r = rows * 0.42;
+            const d = Math.hypot((col - cx) * ASPECT, row - horizon);
+            if (row < horizon && d < r) level = 0.55 + 0.4 * (1 - d / r);
+            else if (row === horizon) char = Math.abs(col - cx) * ASPECT < r * 1.6 ? "_" : ".";
+            else if (row > horizon) {
+              // The sun's road on the water, breaking up as the waves move.
+              const depth = (row - horizon) / (rows - horizon);
+              const road = Math.abs(col - cx) * ASPECT < r * (0.9 - depth * 0.5);
+              const wave = fog(col * 0.35 - t * 0.8, row * 1.3);
+              if (road && wave > 0.38) char = wave > 0.62 ? "=" : "-";
+              else if (wave > 0.7) char = "~";
+              lit = road;
+            }
+          } else if (scene === "night") {
+            const mx = cx + cols * 0.1;
+            const my = rows * 0.4;
+            const r = rows * 0.4;
+            const d = Math.hypot((col - mx) * ASPECT, row - my);
+            const bite = Math.hypot((col - mx - (r * 0.5) / ASPECT) * ASPECT, row - my + r * 0.25);
+            // Hills along the bottom: a soft silhouette, darker inside.
+            const hill = rows - 1.6 - Math.sin(col * 0.19) * 0.9 - Math.sin(col * 0.07 + 1) * 0.8;
+            if (d < r && bite > r * 0.82) level = 0.5 + 0.45 * Math.min(1, (bite - r * 0.82) / (r * 0.5));
+            else if (row >= hill) {
+              char = row < hill + 1 ? "_" : ".";
+              level = 0.15;
+            } else if (hash(k, 13) > 0.965) {
+              const twinkle = hash(k, Math.floor(t * 1.5 + hash(k, 2) * 9));
+              char = twinkle > 0.85 ? "*" : twinkle > 0.5 ? "+" : ".";
+              lit = twinkle > 0.93;
+            }
+          } else {
+            level = coverage.current[k] ?? 0;
+          }
+          const mist = Math.max(0, drift - 0.55) * 0.8 * edge;
+          if (char === undefined) {
+            level = Math.max(level, mist * (1 - level));
+            char = rampChar(level);
+          } else level = Math.max(level, scene === "night" && level > 0 ? level : 0.45);
+          const order = clamp01(Math.hypot(dx, dy) * 0.7 + hash(k, 3) * 0.3);
+          if (order > settled) {
+            if (order > settled + 0.2 || level < 0.05) continue;
+            char = noiseChar(k, frame);
+          }
+          if (char === " ") continue;
+          ctx.fillStyle = lit && hash(k, Math.floor(t * 2)) > 0.9 ? spark : ink;
+          ctx.globalAlpha = (0.2 + 0.6 * level) * (char === rampChar(mist) ? edge : 1);
+          ctx.fillText(char, col * CELL_W, row * CELL_H);
+        }
+    },
+  });
+
+  return (
+    <div className="ascii-scene" aria-hidden="true">
       <canvas ref={ref} />
     </div>
   );

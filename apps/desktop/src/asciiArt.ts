@@ -4,7 +4,7 @@
  * it on a frame budget. Pictures are decoration: they stop while the window is hidden and paint once, still,
  * when the user asks for reduced motion.
  */
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 /** From empty to full. */
 export const RAMP = " .'`^,:;-~+=*ox#%@";
@@ -169,4 +169,51 @@ export function useAsciiCanvas(ref: RefObject<HTMLCanvasElement | null>, options
       resize.disconnect();
     };
   }, [ref]);
+}
+
+/** Letters a decoding character passes through: no Markdown sign, so a heading or list never flashes. */
+const DECODE_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+const DECODES = /[\p{L}\p{N}]/u;
+/** At most this many of the newest characters decode at once (a long draft opened mid-turn does not churn). */
+const DECODE_TAIL = 28;
+
+/**
+ * Streaming text as it arrives: each new letter or digit shows a random one first and settles into itself
+ * within `ms`, so a reply decodes out of noise like the start screen's mark. Punctuation, spaces and line
+ * breaks come as they are, so Markdown keeps its shape. With reduced motion the text is returned as it is.
+ */
+export function useDecodingText(text: string, ms = 240): string {
+  const born = useRef<number[]>([]);
+  const [, setTick] = useState(0);
+  const still = useRef(
+    typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const now = performance.now();
+  const arrivals = born.current;
+  if (text.length < arrivals.length) arrivals.length = text.length;
+  while (arrivals.length < text.length) arrivals.push(now);
+  const settling = !still.current && arrivals.length > 0 && now - (arrivals.at(-1) ?? 0) < ms;
+
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setTimeout(() => setTick((tick) => tick + 1), 45);
+    return () => clearTimeout(timer);
+  });
+
+  return settling ? decodeTail(text, arrivals, now, ms) : text;
+}
+
+/** `text` with its letters younger than `ms` (by `arrivals`, ms per character) shown as noise that settles. */
+export function decodeTail(text: string, arrivals: readonly number[], now: number, ms: number): string {
+  const frame = Math.floor(now / 45);
+  const chars = [...text];
+  for (let i = chars.length - 1, seen = 0; i >= 0 && seen < DECODE_TAIL; i--, seen++) {
+    const age = now - (arrivals[i] ?? 0);
+    if (age >= ms) break;
+    const char = chars[i] ?? "";
+    // Each young letter flips to itself at its own random moment of its window.
+    if (DECODES.test(char) && hash(i, 7) > age / ms)
+      chars[i] = DECODE_CHARS[Math.floor(hash(i, frame) * DECODE_CHARS.length)] ?? char;
+  }
+  return chars.join("");
 }

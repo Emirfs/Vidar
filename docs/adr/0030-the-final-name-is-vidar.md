@@ -65,14 +65,19 @@ deletes data it has not first put in its new place.
 Added after the rename, on the owner's review of the app:
 
 - **Colours** (schema 46, `BRAND_PALETTE_MIGRATION`): every saved appearance moved once to the Bone palette
-  with its own accent; another palette can still be picked. In Bone the colour field is a faint bone haze,
-  primary buttons are bone on night (ink on bone in light), and the violet the glass styles used is gone.
+  with its own accent; another palette can still be picked. Bone is black glass: the colour field behind the
+  frosted sheets is lit in bone, steel and ash (warmer in the morning and evening, colder at night,
+  `daylight.ts`), a sheet's edge catches the pointer (`glassLight.ts`), primary buttons are bone on night,
+  and the violet the glass styles used is gone. Cinzel, the wordmark's face, sets the greeting and page titles.
+- **The wordmark is a state**: it sinks into fog while the service is out of reach and its V breathes while
+  an agent works (`LiveWordmark`); a splash shows the mark decoding until the service first answers.
 - **The start screen starts a chat**, with an optional folder. Vidar's agent runs, Claude Code and omp are
   no longer chosen there: they are started from tasks, schedules and the New run dialog. A run's New chat
   button opens a chat in the run's folder.
 - **Characters as weather**: the start screen's mark (`AsciiIntro`), a field of fog over the rest of the
-  screen (`AsciiField`) and faint fog in every composer that answers typing, sending and work
-  (`ComposerAscii`), all on `asciiArt.ts`.
+  screen (`AsciiField`), faint fog in every composer that answers typing, sending and work
+  (`ComposerAscii`), streaming replies that decode as they arrive (`useDecodingText`), pictures on empty
+  pages (`AsciiScene`) and working marks that climb the character ramp, all on `asciiArt.ts`.
 - **The status bar** says only what needs a look: the connection (version in its tooltip), runs while some
   work or wait, spend, quotas, the widget and the command palette's key.
 

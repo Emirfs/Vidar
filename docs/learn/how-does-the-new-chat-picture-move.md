@@ -54,3 +54,19 @@ moving. Focus makes it a little clearer.
 `useAsciiCanvas` (`asciiArt.ts`) keeps a canvas the size of its parent (watching it with a
 `ResizeObserver`), sharp on high-density screens, and paints on a frame budget: fast while something
 settles or moves, slow at rest, not at all while the window is hidden. With reduced motion it paints once.
+
+## The same weather elsewhere
+
+- **Replies decode as they arrive.** While a chat's answer streams in, `useDecodingText` (`asciiArt.ts`)
+  shows each new letter or digit as a random one first and lets it settle into itself within a quarter of a
+  second (`decodeTail`). Punctuation, spaces and line breaks arrive as they are, so a Markdown heading or list
+  never flashes into something else.
+- **Empty pages have a picture.** `AsciiScene` (`AsciiIntro.tsx`) draws a sun rising over a moving sea when
+  the inbox is empty, a crescent moon over hills with twinkling stars when there are no schedules, and the mark
+  in fog when there are no designs or artifacts. Shapes come from distances to circles and lines worked out
+  per cell; the mark comes from the same coverage as the start screen.
+- **Work in progress is a glyph.** A working run's mark climbs the ramp `. : - = + * # *` and back: the
+  glyphs stand in a column inside a one-character window, and a stepped CSS animation moves the column up one
+  line at a time.
+- **The first screen.** Until the service first answers, `Splash` (`App.tsx`) shows the mark decoding out of
+  the night, the wordmark and "Connecting…"; it fades away once the workspace arrives.
