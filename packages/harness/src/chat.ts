@@ -5,6 +5,7 @@
  */
 import type { Llm } from "@cockpit/llm";
 import type { AgentAccess } from "./agents.ts";
+import type { ContextArchive } from "./archive.ts";
 import type { BotAccess } from "./bots.ts";
 import type { PeerAccess } from "./consult.ts";
 import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
@@ -44,6 +45,8 @@ export interface ChatStart {
   field?: FieldAccess;
   /** Tool groups loaded from the start; the others wait for `load_tools` (ADR 0028). All when not given. */
   toolGroups?: readonly ToolGroupName[];
+  /** Where shortened parts of the conversation are kept word for word (ADR 0028); in memory when not given. */
+  archive?: ContextArchive;
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
@@ -67,6 +70,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.bot ? { bot: chat.bot } : {}),
       ...(chat.field ? { field: chat.field } : {}),
       ...(chat.toolGroups ? { toolGroups: chat.toolGroups } : {}),
+      ...(chat.archive ? { archive: chat.archive } : {}),
       ...(notes === undefined ? {} : { notes }),
     },
     sink,

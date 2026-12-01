@@ -21,6 +21,14 @@ import type {
 import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
 import { advise } from "./advisor.ts";
 import { AGENT_RULES, type AgentAccess, agentTools } from "./agents.ts";
+import {
+  type ContextArchive,
+  contextGetTool,
+  memoryArchive,
+  missingTerms,
+  pruneToolResults,
+  userWords,
+} from "./archive.ts";
 import { artifactTool } from "./artifacts.ts";
 import { BOT_RULES, type BotAccess, botTools } from "./bots.ts";
 import { contextBreakdown } from "./breakdown.ts";
@@ -95,6 +103,10 @@ const EVENT_OUTPUT_CHARS = 4096;
 /** How much of one call's thinking a `thinking` event keeps. */
 const THINKING_CHARS = 16_000;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
+/** Archiving old tool results is enough when it brings the prompt under this share of the threshold. */
+const PRUNED_ENOUGH = 0.7;
+/** What of a helper's answer the main agent reads; the rest is archived (ADR 0028). */
+const HELPER_ANSWER_CHARS = 8_000;
 
 function group(
   name: ToolGroupName,
@@ -149,6 +161,8 @@ export interface AgentStart {
    * Undefined loads every group, as before.
    */
   toolGroups?: readonly ToolGroupName[];
+  /** Where shortened parts of the conversation are kept word for word (ADR 0028); in memory when not given. */
+  archive?: ContextArchive;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
   turns?: number;
 }
@@ -295,6 +309,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   if (notebookText !== "") notices.push(notesSection(notebookText).join("\n").trim());
   /** A report from the `rewind` tool, applied once the model message's calls are done. */
   let rewindReport: string | undefined;
+  const archive = session.archive ?? memoryArchive();
   /** Loads the group a called tool belongs to when it is not loaded yet; set once the groups exist. */
   let loadGroupOf: (toolName: string) => void = () => {};
   /** The advisor's failure was reported this turn already. */
@@ -645,6 +660,18 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           ? fits
           : undefined;
     if (cut === undefined || cut < 1) return "nothing";
+    // Large old tool results go to the archive first; when that frees enough, nothing is summarised.
+    if (!requested) {
+      const pruned = pruneToolResults(agent.messages, cut, archive, session.sessionId);
+      if (pruned !== undefined && tokens - pruned.removedChars / 4 < COMPACT_AT * window * PRUNED_ENOUGH) {
+        agent.messages = pruned.messages;
+        agent.reads.reset();
+        if (agent.name === undefined)
+          sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
+        emit({ kind: "compacted", messages: pruned.count, tokens, ...tagOf(agent) });
+        return "compacted";
+      }
+    }
     const older = agent.messages.slice(0, cut);
     const answer = await callModel(agent, {
       systemPrompt: SUMMARY_SYSTEM_PROMPT,
@@ -661,7 +688,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     }
     const plan = agent.name === undefined && todo.items().length > 0 ? renderTodo(todo.items()) : undefined;
     const notes = agent.name === undefined && notebookText !== "" ? notebookText : undefined;
-    agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan, notes);
+    // The summarised part stays word for word in the archive; the terms it forgot and the user's words stay too.
+    const archiveId = archive.put(session.sessionId, older);
+    agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan, notes, {
+      archiveId,
+      terms: missingTerms(older, summary),
+      userWords: userWords(older),
+    });
     agent.reads.reset();
     if (agent.name === undefined) sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
     emit({
@@ -837,7 +870,20 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // Only the main agent has the rewind tool; a helper's turn must not take its pending report.
       const folded = agent.name === undefined ? rewindReport : undefined;
       if (agent.name === undefined) rewindReport = undefined;
-      const kept = folded === undefined ? undefined : [folded, ...notesSection(notebookText)].join("\n");
+      // The folded exploration stays word for word in the archive, and the report names it.
+      const turnStart = agent.messages.findLastIndex((message) => message.role === "user");
+      const explored = folded === undefined ? [] : agent.messages.slice(turnStart + 1);
+      const archived = explored.length > 0 ? archive.put(session.sessionId, explored) : undefined;
+      const kept =
+        folded === undefined
+          ? undefined
+          : [
+              folded,
+              ...(archived === undefined
+                ? []
+                : [`(The exploration is archived as ctx:${archived}; context_get brings it back.)`]),
+              ...notesSection(notebookText),
+            ].join("\n");
       const rewound = kept === undefined ? undefined : rewoundMessages(agent.messages, kept);
       if (rewound !== undefined) {
         agent.messages = rewound.messages;
@@ -904,7 +950,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const answer = await runTurn(helper);
     if (halted()) throw new Error(stoppedOutput());
     if (!answer) throw new Error("The helper stopped without an answer (see the run's errors).");
-    return answer;
+    if (answer.length <= HELPER_ANSWER_CHARS) return answer;
+    // A long answer costs the main agent its context: the whole of it goes to the archive (ADR 0028).
+    const id = archive.put(session.sessionId, [{ role: "user", content: answer, timestamp: Date.now() }]);
+    return `${answer.slice(0, HELPER_ANSWER_CHARS)}\n… [The answer goes on for ${answer.length - HELPER_ANSWER_CHARS} more characters, archived word for word as ctx:${id}; context_get brings it back.]`;
   };
 
   const notebook: Notebook = {
@@ -996,6 +1045,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         taskTool(runHelper, emit),
         loadSkill,
         notesTool(notebook),
+        contextGetTool(archive),
         rewindTool((report) => {
           rewindReport = report;
         }),
@@ -1264,7 +1314,10 @@ function resumedItems(resume: RunResume | undefined): ChatHistoryItem[] {
 }
 
 /** What a run of the cockpit engine gets beyond its folder and model, decided by the service per run. */
-export type RunExtras = Pick<AgentStart, "jira" | "memory" | "controls" | "devices" | "agents" | "field">;
+export type RunExtras = Pick<
+  AgentStart,
+  "jira" | "memory" | "controls" | "devices" | "agents" | "field" | "toolGroups" | "archive"
+>;
 
 /**
  * `extras` is asked once per run, as it starts (a resumed run too); the service uses it for Jira's tools,
@@ -1281,7 +1334,7 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
       const notes = notesFrom(items);
       // A resumed run goes on in the folder its agent last moved to, while that folder still exists.
       const moved = directoryFrom(items);
-      const { jira, memory, controls, devices, agents, field } = extras?.(run) ?? {};
+      const { jira, memory, controls, devices, agents, field, toolGroups, archive } = extras?.(run) ?? {};
       return startAgent(
         llm,
         {
@@ -1300,6 +1353,8 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
           ...(devices === undefined ? {} : { devices }),
           ...(agents === undefined ? {} : { agents }),
           ...(field === undefined ? {} : { field }),
+          ...(toolGroups === undefined ? {} : { toolGroups }),
+          ...(archive === undefined ? {} : { archive }),
         },
         {
           emit: (event) => sink.emit(event),

@@ -450,13 +450,25 @@ test("rewind replaces the turn's exploration with the report, for the model and 
 
   const messages = requests[2]?.context.messages ?? [];
   expect(messages).toHaveLength(1);
-  expect(userText(messages[0])).toBe(
-    "What is in note.txt?\n\n[You rewound your exploration of this turn. Your report:]\nnote.txt starts with alpha.",
+  const text = userText(messages[0]);
+  expect(text).toStartWith(
+    "What is in note.txt?\n\n[You rewound your exploration of this turn. Your report:]\nnote.txt starts with alpha.\n(The exploration is archived as ctx:",
   );
+  // The archived exploration comes back word for word.
+  const ref = /ctx:[0-9a-f]+/.exec(text)?.[0] ?? "";
+  expect(ref).not.toBe("");
   expect(store.events.find((event) => event.kind === "compacted")).toMatchObject({ messages: 4 });
   const replayed = toModelMessages(store.history);
   expect(replayed.map((message) => message.role)).toEqual(["user", "assistant"]);
   expect(replayed[0]).toEqual(messages[0] as Message);
+  const again = openChat([
+    scriptedAnswer(toolCallBlock("context_get", { ref }, { id: "g1" })),
+    scriptedAnswer("ok"),
+  ]);
+  again.handle.send("get it");
+  await again.store.idle(2);
+  // Another session's in-memory archive does not hold it: the archive belongs to its session.
+  expect(again.requests[1]?.context.messages.at(-1)).toMatchObject({ role: "toolResult", isError: true });
 });
 
 test("rewind next to other calls is refused and folds nothing; the other calls run", async () => {

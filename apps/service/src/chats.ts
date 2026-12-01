@@ -23,6 +23,7 @@ import {
   type RunEvent,
   type RunStatus,
 } from "@cockpit/protocol";
+import { databaseArchive } from "./archive.ts";
 import type { ChatMessageRow, ChatRow, ServiceDatabase } from "./db.ts";
 import { HelperTracker } from "./helpers.ts";
 import { chatTurnControls } from "./profiles.ts";
@@ -541,6 +542,8 @@ export class ChatManager {
         ...(extras.bot ? { bot: extras.bot } : {}),
         ...(extras.field ? { field: extras.field } : {}),
         ...(extras.toolGroups ? { toolGroups: extras.toolGroups } : {}),
+        // Shortened parts of the conversation, word for word, in the database (ADR 0028).
+        archive: databaseArchive(this.db),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {

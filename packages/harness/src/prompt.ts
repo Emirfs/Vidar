@@ -64,6 +64,8 @@ const FEATURE_RULES: Record<string, string> = {
     "- Keep what you must not lose in this session (the user's goal and preferences, decisions, key paths) in your notes with the notes tool. They survive summaries and rewinds; keep them short and current.",
   rewind:
     "- After a long exploration (many searches or file reads), call rewind alone with a report of what you found: the exploration is replaced by the report, which frees context. Put everything you still need in the report.",
+  context_get:
+    "- A part of the conversation named ctx:<id> was archived to save context, word for word; context_get brings it back when you need its details.",
   memory:
     "- The memory tool keeps facts across sessions: recall when earlier sessions may know something useful, retain lasting facts (the user's preferences, project conventions) they should not have to repeat, forget what turned out wrong.",
 };
@@ -161,6 +163,7 @@ export function helperPrompt(
       ? "- You may change files when the task asks for it; every change waits for the user's approval."
       : "- You can only read and search; you cannot change files or run commands.",
     "- Work on your task only, then end with one answer for the main agent: your findings with file paths and line numbers, or what you changed. That answer is all the main agent sees.",
+    "- Keep that answer short (well under 8000 characters): findings, not logs or whole files. Read outlines and ranges, not whole files, and stop once you can answer.",
     ...contextSections(context),
   ].join("\n");
 }

@@ -677,7 +677,8 @@ describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", ()
     expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult"]);
     const summary = String(messages[0]?.content);
     expect(summary).toContain("## Goal\nChange beta in note.txt.");
-    expect(summary).toContain("The user's latest message, word for word:\nChange beta");
+    expect(summary).toContain("archived word for word as ctx:");
+    expect(summary).toContain("The user's messages in that part, word for word:\n> Change beta");
     expect(rec.events).toContainEqual({ kind: "compacted", messages: 1, tokens: 100_000 });
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
   });

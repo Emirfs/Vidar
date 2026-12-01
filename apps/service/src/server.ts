@@ -29,6 +29,7 @@ import type { ToolboxOptions } from "@cockpit/voice";
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
 import { AgentDirectory } from "./agents.ts";
+import { databaseArchive } from "./archive.ts";
 import { ArtifactPreviews, summarizeArtifacts } from "./artifacts.ts";
 import { BotManager } from "./bots.ts";
 import { CallManager } from "./calls.ts";
@@ -1929,6 +1930,9 @@ export function startService({
             }
           : {}),
         ...(controls === undefined ? {} : { controls }),
+        // A run starts with its core tools; device, field, Jira and agent tools load on demand (ADR 0028).
+        toolGroups: [],
+        archive: databaseArchive(db),
       };
     },
     stop: async () => {

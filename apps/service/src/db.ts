@@ -502,6 +502,10 @@ export const MIGRATIONS: readonly string[] = [
    CREATE TABLE reports (id TEXT PRIMARY KEY, kind TEXT NOT NULL, report TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
    CREATE INDEX reports_by_kind ON reports (kind, created_at);
    CREATE TABLE escalations (incident_id TEXT PRIMARY KEY, escalation TEXT NOT NULL) WITHOUT ROWID;`,
+  // 33: the context archive (ADR 0028): parts of a chat's or run's conversation that were shortened, word for
+  // word, as JSON messages; `ctx:<id>` in the conversation names them.
+  `CREATE TABLE context_archive (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL, messages TEXT NOT NULL) WITHOUT ROWID;
+   CREATE INDEX context_archive_by_session ON context_archive (session_id);`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -795,6 +799,10 @@ export interface ServiceDatabase {
   listChats(limit: number, userId?: string): ChatRow[];
   /** Deletes the chat and its messages. */
   deleteChat(id: string): void;
+  /** Keeps a shortened part of a conversation (ADR 0028); `messages` is JSON. */
+  putArchive(id: string, sessionId: string, at: string, messages: string): void;
+  /** The archived part's JSON messages. */
+  getArchive(id: string): string | undefined;
   appendChatMessage(chatId: string, message: ChatMessageRow): void;
   /** Replaces a stored message's payload, e.g. the user's message as the model got it. */
   setChatMessagePayload(chatId: string, seq: number, payload: unknown): void;
@@ -1191,6 +1199,13 @@ export function openDatabase(path: string): ServiceDatabase {
     "SELECT * FROM chats WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT ?",
   );
   const deleteChat = db.query("DELETE FROM chats WHERE id = $id");
+  const deleteArchives = db.query("DELETE FROM context_archive WHERE session_id = $id");
+  const putArchive = db.query(
+    "INSERT INTO context_archive (id, session_id, created_at, messages) VALUES ($id, $sessionId, $at, $messages)",
+  );
+  const getArchive = db.query<{ messages: string }, [string]>(
+    "SELECT messages FROM context_archive WHERE id = ?",
+  );
   const appendChatMessage = db.query(
     `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload, event)
      VALUES ($chatId, $seq, $at, $role, $text, $model, $payload, $event)`,
@@ -2009,7 +2024,12 @@ export function openDatabase(path: string): ServiceDatabase {
     },
     listChats: (limit, userId) =>
       (userId === undefined ? listChats.all(limit) : listChatsOf.all(userId, limit)).map(toChatRow),
-    deleteChat: (id) => deleteChat.run({ id }),
+    deleteChat: (id) => {
+      deleteChat.run({ id });
+      deleteArchives.run({ id });
+    },
+    putArchive: (id, sessionId, at, messages) => putArchive.run({ id, sessionId, at, messages }),
+    getArchive: (id) => getArchive.get(id)?.messages,
     appendChatMessage: (chatId, { payload, ...message }) =>
       appendChatMessage.run({
         chatId,
