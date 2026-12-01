@@ -3,7 +3,7 @@
  * them); the right is the chosen bot: on or off, its goal, what it does now and why it woke, its job and
  * settings, the cards handed to it, what the user taught it and the recipes it saved.
  */
-import type { BotRole, BotState, BotView, ModelView } from "@cockpit/protocol";
+import type { BotRole, BotState, BotView, ModelView } from "@vidar/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import {
@@ -693,7 +693,7 @@ export function BotsPage({ botId }: { botId: string | undefined }) {
             {!workspace
               ? connection.state === "connected"
                 ? t("Loading bots…")
-                : t("Connect to the cockpit service to see your bots.")
+                : t("Connect to the Vidar service to see your bots.")
               : bots.length === 0
                 ? t(
                     "Teammates that hold a job and work in your place: hand them cards, write to them from your phone as @handle, and follow what they do here.",

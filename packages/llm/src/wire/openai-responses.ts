@@ -2,7 +2,7 @@
  * OpenAI's Responses API (`POST /responses`, streamed). Spoken by OpenAI (API keys and ChatGPT sign-in) and by
  * GitHub Copilot for GPT models. Docs: https://platform.openai.com/docs/api-reference/responses-streaming
  *
- * cockpit sends `store: false`, so OpenAI keeps nothing between calls: reasoning comes back encrypted
+ * Vidar sends `store: false`, so OpenAI keeps nothing between calls: reasoning comes back encrypted
  * (`reasoning.encrypted_content`) and is replayed from the message's `thinkingSignature`.
  */
 import type { AssistantMessageEvent, Message } from "../messages.ts";

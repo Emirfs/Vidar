@@ -36,7 +36,7 @@ export interface Messenger {
   redact(text: string): string;
 }
 
-/** Telegram allows about one edit per second per chat; cockpit edits a growing reply at most this often. */
+/** Telegram allows about one edit per second per chat; Vidar edits a growing reply at most this often. */
 export const REPLY_EDIT_INTERVAL_MS = 1_500;
 
 /**

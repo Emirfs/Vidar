@@ -8,7 +8,7 @@ const isWindows = process.platform === "win32";
 const PIPE_DRAIN_MS = 2000;
 
 /** Where a command's whole output goes once it outgrows what the result shows. */
-export const SHELL_SPILL_DIR = join(tmpdir(), "cockpit-shell");
+export const SHELL_SPILL_DIR = join(tmpdir(), "vidar-shell");
 
 /** The shell the `shell` tool runs, in words for the system prompt. */
 export const SHELL_NAME = isWindows ? "Windows PowerShell (powershell.exe)" : "sh";
@@ -115,14 +115,14 @@ export async function runShell(
   let argv: string[];
   if (isWindows) {
     // A script file, not -Command/-EncodedCommand: with redirected pipes those print errors as CLIXML.
-    script = join(tmpdir(), `cockpit-shell-${crypto.randomUUID()}.ps1`);
+    script = join(tmpdir(), `vidar-shell-${crypto.randomUUID()}.ps1`);
     const body = [
       "$ProgressPreference = 'SilentlyContinue'",
       "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
       "$OutputEncoding = [System.Text.Encoding]::UTF8",
       command,
-      "$__cockpitOk = $?",
-      "if (-not $__cockpitOk) { if ($LASTEXITCODE -is [int] -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE } else { exit 1 } }",
+      "$__vidarOk = $?",
+      "if (-not $__vidarOk) { if ($LASTEXITCODE -is [int] -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE } else { exit 1 } }",
     ].join("\n");
     // The BOM makes Windows PowerShell 5.1 read the script as UTF-8 instead of the ANSI code page.
     await Bun.write(script, `\uFEFF${body}`);

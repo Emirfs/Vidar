@@ -31,7 +31,7 @@ export type WhatsAppLinkState =
   | { state: "qr"; qr: string }
   /** `account.chat` is where "Message yourself" messages go (Baileys) or the business number id (Cloud API). */
   | { state: "connected"; account: { chat: string; name: string } }
-  /** The phone removed cockpit from its linked devices; the stored session is gone. */
+  /** The phone removed Vidar from its linked devices; the stored session is gone. */
   | { state: "logged_out" }
   /** `fatal`: retrying cannot help (credentials refused, QR never scanned); the link stopped. */
   | { state: "error"; error: string; fatal: boolean };

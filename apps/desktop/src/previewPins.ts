@@ -3,7 +3,7 @@
  * proxy's addresses as the upstream's, and an element's short name. The pins themselves are the service's
  * (`apps/service/src/ui-pins.ts`), which also writes the message Send to the agent sends.
  */
-import type { UiElement, UiFlowStep, UiTweak } from "@cockpit/protocol";
+import type { UiElement, UiFlowStep, UiTweak } from "@vidar/protocol";
 
 /** An element the owner picked in the page, as the bridge (`apps/service/src/ui-bridge.ts`) describes it. */
 export type PickedElement = UiElement;

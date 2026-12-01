@@ -9,7 +9,7 @@
  * Only the remote one installs a service worker, which keeps the app's shell (never any data) so the
  * app opens quickly and installs to the home screen.
  */
-import { DEFAULT_SERVICE_PORT } from "@cockpit/protocol";
+import { DEFAULT_SERVICE_PORT } from "@vidar/protocol";
 
 /** True when this page came from the service's remote listener rather than the desktop app or Vite. */
 export const servedRemotely: boolean =
@@ -17,7 +17,7 @@ export const servedRemotely: boolean =
 
 /** Where the WebSocket is: the remote listener that served this page, else the loopback service. */
 export const SERVICE_URL: string =
-  import.meta.env.VITE_COCKPIT_URL ??
+  import.meta.env.VITE_VIDAR_URL ??
   (servedRemotely
     ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws`
     : `ws://127.0.0.1:${DEFAULT_SERVICE_PORT}`);

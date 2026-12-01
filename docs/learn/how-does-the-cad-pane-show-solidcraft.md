@@ -1,7 +1,7 @@
 # How does the CAD pane show SolidCraft?
 
 SolidCraft is an open-source CAD program written in Rust. Besides its desktop app it ships a web build: the
-whole program compiled to WebAssembly, drawn with WebGPU in a browser tab. cockpit's CAD pane shows that
+whole program compiled to WebAssembly, drawn with WebGPU in a browser tab. Vidar's CAD pane shows that
 web build.
 
 **Getting it.** The build is 158 MB, so it is not in the repository. The first time a design is opened,
@@ -18,11 +18,11 @@ elsewhere, and its offline service worker is not served.
 **Reaching inside it.** Opened as `index.html?embed=editor`, the build shows the editor without its own
 app bar, and puts a small API on its window: `window.solidcraft.request(method, params)`,
 `execute(command, params)`, `commands()`. A page can only use that API when it is on the same origin as the
-editor. The cockpit app is not (it is `tauri://localhost` or `localhost:1420`), so the service serves one
+editor. The Vidar app is not (it is `tauri://localhost` or `localhost:1420`), so the service serves one
 more page, `/cad/host` (`cad-host.ts`). It frames the editor and passes messages between it and the app:
 
 1. The pane (`CadPanel.tsx`) frames `/cad/host`. Its `CadBridge` (`cadBridge.ts`) posts
-   `{cockpitCad: 1, id, op: "request", method, params}` to the frame.
+   `{vidarCad: 1, id, op: "request", method, params}` to the frame.
 2. The host page checks that the message came from its parent and from one of the app's own origins, calls
    `window.solidcraft`, and posts back `{id, ok, result}` or `{id, ok: false, error}`.
 3. The host also announces `ready` once the editor's API exists, which takes a few seconds while the

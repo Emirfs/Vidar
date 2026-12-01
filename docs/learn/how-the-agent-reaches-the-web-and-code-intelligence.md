@@ -1,6 +1,6 @@
 # How does the agent reach the web and code intelligence?
 
-Three of the `cockpit` engine's tools look beyond the files: `web_search` and `fetch`
+Three of the `vidar` engine's tools look beyond the files: `web_search` and `fetch`
 (`packages/harness/src/web.ts`) reach the internet, and `lsp` (`packages/harness/src/lsp.ts`,
 `lsp-client.ts`) asks a language server what the code means. All three only read, so none of them
 asks for approval. That is also why each one has limits built in.

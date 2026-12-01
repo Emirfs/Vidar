@@ -2,10 +2,10 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeTelegram } from "@cockpit/gateways/testing";
-import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@cockpit/llm";
-import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
-import type { WorkspaceState } from "@cockpit/protocol";
+import { FakeTelegram } from "@vidar/gateways/testing";
+import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@vidar/llm";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
+import type { WorkspaceState } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { TOKEN_SECRET } from "./telegram.ts";
@@ -22,7 +22,7 @@ let secrets: SecretStore;
 const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-telegram-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-telegram-"));
   db = openDatabase(":memory:");
   telegram = new FakeTelegram();
   secrets = memorySecretStore();
@@ -72,7 +72,7 @@ const answered = (frame: { state: WorkspaceState }, chatId: string, tokensBefore
 
 /** Sends the test message and waits for it: anything the gateway sent before it has arrived by then. */
 async function barrier(client: { request(frame: Record<string, unknown>): Promise<unknown> }) {
-  const isTest = (m: { text: string }) => m.text.startsWith("Test message from cockpit");
+  const isTest = (m: { text: string }) => m.text.startsWith("Test message from Vidar");
   const before = telegram.sentTo(owner.id).filter(isTest).length;
   await client.request({ type: "gateway_test", gateway: "telegram" });
   await telegram.waitFor(() => (telegram.sentTo(owner.id).filter(isTest).length > before ? true : undefined));
@@ -90,7 +90,7 @@ test("the token is checked with Telegram, kept in the credential store, never in
     ok: true,
   });
   const connected = await client.next("state", (s) => s.state.telegram.state === "connected");
-  expect(connected.state.telegram).toMatchObject({ botUsername: "cockpit_test_bot" });
+  expect(connected.state.telegram).toMatchObject({ botUsername: "vidar_test_bot" });
   expect(JSON.stringify(connected)).not.toContain(telegram.token);
   expect(await secrets.get(TOKEN_SECRET)).toBe(telegram.token);
   expect((await client.next("status", (s) => s.status.gateways.length > 0)).status.gateways).toEqual([
@@ -117,13 +117,13 @@ test("only the chat that sends the pairing code is paired, and other chats are i
   const state = (await client.next("state", (s) => s.state.telegram.owner !== undefined)).state.telegram;
   expect(state.owner).toBe("Owner");
   expect(state.pairingCode).toBeUndefined();
-  await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Paired with cockpit")));
+  await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Paired with Vidar")));
 
   // The spent code pairs nobody else, and the stranger is never answered.
   telegram.say(stranger, `/start ${code}`);
   telegram.say(stranger, "/status");
   telegram.say(owner, "/status");
-  await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("cockpit service")));
+  await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Vidar service")));
   expect(telegram.sentTo(stranger.id)).toEqual([]);
 
   expect(await client.request({ type: "gateway_test", gateway: "telegram" })).toMatchObject({ ok: true });
@@ -187,7 +187,7 @@ test("plain text goes to a chat with the full agent, and the answer comes back t
 
 test("a question's options are buttons, and pressing one answers it", async () => {
   const client = await paired();
-  await client.request({ type: "run_start", engine: "cockpit", prompt: "Pick one" });
+  await client.request({ type: "run_start", engine: "vidar", prompt: "Pick one" });
   const card = await telegram.waitFor(() => telegram.sentTo(owner.id).find((m) => m.keyboard.length > 0));
   expect(card.text).toBe('Run "Pick one" asks:\nWhich one?');
   expect(card.keyboard.map((row) => row[0]?.text)).toEqual(["A", "B"]);
@@ -257,7 +257,7 @@ test("a task's result reaches the paired chat instead of the run's own message, 
   await client.next("state", (s) => s.state.tasks.find((t) => t.task.id === "t2")?.task.status === "review");
   // A message sent after the task's result would have been: once it arrived, the result would have too.
   await client.request({ type: "gateway_test", gateway: "telegram" });
-  await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Test message from cockpit")));
+  await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("Test message from Vidar")));
   expect(telegram.sentTo(owner.id).filter((m) => m.text.includes("Quiet one"))).toHaveLength(0);
   client.close();
 });

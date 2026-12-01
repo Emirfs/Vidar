@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Context } from "@cockpit/llm";
+import type { Context } from "@vidar/llm";
 import { contextBreakdown } from "./breakdown.ts";
 
 test("splits the prompt into system, notes, tools and messages", () => {

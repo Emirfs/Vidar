@@ -6,7 +6,7 @@
  * changed, what it cost). A failed run goes to Review too, with the reason; a run the user stopped puts the
  * task back in Todo without an item.
  */
-import { excerpt } from "@cockpit/gateways";
+import { excerpt } from "@vidar/gateways";
 import {
   type EngineId,
   isBusy,
@@ -16,7 +16,7 @@ import {
   type TaskPriority,
   type TaskStatus,
   type TaskView,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ServiceDatabase, TaskRow } from "./db.ts";
 import { DETAIL_CHARS, type Inbox } from "./inbox.ts";
 import { projectFor, resolveFolder } from "./projects.ts";
@@ -115,15 +115,15 @@ export class TaskManager {
    * A Jira task keeps the title, description and column Jira gave it: those change only through Jira.
    */
   set(task: Task, scheduleId?: string, ownerUserId = OWNER_USER_ID): void {
-    if (task.engine === "cockpit" && task.model === undefined)
-      throw new RequestError("cockpit's own agent needs a model.");
+    if (task.engine === "vidar" && task.model === undefined)
+      throw new RequestError("Vidar's own agent needs a model.");
     const stored: Task = {
       ...task,
       labels: [...new Set(task.labels)],
       ...(task.cwd === undefined || task.machineId !== undefined ? {} : { cwd: resolveFolder(task.cwd) }),
     };
     // A run on another machine uses that machine's accounts.
-    if (task.engine !== "cockpit" || task.machineId !== undefined) delete stored.accountId;
+    if (task.engine !== "vidar" || task.machineId !== undefined) delete stored.accountId;
     const existing = this.db.getTask(task.id);
     if (existing && this.db.getJiraLink(task.id)) {
       stored.title = existing.task.title;

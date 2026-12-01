@@ -1,7 +1,7 @@
 /**
- * Chats: conversations with cockpit's agent through cockpit's accounts. A chat works in a folder (home
+ * Chats: conversations with Vidar's agent through Vidar's accounts. A chat works in a folder (home
  * unless the user picks another) with the same tools, approvals, questions, plan and checkpoints as a
- * run of the `cockpit` engine; unlike a run it never ends and can be continued, with any model, at any time.
+ * run of the `vidar` engine; unlike a run it never ends and can be continued, with any model, at any time.
  */
 import { z } from "zod";
 import { HelperView } from "./conveniences.ts";
@@ -72,7 +72,7 @@ export const ChatSummary = z.object({
   helpers: z.array(HelperView),
   /** Messages sent while the agent worked that have not reached it yet, oldest first. */
   queued: z.array(QueuedMessage),
-  /** Brought in from another app (ADR 0025); it goes on in cockpit like any chat. */
+  /** Brought in from another app (ADR 0025); it goes on in Vidar like any chat. */
   imported: ChatImported.optional(),
 });
 export type ChatSummary = z.infer<typeof ChatSummary>;

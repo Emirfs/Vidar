@@ -6,9 +6,9 @@
  * A page an agent wrote may run scripts, so the app never shows it in its own document: the client hands
  * the page to `artifact_preview`, which keeps it in memory under a random token, and an iframe loads it
  * from `/artifacts/<token>`. The response is sandboxed by its own policy (an opaque origin, no network but
- * the script CDNs, no forms, no top navigation), so a page cannot read cockpit or send what it shows.
+ * the script CDNs, no forms, no top navigation), so a page cannot read Vidar or send what it shows.
  */
-import { ARTIFACT_CHARS, type ArtifactSummary, type RunEvent } from "@cockpit/protocol";
+import { ARTIFACT_CHARS, type ArtifactSummary, type RunEvent } from "@vidar/protocol";
 
 /** Previews kept at once; the oldest goes first. */
 const MAX_PREVIEWS = 64;

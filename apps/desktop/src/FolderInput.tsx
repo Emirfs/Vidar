@@ -1,4 +1,4 @@
-import type { WorkspaceState } from "@cockpit/protocol";
+import type { WorkspaceState } from "@vidar/protocol";
 import { type InputHTMLAttributes, type Ref, useId } from "react";
 import { t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
@@ -7,7 +7,7 @@ import { useStore } from "./store.tsx";
 import { folderLabel } from "./ui.tsx";
 
 /** The folder of the last local run, offered again for agents, never implicitly for a chat. */
-const LAST_FOLDER_KEY = "cockpit.lastFolder";
+const LAST_FOLDER_KEY = "vidar.lastFolder";
 
 export const lastFolder = (): string => localStorage.getItem(LAST_FOLDER_KEY) ?? "~";
 export const rememberFolder = (folder: string): void => localStorage.setItem(LAST_FOLDER_KEY, folder);
@@ -107,7 +107,7 @@ export function FolderInput({
   );
 }
 
-/** The last part of a folder as typed (`~\GitHub\cockpit` → `cockpit`); the home folder is "Home". */
+/** The last part of a folder as typed (`~\GitHub\vidar` → `vidar`); the home folder is "Home". */
 /** The folder's last part ("Home" for the home folder), as a chip shows it. */
 export function shortFolder(folder: string): string {
   const trimmed = folder.trim().replace(/[\\/]+$/, "");

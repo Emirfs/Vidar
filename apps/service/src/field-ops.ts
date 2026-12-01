@@ -24,7 +24,7 @@ import {
   WorkOrder,
   type WorkOrderDraft,
   type WorkOrderStatus,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { EspDeviceRow, ServiceDatabase } from "./db.ts";
 import type { FieldManager } from "./field.ts";
 import { BY_SERVICE } from "./field.ts";
@@ -149,7 +149,7 @@ export class FieldOps {
       id,
       title: `Work order: ${order.title}`,
       description: this.#cardText(order),
-      ...(model ? { engine: "cockpit" as const, model } : { engine: "claude" as const }),
+      ...(model ? { engine: "vidar" as const, model } : { engine: "claude" as const }),
       status: CARD_STATUS[order.status],
       priority: "high",
       labels: ["work order"],

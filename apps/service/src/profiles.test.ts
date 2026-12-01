@@ -10,8 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AssistantMessage, CallRequest } from "@cockpit/llm";
-import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
+import type { AssistantMessage, CallRequest } from "@vidar/llm";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
@@ -24,18 +24,18 @@ let calls: CallRequest[];
 let script: AssistantMessage[];
 
 function profile(root: string, file: string, text: string): void {
-  mkdirSync(join(root, ".cockpit", "agents"), { recursive: true });
-  writeFileSync(join(root, ".cockpit", "agents", file), text);
+  mkdirSync(join(root, ".vidar", "agents"), { recursive: true });
+  writeFileSync(join(root, ".vidar", "agents", file), text);
 }
 
 beforeEach(() => {
-  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "cockpit-profiles-")));
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "vidar-profiles-")));
   folder = join(dir, "work");
   mkdirSync(folder);
   db = openDatabase(":memory:");
   calls = [];
   script = [];
-  service = startTestService(db, dir, { calls, script }, { cockpitEngine: true }).service;
+  service = startTestService(db, dir, { calls, script }, { vidarEngine: true }).service;
 });
 
 afterEach(async () => {
@@ -61,20 +61,20 @@ test("agent_profiles_list answers the asking client with the folder's and the us
   const answer = await c.next("agent_profiles");
   expect(answer.cwd).toBe(folder);
   expect(answer.profiles).toEqual([
-    { name: "mine", source: "user", path: join(dir, ".cockpit", "agents", "mine.md"), instructions: "Mine." },
+    { name: "mine", source: "user", path: join(dir, ".vidar", "agents", "mine.md"), instructions: "Mine." },
     {
       name: "reviewer",
       description: "Reviews",
       approvals: "write",
       source: "project",
-      path: join(folder, ".cockpit", "agents", "reviewer.md"),
+      path: join(folder, ".vidar", "agents", "reviewer.md"),
       instructions: "Secret instructions.",
     },
   ]);
   expect(answer.tools).toContain("read");
   expect(answer.tools).toContain("memory");
   expect(answer.problems).toEqual([
-    { path: join(dir, ".cockpit", "agents", "broken.md"), error: expect.stringContaining("approvals") },
+    { path: join(dir, ".vidar", "agents", "broken.md"), error: expect.stringContaining("approvals") },
   ]);
 
   // Without a folder: home, where only the user's profiles are.
@@ -85,7 +85,7 @@ test("agent_profiles_list answers the asking client with the folder's and the us
 
 test("the owner saves, renames and deletes profiles from the app, and a saved one reaches the model", async () => {
   const c = await client();
-  const agents = join(dir, ".cockpit", "agents");
+  const agents = join(dir, ".vidar", "agents");
 
   expect(
     await c.request({
@@ -167,7 +167,7 @@ test("the owner saves, renames and deletes profiles from the app, and a saved on
     join(agents, "x.md"),
     join(agents, "reviewer.md"),
   ]);
-  expect(existsSync(join(dir, ".cockpit", "x.md"))).toBe(false);
+  expect(existsSync(join(dir, ".vidar", "x.md"))).toBe(false);
 
   expect(await c.request({ type: "agent_profile_delete", scope: "user", name: "reviewer" })).toMatchObject({
     ok: true,
@@ -217,7 +217,7 @@ test("a folder's profile is saved in that folder and hides the user's of the sam
   expect(listed.profiles.map((p) => [p.name, p.source, p.instructions])).toEqual([
     ["helper", "project", "The folder's."],
   ]);
-  expect(existsSync(join(folder, ".cockpit", "agents", "helper.md"))).toBe(true);
+  expect(existsSync(join(folder, ".vidar", "agents", "helper.md"))).toBe(true);
   c.close();
 });
 
@@ -279,7 +279,7 @@ test("a chat whose folder was deleted still takes messages without a profile", a
   c.close();
 });
 
-test("a cockpit run starts on a profile from its folder; other engines and unknown names are refused", async () => {
+test("a Vidar run starts on a profile from its folder; other engines and unknown names are refused", async () => {
   profile(folder, "reviewer.md", "---\napprovals: write\n---\nReview, do not edit.");
   const c = await client();
   const controls = { approvals: "write", profile: "reviewer" } as const;
@@ -288,12 +288,12 @@ test("a cockpit run starts on a profile from its folder; other engines and unkno
     await c.request({ type: "run_start", engine: "claude", cwd: folder, prompt: "go", controls }),
   ).toMatchObject({
     ok: false,
-    error: "Approvals, thinking and agent profiles work only with cockpit's engine.",
+    error: "Approvals, thinking and agent profiles work only with Vidar's engine.",
   });
   expect(
     await c.request({
       type: "run_start",
-      engine: "cockpit",
+      engine: "vidar",
       model: "fake/echo-1",
       cwd: folder,
       prompt: "go",
@@ -305,7 +305,7 @@ test("a cockpit run starts on a profile from its folder; other engines and unkno
   const runId = (
     await c.request({
       type: "run_start",
-      engine: "cockpit",
+      engine: "vidar",
       model: "fake/echo-1",
       cwd: folder,
       prompt: "go",
@@ -317,13 +317,13 @@ test("a cockpit run starts on a profile from its folder; other engines and unkno
   c.close();
 });
 
-test("a cockpit run switches model mid-conversation and shows how full its context is", async () => {
+test("a Vidar run switches model mid-conversation and shows how full its context is", async () => {
   const c = await client();
   const runId =
     (
       await c.request({
         type: "run_start",
-        engine: "cockpit",
+        engine: "vidar",
         model: "fake/echo-1",
         cwd: folder,
         prompt: "hi",
@@ -357,7 +357,7 @@ test("a cockpit run switches model mid-conversation and shows how full its conte
 test("a run message's YOLO controls run a write unasked, and later messages without controls keep them", async () => {
   const c = await client();
   const runId = (
-    await c.request({ type: "run_start", engine: "cockpit", model: "fake/echo-1", cwd: folder, prompt: "hi" })
+    await c.request({ type: "run_start", engine: "vidar", model: "fake/echo-1", cwd: folder, prompt: "hi" })
   ).createdId;
   await c.next("state", (s) => s.state.runs.find((r) => r.id === runId)?.status === "idle");
 

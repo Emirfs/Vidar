@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AssistantMessage, CallRequest } from "@cockpit/llm";
-import { type AccountView, DEFAULT_PREFERENCES, OWNER_USER_ID } from "@cockpit/protocol";
+import type { AssistantMessage, CallRequest } from "@vidar/llm";
+import { type AccountView, DEFAULT_PREFERENCES, OWNER_USER_ID } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
@@ -14,7 +14,7 @@ let service: RunningService;
 const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-team-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-team-"));
   db = openDatabase(":memory:");
   service = startTestService(db, dir, model).service;
 });
@@ -218,7 +218,7 @@ test("the board is shared: anyone sees every task, only its creator and assignee
     id: "t1",
     title: "Write the notes",
     description: "",
-    engine: "cockpit",
+    engine: "vidar",
     model: "fake/echo-1",
     status: "todo",
     priority: "normal",
@@ -256,7 +256,7 @@ test("viewers change nothing, members manage no team, and team changes come only
   const viewerRefusal = { ok: false, error: "Viewers can look at the workspace but not change it." };
   for (const request of [
     { type: "chat_create", model: "fake/echo-1", text: "hi" },
-    { type: "run_start", engine: "cockpit", prompt: "x" },
+    { type: "run_start", engine: "vidar", prompt: "x" },
     {
       type: "task_set",
       task: {
@@ -310,11 +310,11 @@ test("viewers change nothing, members manage no team, and team changes come only
   expect(phone.state.team.me.role).toBe("owner");
   expect(await phone.client.request({ type: "team_invite", name: "Eve", role: "member" })).toMatchObject({
     ok: false,
-    error: "The team is managed only from the computer cockpit runs on.",
+    error: "The team is managed only from the computer Vidar runs on.",
   });
   expect(await phone.client.request({ type: "worker_pair" })).toMatchObject({
     ok: false,
-    error: "Workers are managed only from the computer cockpit runs on.",
+    error: "Workers are managed only from the computer Vidar runs on.",
   });
   expect(await phone.client.request({ type: "project_add", path: dir })).toMatchObject({ ok: true });
 
@@ -457,7 +457,7 @@ test("project rooms deliver only to chosen members, and removal revokes access a
     id: "room-task",
     title: "Ship it",
     description: "",
-    engine: "cockpit",
+    engine: "vidar",
     model: "fake/echo-1",
     status: "todo",
     priority: "normal",
@@ -700,6 +700,6 @@ test("the status bar command is set only by the owner, from this computer", asyn
   const phone = await device(OWNER_USER_ID, "Owner's phone");
   expect(await phone.client.request(set)).toMatchObject({
     ok: false,
-    error: "The status bar command is set only from the computer cockpit runs on.",
+    error: "The status bar command is set only from the computer Vidar runs on.",
   });
 });

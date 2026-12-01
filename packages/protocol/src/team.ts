@@ -1,5 +1,5 @@
 /**
- * Team mode: the people who use one cockpit. The computer's owner is the user `owner`; everyone else is
+ * Team mode: the people who use one Vidar. The computer's owner is the user `owner`; everyone else is
  * invited with a one-time pairing code bound to a new user and a role. Devices belong to a user, and the
  * service decides every request by the role of the user behind the connection (ADR 0015).
  */
@@ -38,7 +38,7 @@ export const TeamView = z.object({
   /** Bumped whenever the team memory pool changes; clients ask again with `pool_list`. Carries no content. */
   poolRevision: z.number().int().nonnegative().optional(),
   /**
-   * Engines members may use with this computer's own logins (Claude Code, omp). cockpit's own engine is
+   * Engines members may use with this computer's own logins (Claude Code, omp). Vidar's own engine is
    * shared per account instead (`AccountView.shared`).
    */
   sharedEngines: z.array(EngineId),

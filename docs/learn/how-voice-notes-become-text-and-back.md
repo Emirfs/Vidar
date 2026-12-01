@@ -1,7 +1,7 @@
 # How do voice notes become text and back?
 
-You can talk to cockpit instead of typing: send a voice note on Telegram or WhatsApp, or press the mic in a
-chat. cockpit can also answer with a voice. All of it runs on this computer, for free; nothing goes to a
+You can talk to Vidar instead of typing: send a voice note on Telegram or WhatsApp, or press the mic in a
+chat. Vidar can also answer with a voice. All of it runs on this computer, for free; nothing goes to a
 speech service in the cloud.
 
 ## 1. Three programs
@@ -34,7 +34,7 @@ core.
 The gateway downloads the note (Telegram's `getFile`, WhatsApp's media download) and `Gateway.voice`
 (`apps/service/src/gateway.ts`) transcribes it, sends back a short "Heard: …" so you can see what it
 understood, and then handles the text exactly as if you had typed it. So a spoken "1" answers an approval on
-WhatsApp, and a spoken question goes to cockpit's agent.
+WhatsApp, and a spoken question goes to Vidar's agent.
 
 ## 4. Text to speech
 `synthesize` (`packages/voice/src/speech.ts`) writes the text into a small JSON file and starts Windows
@@ -52,5 +52,5 @@ kbit/s tuned for speech, about 4 KB per second.
 - **Voice replies** on a gateway: with its switch on, an answer to your message also comes as a voice note.
 
 ## Try it
-Gateways › Voice: pick a model, press **Download**, then **Test: speak, then transcribe**. cockpit speaks a
+Gateways › Voice: pick a model, press **Download**, then **Test: speak, then transcribe**. Vidar speaks a
 sentence with Windows' voice and whisper writes down what it heard. Then send a voice note from your phone.

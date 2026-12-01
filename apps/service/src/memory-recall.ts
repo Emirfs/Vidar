@@ -1,4 +1,4 @@
-import type { MemoryEntry } from "@cockpit/protocol";
+import type { MemoryEntry } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 
 /** Called only for authenticated interactive chat input, never for gateway or scheduled messages. */

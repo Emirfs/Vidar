@@ -15,7 +15,7 @@ import {
   type PendingApproval,
   type PendingQuestion,
   type RunStatus,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ChatManager } from "./chats.ts";
 import { errorText } from "./gateway.ts";
 import { RequestError } from "./runs.ts";

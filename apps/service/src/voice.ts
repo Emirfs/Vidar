@@ -4,8 +4,8 @@
  * free and stay on this machine; what they need is found on PATH or downloaded into `<data>/voice` on first
  * use (`packages/voice`). The chosen model and voice are a JSON row in `gateways` (id `voice`).
  */
-import { excerpt } from "@cockpit/gateways";
-import type { VoiceView, WhisperModel } from "@cockpit/protocol";
+import { excerpt } from "@vidar/gateways";
+import type { VoiceView, WhisperModel } from "@vidar/protocol";
 import {
   listVoices,
   type SystemVoice,
@@ -15,7 +15,7 @@ import {
   toVoiceNote,
   transcribe,
   VoiceError,
-} from "@cockpit/voice";
+} from "@vidar/voice";
 import type { ServiceDatabase } from "./db.ts";
 import { errorText } from "./gateway.ts";
 import { RequestError } from "./runs.ts";
@@ -26,7 +26,7 @@ const SPEAK_CHARS = 2_000;
 /** Progress frames at most this often while something downloads. */
 const PROGRESS_INTERVAL_MS = 300;
 /** What "Test" says and expects to hear back. */
-export const TEST_SENTENCE = "cockpit can hear voice notes and answer with its own voice.";
+export const TEST_SENTENCE = "Vidar can hear voice notes and answer with its own voice.";
 
 interface VoiceSettings {
   model: WhisperModel;

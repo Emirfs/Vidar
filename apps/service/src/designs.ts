@@ -16,7 +16,7 @@ import type {
   DesignSharing,
   DesignSource,
   DesignSummary,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 import type { Actor } from "./team.ts";
 

@@ -4,7 +4,7 @@
  * other Markdown files open them in a new tab, web links open in the browser, `#anchors` scroll. "Save as
  * PDF" prints the document alone (`printMarkdown`).
  */
-import type { Ack } from "@cockpit/protocol";
+import type { Ack } from "@vidar/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import { resolveDocPath } from "./docPath.ts";
@@ -17,7 +17,7 @@ import { folderLabel, useAction } from "./ui.tsx";
 type Doc = NonNullable<Ack["doc"]>;
 
 /** Sent by the "Reload documents" command; every open document reads its file again. */
-const RELOAD_EVENT = "cockpit:reload-docs";
+const RELOAD_EVENT = "vidar:reload-docs";
 
 export const reloadDocs = () => window.dispatchEvent(new Event(RELOAD_EVENT));
 

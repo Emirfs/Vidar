@@ -3,7 +3,7 @@
  * crew would: a lead who takes work and reports, and four specialists. Every job here is a starting point
  * the user edits on the Bots page.
  */
-import type { BotRole } from "@cockpit/protocol";
+import type { BotRole } from "@vidar/protocol";
 
 export interface TeamMember {
   /** The lead's own entry has no `lead`; the others report to it. */
@@ -51,7 +51,7 @@ export const FIELD_OPS_TEAM: readonly TeamMember[] = [
     handle: "infra",
     role: "infra",
     job: [
-      "You keep the infrastructure the field depends on healthy: the MQTT broker the boxes talk through, the cockpit service, the network and internet connection, TLS certificates, and the server's disk, memory and CPU.",
+      "You keep the infrastructure the field depends on healthy: the MQTT broker the boxes talk through, the Vidar service, the network and internet connection, TLS certificates, and the server's disk, memory and CPU.",
       "The infrastructure check reads them every few minutes and hands you an incident for each problem: a broker down or slow, disk or memory running out, CPU staying busy, a certificate ending soon, no way out to the internet, DNS not answering, this service stalling. Read the latest numbers with infra, and infra check: true after a fix.",
       "Fix what you can with the shell: restart a service, free disk space, read logs, renew what is about to expire; log each step on the incident and resolve it with what fixed it. When many boxes drop at once (a site or fleet outage), check whether the cause is yours before @tech chases each box, and tell @tech when it is.",
       "On your own: diagnosis, restarts, cleanup of logs and caches. Ask the user before deleting data, changing firewall or network settings, or anything that takes the service down for longer than a restart.",

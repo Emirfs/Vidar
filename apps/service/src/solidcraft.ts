@@ -8,10 +8,10 @@
  */
 import { existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
-import type { CadView } from "@cockpit/protocol";
+import type { CadView } from "@vidar/protocol";
 import { CAD_HOST_SCRIPT, cadHostPage } from "./cad-host.ts";
 
-/** The SolidCraft release cockpit uses; pinned so an update never changes the editor by itself. */
+/** The SolidCraft release Vidar uses; pinned so an update never changes the editor by itself. */
 export const SOLIDCRAFT_VERSION = "0.52.0";
 
 export interface ReleaseFile {
@@ -47,7 +47,7 @@ export const SOLIDCRAFT_CLI: Partial<Record<string, CliRelease>> = {
 export const CAD_PATH = "/cad/";
 const APP_PREFIX = `${CAD_PATH}app/${SOLIDCRAFT_VERSION}/`;
 /** Written last into the unpacked build: its presence means every check passed. */
-const VERIFIED = ".cockpit-verified";
+const VERIFIED = ".vidar-verified";
 
 export interface SolidCraftOptions {
   /** `<data>/solidcraft`. */

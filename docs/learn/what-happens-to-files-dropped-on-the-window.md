@@ -1,6 +1,6 @@
 # What happens to files dropped on the window?
 
-Drag files from Explorer onto cockpit's window. What they become depends on what they are and where they
+Drag files from Explorer onto Vidar's window. What they become depends on what they are and where they
 land (`planDrop` in `apps/desktop/src/dropRoute.ts`):
 
 | Dropped on | CAD file (STEP, IGES, STL, KiCad, `.sc`) | Any other file or folder |
@@ -14,7 +14,7 @@ While the files hover, the window says which of the two will happen.
 path: the service reads the file, not the page. So `FileDrop.tsx` catches file drags on the window before
 anything else (capture phase; internal drags such as board cards carry no files and pass untouched),
 remembers the message box under the drop (`composerIn` in `Composer.tsx`), and hands the `File`s to the
-desktop shell with `chrome.webview.postMessageWithAdditionalObjects("cockpit:files-dropped", files)`.
+desktop shell with `chrome.webview.postMessageWithAdditionalObjects("vidar:files-dropped", files)`.
 `accept_dropped_files` in `src-tauri/src/lib.rs` reads each file's path from WebView2 and sends the
 existing ones back to the page as a `files-dropped` event (`onDroppedFiles` in `desktop.ts`). See "How
 the Markdown reader opens a file" for why the message has to be a string.

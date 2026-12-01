@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import type { BotRole, Task } from "@cockpit/protocol";
+import type { BotRole, Task } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { BY_USER, FieldManager } from "./field.ts";
 import { FieldOps, STOCK_RULE } from "./field-ops.ts";

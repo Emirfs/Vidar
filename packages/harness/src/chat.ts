@@ -1,9 +1,9 @@
 /**
- * Chats run cockpit's agent loop (engine.ts) in the chat's folder, with every tool a run has. The service
+ * Chats run Vidar's agent loop (engine.ts) in the chat's folder, with every tool a run has. The service
  * stores what the loop reports; a chat's session starts from those stored rows (`toModelMessages`), so a
  * chat goes on after the service restarted.
  */
-import type { Llm } from "@cockpit/llm";
+import type { Llm } from "@vidar/llm";
 import type { AgentAccess } from "./agents.ts";
 import type { ContextArchive } from "./archive.ts";
 import type { BotAccess } from "./bots.ts";

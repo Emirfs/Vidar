@@ -1,6 +1,6 @@
 /**
- * cockpit's own agent loop, exposed as the `cockpit` engine. The parent owns this file's export shape:
- * `createCockpitEngine(llm, extras?)` returns an `Engine` (see packages/engines/src/types.ts); `startChat`
+ * Vidar's own agent loop, exposed as the `vidar` engine. The parent owns this file's export shape:
+ * `createVidarEngine(llm, extras?)` returns an `Engine` (see packages/engines/src/types.ts); `startChat`
  * runs the same loop for a chat.
  */
 
@@ -19,7 +19,7 @@ export {
   type AgentSink,
   type CompactOutcome,
   type ConversationChange,
-  createCockpitEngine,
+  createVidarEngine,
   type RunExtras,
 } from "./engine.ts";
 export type { FieldAccess } from "./field.ts";

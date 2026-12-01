@@ -7,8 +7,8 @@
  * choices as buttons and edits a growing answer in place; WhatsApp numbers the choices ("1 = Allow, 2 =
  * Deny") and sends the answer once it is done.
  */
-import { type Choices, excerpt, type Messenger, StreamedReply } from "@cockpit/gateways";
-import type { FieldAccess } from "@cockpit/harness";
+import { type Choices, excerpt, type Messenger, StreamedReply } from "@vidar/gateways";
+import type { FieldAccess } from "@vidar/harness";
 import {
   type ChatMessage,
   type GatewayNotify,
@@ -17,7 +17,7 @@ import {
   isBusy,
   type RunEvent,
   type RunStatus,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ChatManager } from "./chats.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { money } from "./inbox.ts";
@@ -77,7 +77,7 @@ export const COMMANDS = [
   { command: "status", description: "Service, working runs and chats, today's spend" },
   { command: "runs", description: "Runs and chats on a turn, with their ids" },
   { command: "stop", description: "Stop the turn of a run or a chat: /stop <id>" },
-  { command: "ask", description: "Write to cockpit's agent: /ask <text>" },
+  { command: "ask", description: "Write to Vidar's agent: /ask <text>" },
   { command: "new", description: "Start a new chat with the next message" },
   { command: "bots", description: "Your bots and what they are doing; write to one as @handle <text>" },
   { command: "feedback", description: "Teach a bot a rule: /feedback @handle <rule>" },
@@ -91,13 +91,13 @@ export const COMMANDS = [
   { command: "notices", description: "Customer notices waiting for you" },
   { command: "approve", description: "Approve a customer notice and get its send link: /approve <id>" },
   { command: "reject", description: "Reject a customer notice: /reject <id> [why]" },
-  { command: "help", description: "What cockpit can do here" },
+  { command: "help", description: "What Vidar can do here" },
 ] as const;
 
 /** What `/help` and pairing say, for a gateway called `name`. */
 export function helpText(name: string): string {
   return [
-    `cockpit on ${name}. Write any message, or send a voice note, to talk to cockpit's agent (the same tools and approvals as in the app).`,
+    `Vidar on ${name}. Write any message, or send a voice note, to talk to Vidar's agent (the same tools and approvals as in the app).`,
     "Start a message with @handle to give it to one of your bots, e.g. @lead check the field boxes, or ask your lead about the field: @lead why did the AC box go offline yesterday?",
     "",
     ...COMMANDS.map((c) => `/${c.command}: ${c.description}`),
@@ -106,7 +106,7 @@ export function helpText(name: string): string {
 
 /** The gateway's settings every platform keeps in its `gateways` row. */
 export interface GatewaySettings {
-  /** The cockpit chat that messages from the gateway go to. */
+  /** The Vidar chat that messages from the gateway go to. */
   chatId?: string;
   notify: GatewayNotify;
   voiceReplies: boolean;
@@ -352,7 +352,7 @@ export class Gateway {
     const messenger = this.#options.messenger();
     if (!messenger) throw new RequestError(`Pair a ${this.#options.name} chat first.`);
     try {
-      await messenger.send(`Test message from cockpit: notifications reach this chat.`);
+      await messenger.send(`Test message from Vidar: notifications reach this chat.`);
     } catch (error) {
       throw new RequestError(messenger.redact(errorText(error)));
     }
@@ -586,7 +586,7 @@ export class Gateway {
         );
         return;
       default:
-        await this.send("Unknown command. /help lists what cockpit can do here.");
+        await this.send("Unknown command. /help lists what Vidar can do here.");
     }
   }
 
@@ -824,14 +824,14 @@ export class Gateway {
     const answer = this.#services.chats.answersAfter(chatId, waiting.afterSeq).trim();
     void this.send(
       status === "failed"
-        ? `@${waiting.handle} could not finish: its turn failed. Open it in cockpit to see why.`
+        ? `@${waiting.handle} could not finish: its turn failed. Open it in Vidar to see why.`
         : `@${waiting.handle}: ${excerpt(answer || "(No answer.)", ANSWER_CHARS)}`,
     );
   }
 
   #botsText(): string {
     const list = this.#services.bots?.list() ?? [];
-    if (list.length === 0) return "No bots yet. Add them on the Bots page in cockpit.";
+    if (list.length === 0) return "No bots yet. Add them on the Bots page in Vidar.";
     return [
       "Your bots (write to one as @handle <text>):",
       ...list.map(
@@ -919,7 +919,7 @@ export class Gateway {
         parsed[2]?.trim(),
       );
       if (command === "reject") return `The notice to ${notice.to} is rejected; its bot is told.`;
-      // cockpit never writes to the customer itself: the owner sends it from their own app.
+      // Vidar never writes to the customer itself: the owner sends it from their own app.
       return [
         `Approved. Send it to ${notice.to} yourself${notice.link ? ` from this link:\n${notice.link}` : ":"}`,
         "",
@@ -942,7 +942,7 @@ export class Gateway {
     return `@${bot.handle} will follow that from now on.`;
   }
 
-  /** Sends text to the gateway's chat (a cockpit chat), and answers with what the agent says. */
+  /** Sends text to the gateway's chat (a Vidar chat), and answers with what the agent says. */
   async #converse(text: string): Promise<void> {
     const messenger = this.#options.messenger();
     if (!messenger) return;
@@ -990,7 +990,7 @@ export class Gateway {
         const source = (settings.chatId ? db.getChat(settings.chatId) : undefined) ?? db.listChats(1)[0];
         if (!source) {
           await stream.reply.finish(
-            "No model to use yet: start one chat in cockpit first, then this chat uses the same model.",
+            "No model to use yet: start one chat in Vidar first, then this chat uses the same model.",
           );
           return;
         }
@@ -1030,7 +1030,7 @@ export class Gateway {
     const spend = ledger.spendToday();
     const next = scheduler.upcoming();
     return [
-      `cockpit service ${version}, up ${duration(Date.now() - startedAt.getTime())}.`,
+      `Vidar service ${version}, up ${duration(Date.now() - startedAt.getTime())}.`,
       `Runs: ${live.length} working${waiting > 0 ? `, ${waiting} waiting for you` : ""}.`,
       `Chats: ${busyChats.length} working${busyChats.some((c) => c.status === "waiting") ? " (some wait for you)" : ""}.`,
       `Today: ${money(spend.billedUsd)} billed, ≈${money(spend.estimatedUsd)} estimated.`,

@@ -2,10 +2,10 @@
  * Reads the claude.ai data export (ADR 0025): the zip from Settings › Privacy › Export data, with
  * `conversations.json` and `projects.json` at its root. Anthropic publishes no schema, so every field is
  * optional here and anything unknown is skipped, never guessed. `users.json` (name, e-mail, phone) is never
- * read. Pure: bytes in, cockpit-shaped conversations out; `chat-imports.ts` stores them.
+ * read. Pure: bytes in, vidar-shaped conversations out; `chat-imports.ts` stores them.
  */
-import { openArchive } from "@cockpit/harness";
-import { ARTIFACT_CHARS, type ArtifactType, type RunEvent } from "@cockpit/protocol";
+import { openArchive } from "@vidar/harness";
+import { ARTIFACT_CHARS, type ArtifactType, type RunEvent } from "@vidar/protocol";
 
 /** A message of an imported conversation, shaped like a stored chat row. */
 export interface ImportedMessage {
@@ -364,7 +364,7 @@ function resultText(content: unknown): string {
   return text.length > TOOL_OUTPUT_CHARS ? `${text.slice(0, TOOL_OUTPUT_CHARS)}…` : text;
 }
 
-/** Claude's artifact MIME types in cockpit's terms. */
+/** Claude's artifact MIME types in Vidar's terms. */
 function artifactType(type: string, language: string): { type: ArtifactType; language?: string } {
   switch (type) {
     case "text/html":
@@ -382,7 +382,7 @@ function artifactType(type: string, language: string): { type: ArtifactType; lan
   }
 }
 
-/** An artifact id cockpit accepts, from Claude's identifier. */
+/** An artifact id Vidar accepts, from Claude's identifier. */
 function artifactId(id: string, taken: number): string {
   const slug = id
     .toLowerCase()

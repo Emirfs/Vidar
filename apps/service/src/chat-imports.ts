@@ -17,7 +17,7 @@ import {
   IMPORT_MAX_BYTES,
   NOTE_TEXT_CHARS,
   NOTE_TITLE_CHARS,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { type ImportedMemory, type ImportedSession, readClaudeCode } from "./claude-code-import.ts";
 import { type ImportedConversation, type ImportedProject, readClaudeExport } from "./claude-export.ts";
 import type { ChatMessageRow, ServiceDatabase } from "./db.ts";
@@ -238,7 +238,7 @@ export class ChatImports {
 
   /**
    * Reads an uploaded export. A dry run only counts; otherwise new conversations become chats, changed ones
-   * are written again (or, when the chat was continued in cockpit since, added beside it), and the upload
+   * are written again (or, when the chat was continued in Vidar since, added beside it), and the upload
    * is dropped.
    */
   claude(
@@ -463,7 +463,7 @@ export class ChatImports {
     let chatId: string;
     const lastSeq = before ? (this.db.listChatMessages(before.target_id).at(-1)?.seq ?? 0) : 0;
     if (before && lastSeq === before.imported_seq) {
-      // Not continued in cockpit: the newer copy replaces the older one in the same chat.
+      // Not continued in Vidar: the newer copy replaces the older one in the same chat.
       chatId = before.target_id;
       this.store.clearMessages(chatId);
       this.store.unindex(chatId);

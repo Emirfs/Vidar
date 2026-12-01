@@ -1,8 +1,8 @@
 # How does a voice call work?
 
-Press **Call** in a chat and talk with cockpit's agent like on the phone: it hears you, works with all its
+Press **Call** in a chat and talk with Vidar's agent like on the phone: it hears you, works with all its
 tools, asks before it changes anything, and answers aloud. Nothing goes to a paid service: whisper writes
-down what you say and Windows speaks the answers, both on the computer that runs cockpit.
+down what you say and Windows speaks the answers, both on the computer that runs Vidar.
 
 ## 1. The microphone, in small pieces
 `CallClient` (`apps/desktop/src/call.ts`) asks for the microphone with echo cancellation on and feeds it to
@@ -51,6 +51,6 @@ service bumps a counter, so sentences it was still speaking for that answer are 
 more of that answer. The next thing you say is answered aloud again.
 
 ## 7. Where it works
-The browser needs HTTPS for the microphone, so on a phone open cockpit through Tailscale or the Cloudflare
+The browser needs HTTPS for the microphone, so on a phone open Vidar through Tailscale or the Cloudflare
 tunnel (see "How does remote access stay safe?"). Speech to text must be downloaded first (Gateways › Voice).
 The call ends when you hang up, when the window closes or disconnects, or when the chat is deleted.

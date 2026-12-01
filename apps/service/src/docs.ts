@@ -4,7 +4,7 @@
  */
 import { readFileSync, realpathSync, type Stats, statSync } from "node:fs";
 import { extname } from "node:path";
-import { type Ack, DOC_ASSET_MAX_BYTES, DOC_MAX_BYTES } from "@cockpit/protocol";
+import { type Ack, DOC_ASSET_MAX_BYTES, DOC_MAX_BYTES } from "@vidar/protocol";
 import { absolutePath } from "./projects.ts";
 import { RequestError } from "./runs.ts";
 

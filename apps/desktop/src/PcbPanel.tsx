@@ -15,7 +15,7 @@ import {
   type DesignDetail,
   type DesignSummary,
   type LibraryPart,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CommentList, useDesignComments } from "./CadComments.tsx";
 import { type AgentStep, HistoryList, StepsStrip } from "./CadPanel.tsx";
@@ -37,7 +37,7 @@ import "./pcb.css";
 const Board3D = lazy(() => import("./Pcb3D.tsx"));
 
 type Tab = "schematic" | "pcb" | "3d" | "sim";
-const TAB_KEY = "cockpit.board.tab";
+const TAB_KEY = "vidar.board.tab";
 
 const TABS: readonly [Tab, string][] = [
   ["schematic", msg("Schematic")],

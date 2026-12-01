@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BoardSource } from "@cockpit/protocol";
+import type { BoardSource } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import {
   digikeySearch,
@@ -85,7 +85,7 @@ test("requests to suppliers say who asks and send nothing else", async () => {
     },
   });
   const headers = seen[0];
-  expect(headers?.get("user-agent")).toContain("cockpit-parts");
+  expect(headers?.get("user-agent")).toContain("vidar-parts");
   expect(headers?.get("cookie")).toBeNull();
   expect(headers?.get("origin")).toBeNull();
   expect(headers?.get("content-type")).toBe("text/plain");

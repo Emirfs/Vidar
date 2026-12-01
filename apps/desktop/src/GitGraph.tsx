@@ -1,4 +1,4 @@
-import type { GitCommitRow } from "@cockpit/protocol";
+import type { GitCommitRow } from "@vidar/protocol";
 import { type KeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type GraphRow, graphRows } from "./GitLanes.ts";
 import { locale, t } from "./i18n.tsx";

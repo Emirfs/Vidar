@@ -1,11 +1,11 @@
 /**
- * Model facts cockpit needs for a call and its bill: which wire protocol serves a model, its limits, and its
+ * Model facts Vidar needs for a call and its bill: which wire protocol serves a model, its limits, and its
  * prices. The rows themselves live in `catalog-data.ts`.
  */
 import { CATALOG_SECTIONS, PRICE_TIERS } from "./catalog-data.ts";
 import type { Usage } from "./messages.ts";
 
-/** The wire protocols cockpit speaks. */
+/** The wire protocols Vidar speaks. */
 export type WireApi =
   | "anthropic-messages"
   | "openai-completions"

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import type { BotRole, DeviceInfo, FirmwareRelease, Incident } from "@cockpit/protocol";
+import type { BotRole, DeviceInfo, FirmwareRelease, Incident } from "@vidar/protocol";
 import { type EspDeviceRow, openDatabase, type ServiceDatabase } from "./db.ts";
 import { BY_USER, FieldManager } from "./field.ts";
 import { FieldScanner } from "./field-scan.ts";

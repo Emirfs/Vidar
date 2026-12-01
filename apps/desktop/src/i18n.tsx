@@ -8,7 +8,7 @@
  * too. The shell remounts everything under it when the language changes (`LanguageScope` in `App.tsx`),
  * which re-renders every text at once.
  */
-import type { Language } from "@cockpit/protocol";
+import type { Language } from "@vidar/protocol";
 import { TR } from "./i18n/tr.ts";
 
 const CATALOGS: Record<Language, Readonly<Record<string, string>>> = { en: {}, tr: TR };
@@ -16,7 +16,7 @@ const CATALOGS: Record<Language, Readonly<Record<string, string>>> = { en: {}, t
 /** BCP 47 tags for dates and numbers. */
 const LOCALES: Record<Language, string> = { en: "en-GB", tr: "tr-TR" };
 
-const STORAGE_KEY = "cockpit.language";
+const STORAGE_KEY = "vidar.language";
 
 function initial(): Language {
   try {

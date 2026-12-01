@@ -4,7 +4,7 @@
  * A pin is `open` until sent to the conversation, `sent` until the agent resolves it.
  */
 import type { Database } from "bun:sqlite";
-import type { UiElement, UiPin, UiTweak } from "@cockpit/protocol";
+import type { UiElement, UiPin, UiTweak } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 
 export const UI_PINS_MIGRATION = `CREATE TABLE ui_pins (
@@ -114,7 +114,7 @@ function elementLines(pin: UiPin, withPage: boolean): string[] {
 /**
  * The message Send to the agent writes: the pins by number, each with its note and what identifies its
  * element, so the agent can find the code behind it; it resolves them with `ui_pins`. Written for the agent,
- * in English like the other prompts cockpit writes.
+ * in English like the other prompts Vidar writes.
  */
 export function fixMessage(pins: readonly UiPin[]): string {
   const pages = [...new Set(pins.map((pin) => pin.page))];

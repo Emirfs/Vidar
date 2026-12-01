@@ -360,7 +360,7 @@ export const SyncIcon = () => (
   </Icon>
 );
 
-/** A tilted square split by a line: Jira, an issue tracker outside cockpit. */
+/** A tilted square split by a line: Jira, an issue tracker outside Vidar. */
 export const JiraIcon = () => (
   <Icon>
     <path d="M8 1.75L14.25 8 8 14.25 1.75 8z" />
@@ -368,7 +368,7 @@ export const JiraIcon = () => (
   </Icon>
 );
 
-/** cockpit's own agent: a dial's needle in a circle, the mark without its frame. */
+/** Vidar's own agent: a dial's needle in a circle, the mark without its frame. */
 /** A bot: a rounded head with an antenna and two eyes. */
 export const BotIcon = () => (
   <Icon>
@@ -404,22 +404,49 @@ export const TerminalIcon = () => (
 );
 
 /**
- * The cockpit mark: a gauge dial with its needle — the product's one drawn object.
+ * The Vidar mark: a gauge dial with its needle — the product's one drawn object.
  * The needle takes the signal hue; the dial is ink.
  */
+/** Vidar's fang V (`docs/brand`), in a 100-unit box: y 0 is the top of the serifs, y 100 the vertex. */
+export const VIDAR_MARK_PATHS = [
+  "M-2 0H35V4.5H-2Z",
+  "M71 0H101V4.5H71Z",
+  "M6.5 4.5H27C26 38 33 68 51.2 100C34 80 15.5 50 6.5 4.5Z",
+  "M82.5 4.5H88.4L52.6 100H49.4Z",
+] as const;
+
+/** The mark alone, in the current text colour. */
 export function Mark({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
-      <rect width="28" height="28" rx="7" fill="var(--primary)" />
-      <path
-        d="M7 18a7 7 0 1 1 14 0"
-        fill="none"
-        stroke="var(--on-primary)"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-      <path d="M14 18l4.5-5.5" stroke="var(--signal)" strokeWidth="2.25" strokeLinecap="round" />
-      <circle cx="14" cy="18" r="1.75" fill="var(--on-primary)" />
+    <svg width={size} height={size} viewBox="-3 -2 104 104" fill="currentColor" aria-hidden="true">
+      {VIDAR_MARK_PATHS.map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
+  );
+}
+
+/** `IDAR` outlined from Cinzel 600, placed after the mark as the wordmark's construction says. */
+const IDAR_PATH =
+  "M127.5 0L127.5 70L115.3 70L115.3 0L127.5 0ZM115.6 62.7L115.6 70L107.6 70L107.6 69Q107.6 69 108.25 69Q108.9 69 108.9 69Q111.5 69 113.35 67.15Q115.2 65.3 115.3 62.7L115.6 62.7ZM115.6 7.3L115.3 7.3Q115.2 4.7 113.35 2.85Q111.5 1 108.9 1Q108.9 1 108.25 1Q107.6 1 107.6 1L107.6 0L115.6 0L115.6 7.3ZM127.2 62.7L127.5 62.7Q127.6 65.3 129.45 67.15Q131.3 69 133.9 69Q133.9 69 134.5 69Q135.1 69 135.2 69L135.2 70L127.2 70L127.2 62.7ZM127.2 7.3L127.2 0L135.2 0L135.2 1Q135.1 1 134.5 1Q133.9 1 133.9 1Q131.3 1 129.45 2.85Q127.6 4.7 127.5 7.3L127.2 7.3ZM210.1 0Q221.5 0 229.95 4.25Q238.4 8.5 243 16.4Q247.6 24.3 247.6 35Q247.6 45.7 243 53.55Q238.4 61.4 229.95 65.7Q221.5 70 210.1 70L187.1 70L187 66.2Q188.9 66.2 191.75 66.2Q194.6 66.2 197.65 66.2Q200.7 66.2 203.35 66.2Q206 66.2 207.65 66.2Q209.3 66.2 209.3 66.2Q217 66.2 222.55 62.35Q228.1 58.5 231.2 51.5Q234.3 44.5 234.3 35Q234.3 25.5 231.2 18.5Q228.1 11.5 222.5 7.65Q216.9 3.8 209.3 3.8Q209.3 3.8 207.55 3.8Q205.8 3.8 203.05 3.8Q200.3 3.8 197.1 3.8Q193.9 3.8 190.95 3.8Q188 3.8 186 3.8L186 0L210.1 0ZM194.5 0L194.5 70L182.3 70L182.3 0L194.5 0ZM182.6 62.7L182.6 70L174.6 70L174.6 69Q174.6 69 175.25 69Q175.9 69 175.9 69Q178.5 69 180.35 67.15Q182.2 65.3 182.3 62.7L182.6 62.7ZM182.6 7.3L182.3 7.3Q182.3 4.7 180.4 2.85Q178.5 1 175.9 1Q175.9 1 175.3 1Q174.7 1 174.7 1L174.6 0L182.6 0L182.6 7.3ZM317.5 -1.8L349.1 69.4L334.3 69.4L312.8 14.2L317.5 -1.8ZM296 62.7Q295.2 64.7 295.7 66.1Q296.2 67.5 297.4 68.25Q298.6 69 299.8 69L300.7 69L300.7 70L279.7 70L279.7 69Q279.7 69 280.15 69Q280.6 69 280.6 69Q282.9 69 285.35 67.55Q287.8 66.1 289.4 62.7L296 62.7ZM317.5 -1.8L318 8.7L293.1 69.7L286.3 69.7L312.1 10.4Q312.3 10 312.95 8.45Q313.6 6.9 314.45 4.9Q315.3 2.9 315.9 1.05Q316.5 -0.8 316.6 -1.8L317.5 -1.8ZM329.2 45L329.2 48.8L299.1 48.8L299.1 45L329.2 45ZM331.7 62.7L346.1 62.7Q347.7 66.1 350.15 67.55Q352.6 69 354.9 69Q354.9 69 355.3 69Q355.7 69 355.7 69L355.7 70L327 70L327 69L327.9 69Q329.8 69 331.3 67.35Q332.8 65.7 331.7 62.7ZM407 0L420.3 0Q424.8 0 428.85 1.1Q432.9 2.2 436 4.5Q439.1 6.8 440.85 10.35Q442.6 13.9 442.6 18.8Q442.6 23.2 440.7 27.5Q438.8 31.8 435.1 34.65Q431.4 37.5 426 37.9Q428.7 38.8 431.15 41.25Q433.6 43.7 435.2 46.1Q435.3 46.2 436.45 47.95Q437.6 49.7 439.3 52.2Q441 54.7 442.85 57.2Q444.7 59.7 446.1 61.4Q448.3 64 450.15 65.65Q452 67.3 454.1 68.15Q456.2 69 458.9 69L458.9 70L450.6 70Q445.4 70 441.35 68.9Q437.3 67.8 434.3 65.6Q431.3 63.4 429.1 60.1Q428.5 59.2 427.4 57.35Q426.3 55.5 425 53.2Q423.7 50.9 422.45 48.75Q421.2 46.6 420.35 44.9Q419.5 43.2 419.2 42.5Q417.6 39.6 415.7 37.8Q413.8 36 411.6 35.8L411.6 34.8Q411.8 34.8 412.9 34.85Q414 34.9 415.4 34.8Q418.1 34.7 420.85 33.8Q423.6 32.9 425.8 30.45Q428 28 429 23.6Q429.2 22.7 429.4 21.3Q429.6 19.9 429.5 18.4Q429.2 11.4 425.9 7.8Q422.6 4.2 417.5 4Q415.6 3.9 413.5 3.95Q411.4 4 409.85 4Q408.3 4 408 4Q408 3.9 407.75 2.9Q407.5 1.9 407.25 0.95Q407 0 407 0ZM408.3 0L408.3 70L396.1 70L396.1 0L408.3 0ZM396.4 62.7L396.4 70L388.4 70L388.4 69Q388.5 69 389.05 69Q389.6 69 389.7 69Q392.3 69 394.15 67.15Q396 65.3 396.1 62.7L396.4 62.7ZM396.4 7.3L396.1 7.3Q396 4.7 394.15 2.85Q392.3 1 389.7 1Q389.6 1 389.05 1Q388.5 1 388.4 1L388.4 0L396.4 0L396.4 7.3ZM408 62.7L408.3 62.7Q408.3 65.3 410.2 67.15Q412.1 69 414.7 69Q414.8 69 415.35 69Q415.9 69 415.9 69L415.9 70L408 70L408 62.7Z";
+
+/** The wordmark: the mark as the V of `VIDAR` in Cinzel, in the current text colour. */
+export function Wordmark({ height = 16, title = "Vidar" }: { height?: number; title?: string }) {
+  return (
+    <svg
+      height={height}
+      width={(height * 458) / 75}
+      viewBox="0 -3 458 75"
+      fill="currentColor"
+      role="img"
+      aria-label={title}
+    >
+      <g transform="scale(.7) translate(3 0)">
+        {VIDAR_MARK_PATHS.map((d) => (
+          <path key={d} d={d} />
+        ))}
+      </g>
+      <path d={IDAR_PATH} />
     </svg>
   );
 }

@@ -14,7 +14,7 @@ import {
   type QueueMode,
   type QuickAction,
   type ThinkingEffort,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { msg, t } from "./i18n.tsx";
 import {
@@ -40,9 +40,9 @@ import { useAction } from "./ui.tsx";
 import { useRecorder } from "./voice.ts";
 
 /** The model the last chat was started or continued with, offered first for a new chat. */
-export const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
-const APPROVALS_KEY = "cockpit.chatApprovals";
-const THINKING_KEY = "cockpit.chatThinking";
+export const LAST_CHAT_MODEL_KEY = "vidar.lastChatModel";
+const APPROVALS_KEY = "vidar.chatApprovals";
+const THINKING_KEY = "vidar.chatThinking";
 const THINKING_LABEL: Record<ThinkingEffort, string> = {
   low: msg("Low"),
   medium: msg("Medium"),
@@ -265,7 +265,7 @@ function AccountPicker({
   );
 }
 
-/** Per-turn controls of a chat or a cockpit run; the choice is remembered for the next turns on this device. */
+/** Per-turn controls of a chat or a Vidar run; the choice is remembered for the next turns on this device. */
 export function ControlPickers({
   levels,
   thinking,
@@ -462,7 +462,7 @@ export function Composer({
   onSent?: (ack: Ack) => void;
   /** Starts a call with the agent (chats only). */
   onCall?: () => void;
-  /** Thinking and approval choices for the next turn (chats and cockpit's runs). */
+  /** Thinking and approval choices for the next turn (chats and Vidar's runs). */
   withControls?: boolean;
   /**
    * Shows the conversation's usage under the box: context fill and the plan's 5-hour and weekly windows.
@@ -470,7 +470,7 @@ export function Composer({
    */
   usage?: { contextTokens?: number; contextBreakdown?: ContextBreakdown; model?: string; provider?: string };
   /**
-   * The conversation's commands as buttons (chats and cockpit's runs): compact its context, clear it,
+   * The conversation's commands as buttons (chats and Vidar's runs): compact its context, clear it,
    * start a new conversation like it.
    * Typing /compact, /clear or /new alone in the box does the same.
    */

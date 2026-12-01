@@ -3,7 +3,7 @@
  * with money spent (billed) and API-price estimates (subscriptions, other engines' logs) kept apart.
  * Daily budgets live here too.
  */
-import type { Budget, BudgetView, LedgerRow, LedgerSource, WorkspaceState } from "@cockpit/protocol";
+import type { Budget, BudgetView, LedgerRow, LedgerSource, WorkspaceState } from "@vidar/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { locale, msg, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
@@ -21,7 +21,7 @@ const GROUPS = {
 type Group = keyof typeof GROUPS;
 
 export const SOURCE_LABEL: Record<LedgerSource, string> = {
-  cockpit: msg("cockpit agent"),
+  vidar: msg("Vidar agent"),
   chat: msg("Chats"),
   memory: msg("Memory selection"),
   consult: msg("Consultations answered"),
@@ -422,7 +422,7 @@ export function SpendPage() {
         )}
         <p className="field-hint">
           {t(
-            "Claude Code and omp are read from their own session logs{time}; runs cockpit starts with them are counted there.",
+            "Claude Code and omp are read from their own session logs{time}; runs Vidar starts with them are counted there.",
             {
               time: report?.importedAt
                 ? t(", last at {time}", { time: new Date(report.importedAt).toLocaleTimeString(locale()) })
@@ -449,7 +449,7 @@ export function SpendPage() {
         <BudgetForm />
         <p className="field-hint">
           {t(
-            "Budgets count billed dollars of the local day. They warn from 80%; stopping and switching apply to cockpit's own agent and chats. Claude Code and omp are only counted.",
+            "Budgets count billed dollars of the local day. They warn from 80%; stopping and switching apply to Vidar's own agent and chats. Claude Code and omp are only counted.",
           )}
         </p>
       </section>

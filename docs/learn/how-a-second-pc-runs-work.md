@@ -1,12 +1,12 @@
 # How does a second PC run work?
 
-Two cockpit services, one on each computer. The main one is where you look; the second one (the *worker*)
+Two Vidar services, one on each computer. The main one is where you look; the second one (the *worker*)
 runs agents for it.
 
 ## Joining
 
 1. On the main computer, Team › Machines › "Add a second PC" sends `worker_pair`. `Machines.openPairing`
-   opens a one-time code and shows the command `bun run cockpit worker join <url> <code>`.
+   opens a one-time code and shows the command `bun run vidar worker join <url> <code>`.
 2. On the second PC, that command (`apps/service/src/cli.ts`) connects to the local service and sends
    `worker_join`. `WorkerLink.join` (`worker.ts`) posts the code to `<url>/worker/join`.
 3. The main service's `RemoteAccess` hands it to `Machines.join`, which checks the code and answers with a

@@ -4,10 +4,10 @@ The boxes only work when what is around them works: the MQTT broker they talk th
 computer it runs on, and the way out to the internet. `InfraScanner` (`apps/service/src/infra-health.ts`)
 reads all of that every 10 minutes. It uses cheap, read-only probes and calls no model:
 
-- **Brokers:** for each MQTT broker, whether cockpit is connected and how long a fresh TCP connection to it
+- **Brokers:** for each MQTT broker, whether Vidar is connected and how long a fresh TCP connection to it
   takes.
 - **This computer:**
-  - the free space of the drive holding cockpit's data;
+  - the free space of the drive holding Vidar's data;
   - free memory;
   - how busy the CPU was since the last reading.
 - **Certificates:** the end date of the TLS certificate of each broker on a TLS port, and of any `host:port`

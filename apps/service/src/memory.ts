@@ -6,8 +6,8 @@
  * how many of the query's words (and tags) a card shares, then by use, newest first among equals.
  */
 import { randomUUID } from "node:crypto";
-import type { MemoryAccess, MemoryCard, MemoryFilter, MemoryItem } from "@cockpit/harness";
-import { type MemoryChange, MemoryEntry, MemoryView } from "@cockpit/protocol";
+import type { MemoryAccess, MemoryCard, MemoryFilter, MemoryItem } from "@vidar/harness";
+import { type MemoryChange, MemoryEntry, MemoryView } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 

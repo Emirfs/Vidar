@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ClientMessage } from "@cockpit/protocol";
+import { ClientMessage } from "@vidar/protocol";
 import { changeRepository, type InspectQuery, inspectRepository } from "./repository.ts";
 
 let repo: string;
@@ -22,7 +22,7 @@ const inspect = (query: Partial<InspectQuery> & Pick<InspectQuery, "view">) =>
   inspectRepository(repo, { page: 0, ...query });
 
 beforeAll(() => {
-  repo = mkdtempSync(join(tmpdir(), "cockpit-repo-"));
+  repo = mkdtempSync(join(tmpdir(), "vidar-repo-"));
   git("init", "-q", "-b", "main");
   writeFileSync(join(repo, "app.txt"), "one\ntwo\nthree\n");
   git("add", "app.txt");
@@ -110,7 +110,7 @@ test("paths that could leave the work tree or act as options never reach git", (
 });
 
 test("stage, unstage and commit change the index and HEAD exactly as git would", async () => {
-  const fresh = mkdtempSync(join(tmpdir(), "cockpit-write-"));
+  const fresh = mkdtempSync(join(tmpdir(), "vidar-write-"));
   const run = (...args: string[]) => {
     const result = Bun.spawnSync(["git", "-C", fresh, ...args]);
     if (result.exitCode !== 0) throw new Error(result.stderr.toString());
@@ -154,7 +154,7 @@ test("stage, unstage and commit change the index and HEAD exactly as git would",
 
 /** A new repository with an identity, removed after `body`. */
 async function scratch(body: (dir: string, run: (...args: string[]) => string) => Promise<void>) {
-  const dir = mkdtempSync(join(tmpdir(), "cockpit-scratch-"));
+  const dir = mkdtempSync(join(tmpdir(), "vidar-scratch-"));
   const run = (...args: string[]) => {
     const result = Bun.spawnSync(["git", "-C", dir, ...args]);
     if (result.exitCode !== 0) throw new Error(result.stderr.toString());

@@ -1,6 +1,6 @@
-# How does an artifact preview stay apart from cockpit?
+# How does an artifact preview stay apart from Vidar?
 
-When cockpit's agent makes something you will look at, such as a small web page, a chart, an SVG, a long
+When Vidar's agent makes something you will look at, such as a small web page, a chart, an SVG, a long
 document or a diagram, it calls its `artifact` tool (`packages/harness/src/artifacts.ts`). The tool writes
 nothing to disk. It emits an `artifact` event with an id, a title, a type and the whole content, and the
 service stores that event with the chat or run like any other. Calling the tool again with the same id
@@ -9,7 +9,7 @@ artifact by itself (`Artifacts.tsx`).
 
 Documents, diagrams and code render with the app's own Markdown renderer, so they are just text. A page
 is different: the agent wrote it, it may hold scripts, and the agent may have read a web page that tried
-to steer it. So a page never runs inside cockpit's own document, where a script could reach your chats or
+to steer it. So a page never runs inside Vidar's own document, where a script could reach your chats or
 the service.
 
 Instead the app sends the page to the service with `artifact_preview`. The service keeps it in memory under
@@ -18,7 +18,7 @@ a random 32-character token (`ArtifactPreviews` in `apps/service/src/artifacts.t
 An iframe in the panel loads that address. The response carries its own content security policy:
 
 - `sandbox allow-scripts …` without `allow-same-origin`: the page runs in an opaque origin, so it cannot
-  read cockpit's storage, cookies or the frame around it, and it cannot navigate the app.
+  read Vidar's storage, cookies or the frame around it, and it cannot navigate the app.
 - `connect-src 'none'`, `form-action 'none'`, images only from `data:` and `blob:`: it cannot send what it
   shows anywhere.
 - Scripts only inline or from cdnjs, jsdelivr and unpkg, like Claude's artifacts, so charting libraries

@@ -1,5 +1,5 @@
 /**
- * Machines: a second PC that runs work for this one (ADR 0016). Another cockpit service joins as a worker
+ * Machines: a second PC that runs work for this one (ADR 0016). Another Vidar service joins as a worker
  * with a one-time code, then keeps one WebSocket open to the main service's remote listener (outbound from
  * the worker, so it works through a tunnel). It tells which engines and folders it has, sends a heartbeat,
  * runs the runs the main service forwards, and streams their events back.

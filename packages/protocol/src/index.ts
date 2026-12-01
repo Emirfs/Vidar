@@ -1,5 +1,5 @@
 /**
- * WebSocket messages between the cockpit service and its clients.
+ * WebSocket messages between the Vidar service and its clients.
  * This file is the single source of truth: the service and every client import these schemas,
  * and every frame is parsed with them on arrival.
  */
@@ -204,7 +204,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 60;
+export const PROTOCOL_VERSION = 61;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -328,12 +328,12 @@ export const RunStart = request("run_start", {
   engine: EngineId,
   prompt: z.string().min(1),
   model: z.string().optional(),
-  /** cockpit engine only: a specific account, or omitted for the provider's rotation. */
+  /** Vidar engine only: a specific account, or omitted for the provider's rotation. */
   accountId: z.string().optional(),
   /** A joined worker to run on (owner only); this computer when omitted. `cwd` is then a folder there. */
   machineId: z.string().optional(),
   /**
-   * cockpit engine on this computer only: approvals, thinking and an agent profile (looked up in the run's
+   * Vidar engine on this computer only: approvals, thinking and an agent profile (looked up in the run's
    * folder) for its turns. Kept with the run, so a resumed run and messages without controls keep them.
    */
   controls: ChatControls.optional(),
@@ -344,7 +344,7 @@ export const RunStart = request("run_start", {
  * message saying so. While a turn works it waits in the run's `queued` list: `mode` steer (the default)
  * or follow-up. `controls` replace the run's approvals and thinking from this message on; its profile
  * stays unless `controls.profile` names another. `model` (`provider/modelId`) and `accountId` (empty: the
- * provider's rotation) switch a cockpit run on this computer to another model from this message on, any
+ * provider's rotation) switch a Vidar run on this computer to another model from this message on, any
  * provider's; other engines pick their own model and refuse them.
  */
 export const RunSend = request("run_send", {
@@ -500,9 +500,9 @@ export const ChatCompact = request("chat_compact", { chatId: z.string() });
  * The messages stay visible above a `compacted` event with `cleared`. Only while the chat is idle.
  */
 export const ChatClear = request("chat_clear", { chatId: z.string() });
-/** `chat_compact` for a run of cockpit's own agent on this computer; a released agent wakes at rest first. */
+/** `chat_compact` for a run of Vidar's own agent on this computer; a released agent wakes at rest first. */
 export const RunCompact = request("run_compact", { runId: z.string() });
-/** `chat_clear` for a run of cockpit's own agent on this computer. */
+/** `chat_clear` for a run of Vidar's own agent on this computer. */
 export const RunClear = request("run_clear", { runId: z.string() });
 /** Adds a bot (owner only); it starts off, with its own chat and folder. The ack's `createdId` is its id. */
 export const BotCreate = request("bot_create", { bot: BotDraft });
@@ -1252,9 +1252,9 @@ export const RunSummary = z.object({
   title: z.string(),
   status: RunStatus,
   model: z.string().optional(),
-  /** A cockpit run's `provider/modelId` for the next turns (`run_send` changes it). */
+  /** A Vidar run's `provider/modelId` for the next turns (`run_send` changes it). */
   modelRef: z.string().optional(),
-  /** A cockpit run's chosen account; omitted for the provider's rotation. */
+  /** A Vidar run's chosen account; omitted for the provider's rotation. */
   accountId: z.string().optional(),
   /**
    * Prompt tokens of the agent's latest model call: how full its context is. Omitted until a call was made
@@ -1414,7 +1414,7 @@ export const WorkspaceState = z.object({
   designs: z.array(DesignSummary),
   /** The SolidCraft editor the CAD pane shows: downloaded yet or not. */
   cad: CadView,
-  /** Dev servers started from cockpit (ADR 0026, phase 4); the owner's only. */
+  /** Dev servers started from Vidar (ADR 0026, phase 4); the owner's only. */
   devServers: z.array(DevServerView).optional(),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
@@ -1441,7 +1441,7 @@ export const RunHistoryMessage = z.object({
 
 export const RunRawMessage = z.object({ type: z.literal("run_raw"), runId: z.string(), line: z.string() });
 
-/** Models the cockpit engine can use; sent after `welcome` and whenever accounts change. Kept out of `state` for size. */
+/** Models the Vidar engine can use; sent after `welcome` and whenever accounts change. Kept out of `state` for size. */
 export const ModelsMessage = z.object({ type: z.literal("models"), models: z.array(ModelView) });
 
 /**

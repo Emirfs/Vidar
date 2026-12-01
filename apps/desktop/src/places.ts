@@ -4,7 +4,7 @@
  * `Workspace.tsx`). Texts are English source for `t` (`i18n.tsx`); `msg` only marks them for the catalog
  * check. Conversations, a task, a design, a document and Git show their own content and have no intro.
  */
-import type { PaneView } from "@cockpit/protocol";
+import type { PaneView } from "@vidar/protocol";
 import { msg } from "./i18n.tsx";
 
 export interface Place {
@@ -136,7 +136,7 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
   },
   gateways: {
     label: msg("Telegram & WhatsApp"),
-    hint: msg("Talk to cockpit from your phone"),
+    hint: msg("Talk to Vidar from your phone"),
     about: msg("Connect Telegram or WhatsApp to talk to your agents from your phone. Both are optional."),
   },
   jira: {
@@ -153,13 +153,13 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
   },
   remote: {
     label: msg("Remote access"),
-    hint: msg("Use cockpit from another device"),
-    about: msg("Reach this cockpit from your phone or another computer, and pair those devices."),
+    hint: msg("Use Vidar from another device"),
+    about: msg("Reach this Vidar from your phone or another computer, and pair those devices."),
   },
   team: {
     label: msg("Team"),
-    hint: msg("Who else uses this cockpit"),
-    about: msg("The people who use this cockpit with you, and what each of them may do."),
+    hint: msg("Who else uses this Vidar"),
+    about: msg("The people who use this Vidar with you, and what each of them may do."),
   },
   workspace: {
     label: msg("Workspace"),
@@ -170,7 +170,7 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
     label: msg("Import"),
     hint: msg("Bring your Claude conversations in"),
     about: msg(
-      "Bring the conversations you had in Claude into cockpit, with their dates, artifacts and attached documents. They stay yours and can go on here with any model.",
+      "Bring the conversations you had in Claude into Vidar, with their dates, artifacts and attached documents. They stay yours and can go on here with any model.",
     ),
   },
   appearance: {

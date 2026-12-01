@@ -1,9 +1,9 @@
 /**
  * The app's side of the CAD pane's bridge (ADR 0023). The pane frames the service's `/cad/host`, which
  * frames SolidCraft's editor and relays calls to its `window.solidcraft` API over `postMessage`. Every
- * message carries `cockpitCad: 1`; only messages from that frame's window and the service's origin count.
+ * message carries `vidarCad: 1`; only messages from that frame's window and the service's origin count.
  */
-import type { DesignAnchor, Point3 } from "@cockpit/protocol";
+import type { DesignAnchor, Point3 } from "@vidar/protocol";
 import { t } from "./i18n.tsx";
 
 /** A call to the host page; `op` names what to do (see `apps/service/src/cad-host.ts`). */
@@ -20,7 +20,7 @@ export type CadOp =
 export type CadHostState = "loading" | "ready";
 
 interface HostReply {
-  cockpitCad: 1;
+  vidarCad: 1;
   id?: number;
   ok?: boolean;
   result?: unknown;
@@ -32,7 +32,7 @@ interface HostReply {
 export function hostReply(data: unknown): HostReply | undefined {
   if (typeof data !== "object" || data === null) return undefined;
   const message = data as Record<string, unknown>;
-  if (message.cockpitCad !== 1) return undefined;
+  if (message.vidarCad !== 1) return undefined;
   if (message.event !== undefined && message.event !== "loading" && message.event !== "ready")
     return undefined;
   if (message.id !== undefined && typeof message.id !== "number") return undefined;
@@ -99,7 +99,7 @@ export class CadBridge {
   }
 
   #post(message: Record<string, unknown>): void {
-    this.#frame.contentWindow?.postMessage({ cockpitCad: 1, ...message }, this.#origin);
+    this.#frame.contentWindow?.postMessage({ vidarCad: 1, ...message }, this.#origin);
   }
 
   #receive(event: MessageEvent): void {

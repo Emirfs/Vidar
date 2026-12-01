@@ -1,4 +1,4 @@
-// The desktop shell only hosts the web UI; all state lives in the cockpit service (ADR 0001),
+// The desktop shell only hosts the web UI; all state lives in the Vidar service (ADR 0001),
 // which the UI reaches over WebSocket. Keep Rust code here to window and OS integration.
 
 use std::net::{SocketAddr, TcpStream};
@@ -19,9 +19,13 @@ fn ensure_service() {
         return;
     }
     let Some(app_data) = std::env::var_os("APPDATA") else { return };
-    let launcher = std::path::Path::new(&app_data)
-        .join("Microsoft\\Windows\\Start Menu\\Programs\\Startup\\cockpit-service.vbs");
-    if launcher.exists() {
+    let startup = std::path::Path::new(&app_data).join("Microsoft\\Windows\\Start Menu\\Programs\\Startup");
+    // `cockpit-service.vbs` is the launcher's name from before the product was called Vidar (ADR 0030).
+    let launcher = ["vidar-service.vbs", "cockpit-service.vbs"]
+        .iter()
+        .map(|name| startup.join(name))
+        .find(|path| path.exists());
+    if let Some(launcher) = launcher {
         let _ = std::process::Command::new("wscript.exe").arg(launcher).spawn();
     }
 }
@@ -29,7 +33,25 @@ fn ensure_service() {
 #[cfg(not(windows))]
 fn ensure_service() {}
 
-/// Files the OS asked cockpit to open (a double-clicked `.md`), kept until the UI takes them: the UI may
+/// The app's identifier changed from `dev.emirfs.cockpit` to `dev.emirfs.vidar` (ADR 0030), and the
+/// WebView keeps its storage (the UI's settings in localStorage) in a folder named after the identifier.
+/// Before any window opens, the old folder is renamed to the new one once, when only the old one exists.
+#[cfg(windows)]
+fn move_legacy_webview_data() {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return };
+    let base = std::path::Path::new(&local);
+    let (old, new) = (base.join("dev.emirfs.cockpit"), base.join("dev.emirfs.vidar"));
+    if old.is_dir() && !new.exists() {
+        if let Err(error) = std::fs::rename(&old, &new) {
+            eprintln!("Vidar: could not move {} to {}: {error}", old.display(), new.display());
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn move_legacy_webview_data() {}
+
+/// Files the OS asked Vidar to open (a double-clicked `.md`), kept until the UI takes them: the UI may
 /// still be loading when they arrive.
 #[derive(Default)]
 struct OpenFiles(Mutex<Vec<String>>);
@@ -62,7 +84,7 @@ fn queue_open_files(app: &tauri::AppHandle, files: Vec<String>) {
     let _ = app.emit("open-files", ());
 }
 
-/// A second launch (a file double-clicked while cockpit runs) ends at once; its files go to this window.
+/// A second launch (a file double-clicked while Vidar runs) ends at once; its files go to this window.
 #[cfg(desktop)]
 fn second_instance(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
     use tauri::Manager;
@@ -79,7 +101,7 @@ fn second_instance(app: &tauri::AppHandle, args: Vec<String>, cwd: String) {
 /// other message, and WebView2 then calls no later listener. Tauri reads the string as an IPC call, fails
 /// to parse it and logs one `JSON error` line to the page's console; nothing else happens.
 #[cfg(windows)]
-const FILES_DROPPED: &str = "cockpit:files-dropped";
+const FILES_DROPPED: &str = "vidar:files-dropped";
 
 /// Where the UI is served from; drops are taken only from a page there.
 #[cfg(windows)]
@@ -152,7 +174,7 @@ fn accept_dropped_files(window: &tauri::WebviewWindow) -> tauri::Result<()> {
                 .and_then(|core| core.add_WebMessageReceived(&handler, &mut token))
         };
         if let Err(error) = added {
-            eprintln!("cockpit: dropped files will not be taken: {error}");
+            eprintln!("Vidar: dropped files will not be taken: {error}");
         }
     })
 }
@@ -217,6 +239,7 @@ async fn capture_view() -> Result<tauri::ipc::Response, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    move_legacy_webview_data();
     ensure_service();
     let cwd = std::env::current_dir().unwrap_or_default();
     let launched_with = files_in(std::env::args(), &cwd);
@@ -242,5 +265,5 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running the cockpit desktop app");
+        .expect("error while running the Vidar desktop app");
 }

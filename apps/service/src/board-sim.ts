@@ -4,7 +4,7 @@
  * read as `V5` and `GND` rather than node numbers. Parts SPICE has no model for (a connector, an unknown
  * chip) are left out and said so; common regulators get a simple behavioural model.
  */
-import type { BoardSource, SimulationResult, SimulationSetup, SimulationSignal } from "@cockpit/protocol";
+import type { BoardSource, SimulationResult, SimulationSetup, SimulationSignal } from "@vidar/protocol";
 
 type Item = Record<string, unknown>;
 
@@ -127,7 +127,7 @@ export function buildNetlist(circuit: readonly Item[], source: BoardSource, setu
 
   const sourceProps = new Map(source.elements.map((e) => [String(e.props.name), e.props]));
   const closed = new Set(setup.closed ?? []);
-  const lines: string[] = [`* ${source.elements.length} elements, simulated by cockpit`];
+  const lines: string[] = [`* ${source.elements.length} elements, simulated by Vidar`];
   const models = new Set<string>();
   const parts: Netlist["parts"] = [];
   const pin = (part: string, ...names: string[]) => {

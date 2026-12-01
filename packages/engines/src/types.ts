@@ -1,4 +1,4 @@
-import type { ApprovalDecision, EngineId, QueueMode, RunEvent } from "@cockpit/protocol";
+import type { ApprovalDecision, EngineId, QueueMode, RunEvent } from "@vidar/protocol";
 
 export interface RunStart {
   runId: string;
@@ -8,13 +8,13 @@ export interface RunStart {
   prompt: string;
   /** Engine-specific model name; the engine's default when omitted. */
   model?: string;
-  /** For engines that use cockpit's accounts: a specific account, or undefined for the provider's rotation. */
+  /** For engines that use Vidar's accounts: a specific account, or undefined for the provider's rotation. */
   accountId?: string;
   /** Set when the run had an engine before (released when idle, or the service restarted): go on from there. */
   resume?: RunResume;
   /**
    * Start at rest, without a turn (`prompt` unused), to compact or clear a released run. Only engines that
-   * implement `RunHandle.compact` (cockpit's own) are started this way.
+   * implement `RunHandle.compact` (Vidar's own) are started this way.
    */
   idle?: boolean;
 }
@@ -50,13 +50,13 @@ export interface RunSink {
    */
   session?(ref: string): void;
   /**
-   * One change to a conversation the service keeps for the engine (cockpit's own engine). Stored in order
+   * One change to a conversation the service keeps for the engine (Vidar's own engine). Stored in order
    * and handed back in `RunStart.resume.context`.
    */
   context?(entry: unknown): void;
-  /** A message sent with `Queueing` reached the model (engines that queue, cockpit's own). */
+  /** A message sent with `Queueing` reached the model (engines that queue, Vidar's own). */
   delivered?(id: string): void;
-  /** Live text of the agent's current model call, its answer or its thinking; not stored (cockpit's own). */
+  /** Live text of the agent's current model call, its answer or its thinking; not stored (Vidar's own). */
   stream?(stream: "text" | "thinking", text: string): void;
 }
 
@@ -69,8 +69,8 @@ export interface Queueing {
 
 export interface RunHandle {
   /**
-   * The next message. At rest it starts a turn; engines that queue (cockpit's own) take one while working
-   * with `queue`. `controls` are the turn's controls for engines that take them (cockpit's own: the
+   * The next message. At rest it starts a turn; engines that queue (Vidar's own) take one while working
+   * with `queue`. `controls` are the turn's controls for engines that take them (Vidar's own: the
    * harness's `TurnControls`); other engines ignore them.
    */
   send(text: string, controls?: unknown, queue?: Queueing): void;
@@ -82,20 +82,20 @@ export interface RunHandle {
   answer(approvalId: string, decision: ApprovalDecision): void;
   /**
    * The model (`provider/modelId`) and account (undefined: the provider's rotation) for the next model
-   * calls. Only engines that use cockpit's models (cockpit's own) implement it.
+   * calls. Only engines that use Vidar's models (Vidar's own) implement it.
    */
   setModel?(model: string, accountId: string | undefined): void;
-  /** Answers a `question` event. Only engines that ask questions (cockpit's own) implement it. */
+  /** Answers a `question` event. Only engines that ask questions (Vidar's own) implement it. */
   reply?(questionId: string, answer: string): void;
   /**
    * Puts back the files of a `checkpoint` event and of every later one, newest first, and emits
    * `checkpoint_undone` for each. Rejects with a message for the user (unknown, already undone, run busy).
-   * Only engines that keep checkpoints (cockpit's own) implement it.
+   * Only engines that keep checkpoints (Vidar's own) implement it.
    */
   undo?(checkpointId: string): Promise<void>;
   /**
    * Summarises the conversation before the latest user message now, between turns; rejects while a turn
-   * works. Only engines that hold their own conversation (cockpit's own) implement it.
+   * works. Only engines that hold their own conversation (Vidar's own) implement it.
    */
   compact?(): Promise<CompactOutcome>;
   /** Drops the whole conversation, plan and notes between turns; throws while a turn works. Like `compact`. */

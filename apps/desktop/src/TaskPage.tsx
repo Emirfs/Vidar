@@ -3,7 +3,7 @@
  * they left in the inbox. Start runs it (again); the run opens beside the task. A Jira task also shows its
  * issue as Jira has it now, with its comments, status transitions and links to Jira.
  */
-import { TaskStatus } from "@cockpit/protocol";
+import { TaskStatus } from "@vidar/protocol";
 import { useState } from "react";
 import { taskPlace } from "./BoardPage.tsx";
 import { locale, t } from "./i18n.tsx";

@@ -1,5 +1,5 @@
 {
-  "name": "@cockpit/protocol",
+  "name": "@vidar/protocol",
   "private": true,
   "version": "0.1.0",
   "type": "module",

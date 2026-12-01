@@ -1,4 +1,4 @@
-# How does cockpit recall a design?
+# How does Vidar recall a design?
 
 A design made weeks ago, by you or by a teammate who shared it, can be found from any chat without opening
 or uploading anything.

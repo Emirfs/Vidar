@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { memorySecretStore } from "@cockpit/llm";
-import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
-import { type MachineInfo, PROTOCOL_VERSION, type WorkerJoined } from "@cockpit/protocol";
+import { memorySecretStore } from "@vidar/llm";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
+import { type MachineInfo, PROTOCOL_VERSION, type WorkerJoined } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { CLOSE_SILENT } from "./machines.ts";
 import type { RunningService } from "./server.ts";
@@ -23,7 +23,7 @@ let workerHome: string;
 const model: FakeModel = { calls: [], script: [] };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-machines-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-machines-"));
   model.calls.length = 0;
   model.script.length = 0;
   workerHome = join(dir, "worker");
@@ -65,7 +65,7 @@ async function workerCode(local: Awaited<ReturnType<typeof connect>>) {
 }
 
 /**
- * A second cockpit service that joins the main one, as `bun run cockpit worker join` makes it do. Its
+ * A second Vidar service that joins the main one, as `bun run vidar worker join` makes it do. Its
  * credential store is `secrets`, so a test can start it again with the same token.
  */
 async function joinWorker(
@@ -94,7 +94,7 @@ async function joinWorker(
 test("a second PC joins with a one-time code, says what it offers and keeps a heartbeat", async () => {
   const { local, base } = await mainOn();
   const { second, machine, workerView, code, command } = await joinWorker(local, base);
-  expect(command).toBe(`bun run cockpit worker join ${base} ${code}`);
+  expect(command).toBe(`bun run vidar worker join ${base} ${code}`);
   expect(machine).toMatchObject({ name: "Lab PC", online: true, info: { homeDir: workerHome } });
   expect(workerView).toMatchObject({ state: "online", url: base, name: "Lab PC" });
   // The code is spent, and only a hash of the worker's token is kept.
@@ -249,7 +249,7 @@ test("a worker that stops sending heartbeats is offline; worker and device token
     401,
   );
   expect(
-    (await fetch(`${base}/worker`, { headers: { cookie: `cockpit_device=${joined.token}` } })).status,
+    (await fetch(`${base}/worker`, { headers: { cookie: `vidar_device=${joined.token}` } })).status,
   ).toBe(401);
 
   // A hand-made worker that says hello and then nothing more.

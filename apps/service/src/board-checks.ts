@@ -1,11 +1,11 @@
 /**
  * Board checks (ADR 0027, phase 4). tscircuit reports its own problems while it builds the board, and its
  * checks package adds design rule checks (clearances, overlaps, traces off the board, unrouted pins). On
- * top of those, a few electrical rule checks of cockpit's own catch what a circuit gets wrong more often
+ * top of those, a few electrical rule checks of Vidar's own catch what a circuit gets wrong more often
  * than its copper does: an LED with nothing to limit its current, a polarized capacitor put in backwards,
  * two named nets shorted together.
  */
-import type { BoardIssue } from "@cockpit/protocol";
+import type { BoardIssue } from "@vidar/protocol";
 
 type Item = Record<string, unknown>;
 
@@ -21,7 +21,7 @@ const str = (v: unknown): string | undefined => (typeof v === "string" && v !== 
 const SUPPLY = /^(v(cc|dd|in|bat|bus|sys)|\+?\d+v\d*|v\d+(v\d*)?|\d+v\d*|vbus|pwr)$/i;
 const GROUND = /^(gnd|agnd|dgnd|pgnd|vss|0|ground)$/i;
 
-/** cockpit's own electrical rule checks on a board's Circuit JSON. */
+/** Vidar's own electrical rule checks on a board's Circuit JSON. */
 export function ercIssues(circuit: readonly Item[]): BoardIssue[] {
   const issues: BoardIssue[] = [];
   const components = new Map(

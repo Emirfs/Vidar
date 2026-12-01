@@ -5,7 +5,7 @@
  * database; without one, a session keeps it in memory.
  */
 import { randomBytes } from "node:crypto";
-import type { Message, UserMessage } from "@cockpit/llm";
+import type { Message, UserMessage } from "@vidar/llm";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg } from "./tools.ts";
 

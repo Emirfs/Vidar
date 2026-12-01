@@ -61,11 +61,13 @@ export interface Skill {
   dir: string;
 }
 
-/** Project overrides user overrides bundled skills; the first name wins. */
+/** Project overrides user overrides bundled skills; the first name wins. `.cockpit` is the folder's old name (ADR 0030). */
 export function skillRoots(folder: string, home = homedir()): string[] {
   return [
+    join(folder, ".vidar", "skills"),
     join(folder, ".cockpit", "skills"),
     join(folder, ".claude", "skills"),
+    join(home, ".vidar", "skills"),
     join(home, ".cockpit", "skills"),
     join(home, ".claude", "skills"),
     fileURLToPath(new URL("../skills/", import.meta.url)),

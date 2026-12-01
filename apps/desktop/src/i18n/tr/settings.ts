@@ -1,9 +1,9 @@
 /** Turkish for the settings area of the app; see `../tr.ts`. */
 export const SETTINGS: Readonly<Record<string, string>> = {
-  "Model providers cockpit's own agent and chats use":
-    "Cockpit'in kendi ajanı ve sohbetlerinin kullandığı model sağlayıcıları",
-  "Answer approvals and chat with cockpit from your messaging apps":
-    "Onayları yanıtlayın ve cockpit ile mesajlaşma uygulamalarınızdan sohbet edin",
+  "Model providers Vidar's own agent and chats use":
+    "Vidar'ın kendi ajanı ve sohbetlerinin kullandığı model sağlayıcıları",
+  "Answer approvals and chat with Vidar from your messaging apps":
+    "Onayları yanıtlayın ve Vidar ile mesajlaşma uygulamalarınızdan sohbet edin",
   "Issues assigned to you, as tasks on the board": "Size atanan kayıtlar, panoda görev olarak",
   "Runs and chats that start by themselves at set times":
     "Belirlenen saatlerde kendiliğinden başlayan çalıştırmalar ve sohbetler",
@@ -11,9 +11,9 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Quick actions, saved layouts, notifications and the status bar":
     "Hızlı eylemler, kayıtlı düzenler, bildirimler ve durum çubuğu",
   "What the models cost, and the budgets that warn you": "Modellerin maliyeti ve sizi uyaran bütçeler",
-  "Reach this computer's cockpit from your phone": "Bu bilgisayardaki cockpit'e telefonunuzdan ulaşın",
-  "People who use this cockpit, and the PCs that work for it":
-    "Bu cockpit'i kullanan kişiler ve onun için çalışan bilgisayarlar",
+  "Reach this computer's Vidar from your phone": "Bu bilgisayardaki Vidar'a telefonunuzdan ulaşın",
+  "People who use this Vidar, and the PCs that work for it":
+    "Bu Vidar'ı kullanan kişiler ve onun için çalışan bilgisayarlar",
   "Theme, text size, reading width, fonts and shortcuts, for you only":
     "Tema, yazı boyutu, okuma genişliği, yazı tipleri ve kısayollar, yalnızca sizin için",
   "Settings sections": "Ayar bölümleri",
@@ -24,6 +24,7 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Slate: blue-grey with indigo": "Arduvaz: indigolu mavi-gri",
   "Black: true black, green accent": "Siyah: gerçek siyah, yeşil vurgu",
   "Sand: warm paper with teal": "Kum: turkuazlı sıcak kağıt",
+  "Bone: black and bone, Vidar's colours": "Kemik: siyah ve kemik, Vidar'ın renkleri",
   Comfortable: "Rahat",
   Compact: "Sıkı",
   "Narrow (about 62 characters)": "Dar (yaklaşık 62 karakter)",
@@ -41,11 +42,11 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Bu tuş birleşimi zaten “{command}” komutunu çalıştırıyor. Kısayol değişmedi.",
   "Shortcut saved.": "Kısayol kaydedildi.",
   "That file is not JSON. Nothing changed.": "Bu dosya JSON değil. Hiçbir şey değişmedi.",
-  "That file is not a cockpit preferences file ({reason}). Nothing changed.":
-    "Bu dosya bir cockpit tercih dosyası değil ({reason}). Hiçbir şey değişmedi.",
+  "That file is not a Vidar preferences file ({reason}). Nothing changed.":
+    "Bu dosya bir Vidar tercih dosyası değil ({reason}). Hiçbir şey değişmedi.",
   "Preferences imported.": "Tercihler içe aktarıldı.",
-  "These choices are yours only and follow you to every window and device you use with this cockpit.":
-    "Bu seçimler yalnızca size aittir ve bu cockpit'i kullandığınız her pencere ve cihazda sizinle gelir.",
+  "These choices are yours only and follow you to every window and device you use with this Vidar.":
+    "Bu seçimler yalnızca size aittir ve bu Vidar'ı kullandığınız her pencere ve cihazda sizinle gelir.",
   Theme: "Tema",
   Colours: "Renkler",
   "Text size: {percent}%": "Yazı boyutu: %{percent}",
@@ -112,10 +113,9 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Stop with an error": "Hatayla dur",
   "Switch to {model}": "{model} modeline geç",
   "Loading accounts…": "Hesaplar yükleniyor…",
-  "Connect to the cockpit service to see your accounts.":
-    "Hesaplarınızı görmek için cockpit hizmetine bağlanın.",
-  "Connect a model provider to run cockpit's own agent.":
-    "Cockpit'in kendi ajanını çalıştırmak için bir model sağlayıcısı bağlayın.",
+  "Connect to the Vidar service to see your accounts.": "Hesaplarınızı görmek için Vidar hizmetine bağlanın.",
+  "Connect a model provider to run Vidar's own agent.":
+    "Vidar'ın kendi ajanını çalıştırmak için bir model sağlayıcısı bağlayın.",
   "{accounts} across {providers}.": "{accounts}, {providers} içinde.",
   "No accounts yet.": "Henüz hesap yok.",
   "Add an API key, log in with a subscription (Claude, ChatGPT, Copilot), or connect a local model server such as Ollama. You can add several accounts for the same provider.":
@@ -137,10 +137,10 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "2. Paste the code from the page": "2. Sayfadaki kodu yapıştırın",
   "Starting the login…": "Giriş başlatılıyor…",
   "Cancel login": "Girişi iptal et",
-  "{reason} Update cockpit, then reconnect.": "{reason} Cockpit'i güncelleyin, sonra yeniden bağlanın.",
-  "Cannot reach the cockpit service. Start the service on your computer, then reconnect.":
-    "Cockpit hizmetine ulaşılamıyor. Hizmeti bilgisayarınızda başlatın, sonra yeniden bağlanın.",
-  "Connecting to the cockpit service…": "Cockpit hizmetine bağlanılıyor…",
+  "{reason} Update Vidar, then reconnect.": "{reason} Vidar'ı güncelleyin, sonra yeniden bağlanın.",
+  "Cannot reach the Vidar service. Start the service on your computer, then reconnect.":
+    "Vidar hizmetine ulaşılamıyor. Hizmeti bilgisayarınızda başlatın, sonra yeniden bağlanın.",
+  "Connecting to the Vidar service…": "Vidar hizmetine bağlanılıyor…",
   "Loading providers from the service…": "Sağlayıcılar hizmetten yükleniyor…",
   "The service listed no providers. Reconnect to refresh the list.":
     "Hizmet hiç sağlayıcı listelemedi. Listeyi yenilemek için yeniden bağlanın.",
@@ -155,8 +155,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "How to connect": "Nasıl bağlanılsın",
   Name: "Ad",
   "e.g. Personal, Work": "örn. Kişisel, İş",
-  "Stored in Windows Credential Manager, never in cockpit's database.":
-    "Windows Kimlik Bilgisi Yöneticisi'nde saklanır, cockpit'in veritabanında asla.",
+  "Stored in Windows Credential Manager, never in Vidar's database.":
+    "Windows Kimlik Bilgisi Yöneticisi'nde saklanır, Vidar'ın veritabanında asla.",
   "Server address": "Sunucu adresi",
   "Your browser opens the provider's login page. Using a subscription outside the provider's own apps may be against its terms; an API key has no such risk.":
     "Tarayıcınız sağlayıcının giriş sayfasını açar. Aboneliği sağlayıcının kendi uygulamaları dışında kullanmak şartlarına aykırı olabilir; API anahtarında böyle bir risk yoktur.",
@@ -205,12 +205,12 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   Cache: "Önbellek",
   "Calls to models without a known price": "Fiyatı bilinmeyen modellere yapılan çağrılar",
   "+{count} unpriced": "+{count} fiyatsız",
-  "Claude Code and omp are read from their own session logs{time}; runs cockpit starts with them are counted there.":
-    "Claude Code ve omp kendi oturum kayıtlarından okunur{time}; cockpit'in onlarla başlattığı çalıştırmalar orada sayılır.",
+  "Claude Code and omp are read from their own session logs{time}; runs Vidar starts with them are counted there.":
+    "Claude Code ve omp kendi oturum kayıtlarından okunur{time}; Vidar'ın onlarla başlattığı çalıştırmalar orada sayılır.",
   ", last at {time}": ", son okuma {time}",
   "Daily budgets": "Günlük bütçeler",
-  "Budgets count billed dollars of the local day. They warn from 80%; stopping and switching apply to cockpit's own agent and chats. Claude Code and omp are only counted.":
-    "Bütçeler yerel günün faturalanan dolarlarını sayar. %80'den itibaren uyarırlar; durdurma ve geçiş yalnızca cockpit'in kendi ajanı ve sohbetleri için geçerlidir. Claude Code ve omp yalnızca sayılır.",
+  "Budgets count billed dollars of the local day. They warn from 80%; stopping and switching apply to Vidar's own agent and chats. Claude Code and omp are only counted.":
+    "Bütçeler yerel günün faturalanan dolarlarını sayar. %80'den itibaren uyarırlar; durdurma ve geçiş yalnızca Vidar'ın kendi ajanı ve sohbetleri için geçerlidir. Claude Code ve omp yalnızca sayılır.",
   "Approvals and questions, with choices to answer (from every conversation)":
     "Onaylar ve sorular, yanıtlanacak seçeneklerle (her sohbetten)",
   "Agent answers when a turn ends or fails (for conversations set to forward)":
@@ -234,16 +234,16 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   Replace: "Değiştir",
   soon: "yakında",
   "Paired chat:": "Eşleşen sohbet:",
-  "Only this chat can command cockpit; messages from anyone else are ignored.":
-    "Cockpit'e yalnızca bu sohbet komut verebilir; başkalarından gelen mesajlar yok sayılır.",
-  "cockpit talks to you in your own “Message yourself” chat. Messages there do not ring your phone; to get notifications, pair another number (for example your main one, when cockpit is linked to a second number).":
-    "Cockpit sizinle kendi “Kendinize mesaj” sohbetinizde konuşur. Oradaki mesajlar telefonunuzu çaldırmaz; bildirim almak için başka bir numara eşleştirin (örneğin cockpit ikinci bir numaraya bağlıysa ana numaranızı).",
-  "No chat is paired yet. Pairing makes one {name} chat, yours, the only one cockpit listens to.":
-    "Henüz eşleşen sohbet yok. Eşleştirme, tek bir {name} sohbetini, yani sizinkini, cockpit'in dinlediği tek sohbet yapar.",
+  "Only this chat can command Vidar; messages from anyone else are ignored.":
+    "Vidar'a yalnızca bu sohbet komut verebilir; başkalarından gelen mesajlar yok sayılır.",
+  "Vidar talks to you in your own “Message yourself” chat. Messages there do not ring your phone; to get notifications, pair another number (for example your main one, when Vidar is linked to a second number).":
+    "Vidar sizinle kendi “Kendinize mesaj” sohbetinizde konuşur. Oradaki mesajlar telefonunuzu çaldırmaz; bildirim almak için başka bir numara eşleştirin (örneğin Vidar ikinci bir numaraya bağlıysa ana numaranızı).",
+  "No chat is paired yet. Pairing makes one {name} chat, yours, the only one Vidar listens to.":
+    "Henüz eşleşen sohbet yok. Eşleştirme, tek bir {name} sohbetini, yani sizinkini, Vidar'ın dinlediği tek sohbet yapar.",
   "Send this to the bot within 10 minutes (valid until {time}):":
     "Bunu 10 dakika içinde bota gönderin ({time} saatine kadar geçerli):",
-  "Send this to cockpit's WhatsApp number within 10 minutes (valid until {time}):":
-    "Bunu 10 dakika içinde cockpit'in WhatsApp numarasına gönderin ({time} saatine kadar geçerli):",
+  "Send this to Vidar's WhatsApp number within 10 minutes (valid until {time}):":
+    "Bunu 10 dakika içinde Vidar'ın WhatsApp numarasına gönderin ({time} saatine kadar geçerli):",
   "Open in {name}": "{name} uygulamasında aç",
   "Pair another chat": "Başka bir sohbet eşleştir",
   "New code": "Yeni kod",
@@ -262,11 +262,11 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "In Telegram, open a chat with @BotFather, send /newbot and follow its questions.":
     "Telegram'da @BotFather ile bir sohbet açın, /newbot gönderin ve sorularını izleyin.",
   "Copy the token it gives you and paste it here.": "Size verdiği belirteci kopyalayıp buraya yapıştırın.",
-  "Pair your chat with the code cockpit shows next.":
-    "Ardından cockpit'in göstereceği kodla sohbetinizi eşleştirin.",
+  "Pair your chat with the code Vidar shows next.":
+    "Ardından Vidar'ın göstereceği kodla sohbetinizi eşleştirin.",
   "Remove Telegram": "Telegram'ı kaldır",
-  "The token is kept in the system's credential store, not in cockpit's database. cockpit asks Telegram for new messages itself (long polling), so nothing has to reach this computer from the internet. From the paired chat: /status, /runs, /stop <id>, /new, any message or a voice note to talk to cockpit's agent.":
-    "Belirteç sistemin kimlik bilgisi deposunda saklanır, cockpit'in veritabanında değil. Cockpit yeni mesajları Telegram'dan kendisi ister (uzun yoklama), bu yüzden internetten bu bilgisayara hiçbir şeyin ulaşması gerekmez. Eşleşen sohbetten: /status, /runs, /stop <id>, /new; cockpit'in ajanıyla konuşmak için herhangi bir mesaj veya sesli not.",
+  "The token is kept in the system's credential store, not in Vidar's database. Vidar asks Telegram for new messages itself (long polling), so nothing has to reach this computer from the internet. From the paired chat: /status, /runs, /stop <id>, /new, any message or a voice note to talk to Vidar's agent.":
+    "Belirteç sistemin kimlik bilgisi deposunda saklanır, Vidar'ın veritabanında değil. Vidar yeni mesajları Telegram'dan kendisi ister (uzun yoklama), bu yüzden internetten bu bilgisayara hiçbir şeyin ulaşması gerekmez. Eşleşen sohbetten: /status, /runs, /stop <id>, /new; Vidar'ın ajanıyla konuşmak için herhangi bir mesaj veya sesli not.",
   "Access token": "Erişim belirteci",
   "A system user's permanent token with whatsapp_business_messaging.":
     "whatsapp_business_messaging yetkili bir sistem kullanıcısının kalıcı belirteci.",
@@ -284,21 +284,21 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Your own number (QR code)": "Kendi numaranız (QR kodu)",
   "Meta Cloud API (official)": "Meta Cloud API (resmi)",
   "Unofficial.": "Resmi değil.",
-  "This links cockpit like WhatsApp Web, through the Baileys library. WhatsApp does not allow it and may ban numbers that use it. A secondary number is the safe choice.":
-    "Bu, cockpit'i WhatsApp Web gibi Baileys kitaplığı üzerinden bağlar. WhatsApp buna izin vermez ve kullanan numaraları yasaklayabilir. İkinci bir numara güvenli seçimdir.",
+  "This links Vidar like WhatsApp Web, through the Baileys library. WhatsApp does not allow it and may ban numbers that use it. A secondary number is the safe choice.":
+    "Bu, Vidar'ı WhatsApp Web gibi Baileys kitaplığı üzerinden bağlar. WhatsApp buna izin vermez ve kullanan numaraları yasaklayabilir. İkinci bir numara güvenli seçimdir.",
   "Press the button; a QR code appears here.": "Düğmeye basın; burada bir QR kodu belirir.",
   "On the phone: WhatsApp › Settings › Linked devices › Link a device, and scan it.":
     "Telefonda: WhatsApp › Ayarlar › Bağlı cihazlar › Cihaz bağla yolunu izleyip kodu okutun.",
-  "Write to yourself (Message yourself) to talk to cockpit, or pair another number.":
-    "Cockpit ile konuşmak için kendinize yazın (Kendinize mesaj) veya başka bir numara eşleştirin.",
+  "Write to yourself (Message yourself) to talk to Vidar, or pair another number.":
+    "Vidar ile konuşmak için kendinize yazın (Kendinize mesaj) veya başka bir numara eşleştirin.",
   "Link with a QR code": "QR koduyla bağla",
   "In Meta for Developers, create an app with the WhatsApp product and a business phone number.":
     "Meta for Developers'ta WhatsApp ürünü ve bir işletme telefon numarasıyla bir uygulama oluşturun.",
-  "Paste the details below; cockpit checks them with Meta before it keeps them.":
-    "Aşağıdaki bilgileri yapıştırın; cockpit saklamadan önce bunları Meta ile denetler.",
-  "Point the app's webhook at this service (see below), subscribe to messages, then pair your number with the code cockpit shows.":
-    "Uygulamanın webhook'unu bu hizmete yönlendirin (aşağıya bakın), messages olayına abone olun, sonra numaranızı cockpit'in gösterdiği kodla eşleştirin.",
-  "QR code to link cockpit in WhatsApp": "Cockpit'i WhatsApp'ta bağlamak için QR kodu",
+  "Paste the details below; Vidar checks them with Meta before it keeps them.":
+    "Aşağıdaki bilgileri yapıştırın; Vidar saklamadan önce bunları Meta ile denetler.",
+  "Point the app's webhook at this service (see below), subscribe to messages, then pair your number with the code Vidar shows.":
+    "Uygulamanın webhook'unu bu hizmete yönlendirin (aşağıya bakın), messages olayına abone olun, sonra numaranızı Vidar'ın gösterdiği kodla eşleştirin.",
+  "QR code to link Vidar in WhatsApp": "Vidar'ı WhatsApp'ta bağlamak için QR kodu",
   "On the phone: WhatsApp › Settings › Linked devices › Link a device, then scan this. The code renews every 20 seconds.":
     "Telefonda: WhatsApp › Ayarlar › Bağlı cihazlar › Cihaz bağla yolunu izleyip bunu okutun. Kod her 20 saniyede yenilenir.",
   "Show a new QR code": "Yeni QR kodu göster",
@@ -308,8 +308,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Webhook: Meta buna herkese açık HTTPS üzerinden ulaşabilmeli. Uzaktan erişimi açıp Cloudflare tünelini başlatın, sonra burada gösterilen adresi ve doğrulama belirtecini Meta'nın webhook ayarlarına girin. Gönderme bunsuz da çalışır.",
   "Cloud API details": "Cloud API ayrıntıları",
   "Linked device": "Bağlı cihaz",
-  "The session is kept in cockpit's data folder, so a restart reconnects without a new scan. Removing WhatsApp unlinks cockpit from the phone.":
-    "Oturum cockpit'in veri klasöründe saklanır, bu yüzden yeniden başlatınca yeni bir okutma olmadan tekrar bağlanır. WhatsApp'ı kaldırmak cockpit'in telefonla bağlantısını keser.",
+  "The session is kept in Vidar's data folder, so a restart reconnects without a new scan. Removing WhatsApp unlinks Vidar from the phone.":
+    "Oturum Vidar'ın veri klasöründe saklanır, bu yüzden yeniden başlatınca yeni bir okutma olmadan tekrar bağlanır. WhatsApp'ı kaldırmak Vidar'ın telefonla bağlantısını keser.",
   "Remove WhatsApp": "WhatsApp'ı kaldır",
   "WhatsApp has no buttons: approvals and questions come numbered (\"1 = Allow, 2 = Deny\"); reply with the number. The Cloud API's token and secrets are kept in the system's credential store. With the Cloud API, Meta lets a business write freely only within 24 hours of your last message.":
     "WhatsApp'ta düğme yok: onaylar ve sorular numaralı gelir (\"1 = İzin ver, 2 = Reddet\"); numarayla yanıtlayın. Cloud API'nin belirteci ve sırları sistemin kimlik bilgisi deposunda saklanır. Cloud API ile Meta, bir işletmenin yalnızca son mesajınızdan sonraki 24 saat içinde serbestçe yazmasına izin verir.",
@@ -329,14 +329,14 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Sesli okuma Windows'un kendi seslerini kullanır ve burada kullanılamıyor.",
   "Text to speech (Windows' voices)": "Metinden konuşmaya (Windows sesleri)",
   "The system's default voice": "Sistemin varsayılan sesi",
-  "More voices: Windows Settings › Time & language › Speech. cockpit lists the desktop (SAPI) voices.":
-    "Daha fazla ses: Windows Ayarları › Saat ve dil › Konuşma. Cockpit masaüstü (SAPI) seslerini listeler.",
+  "More voices: Windows Settings › Time & language › Speech. Vidar lists the desktop (SAPI) voices.":
+    "Daha fazla ses: Windows Ayarları › Saat ve dil › Konuşma. Vidar masaüstü (SAPI) seslerini listeler.",
   "Speaking…": "Konuşuyor…",
   "Play a sample": "Örnek çal",
-  "Both run on this computer for free: whisper.cpp hears, Windows speaks, ffmpeg converts between formats. Whatever is missing is downloaded into cockpit's data folder the first time it is needed.":
-    "İkisi de bu bilgisayarda ücretsiz çalışır: whisper.cpp duyar, Windows konuşur, ffmpeg biçimler arasında dönüştürür. Eksik olan her şey ilk gerektiğinde cockpit'in veri klasörüne indirilir.",
-  "Reach cockpit from your phone and by voice: approvals, results and questions.":
-    "Cockpit'e telefonunuzdan ve sesle ulaşın: onaylar, sonuçlar ve sorular.",
+  "Both run on this computer for free: whisper.cpp hears, Windows speaks, ffmpeg converts between formats. Whatever is missing is downloaded into Vidar's data folder the first time it is needed.":
+    "İkisi de bu bilgisayarda ücretsiz çalışır: whisper.cpp duyar, Windows konuşur, ffmpeg biçimler arasında dönüştürür. Eksik olan her şey ilk gerektiğinde Vidar'ın veri klasörüne indirilir.",
+  "Reach Vidar from your phone and by voice: approvals, results and questions.":
+    "Vidar'a telefonunuzdan ve sesle ulaşın: onaylar, sonuçlar ve sorular.",
   "Not connected": "Bağlı değil",
   "Syncing…": "Eşitleniyor…",
   "Sync failed": "Eşitleme başarısız",
@@ -391,8 +391,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Devices on that network can open the pairing page directly. Over plain http browsers keep the microphone off, so calls need the HTTPS of Tailscale or the Cloudflare tunnel.":
     "O ağdaki cihazlar eşleştirme sayfasını doğrudan açabilir. Düz http üzerinden tarayıcılar mikrofonu kapalı tutar, bu yüzden aramalar için Tailscale'in HTTPS'i veya Cloudflare tüneli gerekir.",
   "Pair a device": "Cihaz eşleştir",
-  "Scan the QR code with the phone's camera, or open the address and type the code. The device keeps a long random token of its own; cockpit stores only a hash of it.":
-    "QR kodunu telefonun kamerasıyla okutun veya adresi açıp kodu yazın. Cihaz kendine ait uzun rastgele bir belirteç tutar; cockpit yalnızca özetini saklar.",
+  "Scan the QR code with the phone's camera, or open the address and type the code. The device keeps a long random token of its own; Vidar stores only a hash of it.":
+    "QR kodunu telefonun kamerasıyla okutun veya adresi açıp kodu yazın. Cihaz kendine ait uzun rastgele bir belirteç tutar; Vidar yalnızca özetini saklar.",
   "The phone opens": "Telefonun açacağı adres",
   "QR code that opens the pairing page": "Eşleştirme sayfasını açan QR kodu",
   "Valid until {time}, for one device.": "{time} saatine kadar geçerli, tek cihaz için.",
@@ -405,8 +405,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Revoking stops the device's token at once and closes its open connections.":
     "İptal etmek cihazın belirtecini hemen durdurur ve açık bağlantılarını kapatır.",
   "From anywhere, with HTTPS": "Her yerden, HTTPS ile",
-  "Browsers allow the microphone (calls, voice notes) only on HTTPS pages. Both ways below give remote access an HTTPS address without opening a port on your router. cockpit never installs them.":
-    "Tarayıcılar mikrofona (aramalar, sesli notlar) yalnızca HTTPS sayfalarında izin verir. Aşağıdaki iki yol da yönlendiricinizde bağlantı noktası açmadan uzaktan erişime bir HTTPS adresi verir. Cockpit bunları asla kurmaz.",
+  "Browsers allow the microphone (calls, voice notes) only on HTTPS pages. Both ways below give remote access an HTTPS address without opening a port on your router. Vidar never installs them.":
+    "Tarayıcılar mikrofona (aramalar, sesli notlar) yalnızca HTTPS sayfalarında izin verir. Aşağıdaki iki yol da yönlendiricinizde bağlantı noktası açmadan uzaktan erişime bir HTTPS adresi verir. Vidar bunları asla kurmaz.",
   "Tailscale (recommended)": "Tailscale (önerilen)",
   "Only your own devices in your tailnet can reach it. With remote access on 127.0.0.1, run once in a terminal:":
     "Ona yalnızca tailnet'inizdeki kendi cihazlarınız ulaşabilir. Uzaktan erişim 127.0.0.1 üzerindeyken bir terminalde bir kez şunu çalıştırın:",
@@ -426,10 +426,10 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Adres tünel her başladığında değişir: yeniden başlatmadan sonra tekrar eşleştirin.",
   "Not installed. Install cloudflared (for example {command}), then come back here.":
     "Kurulu değil. cloudflared'ı kurun (örneğin {command}), sonra buraya dönün.",
-  "cockpit on your phone: chats, inbox, approvals and calls, from anywhere, for paired devices only.":
-    "Telefonunuzda cockpit: sohbetler, gelen kutusu, onaylar ve aramalar, her yerden, yalnızca eşleşmiş cihazlar için.",
-  "You are on a paired device. Remote access is changed only on the computer cockpit runs on.":
-    "Eşleşmiş bir cihazdasınız. Uzaktan erişim yalnızca cockpit'in çalıştığı bilgisayarda değiştirilir.",
+  "Vidar on your phone: chats, inbox, approvals and calls, from anywhere, for paired devices only.":
+    "Telefonunuzda Vidar: sohbetler, gelen kutusu, onaylar ve aramalar, her yerden, yalnızca eşleşmiş cihazlar için.",
+  "You are on a paired device. Remote access is changed only on the computer Vidar runs on.":
+    "Eşleşmiş bir cihazdasınız. Uzaktan erişim yalnızca Vidar'ın çalıştığı bilgisayarda değiştirilir.",
   "their own chats, runs and tasks, the shared board, and approvals of their own runs":
     "kendi sohbetleri, çalıştırmaları ve görevleri, ortak pano ve kendi çalıştırmalarının onayları",
   "looks at what a member sees, changes nothing": "bir üyenin gördüğünü görür, hiçbir şeyi değiştirmez",
@@ -442,21 +442,21 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Removing someone revokes their devices at once; their chats, runs and tasks pass to you.":
     "Birini kaldırmak cihazlarını hemen iptal eder; sohbetleri, çalıştırmaları ve görevleri size geçer.",
   "Invite someone": "Birini davet edin",
-  "Each person gets a one-time pairing code with a QR code, like a phone of yours. Their devices reach cockpit through remote access and act with the role you give them; the service checks it on every request.":
-    "Her kişi, sizin bir telefonunuz gibi, QR kodlu tek kullanımlık bir eşleştirme kodu alır. Cihazları cockpit'e uzaktan erişim üzerinden ulaşır ve verdiğiniz rolle çalışır; hizmet bunu her istekte denetler.",
+  "Each person gets a one-time pairing code with a QR code, like a phone of yours. Their devices reach Vidar through remote access and act with the role you give them; the service checks it on every request.":
+    "Her kişi, sizin bir telefonunuz gibi, QR kodlu tek kullanımlık bir eşleştirme kodu alır. Cihazları Vidar'a uzaktan erişim üzerinden ulaşır ve verdiğiniz rolle çalışır; hizmet bunu her istekte denetler.",
   "Turn remote access on first.": "Önce uzaktan erişimi açın.",
   "{role}: {hint}.": "{role}: {hint}.",
   "Inviting…": "Davet ediliyor…",
   Invite: "Davet et",
   "Shared with members": "Üyelerle paylaşıldı",
-  "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. cockpit's own engine uses accounts: share each one on the":
-    "Claude Code ve omp bu bilgisayarın kendi oturumlarını kullanır. Üyeler bunları yalnızca burada paylaştığınızda başlatabilir. Cockpit'in kendi motoru hesapları kullanır: her birini şu sayfada paylaşın:",
+  "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the":
+    "Claude Code ve omp bu bilgisayarın kendi oturumlarını kullanır. Üyeler bunları yalnızca burada paylaştığınızda başlatabilir. Vidar'ın kendi motoru hesapları kullanır: her birini şu sayfada paylaşın:",
   "page. Members' spend shows by person on the Spend page, where each person can have a daily budget.":
     "sayfası. Üyelerin harcaması Harcama sayfasında kişiye göre görünür; orada her kişiye günlük bir bütçe verilebilir.",
   Machines: "Makineler",
   "{online} of {total} online": "{total} makineden {online} çevrimiçi",
-  "A second PC with cockpit can run work for this one. It connects out to remote access (through the tunnel too, no open port on it), tells which engines and folders it has, and runs the runs and tasks you start on it; their events and approvals show here. When it goes offline, its live runs are marked interrupted.":
-    "Cockpit kurulu ikinci bir bilgisayar bunun için iş çalıştırabilir. Uzaktan erişime dışarıdan bağlanır (tünel üzerinden de, üzerinde açık bağlantı noktası olmadan), hangi motorlara ve klasörlere sahip olduğunu bildirir ve onda başlattığınız çalıştırmaları ve görevleri yürütür; olayları ve onayları burada görünür. Çevrimdışı olduğunda canlı çalıştırmaları yarıda kalmış olarak işaretlenir.",
+  "A second PC with Vidar can run work for this one. It connects out to remote access (through the tunnel too, no open port on it), tells which engines and folders it has, and runs the runs and tasks you start on it; their events and approvals show here. When it goes offline, its live runs are marked interrupted.":
+    "Vidar kurulu ikinci bir bilgisayar bunun için iş çalıştırabilir. Uzaktan erişime dışarıdan bağlanır (tünel üzerinden de, üzerinde açık bağlantı noktası olmadan), hangi motorlara ve klasörlere sahip olduğunu bildirir ve onda başlattığınız çalıştırmaları ve görevleri yürütür; olayları ve onayları burada görünür. Çevrimdışı olduğunda canlı çalıştırmaları yarıda kalmış olarak işaretlenir.",
   "Agents in your chats can ask a joined computer one question at a time about one of its projects, after you approve the exact question. The answering agent only reads and searches that folder. A second PC may consult this computer only in the projects you tick for it below.":
     "Sohbetlerinizdeki ajanlar, tam soruyu onayladıktan sonra katılmış bir bilgisayara projelerinden biri hakkında her seferinde bir soru sorabilir. Yanıtlayan ajan yalnızca o klasörü okur ve içinde arama yapar. İkinci bir bilgisayar bu bilgisayara yalnızca aşağıda onun için işaretlediğiniz projelerde danışabilir.",
   Online: "Çevrimiçi",
@@ -465,14 +465,14 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "no engine": "motor yok",
   "Projects it may consult here ({count} of {total})":
     "Burada danışabileceği projeler ({total} projeden {count})",
-  "On the second PC, with its cockpit service running, run once (valid until {time}):":
-    "İkinci bilgisayarda, cockpit hizmeti çalışırken bir kez şunu çalıştırın ({time} saatine kadar geçerli):",
+  "On the second PC, with its Vidar service running, run once (valid until {time}):":
+    "İkinci bilgisayarda, Vidar hizmeti çalışırken bir kez şunu çalıştırın ({time} saatine kadar geçerli):",
   "or enter this address and code on its Team page.": "veya bu adresi ve kodu onun Ekip sayfasına girin.",
   "Add a second PC": "İkinci bilgisayar ekle",
   "Not a worker": "Çalışan değil",
   "This computer as a second PC": "Bu bilgisayar ikinci bilgisayar olarak",
-  "Let another cockpit (the main computer) run work here: open “Add a second PC” on its Team page and enter the address and code it shows.":
-    "Başka bir cockpit'in (ana bilgisayarın) burada iş çalıştırmasına izin verin: onun Ekip sayfasında “İkinci bilgisayar ekle”yi açıp gösterdiği adresi ve kodu girin.",
+  "Let another Vidar (the main computer) run work here: open “Add a second PC” on its Team page and enter the address and code it shows.":
+    "Başka bir Vidar'ın (ana bilgisayarın) burada iş çalıştırmasına izin verin: onun Ekip sayfasında “İkinci bilgisayar ekle”yi açıp gösterdiği adresi ve kodu girin.",
   "Main computer's address": "Ana bilgisayarın adresi",
   "This computer's name": "Bu bilgisayarın adı",
   "Its host name": "Ana bilgisayar adı",
@@ -485,10 +485,10 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "The main computer has not opened any project for consultation from here.":
     "Ana bilgisayar buradan danışılmak üzere hiçbir proje açmadı.",
   "Stop being a second PC": "İkinci bilgisayar olmayı bırak",
-  "Who uses this cockpit, what each may do, and the PCs that work for it.":
-    "Bu cockpit'i kimlerin kullandığı, her birinin neler yapabileceği ve onun için çalışan bilgisayarlar.",
-  "You are on a paired device. The team and second PCs are changed only on the computer cockpit runs on.":
-    "Eşleşmiş bir cihazdasınız. Ekip ve ikinci bilgisayarlar yalnızca cockpit'in çalıştığı bilgisayarda değiştirilir.",
+  "Who uses this Vidar, what each may do, and the PCs that work for it.":
+    "Bu Vidar'ı kimlerin kullandığı, her birinin neler yapabileceği ve onun için çalışan bilgisayarlar.",
+  "You are on a paired device. The team and second PCs are changed only on the computer Vidar runs on.":
+    "Eşleşmiş bir cihazdasınız. Ekip ve ikinci bilgisayarlar yalnızca Vidar'ın çalıştığı bilgisayarda değiştirilir.",
   "{count} project": "{count} proje",
   "{count} projects": "{count} proje",
   "approvals {value}": "onay {value}",
@@ -548,7 +548,7 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Saved prompts, saved layouts, agent profiles, the agent's memory, notifications and the status bar.":
     "Kayıtlı istemler, kayıtlı düzenler, ajan profilleri, ajanın hafızası, bildirimler ve durum çubuğu.",
   "This file is not JSON.": "Bu dosya JSON değil.",
-  "This file holds no cockpit layout.": "Bu dosyada cockpit düzeni yok.",
+  "This file holds no Vidar layout.": "Bu dosyada Vidar düzeni yok.",
   "Imported layout": "İçe aktarılan düzen",
   "{tabs} · saved {time}": "{tabs} · kaydedildi: {time}",
   "Download as a JSON file": "JSON dosyası olarak indir",
@@ -561,20 +561,20 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Import…": "İçe aktar…",
   "A saved layout with the same name is replaced.": "Aynı adlı kayıtlı düzen değiştirilir.",
   "Recent layouts": "Son düzenler",
-  "cockpit keeps your last ten layouts: one every few minutes while you change it, and the one a saved layout or a restore replaced. Restoring one keeps the current layout here too.":
-    "Cockpit son on düzeninizi saklar: siz değiştirirken birkaç dakikada bir, ayrıca kayıtlı bir düzenin veya geri yüklemenin yerine geçtiği düzen. Birini geri yüklemek geçerli düzeni de burada tutar.",
+  "Vidar keeps your last ten layouts: one every few minutes while you change it, and the one a saved layout or a restore replaced. Restoring one keeps the current layout here too.":
+    "Vidar son on düzeninizi saklar: siz değiştirirken birkaç dakikada bir, ayrıca kayıtlı bir düzenin veya geri yüklemenin yerine geçtiği düzen. Birini geri yüklemek geçerli düzeni de burada tutar.",
   "Nothing kept yet.": "Henüz saklanan bir şey yok.",
   "A conversation waits for an approval or an answer": "Bir sohbet onay veya yanıt bekliyor",
   "A conversation finishes its turn": "Bir sohbet turunu bitiriyor",
   "A conversation fails": "Bir sohbet başarısız oluyor",
   "The system asks for permission when you turn notifications on or send a test.":
     "Bildirimleri açtığınızda veya test gönderdiğinizde sistem izin ister.",
-  "Notifications are blocked for cockpit; allow them in the browser's or the system's settings.":
-    "Cockpit için bildirimler engellenmiş; tarayıcının veya sistemin ayarlarından izin verin.",
+  "Notifications are blocked for Vidar; allow them in the browser's or the system's settings.":
+    "Vidar için bildirimler engellenmiş; tarayıcının veya sistemin ayarlarından izin verin.",
   "This browser cannot show notifications.": "Bu tarayıcı bildirim gösteremez.",
   Notifications: "Bildirimler",
   "This device": "Bu cihaz",
-  "Notify me while cockpit is in the background": "Cockpit arka plandayken bana bildir",
+  "Notify me while Vidar is in the background": "Vidar arka plandayken bana bildir",
   "Play a sound": "Ses çal",
   "Tell me when": "Şu durumlarda bildir",
   "Only your own conversations, and only while this window is hidden or not focused. Clicking a notification opens its conversation where the system reports the click.":
@@ -594,8 +594,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Every (seconds)": "Sıklık (saniye)",
   "Runs in {shell} in your home folder on the service's computer, stops after 10 seconds, and shows the first line it prints.":
     "Hizmetin bilgisayarında ana klasörünüzde {shell} içinde çalışır, 10 saniye sonra durur ve yazdığı ilk satırı gösterir.",
-  " It can be set only from the computer cockpit runs on.":
-    " Yalnızca cockpit'in çalıştığı bilgisayardan ayarlanabilir.",
+  " It can be set only from the computer Vidar runs on.":
+    " Yalnızca Vidar'ın çalıştığı bilgisayardan ayarlanabilir.",
   "Last run {time}: {result}": "Son çalıştırma {time}: {result}",
   "no output": "çıktı yok",
   "remembered {time}": "hatırlandı {time}",

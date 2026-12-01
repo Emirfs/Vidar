@@ -208,7 +208,7 @@ export const UiFlowsMessage = z.object({
 });
 export type UiFlowsMessage = z.infer<typeof UiFlowsMessage>;
 
-/** A dev server started from cockpit (phase 4): a `package.json` script running in a project's folder. */
+/** A dev server started from Vidar (phase 4): a `package.json` script running in a project's folder. */
 export const DevServerView = z.object({
   id: z.string(),
   folder: z.string(),

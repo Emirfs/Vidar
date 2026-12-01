@@ -1,6 +1,6 @@
 # How does the board pane draw a circuit?
 
-A circuit board in cockpit is a design of kind `board` (ADR 0027). It opens in the board pane
+A circuit board in Vidar is a design of kind `board` (ADR 0027). It opens in the board pane
 (`apps/desktop/src/PcbPanel.tsx`) instead of SolidCraft's editor. The same Designs page, revisions,
 sharing and pane beside the chat apply to it.
 

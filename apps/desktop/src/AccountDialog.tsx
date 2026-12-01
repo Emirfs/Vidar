@@ -1,4 +1,4 @@
-import type { LoginEvent, ProviderView } from "@cockpit/protocol";
+import type { LoginEvent, ProviderView } from "@vidar/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { msg, t } from "./i18n.tsx";
 import { matchesQuery, Picker } from "./Picker.tsx";
@@ -244,15 +244,15 @@ export function AccountDialog({
   let catalogNotice: string | undefined;
   switch (connection.state) {
     case "incompatible":
-      catalogNotice = t("{reason} Update cockpit, then reconnect.", { reason: connection.reason });
+      catalogNotice = t("{reason} Update Vidar, then reconnect.", { reason: connection.reason });
       break;
     case "retrying":
       catalogNotice = t(
-        "Cannot reach the cockpit service. Start the service on your computer, then reconnect.",
+        "Cannot reach the Vidar service. Start the service on your computer, then reconnect.",
       );
       break;
     case "connecting":
-      catalogNotice = t("Connecting to the cockpit service…");
+      catalogNotice = t("Connecting to the Vidar service…");
       break;
     case "connected":
       if (!workspace) catalogNotice = t("Loading providers from the service…");
@@ -383,7 +383,7 @@ export function AccountDialog({
                   onChange={(event) => setKey(event.target.value)}
                 />
                 <span className="field-hint">
-                  {t("Stored in Windows Credential Manager, never in cockpit's database.")}
+                  {t("Stored in Windows Credential Manager, never in Vidar's database.")}
                 </span>
               </label>
             )}

@@ -17,7 +17,7 @@ import {
   type PartSearchSource,
   type RunEvent,
   SimulationSetup,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { commentLine } from "./cad.ts";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg, type ToolOutcome } from "./tools.ts";

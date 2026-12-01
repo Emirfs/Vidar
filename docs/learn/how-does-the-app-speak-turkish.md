@@ -1,6 +1,6 @@
 # How does the app speak Turkish?
 
-Appearance › Language switches cockpit's own text between English and Turkish. The choice is one of your
+Appearance › Language switches Vidar's own text between English and Turkish. The choice is one of your
 preferences (`Preferences.language` in `packages/protocol/src/preferences.ts`), so it follows you to every
 window and device, like the theme.
 
@@ -13,7 +13,7 @@ labels, is marked with `msg("…")` where it is defined and translated with `t` 
 
 **The catalog.** Turkish lives in `apps/desktop/src/i18n/tr/`, one file per area of the app (sidebar and
 places, conversation, CAD, settings, field, devices…), merged in `tr.ts`. `i18n/TRANSLATING.md` holds the
-rules and the Turkish word for each cockpit term, so "run" is always "çalıştırma" and "incident" always
+rules and the Turkish word for each Vidar term, so "run" is always "çalıştırma" and "incident" always
 "arıza". These files are the only Turkish in the repository.
 
 **Keeping it whole.** `apps/desktop/src/i18n.test.ts` reads every source file, collects each literal

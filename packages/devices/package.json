@@ -1,5 +1,5 @@
 {
-  "name": "@cockpit/devices",
+  "name": "@vidar/devices",
   "private": true,
   "version": "0.1.0",
   "type": "module",

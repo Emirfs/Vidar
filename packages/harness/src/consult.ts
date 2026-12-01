@@ -7,7 +7,7 @@
  * will be sent. The answering session has read/search tools only and no consult tools, so a consultation
  * never starts another one (no cycles, no fan-out).
  */
-import type { MachineFolder } from "@cockpit/protocol";
+import type { MachineFolder } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, stringArg } from "./tools.ts";
 
@@ -49,7 +49,7 @@ export function peerTools(access: PeerAccess): HarnessTool[] {
     definition: {
       name: "peer_list",
       description:
-        "List the other computers joined to this cockpit, whether each is online, and the folders each lets you consult.",
+        "List the other computers joined to this Vidar, whether each is online, and the folders each lets you consult.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
     tier: "read",

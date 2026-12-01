@@ -9,7 +9,7 @@
  * It also keeps each device's notebook and protocol cards, which every agent of the owner reaches through
  * the device tools.
  */
-import type { ProtocolCardInput } from "@cockpit/harness";
+import type { ProtocolCardInput } from "@vidar/harness";
 import {
   type AccountView,
   DEVICE_NOTES_CHARS,
@@ -21,7 +21,7 @@ import {
   type RunEvent,
   type RunStatus,
   type WakeTrigger,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { AgentWaker } from "./agent-waker.ts";
 import type { DeviceAgentRow, EspDeviceRow, ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
@@ -144,7 +144,7 @@ export class DeviceAgents {
     intervalMinutes?: number | null;
   }): void {
     if (!this.deps.devices.get(params.deviceId))
-      throw new RequestError("This device was removed from cockpit.");
+      throw new RequestError("This device was removed from Vidar.");
     const row = { ...this.#row(params.deviceId) };
     const newGoal = typeof params.goal === "string" && params.goal !== row.goal;
     if (params.enabled !== undefined) row.enabled = params.enabled;
@@ -201,7 +201,7 @@ export class DeviceAgents {
    * using it); a paused agent gets it once it is unpaused. Resolves with the device's chat.
    */
   async message(deviceId: string, text: string): Promise<string> {
-    if (!this.deps.devices.get(deviceId)) throw new RequestError("This device was removed from cockpit.");
+    if (!this.deps.devices.get(deviceId)) throw new RequestError("This device was removed from Vidar.");
     const chatId = await this.deps.chatOf(deviceId);
     await this.#waker.wake(deviceId, "agent", text, true);
     return chatId;
@@ -310,7 +310,7 @@ export class DeviceAgents {
   }
 
   writeNotes(deviceId: string, text: string): number {
-    if (!this.deps.devices.get(deviceId)) throw new RequestError("This device was removed from cockpit.");
+    if (!this.deps.devices.get(deviceId)) throw new RequestError("This device was removed from Vidar.");
     if (text.length > DEVICE_NOTES_CHARS)
       throw new RequestError(
         `The notebook is longer than ${DEVICE_NOTES_CHARS} characters; keep it shorter.`,
@@ -339,7 +339,7 @@ export class DeviceAgents {
   }
 
   saveCard(deviceId: string, input: ProtocolCardInput): ProtocolCard {
-    if (!this.deps.devices.get(deviceId)) throw new RequestError("This device was removed from cockpit.");
+    if (!this.deps.devices.get(deviceId)) throw new RequestError("This device was removed from Vidar.");
     const existing = input.id ? this.cards(deviceId).find((card) => card.id === input.id) : undefined;
     if (input.id && !existing) throw new RequestError(`No protocol card ${input.id} on this device.`);
     const card: ProtocolCard = {

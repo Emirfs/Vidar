@@ -3,11 +3,11 @@
  * one CSS variable on <html>, which styles.css maps to tokens. The service owns them; the last ones seen
  * are kept in localStorage only so the first paint before the connection already looks right.
  */
-import { DEFAULT_PREFERENCES, Preferences } from "@cockpit/protocol";
+import { DEFAULT_PREFERENCES, Preferences } from "@vidar/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { useStore } from "./store.tsx";
 
-const CACHE_KEY = "cockpit.preferences";
+const CACHE_KEY = "vidar.preferences";
 
 function cached(): Preferences {
   try {

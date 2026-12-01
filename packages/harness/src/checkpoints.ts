@@ -6,7 +6,7 @@
  */
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { CheckpointFile } from "@cockpit/protocol";
+import type { CheckpointFile } from "@vidar/protocol";
 import { displayPath } from "./paths.ts";
 
 /** Snapshot bytes one run keeps; past it the oldest checkpoints are dropped and can no longer be undone. */

@@ -4,7 +4,7 @@
  * downloads) and imported from one; applying a template or restoring a snapshot keeps the replaced layout
  * as a snapshot, so either can be undone.
  */
-import { Layout, type LayoutSnapshotView, type LayoutTemplateView } from "@cockpit/protocol";
+import { Layout, type LayoutSnapshotView, type LayoutTemplateView } from "@vidar/protocol";
 import { useRef, useState } from "react";
 import { locale, plural, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
@@ -22,8 +22,8 @@ async function readTemplateFile(file: File): Promise<{ name: string; layout: Lay
   }
   const wrapped = data as { name?: unknown; layout?: unknown } | null;
   const layout = Layout.safeParse(wrapped && "layout" in wrapped ? wrapped.layout : data);
-  if (!layout.success) throw new Error(t("This file holds no cockpit layout."));
-  const fromFile = file.name.replace(/(\.cockpit-layout)?\.json$/i, "");
+  if (!layout.success) throw new Error(t("This file holds no Vidar layout."));
+  const fromFile = file.name.replace(/(\.(vidar|cockpit)-layout)?\.json$/i, "");
   const name = typeof wrapped?.name === "string" && wrapped.name.trim() ? wrapped.name : fromFile;
   return { name: name.trim().slice(0, 80) || t("Imported layout"), layout: layout.data };
 }
@@ -209,7 +209,7 @@ export function LayoutSettings() {
         </div>
         <p className="field-hint">
           {t(
-            "cockpit keeps your last ten layouts: one every few minutes while you change it, and the one a saved layout or a restore replaced. Restoring one keeps the current layout here too.",
+            "Vidar keeps your last ten layouts: one every few minutes while you change it, and the one a saved layout or a restore replaced. Restoring one keeps the current layout here too.",
           )}
         </p>
         {snapshots.length === 0 ? (

@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@cockpit/llm";
-import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
-import type { TaskView } from "@cockpit/protocol";
+import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@vidar/llm";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
+import type { TaskView } from "@vidar/protocol";
 import { markdownToAdf } from "./adf.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { JIRA_SECRET } from "./jira.ts";
@@ -27,7 +27,7 @@ let logged: string[];
 const originals = { log: console.log, error: console.error, warn: console.warn };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-jira-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-jira-"));
   db = openDatabase(":memory:");
   secrets = memorySecretStore();
   model.calls = [];
@@ -66,7 +66,7 @@ beforeEach(() => {
   jira.add({ id: "10003", key: "XYZ-7", summary: "Old work", status: "Done", category: "done" });
   service = startTestService(db, dir, model, {
     secrets,
-    cockpitEngine: true,
+    vidarEngine: true,
     jira: { tokenFile: join(dir, ".jira_token.txt"), timeoutMs: 2_000 },
   }).service;
 });
@@ -374,7 +374,7 @@ test("the agent's jira_comment waits for approval, shows the exact text, and pos
   close();
 });
 
-test("Draft a comment with AI runs cockpit's engine on the task's issue and leaves its column alone", async () => {
+test("Draft a comment with AI runs Vidar's engine on the task's issue and leaves its column alone", async () => {
   const { c, close } = await client();
   // New Jira tasks take the engine and model of the newest local task.
   await c.request({
@@ -383,7 +383,7 @@ test("Draft a comment with AI runs cockpit's engine on the task's issue and leav
       id: "local",
       title: "Local",
       description: "",
-      engine: "cockpit",
+      engine: "vidar",
       model: "fake/echo-1",
       status: "backlog",
       priority: "normal",
@@ -392,7 +392,7 @@ test("Draft a comment with AI runs cockpit's engine on the task's issue and leav
   });
   await connectJira(c);
   const task = (await synced(c, ["ABC-1"])).get("ABC-1") as TaskView;
-  expect(task.task).toMatchObject({ engine: "cockpit", model: "fake/echo-1" });
+  expect(task.task).toMatchObject({ engine: "vidar", model: "fake/echo-1" });
 
   model.script.push(
     scriptedAnswer(toolCallBlock("jira_issue", {}, { id: "r1" })),

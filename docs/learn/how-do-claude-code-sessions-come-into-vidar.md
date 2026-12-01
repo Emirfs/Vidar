@@ -1,4 +1,4 @@
-# How do Claude Code sessions and memories come into cockpit?
+# How do Claude Code sessions and memories come into Vidar?
 
 Claude Code keeps everything it did on this computer under `~/.claude`. Settings › Import › "Claude Code on
 this computer" brings it in without exporting anything (ADR 0029).
@@ -13,7 +13,7 @@ per block of an answer and per tool result, each pointing at the line before it 
 prompt starts a second chain, so the reader walks back from the newest line and keeps only that branch; a
 compaction starts a new chain but names the old one (`logicalParentUuid`), so the turns before it stay.
 Prompts lose what Claude Code added for the model (`<system-reminder>` and the like), paragraphs of one
-answer join into one message, and tool calls, their results and thinking become events, as a cockpit run
+answer join into one message, and tool calls, their results and thinking become events, as a Vidar run
 shows them.
 
 **Reading memories.** Each `memory/*.md` file other than `MEMORY.md` is one memory: `readMemory` takes its
@@ -31,7 +31,7 @@ so the next read only writes what changed; a changed memory file's new card repl
 (`ClaudeCodeSync` in `claude-code-sync.ts`). It watches the `projects` folder; when Claude Code writes to a
 session file and then pauses for under a second, the file is read again. Claude Code only adds lines, so
 the session only gains messages at its end: `ChatImports.followSession` appends just those to the chat and
-sends each one to open windows, the way a cockpit answer arrives. A full read every ten minutes catches
+sends each one to open windows, the way a Vidar answer arrives. A full read every ten minutes catches
 anything the watcher missed.
 
 **Using them.** They are imported chats like those from claude.ai: a "Claude Code" tag, a line on top,

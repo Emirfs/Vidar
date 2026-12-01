@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BotRole, Task } from "@cockpit/protocol";
+import type { BotRole, Task } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { type CommandResult, EngineeringManager, execCommand, githubRepository } from "./engineering.ts";
 import { BY_USER, FieldManager } from "./field.ts";
@@ -25,7 +25,7 @@ const bots = [
 const ok = (stdout: string): CommandResult => ({ code: 0, stdout, stderr: "" });
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-eng-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-eng-"));
   for (const bot of bots) bot.workspace = join(dir, "bots", bot.handle);
   db = openDatabase(":memory:");
   now = Date.parse("2026-11-27T12:00:00.000Z");
@@ -182,7 +182,7 @@ test("with issues on, a lasting incident gets an issue without site details, clo
     "-R",
     "acme/fw",
     "--title",
-    "[cockpit] Klima keeps restarting",
+    "[Vidar] Klima keeps restarting",
   ]);
   expect(create[8]).toContain("3 restarts in the last hour");
   expect(field.openIncidents()[0]?.issueUrl).toBe("https://github.com/acme/fw/issues/7");
@@ -198,7 +198,7 @@ test("with issues on, a lasting incident gets an issue without site details, clo
     "-R",
     "acme/fw",
     "--comment",
-    "Resolved in cockpit: Status: resolved. Power supply replaced.",
+    "Resolved in Vidar: Status: resolved. Power supply replaced.",
   ]);
 });
 
@@ -207,7 +207,7 @@ test("new Jira cards go to the engineer when asked", () => {
     id,
     title: "Crash on boot",
     description: "",
-    engine: "cockpit",
+    engine: "vidar",
     model: "fake/echo-1",
     status: "todo",
     priority: "normal",

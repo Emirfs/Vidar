@@ -4,7 +4,7 @@ A bot is a teammate with a job. It is not a chat you have to keep talking to. Yo
 `@handle` and a job description: what it owns, what it does on its own, and when it must ask. After that,
 it works when there is work.
 
-## It is a chat that cockpit writes to
+## It is a chat that Vidar writes to
 
 Each bot has its own chat and its own folder (`BotManager` in `apps/service/src/bots.ts`). Nobody needs to
 type in that chat. The service writes to it when something needs the bot (`AgentWaker` in

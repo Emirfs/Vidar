@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Vidar</title>
+  <rect width="1024" height="1024" rx="230" fill="#171716"/>
+  <g fill="#f2efe8" transform="translate(232.7 227) scale(5.7)"><path d="M-2 0H35V4.5H-2Z"/><path d="M71 0H101V4.5H71Z"/><path d="M6.5 4.5H27C26 38 33 68 51.2 100C34 80 15.5 50 6.5 4.5Z"/><path d="M82.5 4.5H88.4L52.6 100H49.4Z"/></g>
+</svg>

@@ -4,10 +4,10 @@ A normal web request is a letter: the browser asks, the server answers once, and
 quiet. If the server learns something new a second later, it cannot tell you until you ask again.
 
 A **WebSocket** is a phone call. The client dials once, both sides stay on the line, and **either
-side can talk at any time**. That is what cockpit needs: the service has to say "a run is waiting
+side can talk at any time**. That is what Vidar needs: the service has to say "a run is waiting
 for you" the moment it happens, without the app asking every second.
 
-## The conversation in cockpit
+## The conversation in Vidar
 ```mermaid
 sequenceDiagram
   participant App as Desktop app

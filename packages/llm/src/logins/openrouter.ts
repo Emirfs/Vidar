@@ -17,7 +17,7 @@ async function login(interaction: LoginInteraction): Promise<ApiKeyCredential> {
     redirectHost: "127.0.0.1",
     providerName: "OpenRouter",
   });
-  if (!server) throw new Error("cockpit could not open a local page for the OpenRouter sign-in.");
+  if (!server) throw new Error("Vidar could not open a local page for the OpenRouter sign-in.");
   const url = new URL(AUTHORIZE_URL);
   url.search = new URLSearchParams({
     callback_url: server.redirectUri,

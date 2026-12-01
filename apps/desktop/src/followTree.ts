@@ -4,7 +4,7 @@
  * are related sit under one heading: a bot under its lead, an agent under the one that wrote to it first.
  * Pure: the panel hands in each conversation's timeline, this file never loads anything.
  */
-import type { RunEvent } from "@cockpit/protocol";
+import type { RunEvent } from "@vidar/protocol";
 import type { TimelineItem } from "./DeviceAgentPanel.tsx";
 
 export type FollowKind = "chat" | "run" | "device" | "bot";

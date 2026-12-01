@@ -3,11 +3,11 @@ import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { publicPem, signManifest } from "@cockpit/devices";
-import { FakeBroker, FakeDevice, FakeFieldBox } from "@cockpit/devices/testing";
-import { FakeTelegram } from "@cockpit/gateways/testing";
-import { memorySecretStore, type SecretStore } from "@cockpit/llm";
-import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
+import { publicPem, signManifest } from "@vidar/devices";
+import { FakeBroker, FakeDevice, FakeFieldBox } from "@vidar/devices/testing";
+import { FakeTelegram } from "@vidar/gateways/testing";
+import { memorySecretStore, type SecretStore } from "@vidar/llm";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { keySecret, SIGNING_SECRET } from "./esp-devices.ts";
 import type { RunningService } from "./server.ts";
@@ -28,7 +28,7 @@ let boards: FakeDevice[];
 const model: FakeModel = { calls: [], script: [] };
 
 beforeEach(async () => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-devices-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-devices-"));
   db = openDatabase(":memory:");
   broker = await FakeBroker.start();
   telegram = new FakeTelegram();
@@ -75,7 +75,7 @@ async function until(check: () => boolean, timeoutMs = 5_000): Promise<void> {
   }
 }
 
-/** A client with a device added and cockpit listening for it on the broker. */
+/** A client with a device added and Vidar listening for it on the broker. */
 async function withDevice() {
   const client = await connect(service.port);
   client.send(hello);
@@ -498,7 +498,7 @@ test("firmware goes up as a job with progress; the signing key is stored and nev
   expect(
     await client.request({ type: "device_firmware_settings", signingKeyPath: join(dir, "not-a-key.pem") }),
   ).toMatchObject({ ok: false, error: expect.stringContaining("PEM") });
-  // With the key, a loose image is signed by cockpit for the board's target.
+  // With the key, a loose image is signed by Vidar for the board's target.
   expect(
     await client.request({
       type: "device_firmware",

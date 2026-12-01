@@ -3,7 +3,7 @@
  * questions still waiting, budget alerts. Opening an item marks it read and shows its task, run or chat;
  * archive what is done with. Answered approvals leave by themselves.
  */
-import type { InboxItem, PaneView } from "@cockpit/protocol";
+import type { InboxItem, PaneView } from "@vidar/protocol";
 import { useState } from "react";
 import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";

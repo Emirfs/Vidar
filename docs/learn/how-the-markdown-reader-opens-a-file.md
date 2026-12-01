@@ -1,17 +1,17 @@
 # How does the Markdown reader open a file?
 
-cockpit can be the program that opens `.md` files: double-click one in Explorer and it shows up as a tab in
-cockpit, set for reading. A **document** pane only reads the file; edit it in your editor and cockpit shows
+Vidar can be the program that opens `.md` files: double-click one in Explorer and it shows up as a tab in
+Vidar, set for reading. A **document** pane only reads the file; edit it in your editor and Vidar shows
 the new text when you come back to its window.
 
 ## From a double-click to a tab
-1. **Windows starts cockpit with the file's path.** The installer registers cockpit for `.md` and
+1. **Windows starts Vidar with the file's path.** The installer registers Vidar for `.md` and
    `.markdown` (`bundle.fileAssociations` in `apps/desktop/src-tauri/tauri.conf.json`). Windows then runs
-   `cockpit.exe "C:\…\notes.md"`. The first time, Windows asks which app should open Markdown files; choose
-   cockpit once.
-2. **Only one cockpit runs.** If cockpit is already open, the new process would be a second window. The
+   `vidar.exe "C:\…\notes.md"`. The first time, Windows asks which app should open Markdown files; choose
+   Vidar once.
+2. **Only one Vidar runs.** If Vidar is already open, the new process would be a second window. The
    single-instance plugin (`tauri-plugin-single-instance`) stops it at once and hands its arguments to the
-   running cockpit, which brings its window to the front.
+   running Vidar, which brings its window to the front.
 3. **The shell keeps the paths until the UI asks.** The Rust side (`apps/desktop/src-tauri/src/lib.rs`)
    collects every argument that is an existing file into a list. The UI may still be loading, so the shell
    does not push paths into it; it emits a small `open-files` event, and the UI calls the
@@ -25,14 +25,14 @@ the new text when you come back to its window.
 You can also open a file by hand: Ctrl+K, "Open a Markdown file…", type a path (`~` is your home folder).
 
 ## Dragging files onto the window
-Drag one or more `.md` or `.markdown` files from Explorer onto cockpit, anywhere but a conversation: let
+Drag one or more `.md` or `.markdown` files from Explorer onto Vidar, anywhere but a conversation: let
 go and each opens in a tab, like a double-click. (Dropped on a conversation, their paths go into its message
 box instead; CAD files become designs. See "What happens to files dropped on the window?")
 
 This takes a detour, because two things are in the way:
 
 - **Tauri's own file drop is off** (`dragDropEnabled: false`). On Windows it would take every drag away
-  from the page, and cockpit needs the page's drag and drop: board cards, conversations dragged onto panes
+  from the page, and Vidar needs the page's drag and drop: board cards, conversations dragged onto panes
   and the tab bar.
 - **A page never learns a dropped file's path.** It gets a `File` it can read, not where the file lives,
   and the reader needs the path (the service reads the file, and Reload reads it again).
@@ -44,19 +44,19 @@ to the program hosting it, and the program sees each one with its path.
    else does (capture phase) and acts only when the drag carries files. Internal drags never do, so they
    reach the board and the panes untouched.
 2. **It hands the files over.** On the drop it calls
-   `chrome.webview.postMessageWithAdditionalObjects("cockpit:files-dropped", files)`.
+   `chrome.webview.postMessageWithAdditionalObjects("vidar:files-dropped", files)`.
 3. **The shell reads the paths.** `accept_dropped_files` in `src-tauri/src/lib.rs` listens to WebView2's
-   web messages. It takes only that exact message from cockpit's own page (`http://tauri.localhost`, or the
+   web messages. It takes only that exact message from Vidar's own page (`http://tauri.localhost`, or the
    dev server), reads each file's path and sends the existing ones back to the page as a `files-dropped`
    event. The page opens the Markdown ones with the same `openDoc` a double-click reaches in step 4.
 
 Why a string message: Tauri listens to the same WebView2 messages for its own calls and is asked first.
 Its listener fails on anything that is not a string, and WebView2 then stops asking the rest, so an object
-would never reach cockpit's listener. With a string, Tauri tries to read it as one of its calls, cannot,
+would never reach Vidar's listener. With a string, Tauri tries to read it as one of its calls, cannot,
 and writes one `JSON error` line to the page's developer console; that line is harmless and expected.
 
 ## Reading the file
-The UI has no file access of its own; everything goes through the service, like the rest of cockpit:
+The UI has no file access of its own; everything goes through the service, like the rest of Vidar:
 
 ```text
 UI ──doc_read { path }──▶ service: resolve ~, check it is a file under 5 MB, read it

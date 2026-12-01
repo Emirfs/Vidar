@@ -3,7 +3,7 @@
  * halfway, tool calls whose results never arrived) and when it is rebuilt from what the service stored
  * (a chat's rows, a run's context entries) after the service restarted or released the agent.
  */
-import type { AssistantMessage, Message, ToolCall, ToolResultMessage, UserMessage } from "@cockpit/llm";
+import type { AssistantMessage, Message, ToolCall, ToolResultMessage, UserMessage } from "@vidar/llm";
 import type { ConversationChange } from "./engine.ts";
 
 /**
@@ -91,7 +91,7 @@ export function plainAssistant(text: string, timestamp: number): AssistantMessag
     role: "assistant",
     content: [{ type: "text", text }],
     api: "openai-completions",
-    provider: "cockpit",
+    provider: "vidar",
     model: "stored-text",
     usage: {
       input: 0,

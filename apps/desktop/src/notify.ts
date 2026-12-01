@@ -6,9 +6,10 @@
  * API; anywhere else nothing happens. The sound is a short chime made with Web Audio, so the system's
  * own notification sound is kept off where the platform allows it. Settings are per device (localStorage).
  */
-import type { PaneView } from "@cockpit/protocol";
+
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as tauri from "@tauri-apps/plugin-notification";
+import type { PaneView } from "@vidar/protocol";
 import { useEffect, useRef } from "react";
 import { t } from "./i18n.tsx";
 import { type Notice, type NoticeEvent, noticesBetween, type Statuses, statusesOf } from "./notices.ts";
@@ -27,7 +28,7 @@ export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = {
   events: { waiting: true, finished: true, failed: true },
 };
 
-const SETTINGS_KEY = "cockpit.notifications";
+const SETTINGS_KEY = "vidar.notifications";
 
 /** This device's settings; anything missing or unreadable keeps its default. */
 export function loadNotifySettings(): NotifySettings {
@@ -183,7 +184,7 @@ async function deliver(notices: readonly Notice[], settings: NotifySettings): Pr
 export async function sendTestNotification(sound: boolean): Promise<NotifyPermission> {
   const permission = await requestNotifyPermission();
   if (permission !== "granted") return permission;
-  await show("cockpit", t("Notifications work on this device."));
+  await show("Vidar", t("Notifications work on this device."));
   if (sound) chime();
   return permission;
 }

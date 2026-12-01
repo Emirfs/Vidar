@@ -11,8 +11,8 @@
  * Approval and question items archive themselves once answered, or when their run's turn ends: they only
  * say "this waits for you" while it does.
  */
-import { excerpt } from "@cockpit/gateways";
-import type { Llm } from "@cockpit/llm";
+import { excerpt } from "@vidar/gateways";
+import type { Llm } from "@vidar/llm";
 import {
   type BudgetView,
   type ChatMessage,
@@ -22,7 +22,7 @@ import {
   type RunEvent,
   type Schedule,
   type ScheduleFire,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { scopeLabel } from "./ledger.ts";
 
@@ -164,7 +164,7 @@ export class Inbox {
         view.state === "warning"
           ? ""
           : budget.action === "block"
-            ? " cockpit's calls in its scope wait until midnight."
+            ? " Vidar's calls in its scope wait until midnight."
             : budget.action === "fallback"
               ? ` Calls switch to ${budget.fallbackModel}.`
               : "";

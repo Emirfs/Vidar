@@ -1,4 +1,4 @@
-import type { RoomPage, RoomSend, WorkspaceState } from "@cockpit/protocol";
+import type { RoomPage, RoomSend, WorkspaceState } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";

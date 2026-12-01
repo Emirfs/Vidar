@@ -1,6 +1,6 @@
 # How does the agent draw a circuit board?
 
-cockpit's agent gets five board tools (`packages/harness/src/pcb.ts`) in every chat and run, next to the
+Vidar's agent gets five board tools (`packages/harness/src/pcb.ts`) in every chat and run, next to the
 CAD tools. They reach the service through `CadAccess.boards`, which the service fills in
 `boardAccess` (`apps/service/src/server.ts`).
 

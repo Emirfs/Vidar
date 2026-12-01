@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { type Layout, OWNER_USER_ID } from "@cockpit/protocol";
+import { type Layout, OWNER_USER_ID } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { Layouts, MAX_SNAPSHOTS, SNAPSHOT_EVERY_MS } from "./layouts.ts";
 

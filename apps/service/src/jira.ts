@@ -4,13 +4,13 @@
  * under `jira:main`, settings in the `jira` row of `gateways`), polls the issues assigned to the owner and
  * mirrors each as a task (`jira_issues` links them), and writes back comments and transitions. Jira owns
  * an issue's title, description, priority and status; the task's folder, engine, model and labels stay
- * cockpit's. A task's column follows Jira only when Jira's status category changes, so a card the user put
+ * Vidar's. A task's column follows Jira only when Jira's status category changes, so a card the user put
  * in Review stays there until Jira moves on.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { JiraAccess, JiraIssueForAgent } from "@cockpit/harness";
-import type { SecretStore } from "@cockpit/llm";
+import type { JiraAccess, JiraIssueForAgent } from "@vidar/harness";
+import type { SecretStore } from "@vidar/llm";
 import {
   type EngineId,
   JIRA_DEFAULT_INTERVAL_MINUTES,
@@ -26,7 +26,7 @@ import {
   type TaskJira,
   type TaskPriority,
   type TaskStatus,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { adfToMarkdown, markdownToAdf } from "./adf.ts";
 import type { JiraLinkRow, ServiceDatabase } from "./db.ts";
 import { resolveFolder } from "./projects.ts";
@@ -81,7 +81,7 @@ interface JiraSettings {
   error?: string;
 }
 
-// What cockpit reads of Jira's answers; everything is checked on arrival.
+// What Vidar reads of Jira's answers; everything is checked on arrival.
 
 type Json = Record<string, unknown>;
 const obj = (value: unknown): Json => (typeof value === "object" && value !== null ? (value as Json) : {});
@@ -98,7 +98,7 @@ function isoTime(value: unknown): string {
   return Number.isNaN(parsed.getTime()) ? new Date().toISOString() : parsed.toISOString();
 }
 
-/** Jira's five default priorities on cockpit's four. */
+/** Jira's five default priorities on Vidar's four. */
 function priorityOf(name: string | undefined): TaskPriority {
   switch (name?.toLowerCase()) {
     case "highest":
@@ -343,7 +343,7 @@ export interface JiraManagerDeps {
   secrets: SecretStore;
   tasks: TaskManager;
   homeDir: string;
-  /** The cockpit model (and account) used last, for drafting a comment when the task names none. */
+  /** The Vidar model (and account) used last, for drafting a comment when the task names none. */
   lastModel: () => { model: string; accountId?: string } | undefined;
   changed: () => void;
   options?: JiraManagerOptions;
@@ -731,7 +731,7 @@ export class JiraManager {
   }
 
   /**
-   * Starts a cockpit-engine run in the task's folder that reads the issue, looks at the folder and posts a
+   * Starts a vidar-engine run in the task's folder that reads the issue, looks at the folder and posts a
    * short progress comment (which waits for approval). Model and account: the task's, else the last used.
    */
   draftComment(taskId: string): string {
@@ -742,15 +742,15 @@ export class JiraManager {
     if (task.machineId !== undefined)
       throw new RequestError("Comments are drafted on this computer; this task works on another machine.");
     const chosen =
-      task.engine === "cockpit" && task.model !== undefined
+      task.engine === "vidar" && task.model !== undefined
         ? { model: task.model, ...(task.accountId === undefined ? {} : { accountId: task.accountId }) }
         : this.#deps.lastModel();
     if (!chosen)
       throw new RequestError(
-        "No model to use yet: give the task cockpit's engine and a model, or start a chat first.",
+        "No model to use yet: give the task Vidar's engine and a model, or start a chat first.",
       );
     const params: RunParams = {
-      engine: "cockpit",
+      engine: "vidar",
       prompt: draftPrompt(link.jira.key, task.title),
       model: chosen.model,
       ...(chosen.accountId === undefined ? {} : { accountId: chosen.accountId }),

@@ -114,7 +114,7 @@ export const Report = z.object({
   facts: ReportFacts,
   /** Markdown: the lead's words, or the service's own until the lead writes them. */
   text: z.string().max(12_000),
-  /** "cockpit", or the bot that wrote it (`@lead`). */
+  /** "vidar", or the bot that wrote it (`@lead`). */
   by: z.string(),
   createdAt: z.iso.datetime(),
   /** When it went to the inbox and the phone; absent while the lead is still writing it. */

@@ -18,7 +18,7 @@ or waits on an approval or a question, the service queues it (steer when no mode
 that id (`queuedId`) drop one.
 
 ## 2. Who holds the queue
-cockpit's own loop holds it. `ChatManager.send` and `RunManager.send` (`apps/service/src/chats.ts`,
+Vidar's own loop holds it. `ChatManager.send` and `RunManager.send` (`apps/service/src/chats.ts`,
 `runs.ts`) give a busy agent the message at once with an id: `handle.send(text, controls, { id, mode })`.
 In `startAgent` (`packages/harness/src/engine.ts`) a follow-up goes to the `inbox`, a steer to `steering`.
 

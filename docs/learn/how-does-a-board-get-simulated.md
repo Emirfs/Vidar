@@ -83,7 +83,7 @@ After a transient run, a slider picks the moment shown.
 ## Checks beside simulation
 
 Every compile also runs tscircuit's design rule checks (`@tscircuit/checks`: clearances, overlaps, parts
-and traces off the board, unrouted pins) and cockpit's own electrical rules (`board-checks.ts`):
+and traces off the board, unrouted pins) and Vidar's own electrical rules (`board-checks.ts`):
 - an LED with nothing in series to limit its current;
 - a polarized capacitor in backwards;
 - a supply net joined to ground.

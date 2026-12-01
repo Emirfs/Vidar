@@ -2,7 +2,7 @@
  * Quick actions: saved prompts the composer's "Quick actions" chip and the palette insert. Shared ones are
  * offered to everyone on the team; only the person who saved one can change or remove it.
  */
-import type { QuickAction } from "@cockpit/protocol";
+import type { QuickAction } from "@vidar/protocol";
 import { useState } from "react";
 import { t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";

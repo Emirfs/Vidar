@@ -1,5 +1,5 @@
 /**
- * Where voice's programs and models come from. Each is looked up on PATH first, then in cockpit's data
+ * Where voice's programs and models come from. Each is looked up on PATH first, then in Vidar's data
  * folder, and downloaded there on first use: whisper.cpp's `whisper-cli` (a pinned release), a whisper
  * model from Hugging Face, and a static ffmpeg. Downloads report how far they got.
  */
@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from
 import { join } from "node:path";
 import { mustRun, type RunCommand, runCommand, VoiceError } from "./command.ts";
 
-/** whisper.cpp models cockpit offers, multilingual, with their download size. */
+/** whisper.cpp models Vidar offers, multilingual, with their download size. */
 const WHISPER_MODELS = {
   tiny: { megabytes: 75 },
   base: { megabytes: 142 },
@@ -16,14 +16,14 @@ const WHISPER_MODELS = {
 } as const;
 export type WhisperModelSize = keyof typeof WHISPER_MODELS;
 
-/** The whisper.cpp release cockpit downloads; pinned so an update never changes behaviour by itself. */
+/** The whisper.cpp release Vidar downloads; pinned so an update never changes behaviour by itself. */
 const WHISPER_RELEASE = "b5907";
 
 /** 0–1 while the size is known, undefined while it is not. */
 export type Progress = (fraction: number | undefined) => void;
 
 export interface ToolboxOptions {
-  /** cockpit's voice folder in the data dir: programs, models and scratch files live here. */
+  /** Vidar's voice folder in the data dir: programs, models and scratch files live here. */
   dir: string;
   run?: RunCommand;
   fetch?: typeof fetch;

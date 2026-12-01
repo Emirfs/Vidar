@@ -4,7 +4,7 @@ import {
   DEFAULT_INFRA_SETTINGS,
   DEVICE_EVENTS_KEPT,
   type Incident,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { type EspDeviceRow, openDatabase, type ServiceDatabase } from "./db.ts";
 import { BY_USER, FieldManager, SAMPLE_EVERY_MS } from "./field.ts";
 import type { NewInboxItem } from "./inbox.ts";

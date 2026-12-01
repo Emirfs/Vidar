@@ -3,7 +3,7 @@
  * shows when it fires next, what it does, its last fires with their results, and the switch, Run now, Edit
  * and Remove.
  */
-import type { ScheduleFire, ScheduleView, WorkspaceState } from "@cockpit/protocol";
+import type { ScheduleFire, ScheduleView, WorkspaceState } from "@vidar/protocol";
 import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";

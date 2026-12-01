@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Layout } from "@cockpit/protocol";
+import { Layout } from "@vidar/protocol";
 import {
   addTab,
   closePane,

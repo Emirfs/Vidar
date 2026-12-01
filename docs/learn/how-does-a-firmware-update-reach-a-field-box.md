@@ -1,7 +1,7 @@
 # How does a firmware update reach a field box?
 
 The same way every other message does: in sealed letters through the public MQTT broker (see "How does an
-ESP board talk to cockpit?"). What makes an update different is that it is long, it can break the board,
+ESP board talk to Vidar?"). What makes an update different is that it is long, it can break the board,
 and the board must be able to refuse it.
 
 ## Why the board trusts an image
@@ -25,7 +25,7 @@ it before anything is sent.
 2. `ota_data` with 2 KB pieces, six at a time. The board writes them strictly in order and answers how far
    it got (`written`); if one got lost, the next round starts from there.
 3. `ota_end`: the board checks the SHA-256, switches to the new slot and reboots.
-4. cockpit waits for its `online` event (it started listening before step 3, so it cannot miss it), then
+4. Vidar waits for its `online` event (it started listening before step 3, so it cannot miss it), then
    asks `ota_status` until the new version runs and is no longer `pending_verify`.
 
 The new image counts as good only after it joined Wi-Fi, reached the broker and opened a real message. If
@@ -39,7 +39,7 @@ enter the bootloader, unlock the bridge with the manifest (the ESP checks the si
 byte it forwards), `BL ERASE`, `BL W <offset> <hex>` in 128-byte pieces, `BL COMMIT <size> <crc>` (the
 bootloader checks the CRC-32), `BL BOOT`. Then a health check: `STM STATUS` must name this board's app,
 the new version, and its safety flag (for an air conditioner gateway, that its bus output is idle) must be
-true. Only then `BL CONFIRM`. If anything fails, the last app this board confirmed (kept by cockpit under
+true. Only then `BL CONFIRM`. If anything fails, the last app this board confirmed (kept by Vidar under
 `<data>/devices/<id>/`) is put back the same way.
 
 ## The STM32 bootloader itself
@@ -48,7 +48,7 @@ The riskiest one. `updateStmBootloader` first reads the whole 8 KB back (`STM BL
 that is the backup. It then stages the new one, checks it, removes write protection if it was on, lets the
 STM app copy it over (`STM BLU FLASH`, half a second), reads it back, puts protection back and tests that
 the new bootloader starts the app. On failure it signs the backup and writes it back, which is why this
-update needs the signing key in cockpit. A power cut during the copy still needs a cable (SWD).
+update needs the signing key in Vidar. A power cut during the copy still needs a cable (SWD).
 
 ## In the service and the app
 

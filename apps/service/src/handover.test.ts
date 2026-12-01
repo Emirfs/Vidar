@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AssistantMessage, CallRequest } from "@cockpit/llm";
-import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
+import type { AssistantMessage, CallRequest } from "@vidar/llm";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
@@ -15,7 +15,7 @@ let calls: CallRequest[];
 let script: AssistantMessage[];
 
 beforeEach(() => {
-  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "cockpit-handover-")));
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "vidar-handover-")));
   db = openDatabase(":memory:");
   calls = [];
   script = [];

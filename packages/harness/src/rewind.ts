@@ -3,7 +3,7 @@
  * into a short report. The loop keeps the `rewind` call's result like any other, finishes the model
  * message's calls, and then replaces everything after the turn's user message with the report.
  */
-import type { Message } from "@cockpit/llm";
+import type { Message } from "@vidar/llm";
 import { closeOpenToolCalls } from "./conversation.ts";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, stringArg } from "./tools.ts";

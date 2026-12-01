@@ -1,4 +1,4 @@
-import type { AccountView, PaneView, Schedule, Task } from "@cockpit/protocol";
+import type { AccountView, PaneView, Schedule, Task } from "@vidar/protocol";
 import { createContext, useContext } from "react";
 
 /** Modifier keys of the click that opened something: Ctrl/⌘ opens a new tab, Shift splits to the right. */

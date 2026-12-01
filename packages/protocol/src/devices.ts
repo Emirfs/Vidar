@@ -1,5 +1,5 @@
 /**
- * ESP devices (ADR 0017): boards anywhere on the internet that reach cockpit through public MQTT brokers
+ * ESP devices (ADR 0017): boards anywhere on the internet that reach Vidar through public MQTT brokers
  * with end-to-end encrypted envelopes (device protocol v1, docs/devices/protocol-v1.md). Not the devices
  * paired for remote access (`remote.ts`). Clients see a device's name, liveness and what its firmware
  * reported, never its key. Only the owner sees and controls devices.
@@ -95,7 +95,7 @@ export const DeviceSummary = z.object({
   online: z.boolean(),
   lastSeen: z.iso.datetime().optional(),
   info: DeviceInfo.optional(),
-  /** The cockpit chat that talks about this device (its Telegram topic's chat), once there is one. */
+  /** The Vidar chat that talks about this device (its Telegram topic's chat), once there is one. */
   chatId: z.string().optional(),
   /** It has its own topic in the paired Telegram chat. */
   telegramTopic: z.boolean(),
@@ -229,7 +229,7 @@ export type DevicesView = z.infer<typeof DevicesView>;
 
 /**
  * Something a device did: `online`, `heartbeat`, `usb_host` (or a newer firmware's event) from the board,
- * `offline` from cockpit's watchdog when it stayed silent for 150 s. `data` is the event's fields as the
+ * `offline` from Vidar's watchdog when it stayed silent for 150 s. `data` is the event's fields as the
  * board sent them (firmware, Wi-Fi, uptime, reset causes, …).
  */
 export const DeviceEvent = z.object({
@@ -335,7 +335,7 @@ export const DeviceRequest = request("device_request", {
   deviceId: z.string(),
   message: DeviceRequestMessage,
 });
-/** Takes a photo with the arm box's camera; the ack's `photo` has it, also saved in cockpit's data folder. */
+/** Takes a photo with the arm box's camera; the ack's `photo` has it, also saved in Vidar's data folder. */
 export const DeviceCamera = request("device_camera", {
   deviceId: z.string(),
   resolution: z.enum(["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA"]).optional(),
@@ -348,7 +348,7 @@ export const DeviceCamera = request("device_camera", {
 export const DeviceReleases = request("device_releases", { deviceId: z.string() });
 /**
  * Starts a firmware update from an image on the service's computer. Its `.manifest.json` beside it is used
- * when there is one; otherwise cockpit signs it with the imported signing key (`version` needed then). A
+ * when there is one; otherwise Vidar signs it with the imported signing key (`version` needed then). A
  * bootloader update always needs the signing key (the backup may have to go back). Progress is the
  * device's `job` in `state`. Only from the computer's own app.
  */

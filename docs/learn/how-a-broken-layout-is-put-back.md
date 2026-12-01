@@ -1,7 +1,7 @@
 # How is a broken layout put back?
 
 Your tabs and panes are one `Layout` the service keeps for you (see "How do tabs and panes work?"). A
-wrong drag, a closed tab or a stale window can leave it in a shape you did not want. cockpit keeps two
+wrong drag, a closed tab or a stale window can leave it in a shape you did not want. Vidar keeps two
 kinds of copies so you can go back: **snapshots**, which it takes by itself, and **saved layouts**
 (templates), which you name.
 
@@ -22,7 +22,7 @@ changes come before the five minutes are up.
 service stores a copy under that name, replacing one with the same name. `layout_template_apply` makes
 it your layout. **Export** asks the service for the template (`layout_template_export`); it answers this
 window only with a `layout_template` message, and the store (`apps/desktop/src/store.tsx`) downloads it as
-a `.cockpit-layout.json` file. **Import** reads such a file in the browser, checks it against the same
+a `.vidar-layout.json` file. **Import** reads such a file in the browser, checks it against the same
 `Layout` schema the service uses, and sends it with `layout_template_save`, so a file that is not a layout
 never reaches the service.
 

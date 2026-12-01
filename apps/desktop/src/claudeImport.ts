@@ -4,7 +4,7 @@
  * a drop on the window, in the browser and from a team member's phone. A file dropped on the window is
  * handed to the Import page through `offerClaudeExport`, which keeps it until the page takes it.
  */
-import { type Ack, IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES } from "@cockpit/protocol";
+import { type Ack, IMPORT_CHUNK_BYTES, IMPORT_MAX_BYTES } from "@vidar/protocol";
 import type { Request } from "./store.tsx";
 
 function base64(bytes: Uint8Array): string {

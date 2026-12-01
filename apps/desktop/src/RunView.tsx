@@ -9,7 +9,7 @@ import {
   type RunSummary,
   type StoredRunEvent,
   type TodoItem,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import {
@@ -956,8 +956,8 @@ export function RunView({
   }
 
   const busy = isBusy(run.status);
-  // Approvals and thinking reach cockpit's own engine on this computer only.
-  const controlled = run.engine === "cockpit" && run.machineId === undefined;
+  // Approvals and thinking reach Vidar's own engine on this computer only.
+  const controlled = run.engine === "vidar" && run.machineId === undefined;
   const runModel = models.find((m) => m.ref === run.model) ?? models.find((m) => m.id === run.model);
   const lastModel = runEvents?.findLast(({ event }) => event.kind === "model")?.event;
   const lastProvider = lastModel?.kind === "model" ? lastModel.provider : undefined;
@@ -1014,7 +1014,7 @@ export function RunView({
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
                 <Composer
                   key={run.id}
-                  // cockpit's own agent can go on with any provider's model from the next message.
+                  // Vidar's own agent can go on with any provider's model from the next message.
                   withModel={controlled}
                   initialModel={controlled ? (run.modelRef ?? runModel?.ref ?? "") : ""}
                   initialAccountId={run.accountId ?? ""}
@@ -1043,7 +1043,7 @@ export function RunView({
                     ...(controlled && accountId !== (run.accountId ?? "") ? { accountId } : {}),
                     ...(mode === undefined ? {} : { mode }),
                   })}
-                  // cockpit's own agent holds its conversation, so it can be compacted and cleared like a chat's.
+                  // Vidar's own agent holds its conversation, so it can be compacted and cleared like a chat's.
                   {...(controlled
                     ? {
                         commands: {
@@ -1053,7 +1053,7 @@ export function RunView({
                             startLike({
                               folder: run.cwd,
                               model: run.modelRef ?? runModel?.ref ?? "",
-                              mode: "cockpit",
+                              mode: "vidar",
                             });
                             open({ page: "new" }, "tab");
                           },

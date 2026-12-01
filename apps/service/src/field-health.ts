@@ -13,7 +13,7 @@ import type {
   FieldSettings,
   HealthRule,
   IncidentSeverity,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 
 /** One box as the rules see it. */
 export interface HealthBox {

@@ -38,7 +38,7 @@ Four things to notice:
 
 | Part | Meaning |
 | --- | --- |
-| `system` | Instructions that frame the whole conversation. cockpit puts the project folder, OS and the project's `AGENTS.md` here. |
+| `system` | Instructions that frame the whole conversation. Vidar puts the project folder, OS and the project's `AGENTS.md` here. |
 | `messages` | The conversation so far, alternating `user` and `assistant`. To continue, append the answer and your next message and send it all again. |
 | `stop_reason` | Why the model stopped: it finished (`end_turn`), ran out of `max_tokens`, or wants to use a tool (`tool_use`, see *What is tool calling?*). |
 | `usage` | Tokens read and written. This is what you pay for, or what fills a subscription's limit. |
@@ -50,9 +50,9 @@ unchanged beginning of the conversation is cheaper to read again (`cache_read` i
 
 ## Streaming
 Waiting for the whole answer feels slow. With `"stream": true` the server sends the answer in small
-pieces (server-sent events) as the model writes it. cockpit uses streaming but shows complete messages.
+pieces (server-sent events) as the model writes it. Vidar uses streaming but shows complete messages.
 
-## Who does this in cockpit
+## Who does this in Vidar
 `packages/llm` makes the call itself (ADR 0009): it knows each provider's exact request format, login and
 prices. On top, it picks *which account* pays for the call and moves to
 the next account when one hits its limit. The agent loop in `packages/harness` decides *what* to send.

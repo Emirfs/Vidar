@@ -12,7 +12,7 @@ A bot writes one with the `work_order` tool, or you write one on Field › Work 
 - **The place:** a site and a box. A box's own site is filled in when only the box is named.
 - **The problem:** what is wrong, as seen from afar, and the incident it belongs to.
 - **The plan:** numbered steps a person can follow without the bot, and the parts to take from stock.
-- **The people and time:** a technician from your cockpit team, and when the visit is planned.
+- **The people and time:** a technician from your Vidar team, and when the visit is planned.
 
 Saving it does three things:
 

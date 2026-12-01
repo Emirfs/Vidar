@@ -4,7 +4,7 @@
  * travels in an `artifact` run event, stored with the conversation, and calling the tool again with the same
  * id makes the next version. Files that belong in the project are still written with `write`.
  */
-import { ARTIFACT_CHARS, ArtifactId, ArtifactType, type RunEvent } from "@cockpit/protocol";
+import { ARTIFACT_CHARS, ArtifactId, ArtifactType, type RunEvent } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg } from "./tools.ts";
 

@@ -3,7 +3,7 @@
  * create a task and start it: an autopilot). The service reads the timing and refuses what it cannot read;
  * the error shows next to Save.
  */
-import type { EngineId, Schedule, ScheduleTarget } from "@cockpit/protocol";
+import type { EngineId, Schedule, ScheduleTarget } from "@vidar/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { FolderInput } from "./FolderInput.tsx";
 import { t } from "./i18n.tsx";
@@ -30,7 +30,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
   const [engine, setEngine] = useState<EngineId>(
     target?.kind === "run" || target?.kind === "task"
       ? target.engine
-      : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude"),
+      : (engines.find((e) => e.ok && e.id !== "vidar")?.id ?? "claude"),
   );
   const [folder, setFolder] = useState(target?.cwd ?? "~");
   const [model, setModel] = useState(target?.model ?? "");
@@ -52,9 +52,9 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
   }, []);
 
   const startsAgent = kind === "run" || kind === "task";
-  const needsModel = (startsAgent && engine === "cockpit") || (kind === "chat" && chatId === "");
+  const needsModel = (startsAgent && engine === "vidar") || (kind === "chat" && chatId === "");
   const modelOk = !needsModel || models.some((m) => m.ref === model.trim());
-  const subscription = kind === "chat" || engine === "cockpit";
+  const subscription = kind === "chat" || engine === "vidar";
   const chosenRef = kind === "chat" && chatId ? chats.find((c) => c.id === chatId)?.model : model.trim();
   const eligible = (workspace?.accounts ?? []).filter(
     (a) =>
@@ -250,7 +250,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
           </div>
         )}
 
-        {(needsModel || (startsAgent && engine !== "cockpit")) && (
+        {(needsModel || (startsAgent && engine !== "vidar")) && (
           <label className="field">
             <span className="field-label">{t("Model")}</span>
             <input

@@ -35,7 +35,7 @@ const calls = (): string[][] =>
 const ffmpegBody = `writeFileSync(args.at(-1) as string, "converted:" + readFileSync(after("-i"), "utf8"));`;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-voice-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-voice-"));
   log = join(dir, "calls.log");
 });
 

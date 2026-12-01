@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Message } from "@cockpit/llm";
+import type { Message } from "@vidar/llm";
 import { contextGetTool, memoryArchive, missingTerms, pruneToolResults, userWords } from "./archive.ts";
 import type { ToolContext } from "./tools.ts";
 

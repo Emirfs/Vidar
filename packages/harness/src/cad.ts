@@ -9,7 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { DesignComment, RunEvent } from "@cockpit/protocol";
+import type { DesignComment, RunEvent } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import type { BoardAccess } from "./pcb.ts";
 import { type HarnessTool, optionalString, stringArg, type ToolOutcome, type ToolTier } from "./tools.ts";

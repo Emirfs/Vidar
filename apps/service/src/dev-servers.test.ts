@@ -8,7 +8,7 @@ let folder: string;
 const servers = new DevServers(() => {});
 
 beforeAll(() => {
-  folder = mkdtempSync(join(tmpdir(), "cockpit-dev-"));
+  folder = mkdtempSync(join(tmpdir(), "vidar-dev-"));
   writeFileSync(join(folder, "bun.lock"), "");
   writeFileSync(
     join(folder, "package.json"),

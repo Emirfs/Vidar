@@ -1,14 +1,14 @@
 /** Turkish for bringing Claude conversations in (`ClaudeImportPage.tsx`, imported chats, ADR 0025). */
 export const IMPORTS: Readonly<Record<string, string>> = {
-  "Your conversations from Claude, brought into cockpit": "Claude'daki sohbetleriniz, cockpit'e taşınmış",
+  "Your conversations from Claude, brought into Vidar": "Claude'daki sohbetleriniz, Vidar'a taşınmış",
   "Bring your Claude conversations in": "Claude sohbetlerinizi içe aktarın",
-  "Bring the conversations you had in Claude into cockpit, with their dates, artifacts and attached documents. They stay yours and can go on here with any model.":
-    "Claude'da yaptığınız sohbetleri tarihleri, çıktıları ve ekli belgeleriyle cockpit'e taşıyın. Sohbetler yalnızca sizin olur ve burada istediğiniz modelle sürebilir.",
+  "Bring the conversations you had in Claude into Vidar, with their dates, artifacts and attached documents. They stay yours and can go on here with any model.":
+    "Claude'da yaptığınız sohbetleri tarihleri, çıktıları ve ekli belgeleriyle Vidar'a taşıyın. Sohbetler yalnızca sizin olur ve burada istediğiniz modelle sürebilir.",
   "Import from Claude": "Claude'dan içe aktar",
-  "Bring the conversations you had in Claude (claude.ai or Claude Desktop) into cockpit. In Claude, open Settings › Privacy › Export data; Claude e-mails you a link to a .zip. Pick that file here or drop it on the window.":
-    "Claude'da (claude.ai ya da Claude Desktop) yaptığınız sohbetleri cockpit'e taşıyın. Claude'da Ayarlar › Gizlilik › Verileri dışa aktar'ı açın; Claude size bir .zip bağlantısı e-postayla gönderir. O dosyayı burada seçin ya da pencereye bırakın.",
-  "Everything stays on this computer: the file goes only to your cockpit service. Imported chats are yours alone, are never sent to Telegram or WhatsApp, and are found by search and /recall. Your name and e-mail in the export are not read.":
-    "Her şey bu bilgisayarda kalır: dosya yalnızca cockpit servisinize gider. İçe aktarılan sohbetler yalnızca sizindir, Telegram'a ya da WhatsApp'a hiç gönderilmez; arama ve /recall ile bulunur. Dışa aktarmadaki adınız ve e-postanız okunmaz.",
+  "Bring the conversations you had in Claude (claude.ai or Claude Desktop) into Vidar. In Claude, open Settings › Privacy › Export data; Claude e-mails you a link to a .zip. Pick that file here or drop it on the window.":
+    "Claude'da (claude.ai ya da Claude Desktop) yaptığınız sohbetleri Vidar'a taşıyın. Claude'da Ayarlar › Gizlilik › Verileri dışa aktar'ı açın; Claude size bir .zip bağlantısı e-postayla gönderir. O dosyayı burada seçin ya da pencereye bırakın.",
+  "Everything stays on this computer: the file goes only to your Vidar service. Imported chats are yours alone, are never sent to Telegram or WhatsApp, and are found by search and /recall. Your name and e-mail in the export are not read.":
+    "Her şey bu bilgisayarda kalır: dosya yalnızca Vidar servisinize gider. İçe aktarılan sohbetler yalnızca sizindir, Telegram'a ya da WhatsApp'a hiç gönderilmez; arama ve /recall ile bulunur. Dışa aktarmadaki adınız ve e-postanız okunmaz.",
   "Claude export (.zip)": "Claude dışa aktarması (.zip)",
   "{name} is not a Claude export: pick the .zip Claude sent, or its conversations.json.":
     "{name} bir Claude dışa aktarması değil: Claude'un gönderdiği .zip dosyasını ya da içindeki conversations.json'ı seçin.",
@@ -58,8 +58,8 @@ export const IMPORTS: Readonly<Record<string, string>> = {
   "Imported from Claude Code on {date}. The earlier answers and tool calls are Claude Code's; what you send now goes to {model}, in the same folder.":
     "{date} tarihinde Claude Code'dan içe aktarıldı. Önceki yanıtlar ve araç çağrıları Claude Code'a ait; bundan sonra yazdıklarınız aynı klasörde {model} modeline gider.",
   "Claude Code on this computer": "Bu bilgisayardaki Claude Code",
-  "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the cockpit service reads the folder itself. Each session becomes a chat in the folder it worked in; reading again later only brings what changed.":
-    "Claude Code'un .claude klasörünüzde tuttuğu oturumları ve ajanının yazdığı hafızaları getirin. Dışa aktarma gerekmez: cockpit servisi klasörü kendisi okur. Her oturum, çalıştığı klasörde bir sohbet olur; daha sonra yeniden okumak yalnızca değişenleri getirir.",
+  "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the Vidar service reads the folder itself. Each session becomes a chat in the folder it worked in; reading again later only brings what changed.":
+    "Claude Code'un .claude klasörünüzde tuttuğu oturumları ve ajanının yazdığı hafızaları getirin. Dışa aktarma gerekmez: Vidar servisi klasörü kendisi okur. Her oturum, çalıştığı klasörde bir sohbet olur; daha sonra yeniden okumak yalnızca değişenleri getirir.",
   "Look at Claude Code's sessions": "Claude Code oturumlarına bak",
   "Look again": "Yeniden bak",
   "Reading Claude Code's folder…": "Claude Code klasörü okunuyor…",

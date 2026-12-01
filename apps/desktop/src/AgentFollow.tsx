@@ -6,7 +6,7 @@
  * heading (a bot under its lead, an agent under the one that wrote to it). Each card folds open, opens its
  * conversation in a pane beside, and the panel resizes, enlarges, hides and comes back.
  */
-import type { PaneView, RunEvent, WorkspaceState } from "@cockpit/protocol";
+import type { PaneView, RunEvent, WorkspaceState } from "@vidar/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ConversationRef, type TimelineItem, timelineOf } from "./DeviceAgentPanel.tsx";
 import {
@@ -33,7 +33,7 @@ interface FollowSide {
   wide: boolean;
 }
 
-const SIDE_KEY = "cockpit.agents-beside.";
+const SIDE_KEY = "vidar.agents-beside.";
 /** The thread leads: the panel follows the others in about a third of the width. */
 const DEFAULT_SIDE: FollowSide = { open: true, ratio: 0.36, wide: false };
 const MIN_RATIO = 0.2;

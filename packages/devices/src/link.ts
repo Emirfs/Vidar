@@ -1,5 +1,5 @@
 /**
- * cockpit's side of device protocol v1, like field-device's `FieldCloud`: connections to every broker in the
+ * Vidar's side of device protocol v1, like field-device's `FieldCloud`: connections to every broker in the
  * list at once (a board sits on whichever broker it reached last and fails over by itself, so one broker
  * alone could silently lose it), each device's `up` topic subscribed on all of them, requests published on
  * all of them (the board's replay guard drops the duplicates), and replies and events accepted from any.
@@ -67,7 +67,7 @@ export interface DeviceLinkOptions {
   brokers?: readonly Broker[];
   /** Outgoing `seq` and `t`; persisted by the owner so `seq` grows across restarts. */
   clock: SeqClock;
-  /** Part of the MQTT client id, so brokers' logs tell cockpit's connections apart. */
+  /** Part of the MQTT client id, so brokers' logs tell Vidar's connections apart. */
   clientTag?: string;
   keepaliveSeconds?: number;
   retryMs?: { min: number; max: number };
@@ -242,7 +242,7 @@ export class DeviceLink {
   }
 
   #connect(): void {
-    const tag = this.#options.clientTag ?? "cockpit";
+    const tag = this.#options.clientTag ?? "vidar";
     for (const broker of this.#options.brokers ?? BROKERS) {
       const client: MqttClient = new MqttClient({
         broker,

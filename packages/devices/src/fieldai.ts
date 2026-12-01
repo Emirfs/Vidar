@@ -1,5 +1,5 @@
 /**
- * What cockpit knows about field-device boards beyond the wire protocol: which STM32 board sits behind a
+ * What Vidar knows about field-device boards beyond the wire protocol: which STM32 board sits behind a
  * box (field-device's `host/the board tool`), the firmware targets each one accepts, how a healthy STM app
  * reports itself, and the commands a person can type, with what each does and whether it only reads.
  */

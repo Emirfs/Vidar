@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AssistantMessage } from "@cockpit/llm";
+import type { AssistantMessage } from "@vidar/llm";
 import { openDatabase } from "./db.ts";
 import { Ledger } from "./ledger.ts";
 import { MemorySelector } from "./memory-selector.ts";

@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
-import { designFacts as factsOf } from "@cockpit/protocol";
+import { designFacts as factsOf } from "@vidar/protocol";
 import { anchorOf, hostReply } from "./cadBridge.ts";
 
 test("only the host page's own messages are taken", () => {
-  expect(hostReply({ cockpitCad: 1, event: "ready" })).toEqual({ cockpitCad: 1, event: "ready" });
-  expect(hostReply({ cockpitCad: 1, id: 3, ok: true, result: { revision: 4 } })).toMatchObject({ id: 3 });
-  expect(hostReply({ cockpitCad: 2, event: "ready" })).toBeUndefined();
-  expect(hostReply({ cockpitCad: 1, event: "gone" })).toBeUndefined();
-  expect(hostReply({ cockpitCad: 1, id: "3" })).toBeUndefined();
+  expect(hostReply({ vidarCad: 1, event: "ready" })).toEqual({ vidarCad: 1, event: "ready" });
+  expect(hostReply({ vidarCad: 1, id: 3, ok: true, result: { revision: 4 } })).toMatchObject({ id: 3 });
+  expect(hostReply({ vidarCad: 2, event: "ready" })).toBeUndefined();
+  expect(hostReply({ vidarCad: 1, event: "gone" })).toBeUndefined();
+  expect(hostReply({ vidarCad: 1, id: "3" })).toBeUndefined();
   expect(hostReply("ready")).toBeUndefined();
   expect(hostReply(null)).toBeUndefined();
 });

@@ -4,7 +4,7 @@
  * probed nets and parts, and a button that shows the operating point (or a moment of a transient run) on
  * the board as colours and moving current.
  */
-import type { BoardSignal, BoardSupply, SimulationResult, SimulationSetup } from "@cockpit/protocol";
+import type { BoardSignal, BoardSupply, SimulationResult, SimulationSetup } from "@vidar/protocol";
 import { useMemo, useState } from "react";
 import { msg, t } from "./i18n.tsx";
 import { type Flow, siText } from "./PcbCanvas.tsx";

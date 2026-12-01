@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_FIELD_SETTINGS, type DeviceEventRecord, type DeviceInfo } from "@cockpit/protocol";
+import { DEFAULT_FIELD_SETTINGS, type DeviceEventRecord, type DeviceInfo } from "@vidar/protocol";
 import { boxFindings, fleetFindings, type HealthBox } from "./field-health.ts";
 
 const NOW = Date.parse("2026-11-27T12:00:00.000Z");

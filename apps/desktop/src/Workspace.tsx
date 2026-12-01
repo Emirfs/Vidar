@@ -2,8 +2,8 @@
  * The workspace: a tab bar, the focused tab's tree of panes, and a status bar, after Tern's window.
  * Layout changes go through `Workspace` callbacks; the shell owns the state and the keys.
  */
-import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@cockpit/protocol";
-import { isBusy } from "@cockpit/protocol";
+import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@vidar/protocol";
+import { isBusy } from "@vidar/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { AgentCanvas } from "./AgentCanvas.tsx";
@@ -451,7 +451,7 @@ export interface PaneActions {
 }
 
 /** The drag type of a pane picked up by its header; its id travels in `draggedPane` (see below). */
-export const PANE_TYPE = "application/x-cockpit-pane";
+export const PANE_TYPE = "application/x-vidar-pane";
 /**
  * The pane being dragged. A drag's data cannot be read until the drop, but the drop zones must know
  * which pane it is while it moves (a pane is no target for itself), so the header keeps it here.

@@ -7,11 +7,12 @@ import type {
   PaneView,
   RunSummary,
   WorkspaceState,
-} from "@cockpit/protocol";
-import { isBusy } from "@cockpit/protocol";
+} from "@vidar/protocol";
+import { isBusy } from "@vidar/protocol";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
+import { AsciiIntro } from "./AsciiIntro.tsx";
 import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
@@ -26,7 +27,6 @@ import {
   MoreIcon,
   NewTabIcon,
   SendIcon,
-  SparkIcon,
   SplitDownIcon,
   SplitRightIcon,
   TerminalIcon,
@@ -343,7 +343,7 @@ function RunListItem({
 /** Which conversations the list shows: those started here, or those imported from one source. */
 type ListTab = "here" | NonNullable<ChatSummary["imported"]>["source"];
 const LIST_TABS: readonly ListTab[] = ["here", "claude-code", "claude"];
-const LIST_TAB_KEY = "cockpit.recents.tab";
+const LIST_TAB_KEY = "vidar.recents.tab";
 /** A Claude Code session written to this recently counts as going on now. */
 const LIVE_MS = 2 * 60_000;
 
@@ -351,9 +351,9 @@ function tabOf(session: Session): ListTab {
   return session.kind === "chat" && session.item.imported ? session.item.imported.source : "here";
 }
 
-/** A tab's name: cockpit's own, or the product a chat was imported from. Product names stay as they are. */
+/** A tab's name: Vidar's own, or the product a chat was imported from. Product names stay as they are. */
 function tabLabel(tab: ListTab): string {
-  return tab === "here" ? "cockpit" : tab === "claude-code" ? "Claude Code" : "Claude";
+  return tab === "here" ? "Vidar" : tab === "claude-code" ? "Claude Code" : "Claude";
 }
 
 /** Whether a Claude Code session is being written right now (followed live, ADR 0029 §4). */
@@ -378,7 +378,7 @@ function rowTime(iso: string, now: Date): string {
       });
 }
 
-/** The last part of a folder, for a row's second line: `~/GitHub/cockpit` reads as `cockpit`. */
+/** The last part of a folder, for a row's second line: `~/GitHub/vidar` reads as `vidar`. */
 function folderName(path: string, home: string | undefined): string {
   const label = folderLabel(path, home);
   if (label === "~") return "~";
@@ -460,7 +460,7 @@ export function ConversationList({
         `${session.item.title} ${placeOf(session)}`.toLocaleLowerCase().includes(needle),
       )
     : sessions;
-  // A tab shows while it holds something; cockpit's own is always there.
+  // A tab shows while it holds something; Vidar's own is always there.
   const tabs = LIST_TABS.filter((tab) => tab === "here" || sessions.some((s) => tabOf(s) === tab));
   const tab = tabs.includes(chosenTab) ? chosenTab : "here";
   const counts = new Map(tabs.map((each) => [each, found.filter((s) => tabOf(s) === each).length]));
@@ -876,13 +876,13 @@ function Conversation({ chat }: { chat: ChatSummary }) {
   );
 }
 
-/** What a new conversation starts: a chat with cockpit's assistant, or an engine's run. Both work in a folder. */
+/** What a new conversation starts: a chat with Vidar's assistant, or an engine's run. Both work in a folder. */
 type StartMode = "chat" | EngineId;
-const START_MODE_KEY = "cockpit.startMode";
-const START_MODES: readonly StartMode[] = ["chat", "cockpit", "claude", "omp"];
+const START_MODE_KEY = "vidar.startMode";
+const START_MODES: readonly StartMode[] = ["chat", "vidar", "claude", "omp"];
 const MODE_ICON: Record<StartMode, ReactNode> = {
   chat: <ChatIcon />,
-  cockpit: <AgentIcon />,
+  vidar: <AgentIcon />,
   claude: <CodeIcon />,
   omp: <TerminalIcon />,
 };
@@ -895,13 +895,13 @@ function ModeChips({ mode, onChange }: { mode: StartMode; onChange: (mode: Start
   const { workspace } = useStore();
   const name = useId();
   const choices = [
-    { id: "chat" as StartMode, label: t("Chat"), ok: true, reason: t("Talk with cockpit's assistant") },
+    { id: "chat" as StartMode, label: t("Chat"), ok: true, reason: t("Talk with Vidar's assistant") },
     ...(workspace?.engines ?? []).map((e) => ({
       id: e.id,
-      label: e.id === "cockpit" ? t("cockpit agent") : e.label,
+      label: e.id === "vidar" ? t("Vidar agent") : e.label,
       ok: e.ok,
       reason: e.ok
-        ? t("Start a {name} run", { name: e.id === "cockpit" ? t("cockpit agent") : e.label })
+        ? t("Start a {name} run", { name: e.id === "vidar" ? t("Vidar agent") : e.label })
         : e.reason,
     })),
   ];
@@ -965,15 +965,15 @@ export function NewConversation() {
     return START_MODES.find((m) => m === stored) ?? "chat";
   });
   const [runFolder, setRunFolder] = useState(() =>
-    from?.mode === "cockpit" && from.folder ? from.folder : lastFolder(),
+    from?.mode === "vidar" && from.folder ? from.folder : lastFolder(),
   );
   const [chatFolder, setChatFolder] = useState(from?.mode === "chat" ? from.folder : "");
   const initialModel = useMemo(() => {
     const last =
-      from?.model ?? localStorage.getItem(LAST_CHAT_MODEL_KEY) ?? localStorage.getItem("cockpit.lastModel");
+      from?.model ?? localStorage.getItem(LAST_CHAT_MODEL_KEY) ?? localStorage.getItem("vidar.lastModel");
     return last && models.some((m) => m.ref === last) ? last : (models[0]?.ref ?? "");
   }, [models, from]);
-  const usesModels = mode === "chat" || mode === "cockpit";
+  const usesModels = mode === "chat" || mode === "vidar";
   const engine = engines.find((e) => e.id === mode);
 
   const leading =
@@ -987,7 +987,7 @@ export function NewConversation() {
     <div className="chat-start">
       {usesModels && models.length === 0 ? (
         <div className="empty">
-          <strong>{t("Add a model account to chat or to use cockpit's agent.")}</strong>
+          <strong>{t("Add a model account to chat or to use Vidar's agent.")}</strong>
           <span className="muted">
             {t(
               "An API key, a subscription login or a local server (Ollama, LM Studio). Claude Code and omp use their own sign-in.",
@@ -1001,17 +1001,13 @@ export function NewConversation() {
         </div>
       ) : (
         <div className="chat-welcome">
-          <h1>
-            <span className="greeting-mark" aria-hidden="true">
-              <SparkIcon />
-            </span>
-            {mode === "chat" ? greeting(workspace?.team.me.name) : t("What should the agent do?")}
-          </h1>
+          <AsciiIntro />
+          <h1>{mode === "chat" ? greeting(workspace?.team.me.name) : t("What should the agent do?")}</h1>
           <p className="muted">
             {mode === "chat"
               ? t("Ask a question, or choose a folder to work in. Without one, tools use your home folder.")
               : t("{engine} works in this folder, like a terminal opened there.", {
-                  engine: mode === "cockpit" ? t("cockpit's agent") : t(ENGINE_LABEL[mode]),
+                  engine: mode === "vidar" ? t("Vidar's agent") : t(ENGINE_LABEL[mode]),
                 })}
           </p>
         </div>
@@ -1026,9 +1022,9 @@ export function NewConversation() {
         withModel={usesModels}
         modes={<ModeChips mode={mode} onChange={setMode} />}
         leading={leading}
-        withControls={mode === "chat" || mode === "cockpit"}
-        // cockpit's own engine only: Claude Code and omp have their own agent settings.
-        profileFolder={mode === "chat" ? chatFolder : mode === "cockpit" ? runFolder : undefined}
+        withControls={mode === "chat" || mode === "vidar"}
+        // Vidar's own engine only: Claude Code and omp have their own agent settings.
+        profileFolder={mode === "chat" ? chatFolder : mode === "vidar" ? runFolder : undefined}
         placeholder={mode === "chat" ? t("Ask anything…") : t("Describe the task…")}
         onSend={(text, model, accountId, controls): Request => {
           return mode === "chat"
@@ -1045,7 +1041,7 @@ export function NewConversation() {
                 engine: mode,
                 cwd: runFolder.trim() || "~",
                 prompt: text,
-                ...(mode === "cockpit" ? { model, controls, ...(accountId ? { accountId } : {}) } : {}),
+                ...(mode === "vidar" ? { model, controls, ...(accountId ? { accountId } : {}) } : {}),
               };
         }}
         onSent={(ack) => {
@@ -1061,7 +1057,7 @@ export function NewConversation() {
   );
 }
 
-const SEEN_KEY = "cockpit.seen";
+const SEEN_KEY = "vidar.seen";
 /** When each conversation was last looked at; activity after that shows a dot (herdr's done vs idle). */
 interface SeenState {
   /** Anything not looked at since before this client first ran counts as seen. */

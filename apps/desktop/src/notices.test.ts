@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ChatMessage, ChatSummary, RunSummary, WorkspaceState } from "@cockpit/protocol";
+import type { ChatMessage, ChatSummary, RunSummary, WorkspaceState } from "@vidar/protocol";
 import { noticesBetween, statusesOf } from "./notices.ts";
 
 const chat = (id: string, status: ChatSummary["status"], extra: Partial<ChatSummary> = {}) =>

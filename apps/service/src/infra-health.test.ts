@@ -5,7 +5,7 @@ import {
   type DeviceBrokerView,
   type Incident,
   type InfraReading,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { FieldManager } from "./field.ts";
 import { hostPort, InfraScanner, infraFindings } from "./infra-health.ts";

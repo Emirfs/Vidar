@@ -1,5 +1,5 @@
 /**
- * This service as a worker of another cockpit (ADR 0016). `worker_join` (from the app or `bun run cockpit
+ * This service as a worker of another Vidar (ADR 0016). `worker_join` (from the app or `bun run vidar
  * worker join <url> <code>`) trades the main service's one-time code for a worker token, keeps it in the OS
  * credential store and the main service's address in the `worker` row of `gateways`, then holds one
  * WebSocket open to the main service's remote listener, reconnecting with backoff.
@@ -11,7 +11,7 @@
  * them itself. When the connection drops, the forwarded runs' engines are released here: the main service
  * has marked them interrupted, and the next message it forwards resumes them.
  */
-import type { SecretStore } from "@cockpit/llm";
+import type { SecretStore } from "@vidar/llm";
 import {
   type MachineFolder,
   type MachineInfo,
@@ -24,7 +24,7 @@ import {
   WorkerJoined,
   type WorkerLinkView,
   type WorkerToMain,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { errorText } from "./gateway.ts";
@@ -198,7 +198,7 @@ export class WorkerLink {
         return;
       }
       if (event.code === CLOSE_PROTOCOL_MISMATCH) {
-        this.#error = "The main service runs another version of cockpit. Update both to the same version.";
+        this.#error = "The main service runs another version of Vidar. Update both to the same version.";
         this.#setState("error");
         return;
       }

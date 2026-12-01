@@ -18,8 +18,8 @@ import {
   profileFolder,
   TOOL_NAMES,
   type TurnControls,
-} from "@cockpit/harness";
-import type { AgentProfileScope, AgentProfileSettings, ChatControls, EngineId } from "@cockpit/protocol";
+} from "@vidar/harness";
+import type { AgentProfileScope, AgentProfileSettings, ChatControls, EngineId } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { pathKey, resolveFolder } from "./projects.ts";
 import { RequestError } from "./runs.ts";
@@ -32,7 +32,7 @@ export async function listProfiles(cwd: string | undefined, homeDir: string) {
 }
 
 /**
- * The folder whose `.cockpit/agents` a scope means: home for the user's, the given folder for a project's.
+ * The folder whose `.vidar/agents` a scope means: home for the user's, the given folder for a project's.
  * Home as a project would be the user's folder under another name, so it is refused.
  */
 function scopeRoot(scope: AgentProfileScope, cwd: string | undefined, homeDir: string): string {
@@ -131,7 +131,7 @@ const controlsKey = (runId: string) => `run_controls:${runId}`;
 const legacyProfileKey = (runId: string) => `run_profile:${runId}`;
 
 /**
- * The controls of cockpit's runs on this computer. A run keeps the controls it was started or last messaged
+ * The controls of Vidar's runs on this computer. A run keeps the controls it was started or last messaged
  * with, in `ui_state`, through releases and restarts: a resumed run and messages without controls (gateways,
  * schedules, tasks) go on with them. A profile is read from its file when it is picked; editing the file
  * changes only later picks.
@@ -200,8 +200,8 @@ export class RunControls {
   }
 
   #check(run: { engine: EngineId; machineId?: string }): void {
-    if (run.engine !== "cockpit")
-      throw new RequestError("Approvals, thinking and agent profiles work only with cockpit's engine.");
+    if (run.engine !== "vidar")
+      throw new RequestError("Approvals, thinking and agent profiles work only with Vidar's engine.");
     if (run.machineId !== undefined)
       throw new RequestError("Approvals, thinking and agent profiles work only for runs on this computer.");
   }

@@ -3,7 +3,7 @@
  * all read this list. A user's override (`preferences.shortcuts[id]`) replaces all of a command's default
  * combos; "Go to tab N" stays fixed.
  */
-import type { Preferences } from "@cockpit/protocol";
+import type { Preferences } from "@vidar/protocol";
 import { msg } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 

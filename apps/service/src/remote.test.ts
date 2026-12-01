@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { webhookSignature } from "@cockpit/gateways";
-import { FakeGraphApi, webhookPayload } from "@cockpit/gateways/testing";
-import { type AssistantMessage, type CallRequest, memorySecretStore } from "@cockpit/llm";
+import { webhookSignature } from "@vidar/gateways";
+import { FakeGraphApi, webhookPayload } from "@vidar/gateways/testing";
+import { type AssistantMessage, type CallRequest, memorySecretStore } from "@vidar/llm";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { PAIR_ATTEMPTS_PER_MINUTE } from "./devices.ts";
 import type { RunningService } from "./server.ts";
@@ -31,13 +31,13 @@ function cloudflaredStub(): string[] {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-remote-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-remote-"));
   db = openDatabase(":memory:");
   graph = new FakeGraphApi();
   const web = join(dir, "web");
   mkdirSync(join(web, "assets"), { recursive: true });
-  writeFileSync(join(web, "index.html"), "<!doctype html><title>cockpit</title>");
-  writeFileSync(join(web, "manifest.webmanifest"), JSON.stringify({ name: "cockpit" }));
+  writeFileSync(join(web, "index.html"), "<!doctype html><title>Vidar</title>");
+  writeFileSync(join(web, "manifest.webmanifest"), JSON.stringify({ name: "vidar" }));
   writeFileSync(join(web, "assets", "app.js"), "console.log('app');");
   // Outside the web app's folder: must never be served.
   writeFileSync(join(dir, "secret.txt"), "secret");
@@ -81,7 +81,7 @@ async function remoteOn() {
     });
     expect(response.status).toBe(201);
     expect(response.headers.get("set-cookie")).toMatch(
-      /^cockpit_device=cpd_[\w-]+; Path=\/; HttpOnly; SameSite=Strict/,
+      /^vidar_device=cpd_[\w-]+; Path=\/; HttpOnly; SameSite=Strict/,
     );
     return (await response.json()) as { deviceId: string; token: string };
   };
@@ -150,7 +150,7 @@ test("a paired device's token opens the remote WebSocket and web app; without on
   expect(await phone.request({ type: "project_add", path: dir })).toMatchObject({ ok: true });
   expect(await phone.request({ type: "remote_pair" })).toMatchObject({
     ok: false,
-    error: "Remote access is managed only from the computer cockpit runs on.",
+    error: "Remote access is managed only from the computer Vidar runs on.",
   });
   await local.request({ type: "remote_pair" });
   expect(
@@ -159,18 +159,18 @@ test("a paired device's token opens the remote WebSocket and web app; without on
   expect((await phone.next("state")).state.remote.pairing).toBeUndefined();
 
   // The web app, by header or by the cookie the pairing page set.
-  const app = await fetch(`${base}/`, { headers: { cookie: `cockpit_device=${token}` } });
+  const app = await fetch(`${base}/`, { headers: { cookie: `vidar_device=${token}` } });
   expect(app.status).toBe(200);
-  expect(await app.text()).toContain("<title>cockpit</title>");
+  expect(await app.text()).toContain("<title>Vidar</title>");
   expect(app.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   const manifest = await fetch(`${base}/manifest.webmanifest`, { headers: auth });
   expect(manifest.status).toBe(200);
-  expect(await manifest.json()).toEqual({ name: "cockpit" });
+  expect(await manifest.json()).toEqual({ name: "vidar" });
   expect((await fetch(`${base}/assets/app.js`, { headers: auth })).headers.get("cache-control")).toContain(
     "immutable",
   );
   // Unknown pages get the app, which routes itself; unknown files do not.
-  expect(await (await fetch(`${base}/inbox`, { headers: auth })).text()).toContain("<title>cockpit</title>");
+  expect(await (await fetch(`${base}/inbox`, { headers: auth })).text()).toContain("<title>Vidar</title>");
   expect((await fetch(`${base}/missing.js`, { headers: auth })).status).toBe(404);
   // Nothing outside the web app's folder.
   for (const path of [

@@ -1,6 +1,6 @@
 # How does remote access stay safe?
 
-cockpit's service can edit your files and run commands. On the computer, only programs on that computer can
+Vidar's service can edit your files and run commands. On the computer, only programs on that computer can
 reach it (it listens on 127.0.0.1). Remote access lets your phone reach it too, without letting anyone else
 in. This note follows a request from the phone to the service and shows every check on the way.
 
@@ -30,7 +30,7 @@ and `/pair` accepts only 5 attempts a minute from everyone together.
 From then on the phone's browser sends the cookie with every request. The cookie is:
 
 - **HttpOnly**: page scripts cannot read it, so a bug in the page cannot leak it;
-- **SameSite=Strict**: another website cannot make your browser send it, so it cannot open cockpit's
+- **SameSite=Strict**: another website cannot make your browser send it, so it cannot open Vidar's
   WebSocket in your name;
 - **Secure** when the page came over HTTPS.
 
@@ -53,7 +53,7 @@ on the phone then goes back to the pairing page.
 
 ## 6. HTTPS: Tailscale or a Cloudflare tunnel
 Browsers turn the microphone on only for HTTPS pages, and a token sent over plain HTTP on a café's Wi-Fi
-could be read. cockpit makes no certificates; it uses one of two tools you install yourself:
+could be read. Vidar makes no certificates; it uses one of two tools you install yourself:
 
 - **Tailscale** (recommended): `tailscale serve --bg http://127.0.0.1:7421` gives
   `https://<your-pc>.<tailnet>.ts.net`, which only your own devices in your tailnet can reach.

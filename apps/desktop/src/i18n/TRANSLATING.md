@@ -24,7 +24,8 @@ What gets marked: everything a person reads on screen. That is JSX text, `title`
 notices, and empty states.
 
 What stays as is:
-- product and brand names (cockpit, SolidCraft, Jira, Telegram, WhatsApp, Git, GitHub, MQTT, ESP, STM, OpenAI, Claude, YOLO);
+- product and brand names (Vidar, SolidCraft, Jira, Telegram, WhatsApp, Git, GitHub, MQTT, ESP, STM, OpenAI, Claude, YOLO);
+  a suffix after an apostrophe follows the name's last vowel: Vidar'ın, Vidar'a, Vidar'ı, Vidar'da, Vidar'dan;
 - model names, file paths and anything inside `<code>`;
 - protocol values, identifiers, CSS classes, test ids, keyboard combos (`Ctrl+K`);
 - `console` logs;

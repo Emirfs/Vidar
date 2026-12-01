@@ -16,15 +16,15 @@ flowchart LR
 ````
 
 1. **The renderer spots the fence.** `react-markdown` turns every fence into `<pre><code class="language-…">`.
-   cockpit's `pre` component (`useMarkdownComponents`) looks at the `code` inside: `language-mermaid` goes to
+   Vidar's `pre` component (`useMarkdownComponents`) looks at the `code` inside: `language-mermaid` goes to
    `MermaidDiagram` (`apps/desktop/src/Mermaid.tsx`) with the fence's text; any other fence stays an ordinary
    code block with its Copy button.
 2. **Mermaid is fetched only now.** The Mermaid library is large, so it is not part of the app's main
    bundle. `renderMermaid` loads it with a dynamic `import("mermaid")` the first time a diagram appears;
    Vite puts it in its own files, and every later diagram reuses the loaded copy.
 3. **Mermaid draws an SVG.** It runs with `securityLevel: "strict"`: labels cannot carry scripts, click
-   handlers or raw HTML, and the SVG is cleaned before cockpit puts it on the page. Mermaid's settings are
-   global, so cockpit draws one diagram at a time; each one first sets the theme it wants.
+   handlers or raw HTML, and the SVG is cleaned before Vidar puts it on the page. Mermaid's settings are
+   global, so Vidar draws one diagram at a time; each one first sets the theme it wants.
 4. **It follows the app's theme.** The app keeps its theme on `<html data-theme>`. The diagram watches that
    attribute and draws itself again in Mermaid's `dark` or `default` theme when you switch.
 5. **Wrong text stays readable.** If Mermaid cannot parse the fence, you see the fence as a normal code block
@@ -37,7 +37,7 @@ The desktop app's security policy (`tauri.conf.json`) did not have to change: Me
 limited to the app's own files.
 
 ## Saving as PDF
-There is no PDF library in cockpit. The system print dialog already makes PDFs: pick "Save as PDF" or
+There is no PDF library in Vidar. The system print dialog already makes PDFs: pick "Save as PDF" or
 "Microsoft Print to PDF" as the printer.
 
 "Save as PDF" sits under every answer (next to Copy and Read aloud) and in a document's header bar. It

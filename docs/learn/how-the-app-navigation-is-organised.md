@@ -22,7 +22,7 @@ as a row of chips.
 
 The section list is `SETTINGS_SECTIONS`. Owner-only sections are hidden from members and viewers, as
 before; the service refuses them anyway. The frame remembers the section you last opened
-(`cockpit.settingsSection` in localStorage), so the sidebar's Settings item opens that section. The first
+(`vidar.settingsSection` in localStorage), so the sidebar's Settings item opens that section. The first
 time, it opens Accounts, or the first section you may see.
 
 ## Pages that left the sidebar
@@ -31,7 +31,7 @@ Overview and Runs are still pages. Ctrl+K has "Open Overview" and "Open Runs", a
 Accounts", "Open Telegram & WhatsApp", …).
 
 ## Choosing what a conversation starts
-The composer has no drop-downs. Under the text, a row of **chips** picks the mode: Chat, cockpit agent,
+The composer has no drop-downs. Under the text, a row of **chips** picks the mode: Chat, Vidar agent,
 Claude Code or omp. An engine that cannot run here is disabled, and its tooltip gives the reason. The
 chips are native radio buttons, so the arrow keys move between them. The bar below holds two chips that
 open a searchable picker (`Picker` in `apps/desktop/src/Picker.tsx`):

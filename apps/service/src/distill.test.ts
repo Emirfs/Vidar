@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import type { CallRequest, Llm } from "@cockpit/llm";
-import { scriptedAnswer } from "@cockpit/llm/testing";
-import { OWNER_USER_ID } from "@cockpit/protocol";
+import type { CallRequest, Llm } from "@vidar/llm";
+import { scriptedAnswer } from "@vidar/llm/testing";
+import { OWNER_USER_ID } from "@vidar/protocol";
 import { openDatabase } from "./db.ts";
 import { Distiller, type DistillSource, parseCards } from "./distill.ts";
 import { Memories } from "./memory.ts";

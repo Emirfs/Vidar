@@ -6,11 +6,11 @@
  * opened for (ADR 0015): the owner, or the person an invite created.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { type DeviceView, OWNER_USER_ID } from "@cockpit/protocol";
+import { type DeviceView, OWNER_USER_ID } from "@vidar/protocol";
 import type { DeviceRow, ServiceDatabase } from "./db.ts";
 import { PairingCode } from "./gateway.ts";
 
-/** Marks cockpit's device tokens, so one is recognisable when it leaks into a log or a paste. */
+/** Marks Vidar's device tokens, so one is recognisable when it leaks into a log or a paste. */
 const TOKEN_PREFIX = "cpd_";
 /** How often a device's last-seen time is written. */
 const SEEN_EVERY_MS = 60_000;

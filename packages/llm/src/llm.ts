@@ -566,7 +566,7 @@ export function createLlm(deps: LlmDeps): Llm {
       drive(request, out, (account) => {
         used = account;
       }).catch((error: unknown) => {
-        const text = `The model call failed inside cockpit: ${error instanceof Error ? error.message : String(error)}`;
+        const text = `The model call failed inside Vidar: ${error instanceof Error ? error.message : String(error)}`;
         const message = errorMessage("unknown", request.model, text);
         out.push({ type: "error", reason: "error", error: message });
         out.end(message);

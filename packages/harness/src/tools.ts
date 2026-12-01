@@ -1,5 +1,5 @@
-import type { Tool } from "@cockpit/llm";
-import type { ApprovalMode } from "@cockpit/protocol";
+import type { Tool } from "@vidar/llm";
+import type { ApprovalMode } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import { runShell } from "./shell.ts";
 

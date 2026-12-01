@@ -1,5 +1,5 @@
 /**
- * Team mode (ADR 0015): who uses this cockpit and what each may do. The computer's owner is the user
+ * Team mode (ADR 0015): who uses this Vidar and what each may do. The computer's owner is the user
  * `owner`; others are invited with a role and pair their own devices. Every request is decided here, on the
  * service, by the role of the user behind the connection: the app only hides what a role cannot use.
  *
@@ -19,7 +19,7 @@ import {
   OWNER_USER_ID,
   type Role,
   type TeamView,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ServiceDatabase, UserRow } from "./db.ts";
 import { RequestError } from "./runs.ts";
 
@@ -321,30 +321,30 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
 
 /** Requests taken only from the computer's own app, with what a device is told instead. */
 const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
-  remote_set: "Remote access is managed only from the computer cockpit runs on.",
-  remote_pair: "Remote access is managed only from the computer cockpit runs on.",
-  remote_revoke: "Remote access is managed only from the computer cockpit runs on.",
-  remote_tunnel: "Remote access is managed only from the computer cockpit runs on.",
-  team_invite: "The team is managed only from the computer cockpit runs on.",
-  team_set_role: "The team is managed only from the computer cockpit runs on.",
-  team_remove: "The team is managed only from the computer cockpit runs on.",
+  remote_set: "Remote access is managed only from the computer Vidar runs on.",
+  remote_pair: "Remote access is managed only from the computer Vidar runs on.",
+  remote_revoke: "Remote access is managed only from the computer Vidar runs on.",
+  remote_tunnel: "Remote access is managed only from the computer Vidar runs on.",
+  team_invite: "The team is managed only from the computer Vidar runs on.",
+  team_set_role: "The team is managed only from the computer Vidar runs on.",
+  team_remove: "The team is managed only from the computer Vidar runs on.",
   room_membership: "Project room membership is managed on the service computer.",
-  worker_pair: "Workers are managed only from the computer cockpit runs on.",
-  worker_remove: "Workers are managed only from the computer cockpit runs on.",
-  machine_consult_set: "Workers are managed only from the computer cockpit runs on.",
-  worker_join: "Workers are managed only from the computer cockpit runs on.",
-  worker_leave: "Workers are managed only from the computer cockpit runs on.",
+  worker_pair: "Workers are managed only from the computer Vidar runs on.",
+  worker_remove: "Workers are managed only from the computer Vidar runs on.",
+  machine_consult_set: "Workers are managed only from the computer Vidar runs on.",
+  worker_join: "Workers are managed only from the computer Vidar runs on.",
+  worker_leave: "Workers are managed only from the computer Vidar runs on.",
   // It reads a file of this computer by its path.
-  device_import: "Device files are imported only from the computer cockpit runs on.",
+  device_import: "Device files are imported only from the computer Vidar runs on.",
   // They read a firmware image or the signing key file of this computer by its path.
-  device_firmware: "Firmware is flashed only from the computer cockpit runs on.",
-  device_firmware_settings: "Firmware settings are changed only on the computer cockpit runs on.",
+  device_firmware: "Firmware is flashed only from the computer Vidar runs on.",
+  device_firmware_settings: "Firmware settings are changed only on the computer Vidar runs on.",
   // It reads the token file of this computer.
-  jira_import_token_file: "The Jira token file is imported only from the computer cockpit runs on.",
-  status_widget_set: "The status bar command is set only from the computer cockpit runs on.",
+  jira_import_token_file: "The Jira token file is imported only from the computer Vidar runs on.",
+  status_widget_set: "The status bar command is set only from the computer Vidar runs on.",
 };
 
-/** Engines that use this computer's own logins rather than cockpit's accounts. */
+/** Engines that use this computer's own logins rather than Vidar's accounts. */
 const LOGIN_ENGINES: readonly EngineId[] = ["claude", "omp"];
 
 const NAME_CHARS = 60;

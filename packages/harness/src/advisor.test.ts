@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { AssistantMessage, CallRequest, Llm, Message } from "@cockpit/llm";
-import { eventsFor, scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
+import type { AssistantMessage, CallRequest, Llm, Message } from "@vidar/llm";
+import { eventsFor, scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
 import { ADVISOR_SYSTEM_PROMPT, advise } from "./advisor.ts";
 
 /** An `Llm` whose one call answers `answer` (or throws it), recording the request. */

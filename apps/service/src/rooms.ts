@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { OWNER_USER_ID, type RoomPage, type RoomPost, type RoomSend } from "@cockpit/protocol";
+import { OWNER_USER_ID, type RoomPage, type RoomPost, type RoomSend } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 
 export const ROOM_MIGRATION = `CREATE TABLE room_members(project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,PRIMARY KEY(project_id,user_id));

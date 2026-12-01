@@ -5,7 +5,7 @@
  * to reach the state a pin is about before it checks its change.
  */
 import type { Database } from "bun:sqlite";
-import type { UiCall, UiFlow, UiFlowStep } from "@cockpit/protocol";
+import type { UiCall, UiFlow, UiFlowStep } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 
 export const UI_FLOWS_MIGRATION = `CREATE TABLE ui_flows (

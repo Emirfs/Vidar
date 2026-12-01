@@ -1,5 +1,5 @@
-import type { AccountView, ProviderView, RotationMode } from "@cockpit/protocol";
-import { weeklyPace } from "@cockpit/protocol";
+import type { AccountView, ProviderView, RotationMode } from "@vidar/protocol";
+import { weeklyPace } from "@vidar/protocol";
 import { useState } from "react";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
@@ -354,9 +354,9 @@ export function AccountsPage() {
             {!workspace
               ? connection.state === "connected"
                 ? t("Loading accounts…")
-                : t("Connect to the cockpit service to see your accounts.")
+                : t("Connect to the Vidar service to see your accounts.")
               : accounts.length === 0
-                ? t("Connect a model provider to run cockpit's own agent.")
+                ? t("Connect a model provider to run Vidar's own agent.")
                 : t("{accounts} across {providers}.", {
                     accounts: plural(accounts.length, "{count} account", "{count} accounts"),
                     providers: plural(providers.length, "{count} provider", "{count} providers"),

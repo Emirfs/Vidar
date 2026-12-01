@@ -1,6 +1,6 @@
 # Why does every surface look like glass?
 
-cockpit's look comes from layers that sit on top of each other. Behind everything is a soft colour field:
+Vidar's look comes from layers that sit on top of each other. Behind everything is a soft colour field:
 three blurred lights tinted by the palette's signal colour (`body, .shell` in
 `apps/desktop/src/styles.css`). Panes, the message box, tabs and menus are frosted glass on top of it.
 They are translucent and blurred (`backdrop-filter`), with a light edge along the top.

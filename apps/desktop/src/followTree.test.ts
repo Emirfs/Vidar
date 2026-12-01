@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { RunEvent } from "@cockpit/protocol";
+import type { RunEvent } from "@vidar/protocol";
 import type { TimelineItem } from "./DeviceAgentPanel.tsx";
 import { contactsOf, flattenFollow, followTree, latestSteps } from "./followTree.ts";
 

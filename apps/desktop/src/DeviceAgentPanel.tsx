@@ -12,7 +12,7 @@ import type {
   ProtocolCard,
   RunEvent,
   StoredRunEvent,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";

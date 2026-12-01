@@ -15,7 +15,7 @@ afterEach(async () => {
 const context = { root: "", signal: new AbortController().signal, beforeWrite: async () => {} };
 
 test("rules come from the folder and every folder above it, nearest first, without repeats", async () => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), "cockpit-context-")));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "vidar-context-")));
   base = dir;
   const project = join(dir, "project");
   await mkdir(project);
@@ -45,7 +45,7 @@ test("front matter: quoted and folded values", () => {
 });
 
 test("skills: the folder's own come first, a name is listed once, and the skill tool loads them", async () => {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), "cockpit-skills-")));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "vidar-skills-")));
   base = dir;
   const project = join(dir, "project");
   const home = join(dir, "home");
@@ -61,8 +61,8 @@ test("skills: the folder's own come first, a name is listed once, and the skill 
     join(home, ".claude", "skills", "review"),
     "---\nname: review\ndescription: User review\n---\n",
   );
-  await write(join(home, ".cockpit", "skills", "deploy"), "---\ndescription: Ships it\n---\nDeploy steps.");
-  await writeFile(join(home, ".cockpit", "skills", "deploy", "notes.md"), "Extra notes.");
+  await write(join(home, ".vidar", "skills", "deploy"), "---\ndescription: Ships it\n---\nDeploy steps.");
+  await writeFile(join(home, ".vidar", "skills", "deploy", "notes.md"), "Extra notes.");
 
   const skills = await findSkills(skillRoots(project, home));
   expect(

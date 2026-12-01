@@ -8,10 +8,10 @@ up and keeps an eye on GitHub for it.
 
 On Field › Engineering you give a bot a repository:
 
-- **A local git folder:** cockpit runs `git worktree add` into the bot's folder on a `bot/<handle>` branch.
+- **A local git folder:** Vidar runs `git worktree add` into the bot's folder on a `bot/<handle>` branch.
   The bot shares the repository's history but has its own checkout and branch, so your working tree and
   current branch never change.
-- **A GitHub `owner/name`:** cockpit clones it into the bot's folder (`gh repo clone`) and creates the same
+- **A GitHub `owner/name`:** Vidar clones it into the bot's folder (`gh repo clone`) and creates the same
   branch.
 
 The bot then works in that copy (it becomes its folder), and the repository's GitHub name is read from the
@@ -33,7 +33,7 @@ Once you turn the watcher on, every 5 minutes it uses your own `gh` login to che
   restart does not wake anyone again.
 - **Issues for lasting incidents** (off unless you turn it on): an incident open for 2 hours, or seen 3 times,
   gets a GitHub issue with its title, box and evidence. A site's customer and contact details are never in
-  it. When the incident is resolved, cockpit closes the issue with what fixed it.
+  it. When the incident is resolved, Vidar closes the issue with what fixed it.
 
 You can also have Jira cards that come onto the board handed to the engineer automatically.
 

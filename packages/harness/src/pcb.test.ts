@@ -1,11 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  type BoardOp,
-  type BoardSource,
-  emptyBoard,
-  type LibraryPart,
-  type RunEvent,
-} from "@cockpit/protocol";
+import { type BoardOp, type BoardSource, emptyBoard, type LibraryPart, type RunEvent } from "@vidar/protocol";
 import { type BoardAccess, type BoardInfo, type BoardState, describeBoard, pcbTools } from "./pcb.ts";
 import type { HarnessTool, ToolContext } from "./tools.ts";
 

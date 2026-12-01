@@ -6,7 +6,7 @@ with a structured request instead of prose, we run the tool, and we send the res
 
 ## 1. We describe the tools
 Every model call carries a list of tools. Each one is a name, a sentence about what it does, and a
-**JSON Schema** of its arguments. This is the `edit` tool as cockpit sends it
+**JSON Schema** of its arguments. This is the `edit` tool as Vidar sends it
 (`packages/harness/src/tools.ts`):
 
 ```json

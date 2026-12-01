@@ -1,0 +1,67 @@
+# The final name is Vidar
+
+The product was built under the codename `cockpit`, and the README promised a final name before the
+repository goes public. The roadmap kept "final name" in F8+. The owner chose it ahead of that phase, while
+F10b is current, because the name runs through every package, path and stored value, and each phase that
+passes under the codename adds more to move.
+
+## 1. The name
+
+- **Vidar**: in Norse myth the silent god who, at Ragnarök, steps on Fenrir's lower jaw with his thick shoe,
+  tears the wolf apart and survives into the new world. The product line: "Says nothing. Finishes
+  everything." It was picked from niche mythological names over Fenrir, Surtr and Garm; the name is little
+  used by other software.
+- In prose and the UI it is **Vidar**; in code, paths, keys and ids it is **vidar**. The brand (mark,
+  wordmark, colors) is in `docs/brand/`.
+- ADRs and spike notes before this one keep `cockpit`: they record what was decided at the time.
+
+## 2. What changed
+
+Everything that carried the codename, in one commit (packages and every client move together, as
+`packages/protocol` requires):
+
+| Before | After |
+| --- | --- |
+| `@cockpit/*` workspace packages | `@vidar/*` |
+| engine id and ledger source `cockpit` | `vidar` (protocol 61) |
+| `COCKPIT_*` environment variables | `VIDAR_*` |
+| data folder `%LOCALAPPDATA%\cockpit` (`~/.local/share/cockpit`), `cockpit.db` | `…\vidar`, `vidar.db` |
+| credential store service `cockpit` | `vidar` |
+| `.cockpit/agents`, `.cockpit/skills` | `.vidar/agents`, `.vidar/skills` |
+| remote-access cookie `cockpit_device` | `vidar_device` |
+| sign-in launcher `cockpit-service.vbs` | `vidar-service.vbs` |
+| Tauri identifier `dev.emirfs.cockpit`, crate `cockpit_desktop_lib` | `dev.emirfs.vidar`, `vidar_desktop_lib` |
+| UI settings `cockpit.*` in localStorage | `vidar.*` |
+
+## 3. Nothing the user made is lost
+
+The rename moves or reads what exists instead of starting over. Each step runs on its own, once, and never
+deletes data it has not first put in its new place.
+
+- **Data folder and database** (`prepareDataDir`, `apps/service/src/paths.ts`): on start, when only the old
+  folder exists it is renamed; `cockpit.db` and its `-wal`/`-shm` files become `vidar.db`. When Windows
+  refuses the move because the old sign-in launcher holds `service.log` open, the service keeps using the
+  old folder and says so; it moves after `bun run service:autostart install`.
+- **Settings**: every `VIDAR_*` variable falls back to its `COCKPIT_*` name (`setting`).
+- **Secrets** (`migratingSecretStore`, `packages/llm/src/secrets.ts`): a secret found only under the old
+  service is written under `vidar` on first read, then removed from the old one; a delete clears both.
+- **Stored ids** (schema 45): `runs.engine` and `usage.source` become `vidar`, and `"engine":"cockpit"` and
+  `"mode":"cockpit"` become `vidar` inside tasks, schedules and their fires, UI state, inbox items, gateway
+  settings and bots.
+- **Agent profiles and skills**: `.cockpit/agents` is still read (a profile in `.vidar/agents` wins by name)
+  and never written; `.cockpit/skills` is still a skill root. A bot's own `.cockpit/skills` folder is
+  renamed the first time it is read.
+- **Paired devices**: the old cookie is accepted until it expires; the next pairing sets the new one.
+- **Sign-in launcher**: the desktop shell starts the service through either launcher; `install` replaces the
+  old one and `uninstall` removes both.
+- **Desktop app storage**: before any window opens the shell renames the WebView's folder
+  `%LOCALAPPDATA%\dev.emirfs.cockpit` to `dev.emirfs.vidar` (Windows), and the UI copies each `cockpit.*`
+  setting to its `vidar.*` key when that is empty (`legacyStorage.ts`).
+
+## 4. What it costs
+
+- A second computer joined as a worker must be updated with the main one: protocol 61 refuses 60.
+- Exported layout and preference files from before keep working only where their content does not name the
+  old engine id.
+- The fallbacks stay until no install from before the rename is left; removing them is a later decision.
+- Turkish product text bends the name by vowel harmony (Vidar'ın, Vidar'a); `TRANSLATING.md` covers it.

@@ -1,4 +1,4 @@
-import { type MemoryEntry, type MemoryExcerpt, type MemoryRoute, OWNER_USER_ID } from "@cockpit/protocol";
+import { type MemoryEntry, type MemoryExcerpt, type MemoryRoute, OWNER_USER_ID } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import { RequestError } from "./runs.ts";

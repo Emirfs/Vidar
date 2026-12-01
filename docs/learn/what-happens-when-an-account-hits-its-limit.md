@@ -1,6 +1,6 @@
 # What happens when an account hits its limit?
 
-Every model call of cockpit's own agent goes through `call()` in `packages/llm/src/llm.ts`. It does not stop at the first account that says "429" or "usage limit".
+Every model call of Vidar's own agent goes through `call()` in `packages/llm/src/llm.ts`. It does not stop at the first account that says "429" or "usage limit".
 
 1. **Pick the accounts to try.** `serve()` takes the provider's usable accounts in rotation order (`rotationOrder`: failover keeps the user's order, spread takes turns). If the chat or run is pinned to one account, that account goes first, unless it is limited or needs a login right now; then it is left out and the call starts on the next one. Pinning is a preference: the chat keeps its pin, and the pinned account is first again once its limit has passed.
 2. **Try them one by one.** Each attempt streams into a buffer. If the provider answers with a limit error before any text arrived, `classifyFailure` (`packages/llm/src/failures.ts`) marks the account limited until the time the provider gave, `onSwitch` tells the caller, and the next account is tried. Once text has reached the user, the call never switches; the account is only marked.

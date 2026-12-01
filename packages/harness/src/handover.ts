@@ -13,7 +13,7 @@ export type Handover = (text: string) => Promise<string>;
 export const HANDOVER_AT = 0.6;
 
 export const HANDOVER_NUDGE =
-  "[cockpit] This conversation's context is getting full. Finish the step you are on, save what must last (notes, memory), then call handover with a short handover so a fresh conversation goes on with the work. Do not start new large reads first.";
+  "[Vidar] This conversation's context is getting full. Finish the step you are on, save what must last (notes, memory), then call handover with a short handover so a fresh conversation goes on with the work. Do not start new large reads first.";
 
 export function handoverTool(handover: Handover, notes: () => string, onDone: () => void): HarnessTool {
   return {

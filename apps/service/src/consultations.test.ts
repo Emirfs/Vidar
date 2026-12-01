@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Llm, ModelCall } from "@cockpit/llm";
+import type { Llm, ModelCall } from "@vidar/llm";
 import { Consultations, type ConsultFrame } from "./consultations.ts";
 import { type FakeModel, fakeLlm } from "./testing.ts";
 
@@ -55,7 +55,7 @@ function link(asker: Consultations, answerer: Consultations) {
 }
 
 beforeEach(() => {
-  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "cockpit-consult-")));
+  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "vidar-consult-")));
   writeFileSync(join(dir, "notes.txt"), "alpha\n");
   folders = [{ name: "lab", path: dir }];
   model.calls.length = 0;

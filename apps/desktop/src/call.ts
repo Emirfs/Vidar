@@ -7,7 +7,7 @@
  * back to back; talking over them (barge-in) stops them at once. The words are made by the service on
  * the computer: whisper hears, Windows speaks.
  */
-import { CALL_SAMPLE_RATE, type CallState } from "@cockpit/protocol";
+import { CALL_SAMPLE_RATE, type CallState } from "@vidar/protocol";
 import { t } from "./i18n.tsx";
 import type { Ack, CallEventMessage, Request } from "./store.tsx";
 
@@ -148,7 +148,7 @@ export class CallClient {
   async #start(): Promise<void> {
     if (!window.isSecureContext) {
       this.#fail(
-        t("The microphone works only on an HTTPS page: open cockpit through Tailscale or the tunnel."),
+        t("The microphone works only on an HTTPS page: open Vidar through Tailscale or the tunnel."),
       );
       return;
     }
@@ -170,7 +170,7 @@ export class CallClient {
       return;
     }
     const source = this.#context.createMediaStreamSource(this.#stream);
-    const capture = new AudioWorkletNode(this.#context, "cockpit-capture");
+    const capture = new AudioWorkletNode(this.#context, "vidar-capture");
     // The worklet only runs when connected towards the output; a silent gain keeps the mic off the speakers.
     const silent = this.#context.createGain();
     silent.gain.value = 0;

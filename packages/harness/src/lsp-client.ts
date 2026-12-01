@@ -150,7 +150,7 @@ export class LspClient {
         "initialize",
         {
           processId: process.pid,
-          clientInfo: { name: "cockpit" },
+          clientInfo: { name: "vidar" },
           rootUri,
           rootPath: options.root,
           workspaceFolders: [{ uri: rootUri, name: options.root.split(/[\\/]/).pop() ?? options.root }],
@@ -327,7 +327,7 @@ export class LspClient {
         this.send({ id, result: [{ uri: pathToUri(this.root), name: this.root }] });
         return;
       case "workspace/applyEdit":
-        this.send({ id, result: { applied: false, failureReason: "cockpit's lsp tool is read-only." } });
+        this.send({ id, result: { applied: false, failureReason: "Vidar's lsp tool is read-only." } });
         return;
       case "client/registerCapability":
       case "client/unregisterCapability":

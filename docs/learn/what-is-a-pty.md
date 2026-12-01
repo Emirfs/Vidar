@@ -8,7 +8,7 @@ A **PTY** (pseudo-terminal) is a fake terminal that one program hands to another
 it is talking to a real terminal window, but every byte it writes comes to us instead, and every byte
 we write reaches it as if a person had typed it. Windows calls its implementation **ConPTY**.
 
-## Where cockpit uses it
+## Where Vidar uses it
 
 Only in the **raw drawer**. Engines such as Claude Code and omp do not run in a PTY: they talk to us
 in structured JSON (ADR 0003). The PTY is for plain commands where there is nothing better than raw

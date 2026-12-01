@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Ack, type ClientRequest, RepositoryPage } from "@cockpit/protocol";
+import { type Ack, type ClientRequest, RepositoryPage } from "@vidar/protocol";
 import { gitArgs, spawnText } from "./git-process.ts";
 
 const PAGE = 30;
@@ -192,7 +192,7 @@ export async function changeRepository(folder: string, change: RepositoryChange)
       );
       if (!patch) throw new Error("The file changed since this hunk was shown. Refresh and try again.");
       // `git apply` reads the patch from a file: no shell, and the patch never becomes an argument.
-      const dir = mkdtempSync(join(tmpdir(), "cockpit-hunk-"));
+      const dir = mkdtempSync(join(tmpdir(), "vidar-hunk-"));
       try {
         const file = join(dir, "hunk.patch");
         writeFileSync(file, patch);

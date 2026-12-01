@@ -23,7 +23,7 @@ The Parts page (`PartsPage.tsx`) and the agent's `pcb_part` tool search one sour
 | **DigiKey** | Its search API, with the owner's client id and secret (a token first, then the search). | Maker, part number, description, photo, datasheet, price and stock. No footprint. |
 | **KiCad** | A footprint from KiCad's own library on GitLab, written `Library:Name`, turned into pads by `kicad-component-converter`. | The footprint. |
 
-**Requests say who they are.** Every request goes through `honestFetch`: it names cockpit as the asker
+**Requests say who they are.** Every request goes through `honestFetch`: it names Vidar as the asker
 and sends no cookie, no fake browser and no borrowed origin.
 
 **Keys stay out of the database.** The Mouser and DigiKey keys are in the OS credential store

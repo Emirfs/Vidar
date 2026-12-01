@@ -1,4 +1,4 @@
-import type { AccountView } from "@cockpit/protocol";
+import type { AccountView } from "@vidar/protocol";
 import { locale, t } from "./i18n.tsx";
 
 type PlanQuota = NonNullable<AccountView["quota"]>;

@@ -23,7 +23,7 @@ const EVENT_LABEL: Record<NoticeEvent, string> = {
 
 const PERMISSION_HINT: Record<Exclude<NotifyPermission, "granted">, string> = {
   default: msg("The system asks for permission when you turn notifications on or send a test."),
-  denied: msg("Notifications are blocked for cockpit; allow them in the browser's or the system's settings."),
+  denied: msg("Notifications are blocked for Vidar; allow them in the browser's or the system's settings."),
   unavailable: msg("This browser cannot show notifications."),
 };
 
@@ -62,7 +62,7 @@ export function NotifySettings() {
             disabled={unavailable}
             onChange={(event) => change({ ...settings, enabled: event.target.checked })}
           />
-          {t("Notify me while cockpit is in the background")}
+          {t("Notify me while Vidar is in the background")}
         </label>
         <label className="check">
           <input

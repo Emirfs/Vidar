@@ -4,7 +4,7 @@
  */
 const BLOCK = 2048;
 
-class CockpitCapture extends AudioWorkletProcessor {
+class VidarCapture extends AudioWorkletProcessor {
   constructor() {
     super();
     this.block = new Float32Array(BLOCK);
@@ -27,4 +27,4 @@ class CockpitCapture extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor("cockpit-capture", CockpitCapture);
+registerProcessor("vidar-capture", VidarCapture);

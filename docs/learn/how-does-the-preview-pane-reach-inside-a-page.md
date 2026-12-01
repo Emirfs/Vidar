@@ -6,8 +6,8 @@ what should change, and the note stays pinned to that element. Send to the agent
 message in the conversation. The header's window button opens and hides the pane (`PreviewButton` in
 `apps/desktop/src/PreviewPane.tsx`).
 
-The hard part is that the page belongs to another origin. A frame from `localhost:5173` inside cockpit is
-off limits to cockpit's own scripts: the browser will not let the app read its elements, draw on it or
+The hard part is that the page belongs to another origin. A frame from `localhost:5173` inside Vidar is
+off limits to Vidar's own scripts: the browser will not let the app read its elements, draw on it or
 listen to its clicks. Many dev servers also send `X-Frame-Options` or a content security policy that stops
 the page being framed at all.
 
@@ -17,10 +17,10 @@ a small server on `127.0.0.1` and a free port, one per previewed origin. The pan
 the proxy. The proxy forwards every request to the dev server and hands back the answer, with a few
 changes:
 
-- HTML pages get `<script src="/__cockpit/bridge.js">` at the top of `<head>`, so the **bridge** runs
+- HTML pages get `<script src="/__vidar/bridge.js">` at the top of `<head>`, so the **bridge** runs
   inside the page before the page's own scripts.
 - The dev server's `X-Frame-Options` and content security policy are dropped; `frame-ancestors` names
-  cockpit's own origins instead, so only cockpit can frame the page.
+  Vidar's own origins instead, so only Vidar can frame the page.
 - Redirects to the dev server point back at the proxy, and cookies lose `Domain` and `Secure`, because the
   proxy speaks plain HTTP on loopback.
 - WebSocket upgrades are passed through with their sub-protocol, so hot reload keeps working: save a file
@@ -30,7 +30,7 @@ A path prefix on the service's own port would have been simpler, but dev servers
 like `/@vite/client`, which a prefix breaks. A port of its own per origin keeps every path as it was.
 
 The bridge (`apps/service/src/ui-bridge.ts`) is same-origin with the page, so it can do what the app
-cannot. It talks to the pane only with `postMessage`, and it listens only to cockpit's own origins and only
+cannot. It talks to the pane only with `postMessage`, and it listens only to Vidar's own origins and only
 to the window that framed it. It:
 
 - tells the pane where the page is on every load and every in-page navigation (`pushState`, back,
@@ -58,7 +58,7 @@ agent marks it done the service pictures it again, so the list shows before and 
 
 ## How does the agent use the same page?
 
-cockpit's agent has `ui_*` tools (`packages/harness/src/ui.ts`). `ui_open` first emits a `preview` event,
+Vidar's agent has `ui_*` tools (`packages/harness/src/ui.ts`). `ui_open` first emits a `preview` event,
 which opens the pane beside the conversation, and the pane tells the service it holds this conversation's
 preview (`ui_attach`). From then on every tool call travels as a `ui_call` from the service to that window
 (`UiRelay` in `apps/service/src/ui-relay.ts`), and the window answers with `ui_result`.
@@ -86,8 +86,8 @@ Then there is no pane to send the calls to. The service starts a headless Edge (
 drives it over the DevTools protocol, the same protocol browser automation tools use
 (`apps/service/src/ui-headless.ts`). Each conversation gets a tab, and the tab loads the page through the
 same preview proxy, so the same bridge runs in it. Nobody frames that page, so the service sets
-`window.__cockpitHeadless` before every document; the bridge then stays on, skips its cursor's glide, and
-offers `window.__cockpitUiStep`, which the service calls with `Runtime.evaluate`. When you open the
+`window.__vidarHeadless` before every document; the bridge then stays on, skips its cursor's glide, and
+offers `window.__vidarUiStep`, which the service calls with `Runtime.evaluate`. When you open the
 conversation later, its pane takes over and the headless tab closes.
 
 ## How does the agent see the page?
@@ -101,7 +101,7 @@ pictured in its own tab.
 
 ## Where does the page come from?
 
-- **A dev server cockpit starts.** With nothing open, the pane lists the conversation folder's
+- **A dev server Vidar starts.** With nothing open, the pane lists the conversation folder's
   `package.json` scripts. Starting one runs it with the folder's package manager
   (`apps/service/src/dev-servers.ts`), reads the address it prints, and the pane opens it by itself. The
   bar above the page shows the server, its output, and Stop. The agent does the same with `ui_dev_server`.
@@ -110,7 +110,7 @@ pictured in its own tab.
   sandboxed page has no origin of its own ("null"), so the pane recognises its messages by the frame they
   come from. Pins on it belong to the artifact, and when the agent makes its next version, the pane shows
   the new one.
-- **cockpit itself.** Its dev web app (`localhost:1420`) opens like any dev server. The service lets that one
+- **Vidar itself.** Its dev web app (`localhost:1420`) opens like any dev server. The service lets that one
   proxy connect to its WebSocket, because what it serves is the app itself.
 
 ## And on the phone?

@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { ARTIFACT_CHARS, ArtifactId, ArtifactType } from "./artifacts.ts";
 
-export const EngineId = z.enum(["cockpit", "claude", "omp"]);
+export const EngineId = z.enum(["vidar", "claude", "omp"]);
 export type EngineId = z.infer<typeof EngineId>;
 
 /** An engine as a machine offers it: installed and usable (`ok`), or why not. */
@@ -18,7 +18,7 @@ export const EngineInfo = z.object({
 });
 export type EngineInfo = z.infer<typeof EngineInfo>;
 
-/** Estimated tokens per part of a model call's prompt (ADR 0028, M0a); only cockpit's own engine sends it. */
+/** Estimated tokens per part of a model call's prompt (ADR 0028, M0a); only Vidar's own engine sends it. */
 export const ContextBreakdown = z.object({
   system: z.number().int().nonnegative(),
   notes: z.number().int().nonnegative(),
@@ -58,7 +58,7 @@ export const BUSY_STATUSES: readonly RunStatus[] = ["starting", "working", "wait
 
 export const isBusy = (status: RunStatus): boolean => BUSY_STATUSES.includes(status);
 
-/** One step of the agent's plan (the cockpit engine's `todo` tool). */
+/** One step of the agent's plan (the Vidar engine's `todo` tool). */
 export const TodoItem = z.object({
   text: z.string(),
   status: z.enum(["pending", "in_progress", "done"]),
@@ -72,7 +72,7 @@ export const CheckpointFile = z.object({
 });
 export type CheckpointFile = z.infer<typeof CheckpointFile>;
 
-/** Set on events a helper agent (the cockpit engine's `task` tool) caused: the helper's name. */
+/** Set on events a helper agent (the Vidar engine's `task` tool) caused: the helper's name. */
 const agent = z.string().optional();
 
 /**
@@ -173,7 +173,7 @@ export const RunEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("error"), message: z.string() }),
   /**
    * Something the agent made for the user to look at beside the conversation: a page, an image, a
-   * document, a diagram or a file (cockpit's own engine, its `artifact` tool). A later event with the
+   * document, a diagram or a file (Vidar's own engine, its `artifact` tool). A later event with the
    * same `artifactId` in the same conversation is its next version.
    */
   z.object({

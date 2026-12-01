@@ -8,13 +8,13 @@ what stays unclear, and token spend cannot be seen in one place.
 
 ## Vision
 
-A personal AI cockpit: one modern, quiet interface where tasks, chats and agent runs live together.
+A personal AI Vidar: one modern, quiet interface where tasks, chats and agent runs live together.
 It is reachable from the phone and grows step by step into a voice assistant. It is built and
 maintained with AI, and the author learns how every part works along the way.
 
 ## Principles
 
-1. **Own the shell, plug in the engines.** cockpit owns the UI, the data model and the extension points. Agents are engines that can be swapped; choosing one is a setting, not a migration.
+1. **Own the shell, plug in the engines.** Vidar owns the UI, the data model and the extension points. Agents are engines that can be swapped; choosing one is a setting, not a migration.
 2. **Structured, not terminal.** Runs render from events as messages, tool calls and approval cards. A raw terminal exists only in the opt-in raw drawer.
 3. **Always on.** A local service holds the state and keeps working when every window is closed. Desktop, phone and chat are clients of it.
 4. **Spend is visible and bounded.** Every token is recorded. Budgets can alert, wait or fall back.
@@ -44,7 +44,7 @@ come later.
 
 - Writing a terminal emulator. The raw drawer uses existing components.
 - Rebuilding Claude Code or omp. They stay engines. The own harness is a separate engine.
-- Hosting cockpit for other people while it is private.
+- Hosting Vidar for other people while it is private.
 
 ## Look and feel
 
@@ -71,7 +71,7 @@ the default view. The Git client follows Fork's look; the notebook reads like a 
 | Pi                          | MIT                              | A minimal agent core to read and learn from                                  |
 | herdr                       | Apache-2.0                       | Ideas: run status model, agent-facing socket API                             |
 | Hermes Agent (NousResearch) | MIT                              | Telegram and WhatsApp gateways, cron, assistant behavior; ported from Python |
-| tokscale                    | MIT                              | Session-log readers for engines run outside cockpit                          |
+| tokscale                    | MIT                              | Session-log readers for engines run outside Vidar                          |
 | Baileys                     | MIT                              | WhatsApp Web adapter                                                         |
 | Multica                     | Apache-2.0 with extra conditions | **Ideas only** (task → run → engine, autopilot, inbox); see ADR 0004         |
 | opencode (anomalyco/opencode) | MIT                            | Ideas for F11: ACP engine, MCP client, agent profiles, rule-based permissions |

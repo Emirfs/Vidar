@@ -1,9 +1,9 @@
 /**
  * Checks a tool call's arguments against the tool's JSON Schema before anything runs, so the model gets
- * a precise message to fix its call. Covers the schema keywords cockpit's tools use: type, properties,
+ * a precise message to fix its call. Covers the schema keywords Vidar's tools use: type, properties,
  * required, additionalProperties, items, enum, minimum, maximum, minItems, maxItems, minLength.
  */
-import type { JsonObject, Tool, ToolCall } from "@cockpit/llm";
+import type { JsonObject, Tool, ToolCall } from "@vidar/llm";
 import { ToolError } from "./paths.ts";
 
 type Schema = { [key: string]: unknown };

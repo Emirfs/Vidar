@@ -12,7 +12,7 @@ import {
   type DesignSummary,
   designFacts,
   type RunEvent,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { serviceHttp } from "./Artifacts.tsx";
 import { CommentLayer, CommentList, useDesignComments } from "./CadComments.tsx";
@@ -708,7 +708,7 @@ interface DrawingSide {
   wide: boolean;
 }
 
-const DRAWING_KEY = "cockpit.drawing.";
+const DRAWING_KEY = "vidar.drawing.";
 /** The drawing leads: most of the width is the model, the conversation runs beside it. */
 const DEFAULT_SIDE: DrawingSide = { open: true, ratio: 0.64, wide: false };
 const MIN_RATIO = 0.25;

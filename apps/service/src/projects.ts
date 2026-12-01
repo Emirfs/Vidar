@@ -1,15 +1,16 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, join, resolve, sep } from "node:path";
-import type { Project } from "@cockpit/protocol";
+import type { Project } from "@vidar/protocol";
+import { setting } from "./paths.ts";
 import { RequestError } from "./runs.ts";
 
 /**
- * Folders searched for git repositories to suggest as projects: `COCKPIT_PROJECT_ROOTS`
+ * Folders searched for git repositories to suggest as projects: `VIDAR_PROJECT_ROOTS`
  * (separated like PATH), else `~/GitHub`.
  */
 export function projectRoots(): string[] {
-  const configured = process.env.COCKPIT_PROJECT_ROOTS;
+  const configured = setting("PROJECT_ROOTS");
   if (configured) return configured.split(delimiter).filter(Boolean);
   return [join(homedir(), "GitHub")];
 }

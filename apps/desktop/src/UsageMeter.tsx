@@ -1,9 +1,9 @@
 /**
  * What a conversation is using, under its message box: how full the agent's context is, and how much of
  * the model account's 5-hour and weekly plan windows is spent, with when each resets. Plan windows come
- * from the provider's own response headers (`AccountView.quota`); cockpit makes no extra calls for them.
+ * from the provider's own response headers (`AccountView.quota`); Vidar makes no extra calls for them.
  */
-import type { AccountView, ContextBreakdown, ModelView } from "@cockpit/protocol";
+import type { AccountView, ContextBreakdown, ModelView } from "@vidar/protocol";
 import { shortFolder } from "./FolderInput.tsx";
 import { locale, t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
@@ -12,7 +12,7 @@ import { isStale, windowLabel } from "./quota.ts";
 import { useStore } from "./store.tsx";
 import { folderLabel, useNow } from "./ui.tsx";
 
-/** cockpit's agent summarises older messages once a call's prompt passes this share (harness COMPACT_AT). */
+/** Vidar's agent summarises older messages once a call's prompt passes this share (harness COMPACT_AT). */
 const COMPACT_AT = 0.75;
 
 const compact = (tokens: number): string =>

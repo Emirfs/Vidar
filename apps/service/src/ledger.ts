@@ -1,11 +1,11 @@
 /**
- * The ledger in the service: counts every model call cockpit makes as it finishes, reads other engines'
+ * The ledger in the service: counts every model call Vidar makes as it finishes, reads other engines'
  * session logs every minute, and holds calls back when a budget says so (ADR 0008). Each call counts for the
  * user whose run or chat made it, and a member's calls may use only the accounts the owner shares (ADR 0015).
  */
 import { join } from "node:path";
-import { budgetViews, decide, findLogs, type LogKind, localDay, type Pricer, readLog } from "@cockpit/ledger";
-import { type CallRequest, type Llm, type ModelCall, refusedCall } from "@cockpit/llm";
+import { budgetViews, decide, findLogs, type LogKind, localDay, type Pricer, readLog } from "@vidar/ledger";
+import { type CallRequest, type Llm, type ModelCall, refusedCall } from "@vidar/llm";
 import {
   type Budget,
   type BudgetView,
@@ -13,7 +13,7 @@ import {
   type LedgerReport,
   OWNER_USER_ID,
   type WorkspaceState,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ServiceDatabase, UserUsageRecord } from "./db.ts";
 
 export interface LogRoot {
@@ -194,7 +194,7 @@ export class Ledger {
     const source = memory
       ? "memory"
       : run
-        ? "cockpit"
+        ? "vidar"
         : request.sessionId.startsWith("consult:")
           ? "consult"
           : "chat";

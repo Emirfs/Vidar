@@ -29,9 +29,9 @@ declare global {
 
 /**
  * Read by the shell (`FILES_DROPPED` in `src-tauri/src/lib.rs`). A string, because the shell's own IPC
- * listener drops any other message before cockpit's sees it; Tauri logs one JSON error for it.
+ * listener drops any other message before Vidar's sees it; Tauri logs one JSON error for it.
  */
-const FILES_DROPPED = "cockpit:files-dropped";
+const FILES_DROPPED = "vidar:files-dropped";
 
 /** How long a note about the drop stays up. */
 const NOTICE_MS = 5000;

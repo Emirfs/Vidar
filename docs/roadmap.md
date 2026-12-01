@@ -6,14 +6,14 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | **F0 Foundation**               | Monorepo, service, SQLite, WebSocket, UI shell, design system, spikes                                | The desktop UI connects to the service and shows live data; spike findings are recorded       |
 | F1 Runs                         | Claude Code and omp engine adapters, run view, approval cards, raw drawer, runs survive window close | Three runs in three projects in parallel; the one waiting for the user is visible at a glance |
-| F2 Own harness and accounts     | Accounts on any provider (API key, subscription login, local), several per provider with failover or spread rotation; the `cockpit` engine: own agent loop, read/write/edit/search/shell tools with approvals | A real task in a real project is finished by the `cockpit` engine; a limited account hands over to the next one without the run failing |
-| F3 Ledger                       | Usage from cockpit runs and from external session logs, daily dashboard, alerts, budgets that wait or fall back to another provider | Daily spend by engine, model, account and project matches the engines' own numbers           |
+| F2 Own harness and accounts     | Accounts on any provider (API key, subscription login, local), several per provider with failover or spread rotation; the `vidar` engine: own agent loop, read/write/edit/search/shell tools with approvals | A real task in a real project is finished by the `vidar` engine; a limited account hands over to the next one without the run failing |
+| F3 Ledger                       | Usage from Vidar runs and from external session logs, daily dashboard, alerts, budgets that wait or fall back to another provider | Daily spend by engine, model, account and project matches the engines' own numbers           |
 | F4 Telegram and autopilot timer | Telegram gateway: notifications and commands; scheduled jobs                                         | A "run waiting for you" message reaches the phone; a scheduled job fires                      |
 | **MVP**                         | **F0–F4**                                                                                            | **One full working day without opening the old terminal app**                                 |
 | F5 Work                         | Tasks, inbox, board, autopilots, choosing the engine per task                                        | A task is assigned to an engine and its result lands in the inbox                             |
 | F6 WhatsApp and voice notes     | Baileys and Cloud API adapters (user's choice), speech-to-text, text-to-speech                       | An approval is answered from WhatsApp; a voice note sent from the phone is answered with a voice note |
 | F7 Remote access and calls      | Remote listener with paired devices, Tailscale and Cloudflare tunnels, the PWA, realtime voice calls with a chat's agent | A paired phone, over HTTPS from outside the home network, holds a call in which an approval is answered by voice |
-| F8+                             | Phone calls, team mode, second PC, final name                                                        | —                                                                                             |
+| F8+                             | Phone calls, team mode, second PC, final name ✓ (Vidar, ADR 0030, chosen early)                                                     | —                                                                                             |
 | F9 Visibility and quick wins    | Mermaid and PDF export in Markdown, desktop notifications with sound, quick actions, layout templates and snapshots, failure classes with a bounded retry, helper agents under their conversation, security model note, status bar command widget | A chat waiting for an approval raises a desktop notification with sound; a Mermaid fence renders; a failed run shows its failure class and a transient failure is retried once |
 | F10 Agent profiles and memory   | User-defined agent profiles, context notes that survive compaction, rewind, persistent memory, an advisor model, prewalk hand-off | A chat runs on a user profile; a note made before compaction is still known after it; the advisor flags a blocker in a real run; a prewalk run shows two models in the ledger |
 | **F10b Everyday use** (current) | No caps on the agent's work, YOLO and a message queue for runs and chats, account and model fallback on limits, plan windows in view, a workflow panel, parallel reads, auto-scroll, a Fork-like Git client | A long run finishes with no call cap while messages queued during it are delivered; a limited account falls back without the user's help; a branch is created, merged and pushed from the Git client |
@@ -71,7 +71,7 @@ Provider layer decision: ADR 0005.
 
 1. ✓ `packages/llm`: accounts (API key, OAuth login, local server), secrets in the OS credential store, model list, `call()` with failover/spread rotation per provider and a switch when an account hits its limit.
 2. ✓ `packages/harness`: the agent loop and tools (read, list, search, write, edit, shell), approvals for anything that writes or runs, usage events, follow-ups and stop.
-3. ✓ Protocol and service: account management, login flows relayed to the UI, the `cockpit` engine with a model and account per run.
+3. ✓ Protocol and service: account management, login flows relayed to the UI, the `vidar` engine with a model and account per run.
 4. ✓ UI: Settings › Accounts (add, log in, order, rotation, remove, status); model and account pickers in the new-run dialog; every action also in Ctrl+K.
 5. ✓ Learn notes: "What is an LLM call?", "What is tool calling?", "How does the agent loop work?", "How do OAuth logins work?".
 6. ✓ Chats (added at the user's request): plain conversations with any model through the same accounts, without a project or tools (tools came later: "Chats with tools" below); streamed answers, history list grouped by day, rename, delete, continue later with any model. Chats is the app's start page. Learn note: "How does a chat work?".
@@ -84,17 +84,17 @@ First-release providers: Anthropic, OpenAI, Google, OpenRouter, GitHub Copilot, 
 
 Exit evidence so far: on the user's real logs the ledger counted 4202 omp calls (68.2M input, 2.6M output
 tokens, $106.65) and 1569 Claude Code calls (3164 input, 2.1M output tokens), equal to a separate count of the
-same logs. Still to show: cockpit's own runs and chats with a real account, by account and project.
+same logs. Still to show: Vidar's own runs and chats with a real account, by account and project.
 
 1. ✓ `packages/ledger`: one usage record; readers for Claude Code (`~/.claude/projects`) and omp (`~/.omp/agent/sessions`) session logs, read incrementally and deduplicated by message; budget arithmetic.
-2. ✓ Service: usage table; every model call of the `cockpit` engine and of chats is recorded as it finishes, with its account; Claude Code and omp usage, including runs cockpit started, comes from their own logs only, so nothing is counted twice (ADR 0008). Logs are re-read every minute.
-3. ✓ Budgets: a daily dollar limit for all spend, one provider or one account. At 80% an alert; at 100% the budget either only alerts, blocks further calls until midnight, or falls back to another model. Applies to calls cockpit makes; Claude Code and omp are only counted.
+2. ✓ Service: usage table; every model call of the `vidar` engine and of chats is recorded as it finishes, with its account; Claude Code and omp usage, including runs Vidar started, comes from their own logs only, so nothing is counted twice (ADR 0008). Logs are re-read every minute.
+3. ✓ Budgets: a daily dollar limit for all spend, one provider or one account. At 80% an alert; at 100% the budget either only alerts, blocks further calls until midnight, or falls back to another model. Applies to calls Vidar makes; Claude Code and omp are only counted.
 4. ✓ UI: Spend page with today, the last 7, 30 or 90 days and a breakdown by engine, model, account and folder, billed and estimated spend kept apart; budget editor; today's spend and budget state in the status bar and on Overview; Spend in the sidebar and Ctrl+K.
 5. ✓ Learn note: "How does the ledger count?".
 
 ## Built: Own model layer and agent toolkit (added at the user's request; real-account demo pending)
 
-Before F4. cockpit stops depending on another agent's model library (ADR 0009) and its own agent gets a full
+Before F4. Vidar stops depending on another agent's model library (ADR 0009) and its own agent gets a full
 toolkit (ADR 0010). Shown end to end with a scripted local model: plan, a question answered by click, an
 approved write, and undo of that turn. Real providers and logins still need a run with real accounts.
 
@@ -102,8 +102,8 @@ approved write, and undo of that turn. Real providers and logins still need a ru
 2. ✓ Files: anchored (hash-tagged) line edits, ranged reads with summaries of large files, directory, JSON, PDF and archive reads, `.gitignore`-aware `grep` and `glob`, structural `ast_grep`, `move`, `delete`.
 3. ✓ Loop: project rules (AGENTS.md, CLAUDE.md) and skills in the system prompt, todo plan, context compaction, helper agents (`task`), questions to the user, file checkpoints with undo; shown in the run view.
 4. ✓ Reach: `web_search`, `fetch`, `lsp` (definitions, references, hover, symbols, diagnostics through installed language servers).
-5. ✓ Learn notes: "How cockpit talks to providers", "How the agent reads and edits files", "How the agent plans and remembers", "How the agent reaches the web and code intelligence".
-6. ✓ Chats with tools (added at the user's request): a chat runs cockpit's agent loop with every tool a run has (files, shell, web, `lsp`, plan, questions, checkpoints with undo, helper agents, skills and project rules, compaction) in a folder of its own, home by default and changeable per chat. Reads run freely; writes, moves, deletes and shell commands wait for Allow/Deny in the chat. Tool calls show as collapsible cards; the stored conversation, tool calls and results included, replays to the model after a restart. Protocol v9, schema v8. Learn note: "How does a chat work?" (rewritten).
+5. ✓ Learn notes: "How Vidar talks to providers", "How the agent reads and edits files", "How the agent plans and remembers", "How the agent reaches the web and code intelligence".
+6. ✓ Chats with tools (added at the user's request): a chat runs Vidar's agent loop with every tool a run has (files, shell, web, `lsp`, plan, questions, checkpoints with undo, helper agents, skills and project rules, compaction) in a folder of its own, home by default and changeable per chat. Reads run freely; writes, moves, deletes and shell commands wait for Allow/Deny in the chat. Tool calls show as collapsible cards; the stored conversation, tool calls and results included, replays to the model after a restart. Protocol v9, schema v8. Learn note: "How does a chat work?" (rewritten).
 
 ## Built: F4 Telegram and autopilot timer (exit demo pending)
 
@@ -122,13 +122,13 @@ Delivery decision: long polling and one paired chat (ADR 0011). Protocol v10, sc
 ## Built: F5 Work (exit demo pending)
 
 Every item below is built and tested against the scripted engines and model of the service's tests. Still to
-show: a real task assigned to a real engine (Claude Code, omp or cockpit's own with a real account) whose
+show: a real task assigned to a real engine (Claude Code, omp or Vidar's own with a real account) whose
 result lands in the inbox, and an autopilot firing on its own time.
 
 Design decision: tasks drive runs, the inbox is stored, and Telegram follows the inbox (ADR 0012). Protocol
 v11, schema v10.
 
-1. ✓ Tasks: title, description, folder, engine (cockpit, Claude Code, omp) with model and, for cockpit's own
+1. ✓ Tasks: title, description, folder, engine (Vidar, Claude Code, omp) with model and, for Vidar's own
    engine, account; columns Backlog, Todo, In progress, Review, Done; priority, labels, created and updated
    times, linked runs with their status and cost. Stored in `tasks` and `task_runs`.
 2. ✓ Assigning: Start runs the task's engine in its folder with the title and description as the prompt and
@@ -214,7 +214,7 @@ schema v11 (`devices`).
 3. ✓ Tunnels (`apps/service/src/tunnel.ts`): Tailscale detected, its MagicDNS name and the `tailscale serve`
    command shown (recommended: private to the user's tailnet); Cloudflare's quick tunnel started and stopped
    from the app when cloudflared is installed, with its public address offered first for pairing and as the
-   WhatsApp webhook address. Neither is ever installed by cockpit.
+   WhatsApp webhook address. Neither is ever installed by Vidar.
 4. ✓ PWA: web manifest, icons, a service worker that caches the app's shell only (never data), installed
    only when the app is opened through remote access; the app connects to the address that served it.
    Phone pass: safe areas, 16px fields (no zoom on focus), bigger buttons, always-visible message actions,
@@ -240,7 +240,7 @@ schema v11 (`devices`).
    owner shares. Team changes, like remote access, only from the computer's own app. UI: Team page (people,
    roles, invite with QR code, devices per person, remove, sharing), "Shared with the team" on Accounts,
    per-person budgets on Spend, owner-only pages hidden for others.
-9. ✓ Second PC as a worker (added at the user's request; ADR 0016): `bun run cockpit worker join <url>
+9. ✓ Second PC as a worker (added at the user's request; ADR 0016): `bun run vidar worker join <url>
    <code>` (or the Team page) trades a one-time code for a worker token; the worker keeps a WebSocket open to
    the main service's remote listener (outbound, works through the tunnel), offers its engines and folders,
    sends a heartbeat, runs forwarded runs and tasks with its own `RunManager` and streams their events back;
@@ -328,7 +328,7 @@ section field. A new page kind would have needed a protocol change and a layout 
 3. ✓ Theme ("quiet ledger"): neutral greys, panes as sheets on the ground with no dividers in the chrome, a
    4px spacing scale, four type sizes, hover and current states as one and two tone steps. Shadows only
    on what floats. The same signal hue marks live data.
-4. ✓ Composer: mode chips (Chat, cockpit agent, Claude Code, omp, with the reason as a tooltip when one
+4. ✓ Composer: mode chips (Chat, Vidar agent, Claude Code, omp, with the reason as a tooltip when one
    is unavailable), and folder and model chips that open a searchable picker (`Picker`) usable from the
    keyboard. The model picker lists the last used model first and holds the account choice. The same
    chips appear in a chat's composer. localStorage keys and request shapes did not change.
@@ -339,11 +339,11 @@ section field. A new page kind would have needed a protocol change and a layout 
 Every item below is built and tested against a fake MQTT broker on a local port, a fake board that speaks
 the firmware's side of the envelope, the scripted model and the fake Telegram API. Not checked against the
 user's real boards: nothing was sent to them, and listening needs their keys. Still to show: a real
-field-device board online in cockpit through the public brokers, a status read, an approved write, and its
+field-device board online in Vidar through the public brokers, a status read, an approved write, and its
 Telegram topic answering from the phone.
 
-Design decision: cockpit speaks field-device's cloud protocol as device protocol v1, over the same public
-brokers with end-to-end AES-GCM, instead of a connection to cockpit's remote listener (ADR 0017). Protocol
+Design decision: Vidar speaks field-device's cloud protocol as device protocol v1, over the same public
+brokers with end-to-end AES-GCM, instead of a connection to Vidar's remote listener (ADR 0017). Protocol
 v17, schema v14 (`esp_devices`).
 
 1. ✓ `packages/devices`: own MQTT 3.1.1 client over `node:tls` (CONNECT, SUBSCRIBE, PUBLISH QoS 0, PINGREQ,
@@ -356,7 +356,7 @@ v17, schema v14 (`esp_devices`).
    credential store), generate a new id and key (shown once), rename, remove, send a command; online while
    a message arrived within 150 s, a watchdog for offline; `state.devices` and `device_event` for the
    owner. Connects only while a device exists.
-3. ✓ Agent tools (cockpit's own engine, owner's chats): `device_list`, `device_status`, `device_command`,
+3. ✓ Agent tools (Vidar's own engine, owner's chats): `device_list`, `device_status`, `device_command`,
    `device_display`; reads run freely, anything else asks for approval in the app or on Telegram.
 4. ✓ Telegram topics: `createForumTopic` and `message_thread_id` in `packages/gateways`; one topic per device
    in the paired chat, each its own gateway on the device's chat (created by the first message there, its
@@ -375,7 +375,7 @@ v17, schema v14 (`esp_devices`).
    device is. Ctrl+K: "Open Devices", "Add an ESP device…", "Open device chat: <label>". Folds to one
    column in a narrow pane. Checked in a browser against a throwaway service with test keys, both themes and
    a split pane.
-7. ✓ ADR 0017; `docs/devices/protocol-v1.md`; learn note "How does an ESP board talk to cockpit?".
+7. ✓ ADR 0017; `docs/devices/protocol-v1.md`; learn note "How does an ESP board talk to Vidar?".
 8. Out of scope this round: OTA updates, the camera, the arm, Wi-Fi changes and STM bootloader updates.
 
 ## Built: Runs never end, and a run reads like a chat (added at the user's request)
@@ -389,7 +389,7 @@ reached again, and found the boxed run view uglier than chats.
    on service stop and after a scheduled run's turn, and resumes the run on the next message (ADR 0018).
    Schema v15: `runs.requested_model`, `account_id`, `session`, table `run_context`.
 3. ✓ Resume per engine: Claude Code via the SDK's `resume` and its `session_id`; omp keeps its session and
-   starts with `--resume <sessionFile>`; cockpit's engine rebuilds its history from `run_context`. Runs from
+   starts with `--resume <sessionFile>`; Vidar's engine rebuilds its history from `run_context`. Runs from
    before get their messages retold. Forwarded runs resume on their worker under the same id; sending while
    it is offline is refused with a clear message.
 4. ✓ Tasks keep their run (a follow-up is the task's next turn), schedules release instead of finishing,
@@ -404,7 +404,7 @@ reached again, and found the boxed run view uglier than chats.
 ## Built: Jira on the board (added at the user's request; real-Jira demo pending)
 
 The Board connects to Jira Cloud: the issues assigned to the owner come in as tasks, the owner comments and
-moves them through Jira's transitions from cockpit, and cockpit's agent reads an issue and proposes a
+moves them through Jira's transitions from Vidar, and Vidar's agent reads an issue and proposes a
 comment that is posted only after approval. A Jira task works in its project's folder, so the agent writes
 from what the repository holds. Checked against a local fake Jira server (tests and a browser walk-through
 on a throwaway service); not yet against the user's real Jira site.
@@ -423,7 +423,7 @@ writes (ADR 0019). Protocol v19, schema v16 (`jira_issues`, `task_runs.quiet`).
 3. ✓ Writing back: comments (Markdown → ADF), `jira_move` (one transition applied, several offered, none
    refused with what Jira offers), `jira_transition`, `jira_transitions`, `jira_issue` (description and
    every comment, live).
-4. ✓ Agent tools for cockpit's own engine (`packages/harness/src/jira.ts`): `jira_issue`, `jira_comment`
+4. ✓ Agent tools for Vidar's own engine (`packages/harness/src/jira.ts`): `jira_issue`, `jira_comment`
    (always approved, the approval shows the exact text, also on Telegram); owner's runs and chats only,
    keys limited to the synced scope; a Jira task's run uses its issue, a resumed run too. "Draft a comment
    with AI" starts such a run in the task's folder; it is a quiet task run (`task_runs.quiet`): continuable
@@ -445,7 +445,7 @@ app's single instance was not involved) against a throwaway service on a copy of
 driven inside the webview through the DevTools protocol (`Input.dispatchDragEvent` with real file paths):
 the overlay appeared while files hovered, an `.md` and an upper-case `.MARKDOWN` opened as tabs, a `.txt`
 was skipped with the note, dropping an open file again focused its tab, and an internal view drag (DOM drag
-events carrying cockpit's view type) onto a pane still split it. Still to show: a real drag from Explorer by
+events carrying Vidar's view type) onto a pane still split it. Still to show: a real drag from Explorer by
 hand, and a real internal drag in the built app.
 
 No protocol change.
@@ -454,7 +454,7 @@ No protocol change.
    drop overlay, the skipped-files note; posts Markdown files with `postMessageWithAdditionalObjects`.
    Inert outside the Windows desktop app.
 2. ✓ Desktop shell: a WebView2 `WebMessageReceived` listener (`accept_dropped_files`) that takes the
-   `cockpit:files-dropped` message from the app's own origin, reads each `ICoreWebView2File` path and
+   `vidar:files-dropped` message from the app's own origin, reads each `ICoreWebView2File` path and
    queues existing `.md`/`.markdown` files for `take_open_files`. Tauri's native drop stays off.
 3. ✓ Learn note "How does the Markdown reader open a file?" explains the drop path.
 
@@ -470,7 +470,7 @@ transient retry is shown by service tests only, not yet by a real provider failu
    saved as PDF?".
 2. ✓ Desktop notifications with an optional Web Audio chime when a conversation waits, finishes or fails
    while the window is in the background (`notices.ts`, `notify.ts`, `tauri-plugin-notification`);
-   settings per device in Settings › Workspace. Learn note "How does cockpit tell me something needs me?".
+   settings per device in Settings › Workspace. Learn note "How does Vidar tell me something needs me?".
 3. ✓ Quick actions: saved prompts, personal or shared, in the composer chip and the palette; only the
    author changes one. Learn note "How do quick actions work?".
 4. ✓ Layout templates (save, apply, export, import as JSON) and the last 10 layout snapshots to restore.
@@ -491,10 +491,10 @@ Protocol v23, no schema change (memories and run profiles live in `ui_state`). S
 account: a chat on a user profile, a note kept across a compaction, an advisor blocker in a real run, and a
 prewalk run with two models in the ledger.
 
-1. ✓ Agent profiles: Markdown with strict front matter in `<folder>/.cockpit/agents` and
-   `~/.cockpit/agents` (model, approvals, thinking, tools, advisor, prewalk), created, edited and
+1. ✓ Agent profiles: Markdown with strict front matter in `<folder>/.vidar/agents` and
+   `~/.vidar/agents` (model, approvals, thinking, tools, advisor, prewalk), created, edited and
    deleted in Settings › Workspace (added at the user's request: no files by hand); Profile chip in the
-   composer for chats and cockpit runs, with "Manage profiles…". Learn note "How do agent profiles work?".
+   composer for chats and Vidar runs, with "Manage profiles…". Learn note "How do agent profiles work?".
 2. ✓ Context notes: the `notes` tool's notebook stays in the system prompt and survives compaction and
    restarts.
 3. ✓ Rewind: the `rewind` tool folds the turn's exploration into a report. Learn note "How does the agent
@@ -522,7 +522,7 @@ the fake MQTT broker. Still to show: the two real boards listed with their statu
 line sent from the app, and one update; no state-changing request goes to a real board without the owner's
 OK each time.
 
-Design decision: cockpit drives the boards step for step like field-device's host tools, installs signed
+Design decision: Vidar drives the boards step for step like field-device's host tools, installs signed
 releases as they are, signs with an imported key only when needed, and runs updates as per-device jobs
 (ADR 0020). Protocol v35, schema unchanged (v14 `esp_devices.info` holds the new facts).
 
@@ -556,7 +556,7 @@ built desktop app (WebView2).
    the tab strip; a serif greeting over a larger composer with a round send button.
 2. ✓ Artifacts: the agent's `artifact` tool and RunEvent, a card in the thread, the panel beside it
    (Preview/Code, versions, copy, download), isolated page previews served by the service, the Artifacts
-   page. Learn note "How does an artifact preview stay apart from cockpit?".
+   page. Learn note "How does an artifact preview stay apart from Vidar?".
 3. ✓ Git client in Fork's look: labelled toolbar icons, upper-case sidebar sections, coloured branch,
    remote and tag labels, author avatars, bolder lanes.
 4. ✓ Notebook as a notes app: many notes, pinned first, search, Write/Split/Read, autosave with revision
@@ -584,7 +584,7 @@ goal, writing its notebook and a protocol card, and a chat handing it work with 
    `protocol_card_list`; revisions in the device summary.
 3. ✓ `AgentDirectory` and the `agent_list`, `agent_send` (with `wait`), `agent_read` tools.
    - `agent_message` stored in both conversations; chains stop after 8 hops.
-   - The owner's chats and cockpit runs get these tools, and get the device tools too.
+   - The owner's chats and Vidar runs get these tools, and get the device tools too.
 4. ✓ Thinking: streamed live (`agent_stream`, runs included) and stored per model call (`thinking` event).
    Each wake is stored (`wake` event).
 5. ✓ Desktop:
@@ -616,7 +616,7 @@ F10 and the agent workspace are merged into `main`. Protocol v34.
 ## Planned: F11 Other agents and tools
 
 1. ACP client engine: any agent that speaks the Agent Client Protocol becomes an engine; opencode first.
-2. MCP client: stdio and HTTP servers, OAuth, their tools offered to cockpit's agent with approval tiers.
+2. MCP client: stdio and HTTP servers, OAuth, their tools offered to Vidar's agent with approval tiers.
 3. Automation API: `prompt --wait`, waiting on a run's status, named agents, a CLI with JSON output and
    an exported protocol schema.
 
@@ -679,7 +679,7 @@ The design, as planned:
 The goal: bots that work in the user's place, like a person would. Each one holds a job, not a chat: it
 watches its work, decides, does it with the same tools and apps a person uses, reports, and asks only
 when something is outside its job. The model is xAI's Grok Bot (a roster of named agents you message
-like coworkers, with memory, skills, routines and a computer; docs.x.ai/grok-bot), built on what cockpit
+like coworkers, with memory, skills, routines and a computer; docs.x.ai/grok-bot), built on what Vidar
 has: device agents' wakes, goals and slow-down (ADR 0021), messages between agents, profiles, memory,
 skills, the board, the scheduler and the gateways. An ADR first: a bot's job and limits, whose identity it
 acts under, and isolation.
@@ -691,14 +691,14 @@ acts under, and isolation.
    goals until done (like `device_goal`), follows up on what it is waiting for, and hands work to other
    bots or back to the user. A daily report of what it did, what it decided and what waits on someone.
 3. Uses a computer like a person: a browser it drives (pages, forms, sites with no API) and the desktop
-   apps cockpit can reach, with screenshots in its timeline; the user's own logins only where the job
+   apps Vidar can reach, with screenshots in its timeline; the user's own logins only where the job
    says so.
 4. Escalation instead of approvals: inside its job a bot acts without asking; outside it, or when unsure,
    it asks its owner on Telegram, WhatsApp or the app and waits on that one step while the rest goes on.
 5. Triggers: a mention on a platform, a schedule (routines), a webhook, another agent's message, a
    device event; triggers gather while the bot works, and goal and schedule wakes slow down near the
    5-hour limit, as device agents do.
-6. GitHub mentions (absorbs F13's GitHub channel): `@cockpit` in an issue or PR comment wakes the bot of
+6. GitHub mentions (absorbs F13's GitHub channel): `@vidar` in an issue or PR comment wakes the bot of
    that repository; it reads the thread, answers, reviews or opens a PR. Events come from polling the
    user's GitHub notifications (no open port); a GitHub App identity later. Only allowed users and
    repositories wake it.
@@ -779,10 +779,10 @@ to the user before the next:
    address beside it. Tested against a real Edge (a form typed, clicked, read and pictured with no window; a
    pane's page pictured beside it) and shown in the dev web app; the desktop capture is built (`cargo
    check`) but not yet seen in the rebuilt app.
-4. ✓ Dev servers started from cockpit (protocol 55): the folder's scripts in the pane and `ui_dev_server`
+4. ✓ Dev servers started from Vidar (protocol 55): the folder's scripts in the pane and `ui_dev_server`
    for the agent, the address read from the output, Output/Stop/Start again; HTML and SVG artifacts shown in
    the pane, still sandboxed, with pins that ask for the artifact's next version, which opens by itself;
-   cockpit's own dev UI previewed and connected; the live view for the phone (pictures from the headless
+   Vidar's own dev UI previewed and connected; the live view for the phone (pictures from the headless
    browser, taps, typing, Pin mode). Tested against a real Edge (the live view's taps and typing, a
    sandboxed artifact used by the agent) and shown in the dev web app (a dev server started from the pane and
    its page opened by itself; the live view typed into and pinned from a phone-sized window). Not seen: an
@@ -825,7 +825,7 @@ the dev web app with a scripted example board (a 5 V regulator, an LED and its r
    each revision holds (parts, values, footprints, part numbers, nets, problems) on the design card, so
    `pcb_board list`, `/recall` and memory find boards. Shown with a scripted agent fixing a comment on R1
    and the board recalled in another chat. Learn note "How does a comment stay on a part of a board?".
-4. ✓ Checks and simulation (protocol 56): tscircuit's design rule checks and cockpit's electrical rules
+4. ✓ Checks and simulation (protocol 56): tscircuit's design rule checks and Vidar's electrical rules
    (LED without a resistor, polarized capacitor reversed, supply shorted to ground), sorted DRC, ERC and
    schematic; ngspice (WebAssembly) on the service with an operating point, DC sweep, AC and transient,
    nets as nodes, generic models and a regulator model, supplies and a signal; the Simulation tab with
@@ -852,3 +852,18 @@ the dev web app with a scripted example board (a 5 V regulator, an LED and its r
 Exit criterion: with a real model, the agent draws the regulator board live in the pane, simulates it,
 fixes a pinned comment, and the board is recalled in another chat; its Gerber and KiCad files open in
 KiCad.
+
+## Done out of phase: the final name (ADR 0030)
+
+Asked for by the owner during F10b, ahead of F8+: the codename `cockpit` becomes Vidar everywhere at once.
+
+1. ✓ Brand: the fang-V mark, the Cinzel wordmark with the mark as its V, black and bone (`docs/brand/`).
+2. ✓ Rename: packages `@vidar/*`, engine id and ledger source `vidar` (protocol 61), `VIDAR_*` settings,
+   `vidar.db` in the `vidar` data folder, credential store service `vidar`, `.vidar/agents`, the
+   `vidar_device` cookie, `vidar-service.vbs`, Tauri identifier `dev.emirfs.vidar` and new app icons.
+3. ✓ Nothing lost: the data folder, database, secrets, stored engine ids (schema 45), profiles, skills,
+   cookie, launcher, WebView storage and UI settings from the codename days move over or are still read.
+   Learn note "What happened to my data when cockpit became Vidar?".
+
+Exit criterion: on the owner's computer the service and the desktop app start as Vidar with the accounts,
+chats, runs and UI settings made under the codename.

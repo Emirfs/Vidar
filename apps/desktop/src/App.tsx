@@ -7,8 +7,8 @@ import type {
   Schedule,
   Task,
   WorkspaceState,
-} from "@cockpit/protocol";
-import { isBusy } from "@cockpit/protocol";
+} from "@vidar/protocol";
+import { isBusy } from "@vidar/protocol";
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
@@ -30,7 +30,6 @@ import {
   DocIcon,
   FieldIcon,
   InboxIcon,
-  Mark,
   MenuIcon,
   NotebookIcon,
   OperationsIcon,
@@ -39,6 +38,7 @@ import {
   SettingsIcon,
   SidebarIcon,
   SunMoonIcon,
+  Wordmark,
 } from "./icons.tsx";
 import { IconButton, keyLabel, matchesCombo } from "./keys.tsx";
 import {
@@ -76,8 +76,8 @@ import { TaskDialog } from "./TaskDialog.tsx";
 import { folderLabel, gatewayPaired, needsYou, TASK_STATUS_LABEL, toggleForward } from "./ui.tsx";
 import { type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
-const ACTIVE_TAB_KEY = "cockpit.activeTab";
-const SIDEBAR_KEY = "cockpit.sidebar";
+const ACTIVE_TAB_KEY = "vidar.activeTab";
+const SIDEBAR_KEY = "vidar.sidebar";
 
 function useNarrow(): boolean {
   const query = "(max-width: 860px)";
@@ -180,7 +180,7 @@ const NAV_GROUPS = [
   { id: "automation", label: msg("Automation"), foldable: true },
 ] as const;
 type NavGroup = "top" | (typeof NAV_GROUPS)[number]["id"];
-const FOLDED_KEY = "cockpit.sidebar.folded";
+const FOLDED_KEY = "vidar.sidebar.folded";
 /** The order inside each group: the places used most first. */
 const NAV_ORDER = [
   "inbox",
@@ -573,7 +573,7 @@ function Shell() {
   const currentChat = view.page === "chat" ? chats.find((c) => c.id === view.chatId) : undefined;
 
   useEffect(() => {
-    document.title = waitingCount > 0 ? `(${waitingCount}) cockpit` : "cockpit";
+    document.title = waitingCount > 0 ? `(${waitingCount}) Vidar` : "Vidar";
   }, [waitingCount]);
 
   useNotifications((target) => openView(target, here));
@@ -1145,8 +1145,9 @@ function Shell() {
       <div className="shell" data-sidebar={sidebarOpen ? "open" : "closed"}>
         <header className="topbar">
           <div className="product">
-            <Mark size={22} />
-            <span className="product-name">cockpit</span>
+            <span className="product-name">
+              <Wordmark height={16} />
+            </span>
           </div>
           <button
             type="button"
@@ -1254,7 +1255,9 @@ function Shell() {
           {/* The panel: the conversations, and nothing else. */}
           <div className="sidebar-panel">
             <div className="sidebar-panel-head" data-tauri-drag-region>
-              <span className="product-name">cockpit</span>
+              <span className="product-name">
+                <Wordmark height={15} />
+              </span>
             </div>
             <button
               type="button"

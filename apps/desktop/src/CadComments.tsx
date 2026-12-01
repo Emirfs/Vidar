@@ -4,7 +4,7 @@
  * editor where `ui.at` puts their points, again whenever the camera or the pane moves. Each comment is a
  * thread; "Ask the agent to fix" sends it (or every open one) to the design's chat as a fix request.
  */
-import type { DesignAnchor, DesignComment, DesignSummary } from "@cockpit/protocol";
+import type { DesignAnchor, DesignComment, DesignSummary } from "@vidar/protocol";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { LAST_CHAT_MODEL_KEY, rememberedApprovals } from "./Composer.tsx";
 import { anchorOf, type CadBridge } from "./cadBridge.ts";

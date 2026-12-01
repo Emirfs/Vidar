@@ -56,8 +56,8 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   Engine: "Motor",
   "This engine is not available.": "Bu motor kullanılamıyor.",
   "No model accounts yet.": "Henüz model hesabı yok.",
-  "cockpit's own agent needs an API key, a subscription login or a local server.":
-    "cockpit'in kendi ajanı için bir API anahtarı, abonelik girişi veya yerel bir sunucu gerekir.",
+  "Vidar's own agent needs an API key, a subscription login or a local server.":
+    "Vidar'ın kendi ajanı için bir API anahtarı, abonelik girişi veya yerel bir sunucu gerekir.",
   "Add account": "Hesap ekle",
   Model: "Model",
   "Type to search, e.g. anthropic/claude": "Aramak için yazın, ör. anthropic/claude",
@@ -190,8 +190,8 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Working…": "Çalışıyor…",
   "Reply…": "Yanıtla…",
   Chat: "Sohbet",
-  "Talk with cockpit's assistant": "cockpit'in asistanıyla konuşun",
-  "cockpit agent": "cockpit ajanı",
+  "Talk with Vidar's assistant": "Vidar'ın asistanıyla konuşun",
+  "Vidar agent": "Vidar ajanı",
   "Start a {name} run": "{name} çalıştırması başlat",
   "Start a": "Başlat:",
   "Not available on this computer": "Bu bilgisayarda kullanılamıyor",
@@ -199,11 +199,11 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Good morning": "Günaydın",
   "Good afternoon": "İyi günler",
   "Good evening": "İyi akşamlar",
-  "Add a model account to chat or to use cockpit's agent.":
-    "Sohbet etmek veya cockpit'in ajanını kullanmak için bir model hesabı ekleyin.",
+  "Add a model account to chat or to use Vidar's agent.":
+    "Sohbet etmek veya Vidar'ın ajanını kullanmak için bir model hesabı ekleyin.",
   "An API key, a subscription login or a local server (Ollama, LM Studio). Claude Code and omp use their own sign-in.":
     "Bir API anahtarı, abonelik girişi veya yerel bir sunucu (Ollama, LM Studio). Claude Code ve omp kendi girişlerini kullanır.",
-  "cockpit's agent": "cockpit'in ajanı",
+  "Vidar's agent": "Vidar'ın ajanı",
   "{engine} works in this folder, like a terminal opened there.":
     "{engine} bu klasörde, orada açılmış bir terminal gibi çalışır.",
   "Ask a question, or choose a folder to work in. Without one, tools use your home folder.":

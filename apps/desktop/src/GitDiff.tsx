@@ -1,4 +1,4 @@
-import type { GitDiff } from "@cockpit/protocol";
+import type { GitDiff } from "@vidar/protocol";
 import { useEffect, useRef, useState } from "react";
 import { t } from "./i18n.tsx";
 

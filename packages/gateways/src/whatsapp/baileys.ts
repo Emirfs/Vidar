@@ -1,7 +1,7 @@
 /**
- * WhatsApp through Baileys: cockpit links itself to the user's own WhatsApp account as a linked device
+ * WhatsApp through Baileys: Vidar links itself to the user's own WhatsApp account as a linked device
  * (like WhatsApp Web), by a QR code scanned in WhatsApp › Linked devices. The session (keys) is stored in
- * cockpit's data folder, so a restart reconnects without a new scan. This is not an official API: WhatsApp
+ * Vidar's data folder, so a restart reconnects without a new scan. This is not an official API: WhatsApp
  * may ban numbers that use it, so a secondary number is the safe choice.
  *
  * Baileys is loaded only when this link starts, so the service runs without it ever being imported.
@@ -21,13 +21,13 @@ export interface BaileysOptions {
 /** WhatsApp's disconnect codes (Baileys' `DisconnectReason`). */
 const LOGGED_OUT = 401;
 const RESTART_REQUIRED = 515;
-/** How many QR codes are shown (about 20 s each) before cockpit stops asking. */
+/** How many QR codes are shown (about 20 s each) before Vidar stops asking. */
 const QR_LIMIT = 6;
 /** Messages older than this when they arrive are history, not something to answer. */
 const STALE_S = 120;
 
 const silent = () => {};
-/** Baileys logs through pino's interface; cockpit keeps only its errors, briefly. */
+/** Baileys logs through pino's interface; Vidar keeps only its errors, briefly. */
 const logger = {
   level: "error",
   child: () => logger,
@@ -47,7 +47,7 @@ export class BaileysLink implements WhatsAppLink {
   #socket: WASocket | undefined;
   #stopped = false;
   #running: Promise<void> | undefined;
-  /** Ids of messages cockpit sent: in the "Message yourself" chat they come back as the user's own. */
+  /** Ids of messages Vidar sent: in the "Message yourself" chat they come back as the user's own. */
   readonly #sent = new Set<string>();
   readonly #seen = new Set<string>();
 
@@ -218,7 +218,7 @@ export class BaileysLink implements WhatsAppLink {
           jid !== undefined &&
           (baileys.areJidsSameUser(jid, me?.id) || baileys.areJidsSameUser(jid, me?.lid)),
       );
-    // The user's own messages to other people are none of cockpit's business.
+    // The user's own messages to other people are none of Vidar's business.
     if (key.fromMe && !self) return undefined;
 
     const outer = message.message;

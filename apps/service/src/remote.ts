@@ -17,7 +17,7 @@ import {
   type RemoteView,
   WORKER_JOIN_PATH,
   WORKER_SOCKET_PATH,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { Server, WebSocketHandler } from "bun";
 import QRCode from "qrcode";
 import type { ServiceDatabase } from "./db.ts";
@@ -33,7 +33,9 @@ export const PAIR_PATH = "/pair";
 export const SOCKET_PATH = "/ws";
 /** Tells a signed-in page which device it is; 401 tells the app to pair again. */
 export const DEVICE_PATH = "/api/device";
-export const TOKEN_COOKIE = "cockpit_device";
+export const TOKEN_COOKIE = "vidar_device";
+/** The cookie's name while the product was called `cockpit` (ADR 0030); still accepted until it expires. */
+const LEGACY_TOKEN_COOKIE = "cockpit_device";
 /** The cookie lives a year; revoking the device ends it sooner. */
 const COOKIE_SECONDS = 365 * 24 * 60 * 60;
 /** Webhook deliveries and pairing forms are small; nothing else has a body. */
@@ -97,7 +99,7 @@ function tokenOf(request: Request): string | undefined {
   if (bearer) return bearer;
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const [name, ...value] = part.trim().split("=");
-    if (name === TOKEN_COOKIE) return value.join("=");
+    if (name === TOKEN_COOKIE || name === LEGACY_TOKEN_COOKIE) return value.join("=");
   }
   return undefined;
 }
@@ -124,7 +126,7 @@ function pairPage(nonce: string, error?: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Pair with cockpit</title>
+<title>Pair with Vidar</title>
 <style nonce="${nonce}">
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
@@ -139,8 +141,8 @@ function pairPage(nonce: string, error?: string): string {
 </head>
 <body>
 <main>
-  <h1>Pair with cockpit</h1>
-  <p>Open Remote access in cockpit on your computer, press “Pair a device”, then scan its QR code or type the code here.</p>
+  <h1>Pair with Vidar</h1>
+  <p>Open Remote access in Vidar on your computer, press “Pair a device”, then scan its QR code or type the code here.</p>
   ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
   <form method="post" action="${PAIR_PATH}">
     <label>Pairing code <input name="code" id="code" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -361,7 +363,7 @@ export class RemoteAccess {
       const worker = this.#deps.machines.authenticate(bearerOf(request));
       if (!worker)
         return respond("A joined worker's token is required.", 401, {
-          "www-authenticate": 'Bearer realm="cockpit-worker"',
+          "www-authenticate": 'Bearer realm="vidar-worker"',
           "cache-control": "no-store",
         });
       if (server.upgrade(request, { data: this.#deps.workerSocketData(worker.id) })) return undefined;
@@ -374,7 +376,7 @@ export class RemoteAccess {
       return page
         ? respond(null, 303, { location: PAIR_PATH, "cache-control": "no-store" })
         : respond("A paired device's token is required.", 401, {
-            "www-authenticate": 'Bearer realm="cockpit"',
+            "www-authenticate": 'Bearer realm="vidar"',
             "cache-control": "no-store",
           });
     }

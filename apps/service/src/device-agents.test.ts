@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AccountView, RunEvent, RunStatus } from "@cockpit/protocol";
+import type { AccountView, RunEvent, RunStatus } from "@vidar/protocol";
 import { openDatabase } from "./db.ts";
 import { DeviceAgents } from "./device-agents.ts";
 

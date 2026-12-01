@@ -3,7 +3,7 @@
  * first. The agent keeps it with its `memory` tool and a distillation writes cards when a chat goes quiet;
  * here the user reads it, deletes a wrong card, undoes any recent change, or clears it all. Viewers only read.
  */
-import type { MemoryChange, MemoryView } from "@cockpit/protocol";
+import type { MemoryChange, MemoryView } from "@vidar/protocol";
 import { useState } from "react";
 import { locale, msg, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";

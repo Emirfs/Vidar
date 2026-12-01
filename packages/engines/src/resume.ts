@@ -5,7 +5,7 @@ const TRANSCRIPT_CHARS = 24_000;
 
 /**
  * The prompt for an engine's first turn. A run resumed without a session of its own (it started before
- * cockpit kept sessions, ADR 0018) gets the conversation so far retold in front of the new message, newest
+ * Vidar kept sessions, ADR 0018) gets the conversation so far retold in front of the new message, newest
  * part kept when it is long, so the agent does not start from nothing.
  */
 export function promptWithTranscript(run: RunStart): string {

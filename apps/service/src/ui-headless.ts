@@ -11,8 +11,9 @@
  */
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { LivePage, UiCall } from "@cockpit/protocol";
+import type { LivePage, UiCall } from "@vidar/protocol";
 import type { Subprocess } from "bun";
+import { setting } from "./paths.ts";
 import { RequestError } from "./runs.ts";
 
 /** A tab nobody used for this long is closed; the browser goes when its last tab does. */
@@ -24,9 +25,10 @@ const START_MS = 20_000;
 /** The headless tabs' window, a laptop's. */
 export const HEADLESS_VIEWPORT = { width: 1280, height: 800 };
 
-/** Edge or Chrome on this computer: `COCKPIT_BROWSER`, else the usual places. */
+/** Edge or Chrome on this computer: `VIDAR_BROWSER`, else the usual places. */
 export function findBrowser(env: Record<string, string | undefined> = process.env): string | undefined {
-  if (env.COCKPIT_BROWSER && existsSync(env.COCKPIT_BROWSER)) return env.COCKPIT_BROWSER;
+  const configured = setting("BROWSER", env);
+  if (configured && existsSync(configured)) return configured;
   const candidates =
     process.platform === "win32"
       ? [
@@ -279,7 +281,7 @@ export class HeadlessPreviews {
       this.#evaluate(
         tab,
         cdp,
-        `window.__cockpitUiDescribeAt ? window.__cockpitUiDescribeAt(${Number(x)}, ${Number(y)}) : null`,
+        `window.__vidarUiDescribeAt ? window.__vidarUiDescribeAt(${Number(x)}, ${Number(y)}) : null`,
       ),
     );
   }
@@ -367,7 +369,7 @@ export class HeadlessPreviews {
       // The bridge stays on in a page nobody frames, and skips its cursor's glide.
       await cdp.send(
         "Page.addScriptToEvaluateOnNewDocument",
-        { source: "window.__cockpitHeadless = true;" },
+        { source: "window.__vidarHeadless = true;" },
         sessionId,
       );
       await this.#viewport(tab, cdp, HEADLESS_VIEWPORT);
@@ -400,7 +402,7 @@ export class HeadlessPreviews {
     const executable = (this.#options.browser ?? findBrowser)();
     if (!executable)
       throw new RequestError(
-        "No window of cockpit is open and no Edge or Chrome was found to work without one. Open cockpit, or set COCKPIT_BROWSER to a Chromium browser.",
+        "No window of Vidar is open and no Edge or Chrome was found to work without one. Open Vidar, or set VIDAR_BROWSER to a Chromium browser.",
       );
     const child = Bun.spawn(
       [
@@ -587,7 +589,7 @@ export class HeadlessPreviews {
           await this.#evaluate(
             tab,
             cdp,
-            `window.__cockpitUiStep(${JSON.stringify({ op: "box", selector: call.selector })})`,
+            `window.__vidarUiStep(${JSON.stringify({ op: "box", selector: call.selector })})`,
           ),
         );
         const width = Number(box.width ?? 0);
@@ -615,7 +617,7 @@ export class HeadlessPreviews {
           result = await this.#evaluate(
             tab,
             cdp,
-            `window.__cockpitUiStep ? window.__cockpitUiStep(${JSON.stringify(call)}) : Promise.reject(new Error("This page has no bridge: it is not an HTML page of the preview."))`,
+            `window.__vidarUiStep ? window.__vidarUiStep(${JSON.stringify(call)}) : Promise.reject(new Error("This page has no bridge: it is not an HTML page of the preview."))`,
           );
         } catch (error) {
           // A click that loads another page takes the step's context with it.

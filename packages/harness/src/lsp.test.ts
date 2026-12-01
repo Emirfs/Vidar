@@ -22,7 +22,7 @@ const lsp = createLspTool({ servers: [TOY], pool });
 const never = new AbortController().signal;
 
 beforeAll(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "cockpit-lsp-")));
+  root = await realpath(await mkdtemp(join(tmpdir(), "vidar-lsp-")));
   await writeFile(join(root, "main.toy"), TOY_SOURCE);
   await writeFile(join(root, "notes.xyz"), "nothing to see");
 });
@@ -129,7 +129,7 @@ describe("lsp tool", () => {
       ToolError,
     );
     const missing = createLspTool({
-      servers: [{ ...TOY, commands: [["cockpit-no-such-language-server"]] }],
+      servers: [{ ...TOY, commands: [["vidar-no-such-language-server"]] }],
       pool,
     });
     await expect(prepare(missing, { action: "symbols", path: "main.toy" })).rejects.toThrow(
@@ -160,7 +160,7 @@ const typescriptServer = Bun.which("typescript-language-server");
 test.skipIf(typescriptServer === null)(
   "finds a definition across files with the real typescript-language-server",
   async () => {
-    const project = await realpath(await mkdtemp(join(tmpdir(), "cockpit-lsp-ts-")));
+    const project = await realpath(await mkdtemp(join(tmpdir(), "vidar-lsp-ts-")));
     const tsPool = new LspPool();
     try {
       await writeFile(join(project, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true } }));

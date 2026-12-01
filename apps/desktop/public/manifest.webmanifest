@@ -1,6 +1,6 @@
 {
-  "name": "cockpit",
-  "short_name": "cockpit",
+  "name": "Vidar",
+  "short_name": "Vidar",
   "description": "Your agents, chats, inbox and approvals, from the phone.",
   "id": "/",
   "start_url": "/",

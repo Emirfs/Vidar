@@ -5,9 +5,9 @@
  * does their job without asking for every step; its job says when it must ask. What the user teaches it
  * (lessons) and the recipes it saves from finished work (skills in its folder) shape its next turns.
  */
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type BotAccess, type BotCard, frontMatter } from "@cockpit/harness";
+import { type BotAccess, type BotCard, frontMatter } from "@vidar/harness";
 import {
   type AccountView,
   type Bot,
@@ -25,7 +25,7 @@ import {
   type TaskStatus,
   type TaskView,
   type WakeTrigger,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { AgentWaker } from "./agent-waker.ts";
 import { FIELD_OPS_TEAM } from "./bot-teams.ts";
 import type { BotRow, ServiceDatabase } from "./db.ts";
@@ -528,7 +528,14 @@ export class BotManager {
   }
 
   #skillsDir(bot: Bot): string {
-    return join(bot.workspace, ".cockpit", "skills");
+    const dir = join(bot.workspace, ".vidar", "skills");
+    // A bot made while the product was called `cockpit` kept its skills in `.cockpit` (ADR 0030): move them once.
+    const legacy = join(bot.workspace, ".cockpit", "skills");
+    if (!existsSync(dir) && existsSync(legacy)) {
+      mkdirSync(join(bot.workspace, ".vidar"), { recursive: true });
+      renameSync(legacy, dir);
+    }
+    return dir;
   }
 
   #loadSkills(bot: Bot): void {

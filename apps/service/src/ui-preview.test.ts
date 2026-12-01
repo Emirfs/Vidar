@@ -124,7 +124,7 @@ test("helpers", () => {
   expect(toProxy("http://u:10/x", "http://u:1", "http://p:2")).toBe("http://u:10/x");
 });
 
-test("the service's own artifact pages are shown as they are, and cockpit's dev UI proxies are known", () => {
+test("the service's own artifact pages are shown as they are, and Vidar's dev UI proxies are known", () => {
   const own = new UiPreviews([APP], (url) => url.port === "7420" && url.pathname.startsWith("/artifacts/"));
   try {
     expect(own.open("http://127.0.0.1:7420/artifacts/abc?bridge=1")).toBe(

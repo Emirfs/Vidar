@@ -7,7 +7,7 @@ import type {
   RunResume,
   RunSink,
   RunStart,
-} from "@cockpit/engines";
+} from "@vidar/engines";
 import type {
   Account,
   AssistantMessage,
@@ -17,8 +17,8 @@ import type {
   ModelCall,
   ToolCall,
   ToolResultMessage,
-} from "@cockpit/llm";
-import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
+} from "@vidar/llm";
+import type { ApprovalDecision, RunEvent, RunStatus } from "@vidar/protocol";
 import { advise } from "./advisor.ts";
 import { AGENT_RULES, type AgentAccess, agentTools } from "./agents.ts";
 import {
@@ -122,7 +122,7 @@ function group(
   return { name, summary, tools, rules };
 }
 
-/** How a session of the loop starts: as a run of the `cockpit` engine, or as a chat. */
+/** How a session of the loop starts: as a run of the `vidar` engine, or as a chat. */
 export interface AgentStart {
   /** The run or chat id: the providers' session id (prompt caches) and what the ledger files calls under. */
   sessionId: string;
@@ -133,7 +133,7 @@ export interface AgentStart {
   /** A specific account, or undefined for the provider's rotation. */
   accountId?: string;
   /**
-   * run: cockpit's coding agent · chat: the chat assistant · consult: a read-only session answering another
+   * run: Vidar's coding agent · chat: the chat assistant · consult: a read-only session answering another
    * computer's question (consultation.ts), with read/search tools only.
    */
   mode: "run" | "chat" | "consult";
@@ -1235,7 +1235,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   if (!modelOk) {
     const message =
       model === ""
-        ? "The cockpit engine needs a model: pick one as provider/model, e.g. anthropic/claude-sonnet-4-5."
+        ? "The Vidar engine needs a model: pick one as provider/model, e.g. anthropic/claude-sonnet-4-5."
         : `"${model}" is not a model reference; use provider/model, e.g. anthropic/claude-sonnet-4-5.`;
     sink.emit({ kind: "error", message });
     setStatus("failed", message);
@@ -1388,7 +1388,7 @@ function resumedItems(resume: RunResume | undefined): ChatHistoryItem[] {
   return resume.transcript.map((message) => ({ ...message, at }));
 }
 
-/** What a run of the cockpit engine gets beyond its folder and model, decided by the service per run. */
+/** What a run of the Vidar engine gets beyond its folder and model, decided by the service per run. */
 export type RunExtras = Pick<
   AgentStart,
   "jira" | "memory" | "controls" | "devices" | "agents" | "field" | "cad" | "ui" | "toolGroups" | "archive"
@@ -1398,10 +1398,10 @@ export type RunExtras = Pick<
  * `extras` is asked once per run, as it starts (a resumed run too); the service uses it for Jira's tools,
  * the user's memory and the run's profile and approval mode.
  */
-export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExtras): Engine {
+export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtras): Engine {
   return {
-    id: "cockpit",
-    label: "cockpit",
+    id: "vidar",
+    label: "vidar",
     // Accounts are checked per model call; a run without a usable account reports it as an error.
     available: async () => ({ ok: true }),
     start: (run, sink) => {

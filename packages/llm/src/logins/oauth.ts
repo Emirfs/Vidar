@@ -1,6 +1,6 @@
 /**
  * Building blocks of the sign-in flows: PKCE, a one-shot local page that receives the browser's redirect, the
- * device-code polling loop, and small form/JSON requests. See `docs/learn/how-cockpit-talks-to-providers.md`.
+ * device-code polling loop, and small form/JSON requests. See `docs/learn/how-vidar-talks-to-providers.md`.
  */
 import type { Credential, Refresh } from "../credentials.ts";
 import type { LoginInteraction } from "../types.ts";
@@ -95,7 +95,7 @@ export async function getJson(
   return data;
 }
 
-/** Token answers as cockpit stores them; the access token expires a little early so no call starts on its last second. */
+/** Token answers as Vidar stores them; the access token expires a little early so no call starts on its last second. */
 export function tokensFrom(data: Record<string, unknown>, what: string, marginMs = 5 * 60_000) {
   const access = data.access_token;
   const refresh = data.refresh_token;
@@ -121,7 +121,7 @@ export interface CallbackServer {
 /** The page the browser shows after the redirect. Provider error text is escaped: it comes from the address bar. */
 function page(title: string): string {
   const escaped = title.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-  return `<!doctype html><meta charset="utf-8"><title>cockpit</title><body style="font-family:system-ui;padding:3rem"><h2>${escaped}</h2><p>You can close this page and return to cockpit.</p></body>`;
+  return `<!doctype html><meta charset="utf-8"><title>Vidar</title><body style="font-family:system-ui;padding:3rem"><h2>${escaped}</h2><p>You can close this page and return to Vidar.</p></body>`;
 }
 
 /**

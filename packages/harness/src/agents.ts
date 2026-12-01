@@ -4,7 +4,7 @@
  * receiver works under its own approval mode, so sending needs no approval here; every message is stored
  * in both conversations (`agent_message`) and drawn on the Agents canvas.
  */
-import { AGENT_HOPS } from "@cockpit/protocol";
+import { AGENT_HOPS } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, optionalPositiveInt, stringArg } from "./tools.ts";
 
