@@ -113,6 +113,7 @@ import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
 import { RoomPage, RoomSend } from "./rooms.ts";
 import {
+  ContextBreakdown,
   EngineId,
   EngineInfo,
   PendingApproval,
@@ -1120,6 +1121,8 @@ export const RunSummary = z.object({
    * since the service started, and for engines that report no usage.
    */
   contextTokens: z.number().int().nonnegative().optional(),
+  /** Where the latest call's prompt tokens went (ADR 0028); omitted like `contextTokens`. */
+  contextBreakdown: ContextBreakdown.optional(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   /**

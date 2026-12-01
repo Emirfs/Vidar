@@ -8092,6 +8092,27 @@ fieldset.segmented {
   font-size: calc(11.5px * var(--text-scale));
 }
 
+.usage-breakdown {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  font-size: calc(11.5px * var(--text-scale));
+}
+
+.usage-breakdown li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.usage-breakdown li > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .usage-panel-foot {
   margin: 10px 6px 2px;
   padding-top: 8px;

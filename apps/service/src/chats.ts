@@ -14,6 +14,7 @@ import {
   type ChatMessage,
   type ChatStatus,
   type ChatSummary,
+  type ContextBreakdown,
   OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
@@ -107,6 +108,7 @@ export class ChatManager {
   readonly #sessions = new Map<string, ChatSession>();
   /** Prompt tokens of each chat's latest agent call since the service started: how full its context is. */
   readonly #contextTokens = new Map<string, number>();
+  readonly #contextBreakdown = new Map<string, ContextBreakdown>();
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -281,6 +283,7 @@ export class ChatManager {
     if (outcome === "compacted") {
       // The context is smaller now; its size is known again after the next model call.
       this.#contextTokens.delete(chatId);
+      this.#contextBreakdown.delete(chatId);
       this.listener.changed();
     }
   }
@@ -297,6 +300,7 @@ export class ChatManager {
       throw new RequestError(error instanceof Error ? error.message : String(error));
     }
     this.#contextTokens.delete(chatId);
+    this.#contextBreakdown.delete(chatId);
     this.listener.changed();
   }
 
@@ -445,6 +449,9 @@ export class ChatManager {
       return {
         ...row,
         ...(contextTokens === undefined ? {} : { contextTokens }),
+        ...(this.#contextBreakdown.has(stored.id)
+          ? { contextBreakdown: this.#contextBreakdown.get(stored.id) }
+          : {}),
         cwd: row.cwd ?? this.homeDir,
         status: chatStatus(session?.status),
         pendingApprovals: session ? [...session.pending.values()] : [],
@@ -619,8 +626,11 @@ export class ChatManager {
         row.costUsd += event.costUsd ?? 0;
         row.costIsEstimate ||= event.costIsEstimate;
         // How full the agent's context is: what its latest call read. A helper's calls fill its own.
-        if (!event.helper)
+        if (!event.helper) {
           this.#contextTokens.set(row.id, event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens);
+          if (event.breakdown) this.#contextBreakdown.set(row.id, event.breakdown);
+          else this.#contextBreakdown.delete(row.id);
+        }
         this.db.updateChat(row);
         if (event.helper) this.#append(session, "event", "", { event });
         this.listener.changed();

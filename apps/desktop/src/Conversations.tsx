@@ -573,7 +573,10 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         leading={<FolderPicker value={folder} onChange={setFolder} />}
         withControls
         profileFolder={folder}
-        usage={chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }}
+        usage={{
+          ...(chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }),
+          ...(chat.contextBreakdown === undefined ? {} : { contextBreakdown: chat.contextBreakdown }),
+        }}
         placeholder="Reply…"
         onSend={(text, model, accountId, controls, mode) => {
           const cwd = folder.trim() || "~";

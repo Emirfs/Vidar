@@ -972,6 +972,7 @@ export function RunView({
             leading={<FolderChip cwd={run.cwd} />}
             usage={{
               ...(run.contextTokens === undefined ? {} : { contextTokens: run.contextTokens }),
+              ...(run.contextBreakdown === undefined ? {} : { contextBreakdown: run.contextBreakdown }),
               ...(run.model === undefined ? {} : { model: run.model }),
               ...(lastProvider === undefined ? {} : { provider: lastProvider }),
             }}

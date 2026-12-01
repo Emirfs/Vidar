@@ -18,6 +18,19 @@ export const EngineInfo = z.object({
 });
 export type EngineInfo = z.infer<typeof EngineInfo>;
 
+/** Estimated tokens per part of a model call's prompt (ADR 0028, M0a); only cockpit's own engine sends it. */
+export const ContextBreakdown = z.object({
+  system: z.number().int().nonnegative(),
+  notes: z.number().int().nonnegative(),
+  tools: z.number().int().nonnegative(),
+  toolCount: z.number().int().nonnegative(),
+  user: z.number().int().nonnegative(),
+  assistant: z.number().int().nonnegative(),
+  toolResults: z.number().int().nonnegative(),
+  byTool: z.record(z.string(), z.number().int().nonnegative()),
+});
+export type ContextBreakdown = z.infer<typeof ContextBreakdown>;
+
 /**
  * A run never ends (ADR 0018): every status but the busy ones takes the next message, which resumes the
  * run's engine if it was released.
@@ -146,19 +159,7 @@ export const RunEvent = z.discriminatedUnion("kind", [
     costUsd: z.number().nonnegative().optional(),
     /** True when the cost is an API-price estimate (subscription billing), not money spent. */
     costIsEstimate: z.boolean(),
-    /** Estimated tokens per part of the prompt (ADR 0028, M0a); only cockpit's own engine sends it. */
-    breakdown: z
-      .object({
-        system: z.number().int().nonnegative(),
-        notes: z.number().int().nonnegative(),
-        tools: z.number().int().nonnegative(),
-        toolCount: z.number().int().nonnegative(),
-        user: z.number().int().nonnegative(),
-        assistant: z.number().int().nonnegative(),
-        toolResults: z.number().int().nonnegative(),
-        byTool: z.record(z.string(), z.number().int().nonnegative()),
-      })
-      .optional(),
+    breakdown: ContextBreakdown.optional(),
   }),
   /** The engine switched model, e.g. omp's own provider fallback. */
   z.object({

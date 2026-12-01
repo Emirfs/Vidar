@@ -3,7 +3,7 @@
  * the model account's 5-hour and weekly plan windows is spent, with when each resets. Plan windows come
  * from the provider's own response headers (`AccountView.quota`); cockpit makes no extra calls for them.
  */
-import type { AccountView, ModelView } from "@cockpit/protocol";
+import type { AccountView, ContextBreakdown, ModelView } from "@cockpit/protocol";
 import { shortFolder } from "./FolderInput.tsx";
 import { FolderIcon } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
@@ -94,6 +94,8 @@ interface UsageProps {
   provider?: string;
   accountId?: string;
   contextTokens?: number;
+  /** Where the latest call's prompt went (ADR 0028), shown under the context row. */
+  contextBreakdown?: ContextBreakdown;
 }
 
 interface UsageRow {
@@ -146,12 +148,30 @@ function useUsage({ model, provider, accountId, contextTokens }: UsageProps) {
   return { rows, account, contextPercent, windowsKnown: rows.length > 1 };
 }
 
+/** The breakdown as labelled parts, largest first, empty parts left out. */
+function breakdownParts(b: ContextBreakdown | undefined): [string, number][] {
+  if (!b) return [];
+  const top = Object.entries(b.byTool)
+    .slice(0, 3)
+    .map(([name, t]) => `${name} ${compact(t)}`);
+  const parts: [string, number][] = [
+    ["Instructions", b.system],
+    ["Notes", b.notes],
+    [`Tool schemas (${b.toolCount})`, b.tools],
+    ["Your messages", b.user],
+    ["Answers", b.assistant],
+    [top.length > 0 ? `Tool results · ${top.join(", ")}` : "Tool results", b.toolResults],
+  ];
+  return parts.filter(([, tokens]) => tokens > 0).sort((x, y) => y[1] - x[1]);
+}
+
 /**
  * The usage at a glance, beside the model: a ring for the context and one for the shortest plan window
  * (the weekly one joins when it gets high). A click shows every number with its reset time.
  */
 export function UsageIndicator(props: UsageProps) {
   const { rows, account, windowsKnown } = useUsage(props);
+  const parts = breakdownParts(props.contextBreakdown);
   const [context, ...windows] = rows;
   const shown = windows.filter((row, index) => index === 0 || (row.percent ?? 0) >= 70);
   const summary = rows.map(
@@ -198,6 +218,16 @@ export function UsageIndicator(props: UsageProps) {
               <span style={{ width: `${Math.min(100, row.percent ?? 0)}%` }} />
             </span>
             <span className="usage-row-detail muted">{row.detail}</span>
+            {row.key === "context" && parts.length > 0 && (
+              <ul className="usage-breakdown muted" aria-label="Where the context goes">
+                {parts.map(([label, tokens]) => (
+                  <li key={label}>
+                    <span>{label}</span>
+                    <span className="num">{compact(tokens)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </li>
         ))}
       </ul>
