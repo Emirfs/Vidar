@@ -2,34 +2,30 @@ import type {
   ChatMessage,
   ChatSearchHit,
   ChatSummary,
-  EngineId,
   HelperView,
   PaneView,
   RunSummary,
   WorkspaceState,
 } from "@vidar/protocol";
 import { isBusy } from "@vidar/protocol";
-import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
-import { AsciiIntro } from "./AsciiIntro.tsx";
+import { AsciiField, AsciiIntro } from "./AsciiIntro.tsx";
 import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
-import { FolderPicker, lastFolder, rememberFolder } from "./FolderInput.tsx";
+import { FolderPicker } from "./FolderInput.tsx";
 import { locale, msg, t } from "./i18n.tsx";
 import {
-  AgentIcon,
   ChatIcon,
-  CodeIcon,
   EditIcon,
   MoreIcon,
   NewTabIcon,
   SendIcon,
   SplitDownIcon,
   SplitRightIcon,
-  TerminalIcon,
   TrashIcon,
 } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
@@ -863,7 +859,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
                 clear: { type: "chat_clear", chatId: chat.id },
                 // This chat stays in its tab; the new one starts beside it in the same folder with the same model.
                 onNew: () => {
-                  startLike({ folder: folder.trim(), model: chat.model, mode: "chat" });
+                  startLike({ folder: folder.trim(), model: chat.model });
                   open({ page: "new" }, "tab");
                 },
               }}
@@ -873,62 +869,6 @@ function Conversation({ chat }: { chat: ChatSummary }) {
         </ChatAgents>
       </ChatDrawing>
     </ChatPreview>
-  );
-}
-
-/** What a new conversation starts: a chat with Vidar's assistant, or an engine's run. Both work in a folder. */
-type StartMode = "chat" | EngineId;
-const START_MODE_KEY = "vidar.startMode";
-const START_MODES: readonly StartMode[] = ["chat", "vidar", "claude", "omp"];
-const MODE_ICON: Record<StartMode, ReactNode> = {
-  chat: <ChatIcon />,
-  vidar: <AgentIcon />,
-  claude: <CodeIcon />,
-  omp: <TerminalIcon />,
-};
-
-/**
- * What the start screen starts, as a row of chips (native radios, so the arrow keys move between them). An
- * engine that cannot run here is disabled, with its reason as the tooltip.
- */
-function ModeChips({ mode, onChange }: { mode: StartMode; onChange: (mode: StartMode) => void }) {
-  const { workspace } = useStore();
-  const name = useId();
-  const choices = [
-    { id: "chat" as StartMode, label: t("Chat"), ok: true, reason: t("Talk with Vidar's assistant") },
-    ...(workspace?.engines ?? []).map((e) => ({
-      id: e.id,
-      label: e.id === "vidar" ? t("Vidar agent") : e.label,
-      ok: e.ok,
-      reason: e.ok
-        ? t("Start a {name} run", { name: e.id === "vidar" ? t("Vidar agent") : e.label })
-        : e.reason,
-    })),
-  ];
-  return (
-    <fieldset className="mode-chips">
-      <legend className="visually-hidden">{t("Start a")}</legend>
-      {choices.map((choice) => (
-        <label
-          key={choice.id}
-          className="chip chip-choice"
-          title={choice.ok ? choice.reason : (choice.reason ?? t("Not available on this computer"))}
-          data-disabled={!choice.ok || undefined}
-        >
-          <input
-            type="radio"
-            className="visually-hidden"
-            name={name}
-            value={choice.id}
-            checked={mode === choice.id}
-            disabled={!choice.ok}
-            onChange={() => onChange(choice.id)}
-          />
-          {MODE_ICON[choice.id]}
-          {choice.label}
-        </label>
-      ))}
-    </fieldset>
   );
 }
 
@@ -948,50 +888,32 @@ function greeting(name: string | undefined, now = new Date()): string {
 }
 
 /**
- * A new chat uses the service's home folder unless the user chooses another; one started from a chat's
- * New chat button begins in that chat's folder with its model. Agent runs remember their last folder
- * independently.
+ * The start screen starts a chat with Vidar: in the service's home folder unless the user chooses another.
+ * One started from a conversation's New chat button begins in that conversation's folder with its model.
+ * Vidar's agent runs, Claude Code and omp are started elsewhere (tasks, schedules, the chat's own tools),
+ * never chosen here.
  */
 export function NewConversation() {
   const { models, workspace } = useStore();
   const { go, addAccount } = useNav();
-  const engines = workspace?.engines ?? [];
   const [from] = useState(pendingStart);
   // Taken once: the next start screen opened another way begins as usual.
   useEffect(forgetStart, []);
-  const [mode, setMode] = useState<StartMode>(() => {
-    if (from) return from.mode;
-    const stored = localStorage.getItem(START_MODE_KEY);
-    return START_MODES.find((m) => m === stored) ?? "chat";
-  });
-  const [runFolder, setRunFolder] = useState(() =>
-    from?.mode === "vidar" && from.folder ? from.folder : lastFolder(),
-  );
-  const [chatFolder, setChatFolder] = useState(from?.mode === "chat" ? from.folder : "");
+  const [folder, setFolder] = useState(from?.folder ?? "");
   const initialModel = useMemo(() => {
     const last =
       from?.model ?? localStorage.getItem(LAST_CHAT_MODEL_KEY) ?? localStorage.getItem("vidar.lastModel");
     return last && models.some((m) => m.ref === last) ? last : (models[0]?.ref ?? "");
   }, [models, from]);
-  const usesModels = mode === "chat" || mode === "vidar";
-  const engine = engines.find((e) => e.id === mode);
-
-  const leading =
-    mode === "chat" ? (
-      <FolderPicker value={chatFolder} onChange={setChatFolder} />
-    ) : (
-      <FolderPicker value={runFolder} onChange={setRunFolder} />
-    );
 
   return (
     <div className="chat-start">
-      {usesModels && models.length === 0 ? (
+      <AsciiField />
+      {models.length === 0 ? (
         <div className="empty">
-          <strong>{t("Add a model account to chat or to use Vidar's agent.")}</strong>
+          <strong>{t("Add a model account to chat with Vidar.")}</strong>
           <span className="muted">
-            {t(
-              "An API key, a subscription login or a local server (Ollama, LM Studio). Claude Code and omp use their own sign-in.",
-            )}
+            {t("An API key, a subscription login or a local server (Ollama, LM Studio).")}
           </span>
           <div>
             <button type="button" className="button button-primary" onClick={addAccount}>
@@ -1002,55 +924,28 @@ export function NewConversation() {
       ) : (
         <div className="chat-welcome">
           <AsciiIntro />
-          <h1>{mode === "chat" ? greeting(workspace?.team.me.name) : t("What should the agent do?")}</h1>
+          <h1>{greeting(workspace?.team.me.name)}</h1>
           <p className="muted">
-            {mode === "chat"
-              ? t("Ask a question, or choose a folder to work in. Without one, tools use your home folder.")
-              : t("{engine} works in this folder, like a terminal opened there.", {
-                  engine: mode === "vidar" ? t("Vidar's agent") : t(ENGINE_LABEL[mode]),
-                })}
+            {t("Ask a question, or choose a folder to work in. Without one, tools use your home folder.")}
           </p>
         </div>
       )}
-      {engine && !engine.ok && (
-        <p className="inline-error" role="alert">
-          {engine.reason ?? t("This engine is not available.")}
-        </p>
-      )}
       <Composer
         initialModel={initialModel}
-        withModel={usesModels}
-        modes={<ModeChips mode={mode} onChange={setMode} />}
-        leading={leading}
-        withControls={mode === "chat" || mode === "vidar"}
-        // Vidar's own engine only: Claude Code and omp have their own agent settings.
-        profileFolder={mode === "chat" ? chatFolder : mode === "vidar" ? runFolder : undefined}
-        placeholder={mode === "chat" ? t("Ask anything…") : t("Describe the task…")}
-        onSend={(text, model, accountId, controls): Request => {
-          return mode === "chat"
-            ? {
-                type: "chat_create",
-                text,
-                model,
-                controls,
-                ...(chatFolder ? { cwd: chatFolder } : {}),
-                ...(accountId ? { accountId } : {}),
-              }
-            : {
-                type: "run_start",
-                engine: mode,
-                cwd: runFolder.trim() || "~",
-                prompt: text,
-                ...(mode === "vidar" ? { model, controls, ...(accountId ? { accountId } : {}) } : {}),
-              };
-        }}
+        leading={<FolderPicker value={folder} onChange={setFolder} />}
+        withControls
+        profileFolder={folder}
+        placeholder={t("Ask anything…")}
+        onSend={(text, model, accountId, controls): Request => ({
+          type: "chat_create",
+          text,
+          model,
+          controls,
+          ...(folder ? { cwd: folder } : {}),
+          ...(accountId ? { accountId } : {}),
+        })}
         onSent={(ack) => {
-          localStorage.setItem(START_MODE_KEY, mode);
-          if (!ack.createdId) return;
-          if (mode !== "chat") rememberFolder(runFolder.trim() || "~");
-          go(
-            mode === "chat" ? { page: "chat", chatId: ack.createdId } : { page: "run", runId: ack.createdId },
-          );
+          if (ack.createdId) go({ page: "chat", chatId: ack.createdId });
         }}
       />
     </div>

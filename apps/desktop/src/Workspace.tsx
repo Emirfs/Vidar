@@ -958,25 +958,22 @@ const CONNECTION_LABEL: Record<Connection["state"], string> = {
   incompatible: msg("Version mismatch"),
 };
 
+/**
+ * The bottom line, quiet unless something needs a look: the connection (the version in its tooltip), runs
+ * only while some work or wait, today's spend, plan quotas and the status widget on the left; the command
+ * palette's key on the right.
+ */
 export function StatusBar({
-  tabIndex,
-  tabCount,
-  paneCount,
   onOpenRuns,
   onOpenSpend,
   onOpenAccounts,
 }: {
-  tabIndex: number;
-  tabCount: number;
-  paneCount: number;
   onOpenRuns: () => void;
   onOpenSpend: () => void;
   onOpenAccounts: () => void;
 }) {
   const { connection, workspace } = useStore();
   const paletteKeys = useShortcut("palette");
-  const splitKeys = useShortcut("split-right");
-  const moveKeys = useShortcut("focus-right");
   const runs = workspace?.runs ?? [];
   const waiting = runs.filter(needsYou).length;
   const working = runs.filter((r) => isBusy(r.status) && !needsYou(r)).length;
@@ -1000,20 +997,33 @@ export function StatusBar({
     widget && (widget.text === undefined ? (widget.error ? undefined : "…") : widget.text || t("No output"));
   return (
     <footer className="statusbar">
-      <span className="status-item">
+      <span
+        className="status-item status-connection"
+        data-state={connection.state}
+        title={
+          connection.state === "connected"
+            ? `${t(CONNECTION_LABEL.connected)} · Vidar v${connection.status.serviceVersion}`
+            : undefined
+        }
+      >
         <span className="state-dot" data-state={connection.state} />
         {t(CONNECTION_LABEL[connection.state])}
-        {connection.state === "connected" && ` · v${connection.status.serviceVersion}`}
       </span>
-      <button type="button" className="status-item status-button" onClick={onOpenRuns}>
-        <StatusMark status="working" /> {t("{count} working", { count: working })}
-        {waiting > 0 && (
-          <>
-            {" "}
-            · <StatusMark status="waiting" /> {t("{count} need you", { count: waiting })}
-          </>
-        )}
-      </button>
+      {(working > 0 || waiting > 0) && (
+        <button type="button" className="status-item status-button" onClick={onOpenRuns}>
+          {working > 0 && (
+            <>
+              <StatusMark status="working" /> {t("{count} working", { count: working })}
+            </>
+          )}
+          {working > 0 && waiting > 0 && " · "}
+          {waiting > 0 && (
+            <>
+              <StatusMark status="waiting" /> {t("{count} need you", { count: waiting })}
+            </>
+          )}
+        </button>
+      )}
       <button
         type="button"
         className="status-item status-button"
@@ -1051,14 +1061,8 @@ export function StatusBar({
         </span>
       )}
       <span className="status-spacer" />
-      <span className="status-item">
-        {t("Tab {n}/{total}", { n: tabIndex + 1, total: tabCount })} ·{" "}
-        {plural(paneCount, "{count} pane", "{count} panes")}
-      </span>
       <span className="status-item status-hints">
         <Keys combo={paletteKeys} /> {t("Commands")}
-        <Keys combo={splitKeys} /> {t("Split")}
-        <Keys combo={moveKeys} /> {t("Move")}
       </span>
     </footer>
   );

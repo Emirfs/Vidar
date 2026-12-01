@@ -52,3 +52,4 @@ export type {
   TurnControls,
 } from "./turn.ts";
 export { pageText, type UiAccess } from "./ui.ts";
+export type { ControlKind, VidarControl } from "./vidar-control.ts";

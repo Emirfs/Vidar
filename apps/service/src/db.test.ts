@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MIGRATIONS, openDatabase } from "./db.ts";
+import { BRAND_PALETTE_MIGRATION, LEGACY_ENGINE_MIGRATION, MIGRATIONS, openDatabase } from "./db.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -211,7 +211,7 @@ test("the codename's engine id and ledger source become vidar in columns and sto
     `INSERT INTO tasks (id, workspace_id, task, created_at, updated_at)
      VALUES ('t1', 'personal', '{"title":"cockpit docs","engine":"cockpit","mode":"cockpit"}', '2026-01-01', '2026-01-01')`,
   );
-  raw.run(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+  raw.run(`PRAGMA user_version = ${MIGRATIONS.indexOf(LEGACY_ENGINE_MIGRATION)}`);
   raw.close();
 
   openDatabase(path).close();
@@ -224,5 +224,37 @@ test("the codename's engine id and ledger source become vidar in columns and sto
   expect(after.query("SELECT task FROM tasks").get()).toEqual({
     task: '{"title":"cockpit docs","engine":"vidar","mode":"vidar"}',
   });
+  after.close();
+});
+
+test("saved appearances move to the Bone palette once, keeping everything else", () => {
+  const path = tempDbPath();
+  openDatabase(path).close();
+  const raw = new Database(path);
+  const saved = {
+    version: 1,
+    theme: "dark",
+    textScale: 1.1,
+    density: "compact",
+    lineLength: "wide",
+    accent: "violet",
+    palette: "slate",
+    uiFont: "geist",
+    codeFont: "geist",
+    shortcuts: {},
+  };
+  raw.run(
+    "INSERT INTO ui_state (workspace_id, key, value, updated_at) VALUES ('personal', ?, ?, 'x'), ('personal', ?, ?, 'x')",
+    ["preferences:owner", JSON.stringify(saved), "layout:owner", '{"palette":"slate"}'],
+  );
+  raw.run(`PRAGMA user_version = ${MIGRATIONS.indexOf(BRAND_PALETTE_MIGRATION)}`);
+  raw.close();
+
+  openDatabase(path).close();
+  const after = new Database(path);
+  const value = (key: string) =>
+    JSON.parse((after.query("SELECT value FROM ui_state WHERE key = ?").get(key) as { value: string }).value);
+  expect(value("preferences:owner")).toEqual({ ...saved, palette: "bone", accent: "auto" });
+  expect(value("layout:owner")).toEqual({ palette: "slate" });
   after.close();
 });

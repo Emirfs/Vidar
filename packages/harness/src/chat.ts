@@ -18,6 +18,7 @@ import type { JiraAccess } from "./jira.ts";
 import type { ToolGroupName } from "./tool-groups.ts";
 import type { MemoryAccess } from "./turn.ts";
 import type { UiAccess } from "./ui.ts";
+import type { VidarControl } from "./vidar-control.ts";
 
 export interface ChatStart {
   chatId: string;
@@ -42,6 +43,8 @@ export interface ChatStart {
   notes?: string;
   /** The user's other agents, for the agent_* tools; only the owner's chats get them. */
   agents?: AgentAccess;
+  /** The Vidar app itself (ADR 0031), for the vidar_* tools. */
+  vidar?: VidarControl;
   /** The chat is a bot (ADR 0022): its cards, lessons, recipes and goal, for the bot tools. */
   bot?: BotAccess;
   /** Sites, boxes, their history, incidents and maintenance, for the field tools; owner only. */
@@ -76,6 +79,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.context ? { context: chat.context } : {}),
       ...(chat.memory ? { memory: chat.memory } : {}),
       ...(chat.agents ? { agents: chat.agents } : {}),
+      ...(chat.vidar ? { vidar: chat.vidar } : {}),
       ...(chat.bot ? { bot: chat.bot } : {}),
       ...(chat.field ? { field: chat.field } : {}),
       ...(chat.cad ? { cad: chat.cad } : {}),

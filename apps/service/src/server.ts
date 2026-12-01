@@ -94,7 +94,7 @@ import { changeRepository, inspectRepository } from "./repository.ts";
 import { RolloutManager } from "./rollouts.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
-import { CAD_PATH, SolidCraft } from "./solidcraft.ts";
+import { adoptDownloads, CAD_PATH, SolidCraft } from "./solidcraft.ts";
 import { StatusWidget } from "./status-widget.ts";
 import { TaskManager } from "./tasks.ts";
 import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
@@ -105,6 +105,7 @@ import { HeadlessPreviews } from "./ui-headless.ts";
 import { pinsText, UiPins, fixMessage as uiFixMessage } from "./ui-pins.ts";
 import { UiPreviews } from "./ui-preview.ts";
 import { UiRelay } from "./ui-relay.ts";
+import { vidarControl } from "./vidar-control.ts";
 import { VoiceService } from "./voice.ts";
 import { WhatsAppChannel } from "./whatsapp.ts";
 import { MAIN_PEER, WorkerLink } from "./worker.ts";
@@ -126,6 +127,8 @@ export interface ServiceOptions {
   secrets: SecretStore;
   /** Vidar's data folder: WhatsApp's session and voice's programs and models live inside. */
   dataDir: string;
+  /** Downloads shared by every service on the computer (SolidCraft); inside `dataDir` when not given (tests). */
+  cacheDir?: string;
   /** Telegram Bot API address and long-poll timeout; tests point them at a local fake. */
   telegram?: { apiBase?: string; pollSeconds?: number };
   /** A fake Baileys link and a fake Graph API address, for tests. */
@@ -217,6 +220,7 @@ export function startService({
   ledger,
   secrets,
   dataDir,
+  cacheDir = join(dataDir, "cache"),
   telegram: telegramOptions,
   whatsapp: whatsappOptions,
   voice: voiceOptions,
@@ -518,7 +522,11 @@ export function startService({
   // Claude Code's folder (ADR 0029); Claude Code honours CLAUDE_CONFIG_DIR in place of ~/.claude.
   const claudeCodeDir = process.env.CLAUDE_CONFIG_DIR || join(homeDir, ".claude");
   const claudeCodeSync = new ClaudeCodeSync(db, chatImports, memories, claudeCodeDir, publishState);
-  const solidcraft = new SolidCraft({ dir: join(dataDir, "solidcraft"), changed: publishState });
+  // SolidCraft is downloaded once per computer; a copy this data folder downloaded before moves there.
+  const solidcraftDir = join(cacheDir, "solidcraft");
+  const adopted = adoptDownloads(join(dataDir, "solidcraft"), solidcraftDir);
+  if (adopted.length > 0) console.log(`SolidCraft moved to the shared cache: ${adopted.join(", ")}`);
+  const solidcraft = new SolidCraft({ dir: solidcraftDir, changed: publishState });
   /** Designs no window holds, and files in and out (phase 5): SolidCraft's command-line program. */
   const headless = new HeadlessCad({
     dir: join(dataDir, "solidcraft", "sessions"),
@@ -1127,7 +1135,9 @@ export function startService({
         () => chats.ownerOf(row.id),
       );
       const cad = cadAccessFor(() => chats.ownerOf(row.id), { kind: "chat", id: row.id });
-      if (row.ownerUserId !== OWNER_USER_ID) return { memory, cad };
+      // Every chat's agent can work the app in its owner's name, within that person's rights (ADR 0031).
+      const vidar = vidarFor({ kind: "chat", id: row.id }, () => chats.ownerOf(row.id));
+      if (row.ownerUserId !== OWNER_USER_ID) return { memory, cad, vidar, toolGroups: ["vidar"] };
       const ui = uiAccessFor(`chat:${row.id}`);
       const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
       const linked = machines.peers().length > 0 || worker.peers().length > 0;
@@ -1138,6 +1148,7 @@ export function startService({
           memory,
           cad,
           ui,
+          vidar,
           devices: deviceAccess(),
           agents: agents.accessFor({ kind: "bot", id: bot.id }),
           bot: bots.access(bot.id),
@@ -1152,6 +1163,7 @@ export function startService({
         memory,
         cad,
         ui,
+        vidar,
         // Always offered to the owner: with no device yet the agent can still add them (`device_add`).
         devices: deviceAccess(device?.id),
         field: field.access(device ? `${device.label}'s agent` : "your agent"),
@@ -1161,8 +1173,9 @@ export function startService({
           ? { context: [espDevices.chatContext(device.id), deviceAgents.context(device.id)].join("\n") }
           : {}),
         ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
-        // Core tools only, plus a device chat's own groups; the agent loads others when needed (ADR 0028).
-        toolGroups: device ? ["devices", "field", "agents"] : [],
+        // Core tools and the app itself (ADR 0031), plus a device chat's own groups; the agent loads others
+        // when needed (ADR 0028).
+        toolGroups: device ? ["devices", "field", "agents"] : ["vidar"],
         ...(device ? { noHandover: true } : {}),
         ...(linked
           ? {
@@ -2697,6 +2710,43 @@ export function startService({
     }
   };
 
+  /**
+   * A request from an agent's vidar_do (ADR 0031): no window sent it, so a stand-in socket collects what the
+   * service would send that window (a chat's history, a run's events) for the agent to read.
+   */
+  const handleForAgent = async (actor: Actor, request: ClientRequest) => {
+    const frames: unknown[] = [];
+    const socket = {
+      data: { greeted: true, rawRuns: new Set<string>(), logins: new Set<string>() },
+      send: (frame: string) => {
+        frames.push(JSON.parse(frame));
+        return frame.length;
+      },
+    } as unknown as ServerWebSocket<Connection>;
+    const answer = await handle(socket, actor, request);
+    return { answer: typeof answer === "string" ? { createdId: answer } : answer, frames };
+  };
+
+  /** The person an agent acts for: the computer's owner as on this computer, anyone else by their role. */
+  const agentActor = (userId: string | undefined): Actor | undefined =>
+    userId === undefined || userId === OWNER_USER_ID ? LOCAL_OWNER : team.actor(userId);
+
+  /** The app itself for one conversation's agent, in its owner's name (ADR 0031). */
+  function vidarFor(self: { kind: "chat" | "run"; id: string }, ownerOf: () => string | undefined) {
+    return vidarControl({
+      self,
+      state: () => {
+        const actor = agentActor(ownerOf());
+        return actor ? state(actor) : undefined;
+      },
+      handle: (request) => {
+        const actor = agentActor(ownerOf());
+        if (!actor) throw new RequestError("The conversation's owner is no longer on the team.");
+        return handleForAgent(actor, request);
+      },
+    });
+  }
+
   /** One set of handlers for both listeners; a remote socket carries its device's id and user. */
   const websocket: WebSocketHandler<Connection> = {
     // A recording from the mic button arrives as one base64 frame.
@@ -2870,7 +2920,8 @@ export function startService({
             }
           : {}),
         ...(controls === undefined ? {} : { controls }),
-        // A run starts with its core tools; device, field, Jira and agent tools load on demand (ADR 0028).
+        vidar: vidarFor({ kind: "run", id: run.runId }, () => runs.ownerOf(run.runId)),
+        // A run starts with its core tools; device, field, Jira, agent and app tools load on demand (ADR 0028).
         toolGroups: [],
         archive: databaseArchive(db),
       };

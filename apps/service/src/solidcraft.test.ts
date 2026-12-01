@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CAD_PATH, type ReleaseFile, SOLIDCRAFT_VERSION, SolidCraft } from "./solidcraft.ts";
+import { adoptDownloads, CAD_PATH, type ReleaseFile, SOLIDCRAFT_VERSION, SolidCraft } from "./solidcraft.ts";
 
 let dir: string;
 
@@ -142,4 +142,32 @@ test("the command-line program is downloaded and checked the first time it is as
   const none = new SolidCraft({ dir: join(dir, "none"), changed: () => {}, cli: null });
   expect(none.view().cli).toBe("unsupported");
   await expect(none.prepareCli()).rejects.toThrow("64-bit Windows");
+});
+
+test("builds a data folder downloaded before move into the shared cache once, checked ones only", () => {
+  const old = join(dir, "data", "solidcraft");
+  const cache = join(dir, "cache", "solidcraft");
+  mkdirSync(join(old, `web-${SOLIDCRAFT_VERSION}`), { recursive: true });
+  writeFileSync(join(old, `web-${SOLIDCRAFT_VERSION}`, ".vidar-verified"), SOLIDCRAFT_VERSION);
+  writeFileSync(join(old, `web-${SOLIDCRAFT_VERSION}`, "index.html"), "editor");
+  mkdirSync(join(old, `cli-${SOLIDCRAFT_VERSION}`), { recursive: true });
+  mkdirSync(join(old, "sessions"), { recursive: true });
+
+  expect(adoptDownloads(old, cache)).toEqual([`web-${SOLIDCRAFT_VERSION}`]);
+  expect(readFileSync(join(cache, `web-${SOLIDCRAFT_VERSION}`, "index.html"), "utf8")).toBe("editor");
+  expect(existsSync(join(old, `web-${SOLIDCRAFT_VERSION}`))).toBe(false);
+  // Unchecked downloads and the data folder's own sessions stay where they are.
+  expect(existsSync(join(old, `cli-${SOLIDCRAFT_VERSION}`))).toBe(true);
+  expect(existsSync(join(old, "sessions"))).toBe(true);
+  expect(adoptDownloads(old, cache)).toEqual([]);
+
+  // A second data folder that downloaded it too: the cache has it, so that copy goes.
+  const other = join(dir, "other", "solidcraft");
+  mkdirSync(join(other, `web-${SOLIDCRAFT_VERSION}`), { recursive: true });
+  writeFileSync(join(other, `web-${SOLIDCRAFT_VERSION}`, ".vidar-verified"), SOLIDCRAFT_VERSION);
+  expect(adoptDownloads(other, cache)).toEqual([]);
+  expect(existsSync(join(other, `web-${SOLIDCRAFT_VERSION}`))).toBe(false);
+
+  const ready = new SolidCraft({ dir: cache, changed: () => {}, cli: null });
+  expect(ready.ready).toBe(true);
 });

@@ -8,8 +8,10 @@ web build.
 the pane offers to download it. The service fetches the zip of the pinned release from GitHub
 (`SolidCraft` in `apps/service/src/solidcraft.ts`), and checks it twice before using it: the zip must have
 the SHA-256 written in the code, which is the one the release publishes, and every file the build lists in
-its `build.json` must match its own SHA-256. Only then is it unpacked into `<data>/solidcraft/web-0.52.0`
-and marked as verified. `state.cad` tells every window how far the download is.
+its `build.json` must match its own SHA-256. Only then is it unpacked into `solidcraft/web-0.52.0` in the
+computer's shared download cache (`cacheDir` in `paths.ts`: `~/.cache/vidar`, or `VIDAR_CACHE_DIR`) and
+marked as verified. The cache is shared by every service on the computer, whatever its data folder, so the
+editor is downloaded once per computer, not once per data folder or test service. `state.cad` tells every window how far the download is.
 
 **Serving it.** The loopback listener answers `/cad/app/0.52.0/…` with the build's files. Their security
 policy lets the editor load only from the service itself (`connect-src 'self'`), so it cannot send anything

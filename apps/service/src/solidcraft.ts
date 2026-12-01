@@ -1,12 +1,12 @@
 /**
  * SolidCraft on this computer (ADR 0023). The pinned release's web build is downloaded once into
- * `<data>/solidcraft`, checked against its SHA-256 (the archive, then every file its `build.json` lists),
+ * `solidcraft` in the computer's shared cache (`cacheDir`, `paths.ts`), for every service there, checked against its SHA-256 (the archive, then every file its `build.json` lists),
  * unpacked, and served on the loopback listener under `/cad/app/<version>/` next to the CAD pane's host page
  * (`/cad/host`, `cad-host.ts`). Its command-line program (`solidcraft-cli`, phase 5) comes the same way, the
  * first time a file is exported or brought in or the agent works with no window. Nothing of it is in the
  * repository.
  */
-import { existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join, normalize, sep } from "node:path";
 import type { CadView } from "@vidar/protocol";
 import { CAD_HOST_SCRIPT, cadHostPage } from "./cad-host.ts";
@@ -48,6 +48,45 @@ export const CAD_PATH = "/cad/";
 const APP_PREFIX = `${CAD_PATH}app/${SOLIDCRAFT_VERSION}/`;
 /** Written last into the unpacked build: its presence means every check passed. */
 const VERIFIED = ".vidar-verified";
+
+/**
+ * Moves the checked builds and programs a data folder downloaded before the shared cache existed into it;
+ * one the cache already holds is a second download, and goes. Returns the folders moved. Nothing unchecked
+ * moves or goes, nothing is fetched.
+ */
+export function adoptDownloads(from: string, to: string): string[] {
+  if (!existsSync(from) || normalize(from) === normalize(to)) return [];
+  const moved: string[] = [];
+  for (const name of readdirSync(from)) {
+    if (!/^(web|cli)-/.test(name) || !existsSync(join(from, name, VERIFIED))) continue;
+    if (existsSync(join(to, name, VERIFIED))) {
+      rmSync(join(from, name), { recursive: true, force: true });
+      continue;
+    }
+    mkdirSync(to, { recursive: true });
+    rmSync(join(to, name), { recursive: true, force: true });
+    try {
+      renameSync(join(from, name), join(to, name));
+    } catch {
+      // Another drive: copy, then remove the old copy.
+      cpSync(join(from, name), join(to, name), { recursive: true });
+      rmSync(join(from, name), { recursive: true, force: true });
+    }
+    moved.push(name);
+  }
+  return moved;
+}
+
+/** Puts a checked folder in place, unless another service on the computer put a checked one there first. */
+function settle(root: string, into: string): void {
+  if (existsSync(join(into, VERIFIED))) return;
+  rmSync(into, { recursive: true, force: true });
+  try {
+    renameSync(root, into);
+  } catch (error) {
+    if (!existsSync(join(into, VERIFIED))) throw error;
+  }
+}
 
 export interface SolidCraftOptions {
   /** `<data>/solidcraft`. */
@@ -159,8 +198,7 @@ export class SolidCraft {
       const root = join(unpacked, cli.folder);
       if (!existsSync(join(root, cli.exe))) throw new Error(`The download has no ${cli.exe}.`);
       await Bun.write(join(root, VERIFIED), `${SOLIDCRAFT_VERSION}\n`);
-      rmSync(this.cliDir, { recursive: true, force: true });
-      renameSync(root, this.cliDir);
+      settle(root, this.cliDir);
       this.#cliState = "ready";
       return join(this.cliDir, cli.exe);
     } catch (error) {
@@ -218,8 +256,7 @@ export class SolidCraft {
       const root = join(unpacked, `solidcraft-web-${SOLIDCRAFT_VERSION}`);
       await this.#verifyBuild(root);
       await Bun.write(join(root, VERIFIED), `${SOLIDCRAFT_VERSION}\n`);
-      rmSync(this.webDir, { recursive: true, force: true });
-      renameSync(root, this.webDir);
+      settle(root, this.webDir);
       this.#set("ready", undefined);
     } catch (error) {
       this.#set("failed", error instanceof Error ? error.message : String(error));

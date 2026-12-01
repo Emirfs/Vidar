@@ -7,7 +7,17 @@ import type { Message } from "@vidar/llm";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, stringArg } from "./tools.ts";
 
-export type ToolGroupName = "devices" | "field" | "jira" | "agents" | "bot" | "peers" | "cad" | "pcb" | "ui";
+export type ToolGroupName =
+  | "devices"
+  | "field"
+  | "jira"
+  | "agents"
+  | "bot"
+  | "peers"
+  | "cad"
+  | "pcb"
+  | "ui"
+  | "vidar";
 
 export interface ToolGroup {
   name: ToolGroupName;

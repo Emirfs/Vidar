@@ -28,6 +28,19 @@ export function dataDir(): string {
 }
 
 /**
+ * Downloads every Vidar service on this computer shares (SolidCraft's build and program, ADR 0023):
+ * `VIDAR_CACHE_DIR`, else `$XDG_CACHE_HOME/vidar` or `~/.cache/vidar`. Not inside the data folder, so a
+ * second data folder (a test, a worktree, `VIDAR_DATA_DIR`) does not download them again; and not under
+ * AppData on Windows, which a packaged app's shell sees redirected, so every process finds the same copy.
+ */
+export function cacheDir(env: Record<string, string | undefined> = process.env): string {
+  const own = setting("CACHE_DIR", env);
+  if (own) return own;
+  const xdg = process.platform === "win32" ? undefined : env.XDG_CACHE_HOME;
+  return join(xdg || join(homedir(), ".cache"), "vidar");
+}
+
+/**
  * The old desktop installer's own files, which shared the per-user folder with the data. They stay where
  * they are so the old uninstaller still works.
  */

@@ -1558,3 +1558,34 @@ export function parseFrame<T>(schema: z.ZodType<T>, raw: string): T | undefined 
   const result = schema.safeParse(json);
   return result.success ? result.data : undefined;
 }
+
+/** Every request a client may send, by type (`hello` and `ping` are the connection's own). */
+const REQUEST_SCHEMAS = new Map<string, z.ZodObject>(
+  ClientMessage.options
+    .filter((schema) => schema.shape.type.value !== "hello" && schema.shape.type.value !== "ping")
+    .map((schema) => [schema.shape.type.value, schema as unknown as z.ZodObject]),
+);
+
+/** The request types, in the order the protocol lists them. */
+export const REQUEST_TYPES: readonly string[] = [...REQUEST_SCHEMAS.keys()];
+
+/** A request's fields (without `type` and `id`) as JSON Schema; undefined for an unknown type. */
+export function requestFields(type: string): Record<string, unknown> | undefined {
+  const schema = REQUEST_SCHEMAS.get(type);
+  if (!schema) return undefined;
+  return z.toJSONSchema(schema.omit({ type: true, id: true }), {
+    unrepresentable: "any",
+    io: "input",
+  }) as Record<string, unknown>;
+}
+
+/** Checks a request made outside a window (an agent's, ADR 0031): the parsed request, or what is wrong. */
+export function parseRequest(value: unknown): { request: ClientRequest } | { error: string } {
+  const result = ClientMessage.safeParse(value);
+  if (result.success) {
+    const request = result.data;
+    if (request.type === "hello" || request.type === "ping") return { error: "Not a request." };
+    return { request };
+  }
+  return { error: z.prettifyError(result.error) };
+}

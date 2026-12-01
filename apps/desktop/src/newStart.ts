@@ -1,11 +1,10 @@
 /**
- * The New chat button of a conversation: the start screen it opens begins in that conversation's folder,
- * model and kind (a chat, or a run of Vidar's agent). Taken once by the next start screen to appear.
+ * The New chat button of a conversation (a chat or a run of Vidar's agent): the start screen it opens begins
+ * a chat in that conversation's folder with its model. Taken once by the next start screen to appear.
  */
 export interface StartFrom {
   folder: string;
   model: string;
-  mode: "chat" | "vidar";
 }
 
 let next: StartFrom | undefined;

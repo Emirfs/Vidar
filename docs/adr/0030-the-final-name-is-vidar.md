@@ -60,6 +60,22 @@ deletes data it has not first put in its new place.
   `%LOCALAPPDATA%\dev.emirfs.cockpit` to `dev.emirfs.vidar` (Windows), and the UI copies each `cockpit.*`
   setting to its `vidar.*` key when that is empty (`legacyStorage.ts`).
 
+## 4. The app wears the brand
+
+Added after the rename, on the owner's review of the app:
+
+- **Colours** (schema 46, `BRAND_PALETTE_MIGRATION`): every saved appearance moved once to the Bone palette
+  with its own accent; another palette can still be picked. In Bone the colour field is a faint bone haze,
+  primary buttons are bone on night (ink on bone in light), and the violet the glass styles used is gone.
+- **The start screen starts a chat**, with an optional folder. Vidar's agent runs, Claude Code and omp are
+  no longer chosen there: they are started from tasks, schedules and the New run dialog. A run's New chat
+  button opens a chat in the run's folder.
+- **Characters as weather**: the start screen's mark (`AsciiIntro`), a field of fog over the rest of the
+  screen (`AsciiField`) and faint fog in every composer that answers typing, sending and work
+  (`ComposerAscii`), all on `asciiArt.ts`.
+- **The status bar** says only what needs a look: the connection (version in its tooltip), runs while some
+  work or wait, spend, quotas, the widget and the command palette's key.
+
 ## 4. What it costs
 
 - A second computer joined as a worker must be updated with the main one: protocol 61 refuses 60.

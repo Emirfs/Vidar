@@ -4,7 +4,7 @@ The agent can work on a design when no window shows it: a chat from Telegram, a 
 closed. It uses SolidCraft's command-line program instead of the pane.
 
 **Getting the program.** `solidcraft-cli` (100 MB) is downloaded the first time it is needed, checked
-against the release's published SHA-256 and unpacked into `<data>/solidcraft/cli-0.52.0`
+against the release's published SHA-256 and unpacked into `solidcraft/cli-0.52.0` in the shared download cache (`~/.cache/vidar`)
 (`prepareCli` in `apps/service/src/solidcraft.ts`). It is offered for 64-bit Windows only for now.
 
 **Choosing where a call runs.** For every agent call, the service (`cadAccessFor` in `server.ts`) asks:

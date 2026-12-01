@@ -1297,9 +1297,6 @@ function Shell() {
           <EscalationAlert />
           <TabBody tab={activeTab} actions={actions} narrow={narrow} />
           <StatusBar
-            tabIndex={tabIndex}
-            tabCount={layout.tabs.length}
-            paneCount={panes.length}
             onOpenRuns={() => openView({ page: "runs" }, here)}
             onOpenSpend={() => openView({ page: "spend" }, here)}
             onOpenAccounts={() => openView({ page: "accounts" }, here)}

@@ -1,0 +1,172 @@
+/**
+ * The pieces Vidar's character pictures share (the start screen's mark and field, the composer's fog): a
+ * character ramp, hash noise, drifting fog, and a hook that keeps a canvas the size of its parent and paints
+ * it on a frame budget. Pictures are decoration: they stop while the window is hidden and paint once, still,
+ * when the user asks for reduced motion.
+ */
+import { type RefObject, useEffect, useRef } from "react";
+
+/** From empty to full. */
+export const RAMP = " .'`^,:;-~+=*ox#%@";
+/** What a cell shows while it is still being decoded. */
+export const NOISE_CHARS = "!<>-_\\/[]{}=+*^?#%@01";
+const FONT = '"Geist Mono Variable", ui-monospace, Consolas, monospace';
+
+export const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
+
+/** 0 below `from`, 1 above `to`, smooth between. */
+export function smoothstep(from: number, to: number, value: number): number {
+  const x = clamp01((value - from) / (to - from));
+  return x * x * (3 - 2 * x);
+}
+
+/** A stable pseudo-random number in 0..1 for two integers. */
+export function hash(a: number, b: number): number {
+  let h = (Math.imul(a, 374761393) + Math.imul(b, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+/** Smooth value noise in 0..1, two octaves: enough for fog. */
+export function fog(x: number, y: number): number {
+  const layer = (x: number, y: number) => {
+    const xi = Math.floor(x);
+    const yi = Math.floor(y);
+    const u = x - xi;
+    const v = y - yi;
+    const su = u * u * (3 - 2 * u);
+    const sv = v * v * (3 - 2 * v);
+    const a = hash(xi, yi);
+    const b = hash(xi + 1, yi);
+    const c = hash(xi, yi + 1);
+    const d = hash(xi + 1, yi + 1);
+    return a + (b - a) * su + (c - a) * sv + (a - b - c + d) * su * sv;
+  };
+  return (layer(x, y) * 2 + layer(x * 2.1 + 7, y * 2.1)) / 3;
+}
+
+/** The ramp's character for a level in 0..1. */
+export const rampChar = (level: number): string =>
+  RAMP[Math.round(clamp01(level) * (RAMP.length - 1))] ?? " ";
+
+/** A noise character for a cell, changing with `frame`. */
+export const noiseChar = (cell: number, frame: number): string =>
+  NOISE_CHARS[Math.floor(hash(cell, frame) * NOISE_CHARS.length)] ?? "?";
+
+/** What a paint gets: the canvas, its grid and the theme's colours. */
+export interface AsciiFrame {
+  ctx: CanvasRenderingContext2D;
+  cols: number;
+  rows: number;
+  cellW: number;
+  cellH: number;
+  /** The canvas's text colour and the theme's signal colour. */
+  ink: string;
+  spark: string;
+  /** Reduced motion: paint the picture at rest, once. */
+  still: boolean;
+  /** Seconds since the picture first painted. */
+  t: number;
+  /** Counts paints; noise characters change with it. */
+  frame: number;
+}
+
+export interface AsciiOptions {
+  cellW: number;
+  cellH: number;
+  /** Paints a second at rest. */
+  fps: number;
+  /** Paints at the display's rate this long after the start, while the picture settles. */
+  burstMs?: number;
+  /** The grid for a parent of this size; by default it fills the parent. */
+  size?: (width: number, height: number) => { cols: number; rows: number };
+  /** After the grid changed size, before it is painted (measure what depends on it). */
+  layout?: (cols: number, rows: number) => void;
+  paint: (frame: AsciiFrame) => void;
+  /** True while something moves fast (typing, a sweep): paints at the display's rate meanwhile. */
+  lively?: () => boolean;
+}
+
+/** Keeps `ref`'s canvas the size of its parent and paints it with `options` (the latest ones each frame). */
+export function useAsciiCanvas(ref: RefObject<HTMLCanvasElement | null>, options: AsciiOptions): void {
+  const latest = useRef(options);
+  latest.current = options;
+
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext("2d");
+    const parent = canvas?.parentElement;
+    if (!canvas || !ctx || !parent) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let cols = 0;
+    let rows = 0;
+    let frame = 0;
+    let lastPaint = 0;
+    let raf = 0;
+    const start = performance.now();
+
+    const layout = () => {
+      const o = latest.current;
+      const width = parent.clientWidth;
+      const height = parent.clientHeight;
+      const size = o.size?.(width, height) ?? {
+        cols: Math.ceil(width / o.cellW),
+        rows: Math.ceil(height / o.cellH),
+      };
+      cols = Math.max(1, size.cols);
+      rows = Math.max(1, size.rows);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.style.width = `${cols * o.cellW}px`;
+      canvas.style.height = `${rows * o.cellH}px`;
+      canvas.width = Math.round(cols * o.cellW * dpr);
+      canvas.height = Math.round(rows * o.cellH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      o.layout?.(cols, rows);
+    };
+
+    const paint = (now: number) => {
+      const o = latest.current;
+      const style = getComputedStyle(canvas);
+      ctx.clearRect(0, 0, cols * o.cellW, rows * o.cellH);
+      ctx.font = `${o.cellH - 1}px ${FONT}`;
+      ctx.textBaseline = "top";
+      o.paint({
+        ctx,
+        cols,
+        rows,
+        cellW: o.cellW,
+        cellH: o.cellH,
+        ink: style.color,
+        spark: style.getPropertyValue("--signal").trim() || style.color,
+        still,
+        t: (now - start) / 1000,
+        frame,
+      });
+      ctx.globalAlpha = 1;
+    };
+
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      if (document.hidden) return;
+      const o = latest.current;
+      const fast = now - start < (o.burstMs ?? 0) || o.lively?.() === true;
+      if (!fast && now - lastPaint < 1000 / o.fps) return;
+      lastPaint = now;
+      frame++;
+      paint(now);
+    };
+
+    layout();
+    paint(performance.now());
+    if (!still) raf = requestAnimationFrame(loop);
+    const resize = new ResizeObserver(() => {
+      layout();
+      paint(performance.now());
+    });
+    resize.observe(parent);
+    return () => {
+      cancelAnimationFrame(raf);
+      resize.disconnect();
+    };
+  }, [ref]);
+}

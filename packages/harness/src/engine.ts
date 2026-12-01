@@ -84,6 +84,7 @@ import { TOOLS } from "./toolset.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
 import { UI_RULES, type UiAccess, uiTools } from "./ui.ts";
 import { validateArguments } from "./validate.ts";
+import { VIDAR_RULES, type VidarControl, vidarControlTools } from "./vidar-control.ts";
 
 /** The tools that change files: the first of them in a turn is where a prewalk profile hands off. */
 const FILE_CHANGE_TOOLS: Record<string, true> = { edit: true, write: true, delete: true, move: true };
@@ -147,6 +148,8 @@ export interface AgentStart {
   peers?: PeerAccess;
   /** The user's other agents (chats, runs, device agents), reached through agent_* (ADR 0021). */
   agents?: AgentAccess;
+  /** The Vidar app itself (ADR 0031): its state and the requests its windows send, through the vidar_* tools. */
+  vidar?: VidarControl;
   /** The session is a bot (ADR 0022): its cards, lessons, recipes and goal, through the bot tools. */
   bot?: BotAccess;
   /** Sites, boxes, their history, incidents and maintenance (ADR 0022), through the field tools. */
@@ -1027,6 +1030,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
               ),
             ]
           : []),
+        ...(session.vidar
+          ? [
+              group(
+                "vidar",
+                "the Vidar app itself: its chats, runs, tasks, schedules, inbox, memory, spend and settings; start Vidar's agent in a folder",
+                vidarControlTools(session.vidar),
+                VIDAR_RULES,
+              ),
+            ]
+          : []),
         ...(session.bot
           ? [group("bot", "this bot's cards, lessons, recipes and goal", botTools(session.bot), BOT_RULES)]
           : []),
@@ -1391,7 +1404,17 @@ function resumedItems(resume: RunResume | undefined): ChatHistoryItem[] {
 /** What a run of the Vidar engine gets beyond its folder and model, decided by the service per run. */
 export type RunExtras = Pick<
   AgentStart,
-  "jira" | "memory" | "controls" | "devices" | "agents" | "field" | "cad" | "ui" | "toolGroups" | "archive"
+  | "jira"
+  | "memory"
+  | "controls"
+  | "devices"
+  | "agents"
+  | "field"
+  | "cad"
+  | "ui"
+  | "toolGroups"
+  | "archive"
+  | "vidar"
 >;
 
 /**
@@ -1409,7 +1432,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
       const notes = notesFrom(items);
       // A resumed run goes on in the folder its agent last moved to, while that folder still exists.
       const moved = directoryFrom(items);
-      const { jira, memory, controls, devices, agents, field, cad, ui, toolGroups, archive } =
+      const { jira, memory, controls, devices, agents, field, cad, ui, toolGroups, archive, vidar } =
         extras?.(run) ?? {};
       return startAgent(
         llm,
@@ -1428,6 +1451,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
           ...(controls === undefined ? {} : { controls }),
           ...(devices === undefined ? {} : { devices }),
           ...(agents === undefined ? {} : { agents }),
+          ...(vidar === undefined ? {} : { vidar }),
           ...(field === undefined ? {} : { field }),
           ...(cad === undefined ? {} : { cad }),
           ...(ui === undefined ? {} : { ui }),

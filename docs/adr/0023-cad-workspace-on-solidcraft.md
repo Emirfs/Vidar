@@ -15,7 +15,9 @@ Apache-2.0; its name, logo and icon art are under its own brand licence.
 - **Not a dependency, not vendored, not a separate desktop app.** The service downloads the pinned
   release's web build (`solidcraft-web-<version>.zip`, 158 MB) the first time a design is opened, checks
   the archive against the release's published SHA-256 and every file its `build.json` lists, unpacks it
-  into `<data>/solidcraft/web-<version>` and serves it on the loopback listener under `/cad/app/<version>/`
+  into `solidcraft/web-<version>` in the computer's shared download cache (`~/.cache/vidar` or
+  `VIDAR_CACHE_DIR`, shared by every service on the computer since ADR 0030 §4; it was `<data>/solidcraft`
+  before) and serves it on the loopback listener under `/cad/app/<version>/`
   (`apps/service/src/solidcraft.ts`). Nothing of it is in the repository. The version is a constant;
   updating it is a deliberate change with new checksums.
 - **`?embed=editor`.** The web build runs as an editing embed: the full editor (ribbon, browser,

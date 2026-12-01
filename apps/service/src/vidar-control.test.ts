@@ -1,0 +1,67 @@
+import { expect, test } from "bun:test";
+import type { ClientRequest, WorkspaceState } from "@vidar/protocol";
+import { vidarControl } from "./vidar-control.ts";
+
+const sent: ClientRequest[] = [];
+const control = vidarControl({
+  self: { kind: "chat", id: "me" },
+  state: () =>
+    ({
+      chats: [{ id: "a" }],
+      remote: { pairingCode: "secret" },
+      homeDir: "/home",
+    }) as unknown as WorkspaceState,
+  handle: async (request) => {
+    sent.push(request);
+    return { answer: { createdId: "r1" }, frames: [{ type: "run_history", events: [] }] };
+  },
+});
+
+test("each request type is read, change, ask or never", () => {
+  expect(control.kindOf({ type: "run_open", runId: "x" }).kind).toBe("read");
+  expect(control.kindOf({ type: "schedule_set" }).kind).toBe("change");
+  expect(control.kindOf({ type: "run_start" }).kind).toBe("change");
+  expect(control.kindOf({ type: "chat_delete", chatId: "other" }).kind).toBe("ask");
+  expect(control.kindOf({ type: "jira_comment" }).kind).toBe("ask");
+  expect(control.kindOf({ type: "account_add_key" })).toMatchObject({
+    kind: "never",
+    reason: expect.stringContaining("sign-ins"),
+  });
+  expect(control.kindOf({ type: "team_invite" }).kind).toBe("never");
+  expect(control.kindOf({ type: "chat_answer" }).kind).toBe("never");
+  expect(control.kindOf({ type: "no_such_thing" })).toMatchObject({
+    kind: "never",
+    reason: expect.stringContaining("vidar_catalog"),
+  });
+});
+
+test("an agent never ends, clears or rewinds its own conversation", () => {
+  expect(control.kindOf({ type: "chat_delete", chatId: "me" }).kind).toBe("never");
+  expect(control.kindOf({ type: "chat_clear", chatId: "me" }).kind).toBe("never");
+  expect(control.kindOf({ type: "chat_rename", chatId: "me" }).kind).toBe("change");
+});
+
+test("the catalog leaves out what is never sent and gives a type's fields", () => {
+  const all = control.catalog();
+  expect(all).toContain("run_start");
+  expect(all).not.toContain("account_add_key");
+  expect(control.catalog("chat_rename")).toContain('"title"');
+  expect(control.catalog("remote_pair")).toContain("user's to change");
+});
+
+test("hidden sections stay hidden", () => {
+  expect(control.sections().map((s) => s.name)).toEqual(["chats", "homeDir"]);
+  expect(control.read("chats")).toEqual([{ id: "a" }]);
+  expect(() => control.read("remote")).toThrow("No section");
+});
+
+test("requests are checked against the protocol, then sent with what the window would get", async () => {
+  expect(control.check({ type: "chat_rename", chatId: "a" })).toContain("title");
+  const answer = await control.send(
+    { type: "run_start", engine: "vidar", cwd: "/w", prompt: "Fix the build" },
+    new AbortController().signal,
+  );
+  expect(sent.at(-1)).toMatchObject({ type: "run_start", engine: "vidar", cwd: "/w" });
+  expect(answer).toContain('"createdId":"r1"');
+  expect(answer).toContain("run_history");
+});

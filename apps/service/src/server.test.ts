@@ -1718,3 +1718,57 @@ test.skipIf(!findBrowser())(
   },
   60_000,
 );
+
+test("a chat's agent works the app in its owner's name: reads unasked, changes after approval, never its own end", async () => {
+  const client = await connect();
+  client.send(hello);
+  const other = await client.request({ type: "chat_create", model: "fake/echo-1", text: "hi" });
+  await client.next("state", (s) => s.state.chats.find((c) => c.id === other.createdId)?.status === "idle");
+
+  script.push(
+    scriptedAnswer(toolCallBlock("vidar_read", { section: "chats" }, { id: "r1" })),
+    scriptedAnswer(
+      toolCallBlock(
+        "vidar_do",
+        { request: { type: "chat_rename", chatId: String(other.createdId), title: "Renamed by Vidar" } },
+        { id: "d1" },
+      ),
+    ),
+    scriptedAnswer(
+      toolCallBlock("vidar_do", { request: { type: "account_add_key", provider: "x" } }, { id: "n1" }),
+    ),
+    scriptedAnswer("Done."),
+  );
+  const { createdId: chatId } = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    text: "Rename my other chat",
+  });
+
+  const waiting = await client.next(
+    "state",
+    (s) => s.state.chats.find((c) => c.id === chatId)?.status === "waiting",
+  );
+  expect(waiting.state.chats.find((c) => c.id === chatId)?.pendingApprovals).toMatchObject([
+    { approvalId: "d1", tool: "vidar_do" },
+  ]);
+  expect(await client.request({ type: "chat_answer", chatId, approvalId: "d1", allow: true })).toMatchObject({
+    ok: true,
+  });
+  const idle = await client.next(
+    "state",
+    (s) => s.state.chats.find((c) => c.id === chatId)?.status === "idle",
+  );
+  expect(idle.state.chats.find((c) => c.id === other.createdId)?.title).toBe("Renamed by Vidar");
+
+  client.send({ type: "chat_open", chatId, id: "h" });
+  const history = await client.next("chat_history", (h) => h.chatId === chatId);
+  const result = (callId: string) =>
+    history.messages.find(
+      (m) => m.role === "event" && m.event?.kind === "tool_result" && m.event.callId === callId,
+    )?.event as { ok: boolean; output: string } | undefined;
+  expect(result("r1")).toMatchObject({ ok: true, output: expect.stringContaining(String(other.createdId)) });
+  expect(result("d1")).toMatchObject({ ok: true, output: expect.stringContaining("Done: chat_rename") });
+  expect(result("n1")).toMatchObject({ ok: false, output: expect.stringContaining("sign-ins") });
+  client.close();
+});

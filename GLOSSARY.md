@@ -429,6 +429,10 @@ _Avoid_: device bot (a bot is a teammate with a job, see Bot), autopilot (that i
 One time the service starts a device agent's or a bot's turn, and why (event, goal, interval, agent, card, phone, finding, schedule); stored as a `wake` event that heads a decision log entry.
 _Avoid_: tick, trigger run
 
+**App control**:
+An agent working the Vidar app itself through the `vidar_*` tools (ADR 0031): reading its state and sending the requests a window sends, in the conversation owner's name. Some requests are never sent this way (secrets, sign-ins, pairing, the team, approvals).
+_Avoid_: admin tools, remote control (that is the phone access of ADR 0014)
+
 **Agent message**:
 What one agent sends another with `agent_send`, stored in both conversations as `agent_message`; a chain stops after `AGENT_HOPS` (8).
 _Avoid_: ping, relay

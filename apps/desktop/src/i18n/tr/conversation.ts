@@ -190,26 +190,17 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Working…": "Çalışıyor…",
   "Reply…": "Yanıtla…",
   Chat: "Sohbet",
-  "Talk with Vidar's assistant": "Vidar'ın asistanıyla konuşun",
   "Vidar agent": "Vidar ajanı",
-  "Start a {name} run": "{name} çalıştırması başlat",
-  "Start a": "Başlat:",
-  "Not available on this computer": "Bu bilgisayarda kullanılamıyor",
   "Working late": "İyi geceler",
   "Good morning": "Günaydın",
   "Good afternoon": "İyi günler",
   "Good evening": "İyi akşamlar",
-  "Add a model account to chat or to use Vidar's agent.":
-    "Sohbet etmek veya Vidar'ın ajanını kullanmak için bir model hesabı ekleyin.",
-  "An API key, a subscription login or a local server (Ollama, LM Studio). Claude Code and omp use their own sign-in.":
-    "Bir API anahtarı, abonelik girişi veya yerel bir sunucu (Ollama, LM Studio). Claude Code ve omp kendi girişlerini kullanır.",
-  "Vidar's agent": "Vidar'ın ajanı",
-  "{engine} works in this folder, like a terminal opened there.":
-    "{engine} bu klasörde, orada açılmış bir terminal gibi çalışır.",
+  "Add a model account to chat with Vidar.": "Vidar'la sohbet etmek için bir model hesabı ekleyin.",
+  "An API key, a subscription login or a local server (Ollama, LM Studio).":
+    "Bir API anahtarı, abonelik girişi veya yerel bir sunucu (Ollama, LM Studio).",
   "Ask a question, or choose a folder to work in. Without one, tools use your home folder.":
     "Bir soru sorun ya da çalışılacak bir klasör seçin. Seçmezseniz araçlar ana klasörünüzü kullanır.",
   "Ask anything…": "Her şeyi sorun…",
-  "Describe the task…": "Görevi anlatın…",
   "This chat was deleted or is older than the list keeps.":
     "Bu sohbet silinmiş veya listenin tuttuğundan daha eski.",
   "Connecting…": "Bağlanıyor…",

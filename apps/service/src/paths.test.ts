@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareDataDir, setting } from "./paths.ts";
+import { cacheDir, prepareDataDir, setting } from "./paths.ts";
 
 const KEYS = ["LOCALAPPDATA", "HOME", "USERPROFILE", "VIDAR_DATA_DIR", "COCKPIT_DATA_DIR"] as const;
 let saved: Record<string, string | undefined>;
@@ -86,4 +86,12 @@ test("VIDAR_ settings win and the old COCKPIT_ names still work", () => {
 
   process.env.COCKPIT_DATA_DIR = join(root, "custom");
   expect(prepareDataDir().dir).toBe(join(root, "custom"));
+});
+
+test("the shared download cache is VIDAR_CACHE_DIR, else a cache folder in the home folder, never the data folder", () => {
+  expect(cacheDir({ VIDAR_CACHE_DIR: "/somewhere" })).toBe("/somewhere");
+  expect(cacheDir({ COCKPIT_CACHE_DIR: "/old" })).toBe("/old");
+  const fallback = cacheDir({ VIDAR_DATA_DIR: "/data" });
+  expect(fallback.endsWith(join(".cache", "vidar")) || fallback.endsWith("vidar")).toBe(true);
+  expect(fallback.startsWith("/data")).toBe(false);
 });

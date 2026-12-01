@@ -95,6 +95,14 @@ export const LEGACY_ENGINE_MIGRATION = [
 ].join("\n");
 
 /**
+ * Vidar wears its brand (ADR 0030): every saved appearance moves once to the Bone palette with its own
+ * accent. Anyone may pick another palette afterwards; only preferences saved before this change move.
+ */
+export const BRAND_PALETTE_MIGRATION = `UPDATE ui_state
+  SET value = json_set(value, '$.palette', 'bone', '$.accent', 'auto')
+  WHERE key LIKE 'preferences:%' AND json_valid(value);`;
+
+/**
  * Ordered schema migrations. Index + 1 is the schema version the migration produces.
  * Append only: never edit a migration that has shipped.
  */
@@ -572,6 +580,8 @@ export const MIGRATIONS: readonly string[] = [
   // 45: the codename `cockpit` became Vidar (ADR 0030). The service's own engine and its ledger source are
   // `vidar` now; the old id is rewritten in the columns and in the JSON documents that name an engine.
   LEGACY_ENGINE_MIGRATION,
+  // 46: saved appearances move to Vidar's Bone palette once (ADR 0030).
+  BRAND_PALETTE_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */

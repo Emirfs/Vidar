@@ -1053,7 +1053,6 @@ export function RunView({
                             startLike({
                               folder: run.cwd,
                               model: run.modelRef ?? runModel?.ref ?? "",
-                              mode: "vidar",
                             });
                             open({ page: "new" }, "tab");
                           },

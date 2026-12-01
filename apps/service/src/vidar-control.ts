@@ -1,0 +1,262 @@
+/**
+ * The service's side of the vidar_* tools (ADR 0031): what a conversation's agent may read of the app's
+ * state and which requests it may send, in its owner's name. A request goes through the same `handle` a
+ * window's does, so the owner's role and every check apply; what the service would send that window back
+ * (a chat's history, a run's events) is collected and handed to the agent instead.
+ */
+import type { ControlKind, VidarControl } from "@vidar/harness";
+import {
+  type ClientRequest,
+  parseRequest,
+  REQUEST_TYPES,
+  requestFields,
+  type WorkspaceState,
+} from "@vidar/protocol";
+
+/** Never sent by an agent, each with what to tell the user. */
+const NEVER: ReadonlyMap<string, string> = new Map([
+  ...[
+    "account_add_key",
+    "account_add_local",
+    "account_login",
+    "account_share",
+    "account_move",
+    "login_answer",
+    "login_cancel",
+    "telegram_set_token",
+    "whatsapp_connect",
+    "jira_connect",
+    "jira_import_token_file",
+    "part_keys",
+    "device_add",
+    "device_generate",
+    "device_import",
+  ].map(
+    (type) =>
+      [
+        type,
+        "Keys, passwords and sign-ins are the user's to enter in the app (Settings › Accounts, the device or the connection's page); never through an agent.",
+      ] as const,
+  ),
+  ...[
+    "remote_pair",
+    "remote_revoke",
+    "remote_set",
+    "remote_tunnel",
+    "gateway_pair",
+    "gateway_unpair",
+    "telegram_remove",
+    "whatsapp_remove",
+    "jira_remove",
+    "team_invite",
+    "team_remove",
+    "team_set_role",
+    "team_share_engines",
+    "worker_pair",
+    "worker_join",
+    "worker_leave",
+    "worker_remove",
+    "machine_consult_set",
+    "status_widget_set",
+  ].map(
+    (type) =>
+      [
+        type,
+        "Who and what may reach this computer (pairing, remote access, the team, joined computers, commands the app runs by itself) is the user's to change in the app.",
+      ] as const,
+  ),
+  ...["chat_answer", "run_answer", "notice_decide"].map(
+    (type) => [type, "Approvals and decisions are the user's: an agent never answers one for them."] as const,
+  ),
+  ...[
+    "raw_watch",
+    "call_start",
+    "call_audio",
+    "call_barge",
+    "call_end",
+    "cad_attach",
+    "cad_detach",
+    "cad_result",
+    "ui_attach",
+    "ui_detach",
+    "ui_result",
+    "import_upload",
+    "doc_asset",
+    "claude_import",
+    "voice_transcribe",
+    "voice_speak",
+    "voice_prepare",
+    "voice_test",
+    "layout_set",
+    "layout_snapshot_restore",
+    "layout_template_apply",
+    "layout_template_export",
+    "preview_input",
+    "preview_live",
+    "preview_open",
+    "preview_describe",
+    "artifact_preview",
+    "open_external",
+  ].map(
+    (type) =>
+      [
+        type,
+        "This request belongs to a window (a call, a pane, a file the user drops, the layout); the cad_* and ui_* tools reach the panes.",
+      ] as const,
+  ),
+]);
+
+/** Requests that change nothing: sent unasked. */
+const READS: ReadonlySet<string> = new Set([
+  "agent_profiles_list",
+  "artifact_list",
+  "board_view",
+  "box_snapshots_list",
+  "chat_open",
+  "chat_search",
+  "design_comments_list",
+  "design_read",
+  "dev_server_logs",
+  "dev_server_scripts",
+  "device_events_list",
+  "device_notes_read",
+  "device_releases",
+  "doc_read",
+  "git_read",
+  "jira_transitions",
+  "ledger_query",
+  "memory_list",
+  "note_list",
+  "note_read",
+  "part_list",
+  "part_search",
+  "part_sources",
+  "pool_list",
+  "project_inspect",
+  "protocol_card_list",
+  "room_read",
+  "run_open",
+  "test_hosts",
+  "ui_flow_list",
+  "ui_pin_list",
+]);
+
+/** Changes that wait for the user in every approval mode: to other people, or not to be undone. */
+const OUTWARD: ReadonlySet<string> = new Set(["jira_comment", "room_send", "room_retract", "pool_propose"]);
+const DESTRUCTIVE = /_(delete|remove|clear|forget)$/;
+
+/** Requests about one conversation, by the field that names it. */
+const ABOUT_CHAT = /^chat_/;
+const ABOUT_RUN = /^run_/;
+/** What an agent may not do to its own conversation: the user ends, clears or rewinds it. */
+const SELF_CHANGES = new Set(["delete", "clear", "compact", "undo", "stop", "unqueue"]);
+
+/** State the agent never reads: pairing codes and connections, window layout, and what it reads elsewhere. */
+const HIDDEN_SECTIONS: ReadonlySet<string> = new Set([
+  "layout",
+  "layoutTemplates",
+  "layoutSnapshots",
+  "remote",
+  "telegram",
+  "whatsapp",
+  "providers",
+  "suggestions",
+]);
+
+/** Groups request types by their first word for the catalog. */
+function groupedTypes(types: readonly string[]): string {
+  const groups = new Map<string, string[]>();
+  for (const type of types) {
+    const area = type.split("_")[0] ?? type;
+    groups.set(area, [...(groups.get(area) ?? []), type]);
+  }
+  return [...groups].map(([area, list]) => `${area}: ${list.join(", ")}`).join("\n");
+}
+
+export interface VidarControlOptions {
+  /** The conversation the agent is in: what it may not do to itself. */
+  self: { kind: "chat" | "run"; id: string };
+  /** The state as its owner's windows see it now; undefined when the owner is gone. */
+  state: () => WorkspaceState | undefined;
+  /** Sends a request as the owner; resolves with the ack's fields and the frames a window would get. */
+  handle: (request: ClientRequest) => Promise<{ answer: unknown; frames: unknown[] }>;
+}
+
+export function vidarControl({ self, state, handle }: VidarControlOptions): VidarControl {
+  const kindOf = (request: Record<string, unknown>): { kind: ControlKind; reason?: string } => {
+    const type = String(request.type ?? "");
+    const never = NEVER.get(type);
+    if (never) return { kind: "never", reason: never };
+    if (!REQUEST_TYPES.includes(type))
+      return { kind: "never", reason: `There is no request "${type}"; vidar_catalog lists them.` };
+    const own =
+      (self.kind === "chat" && ABOUT_CHAT.test(type) && request.chatId === self.id) ||
+      (self.kind === "run" && ABOUT_RUN.test(type) && request.runId === self.id);
+    if (own && SELF_CHANGES.has(type.slice(type.indexOf("_") + 1)))
+      return {
+        kind: "never",
+        reason: "That is this conversation itself: the user stops, clears, rewinds or deletes it in the app.",
+      };
+    if (READS.has(type)) return { kind: "read" };
+    if (OUTWARD.has(type) || DESTRUCTIVE.test(type)) return { kind: "ask" };
+    return { kind: "change" };
+  };
+
+  const sendable = () => REQUEST_TYPES.filter((type) => kindOf({ type }).kind !== "never");
+
+  return {
+    sections() {
+      const now = state();
+      if (!now) return [];
+      return Object.entries(now)
+        .filter(([name]) => !HIDDEN_SECTIONS.has(name))
+        .map(([name, value]) => ({
+          name,
+          size: Array.isArray(value)
+            ? `${value.length} items`
+            : typeof value === "object"
+              ? "object"
+              : "value",
+        }));
+    },
+    read(section) {
+      const now = state();
+      if (!now) throw new Error("The conversation's owner is no longer on the team.");
+      if (HIDDEN_SECTIONS.has(section) || !(section in now))
+        throw new Error(
+          `No section "${section}". Sections: ${this.sections()
+            .map((s) => s.name)
+            .join(", ")}.`,
+        );
+      return now[section as keyof WorkspaceState];
+    },
+    catalog(type) {
+      if (type === undefined)
+        return `Requests you can send with vidar_do, by area (vidar_catalog with a type gives its fields):\n${groupedTypes(sendable())}`;
+      const { kind, reason } = kindOf({ type });
+      if (kind === "never") return reason ?? `${type} is not sent by an agent.`;
+      const fields = requestFields(type);
+      const how =
+        kind === "read"
+          ? "Reads; runs unasked."
+          : kind === "ask"
+            ? "Asks the user every time."
+            : "A change: waits for approval as the approval mode says.";
+      return `${type}. ${how}\nFields (JSON Schema):\n${JSON.stringify(fields)}`;
+    },
+    kindOf,
+    check(request) {
+      const parsed = parseRequest({ ...request, id: "agent" });
+      return "error" in parsed ? `${String(request.type)} does not fit:\n${parsed.error}` : undefined;
+    },
+    async send(request) {
+      const parsed = parseRequest({ ...request, id: "agent" });
+      if ("error" in parsed) throw new Error(parsed.error);
+      const { answer, frames } = await handle(parsed.request);
+      const parts = [`Done: ${parsed.request.type}.`];
+      if (answer !== undefined) parts.push(`Answer: ${JSON.stringify(answer)}`);
+      for (const frame of frames) parts.push(JSON.stringify(frame));
+      return parts.join("\n");
+    },
+  };
+}

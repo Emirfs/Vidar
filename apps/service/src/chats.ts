@@ -63,6 +63,7 @@ export type ChatExtras = Pick<
   | "field"
   | "cad"
   | "ui"
+  | "vidar"
   | "toolGroups"
 > & {
   /** A chat that is a bot's or a device's own stays that one chat: its agent cannot hand over (ADR 0028). */
@@ -610,6 +611,7 @@ export class ChatManager {
         ...(extras.jira ? { jira: extras.jira } : {}),
         ...(extras.memory ? { memory: extras.memory } : {}),
         ...(extras.agents ? { agents: extras.agents } : {}),
+        ...(extras.vidar ? { vidar: extras.vidar } : {}),
         ...(extras.bot ? { bot: extras.bot } : {}),
         ...(extras.field ? { field: extras.field } : {}),
         ...(extras.cad ? { cad: extras.cad } : {}),

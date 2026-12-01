@@ -864,6 +864,20 @@ Asked for by the owner during F10b, ahead of F8+: the codename `cockpit` becomes
 3. ✓ Nothing lost: the data folder, database, secrets, stored engine ids (schema 45), profiles, skills,
    cookie, launcher, WebView storage and UI settings from the codename days move over or are still read.
    Learn note "What happened to my data when cockpit became Vidar?".
+4. ✓ The app wears the brand (schema 46): Bone for every saved appearance once, no violet left in Bone, the
+   start screen starts a chat (no engine choice), characters as weather on the start screen and in every
+   composer (`asciiArt.ts`), a quieter status bar. Learn note "How does the new chat's picture move?".
 
 Exit criterion: on the owner's computer the service and the desktop app start as Vidar with the accounts,
 chats, runs and UI settings made under the codename.
+
+## Done out of phase: every agent works the app (ADR 0031)
+
+Asked for by the owner with the brand pass: any conversation can be their personal agent.
+
+1. ✓ The `vidar` tool group for chats, bots, device chats and runs: `vidar_read`, `vidar_catalog`,
+   `vidar_do` through the same `handle` as a window, in the owner's name; read, change, ask and never.
+   Learn note "How does an agent work the app?".
+
+Exit criterion: in a chat, "hand this to Vidar in <folder>" starts a run of Vidar's agent there, and "rename
+my other chat" renames it after approval.

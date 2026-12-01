@@ -6,7 +6,7 @@ import { DEFAULT_SERVICE_PORT } from "@vidar/protocol";
 import packageJson from "../package.json" with { type: "json" };
 import { openDatabase } from "./db.ts";
 import { defaultLogRoots, Ledger } from "./ledger.ts";
-import { prepareDataDir, setting } from "./paths.ts";
+import { cacheDir, prepareDataDir, setting } from "./paths.ts";
 import { projectRoots } from "./projects.ts";
 import { type RunningService, startService } from "./server.ts";
 
@@ -33,6 +33,7 @@ const service = startService({
   llm,
   homeDir: homedir(),
   dataDir,
+  cacheDir: cacheDir(),
   ledger,
   secrets,
 });
