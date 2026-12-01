@@ -506,6 +506,9 @@ export const MIGRATIONS: readonly string[] = [
   // word, as JSON messages; `ctx:<id>` in the conversation names them.
   `CREATE TABLE context_archive (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL, messages TEXT NOT NULL) WITHOUT ROWID;
    CREATE INDEX context_archive_by_session ON context_archive (session_id);`,
+  // 34: self handover (ADR 0028): the chat a full chat's agent handed its work over to.
+  `CREATE TABLE chat_links (from_id TEXT PRIMARY KEY, to_id TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
+   CREATE INDEX chat_links_to ON chat_links (to_id);`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -803,6 +806,10 @@ export interface ServiceDatabase {
   putArchive(id: string, sessionId: string, at: string, messages: string): void;
   /** The archived part's JSON messages. */
   getArchive(id: string): string | undefined;
+  /** Records that chat `from` handed its work over to chat `to` (ADR 0028). */
+  linkChats(from: string, to: string, at: string): void;
+  /** Every handover link, oldest first. */
+  chatLinks(): { from: string; to: string }[];
   appendChatMessage(chatId: string, message: ChatMessageRow): void;
   /** Replaces a stored message's payload, e.g. the user's message as the model got it. */
   setChatMessagePayload(chatId: string, seq: number, payload: unknown): void;
@@ -1205,6 +1212,12 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const getArchive = db.query<{ messages: string }, [string]>(
     "SELECT messages FROM context_archive WHERE id = ?",
+  );
+  const linkChats = db.query(
+    "INSERT OR REPLACE INTO chat_links (from_id, to_id, created_at) VALUES ($from, $to, $at)",
+  );
+  const chatLinks = db.query<{ from: string; to: string }, []>(
+    'SELECT from_id AS "from", to_id AS "to" FROM chat_links ORDER BY created_at',
   );
   const appendChatMessage = db.query(
     `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload, event)
@@ -2030,6 +2043,8 @@ export function openDatabase(path: string): ServiceDatabase {
     },
     putArchive: (id, sessionId, at, messages) => putArchive.run({ id, sessionId, at, messages }),
     getArchive: (id) => getArchive.get(id)?.messages,
+    linkChats: (from, to, at) => linkChats.run({ from, to, at }),
+    chatLinks: () => chatLinks.all(),
     appendChatMessage: (chatId, { payload, ...message }) =>
       appendChatMessage.run({
         chatId,

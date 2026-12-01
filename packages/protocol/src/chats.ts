@@ -56,6 +56,10 @@ export const ChatSummary = z.object({
   contextTokens: z.number().int().nonnegative().optional(),
   /** Where the latest call's prompt tokens went (ADR 0028); omitted like `contextTokens`. */
   contextBreakdown: ContextBreakdown.optional(),
+  /** The chat this one's agent handed its work over to when its context was full (ADR 0028). */
+  continuedIn: z.string().optional(),
+  /** The chat whose agent handed its work over to this one. */
+  continuedFrom: z.string().optional(),
   pendingApprovals: z.array(PendingApproval),
   pendingQuestions: z.array(PendingQuestion),
   /**

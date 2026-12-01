@@ -53,7 +53,10 @@ export interface ChatListener {
 export type ChatExtras = Pick<
   ChatStart,
   "devices" | "peers" | "jira" | "context" | "memory" | "agents" | "bot" | "field" | "toolGroups"
->;
+> & {
+  /** A chat that is a bot's or a device's own stays that one chat: its agent cannot hand over (ADR 0028). */
+  noHandover?: boolean;
+};
 
 /**
  * A chat whose agent is alive in this service: from its first message after the service started until
@@ -443,6 +446,9 @@ export class ChatManager {
 
   /** The chat list; with `userId`, only that user's chats. */
   summaries(userId?: string): ChatSummary[] {
+    const links = this.db.chatLinks();
+    const continuedIn = new Map(links.map(({ from, to }) => [from, to]));
+    const continuedFrom = new Map(links.map(({ from, to }) => [to, from]));
     return this.db.listChats(LISTED_CHATS, userId).map((stored) => {
       const session = this.#sessions.get(stored.id);
       const row = session?.row ?? stored;
@@ -453,6 +459,8 @@ export class ChatManager {
         ...(this.#contextBreakdown.has(stored.id)
           ? { contextBreakdown: this.#contextBreakdown.get(stored.id) }
           : {}),
+        ...(continuedIn.has(stored.id) ? { continuedIn: continuedIn.get(stored.id) } : {}),
+        ...(continuedFrom.has(stored.id) ? { continuedFrom: continuedFrom.get(stored.id) } : {}),
         cwd: row.cwd ?? this.homeDir,
         status: chatStatus(session?.status),
         pendingApprovals: session ? [...session.pending.values()] : [],
@@ -462,6 +470,32 @@ export class ChatManager {
         queued: session ? [...session.queue] : [],
       };
     });
+  }
+
+  /**
+   * Self handover (ADR 0028): the chat's agent, its context full, hands its work to a new chat of the same
+   * owner, folder, model and account, which starts at once from the handover. Both chats say where the
+   * other is. Returns the new chat's id.
+   */
+  handover(chatId: string, text: string): string {
+    const row = this.#row(chatId);
+    const title = row.title.replace(/ \(cont\.( \d+)?\)$/, "");
+    // How many chats the work went through already: "(cont.)", then "(cont. 2)", …
+    const from = new Map(this.db.chatLinks().map((link) => [link.to, link.from]));
+    let count = 1;
+    for (let at = from.get(chatId); at !== undefined && count < 1000; at = from.get(at)) count++;
+    const next = this.create({
+      model: row.model,
+      ...(row.accountId ? { accountId: row.accountId } : {}),
+      ...(row.cwd ? { cwd: row.cwd } : {}),
+      ownerUserId: row.ownerUserId,
+      forward: row.forward,
+      title: count === 1 ? `${title} (cont.)` : `${title} (cont. ${count})`,
+      text: `[Continued from the chat "${row.title}" (${chatId}), whose context was full. The handover its agent wrote:]\n\n${text}\n\nGo on with the work from the next step.`,
+      linked: (id) => this.db.linkChats(chatId, id, new Date().toISOString()),
+    });
+    this.note(chatId, `Context full: the work goes on in a new chat (${next}).`);
+    return next;
   }
 
   /** Whether the chat is still there (not deleted). */
@@ -544,6 +578,7 @@ export class ChatManager {
         ...(extras.toolGroups ? { toolGroups: extras.toolGroups } : {}),
         // Shortened parts of the conversation, word for word, in the database (ADR 0028).
         archive: databaseArchive(this.db),
+        ...(extras.noHandover ? {} : { handover: async (text: string) => this.handover(row.id, text) }),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {

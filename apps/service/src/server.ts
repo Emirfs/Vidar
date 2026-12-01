@@ -572,6 +572,7 @@ export function startService({
           context: bots.context(bot.id),
           // Its job is the field: those groups from the start, the rest on demand (ADR 0028).
           toolGroups: ["bot", "field", "devices", "agents"],
+          noHandover: true,
           ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
         };
       return {
@@ -587,6 +588,7 @@ export function startService({
         ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
         // Core tools only, plus a device chat's own groups; the agent loads others when needed (ADR 0028).
         toolGroups: device ? ["devices", "field", "agents"] : [],
+        ...(device ? { noHandover: true } : {}),
         ...(linked
           ? {
               peers: {

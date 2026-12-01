@@ -529,6 +529,18 @@ function Conversation({ chat }: { chat: ChatSummary }) {
       >
         {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
         <ol className="chat-thread">
+          {chat.continuedFrom && (
+            <li className="timeline-note chat-handover-link">
+              Continues an earlier chat whose context was full.{" "}
+              <button
+                type="button"
+                className="link-button"
+                onClick={(event) => open({ page: "chat", chatId: chat.continuedFrom as string }, event)}
+              >
+                Open it
+              </button>
+            </li>
+          )}
           {messages === undefined && <li className="muted">Loading the chat…</li>}
           {messages?.map((message, position) => {
             // A device agent's wake card already shows what it was told: the message that delivered it
@@ -555,6 +567,18 @@ function Conversation({ chat }: { chat: ChatSummary }) {
           {speaker.error && (
             <li className="timeline-error" role="alert">
               {speaker.error}
+            </li>
+          )}
+          {chat.continuedIn && (
+            <li className="timeline-note chat-handover-link">
+              The work went on in a new chat.{" "}
+              <button
+                type="button"
+                className="link-button"
+                onClick={(event) => open({ page: "chat", chatId: chat.continuedIn as string }, event)}
+              >
+                Open it
+              </button>
             </li>
           )}
         </ol>

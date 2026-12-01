@@ -58,6 +58,7 @@ import {
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
+import { HANDOVER_AT, HANDOVER_NUDGE, type Handover, handoverTool } from "./handover.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { memoryTool } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
@@ -96,6 +97,7 @@ const SEQUENTIAL_READS: Record<string, true> = {
   task: true,
   memory: true,
   load_tools: true,
+  handover: true,
 };
 /** The result of a call the model planned before the user steered: it is not run. */
 export const SKIPPED_BY_STEER = "Skipped: the user sent a message.";
@@ -163,6 +165,8 @@ export interface AgentStart {
   toolGroups?: readonly ToolGroupName[];
   /** Where shortened parts of the conversation are kept word for word (ADR 0028); in memory when not given. */
   archive?: ContextArchive;
+  /** Opens a new conversation that goes on from a handover (ADR 0028); without it there is no handover tool. */
+  handover?: Handover;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
   turns?: number;
 }
@@ -310,6 +314,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   /** A report from the `rewind` tool, applied once the model message's calls are done. */
   let rewindReport: string | undefined;
   const archive = session.archive ?? memoryArchive();
+  /** The handover nudge was sent; the agent handed over (ADR 0028). */
+  let handoverAsked = false;
+  let handedOver = false;
   /** Loads the group a called tool belongs to when it is not loaded yet; set once the groups exist. */
   let loadGroupOf: (toolName: string) => void = () => {};
   /** The advisor's failure was reported this turn already. */
@@ -894,6 +901,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         emit({ kind: "compacted", messages: rewound.removed, tokens });
       }
       if (steerable) deliverSteering(agent);
+      // Once per session, a context getting full asks the agent to hand over (ADR 0028).
+      if (steerable && session.handover && !handoverAsked && !handedOver && rewound === undefined) {
+        if (tokens > HANDOVER_AT * (await contextWindow())) {
+          handoverAsked = true;
+          keep(agent, { role: "user", content: HANDOVER_NUDGE, timestamp: Date.now() });
+        }
+      }
     }
   };
 
@@ -1046,6 +1060,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         loadSkill,
         notesTool(notebook),
         contextGetTool(archive),
+        ...(session.handover
+          ? [
+              handoverTool(
+                session.handover,
+                () => notebookText,
+                () => {
+                  handedOver = true;
+                },
+              ),
+            ]
+          : []),
         rewindTool((report) => {
           rewindReport = report;
         }),

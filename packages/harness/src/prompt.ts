@@ -26,6 +26,7 @@ const TOOL_RULES = [
   "- Keep changes minimal: change only what the task needs, keep the existing style.",
   "- Tools that change files or run commands wait for the user's approval. A denied call comes back with the user's reason: adapt to it, do not repeat the same call.",
   "- A tool error explains what went wrong; fix the call instead of retrying it unchanged.",
+  "- Calls that do not depend on each other go in one message: they run together, one round trip instead of many. Read only the part of a file or page you need.",
 ];
 
 function contextSections({ rules, skills }: PromptContext): string[] {
@@ -66,6 +67,8 @@ const FEATURE_RULES: Record<string, string> = {
     "- After a long exploration (many searches or file reads), call rewind alone with a report of what you found: the exploration is replaced by the report, which frees context. Put everything you still need in the report.",
   context_get:
     "- A part of the conversation named ctx:<id> was archived to save context, word for word; context_get brings it back when you need its details.",
+  handover:
+    "- When cockpit says the context is getting full, finish the current step, save notes and memory, and call handover: a new conversation goes on with the work, linked to this one.",
   memory:
     "- The memory tool keeps facts across sessions: recall when earlier sessions may know something useful, retain lasting facts (the user's preferences, project conventions) they should not have to repeat, forget what turned out wrong.",
 };
