@@ -102,7 +102,7 @@ import {
   WhisperModel,
 } from "./gateways.ts";
 import { GitCancel, GitId, GitPath, GitRead, GitReply, GitRun } from "./git.ts";
-import { ChatSearchHit, ClaudeImportReport, IMPORT_REQUESTS } from "./imports.ts";
+import { ChatSearchHit, ClaudeCodeImportReport, ClaudeImportReport, IMPORT_REQUESTS } from "./imports.ts";
 import { InfraSettings } from "./infra.ts";
 import {
   JiraCommentAdd,
@@ -198,7 +198,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 58;
+export const PROTOCOL_VERSION = 59;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -857,6 +857,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("part_model", PART_REQUESTS.part_model),
   request("import_upload", IMPORT_REQUESTS.import_upload),
   request("claude_import", IMPORT_REQUESTS.claude_import),
+  request("claude_code_import", IMPORT_REQUESTS.claude_code_import),
   request("chat_search", IMPORT_REQUESTS.chat_search),
   request("note_list", {}),
   request("note_read", { noteId: z.string().min(1) }),
@@ -1175,6 +1176,8 @@ export const AckMessage = z.object({
   artifacts: z.array(ArtifactSummary).optional(),
   /** Set by `claude_import`: what the export holds (dry run) or what was brought in. */
   claudeImport: ClaudeImportReport.optional(),
+  /** Set by `claude_code_import`. */
+  claudeCodeImport: ClaudeCodeImportReport.optional(),
   /** Set by `chat_search`. */
   chatHits: z.array(ChatSearchHit).optional(),
   memories: z.array(MemoryEntry).max(30).optional(),

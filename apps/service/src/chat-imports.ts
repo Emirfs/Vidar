@@ -1,22 +1,28 @@
 /**
  * Conversations brought in from Claude (ADR 0025). An export arrives in chunks (`import_upload`), is read by
  * `readClaudeExport` and becomes chats of the importing user: their messages at Claude's times, artifacts as
- * `artifact` events, never forwarded to the gateways. `imports` remembers what came from where, so a newer
- * export only brings what changed; `chat_search` indexes the imported text for search and recall.
+ * `artifact` events, never forwarded to the gateways. Claude Code's sessions and memory files are read from
+ * this computer's `~/.claude` instead (ADR 0029, `readClaudeCode`) and become chats and memory cards the same
+ * way. `imports` remembers what came from where, so a newer read only brings what changed; `chat_search`
+ * indexes the imported text for search and recall.
  */
 import type { Database } from "bun:sqlite";
 import {
   CHAT_HIT_CHARS,
   type ChatImported,
   type ChatSearchHit,
+  type ClaudeCodeImportReport,
   type ClaudeImportReport,
   IMPORT_MAX_BYTES,
   NOTE_TEXT_CHARS,
   NOTE_TITLE_CHARS,
 } from "@cockpit/protocol";
+import { type ImportedSession, readClaudeCode } from "./claude-code-import.ts";
 import { type ImportedConversation, type ImportedProject, readClaudeExport } from "./claude-export.ts";
 import type { ChatMessageRow, ServiceDatabase } from "./db.ts";
 import { searchQuery } from "./designs.ts";
+import { MEMORY_TEXT_CHARS, type Memories } from "./memory.ts";
+import { resolveFolder } from "./projects.ts";
 import { RequestError } from "./runs.ts";
 
 /** Schema v36: where imported things came from, and the imported text search reads. */
@@ -37,9 +43,24 @@ export const IMPORTS_MIGRATION = `CREATE TABLE imports (
      DELETE FROM imports WHERE target_id = old.id AND source = 'claude';
    END;`;
 
-/** `imports.source` of a Claude conversation (target: a chat) and of a Claude project (target: a note). */
+/**
+ * Schema v44: deleting a chat also forgets a Claude Code session it came from (ADR 0029), so a later read
+ * brings it back as for a claude.ai conversation.
+ */
+export const CLAUDE_CODE_IMPORTS_MIGRATION = `DROP TRIGGER chat_search_gone;
+   CREATE TRIGGER chat_search_gone AFTER DELETE ON chats BEGIN
+     DELETE FROM chat_search WHERE chat_id = old.id;
+     DELETE FROM imports WHERE target_id = old.id AND source IN ('claude', 'claude-code');
+   END;`;
+
+/**
+ * `imports.source` of a claude.ai conversation and a Claude Code session (target: a chat), a Claude project
+ * (target: a note) and a Claude Code memory file (target: a memory card).
+ */
 const CONVERSATION = "claude";
+const SESSION = "claude-code";
 const PROJECT = "claude-project";
+const MEMORY_FILE = "claude-code-memory";
 /** An upload nobody added to for this long is dropped. */
 const UPLOAD_IDLE_MS = 10 * 60_000;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
@@ -62,8 +83,8 @@ export interface ImportStore {
     importedAt: string;
     importedSeq: number;
   }): void;
-  /** When the chat was imported, if it was. */
-  importedAt(chatId: string): string | undefined;
+  /** Where the chat was imported from and when, if it was. */
+  importedAt(chatId: string): { source: string; imported_at: string } | undefined;
   index(chatId: string, seq: number, role: "user" | "assistant", title: string, text: string): void;
   unindex(chatId: string): void;
   /** Matches among `owner`'s chats, best first. */
@@ -89,8 +110,8 @@ export function importStore(db: Database): ImportStore {
      ON CONFLICT(owner_user_id, source, external_id) DO UPDATE SET target_id = excluded.target_id,
        source_updated_at = excluded.source_updated_at, imported_at = excluded.imported_at, imported_seq = excluded.imported_seq`,
   );
-  const importedAt = db.query<{ imported_at: string }, [string]>(
-    `SELECT imported_at FROM imports WHERE target_id = ? AND source = '${CONVERSATION}'`,
+  const importedAt = db.query<{ source: string; imported_at: string }, [string]>(
+    `SELECT source, imported_at FROM imports WHERE target_id = ? AND source IN ('${CONVERSATION}', '${SESSION}')`,
   );
   const index = db.query("INSERT INTO chat_search (chat_id, seq, role, title, text) VALUES (?, ?, ?, ?, ?)");
   const unindex = db.query("DELETE FROM chat_search WHERE chat_id = ?");
@@ -117,7 +138,7 @@ export function importStore(db: Database): ImportStore {
         $imported: row.importedAt,
         $seq: row.importedSeq,
       }),
-    importedAt: (chatId) => importedAt.get(chatId)?.imported_at,
+    importedAt: (chatId) => importedAt.get(chatId) ?? undefined,
     index: (chatId, seq, role, title, text) => index.run(chatId, seq, role, title, text),
     unindex: (chatId) => unindex.run(chatId),
     search: (match, owner, limit) => search.all(match, owner, limit),
@@ -147,6 +168,16 @@ export function excerpt(text: string, query: string): string {
   const start = Math.max(0, Math.min(at - CHAT_HIT_CHARS / 3, flat.length - CHAT_HIT_CHARS));
   const cut = flat.slice(start, start + CHAT_HIT_CHARS);
   return `${start > 0 ? "…" : ""}${cut}${start + CHAT_HIT_CHARS < flat.length ? "…" : ""}`;
+}
+
+/** The session's folder as a chat keeps it, when it still exists here; else the chat works at home. */
+function folderOf(session: ImportedSession): string | undefined {
+  if (!session.cwd) return undefined;
+  try {
+    return resolveFolder(session.cwd);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A Claude project as the note that keeps it: description, instructions and each document's text. */
@@ -244,7 +275,7 @@ export class ChatImports {
       report.missingFiles += conversation.missingFiles;
       if (!report.firstAt || conversation.createdAt < report.firstAt) report.firstAt = conversation.createdAt;
       if (!report.lastAt || conversation.updatedAt > report.lastAt) report.lastAt = conversation.updatedAt;
-      const before = this.#existing(userId, conversation.externalId);
+      const before = this.#existing(userId, CONVERSATION, conversation.externalId);
       if (!before) report.added++;
       else if (before.source_updated_at < conversation.updatedAt) report.updated++;
       else report.unchanged++;
@@ -254,7 +285,7 @@ export class ChatImports {
     const importedAt = this.now().toISOString();
     this.store.transaction(() => {
       for (const conversation of parsed.conversations)
-        this.#write(userId, conversation, params.model.trim(), importedAt);
+        this.#write(userId, CONVERSATION, conversation, params.model.trim(), importedAt);
       if (params.projects) for (const project of parsed.projects) this.#project(userId, project, importedAt);
     });
     this.#uploads.delete(params.uploadId);
@@ -262,14 +293,105 @@ export class ChatImports {
     return report;
   }
 
+  /**
+   * Reads Claude Code's folder `root` on this computer (ADR 0029). A dry run only counts; otherwise each
+   * session becomes (or updates) a chat in the folder it worked in, as `claude` does for an export, and with
+   * `memories` each memory file new or changed since the last read becomes a card; a changed file's card
+   * replaces the one it made before.
+   */
+  claudeCode(
+    userId: string,
+    params: { dryRun: boolean; model: string; memories?: boolean },
+    root: string,
+    memories: Pick<Memories, "retain">,
+  ): ClaudeCodeImportReport {
+    if (!MODEL_REF.test(params.model.trim()))
+      throw new RequestError("Pick a model to go on with the imported chats (provider/model).");
+    let data: ReturnType<typeof readClaudeCode>;
+    try {
+      data = readClaudeCode(root);
+    } catch (error) {
+      throw new RequestError(
+        `Claude Code's folder could not be read: ${error instanceof Error ? error.message : error}`,
+      );
+    }
+    const report: ClaudeCodeImportReport = {
+      conversations: data.sessions.length,
+      added: 0,
+      updated: 0,
+      unchanged: 0,
+      empty: data.empty,
+      messages: 0,
+      toolCalls: 0,
+      folders: new Set(data.sessions.flatMap((session) => (session.cwd ? [session.cwd] : []))).size,
+      memories: data.memories.length,
+      memoriesChanged: 0,
+      problems: data.problems,
+    };
+    for (const session of data.sessions) {
+      report.messages += session.messages.filter((m) => m.role === "user" || m.role === "assistant").length;
+      report.toolCalls += session.toolCalls;
+      if (!report.firstAt || session.createdAt < report.firstAt) report.firstAt = session.createdAt;
+      if (!report.lastAt || session.updatedAt > report.lastAt) report.lastAt = session.updatedAt;
+      const before = this.#existing(userId, SESSION, session.externalId);
+      if (!before) report.added++;
+      else if (before.source_updated_at < session.updatedAt) report.updated++;
+      else report.unchanged++;
+    }
+    const changedMemories = data.memories.filter((memory) => {
+      const before = this.store.find(userId, MEMORY_FILE, memory.externalId);
+      return !before || before.source_updated_at < memory.updatedAt;
+    });
+    report.memoriesChanged = changedMemories.length;
+    if (params.dryRun) return report;
+
+    const importedAt = this.now().toISOString();
+    this.store.transaction(() => {
+      for (const session of data.sessions)
+        this.#write(userId, SESSION, session, params.model.trim(), importedAt, folderOf(session));
+    });
+    if (params.memories)
+      for (const memory of changedMemories) {
+        const before = this.store.find(userId, MEMORY_FILE, memory.externalId);
+        const text =
+          memory.text.length > MEMORY_TEXT_CHARS
+            ? `${memory.text.slice(0, MEMORY_TEXT_CHARS - 1)}…`
+            : memory.text;
+        const card = memories.retain(userId, text, memory.tags, {
+          title: memory.title,
+          ...(memory.kind ? { kind: memory.kind } : {}),
+          ...(before ? { replaces: before.target_id } : {}),
+          source: "claude-code",
+        });
+        this.store.put({
+          owner: userId,
+          source: MEMORY_FILE,
+          externalId: memory.externalId,
+          targetId: card.id,
+          sourceUpdatedAt: memory.updatedAt,
+          importedAt,
+          importedSeq: 0,
+        });
+      }
+    this.changed();
+    return report;
+  }
+
   /** The import record of a conversation whose chat still exists. */
-  #existing(userId: string, externalId: string): ImportRow | undefined {
-    const row = this.store.find(userId, CONVERSATION, externalId);
+  #existing(userId: string, source: string, externalId: string): ImportRow | undefined {
+    const row = this.store.find(userId, source, externalId);
     return row && this.db.getChat(row.target_id) ? row : undefined;
   }
 
-  #write(userId: string, conversation: ImportedConversation, model: string, importedAt: string): void {
-    const before = this.#existing(userId, conversation.externalId);
+  #write(
+    userId: string,
+    source: string,
+    conversation: ImportedConversation,
+    model: string,
+    importedAt: string,
+    cwd?: string,
+  ): void {
+    const before = this.#existing(userId, source, conversation.externalId);
     if (before && before.source_updated_at >= conversation.updatedAt) return;
     let chatId: string;
     const lastSeq = before ? (this.db.listChatMessages(before.target_id).at(-1)?.seq ?? 0) : 0;
@@ -287,6 +409,7 @@ export class ChatImports {
         title: conversation.title,
         ownerUserId: userId,
         model,
+        ...(cwd === undefined ? {} : { cwd }),
         createdAt: conversation.createdAt,
         updatedAt: conversation.updatedAt,
         inputTokens: 0,
@@ -307,7 +430,7 @@ export class ChatImports {
     }
     this.store.put({
       owner: userId,
-      source: CONVERSATION,
+      source,
       externalId: conversation.externalId,
       targetId: chatId,
       sourceUpdatedAt: conversation.updatedAt,
@@ -340,8 +463,9 @@ export class ChatImports {
 
   /** Where the chat came from, if it was imported. */
   imported(chatId: string): ChatImported | undefined {
-    const at = this.store.importedAt(chatId);
-    return at ? { source: "claude", at } : undefined;
+    const row = this.store.importedAt(chatId);
+    if (!row) return undefined;
+    return { source: row.source === SESSION ? "claude-code" : "claude", at: row.imported_at };
   }
 
   /** `userId`'s imported messages matching `query`, best first, one or more per chat. */

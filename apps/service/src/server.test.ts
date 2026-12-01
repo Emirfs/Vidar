@@ -1272,6 +1272,59 @@ test("a Claude export becomes the caller's chats: marked, searchable, recalled a
   client.close();
 });
 
+test("Claude Code's sessions and memory files on this computer become the owner's chats and cards", async () => {
+  const folder = join(dir, ".claude", "projects", "project");
+  mkdirSync(join(folder, "memory"), { recursive: true });
+  const entry = (uuid: string, parentUuid: string | null, role: "user" | "assistant", text: string) =>
+    JSON.stringify({
+      type: role,
+      uuid,
+      parentUuid,
+      cwd: dir,
+      timestamp: "2026-11-20T10:00:00Z",
+      message: { role, content: role === "user" ? text : [{ type: "text", text }] },
+    });
+  writeFileSync(
+    join(folder, "s1.jsonl"),
+    [
+      entry("u1", null, "user", "Why does the relay click?"),
+      entry("a1", "u1", "assistant", "GPIO4 floats."),
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(folder, "memory", "relay.md"),
+    "---\ndescription: Relay pin\n---\n\nThe relay is on GPIO4.\n",
+  );
+  const before = process.env.CLAUDE_CONFIG_DIR;
+  delete process.env.CLAUDE_CONFIG_DIR;
+  try {
+    const client = await connect();
+    client.send(hello);
+    const counted = await client.request({ type: "claude_code_import", dryRun: true, model: "fake/echo-1" });
+    expect(counted.claudeCodeImport).toMatchObject({ conversations: 1, added: 1, messages: 2, memories: 1 });
+    const done = await client.request({
+      type: "claude_code_import",
+      dryRun: false,
+      model: "fake/echo-1",
+      memories: true,
+    });
+    expect(done.claudeCodeImport?.added).toBe(1);
+    const state = await client.next(
+      "state",
+      (m) => m.state.chats.length === 1 && m.state.memories.length === 1,
+    );
+    expect(state.state.chats[0]).toMatchObject({
+      title: "Why does the relay click?",
+      imported: { source: "claude-code" },
+      forward: false,
+    });
+    expect(state.state.memories[0]).toMatchObject({ text: "The relay is on GPIO4.", source: "claude-code" });
+    client.close();
+  } finally {
+    if (before !== undefined) process.env.CLAUDE_CONFIG_DIR = before;
+  }
+});
+
 test("notes are the caller's own, saved by revision, pinned and deleted", async () => {
   const client = await connect();
   client.send(hello);

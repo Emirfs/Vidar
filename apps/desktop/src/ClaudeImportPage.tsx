@@ -2,9 +2,10 @@
  * Settings › Import (ADR 0025): bring your Claude conversations in. Pick (or drop on the window) the zip
  * claude.ai e-mails from Settings › Privacy › Export data; the page sends it to the service, shows what
  * it holds, and imports it once you agree. Imported chats are yours only, never sent to Telegram or
- * WhatsApp, and go on here with the model you choose.
+ * WhatsApp, and go on here with the model you choose. The computer's owner can also bring in Claude Code's
+ * sessions and memory files straight from this computer (ADR 0029, `ClaudeCodeImport`).
  */
-import type { ChatSearchHit, ClaudeImportReport } from "@cockpit/protocol";
+import type { ChatSearchHit, ClaudeCodeImportReport, ClaudeImportReport } from "@cockpit/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import { takeClaudeExports, uploadExport } from "./claudeImport.ts";
@@ -28,7 +29,7 @@ const day = (iso: string | undefined) =>
   iso ? new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" }) : "";
 
 export function ClaudeImportPage() {
-  const { request, models } = useStore();
+  const { request, models, workspace } = useStore();
   const { open } = useNav();
   const [step, setStep] = useState<Step>({ kind: "idle" });
   const [model, setModel] = useState(() => {
@@ -196,6 +197,8 @@ export function ClaudeImportPage() {
         </div>
       )}
 
+      {workspace?.team.me.role === "owner" && <ClaudeCodeImport model={model} setModel={setModel} />}
+
       <h3 className="panel-subtitle">{t("Search imported conversations")}</h3>
       <form
         className="row-actions"
@@ -236,6 +239,196 @@ export function ClaudeImportPage() {
         </ul>
       )}
     </section>
+  );
+}
+
+type CodeStep =
+  | { kind: "idle" }
+  | { kind: "reading" }
+  | { kind: "counted"; report: ClaudeCodeImportReport }
+  | { kind: "importing" }
+  | { kind: "done"; report: ClaudeCodeImportReport; memories: boolean }
+  | { kind: "failed"; error: string };
+
+/**
+ * Claude Code on this computer (ADR 0029): the service reads `~/.claude` itself, so nothing is picked or
+ * sent. Its sessions become chats in the folders they worked in, its memory files memory cards.
+ */
+function ClaudeCodeImport({ model, setModel }: { model: string; setModel: (model: string) => void }) {
+  const { request, models } = useStore();
+  const [step, setStep] = useState<CodeStep>({ kind: "idle" });
+  const [memories, setMemories] = useState(true);
+
+  const look = async () => {
+    setStep({ kind: "reading" });
+    const ack = await request({ type: "claude_code_import", dryRun: true, model });
+    if (ack.ok && ack.claudeCodeImport) setStep({ kind: "counted", report: ack.claudeCodeImport });
+    else setStep({ kind: "failed", error: ack.error ?? t("The request failed.") });
+  };
+
+  const bringIn = async () => {
+    setStep({ kind: "importing" });
+    const ack = await request({ type: "claude_code_import", dryRun: false, model, memories });
+    if (ack.ok && ack.claudeCodeImport) setStep({ kind: "done", report: ack.claudeCodeImport, memories });
+    else setStep({ kind: "failed", error: ack.error ?? t("The request failed.") });
+  };
+
+  const busy = step.kind === "reading" || step.kind === "importing";
+  const counted = step.kind === "counted" ? step.report : undefined;
+  const nothingNew =
+    counted !== undefined && counted.added + counted.updated === 0 && counted.memoriesChanged === 0;
+
+  return (
+    <>
+      <h3 className="panel-subtitle">{t("Claude Code on this computer")}</h3>
+      <p className="muted">
+        {t(
+          "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the cockpit service reads the folder itself. Each session becomes a chat in the folder it worked in; reading again later only brings what changed.",
+        )}
+      </p>
+      {(step.kind === "idle" || step.kind === "failed" || step.kind === "done") && (
+        <div className="row-actions">
+          <button type="button" className="button button-secondary" onClick={() => void look()}>
+            {step.kind === "done" ? t("Look again") : t("Look at Claude Code's sessions")}
+          </button>
+        </div>
+      )}
+      {step.kind === "reading" && <p role="status">{t("Reading Claude Code's folder…")}</p>}
+      {step.kind === "importing" && <p role="status">{t("Importing Claude Code's sessions…")}</p>}
+      {step.kind === "failed" && (
+        <p className="inline-error" role="alert">
+          {step.error}
+        </p>
+      )}
+      {counted && (
+        <div className="claude-import-summary">
+          <CodeReportLines report={counted} />
+          {nothingNew ? (
+            <>
+              <p>{t("Everything Claude Code keeps is already here.")}</p>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => setStep({ kind: "idle" })}
+                >
+                  {t("Close")}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <label className="field">
+                <span className="field-label">{t("Go on with")}</span>
+                <select value={model} disabled={busy} onChange={(event) => setModel(event.target.value)}>
+                  {!models.some((m) => m.ref === model) && <option value={model}>{model}</option>}
+                  {models.map((m) => (
+                    <option key={m.ref} value={m.ref}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {counted.memoriesChanged > 0 && (
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={memories}
+                    onChange={(event) => setMemories(event.target.checked)}
+                  />
+                  {plural(
+                    counted.memoriesChanged,
+                    "Also keep Claude Code's memory as a memory card",
+                    "Also keep Claude Code's {count} memories as memory cards",
+                  )}
+                </label>
+              )}
+              <div className="row-actions">
+                <button type="button" className="button" onClick={() => void bringIn()}>
+                  {counted.added + counted.updated > 0
+                    ? plural(
+                        counted.added + counted.updated,
+                        "Import {count} session",
+                        "Import {count} sessions",
+                      )
+                    : t("Import the memories")}
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => setStep({ kind: "idle" })}
+                >
+                  {t("Cancel")}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {step.kind === "done" && (
+        <div className="claude-import-summary" role="status">
+          <p>
+            {plural(
+              step.report.added + step.report.updated,
+              "{count} session imported. It is in your conversations, by its date in Claude Code.",
+              "{count} sessions imported. They are in your conversations, by their dates in Claude Code.",
+            )}
+            {step.memories && step.report.memoriesChanged > 0
+              ? ` ${plural(
+                  step.report.memoriesChanged,
+                  "{count} memory card kept.",
+                  "{count} memory cards kept.",
+                )}`
+              : ""}
+          </p>
+          <CodeReportLines report={step.report} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** What Claude Code's folder holds or what reading it did, in a few lines. */
+function CodeReportLines({ report }: { report: ClaudeCodeImportReport }) {
+  const lines = [
+    plural(report.conversations, "{count} session", "{count} sessions") +
+      (report.firstAt ? ` (${day(report.firstAt)} – ${day(report.lastAt)})` : ""),
+    report.folders > 0 ? plural(report.folders, "in {count} folder", "in {count} folders") : "",
+    report.added > 0 ? plural(report.added, "{count} new", "{count} new") : "",
+    report.updated > 0
+      ? plural(report.updated, "{count} with newer messages", "{count} with newer messages")
+      : "",
+    report.unchanged > 0 ? plural(report.unchanged, "{count} already here", "{count} already here") : "",
+    plural(report.messages, "{count} message", "{count} messages"),
+    report.toolCalls > 0 ? plural(report.toolCalls, "{count} tool call", "{count} tool calls") : "",
+    report.memories > 0
+      ? plural(report.memories, "{count} memory file", "{count} memory files") +
+        (report.memoriesChanged < report.memories
+          ? ` (${plural(report.memoriesChanged, "{count} new or changed", "{count} new or changed")})`
+          : "")
+      : "",
+    report.empty > 0
+      ? plural(report.empty, "{count} empty session left out", "{count} empty sessions left out")
+      : "",
+  ].filter(Boolean);
+  return (
+    <>
+      <ul className="claude-import-report">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+      {report.problems.length > 0 && (
+        <details>
+          <summary>{plural(report.problems.length, "{count} problem", "{count} problems")}</summary>
+          <ul>
+            {report.problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
   );
 }
 

@@ -53,7 +53,12 @@ import {
   type TaskRun,
   WorkOrder,
 } from "@cockpit/protocol";
-import { IMPORTS_MIGRATION, type ImportStore, importStore } from "./chat-imports.ts";
+import {
+  CLAUDE_CODE_IMPORTS_MIGRATION,
+  IMPORTS_MIGRATION,
+  type ImportStore,
+  importStore,
+} from "./chat-imports.ts";
 import {
   DESIGN_COMMENTS_MIGRATION,
   DESIGN_KIND_MIGRATION,
@@ -541,6 +546,8 @@ export const MIGRATIONS: readonly string[] = [
    CREATE INDEX memory_changes_by_user ON memory_changes (user_id, at);`,
   // 43: recorded flows of the preview pane, per conversation (ADR 0026, beyond the phases).
   UI_FLOWS_MIGRATION,
+  // 44: chats made from Claude Code's sessions (ADR 0029) are forgotten with their chat, as claude.ai ones.
+  CLAUDE_CODE_IMPORTS_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */

@@ -13,9 +13,9 @@ export const IMPORT_MAX_BYTES = 512 * 1024 * 1024;
 /** Characters a search answer quotes around each match. */
 export const CHAT_HIT_CHARS = 600;
 
-/** Where an imported chat came from, and when it was brought in. */
+/** Where an imported chat came from (a claude.ai export, or Claude Code on this computer), and when. */
 export const ChatImported = z.object({
-  source: z.literal("claude"),
+  source: z.enum(["claude", "claude-code"]),
   at: z.iso.datetime(),
 });
 export type ChatImported = z.infer<typeof ChatImported>;
@@ -44,6 +44,31 @@ export const ClaudeImportReport = z.object({
   problems: z.array(z.string()).max(20),
 });
 export type ClaudeImportReport = z.infer<typeof ClaudeImportReport>;
+
+/**
+ * What Claude Code keeps on the service's computer (ADR 0029): its sessions and its agent's memory files,
+ * counted (`dryRun`) or as brought in.
+ */
+export const ClaudeCodeImportReport = z.object({
+  /** Sessions with at least one message. */
+  conversations: z.number().int().nonnegative(),
+  added: z.number().int().nonnegative(),
+  updated: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+  /** Sessions without a message, left out. */
+  empty: z.number().int().nonnegative(),
+  messages: z.number().int().nonnegative(),
+  toolCalls: z.number().int().nonnegative(),
+  /** Folders the sessions worked in. */
+  folders: z.number().int().nonnegative(),
+  /** Memory files, and of those new or changed since the last import. */
+  memories: z.number().int().nonnegative(),
+  memoriesChanged: z.number().int().nonnegative(),
+  firstAt: z.iso.datetime().optional(),
+  lastAt: z.iso.datetime().optional(),
+  problems: z.array(z.string()).max(20),
+});
+export type ClaudeCodeImportReport = z.infer<typeof ClaudeCodeImportReport>;
 
 /** A message of the caller's imported chats that matches a search. */
 export const ChatSearchHit = z.object({
@@ -78,6 +103,16 @@ export const IMPORT_REQUESTS = {
     dryRun: z.boolean(),
     model: z.string().min(1).max(200),
     projects: z.boolean().optional(),
+  },
+  /**
+   * Reads Claude Code's folder on the service's computer (`~/.claude`): with `dryRun` only counts, else
+   * brings its sessions in as the owner's chats (continued with `model`, in the session's folder) and, with
+   * `memories`, its agent's memory files as memory cards. Answered with `claudeCodeImport`.
+   */
+  claude_code_import: {
+    dryRun: z.boolean(),
+    model: z.string().min(1).max(200),
+    memories: z.boolean().optional(),
   },
   /** The caller's imported chats whose messages match `query`, best first (`chatHits`). */
   chat_search: { query: z.string().trim().min(2).max(200) },

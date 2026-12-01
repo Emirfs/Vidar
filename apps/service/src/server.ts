@@ -2202,6 +2202,20 @@ export function startService({
             ...(request.projects === undefined ? {} : { projects: request.projects }),
           }),
         };
+      case "claude_code_import":
+        return {
+          claudeCodeImport: chatImports.claudeCode(
+            actor.userId,
+            {
+              dryRun: request.dryRun,
+              model: request.model,
+              ...(request.memories === undefined ? {} : { memories: request.memories }),
+            },
+            // Claude Code honours CLAUDE_CONFIG_DIR in place of ~/.claude.
+            process.env.CLAUDE_CONFIG_DIR || join(homeDir, ".claude"),
+            memories,
+          ),
+        };
       case "chat_search":
         return { chatHits: chatImports.search(actor.userId, request.query, 30) };
       case "chat_rename":

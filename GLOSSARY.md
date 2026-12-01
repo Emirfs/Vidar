@@ -672,7 +672,7 @@ A page reached from the sidebar or Ctrl+K (Inbox, Board, Designs, Bots…), with
 _Avoid_: section, screen, module
 
 **Imported chat**:
-A chat brought in from Claude's data export (ADR 0025), with its messages at Claude's dates; it is the importer's own and goes on in cockpit like any chat.
+A chat brought in from Claude's data export (ADR 0025) or from a Claude Code session on this computer (ADR 0029), with its messages at their original dates; it is the importer's own and goes on in cockpit like any chat.
 _Avoid_: archive, synced chat, Claude chat (a chat with a Claude model made in cockpit)
 
 **Claude export**:

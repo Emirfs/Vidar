@@ -224,8 +224,15 @@ function ChatListItem({
         {chat.status !== "idle" && <StatusMark status={chat.status} />}
         <span className="chat-item-title">{chat.title}</span>
         {chat.imported && (
-          <span className="chat-item-tag" title={t("Imported from Claude")}>
-            Claude
+          <span
+            className="chat-item-tag"
+            title={
+              chat.imported.source === "claude-code"
+                ? t("Imported from Claude Code")
+                : t("Imported from Claude")
+            }
+          >
+            {chat.imported.source === "claude-code" ? "Claude Code" : "Claude"}
           </span>
         )}
         {unseen && <span className="unseen-dot" title={t("New since you last looked")} />}
@@ -512,10 +519,15 @@ function ImportedNote({ chat }: { chat: ChatSummary }) {
     new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
   return (
     <li className="chat-imported" role="note">
-      {t(
-        "Imported from Claude on {date}. The earlier answers are Claude's; what you send now goes to {model}. Files you uploaded to Claude are not in its export.",
-        { date: day(chat.imported?.at ?? chat.createdAt), model: chat.model },
-      )}
+      {chat.imported?.source === "claude-code"
+        ? t(
+            "Imported from Claude Code on {date}. The earlier answers and tool calls are Claude Code's; what you send now goes to {model}, in the same folder.",
+            { date: day(chat.imported.at), model: chat.model },
+          )
+        : t(
+            "Imported from Claude on {date}. The earlier answers are Claude's; what you send now goes to {model}. Files you uploaded to Claude are not in its export.",
+            { date: day(chat.imported?.at ?? chat.createdAt), model: chat.model },
+          )}
     </li>
   );
 }

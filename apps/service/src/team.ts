@@ -123,6 +123,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // A Claude export becomes the caller's own chats (ADR 0025); search reads only their own.
   import_upload: "member",
   claude_import: "member",
+  // Claude Code's folder is the service computer's own: only its owner's (ADR 0029).
+  claude_code_import: "owner",
   chat_search: "read",
   memory_list: "read",
   memory_save: "member",

@@ -53,4 +53,40 @@ export const IMPORTS: Readonly<Record<string, string>> = {
   "Imported from Claude on {date}. The earlier answers are Claude's; what you send now goes to {model}. Files you uploaded to Claude are not in its export.":
     "{date} tarihinde Claude'dan içe aktarıldı. Önceki yanıtlar Claude'a ait; bundan sonra yazdıklarınız {model} modeline gider. Claude'a yüklediğiniz dosyalar dışa aktarmada yer almıyor.",
   "Drop your Claude export to import it": "İçe aktarmak için Claude dışa aktarmanızı bırakın",
+
+  "Imported from Claude Code": "Claude Code'dan içe aktarıldı",
+  "Imported from Claude Code on {date}. The earlier answers and tool calls are Claude Code's; what you send now goes to {model}, in the same folder.":
+    "{date} tarihinde Claude Code'dan içe aktarıldı. Önceki yanıtlar ve araç çağrıları Claude Code'a ait; bundan sonra yazdıklarınız aynı klasörde {model} modeline gider.",
+  "Claude Code on this computer": "Bu bilgisayardaki Claude Code",
+  "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the cockpit service reads the folder itself. Each session becomes a chat in the folder it worked in; reading again later only brings what changed.":
+    "Claude Code'un .claude klasörünüzde tuttuğu oturumları ve ajanının yazdığı hafızaları getirin. Dışa aktarma gerekmez: cockpit servisi klasörü kendisi okur. Her oturum, çalıştığı klasörde bir sohbet olur; daha sonra yeniden okumak yalnızca değişenleri getirir.",
+  "Look at Claude Code's sessions": "Claude Code oturumlarına bak",
+  "Look again": "Yeniden bak",
+  "Reading Claude Code's folder…": "Claude Code klasörü okunuyor…",
+  "Importing Claude Code's sessions…": "Claude Code oturumları içe aktarılıyor…",
+  "Everything Claude Code keeps is already here.": "Claude Code'un tuttuğu her şey zaten burada.",
+  "Also keep Claude Code's memory as a memory card":
+    "Claude Code'un hafızasını da bir hafıza kartı olarak sakla",
+  "Also keep Claude Code's {count} memories as memory cards":
+    "Claude Code'un {count} hafızasını da hafıza kartları olarak sakla",
+  "Import {count} session": "{count} oturumu içe aktar",
+  "Import {count} sessions": "{count} oturumu içe aktar",
+  "Import the memories": "Hafızaları içe aktar",
+  "{count} session imported. It is in your conversations, by its date in Claude Code.":
+    "{count} oturum içe aktarıldı. Sohbetleriniz arasında, Claude Code'daki tarihiyle duruyor.",
+  "{count} sessions imported. They are in your conversations, by their dates in Claude Code.":
+    "{count} oturum içe aktarıldı. Sohbetleriniz arasında, Claude Code'daki tarihleriyle duruyor.",
+  "{count} memory card kept.": "{count} hafıza kartı saklandı.",
+  "{count} memory cards kept.": "{count} hafıza kartı saklandı.",
+  "{count} session": "{count} oturum",
+  "{count} sessions": "{count} oturum",
+  "in {count} folder": "{count} klasörde",
+  "in {count} folders": "{count} klasörde",
+  "{count} tool call": "{count} araç çağrısı",
+  "{count} tool calls": "{count} araç çağrısı",
+  "{count} memory file": "{count} hafıza dosyası",
+  "{count} memory files": "{count} hafıza dosyası",
+  "{count} new or changed": "{count} yeni ya da değişmiş",
+  "{count} empty session left out": "{count} boş oturum atlandı",
+  "{count} empty sessions left out": "{count} boş oturum atlandı",
 };

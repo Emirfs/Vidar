@@ -44,7 +44,7 @@ export function similarity(a: Set<string>, b: Set<string>): number {
 }
 
 /** What `MemoryEntry` allows: a card past these would be stored but never read back. */
-const MEMORY_TEXT_CHARS = 4_000;
+export const MEMORY_TEXT_CHARS = 4_000;
 const MEMORY_TAGS = 20;
 
 /** Short lowercase words: spaces become dashes, anything but letters, digits and dashes is dropped. */
