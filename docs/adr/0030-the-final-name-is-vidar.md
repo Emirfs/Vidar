@@ -38,10 +38,12 @@ Everything that carried the codename, in one commit (packages and every client m
 The rename moves or reads what exists instead of starting over. Each step runs on its own, once, and never
 deletes data it has not first put in its new place.
 
-- **Data folder and database** (`prepareDataDir`, `apps/service/src/paths.ts`): on start, when only the old
-  folder exists it is renamed; `cockpit.db` and its `-wal`/`-shm` files become `vidar.db`. When Windows
-  refuses the move because the old sign-in launcher holds `service.log` open, the service keeps using the
-  old folder and says so; it moves after `bun run service:autostart install`.
+- **Data folder and database** (`prepareDataDir`, `apps/service/src/paths.ts`): on start, while the new
+  folder holds no `vidar.db`, everything in the old folder moves into it entry by entry; the new folder may
+  exist already, because the desktop installer puts the app in the same per-user folder. The old installer's
+  `cockpit-desktop.exe` and `uninstall.exe` stay behind so the old app can still be uninstalled. The
+  database moves first; if it cannot, the service keeps the old folder and says so. `cockpit.db` and its
+  `-wal`/`-shm` files become `vidar.db`.
 - **Settings**: every `VIDAR_*` variable falls back to its `COCKPIT_*` name (`setting`).
 - **Secrets** (`migratingSecretStore`, `packages/llm/src/secrets.ts`): a secret found only under the old
   service is written under `vidar` on first read, then removed from the old one; a delete clears both.

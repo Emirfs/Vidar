@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -28,25 +28,47 @@ export function dataDir(): string {
 }
 
 /**
- * Makes the data folder ready and returns it with the database path. A data folder from the `cockpit` days
- * is moved to the new place when the new one does not exist yet, and `cockpit.db` (with its WAL and shared
- * memory files) is renamed to `vidar.db`. Nothing is copied and nothing is deleted.
+ * The old desktop installer's own files, which shared the per-user folder with the data. They stay where
+ * they are so the old uninstaller still works.
+ */
+const INSTALLER_FILES = new Set(["cockpit-desktop.exe", "uninstall.exe"]);
+
+/**
+ * Makes the data folder ready and returns it with the database path. While the new folder holds no
+ * `vidar.db`, everything in a data folder from the `cockpit` days is moved into it (the new folder may
+ * already exist: the desktop installer puts the app in the same per-user folder), and `cockpit.db` (with its
+ * WAL and shared memory files) is renamed to `vidar.db`. Nothing is copied and nothing is deleted; an entry
+ * already in the new folder is left where it was.
  */
 export function prepareDataDir(): { dir: string; db: string; moved: string[] } {
   const moved: string[] = [];
   let dir = dataDir();
   const legacyDir = appDataDir(LEGACY);
-  if (!setting("DATA_DIR") && !existsSync(dir) && existsSync(legacyDir)) {
+  if (!setting("DATA_DIR") && existsSync(legacyDir) && !existsSync(join(dir, "vidar.db"))) {
+    mkdirSync(dir, { recursive: true });
+    const names = readdirSync(legacyDir).filter((name) => !INSTALLER_FILES.has(name.toLowerCase()));
+    // The database first: when it cannot move, the old folder stays in use and nothing else moves.
+    const database = names.filter((name) => name.startsWith(`${LEGACY}.db`));
     try {
-      renameSync(legacyDir, dir);
+      for (const name of database)
+        if (!existsSync(join(dir, name))) renameSync(join(legacyDir, name), join(dir, name));
+      for (const name of names.filter((name) => !database.includes(name))) {
+        if (existsSync(join(dir, name))) continue;
+        try {
+          renameSync(join(legacyDir, name), join(dir, name));
+        } catch {
+          // A file held open (the old launcher's `service.log`) stays behind; it is not needed.
+        }
+      }
       moved.push(`${legacyDir} → ${dir}`);
+      try {
+        rmdirSync(legacyDir);
+      } catch {
+        // Not empty: the old app's files, or something that could not move.
+      }
     } catch (error) {
-      // The old sign-in launcher holds `service.log` in the old folder open while the service starts, so
-      // Windows refuses the move. Keep using the old folder; it moves once the launcher is reinstalled.
       dir = legacyDir;
-      moved.push(
-        `kept ${legacyDir}: it could not be moved (${(error as Error).message}). Run \`bun run service:autostart install\` once.`,
-      );
+      moved.push(`kept ${legacyDir}: its database could not be moved (${(error as Error).message}).`);
     }
   }
   mkdirSync(dir, { recursive: true });

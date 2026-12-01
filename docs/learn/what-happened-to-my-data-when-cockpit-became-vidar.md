@@ -11,16 +11,17 @@ each of those places learned to find the old thing and carry it over once.
 const { dir: dataDir, db: dbPath, moved } = prepareDataDir();
 ```
 
-`prepareDataDir` (`apps/service/src/paths.ts`) looks for the new data folder (`%LOCALAPPDATA%\vidar` on
-Windows). If it is not there but the old `cockpit` folder is, it renames the folder, then renames
-`cockpit.db` to `vidar.db` (with the `-wal` and `-shm` files SQLite keeps beside it). A rename is not a copy:
-there is still one database, now under the new name. The log line `moved from the cockpit days: …` says what
-happened.
+`prepareDataDir` (`apps/service/src/paths.ts`) looks in the new data folder (`%LOCALAPPDATA%\vidar` on
+Windows) for `vidar.db`. If it is not there but the old `cockpit` folder is, it moves the old folder's
+contents in, one entry at a time, then renames `cockpit.db` to `vidar.db` (with the `-wal` and `-shm` files
+SQLite keeps beside it). A move is not a copy: there is still one database, now under the new name. The log
+line `moved from the cockpit days: …` says what happened.
 
-One case cannot move at once: the old Windows sign-in launcher writes the service's output into
-`service.log` in the old folder, so the file is open while the service starts and Windows refuses to rename
-the folder. Then the service keeps the old folder and asks you to run `bun run service:autostart install`;
-the next start moves it.
+Why one entry at a time: on Windows the desktop installer puts the app in the same per-user folder, so
+`%LOCALAPPDATA%\Vidar` may already exist (with the new app in it) before the service ever starts. The old
+app's `cockpit-desktop.exe` and `uninstall.exe` are left in the old folder, so the old app can still be
+uninstalled. The database moves first; if Windows refuses (a file held open), the service keeps using the
+old folder rather than start with an empty one.
 
 ## Inside the database
 

@@ -48,13 +48,35 @@ test("the data folder and database from the cockpit days move to their new names
   expect(prepareDataDir().moved).toEqual([]);
 });
 
-test("a new data folder is left alone even when an old one is still there", () => {
+test("a new data folder that already has its database is left alone even when an old one is still there", () => {
   mkdirSync(join(appData(), "cockpit"), { recursive: true });
+  writeFileSync(join(appData(), "cockpit", "cockpit.db"), "old");
   mkdirSync(join(appData(), "vidar"), { recursive: true });
+  writeFileSync(join(appData(), "vidar", "vidar.db"), "new");
   const { dir, moved } = prepareDataDir();
   expect(dir).toBe(join(appData(), "vidar"));
   expect(moved).toEqual([]);
-  expect(existsSync(join(appData(), "cockpit"))).toBe(true);
+  expect(readFileSync(join(dir, "vidar.db"), "utf8")).toBe("new");
+  expect(existsSync(join(appData(), "cockpit", "cockpit.db"))).toBe(true);
+});
+
+test("data moves into a new folder the installer already made, and the old app's files stay behind", () => {
+  const legacy = join(appData(), "cockpit");
+  const fresh = join(appData(), "vidar");
+  mkdirSync(join(legacy, "bots"), { recursive: true });
+  writeFileSync(join(legacy, "cockpit.db"), "db");
+  writeFileSync(join(legacy, "cockpit-desktop.exe"), "old app");
+  writeFileSync(join(legacy, "uninstall.exe"), "old uninstaller");
+  mkdirSync(fresh, { recursive: true });
+  writeFileSync(join(fresh, "vidar-desktop.exe"), "new app");
+
+  const { dir, db } = prepareDataDir();
+  expect(dir).toBe(fresh);
+  expect(readFileSync(db, "utf8")).toBe("db");
+  expect(existsSync(join(fresh, "bots"))).toBe(true);
+  expect(readFileSync(join(fresh, "vidar-desktop.exe"), "utf8")).toBe("new app");
+  expect(existsSync(join(fresh, "cockpit-desktop.exe"))).toBe(false);
+  expect(readFileSync(join(legacy, "uninstall.exe"), "utf8")).toBe("old uninstaller");
 });
 
 test("VIDAR_ settings win and the old COCKPIT_ names still work", () => {
