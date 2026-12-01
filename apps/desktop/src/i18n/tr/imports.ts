@@ -89,4 +89,8 @@ export const IMPORTS: Readonly<Record<string, string>> = {
   "{count} new or changed": "{count} yeni ya da değişmiş",
   "{count} empty session left out": "{count} boş oturum atlandı",
   "{count} empty sessions left out": "{count} boş oturum atlandı",
+  "Follow Claude Code live: new sessions, messages and memories come in by themselves":
+    "Claude Code'u canlı takip et: yeni oturumlar, mesajlar ve hafızalar kendiliğinden gelsin",
+  "Followed live. Chats from Claude Code go on here with {model}.":
+    "Canlı takip ediliyor. Claude Code'dan gelen sohbetler burada {model} ile sürer.",
 };

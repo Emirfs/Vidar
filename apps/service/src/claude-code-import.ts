@@ -214,10 +214,9 @@ export function readSession(externalId: string, text: string): ImportedSession |
       for (const block of list(message.content)) {
         if (!isObject(block)) continue;
         if (block.type === "text" && str(block.text).trim()) {
-          // Claude Code writes one entry per block: an answer's paragraphs join into one message.
-          const last = session.messages.at(-1);
-          if (last?.role === "assistant") last.text = `${last.text}\n\n${str(block.text).trim()}`;
-          else push({ at, role: "assistant", text: str(block.text).trim() });
+          // One message per block, as Claude Code writes them: rows never change once written, so a session
+          // followed live only ever gains rows at its end.
+          push({ at, role: "assistant", text: str(block.text).trim() });
         } else if (block.type === "thinking" && str(block.thinking).trim()) {
           event(at, { kind: "thinking", text: str(block.thinking).trim() });
         } else if (block.type === "tool_use" && str(block.id)) {

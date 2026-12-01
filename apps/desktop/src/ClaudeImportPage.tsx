@@ -286,6 +286,7 @@ function ClaudeCodeImport({ model, setModel }: { model: string; setModel: (model
           "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the cockpit service reads the folder itself. Each session becomes a chat in the folder it worked in; reading again later only brings what changed.",
         )}
       </p>
+      <FollowLive model={model} />
       {(step.kind === "idle" || step.kind === "failed" || step.kind === "done") && (
         <div className="row-actions">
           <button type="button" className="button button-secondary" onClick={() => void look()}>
@@ -383,6 +384,49 @@ function ClaudeCodeImport({ model, setModel }: { model: string; setModel: (model
           </p>
           <CodeReportLines report={step.report} />
         </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * The owner's switch for following Claude Code live (ADR 0029 §4): the service watches the folder, so new
+ * sessions appear in the list and an open one shows Claude Code's messages as they are written.
+ */
+function FollowLive({ model }: { model: string }) {
+  const { request, workspace } = useStore();
+  const sync = workspace?.claudeCodeSync;
+  const [error, setError] = useState<string>();
+  const set = async (on: boolean) => {
+    setError(undefined);
+    const ack = await request({
+      type: "claude_code_sync",
+      on,
+      // A switch turned on keeps the model it was turned on with; the picker above changes it.
+      model: sync?.on && sync.model ? sync.model : model,
+      memories: sync?.memories ?? true,
+    });
+    if (!ack.ok) setError(ack.error ?? t("The request failed."));
+  };
+  return (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={sync?.on ?? false}
+          onChange={(event) => void set(event.target.checked)}
+        />
+        {t("Follow Claude Code live: new sessions, messages and memories come in by themselves")}
+      </label>
+      {sync?.on && (
+        <p className="muted">
+          {t("Followed live. Chats from Claude Code go on here with {model}.", { model: sync.model })}
+        </p>
+      )}
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
       )}
     </>
   );

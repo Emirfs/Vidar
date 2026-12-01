@@ -10,6 +10,7 @@ import type { Database } from "bun:sqlite";
 import {
   CHAT_HIT_CHARS,
   type ChatImported,
+  type ChatMessage,
   type ChatSearchHit,
   type ClaudeCodeImportReport,
   type ClaudeImportReport,
@@ -17,7 +18,7 @@ import {
   NOTE_TEXT_CHARS,
   NOTE_TITLE_CHARS,
 } from "@cockpit/protocol";
-import { type ImportedSession, readClaudeCode } from "./claude-code-import.ts";
+import { type ImportedMemory, type ImportedSession, readClaudeCode } from "./claude-code-import.ts";
 import { type ImportedConversation, type ImportedProject, readClaudeExport } from "./claude-export.ts";
 import type { ChatMessageRow, ServiceDatabase } from "./db.ts";
 import { searchQuery } from "./designs.ts";
@@ -198,6 +199,8 @@ export function projectNote(project: ImportedProject): { title: string; text: st
  */
 export class ChatImports {
   readonly #uploads = new Map<string, Upload>();
+  /** A message added to a chat already shown, for open threads to show at once (a session followed live). */
+  onMessage?: (chatId: string, message: ChatMessage) => void;
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -350,31 +353,95 @@ export class ChatImports {
       for (const session of data.sessions)
         this.#write(userId, SESSION, session, params.model.trim(), importedAt, folderOf(session));
     });
-    if (params.memories)
-      for (const memory of changedMemories) {
-        const before = this.store.find(userId, MEMORY_FILE, memory.externalId);
-        const text =
-          memory.text.length > MEMORY_TEXT_CHARS
-            ? `${memory.text.slice(0, MEMORY_TEXT_CHARS - 1)}…`
-            : memory.text;
-        const card = memories.retain(userId, text, memory.tags, {
-          title: memory.title,
-          ...(memory.kind ? { kind: memory.kind } : {}),
-          ...(before ? { replaces: before.target_id } : {}),
-          source: "claude-code",
-        });
-        this.store.put({
-          owner: userId,
-          source: MEMORY_FILE,
-          externalId: memory.externalId,
-          targetId: card.id,
-          sourceUpdatedAt: memory.updatedAt,
-          importedAt,
-          importedSeq: 0,
-        });
-      }
-    this.changed();
+    const wrote = report.added + report.updated > 0;
+    if (params.memories) this.#memories(userId, changedMemories, memories, importedAt);
+    if (wrote || (params.memories && changedMemories.length > 0)) this.changed();
     return report;
+  }
+
+  /**
+   * One Claude Code session read again while it goes on (ADR 0029). When its chat still holds exactly what
+   * was imported and the session only gained messages at its end, those are appended and shown in open
+   * threads at once; otherwise it is written as an import would. Answers whether anything changed.
+   */
+  followSession(userId: string, session: ImportedSession, model: string): boolean {
+    const before = this.#existing(userId, SESSION, session.externalId);
+    if (before && before.source_updated_at >= session.updatedAt) return false;
+    const importedAt = this.now().toISOString();
+    const stored = before ? this.db.listChatMessages(before.target_id) : [];
+    const extends_ =
+      before !== undefined &&
+      (stored.at(-1)?.seq ?? 0) === before.imported_seq &&
+      stored.length <= session.messages.length &&
+      stored.every((row, index) => {
+        const message = session.messages[index];
+        return message?.role === row.role && message.text === row.text && message.at === row.at;
+      });
+    if (!before || !extends_) {
+      this.store.transaction(() =>
+        this.#write(userId, SESSION, session, model, importedAt, folderOf(session)),
+      );
+      this.changed();
+      return true;
+    }
+    const chatId = before.target_id;
+    const added: ChatMessageRow[] = [];
+    this.store.transaction(() => {
+      let seq = stored.length;
+      for (const message of session.messages.slice(stored.length)) {
+        const row: ChatMessageRow = { seq: ++seq, at: message.at, role: message.role, text: message.text };
+        if (message.event) row.event = message.event;
+        this.db.appendChatMessage(chatId, row);
+        if ((message.role === "user" || message.role === "assistant") && message.text.trim())
+          this.store.index(chatId, seq, message.role, session.title, message.text);
+        added.push(row);
+      }
+      const chat = this.db.getChat(chatId);
+      if (chat) this.db.updateChat({ ...chat, title: session.title, updatedAt: session.updatedAt });
+      this.store.put({
+        owner: userId,
+        source: SESSION,
+        externalId: session.externalId,
+        targetId: chatId,
+        sourceUpdatedAt: session.updatedAt,
+        importedAt,
+        importedSeq: seq,
+      });
+    });
+    for (const row of added) this.onMessage?.(chatId, row as ChatMessage);
+    this.changed();
+    return true;
+  }
+
+  /** Memory files new or changed since they were last read, as cards; a changed file's card replaces its old one. */
+  #memories(
+    userId: string,
+    changed: readonly ImportedMemory[],
+    memories: Pick<Memories, "retain">,
+    importedAt: string,
+  ): void {
+    for (const memory of changed) {
+      const before = this.store.find(userId, MEMORY_FILE, memory.externalId);
+      const text =
+        memory.text.length > MEMORY_TEXT_CHARS
+          ? `${memory.text.slice(0, MEMORY_TEXT_CHARS - 1)}…`
+          : memory.text;
+      const card = memories.retain(userId, text, memory.tags, {
+        title: memory.title,
+        ...(memory.kind ? { kind: memory.kind } : {}),
+        ...(before ? { replaces: before.target_id } : {}),
+        source: "claude-code",
+      });
+      this.store.put({
+        owner: userId,
+        source: MEMORY_FILE,
+        externalId: memory.externalId,
+        targetId: card.id,
+        sourceUpdatedAt: memory.updatedAt,
+        importedAt,
+        importedSeq: 0,
+      });
+    }
   }
 
   /** The import record of a conversation whose chat still exists. */

@@ -27,6 +27,13 @@ there are, and how many are new or changed. Importing writes each session as a c
 WhatsApp, working in the session's folder. The `imports` table remembers each session and each memory file,
 so the next read only writes what changed; a changed memory file's new card replaces the old one.
 
+**Following them live.** With "Follow Claude Code live" on, the service does all this by itself
+(`ClaudeCodeSync` in `claude-code-sync.ts`). It watches the `projects` folder; when Claude Code writes to a
+session file and then pauses for under a second, the file is read again. Claude Code only adds lines, so
+the session only gains messages at its end: `ChatImports.followSession` appends just those to the chat and
+sends each one to open windows, the way a cockpit answer arrives. A full read every ten minutes catches
+anything the watcher missed.
+
 **Using them.** They are imported chats like those from claude.ai: a "Claude Code" tag, a line on top,
 search and `/recall`. Writing in one goes on with the chosen model in the same folder; its cards reach the
 agent through memory recall.

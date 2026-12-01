@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { OWNER_USER_ID } from "@cockpit/protocol";
 import { ChatImports } from "./chat-imports.ts";
 import { frontMatter, promptText, readClaudeCode, readSession } from "./claude-code-import.ts";
+import { ClaudeCodeSync } from "./claude-code-sync.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { Memories } from "./memory.ts";
 
@@ -135,7 +136,7 @@ test("a prompt loses what Claude Code added; a slash command reads as typed", ()
   expect(promptText("<local-command-stdout>done</local-command-stdout>")).toBe("");
 });
 
-test("a session keeps the shown branch: prompts, answers joined, tool calls and their results", () => {
+test("a session keeps the shown branch: prompts, answers, tool calls and their results", () => {
   const read = readSession("s1", session(work));
   expect(read?.title).toBe("Fix the parser");
   expect(read?.cwd).toBe(work);
@@ -146,7 +147,8 @@ test("a session keeps the shown branch: prompts, answers joined, tool calls and 
     "user: The parser drops the last line.",
     "tool_call",
     "tool_result",
-    "assistant: Found it: the loop stops early.\n\nFixed.",
+    "assistant: Found it: the loop stops early.",
+    "assistant: Fixed.",
     "user: /review parse.ts",
   ]);
 });
@@ -242,7 +244,7 @@ test("an import makes chats in the session's folder and cards from memory files,
   expect(counted).toMatchObject({
     conversations: 1,
     added: 1,
-    messages: 3,
+    messages: 4,
     toolCalls: 1,
     folders: 1,
     memories: 2,
@@ -287,4 +289,67 @@ test("an import makes chats in the session's folder and cards from memory files,
   expect(imports.claudeCode(OWNER_USER_ID, { dryRun: true, model: MODEL }, claude, memories)).toMatchObject({
     added: 1,
   });
+});
+
+test("a session followed live gains only its new messages, shown as they come", () => {
+  const folder = claudeFolder();
+  const claude = join(root, ".claude");
+  const shown: string[] = [];
+  imports.onMessage = (_chatId, message) => shown.push(`${message.seq} ${message.role}: ${message.text}`);
+  const sync = new ClaudeCodeSync(db, imports, memories, claude, () => {});
+  sync.set({ on: true, model: MODEL, memories: true });
+  sync.scan();
+  const [chat] = db.listChats(10);
+  expect(db.listChatMessages(chat?.id ?? "")).toHaveLength(6);
+  expect(memories.views(OWNER_USER_ID)).toHaveLength(2);
+
+  // Claude Code answers the slash command: one line more in the session file.
+  const path = join(folder, "s1.jsonl");
+  const more = JSON.stringify({
+    type: "assistant",
+    uuid: "a5",
+    parentUuid: "u3",
+    timestamp: "2026-11-20T10:03:00Z",
+    message: { role: "assistant", content: [{ type: "text", text: "The review found nothing." }] },
+  });
+  writeFileSync(path, `${session(work)}\n${more}`);
+  sync.fileChanged(`${basename(folder)}/s1.jsonl`);
+  expect(shown).toEqual(["7 assistant: The review found nothing."]);
+  expect(db.listChats(10)).toHaveLength(1);
+  expect(db.getChat(chat?.id ?? "")?.updatedAt).toBe("2026-11-20T10:03:00.000Z");
+  // Nothing new: nothing written.
+  sync.fileChanged(`${basename(folder)}/s1.jsonl`);
+  expect(shown).toHaveLength(1);
+  sync.stop();
+});
+
+test("the switch is off until the owner turns it on, and refuses a model it cannot use", () => {
+  claudeFolder();
+  const sync = new ClaudeCodeSync(db, imports, memories, join(root, ".claude"), () => {});
+  expect(sync.settings()).toEqual({ on: false, model: "", memories: true });
+  sync.scan();
+  expect(db.listChats(10)).toEqual([]);
+  expect(() => sync.set({ on: true, model: "nonsense", memories: true })).toThrow();
+  expect(sync.settings().on).toBe(false);
+});
+
+test("the watcher reads a session file a moment after Claude Code writes it", async () => {
+  const folder = claudeFolder();
+  const sync = new ClaudeCodeSync(db, imports, memories, join(root, ".claude"), () => {});
+  sync.set({ on: true, model: MODEL, memories: false });
+  await Bun.sleep(100);
+  expect(db.listChats(10)).toHaveLength(1);
+  const shown: string[] = [];
+  imports.onMessage = (_chatId, message) => shown.push(message.text);
+  const more = JSON.stringify({
+    type: "user",
+    uuid: "u4",
+    parentUuid: "u3",
+    timestamp: "2026-11-20T10:04:00Z",
+    message: { role: "user", content: "Ship it." },
+  });
+  writeFileSync(join(folder, "s1.jsonl"), `${session(work)}\n${more}`);
+  for (let waited = 0; shown.length === 0 && waited < 5_000; waited += 100) await Bun.sleep(100);
+  expect(shown).toEqual(["Ship it."]);
+  sync.stop();
 });

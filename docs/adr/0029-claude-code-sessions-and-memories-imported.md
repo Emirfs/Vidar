@@ -43,10 +43,26 @@ the memory files its agent wrote (front matter with `name`, `description` and a 
   changed is not read again, so a card the user deleted stays deleted. A changed file's card replaces the one
   it made before (`replaces`), which stays in the memory timeline.
 
+## 4. Followed live, when the owner asks
+
+- A switch on the Import page (`claude_code_sync { on, model, memories }`, kept in `ui_state`, off by
+  default) makes the service bring Claude Code's work in by itself (`ClaudeCodeSync`,
+  `apps/service/src/claude-code-sync.ts`): everything once when it starts and every ten minutes, and between
+  those a watcher on `projects` that reads a session file again once it has been quiet for 0.8 s.
+- A session read again only gains messages at its end, so its chat gets just the new rows, broadcast as
+  `chat_message` like any answer: an open thread shows Claude Code's work as it happens. Rows never change
+  once written, which is why each text block of an answer is its own message. When the chat no longer
+  holds exactly what was imported (continued in cockpit, or the session rewound in Claude Code), the
+  session is written as an import would, beside the chat when it was continued here.
+- A change in a memory folder reads everything again, as a memory card needs its project's folder.
+- It watches; it does not drive. The chat does not show Claude Code's approvals or let cockpit answer them,
+  and a message written here goes to cockpit's model, not into the running Claude Code session.
+
 ## Consequences
 
 - Protocol 59 (`claude_code_import`, `ClaudeCodeImportReport`, `claudeCodeImport`, `ChatImported.source`
-  `claude-code`), schema v44 (the `chat_search_gone` trigger).
+  `claude-code`), schema v44 (the `chat_search_gone` trigger). Protocol 60: `claude_code_sync`,
+  `ClaudeCodeSyncSettings`, `state.claudeCodeSync` (the owner's).
 - Settings › Import has a section for Claude Code on this computer, shown to the owner.
 - Claude Code's transcript format changes often. The reader takes every field as optional and skips what it
   does not know.

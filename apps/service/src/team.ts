@@ -125,6 +125,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   claude_import: "member",
   // Claude Code's folder is the service computer's own: only its owner's (ADR 0029).
   claude_code_import: "owner",
+  claude_code_sync: "owner",
   chat_search: "read",
   memory_list: "read",
   memory_save: "member",

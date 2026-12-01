@@ -102,7 +102,13 @@ import {
   WhisperModel,
 } from "./gateways.ts";
 import { GitCancel, GitId, GitPath, GitRead, GitReply, GitRun } from "./git.ts";
-import { ChatSearchHit, ClaudeCodeImportReport, ClaudeImportReport, IMPORT_REQUESTS } from "./imports.ts";
+import {
+  ChatSearchHit,
+  ClaudeCodeImportReport,
+  ClaudeCodeSyncSettings,
+  ClaudeImportReport,
+  IMPORT_REQUESTS,
+} from "./imports.ts";
 import { InfraSettings } from "./infra.ts";
 import {
   JiraCommentAdd,
@@ -198,7 +204,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 59;
+export const PROTOCOL_VERSION = 60;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -858,6 +864,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("import_upload", IMPORT_REQUESTS.import_upload),
   request("claude_import", IMPORT_REQUESTS.claude_import),
   request("claude_code_import", IMPORT_REQUESTS.claude_code_import),
+  request("claude_code_sync", IMPORT_REQUESTS.claude_code_sync),
   request("chat_search", IMPORT_REQUESTS.chat_search),
   request("note_list", {}),
   request("note_read", { noteId: z.string().min(1) }),
@@ -1391,6 +1398,8 @@ export const WorkspaceState = z.object({
   memories: z.array(MemoryView),
   /** The caller's latest memory changes, newest first, with undo (ADR 0028). */
   memoryChanges: z.array(MemoryChange).default([]),
+  /** The owner's: whether Claude Code is followed live (ADR 0029 §4). */
+  claudeCodeSync: ClaudeCodeSyncSettings.optional(),
   /** The owner's agents at work and what passes between them (the Agents canvas); empty for others. */
   agentGraph: AgentGraph,
   /** The owner's bots (ADR 0022), leads first; empty for others. */

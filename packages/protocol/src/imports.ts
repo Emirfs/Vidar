@@ -70,6 +70,17 @@ export const ClaudeCodeImportReport = z.object({
 });
 export type ClaudeCodeImportReport = z.infer<typeof ClaudeCodeImportReport>;
 
+/**
+ * The owner's switch for following Claude Code live (ADR 0029 §4): new sessions and new messages come in by
+ * themselves, continued with `model`; `memories` brings memory files too.
+ */
+export const ClaudeCodeSyncSettings = z.object({
+  on: z.boolean(),
+  model: z.string().max(200),
+  memories: z.boolean(),
+});
+export type ClaudeCodeSyncSettings = z.infer<typeof ClaudeCodeSyncSettings>;
+
 /** A message of the caller's imported chats that matches a search. */
 export const ChatSearchHit = z.object({
   chatId: z.string(),
@@ -113,6 +124,12 @@ export const IMPORT_REQUESTS = {
     dryRun: z.boolean(),
     model: z.string().min(1).max(200),
     memories: z.boolean().optional(),
+  },
+  /** The owner's switch for following Claude Code live; in the state as `claudeCodeSync`. */
+  claude_code_sync: {
+    on: z.boolean(),
+    model: z.string().min(1).max(200),
+    memories: z.boolean(),
   },
   /** The caller's imported chats whose messages match `query`, best first (`chatHits`). */
   chat_search: { query: z.string().trim().min(2).max(200) },

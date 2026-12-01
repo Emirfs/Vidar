@@ -59,6 +59,7 @@ import { CadRelay } from "./cad-relay.ts";
 import { CallManager } from "./calls.ts";
 import { ChatImports } from "./chat-imports.ts";
 import { ChatManager } from "./chats.ts";
+import { ClaudeCodeSync } from "./claude-code-sync.ts";
 import { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { Designs, fixMessage } from "./designs.ts";
@@ -393,6 +394,7 @@ export function startService({
       layoutSnapshots: layouts.snapshots(actor.userId),
       memories: memories.views(actor.userId),
       memoryChanges: memories.changes(actor.userId),
+      ...(owner ? { claudeCodeSync: claudeCodeSync.settings() } : {}),
       agentGraph: owner ? agents.graph() : { nodes: [], edges: [] },
       bots: owner ? bots.list() : [],
       designs: designs.visibleTo(actor),
@@ -513,6 +515,9 @@ export function startService({
   const parts = new Parts({ store: db.parts, dir: join(dataDir, "pcb", "parts"), secrets });
   const boards = new Boards(designs, new WorkerCompiler(), (source) => parts.expand(source));
   const chatImports = new ChatImports(db, db.imports, publishState);
+  // Claude Code's folder (ADR 0029); Claude Code honours CLAUDE_CONFIG_DIR in place of ~/.claude.
+  const claudeCodeDir = process.env.CLAUDE_CONFIG_DIR || join(homeDir, ".claude");
+  const claudeCodeSync = new ClaudeCodeSync(db, chatImports, memories, claudeCodeDir, publishState);
   const solidcraft = new SolidCraft({ dir: join(dataDir, "solidcraft"), changed: publishState });
   /** Designs no window holds, and files in and out (phase 5): SolidCraft's command-line program. */
   const headless = new HeadlessCad({
@@ -1176,6 +1181,10 @@ export function startService({
     },
   );
   chats.importedOf = (chatId) => chatImports.imported(chatId);
+  // A Claude Code session followed live shows its new messages in open threads as they come in.
+  chatImports.onMessage = (chatId, message) =>
+    publish({ type: "chat_message", chatId, message }, chatVisible(chatId));
+  claudeCodeSync.start();
 
   /** The plan quota a chat spends: its pinned account's, else its provider's freshest snapshot. */
   const quotaOf = (chatId: string) => {
@@ -2211,11 +2220,13 @@ export function startService({
               model: request.model,
               ...(request.memories === undefined ? {} : { memories: request.memories }),
             },
-            // Claude Code honours CLAUDE_CONFIG_DIR in place of ~/.claude.
-            process.env.CLAUDE_CONFIG_DIR || join(homeDir, ".claude"),
+            claudeCodeDir,
             memories,
           ),
         };
+      case "claude_code_sync":
+        claudeCodeSync.set({ on: request.on, model: request.model.trim(), memories: request.memories });
+        return undefined;
       case "chat_search":
         return { chatHits: chatImports.search(actor.userId, request.query, 30) };
       case "chat_rename":
@@ -2878,6 +2889,7 @@ export function startService({
       logins.cancelAll();
       gitOperations.cancelAll();
       calls.stopAll();
+      claudeCodeSync.stop();
       scheduler.stop();
       voice.stop();
       machines.stop();
