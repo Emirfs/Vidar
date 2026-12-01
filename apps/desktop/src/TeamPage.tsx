@@ -1,8 +1,8 @@
 /**
- * Team: the people who use this cockpit and the second PCs that work for it (ADR 0015, ADR 0016). The owner
+ * Team: the people who use this Vidar and the second PCs that work for it (ADR 0015, ADR 0016). The owner
  * invites someone with a role, which opens a pairing code bound to them; their devices act with that role,
  * and the service decides every request by it. Second PCs join with a code of their own and run work this
- * computer sends them. Changes to who may connect are made only on the computer cockpit runs on.
+ * computer sends them. Changes to who may connect are made only on the computer Vidar runs on.
  */
 import {
   type InvitedRole,
@@ -10,7 +10,7 @@ import {
   type Role,
   type UserView,
   type WorkspaceState,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { useState } from "react";
 import { formatClock } from "./format.ts";
 import { locale, msg, plural, t } from "./i18n.tsx";
@@ -199,7 +199,7 @@ function InviteSection({ workspace }: { workspace: WorkspaceState }) {
       </div>
       <p className="field-hint">
         {t(
-          "Each person gets a one-time pairing code with a QR code, like a phone of yours. Their devices reach cockpit through remote access and act with the role you give them; the service checks it on every request.",
+          "Each person gets a one-time pairing code with a QR code, like a phone of yours. Their devices reach Vidar through remote access and act with the role you give them; the service checks it on every request.",
         )}
       </p>
       {!listening && (
@@ -264,7 +264,7 @@ function SharingSection({ workspace }: { workspace: WorkspaceState }) {
       </div>
       <p className="field-hint">
         {t(
-          "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. cockpit's own engine uses accounts: share each one on the",
+          "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the",
         )}{" "}
         <button type="button" className="link-button" onClick={() => nav.go({ page: "accounts" })}>
           {t("Accounts")}
@@ -318,7 +318,7 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
       </div>
       <p className="field-hint">
         {t(
-          "A second PC with cockpit can run work for this one. It connects out to remote access (through the tunnel too, no open port on it), tells which engines and folders it has, and runs the runs and tasks you start on it; their events and approvals show here. When it goes offline, its live runs are marked interrupted.",
+          "A second PC with Vidar can run work for this one. It connects out to remote access (through the tunnel too, no open port on it), tells which engines and folders it has, and runs the runs and tasks you start on it; their events and approvals show here. When it goes offline, its live runs are marked interrupted.",
         )}
       </p>
       <p className="field-hint">
@@ -390,7 +390,7 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
       )}
       {machines.pairing && (
         <div className="pairing-code">
-          {t("On the second PC, with its cockpit service running, run once (valid until {time}):", {
+          {t("On the second PC, with its Vidar service running, run once (valid until {time}):", {
             time: formatClock(machines.pairing.expiresAt),
           })}
           <code className="mono pairing-command">{machines.pairing.command}</code>
@@ -413,7 +413,7 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
   );
 }
 
-/** This computer as the second PC of another cockpit. */
+/** This computer as the second PC of another Vidar. */
 function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
   const { request } = useStore();
   const [form, setForm] = useState({ url: "", code: "", name: "" });
@@ -455,7 +455,7 @@ function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
         >
           <p className="field-hint">
             {t(
-              "Let another cockpit (the main computer) run work here: open “Add a second PC” on its Team page and enter the address and code it shows.",
+              "Let another Vidar (the main computer) run work here: open “Add a second PC” on its Team page and enter the address and code it shows.",
             )}
           </p>
           <div className="field-row">
@@ -543,14 +543,14 @@ export function TeamPage() {
         <div>
           <h1>{t("Team")}</h1>
           <p className="title-line">
-            {t("Who uses this cockpit, what each may do, and the PCs that work for it.")}
+            {t("Who uses this Vidar, what each may do, and the PCs that work for it.")}
           </p>
         </div>
       </div>
       {owner && servedRemotely && (
         <p className="pairing-code">
           {t(
-            "You are on a paired device. The team and second PCs are changed only on the computer cockpit runs on.",
+            "You are on a paired device. The team and second PCs are changed only on the computer Vidar runs on.",
           )}
         </p>
       )}

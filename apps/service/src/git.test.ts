@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { GitAction, GitOverview, GitQuery, GitReply } from "@cockpit/protocol";
+import type { GitAction, GitOverview, GitQuery, GitReply } from "@vidar/protocol";
 import { GitOperations, readGit } from "./git.ts";
 
 let root: string;
@@ -32,7 +32,7 @@ let ops = 0;
 const run = (action: GitAction) => operations.run(repo, `op-${++ops}`, action);
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "cockpit-git-"));
+  root = mkdtempSync(join(tmpdir(), "vidar-git-"));
   // The machine's global config (hooks, aliases, signing) must not reach these repositories.
   const empty = join(root, "empty.gitconfig");
   writeFileSync(empty, "");

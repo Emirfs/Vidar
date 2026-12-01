@@ -4,7 +4,7 @@
  * that attached last (`ui_call`) and wait for its `ui_result`. A window that closes ends its calls with an
  * error; nothing is retried, since a click may have happened.
  */
-import type { UiCall } from "@cockpit/protocol";
+import type { UiCall } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 
 /** How long one call may take: `wait` takes up to a minute, the rest far less. */

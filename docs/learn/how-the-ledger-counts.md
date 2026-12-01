@@ -6,13 +6,13 @@ have the call's cost. The ledger keeps one row per call, so any total (today, th
 sum over rows.
 
 ## Where the rows come from
-- **cockpit's own agent and chats.** Every model call goes through one wrapper (`ledger.meter()` in
+- **Vidar's own agent and chats.** Every model call goes through one wrapper (`ledger.meter()` in
   `apps/service/src/ledger.ts`). When the call finishes it writes a row with the model, the account the
   rotation picked, the folder of the run, the tokens and the cost.
 - **Claude Code and omp.** These tools write a log line for every answer into files in your home folder.
-  cockpit reads those files every minute, only the part added since the last read (it remembers a byte
+  Vidar reads those files every minute, only the part added since the last read (it remembers a byte
   offset per file), and turns each answer into a row. The row's id comes from the log (the message id), so
-  reading a file twice never counts a call twice. Runs that cockpit started with these engines are counted
+  reading a file twice never counts a call twice. Runs that Vidar started with these engines are counted
   here too, and only here (ADR 0008).
 
 ## Billed and estimated
@@ -28,7 +28,7 @@ A budget is a daily dollar limit on billed spend: for everything, one provider o
 warns (status bar, Spend page). At 100% it does what you chose:
 
 - **Only warn**.
-- **Stop calls until midnight**: cockpit refuses the next call with a message; a run stays ready to retry.
+- **Stop calls until midnight**: Vidar refuses the next call with a message; a run stays ready to retry.
   An account's own budget only takes that account out of the rotation, so the next account takes over.
 - **Switch to another model**: the call goes to the model you picked instead.
 

@@ -1,7 +1,7 @@
-# How does cockpit tell me something needs me?
+# How does Vidar tell me something needs me?
 
 While you work in another window, a chat or a run may stop to ask for an approval, finish its turn, or
-fail. cockpit then shows a **desktop notification**, with a short chime if you want one. Everything happens
+fail. Vidar then shows a **desktop notification**, with a short chime if you want one. Everything happens
 in the app window you have open; the service sends nothing extra for it.
 
 ## 1. Noticing a change
@@ -21,7 +21,7 @@ A transient failure that the service retries by itself keeps the run `working`, 
 the retry, too, has ended.
 
 Because only a *change* raises a notice, a run that stays waiting while its token count grows says nothing
-again. The very first snapshot after the app opens only sets the starting point, so opening cockpit does not
+again. The very first snapshot after the app opens only sets the starting point, so opening Vidar does not
 replay old news. A stopped (`cancelled`) or cut-off (`interrupted`) run is no notice: you stopped it, or the
 service did. Only your own conversations count; an owner who sees a teammate's run is not woken by it.
 
@@ -33,9 +33,9 @@ store when the snapshot comes.
 
 ## 2. Deciding to show it
 `useNotifications` in `apps/desktop/src/notify.ts` runs once for the whole window (mounted in `Shell`). It
-shows notices only while the window is hidden or does not have the focus: when you are looking at cockpit,
+shows notices only while the window is hidden or does not have the focus: when you are looking at Vidar,
 the conversation list already shows what changed. Then it checks this device's settings, which live in the
-browser's `localStorage` under `cockpit.notifications`, so the desktop app and a phone each keep their own:
+browser's `localStorage` under `vidar.notifications`, so the desktop app and a phone each keep their own:
 notifications on or off, the sound on or off, and which of the three events count. All are on at first.
 
 ## 3. Showing it
@@ -44,10 +44,10 @@ The same UI runs in three places, and each has its own way to reach the system:
   in `apps/desktop/src-tauri/src/lib.rs`, allowed by `notification:default` in
   `capabilities/default.json`). On Windows it shows a toast.
 - **A browser** (the dev server or the phone app) uses the Web Notification API. Android's Chrome allows
-  notifications only through the service worker, so there cockpit asks it to show one.
+  notifications only through the service worker, so there Vidar asks it to show one.
 - **Anywhere else** nothing happens.
 
-Either way the system must allow it once. A browser asks only after a click, so cockpit asks when you turn
+Either way the system must allow it once. A browser asks only after a click, so Vidar asks when you turn
 notifications on or press **Send test notification** in Settings › Workspace.
 
 ## 4. The chime

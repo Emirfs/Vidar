@@ -1,9 +1,9 @@
 /*
- * cockpit's service worker, installed only when the app is opened through remote access. It keeps the
+ * Vidar's service worker, installed only when the app is opened through remote access. It keeps the
  * app's shell (the page, its built scripts and styles, the icons) so the app opens at once and can be
  * installed. It never caches data: the WebSocket, the pairing page and the API always go to the service.
  */
-const CACHE = "cockpit-shell-v1";
+const CACHE = "vidar-shell-v1";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon-256.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

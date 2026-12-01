@@ -14,7 +14,7 @@ import {
   type ServiceStatus,
   type StoredRunEvent,
   type WorkspaceState,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { t } from "./i18n.tsx";
 import { pairAgainIfUnpaired, SERVICE_URL } from "./pwa.ts";
@@ -54,7 +54,7 @@ export interface ServiceStore {
   /** Opened chats as `chat_open` answered: one older than `workspace.chats` lists still shows (ADR 0025). */
   openedChats: ReadonlyMap<string, ChatSummary>;
   raw: ReadonlyMap<string, readonly string[]>;
-  /** Models the cockpit engine can use, from the accounts that are set up. */
+  /** Models the Vidar engine can use, from the accounts that are set up. */
   models: readonly ModelView[];
   /** Login flows this window started, by login id. */
   logins: ReadonlyMap<string, LoginState>;
@@ -370,7 +370,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             break;
           }
           case "layout_template":
-            downloadJson(`${message.name}.cockpit-layout.json`, {
+            downloadJson(`${message.name}.vidar-layout.json`, {
               name: message.name,
               layout: message.layout,
             });

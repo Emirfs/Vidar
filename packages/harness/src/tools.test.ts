@@ -12,7 +12,7 @@ let root: string;
 let writes: string[] = [];
 
 beforeAll(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "cockpit-tools-")));
+  root = await realpath(await mkdtemp(join(tmpdir(), "vidar-tools-")));
   await mkdir(join(root, "src"));
   await mkdir(join(root, "node_modules", "dep"), { recursive: true });
   await mkdir(join(root, "dist"));
@@ -308,7 +308,7 @@ describe("search", () => {
     expect(rows.at(-1)).toContain("Stopped at 1 matches");
   });
 
-  const rg = process.env.COCKPIT_TEST_RG ?? Bun.which("rg");
+  const rg = process.env.VIDAR_TEST_RG ?? Bun.which("rg");
   test.skipIf(rg === null)("ripgrep and the JavaScript search give the same result", async () => {
     const options = {
       root,
@@ -352,7 +352,7 @@ describe("search", () => {
 
 describe("paths", () => {
   test("file tools reach files outside the project, shown by their absolute path", async () => {
-    const elsewhere = await realpath(await mkdtemp(join(tmpdir(), "cockpit-elsewhere-")));
+    const elsewhere = await realpath(await mkdtemp(join(tmpdir(), "vidar-elsewhere-")));
     try {
       await writeFile(join(elsewhere, "far.txt"), "far away\n");
       const read = await run("read", { path: join(elsewhere, "far.txt") });
@@ -420,7 +420,7 @@ test("long shell output names a file with all of it, which even a confined read 
   const confinedRead = await tool("read").prepare({ path: `${file}:10000-10001` }, context(true));
   expect((await confinedRead.run()).output).toContain("line 10001");
 
-  const outside = join(tmpdir(), `cockpit-outside-${crypto.randomUUID()}.txt`);
+  const outside = join(tmpdir(), `vidar-outside-${crypto.randomUUID()}.txt`);
   await writeFile(outside, "secret");
   try {
     for (const path of [outside, join(SHELL_SPILL_DIR, "..", basename(outside))])

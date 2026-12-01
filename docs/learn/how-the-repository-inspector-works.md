@@ -1,4 +1,4 @@
-# How does Cockpit inspect a repository?
+# How does Vidar inspect a repository?
 
 Open **Settings → Projects**, add a working folder, and choose **Inspect**. Changes shows the Git index and working tree separately; History lists commits across refs, including short parent IDs. Branches and tags also lists remote-tracking refs. Navigate with Previous and Next. Refresh asks Git again; no network fetch or index write is requested.
 

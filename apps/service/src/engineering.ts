@@ -23,7 +23,7 @@ import {
   type EngineeringView,
   type Incident,
   type Task,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import type { FieldManager } from "./field.ts";
 import { BY_SERVICE } from "./field.ts";
@@ -386,7 +386,7 @@ export class EngineeringManager {
           "-R",
           repo,
           "--title",
-          `[cockpit] ${incident.title}`,
+          `[Vidar] ${incident.title}`,
           "--body",
           issueBody(incident),
         ])
@@ -410,7 +410,7 @@ export class EngineeringManager {
       "-R",
       settings.repository,
       "--comment",
-      `Resolved in cockpit: ${fix}`,
+      `Resolved in Vidar: ${fix}`,
     ])
       .then(() => this.deps.db.setGithubState(`issue:${incident.id}`, `closed ${url}`))
       .catch((error: unknown) => {
@@ -430,7 +430,7 @@ export class EngineeringManager {
 /** An issue's text: what the incident is about, never a site's customer or contact details. */
 function issueBody(incident: Incident): string {
   return [
-    `Opened by cockpit for incident ${incident.id} (${incident.severity}, rule ${incident.rule}).`,
+    `Opened by Vidar for incident ${incident.id} (${incident.severity}, rule ${incident.rule}).`,
     incident.count > 1
       ? `Seen ${incident.count} times since ${incident.openedAt}.`
       : `Open since ${incident.openedAt}.`,
@@ -441,6 +441,6 @@ function issueBody(incident: Incident): string {
     incident.evidence.slice(0, 4_000) || "(none)",
     "```",
     "",
-    "cockpit closes this issue when the incident is resolved.",
+    "Vidar closes this issue when the incident is resolved.",
   ].join("\n");
 }

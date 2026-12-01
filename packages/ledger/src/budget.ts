@@ -1,5 +1,5 @@
 /** Budget arithmetic: which budgets a call falls under, and how full they are. Days are local days. */
-import type { Budget, BudgetView } from "@cockpit/protocol";
+import type { Budget, BudgetView } from "@vidar/protocol";
 
 /** From this share of the daily limit a budget shows a warning. */
 export const WARN_AT = 0.8;

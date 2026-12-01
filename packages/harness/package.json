@@ -1,5 +1,5 @@
 {
-  "name": "@cockpit/harness",
+  "name": "@vidar/harness",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -8,10 +8,10 @@
   },
   "dependencies": {
     "@ast-grep/napi": "0.51.3",
-    "@cockpit/devices": "workspace:*",
-    "@cockpit/engines": "workspace:*",
-    "@cockpit/llm": "workspace:*",
-    "@cockpit/protocol": "workspace:*",
+    "@vidar/devices": "workspace:*",
+    "@vidar/engines": "workspace:*",
+    "@vidar/llm": "workspace:*",
+    "@vidar/protocol": "workspace:*",
     "unpdf": "2.2.1"
   }
 }

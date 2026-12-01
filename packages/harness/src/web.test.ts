@@ -52,7 +52,7 @@ beforeAll(() => {
         case "/loop":
           return new Response(null, { status: 302, headers: { Location: "/loop" } });
         case "/data.json":
-          return Response.json({ name: "cockpit", tools: ["fetch"] });
+          return Response.json({ name: "vidar", tools: ["fetch"] });
         case "/big.txt":
           return new Response("x".repeat(60_000), { headers: { "Content-Type": "text/plain" } });
         case "/logo.png":
@@ -195,9 +195,7 @@ describe("fetch", () => {
 
   test("indents JSON and refuses binary files", async () => {
     const { output } = await run("fetch", { url: `${base}/data.json` });
-    expect(output).toBe(
-      `URL: ${base}/data.json\n\n{\n  "name": "cockpit",\n  "tools": [\n    "fetch"\n  ]\n}`,
-    );
+    expect(output).toBe(`URL: ${base}/data.json\n\n{\n  "name": "vidar",\n  "tools": [\n    "fetch"\n  ]\n}`);
     await expect(run("fetch", { url: `${base}/logo.png` })).rejects.toThrow(/image\/png, not text/);
   });
 

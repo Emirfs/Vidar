@@ -1,12 +1,12 @@
 /**
- * Reads usage from other engines' own session logs, so work done outside cockpit is counted too:
+ * Reads usage from other engines' own session logs, so work done outside Vidar is counted too:
  * Claude Code (`~/.claude/projects/<folder>/<session>.jsonl`) and omp
  * (`~/.omp/agent/sessions/<folder>/<session>.jsonl`). Both append one JSON object per line, so a file is
  * read from where the last read stopped, and only up to its last complete line.
  */
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { LedgerSource } from "@cockpit/protocol";
+import type { LedgerSource } from "@vidar/protocol";
 
 export interface Tokens {
   inputTokens: number;

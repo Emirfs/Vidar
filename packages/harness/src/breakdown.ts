@@ -3,7 +3,7 @@
  * characters per token like `compaction.ts`. The provider's usage stays the source of truth for the total;
  * this only splits it, so each later saving can be measured.
  */
-import type { Context } from "@cockpit/llm";
+import type { Context } from "@vidar/llm";
 
 export interface ContextBreakdown {
   /** The system prompt without the notes. */

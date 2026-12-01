@@ -4,7 +4,7 @@
  * it. The agent's calls go to the window that attached last (`cad_call`) and wait for its `cad_result`.
  * A window that closes ends its calls with an error; nothing is retried, since a call may have run.
  */
-import type { CadCall } from "@cockpit/protocol";
+import type { CadCall } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 
 /** How long a call may take: an engine command or batch may rebuild a large design. */

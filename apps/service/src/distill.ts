@@ -5,9 +5,9 @@
  * it was distilled, where it came from, and can be undone like any memory change (M3). The model is the
  * user's memory route when they chose one, else the conversation's own model.
  */
-import type { MemoryCardKind } from "@cockpit/harness";
-import type { Llm } from "@cockpit/llm";
-import { MemoryKind, type MemoryRoute } from "@cockpit/protocol";
+import type { MemoryCardKind } from "@vidar/harness";
+import type { Llm } from "@vidar/llm";
+import { MemoryKind, type MemoryRoute } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import type { Memories } from "./memory.ts";
 

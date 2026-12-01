@@ -7,7 +7,7 @@ import { CAD_PATH, type ReleaseFile, SOLIDCRAFT_VERSION, SolidCraft } from "./so
 let dir: string;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-solidcraft-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-solidcraft-"));
 });
 
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -78,7 +78,7 @@ test("the editor is downloaded, checked, unpacked and then served with a closed 
   expect((await instance.serve(app("sw.js"), []))?.status).toBe(404);
   expect((await instance.serve(app("../../secret.txt"), []))?.status).toBe(404);
   expect((await instance.serve(app("%2e%2e/%2e%2e/secret.txt"), []))?.status).toBe(404);
-  expect((await instance.serve(app(".cockpit-verified"), []))?.status).toBe(404);
+  expect((await instance.serve(app(".vidar-verified"), []))?.status).toBe(404);
   expect(await instance.serve("/elsewhere", [])).toBeUndefined();
 
   // A second service on the same folder finds it ready without downloading again.

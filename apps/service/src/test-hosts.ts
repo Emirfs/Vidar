@@ -8,7 +8,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { TestHost } from "@cockpit/protocol";
+import type { TestHost } from "@vidar/protocol";
 
 const exec = promisify(execFile);
 const TIMEOUT_MS = 10_000;

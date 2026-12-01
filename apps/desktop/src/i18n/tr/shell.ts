@@ -190,8 +190,8 @@ export const SHELL: Readonly<Record<string, string>> = {
   "Not a diagram Mermaid can read": "Mermaid'in okuyabileceği bir diyagram değil",
   "Diagram not drawn: {error}": "Diyagram çizilmedi: {error}",
   "Mermaid diagram": "Mermaid diyagramı",
-  "The microphone works only on an HTTPS page: open cockpit through Tailscale or the tunnel.":
-    "Mikrofon yalnızca HTTPS sayfasında çalışır: cockpit'i Tailscale veya tünel üzerinden açın.",
+  "The microphone works only on an HTTPS page: open Vidar through Tailscale or the tunnel.":
+    "Mikrofon yalnızca HTTPS sayfasında çalışır: Vidar'ı Tailscale veya tünel üzerinden açın.",
   "The microphone is not available: {error}": "Mikrofon kullanılamıyor: {error}",
   "The call could not start.": "Görüşme başlatılamadı.",
   "No words were heard.": "Hiçbir söz duyulmadı.",

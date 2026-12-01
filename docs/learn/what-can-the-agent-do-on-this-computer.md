@@ -1,11 +1,11 @@
 # What can the agent do on this computer?
 
-Short answer: whatever your Windows user can do, unless an approval stops it. cockpit is not a sandbox.
+Short answer: whatever your Windows user can do, unless an approval stops it. Vidar is not a sandbox.
 This note says where the limits are and where they are not.
 
 ## 1. Whose rights
 The service (`apps/service/src/main.ts`) runs as the user who started it, usually from the Startup
-folder. Every engine and every tool runs inside that process or as its child: cockpit's own agent
+folder. Every engine and every tool runs inside that process or as its child: Vidar's own agent
 (`packages/harness`), Claude Code and omp. They can read and change what that user can, reach the
 network and start programs. Nothing runs as an administrator unless the user started the service as one.
 
@@ -43,7 +43,7 @@ agent is meant to solve a problem there by itself, new firmware included. One ca
 other people. An approval card shows the whole command, line breaks included, so a harmless first line
 cannot hide what follows it; only a command over 8,000 characters loses its middle, and the card says so. Turns that start from Telegram, WhatsApp, a call or a
 schedule carry no mode and run as Always ask. Claude Code and omp runs use their own settings (omp's
-`tools.approvalMode`, Claude Code's permission prompts), not cockpit's composer.
+`tools.approvalMode`, Claude Code's permission prompts), not Vidar's composer.
 
 ## 4. What still protects you
 - **Undo:** file changes of a turn become a checkpoint; *Undo changes of this turn* puts them back. Shell

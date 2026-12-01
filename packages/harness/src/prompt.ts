@@ -68,7 +68,7 @@ const FEATURE_RULES: Record<string, string> = {
   context_get:
     "- A part of the conversation named ctx:<id> was archived to save context, word for word; context_get brings it back when you need its details.",
   handover:
-    "- When cockpit says the context is getting full, finish the current step, save notes and memory, and call handover: a new conversation goes on with the work, linked to this one.",
+    "- When Vidar says the context is getting full, finish the current step, save notes and memory, and call handover: a new conversation goes on with the work, linked to this one.",
   memory:
     "- The memory tool keeps facts across sessions: recall when earlier sessions may know something useful, retain lasting facts (the user's preferences, project conventions) they should not have to repeat, forget what turned out wrong.",
 };
@@ -91,7 +91,7 @@ export function systemPrompt(
   tools: readonly string[] = [],
 ): string {
   return [
-    "You are cockpit's coding agent. You work on the user's computer with tools, starting in the working directory below; any folder on the computer is within reach.",
+    "You are Vidar's coding agent. You work on the user's computer with tools, starting in the working directory below; any folder on the computer is within reach.",
     "",
     ...environment(root, now),
     "",
@@ -111,7 +111,7 @@ export function chatPrompt(
   tools: readonly string[] = [],
 ): string {
   return [
-    "You are cockpit's assistant, chatting with its user on their own computer.",
+    "You are Vidar's assistant, chatting with its user on their own computer.",
     "You can work on their computer through your tools, starting in this chat's folder (the working directory below) and reaching any other folder on the computer: read and search files, edit, write, move and delete them, run shell commands, search the web and fetch pages, and ask language servers about code.",
     "Use tools when the request needs them; answer directly when it does not.",
     "Answer in the language the user writes in. Be direct and concise unless asked for depth.",
@@ -129,7 +129,7 @@ export function chatPrompt(
 /** The system prompt of a session answering another computer's consultation (consultation.ts). */
 export function consultPrompt(root: string, now: Date, context: PromptContext): string {
   return [
-    "You are cockpit's agent on this computer, answering one question that the agent of another computer joined to this cockpit sent. Nobody reads your messages until you answer, and you cannot ask anything back.",
+    "You are Vidar's agent on this computer, answering one question that the agent of another computer joined to this Vidar sent. Nobody reads your messages until you answer, and you cannot ask anything back.",
     "",
     ...environment(root, now),
     "",
@@ -152,12 +152,12 @@ export function helperPrompt(
 ): string {
   if (helper.access === "none") {
     return [
-      `You are "${helper.name}", a Cockpit helper. Answer the assigned task using the supplied evidence only. No tools are available. If evidence is missing, say so. Use the requested answer format.`,
+      `You are "${helper.name}", a Vidar helper. Answer the assigned task using the supplied evidence only. No tools are available. If evidence is missing, say so. Use the requested answer format.`,
       ...contextSections({ rules: context.rules, skills: [] }),
     ].join("\n");
   }
   return [
-    `You are "${helper.name}", a helper agent of cockpit's coding agent. The main agent gave you one task; nobody else reads your messages until you finish.`,
+    `You are "${helper.name}", a helper agent of Vidar's coding agent. The main agent gave you one task; nobody else reads your messages until you finish.`,
     "",
     ...environment(root, now),
     "",

@@ -1,11 +1,11 @@
 /** Fakes and a WebSocket client for the service's tests: engines, accounts and models without real agents. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Engine, RunSink, RunStart } from "@cockpit/engines";
-import { createCockpitEngine } from "@cockpit/harness";
-import type { Account, AssistantMessage, CallRequest, Llm, ModelCall, ModelInfo } from "@cockpit/llm";
-import { memorySecretStore } from "@cockpit/llm";
-import { PROTOCOL_VERSION, type RunEvent, type ServiceMessage } from "@cockpit/protocol";
+import type { Engine, RunSink, RunStart } from "@vidar/engines";
+import { createVidarEngine } from "@vidar/harness";
+import type { Account, AssistantMessage, CallRequest, Llm, ModelCall, ModelInfo } from "@vidar/llm";
+import { memorySecretStore } from "@vidar/llm";
+import { PROTOCOL_VERSION, type RunEvent, type ServiceMessage } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { Ledger } from "./ledger.ts";
 import { type RunningService, type ServiceOptions, startService } from "./server.ts";
@@ -26,7 +26,7 @@ export const hello = { type: "hello", protocolVersion: PROTOCOL_VERSION, client:
 
 /**
  * A service on `db` with the fake engines and model, home in `dir`, and a ledger that reads logs from
- * `dir/claude` and `dir/omp`. `cockpitEngine` adds cockpit's own engine on the fake model, asking the
+ * `dir/claude` and `dir/omp`. `vidarEngine` adds Vidar's own engine on the fake model, asking the
  * service for each run's extras like `main.ts` does.
  */
 export function startTestService(
@@ -40,7 +40,7 @@ export function startTestService(
     secrets?: ServiceOptions["secrets"];
     /** Where the fake engines record every start, resumes included. */
     starts?: RunStart[];
-    cockpitEngine?: boolean;
+    vidarEngine?: boolean;
   } = {},
 ): { service: RunningService; ledger: Ledger } {
   const accounts = fakeLlm(model);
@@ -57,7 +57,7 @@ export function startTestService(
     engines: [
       fakeEngine(options.starts),
       askingEngine(options.starts),
-      ...(options.cockpitEngine ? [createCockpitEngine(llm, (run) => started?.runExtras(run) ?? {})] : []),
+      ...(options.vidarEngine ? [createVidarEngine(llm, (run) => started?.runExtras(run) ?? {})] : []),
     ],
     ...(options.runs ? { runs: options.runs } : {}),
     projectRoots: [],
@@ -139,13 +139,13 @@ export function fakeEngine(starts: RunStart[] = []): Engine {
 }
 
 /**
- * A scripted engine with questions and checkpoints, like cockpit's own: it asks one question, and the
+ * A scripted engine with questions and checkpoints, like Vidar's own: it asks one question, and the
  * answer ends the turn with a checkpoint that `undo` can take back once.
  */
 export function askingEngine(starts: RunStart[] = []): Engine {
   return {
-    id: "cockpit",
-    label: "Fake cockpit",
+    id: "vidar",
+    label: "Fake Vidar",
     available: async () => ({ ok: true }),
     start(run, sink: RunSink) {
       starts.push(run);

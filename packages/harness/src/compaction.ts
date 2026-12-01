@@ -3,7 +3,7 @@
  * by a structured summary the model writes in one extra call. The cut always falls right before a user
  * or assistant message, so a tool call and its result are never separated.
  */
-import type { Message, Usage, UserMessage } from "@cockpit/llm";
+import type { Message, Usage, UserMessage } from "@vidar/llm";
 
 /** Used when the model list does not say how large the model's context is. */
 export const DEFAULT_CONTEXT_WINDOW = 128_000;

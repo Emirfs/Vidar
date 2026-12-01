@@ -1,5 +1,5 @@
 /**
- * Gateways: messaging apps cockpit reaches you through, and voice. Which conversations they hear about:
+ * Gateways: messaging apps Vidar reaches you through, and voice. Which conversations they hear about:
  * new ones by default (switchable here) and each one by its own switch. Telegram: a bot token from
  * @BotFather and a one-time code that pairs your chat. WhatsApp: linked to your own number by a QR code
  * (Baileys, unofficial) or through Meta's Cloud API (official, needs a public webhook). Both: a test
@@ -15,7 +15,7 @@ import {
   type WhatsAppAdapter,
   type WhatsAppView,
   WhisperModel,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { useState } from "react";
 import { formatClock } from "./format.ts";
 import { msg, t } from "./i18n.tsx";
@@ -155,22 +155,19 @@ function Pairing({
       {view.owner ? (
         <p>
           {t("Paired chat:")} <strong>{view.owner}</strong>.{" "}
-          {t("Only this chat can command cockpit; messages from anyone else are ignored.")}
+          {t("Only this chat can command Vidar; messages from anyone else are ignored.")}
         </p>
       ) : selfChat ? (
         <p>
           {t(
-            "cockpit talks to you in your own “Message yourself” chat. Messages there do not ring your phone; to get notifications, pair another number (for example your main one, when cockpit is linked to a second number).",
+            "Vidar talks to you in your own “Message yourself” chat. Messages there do not ring your phone; to get notifications, pair another number (for example your main one, when Vidar is linked to a second number).",
           )}
         </p>
       ) : (
         <p>
-          {t(
-            "No chat is paired yet. Pairing makes one {name} chat, yours, the only one cockpit listens to.",
-            {
-              name,
-            },
-          )}
+          {t("No chat is paired yet. Pairing makes one {name} chat, yours, the only one Vidar listens to.", {
+            name,
+          })}
         </p>
       )}
       {view.pairingCode && (
@@ -178,7 +175,7 @@ function Pairing({
           <span className="field-label">
             {gateway === "telegram"
               ? t("Send this to the bot within 10 minutes (valid until {time}):", { time: until })
-              : t("Send this to cockpit's WhatsApp number within 10 minutes (valid until {time}):", {
+              : t("Send this to Vidar's WhatsApp number within 10 minutes (valid until {time}):", {
                   time: until,
                 })}
           </span>
@@ -346,7 +343,7 @@ function TelegramSection() {
           <ol className="steps">
             <li>{t("In Telegram, open a chat with @BotFather, send /newbot and follow its questions.")}</li>
             <li>{t("Copy the token it gives you and paste it here.")}</li>
-            <li>{t("Pair your chat with the code cockpit shows next.")}</li>
+            <li>{t("Pair your chat with the code Vidar shows next.")}</li>
           </ol>
           <TokenForm replacing={false} />
         </>
@@ -378,7 +375,7 @@ function TelegramSection() {
       )}
       <p className="field-hint">
         {t(
-          "The token is kept in the system's credential store, not in cockpit's database. cockpit asks Telegram for new messages itself (long polling), so nothing has to reach this computer from the internet. From the paired chat: /status, /runs, /stop <id>, /new, any message or a voice note to talk to cockpit's agent.",
+          "The token is kept in the system's credential store, not in Vidar's database. Vidar asks Telegram for new messages itself (long polling), so nothing has to reach this computer from the internet. From the paired chat: /status, /runs, /stop <id>, /new, any message or a voice note to talk to Vidar's agent.",
         )}
       </p>
     </section>
@@ -483,13 +480,13 @@ function WhatsAppSetup() {
           <p className="warning-note" role="note">
             <strong>{t("Unofficial.")}</strong>{" "}
             {t(
-              "This links cockpit like WhatsApp Web, through the Baileys library. WhatsApp does not allow it and may ban numbers that use it. A secondary number is the safe choice.",
+              "This links Vidar like WhatsApp Web, through the Baileys library. WhatsApp does not allow it and may ban numbers that use it. A secondary number is the safe choice.",
             )}
           </p>
           <ol className="steps">
             <li>{t("Press the button; a QR code appears here.")}</li>
             <li>{t("On the phone: WhatsApp › Settings › Linked devices › Link a device, and scan it.")}</li>
-            <li>{t("Write to yourself (Message yourself) to talk to cockpit, or pair another number.")}</li>
+            <li>{t("Write to yourself (Message yourself) to talk to Vidar, or pair another number.")}</li>
           </ol>
           <div className="row-actions">
             <button
@@ -511,10 +508,10 @@ function WhatsAppSetup() {
                 "In Meta for Developers, create an app with the WhatsApp product and a business phone number.",
               )}
             </li>
-            <li>{t("Paste the details below; cockpit checks them with Meta before it keeps them.")}</li>
+            <li>{t("Paste the details below; Vidar checks them with Meta before it keeps them.")}</li>
             <li>
               {t(
-                "Point the app's webhook at this service (see below), subscribe to messages, then pair your number with the code cockpit shows.",
+                "Point the app's webhook at this service (see below), subscribe to messages, then pair your number with the code Vidar shows.",
               )}
             </li>
           </ol>
@@ -563,7 +560,7 @@ function WhatsAppSection() {
             <div className="qr-box">
               <img
                 className="qr-image"
-                alt={t("QR code to link cockpit in WhatsApp")}
+                alt={t("QR code to link Vidar in WhatsApp")}
                 src={`data:image/svg+xml;utf8,${encodeURIComponent(view.qrSvg)}`}
               />
               <p>
@@ -616,7 +613,7 @@ function WhatsAppSection() {
             ) : (
               <p className="field-hint">
                 {t(
-                  "The session is kept in cockpit's data folder, so a restart reconnects without a new scan. Removing WhatsApp unlinks cockpit from the phone.",
+                  "The session is kept in Vidar's data folder, so a restart reconnects without a new scan. Removing WhatsApp unlinks Vidar from the phone.",
                 )}
               </p>
             )}
@@ -719,7 +716,7 @@ function TextToSpeech({ voice }: { voice: VoiceView }) {
   const tts = voice.textToSpeech;
   const setVoice = useAction((name: string) => request({ type: "voice_set", voice: name }));
   const sample = useAction(
-    () => request({ type: "voice_speak", text: "Hello. This is how cockpit reads answers aloud." }),
+    () => request({ type: "voice_speak", text: "Hello. This is how Vidar reads answers aloud." }),
     (ack) => {
       if (ack.audio) playAudio(ack.audio);
     },
@@ -747,7 +744,7 @@ function TextToSpeech({ voice }: { voice: VoiceView }) {
         </select>
         <span className="field-hint">
           {t(
-            "More voices: Windows Settings › Time & language › Speech. cockpit lists the desktop (SAPI) voices.",
+            "More voices: Windows Settings › Time & language › Speech. Vidar lists the desktop (SAPI) voices.",
           )}
         </span>
       </fieldset>
@@ -784,7 +781,7 @@ function VoiceSection() {
       )}
       <p className="field-hint">
         {t(
-          "Both run on this computer for free: whisper.cpp hears, Windows speaks, ffmpeg converts between formats. Whatever is missing is downloaded into cockpit's data folder the first time it is needed.",
+          "Both run on this computer for free: whisper.cpp hears, Windows speaks, ffmpeg converts between formats. Whatever is missing is downloaded into Vidar's data folder the first time it is needed.",
         )}
       </p>
     </section>
@@ -798,7 +795,7 @@ export function GatewaysPage() {
         <div>
           <h1>{t("Telegram & WhatsApp")}</h1>
           <p className="title-line">
-            {t("Reach cockpit from your phone and by voice: approvals, results and questions.")}
+            {t("Reach Vidar from your phone and by voice: approvals, results and questions.")}
           </p>
         </div>
       </div>

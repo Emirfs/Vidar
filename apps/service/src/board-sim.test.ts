@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { type BoardSource, emptyBoard } from "@cockpit/protocol";
+import { type BoardSource, emptyBoard } from "@vidar/protocol";
 import { applyOps } from "./board-ops.ts";
 import { buildNetlist, describeResult, siValue } from "./board-sim.ts";
 import { WorkerCompiler } from "./boards.ts";

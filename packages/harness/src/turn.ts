@@ -3,8 +3,8 @@
  * user chose, an agent profile, the advisor, and the agent's persistent memory. The service builds these;
  * the loop (`engine.ts`) only applies them.
  */
-import type { Llm, Message, ToolCall } from "@cockpit/llm";
-import type { AgentProfileView, ApprovalMode, ThinkingEffort } from "@cockpit/protocol";
+import type { Llm, Message, ToolCall } from "@vidar/llm";
+import type { AgentProfileView, ApprovalMode, ThinkingEffort } from "@vidar/protocol";
 
 /** A profile read from disk (`profiles.ts`): its settings plus the instructions in its body. */
 export interface AgentProfile extends AgentProfileView {

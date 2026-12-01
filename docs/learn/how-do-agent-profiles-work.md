@@ -1,16 +1,16 @@
 # How do agent profiles work?
 
-An **agent profile** is a saved way of working for cockpit's own agent: extra instructions plus a few
+An **agent profile** is a saved way of working for Vidar's own agent: extra instructions plus a few
 settings (model, approval mode, thinking, which tools, an advisor and a prewalk
 model). You make one in Settings › Workspace › Agent profiles (or write its file by hand) and
-pick it in the composer's **Profile** chip; the next messages of that chat, or every turn of a cockpit run
+pick it in the composer's **Profile** chip; the next messages of that chat, or every turn of a Vidar run
 started with it, use it.
 
 ## 1. A profile is a Markdown file
 Profiles live in two folders:
 
-- `<folder>/.cockpit/agents/*.md`: the **project's**, offered only for chats and runs in that folder;
-- `~/.cockpit/agents/*.md`: **yours**, offered everywhere.
+- `<folder>/.vidar/agents/*.md`: the **project's**, offered only for chats and runs in that folder;
+- `~/.vidar/agents/*.md`: **yours**, offered everywhere.
 
 A file looks like this:
 
@@ -93,7 +93,7 @@ created at all. A known one becomes `TurnControls { approvals, thinking, profile
 (`packages/harness/src/turn.ts`); approvals and thinking come from the message, the profile brings the
 rest. Nothing stores the choice: like approvals, it rides on each message.
 
-**In a run** (`run_start { controls: { approvals, thinking, profile } }`, cockpit's engine on this computer
+**In a run** (`run_start { controls: { approvals, thinking, profile } }`, Vidar's engine on this computer
 only), `RunControls.pin` (`apps/service/src/profiles.ts`) reads the profile once when the run starts and
 stores the whole controls, instructions included, in `ui_state` under `run_controls:<runId>`. A later
 `run_send` with controls replaces approvals and thinking and keeps the profile unless it names another

@@ -1,5 +1,5 @@
 /**
- * cockpit's model catalog: every model offered per provider and wire protocol, with its limits and list prices
+ * Vidar's model catalog: every model offered per provider and wire protocol, with its limits and list prices
  * in dollars per million tokens. Update it when providers add, rename or reprice models.
  *
  * A row is [id, name, context window, max output tokens, flags, input, output, cache read, cache write];

@@ -2,12 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RunHandle } from "@cockpit/engines";
-import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMessage } from "@cockpit/llm";
-import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
-import type { RunEvent } from "@cockpit/protocol";
+import type { RunHandle } from "@vidar/engines";
+import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMessage } from "@vidar/llm";
+import { scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
+import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
-import { createCockpitEngine, SKIPPED_BY_STEER } from "./engine.ts";
+import { createVidarEngine, SKIPPED_BY_STEER } from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
 import type { JiraAccess } from "./jira.ts";
 
@@ -103,7 +103,7 @@ let outside: string;
 const handles: RunHandle[] = [];
 
 async function setup(): Promise<void> {
-  const base = await realpath(await mkdtemp(join(tmpdir(), "cockpit-harness-")));
+  const base = await realpath(await mkdtemp(join(tmpdir(), "vidar-harness-")));
   project = join(base, "project");
   outside = join(base, "outside");
   await mkdir(project);
@@ -121,7 +121,7 @@ function startRun(steps: Step[], options: { account?: () => Account; model?: str
   const { llm, requests } = fakeLlm(steps, options.account);
   const rec = recorder();
   const model = options.model === null ? undefined : (options.model ?? "faux/faux-1");
-  const handle = createCockpitEngine(llm).start(
+  const handle = createVidarEngine(llm).start(
     { runId: "run-1", cwd: project, prompt: "Change beta", ...(model === undefined ? {} : { model }) },
     rec.sink,
   );
@@ -129,10 +129,10 @@ function startRun(steps: Step[], options: { account?: () => Account; model?: str
   return { handle, rec, requests };
 }
 
-describe("cockpit engine", () => {
+describe("Vidar engine", () => {
   test("manual workflows are invisible to the model until invoked, and project instructions win", async () => {
     await setup();
-    const dir = join(project, ".cockpit", "skills", "grill-me");
+    const dir = join(project, ".vidar", "skills", "grill-me");
     await mkdir(dir, { recursive: true });
     await writeFile(
       join(dir, "SKILL.md"),
@@ -273,7 +273,7 @@ describe("cockpit engine", () => {
       scriptedAnswer("Read it there."),
       scriptedAnswer("Still there."),
     ]);
-    const engine = createCockpitEngine(llm);
+    const engine = createVidarEngine(llm);
     const context: unknown[] = [];
     const first = recorder();
     const handle = engine.start(
@@ -344,7 +344,7 @@ describe("cockpit engine", () => {
       scriptedAnswer("It says alpha, beta, gamma."),
       scriptedAnswer("Still the same."),
     ]);
-    const engine = createCockpitEngine(llm);
+    const engine = createVidarEngine(llm);
     const context: unknown[] = [];
     const first = recorder();
     const handle = engine.start(
@@ -384,7 +384,7 @@ describe("cockpit engine", () => {
     await setup();
     const { llm, requests } = fakeLlm([scriptedAnswer("Sure.")]);
     const rec = recorder();
-    const handle = createCockpitEngine(llm).start(
+    const handle = createVidarEngine(llm).start(
       {
         runId: "old",
         cwd: project,
@@ -423,7 +423,7 @@ describe("cockpit engine", () => {
 
   test("stop during a long shell command ends it and leaves no process behind", async () => {
     await setup();
-    const marker = `cockpit-test-${crypto.randomUUID()}`;
+    const marker = `vidar-test-${crypto.randomUUID()}`;
     const script = "require('fs').writeFileSync('started.txt', '1'); setTimeout(() => {}, 60000)";
     const command = `& '${process.execPath}' -e "${script}" ${marker}`;
     const { handle, rec } = startRun([
@@ -532,7 +532,7 @@ async function processesWithMarker(marker: string): Promise<number> {
   return Number.parseInt(out.trim(), 10) || 0;
 }
 
-describe("cockpit engine: plan, questions, checkpoints, compaction, helpers", () => {
+describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () => {
   test("the todo tool emits the whole plan and returns it to the model", async () => {
     await setup();
     const { rec, requests } = startRun([
@@ -831,7 +831,7 @@ describe("message queue and parallel reads", () => {
     const { llm, requests } = fakeLlm(steps);
     const rec = recorder();
     const delivered: { id: string; after: number }[] = [];
-    const handle = createCockpitEngine(llm, () => ({ jira })).start(
+    const handle = createVidarEngine(llm, () => ({ jira })).start(
       { runId: "run-1", cwd: project, prompt: "Look at ABC-1", model: "faux/faux-1" },
       { ...rec.sink, delivered: (id) => delivered.push({ id, after: rec.events.length }) },
     );

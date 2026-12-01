@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { Engine, RunStart } from "@cockpit/engines";
-import type { WhatsAppLink, WhatsAppLinkEvents } from "@cockpit/gateways";
+import type { Engine, RunStart } from "@vidar/engines";
+import type { WhatsAppLink, WhatsAppLinkEvents } from "@vidar/gateways";
 import type {
   BoardAccess,
   BoardState,
@@ -12,8 +12,8 @@ import type {
   ProtocolCardInput,
   RunExtras,
   UiAccess,
-} from "@cockpit/harness";
-import type { Llm, SecretStore } from "@cockpit/llm";
+} from "@vidar/harness";
+import type { Llm, SecretStore } from "@vidar/llm";
 import {
   type Ack,
   type BoardIssue,
@@ -42,8 +42,8 @@ import {
   type UiElement,
   type UiPin,
   type WorkspaceState,
-} from "@cockpit/protocol";
-import type { ToolboxOptions } from "@cockpit/voice";
+} from "@vidar/protocol";
+import type { ToolboxOptions } from "@vidar/voice";
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
 import { AgentDirectory } from "./agents.ts";
@@ -117,14 +117,14 @@ export interface ServiceOptions {
   engines: readonly Engine[];
   /** Folders scanned for git repositories to suggest as projects. */
   projectRoots: readonly string[];
-  /** Accounts and model access for the cockpit engine and chats; metered by `ledger`. */
+  /** Accounts and model access for the Vidar engine and chats; metered by `ledger`. */
   llm: Llm;
   /** Where runs start when no folder is chosen: the user's home folder (a temp folder in tests). */
   homeDir: string;
   ledger: Ledger;
   /** Where gateway secrets are kept: the OS credential store (memory in tests). */
   secrets: SecretStore;
-  /** cockpit's data folder: WhatsApp's session and voice's programs and models live inside. */
+  /** Vidar's data folder: WhatsApp's session and voice's programs and models live inside. */
   dataDir: string;
   /** Telegram Bot API address and long-poll timeout; tests point them at a local fake. */
   telegram?: { apiBase?: string; pollSeconds?: number };
@@ -152,8 +152,8 @@ export interface RunningService {
   /** Stops every live run, then the server. */
   stop(): Promise<void>;
   /**
-   * What a cockpit-engine run gets beyond its folder and model: the Jira tools for the owner's runs while
-   * Jira is connected, aimed at the issue of the run's task. `createCockpitEngine` asks it as a run starts.
+   * What a vidar-engine run gets beyond its folder and model: the Jira tools for the owner's runs while
+   * Jira is connected, aimed at the issue of the run's task. `createVidarEngine` asks it as a run starts.
    */
   runExtras(run: RunStart): RunExtras;
 }
@@ -271,7 +271,7 @@ export function startService({
       const userId = ownerOf();
       if (userId === undefined || query.trim() === "") return remembered;
       const found = designs.search({ userId }, query, Math.min(RECALLED_DESIGNS, limit));
-      // What the user talked about in Claude before cockpit (ADR 0025), as `chat:<id>#<seq>` items.
+      // What the user talked about in Claude before Vidar (ADR 0025), as `chat:<id>#<seq>` items.
       const said = chatImports.search(userId, query, Math.min(RECALLED_IMPORTS, limit));
       return [
         ...remembered,
@@ -756,9 +756,9 @@ export function startService({
     const cli = findKicadCli();
     if (!cli)
       throw new RequestError(
-        "KiCad is not installed on this computer, so its checks cannot run; cockpit's own DRC and ERC still do.",
+        "KiCad is not installed on this computer, so its checks cannot run; Vidar's own DRC and ERC still do.",
       );
-    const folder = mkdtempSync(join(tmpdir(), "cockpit-kicad-"));
+    const folder = mkdtempSync(join(tmpdir(), "vidar-kicad-"));
     try {
       const files = await boards.files(who, designId, "kicad");
       for (const [file, body] of Object.entries(files)) await Bun.write(join(folder, file), body);
@@ -832,7 +832,7 @@ export function startService({
   const uiFlows = new UiFlows(db.uiFlows, (conversation, flows) =>
     publish({ type: "ui_flows", conversation, flows }, (actor) => actor.role === "owner"),
   );
-  /** Dev servers started from cockpit (phase 4), kept while the service runs. */
+  /** Dev servers started from Vidar (phase 4), kept while the service runs. */
   const devServers = new DevServers(publishState);
   /** How long starting a dev server waits for it to print its address. */
   const DEV_SERVER_WAIT_MS = 60_000;
@@ -1052,7 +1052,7 @@ export function startService({
    */
   const startDeviceChat = async (deviceId: string, text?: string): Promise<string> => {
     const device = espDevices.get(deviceId);
-    if (!device) throw new RequestError("This device was removed from cockpit.");
+    if (!device) throw new RequestError("This device was removed from Vidar.");
     if (text === undefined && device.chatId && db.getChat(device.chatId)) return device.chatId;
     const latest = db.listChats(1, OWNER_USER_ID)[0];
     const source = latest
@@ -1322,7 +1322,7 @@ export function startService({
     if (kind === "run") {
       const row = db.getRun(id);
       const owner = runs.ownerOf(id);
-      if (!row || owner === undefined || row.engine !== "cockpit" || row.machineId !== undefined)
+      if (!row || owner === undefined || row.engine !== "vidar" || row.machineId !== undefined)
         return undefined;
       return {
         ref,
@@ -1442,13 +1442,13 @@ export function startService({
     secrets,
     tasks,
     homeDir,
-    // The model of the owner's latest chat, else of the latest cockpit run that called one (a run's summary
+    // The model of the owner's latest chat, else of the latest Vidar run that called one (a run's summary
     // names the model without its provider, so its `model` event says which).
     lastModel: () => {
       const chat = db.listChats(1, OWNER_USER_ID)[0];
       if (chat) return { model: chat.model, ...(chat.accountId ? { accountId: chat.accountId } : {}) };
       for (const run of runs.summaries()) {
-        if (run.engine !== "cockpit") continue;
+        if (run.engine !== "vidar") continue;
         const used = db.listEvents(run.id).find((stored) => stored.event.kind === "model")?.event;
         if (used?.kind === "model") return { model: `${used.provider}/${used.model}` };
       }
@@ -2813,12 +2813,12 @@ export function startService({
       // The CAD pane's host page and SolidCraft's files: static, read-only, framed by the app (ADR 0023).
       if (pathname.startsWith(CAD_PATH)) return solidcraft.serve(pathname, [...LOCAL_ORIGINS]);
       const origin = request.headers.get("origin");
-      // cockpit's own dev UI shown in a preview pane (phase 4) is the app too: its proxy may connect.
+      // Vidar's own dev UI shown in a preview pane (phase 4) is the app too: its proxy may connect.
       if (origin !== null && !LOCAL_ORIGINS.has(origin) && !uiPreviews.originsOf(LOCAL_ORIGINS).has(origin))
-        return new Response("This page may not connect to cockpit.", { status: 403 });
+        return new Response("This page may not connect to Vidar.", { status: 403 });
       if (server.upgrade(request, { data: { greeted: false, rawRuns: new Set(), logins: new Set() } }))
         return undefined;
-      return new Response("cockpit service: connect over WebSocket", { status: 426 });
+      return new Response("Vidar service: connect over WebSocket", { status: 426 });
     },
     websocket,
   });

@@ -90,7 +90,7 @@ export const PLACES: Readonly<Record<string, string>> = {
   "Work an agent does on its own at set times, such as a morning summary. Results arrive in the Inbox.":
     "Bir ajanın belirlenen saatlerde kendi başına yaptığı işler, örneğin sabah özeti. Sonuçlar Gelen kutusuna düşer.",
   "Telegram & WhatsApp": "Telegram ve WhatsApp",
-  "Talk to cockpit from your phone": "Telefonunuzdan cockpit ile konuşun",
+  "Talk to Vidar from your phone": "Telefonunuzdan Vidar ile konuşun",
   "Connect Telegram or WhatsApp to talk to your agents from your phone. Both are optional.":
     "Ajanlarınızla telefonunuzdan konuşmak için Telegram veya WhatsApp bağlayın. İkisi de isteğe bağlıdır.",
   Jira: "Jira",
@@ -102,13 +102,13 @@ export const PLACES: Readonly<Record<string, string>> = {
   "The folders agents work in. Each project keeps its own settings, profiles and Git view.":
     "Ajanların çalıştığı klasörler. Her projenin kendi ayarları, profilleri ve Git görünümü vardır.",
   "Remote access": "Uzaktan erişim",
-  "Use cockpit from another device": "cockpit'i başka bir cihazdan kullanın",
-  "Reach this cockpit from your phone or another computer, and pair those devices.":
-    "Bu cockpit'e telefonunuzdan ya da başka bir bilgisayardan ulaşın ve o cihazları eşleştirin.",
+  "Use Vidar from another device": "Vidar'ı başka bir cihazdan kullanın",
+  "Reach this Vidar from your phone or another computer, and pair those devices.":
+    "Bu Vidar'a telefonunuzdan ya da başka bir bilgisayardan ulaşın ve o cihazları eşleştirin.",
   Team: "Ekip",
-  "Who else uses this cockpit": "Bu cockpit'i başka kimler kullanıyor",
-  "The people who use this cockpit with you, and what each of them may do.":
-    "Bu cockpit'i sizinle birlikte kullanan kişiler ve her birinin neler yapabileceği.",
+  "Who else uses this Vidar": "Bu Vidar'ı başka kimler kullanıyor",
+  "The people who use this Vidar with you, and what each of them may do.":
+    "Bu Vidar'ı sizinle birlikte kullanan kişiler ve her birinin neler yapabileceği.",
   Workspace: "Çalışma alanı",
   "How agents and the app behave": "Ajanların ve uygulamanın davranışı",
   "How agents and the app behave for you: memory, notifications, quick actions and the layout.":

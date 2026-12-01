@@ -14,7 +14,7 @@ import {
   type FieldSettings,
   HEALTH_RULES,
   type Incident,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { EspDeviceRow, ServiceDatabase } from "./db.ts";
 import type { FieldManager } from "./field.ts";
 import { BY_SERVICE } from "./field.ts";
@@ -194,7 +194,7 @@ export class FieldScanner {
 
   async snapshot(deviceId: string, reason: string, by: string): Promise<BoxSnapshot> {
     const device = this.deps.devices.get(deviceId);
-    if (!device) throw new RequestError("This box was removed from cockpit.");
+    if (!device) throw new RequestError("This box was removed from Vidar.");
     if (!device.online) throw new RequestError(`${device.label} is offline: a backup needs it to answer.`);
     const { esp, stm } = await this.deps.devices.refresh(deviceId);
     let wifi: unknown;

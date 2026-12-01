@@ -5,12 +5,12 @@
  * pretended and no cookie sent. What comes back is turned into the library's terms: a board element with
  * its footprint's pads and pin names, a photo, a 3D model, a datasheet.
  */
-import type { BoardElement, BoardPropValue, PartHit } from "@cockpit/protocol";
+import type { BoardElement, BoardPropValue, PartHit } from "@vidar/protocol";
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** cockpit's own name on every request to a supplier. */
-const USER_AGENT = "cockpit-parts/1 (personal workspace)";
+/** Vidar's own name on every request to a supplier. */
+const USER_AGENT = "vidar-parts/1 (personal workspace)";
 
 /** A fetch that sends only what is needed: who asks, what it accepts, and the body's type. */
 export function honestFetch(fetcher: Fetch = fetch): Fetch {

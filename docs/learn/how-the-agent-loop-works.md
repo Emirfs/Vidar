@@ -1,6 +1,6 @@
 # How does the agent loop work?
 
-The `cockpit` engine is cockpit's own agent: a loop that calls a model, runs the tools it asks for,
+The `vidar` engine is Vidar's own agent: a loop that calls a model, runs the tools it asks for,
 and calls it again until it has an answer. All of it is in `packages/harness/src/engine.ts`. This
 note follows one run through it. (What a tool call is: "What is tool calling?")
 
@@ -90,7 +90,7 @@ stateDiagram-v2
 ```
 
 ## 6. Chats run the same loop
-The loop itself is `startAgent(llm, session, sink)`. A run calls it through `createCockpitEngine` with
+The loop itself is `startAgent(llm, session, sink)`. A run calls it through `createVidarEngine` with
 its first prompt; a chat calls it through `startChat` (`chat.ts`) with no prompt and the conversation
 stored so far, so the session starts `idle` and waits for `send`. Only the system prompt differs
 (`chatPrompt` in `prompt.ts`). A chat's sink asks for two more things a run does not need:

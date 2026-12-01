@@ -1,36 +1,34 @@
-import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { ENGINES } from "@cockpit/engines";
-import { createCockpitEngine } from "@cockpit/harness";
-import { createLlm, osSecretStore } from "@cockpit/llm";
-import { DEFAULT_SERVICE_PORT } from "@cockpit/protocol";
+import { ENGINES } from "@vidar/engines";
+import { createVidarEngine } from "@vidar/harness";
+import { createLlm, osSecretStore } from "@vidar/llm";
+import { DEFAULT_SERVICE_PORT } from "@vidar/protocol";
 import packageJson from "../package.json" with { type: "json" };
 import { openDatabase } from "./db.ts";
 import { defaultLogRoots, Ledger } from "./ledger.ts";
-import { dataDir as resolveDataDir } from "./paths.ts";
+import { prepareDataDir, setting } from "./paths.ts";
 import { projectRoots } from "./projects.ts";
 import { type RunningService, startService } from "./server.ts";
 
-const dataDir = resolveDataDir();
-mkdirSync(dataDir, { recursive: true });
+const { dir: dataDir, db: dbPath, moved } = prepareDataDir();
+for (const move of moved) console.log(`moved from the cockpit days: ${move}`);
 
-const port = Number(process.env.COCKPIT_PORT ?? DEFAULT_SERVICE_PORT);
-const db = openDatabase(join(dataDir, "cockpit.db"));
-// Account secrets and the gateways' secrets (Telegram, WhatsApp Cloud API), in the OS credential store under service "cockpit".
+const port = Number(setting("PORT") ?? DEFAULT_SERVICE_PORT);
+const db = openDatabase(dbPath);
+// Account secrets and the gateways' secrets (Telegram, WhatsApp Cloud API), in the OS credential store under service "vidar".
 const secrets = osSecretStore();
 const accounts = createLlm({ meta: db.accounts, secrets });
 const ledger = new Ledger(db, accounts, defaultLogRoots(homedir()));
 // Every model call goes through the ledger: counted when it finishes, held back by a full budget.
 const llm = ledger.meter(accounts);
-// The service decides what each cockpit run gets beyond its folder (the Jira tools). The engine exists
+// The service decides what each Vidar run gets beyond its folder (the Jira tools). The engine exists
 // before the service, so it asks late; a run started while the service is still starting gets nothing extra.
 let started: RunningService | undefined;
 const service = startService({
   port,
   db,
   version: packageJson.version,
-  engines: [createCockpitEngine(llm, (run) => started?.runExtras(run) ?? {}), ...ENGINES],
+  engines: [createVidarEngine(llm, (run) => started?.runExtras(run) ?? {}), ...ENGINES],
   projectRoots: projectRoots(),
   llm,
   homeDir: homedir(),
@@ -40,7 +38,7 @@ const service = startService({
 });
 started = service;
 console.log(
-  `cockpit service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,
+  `Vidar service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,
 );
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentProfileSettings } from "@cockpit/protocol";
+import type { AgentProfileSettings } from "@vidar/protocol";
 import {
   findProfile,
   formatProfile,
@@ -16,7 +16,7 @@ import {
 let home: string;
 let project: string;
 
-const agents = (root: string) => join(root, ".cockpit", "agents");
+const agents = (root: string) => join(root, ".vidar", "agents");
 
 async function profile(root: string, file: string, text: string): Promise<string> {
   await mkdir(agents(root), { recursive: true });
@@ -26,7 +26,7 @@ async function profile(root: string, file: string, text: string): Promise<string
 }
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), "cockpit-profiles-"));
+  home = await mkdtemp(join(tmpdir(), "vidar-profiles-"));
   project = join(home, "work");
   await mkdir(project);
 });
@@ -261,5 +261,19 @@ test("two files of one folder with the same name: the first by file name wins, t
   expect(profiles.map((p) => p.instructions)).toEqual(["A"]);
   expect(problems).toEqual([
     { path: join(agents(project), "b.md"), error: 'Another file in this folder is already named "same".' },
+  ]);
+});
+
+test("profiles still in the old .cockpit/agents folder load, and one of the same name in .vidar/agents wins", async () => {
+  const legacy = join(project, ".cockpit", "agents");
+  await mkdir(legacy, { recursive: true });
+  await writeFile(join(legacy, "old.md"), "---\nname: old\n---\nOld instructions.");
+  await writeFile(join(legacy, "both.md"), "---\nname: both\n---\nLegacy.");
+  await profile(project, "both.md", "---\nname: both\n---\nCurrent.");
+
+  const { profiles } = await loadProfiles(project, home);
+  expect(profiles.map((p) => [p.name, p.instructions])).toEqual([
+    ["both", "Current."],
+    ["old", "Old instructions."],
   ]);
 });

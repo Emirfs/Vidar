@@ -10,7 +10,7 @@ import {
   type BoardOp,
   type BoardPropValue,
   BoardSource,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 
 /** An operation that cannot apply: the message says why, in words the agent can act on. */
 export class BoardOpError extends Error {}

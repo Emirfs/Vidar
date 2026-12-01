@@ -20,7 +20,7 @@ import type {
   OWNER_USER_ID as OwnerId,
   Rollout,
   RolloutStep,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { EspDeviceRow, ServiceDatabase } from "./db.ts";
 import type { FieldManager } from "./field.ts";
 import { BY_SERVICE } from "./field.ts";
@@ -290,7 +290,7 @@ export class RolloutManager {
       step.note = note;
       step.finishedAt = this.#iso();
     };
-    if (!device) skip("Removed from cockpit.");
+    if (!device) skip("Removed from Vidar.");
     else if (!device.online) skip("Offline when its turn came.");
     else if (this.deps.field.maintenanceOf({ deviceId: device.id }))
       skip("In maintenance when its turn came.");

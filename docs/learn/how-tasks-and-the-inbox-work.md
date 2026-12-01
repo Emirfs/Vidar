@@ -6,7 +6,7 @@ including each task's result.
 
 ## 1. What a task holds
 A task (`packages/protocol/src/tasks.ts`) has a title and a description, a folder (home when none is given),
-an engine (`cockpit`, `claude` for Claude Code, or `omp`) with a model where the engine takes one (cockpit's
+an engine (`vidar`, `claude` for Claude Code, or `omp`) with a model where the engine takes one (Vidar's
 own engine needs one, and can be pinned to one account), a column (`backlog`, `todo`, `in_progress`,
 `review`, `done`), a priority and labels. The service keeps it as JSON in the `tasks` table and checks the
 folder when you save, so a typo fails in the dialog instead of at start.
@@ -39,7 +39,7 @@ Done is never automatic: you decide when a task is finished, by dragging its car
 
 ## 4. The board
 `apps/desktop/src/BoardPage.tsx` draws five columns. A card is an HTML5 draggable element carrying the task's
-id (`application/x-cockpit-task`); a column that receives it sends `task_move`. This works in the desktop
+id (`application/x-vidar-task`); a column that receives it sends `task_move`. This works in the desktop
 app because Tauri's own file drop is switched off (`dragDropEnabled: false`), which leaves drag and drop to
 the web page. The card's right-click menu offers the same moves, plus Start, Edit and Delete. Filters narrow
 the board by project (derived from the folder, like a run's), label or engine.

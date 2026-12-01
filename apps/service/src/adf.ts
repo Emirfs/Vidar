@@ -5,7 +5,7 @@
  * its text.
  */
 
-/** One ADF node; Jira adds attributes cockpit ignores. */
+/** One ADF node; Jira adds attributes Vidar ignores. */
 export interface AdfNode {
   type: string;
   text?: string;

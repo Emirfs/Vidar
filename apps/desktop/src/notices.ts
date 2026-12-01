@@ -11,7 +11,7 @@ import {
   type RunStatus,
   type RunSummary,
   type WorkspaceState,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { t } from "./i18n.tsx";
 
 export type NoticeEvent = "waiting" | "finished" | "failed";

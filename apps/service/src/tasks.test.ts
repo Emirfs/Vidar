@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AssistantMessage, CallRequest } from "@cockpit/llm";
-import type { Schedule, Task } from "@cockpit/protocol";
+import type { AssistantMessage, CallRequest } from "@vidar/llm";
+import type { Schedule, Task } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
@@ -16,9 +16,9 @@ const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [],
 const serve = () => startTestService(db, dir, model).service;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-tasks-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-tasks-"));
   // A file, not memory: one test restarts the service on the same database.
-  db = openDatabase(join(dir, "cockpit.db"));
+  db = openDatabase(join(dir, "vidar.db"));
   model.calls = [];
   model.script = [];
   service = serve();
@@ -110,10 +110,10 @@ test("starting a task runs its engine in its folder, and the end of the turn put
   client.close();
 });
 
-test("cockpit's engine needs a model, and a turn's checkpoints become the item's changed files", async () => {
+test("Vidar's engine needs a model, and a turn's checkpoints become the item's changed files", async () => {
   const client = await connect(service.port);
   client.send(hello);
-  const task: Task = { ...fixLogin, engine: "cockpit" };
+  const task: Task = { ...fixLogin, engine: "vidar" };
   expect(await client.request({ type: "task_set", task })).toMatchObject({
     ok: false,
     error: expect.stringContaining("needs a model"),
@@ -123,7 +123,7 @@ test("cockpit's engine needs a model, and a turn's checkpoints become the item's
   await client.next("state", (s) => s.state.runs[0]?.pendingQuestions.length === 1);
   await client.request({ type: "run_reply_question", runId, questionId: "q1", answer: "A" });
   const review = await client.next("state", (s) => s.state.tasks[0]?.task.status === "review");
-  expect(review.state.runs[0]).toMatchObject({ id: runId, engine: "cockpit", model: "fake/echo-1" });
+  expect(review.state.runs[0]).toMatchObject({ id: runId, engine: "vidar", model: "fake/echo-1" });
   expect(review.state.inbox.find((i) => i.kind === "task")).toMatchObject({ files: ["a.txt"], runId });
   client.close();
 });

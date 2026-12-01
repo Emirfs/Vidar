@@ -10,7 +10,7 @@ import type {
   BoardSource,
   SimulationResult,
   SimulationSetup,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { categoryOf, ercIssues } from "./board-checks.ts";
 import { type BoardFileFormat, boardFiles } from "./board-files.ts";
 import { buildNetlist, plotSvg, readResult } from "./board-sim.ts";

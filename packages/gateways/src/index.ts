@@ -1,5 +1,5 @@
 /**
- * Messaging gateways: connections between the cockpit service and a messaging platform (Telegram,
+ * Messaging gateways: connections between the Vidar service and a messaging platform (Telegram,
  * WhatsApp). Each gateway only speaks its platform and offers the owner's conversation as a `Messenger`;
  * the service decides what to say.
  */

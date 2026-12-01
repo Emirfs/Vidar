@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { OWNER_USER_ID } from "@cockpit/protocol";
+import { OWNER_USER_ID } from "@vidar/protocol";
 import { ChatImports } from "./chat-imports.ts";
 import { frontMatter, promptText, readClaudeCode, readSession } from "./claude-code-import.ts";
 import { ClaudeCodeSync } from "./claude-code-sync.ts";
@@ -17,7 +17,7 @@ let memories: Memories;
 let imports: ChatImports;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "cockpit-claude-code-"));
+  root = mkdtempSync(join(tmpdir(), "vidar-claude-code-"));
   work = join(root, "work");
   mkdirSync(work);
   db = openDatabase(":memory:");

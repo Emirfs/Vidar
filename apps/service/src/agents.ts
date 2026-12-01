@@ -5,7 +5,7 @@
  * `wait`, the sender gets the answer once the receiver's turn ends. A chain of messages carries a hop
  * count and stops after `AGENT_HOPS`, so two agents cannot answer each other forever.
  */
-import type { AgentAccess, AgentListing } from "@cockpit/harness";
+import type { AgentAccess, AgentListing } from "@vidar/harness";
 import {
   AGENT_GRAPH_EDGES,
   AGENT_HOPS,
@@ -18,7 +18,7 @@ import {
   type RunEvent,
   type RunStatus,
   type RunSummary,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 

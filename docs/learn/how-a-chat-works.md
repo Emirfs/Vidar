@@ -1,8 +1,8 @@
 # How does a chat work?
 
-A **chat** is a conversation with cockpit's agent: you ask, it answers, and you can come back to it days
+A **chat** is a conversation with Vidar's agent: you ask, it answers, and you can come back to it days
 later with any model. It works in a folder (your home folder unless you pick another) and has every tool
-a run of the `cockpit` engine has: it reads, searches, edits and runs commands there, asks before it
+a run of the `vidar` engine has: it reads, searches, edits and runs commands there, asks before it
 changes anything, and keeps a plan. This note follows one chat through the code.
 
 ## 1. You press Enter

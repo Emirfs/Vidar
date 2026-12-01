@@ -1,4 +1,4 @@
-import type { MemoryExcerpt, MemoryRoute } from "@cockpit/protocol";
+import type { MemoryExcerpt, MemoryRoute } from "@vidar/protocol";
 import { useId, useState } from "react";
 import { t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";

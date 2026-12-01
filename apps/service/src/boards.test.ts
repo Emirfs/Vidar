@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { BOARD_PARTS, type BoardSource, emptyBoard, OWNER_USER_ID } from "@cockpit/protocol";
+import { BOARD_PARTS, type BoardSource, emptyBoard, OWNER_USER_ID } from "@vidar/protocol";
 import { applyOps, BoardOpError, netOf, nextRef, parseSource, partOf } from "./board-ops.ts";
 import { issuesOf, netsOf } from "./board-worker.ts";
 import { type BoardCompiler, Boards, boardFacts, WorkerCompiler } from "./boards.ts";

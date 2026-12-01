@@ -1,6 +1,6 @@
 /**
- * What only the desktop shell offers the UI: files the OS asked cockpit to open (a double-clicked `.md`,
- * on first launch or while cockpit already runs). The shell keeps them until the UI takes them, and says
+ * What only the desktop shell offers the UI: files the OS asked Vidar to open (a double-clicked `.md`,
+ * on first launch or while Vidar already runs). The shell keeps them until the UI takes them, and says
  * when new ones arrive, so none is lost to a UI that is still starting. Outside Tauri this does nothing.
  */
 import { invoke } from "@tauri-apps/api/core";

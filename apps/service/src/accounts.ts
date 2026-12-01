@@ -1,5 +1,5 @@
-import type { Llm, LoginInteraction } from "@cockpit/llm";
-import type { LoginEvent, ProviderView } from "@cockpit/protocol";
+import type { Llm, LoginInteraction } from "@vidar/llm";
+import type { LoginEvent, ProviderView } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 
 interface PendingLogin {
@@ -10,7 +10,7 @@ interface PendingLogin {
 }
 
 /**
- * Relays provider login flows (`LoginInteraction` in @cockpit/llm) to the client that started them: notifications
+ * Relays provider login flows (`LoginInteraction` in @vidar/llm) to the client that started them: notifications
  * become `login_event`s, prompts wait for that client's `login_answer`.
  */
 export class LoginRelay {

@@ -1,11 +1,11 @@
-# How does cockpit talk to model providers?
+# How does Vidar talk to model providers?
 
-Every answer from a model is one HTTP request from `packages/llm` to the provider. cockpit writes those
+Every answer from a model is one HTTP request from `packages/llm` to the provider. Vidar writes those
 requests itself; no other agent's library sits in between (ADR 0009). This note follows one call from
 `llm.call()` to the wire and back, and then explains the sign-ins.
 
 ## One conversation shape, four wire protocols
-Inside cockpit a conversation is always the same: a system prompt, messages (`user`, `assistant`,
+Inside Vidar a conversation is always the same: a system prompt, messages (`user`, `assistant`,
 `toolResult`) and tools (`packages/llm/src/messages.ts`). Providers speak one of four dialects, each in
 its own file under `packages/llm/src/wire/`:
 
@@ -16,8 +16,8 @@ its own file under `packages/llm/src/wire/`:
 | Responses | `openai-responses.ts` | `POST /responses` | OpenAI (API key and ChatGPT sign-in), Copilot for GPT models |
 | Gemini | `google.ts` | `POST /models/{id}:streamGenerateContent?alt=sse` | Google |
 
-Each file does two things: it turns cockpit's conversation into the provider's JSON (`anthropicBody`,
-`completionsBody`, …), and it turns the provider's stream back into cockpit's events. The model catalog
+Each file does two things: it turns Vidar's conversation into the provider's JSON (`anthropicBody`,
+`completionsBody`, …), and it turns the provider's stream back into Vidar's events. The model catalog
 (`catalog-data.ts`) says which protocol serves which model; `providers.ts` adds the address and the
 headers (which key header, which extra headers Copilot wants).
 
@@ -39,19 +39,19 @@ That format is called **server-sent events** (SSE): `field: value` lines, and a 
 lines, so a line can arrive in two pieces; the reader keeps the unfinished part until the rest comes.
 
 Each client feeds what it reads into an `Assembler` (`wire/assembler.ts`). It builds the final
-`AssistantMessage` block by block (text, reasoning, tool calls) and emits cockpit's own events:
+`AssistantMessage` block by block (text, reasoning, tool calls) and emits Vidar's own events:
 `text_delta`, `toolcall_end`, and finally `done` or `error`. Tool arguments stream as pieces of JSON
 (`{"pa` … `th":"a.txt"}`); they are parsed only when the block closes.
 
 ## What comes back besides text
 - **Reasoning.** Models that think before answering send that thinking too. Anthropic signs it, OpenAI
-  encrypts it, Gemini attaches `thoughtSignature`s. cockpit keeps those opaque strings on the blocks and
+  encrypts it, Gemini attaches `thoughtSignature`s. Vidar keeps those opaque strings on the blocks and
   sends them back unchanged on the next call to the same model, which lets the model continue its own
   reasoning. A different model gets the conversation without them.
 - **Usage.** The last events report tokens: input, output, and cache reads and writes. Prices come from
   the catalog (`costOf` in `catalog.ts`). Anthropic can keep a cached prompt for an hour; those writes
   cost twice the input price.
-- **Prompt caching.** cockpit marks the system prompt and the newest user turn as cacheable for
+- **Prompt caching.** Vidar marks the system prompt and the newest user turn as cacheable for
   Anthropic, and sends the run's id as `prompt_cache_key` to OpenAI, so the next call of the same run
   pays a fraction for the part it already sent.
 
@@ -64,16 +64,16 @@ next account. Short-lived failures (a 503, a dropped connection) are retried twi
 streamed. Aborting a run aborts the HTTP request, and the answer ends as `aborted`.
 
 ## Sign-ins (OAuth)
-An API key is pasted once. A subscription sign-in instead lets the provider hand cockpit tokens after
+An API key is pasted once. A subscription sign-in instead lets the provider hand Vidar tokens after
 you log in on the provider's own page. Two kinds of flow exist (`packages/llm/src/logins/`):
 
-- **Authorization code with PKCE** (Claude, ChatGPT, OpenRouter). cockpit makes a random secret, the
+- **Authorization code with PKCE** (Claude, ChatGPT, OpenRouter). Vidar makes a random secret, the
   *verifier*, and sends only its SHA-256 hash, the *challenge*, in the sign-in link. After you approve,
-  the browser is redirected to a small page cockpit runs on `127.0.0.1` with a one-time *code*. cockpit
+  the browser is redirected to a small page Vidar runs on `127.0.0.1` with a one-time *code*. Vidar
   then trades code plus verifier for tokens. Someone who intercepts the code cannot use it without the
   verifier. When the browser runs on another device, you paste the code or the final address instead.
-- **Device code** (GitHub Copilot, Kimi). cockpit asks the provider for a short code and shows it with
-  a link; you type it on the provider's page, and cockpit asks every few seconds whether you have.
+- **Device code** (GitHub Copilot, Kimi). Vidar asks the provider for a short code and shows it with
+  a link; you type it on the provider's page, and Vidar asks every few seconds whether you have.
 
 Either way the result is an *access token* (short-lived, sent with each call) and a *refresh token*
 (used to get a new access token). `credentials.ts` refreshes an expired token right before a call, one

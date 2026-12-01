@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RunStart } from "@cockpit/engines";
-import type { AssistantMessage, CallRequest } from "@cockpit/llm";
-import type { Schedule } from "@cockpit/protocol";
+import type { RunStart } from "@vidar/engines";
+import type { AssistantMessage, CallRequest } from "@vidar/llm";
+import type { Schedule } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { Scheduler } from "./scheduler.ts";
 import type { RunningService } from "./server.ts";
@@ -20,9 +20,9 @@ let starts: RunStart[] = [];
 const serve = () => startTestService(db, dir, model, { starts }).service;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-schedules-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-schedules-"));
   // A file, not memory: one test restarts the service on the same database.
-  db = openDatabase(join(dir, "cockpit.db"));
+  db = openDatabase(join(dir, "vidar.db"));
   model.calls = [];
   starts = [];
   model.script = [];
@@ -208,7 +208,7 @@ test("quota-paced work holds unknown or over-budget capacity without dispatch an
     quotaReserve: 20,
     target: {
       kind: "run",
-      engine: "cockpit",
+      engine: "vidar",
       model: "anthropic/claude",
       accountId: "capacity",
       prompt: "Release review",
@@ -244,7 +244,7 @@ test("a work slot held by an exhausted five-hour window retries just after the r
   });
   const target = {
     kind: "run",
-    engine: "cockpit",
+    engine: "vidar",
     model: "anthropic/claude",
     accountId: "capacity",
     prompt: "Release review",

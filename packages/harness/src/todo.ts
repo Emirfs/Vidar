@@ -2,7 +2,7 @@
  * The agent's plan: a short list of steps it keeps up to date with the `todo` tool. Every change goes
  * out as a `todo` run event carrying the whole list, which the run view pins above the timeline.
  */
-import type { TodoItem } from "@cockpit/protocol";
+import type { TodoItem } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import type { HarnessTool } from "./tools.ts";
 

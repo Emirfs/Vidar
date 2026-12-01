@@ -12,9 +12,10 @@
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { BoardElement, BoardIssue, BoardSource } from "@cockpit/protocol";
-import { BOARD_SOURCE_VERSION } from "@cockpit/protocol";
+import type { BoardElement, BoardIssue, BoardSource } from "@vidar/protocol";
+import { BOARD_SOURCE_VERSION } from "@vidar/protocol";
 import { footprintOf } from "./part-sources.ts";
+import { setting } from "./paths.ts";
 
 type Item = Record<string, unknown>;
 // biome-ignore lint/suspicious/noExplicitAny: tscircuit's converters are loaded by name, untyped (see board-worker.ts).
@@ -275,9 +276,10 @@ export async function boardFromKicad(
 
 // --- kicad-cli ------------------------------------------------------------------------------------------
 
-/** KiCad's command-line program, when KiCad is installed: `COCKPIT_KICAD_CLI`, PATH, then Program Files. */
+/** KiCad's command-line program, when KiCad is installed: `VIDAR_KICAD_CLI`, PATH, then Program Files. */
 export function findKicadCli(env: Record<string, string | undefined> = process.env): string | undefined {
-  if (env.COCKPIT_KICAD_CLI && existsSync(env.COCKPIT_KICAD_CLI)) return env.COCKPIT_KICAD_CLI;
+  const configured = setting("KICAD_CLI", env);
+  if (configured && existsSync(configured)) return configured;
   const onPath = Bun.which("kicad-cli");
   if (onPath) return onPath;
   for (const base of [env.ProgramFiles, env["ProgramFiles(x86)"], "C:\\Program Files"].filter(

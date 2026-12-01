@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type BoardSource, emptyBoard } from "@cockpit/protocol";
+import { type BoardSource, emptyBoard } from "@vidar/protocol";
 import { boardFromKicad, bomCsv, fileStem, findKicadCli, kicadIssues, pnpCsv } from "./board-files.ts";
 import { applyOps } from "./board-ops.ts";
 import { WorkerCompiler } from "./boards.ts";
@@ -108,7 +108,7 @@ test("KiCad's command-line program is found where KiCad puts it, and its reports
   const dir = mkdtempSync(join(tmpdir(), "kicad-cli-"));
   const fake = join(dir, "kicad-cli.exe");
   writeFileSync(fake, "");
-  expect(findKicadCli({ COCKPIT_KICAD_CLI: fake })).toBe(fake);
+  expect(findKicadCli({ VIDAR_KICAD_CLI: fake })).toBe(fake);
   expect(
     kicadIssues(
       {

@@ -50,7 +50,7 @@ function startBot(options: { token?: string; code?: string } = {}) {
   return { bot: instance, texts, callbacks, states, offset: () => offset };
 }
 
-test("pairing takes only the code cockpit shows, once, and then only the paired chat is heard", async () => {
+test("pairing takes only the code Vidar shows, once, and then only the paired chat is heard", async () => {
   const { bot, texts, callbacks, offset } = startBot();
 
   telegram.say(stranger, "/start wrong-code");

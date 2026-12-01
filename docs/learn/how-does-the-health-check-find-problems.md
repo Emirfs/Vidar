@@ -30,7 +30,7 @@ Every few minutes, and a few seconds after a box drops, comes back, updates or r
 
 ## What happens with a finding
 
-- **Opening:** a new finding opens an incident by `cockpit` and hands it to the field technician bot when it
+- **Opening:** a new finding opens an incident by `vidar` and hands it to the field technician bot when it
   is on (the lead otherwise). A firmware suspicion goes to the engineer.
 - **Repeats:** a finding that is still there opens nothing new. If it gets worse, for example from warning to
   critical, the incident is counted again and goes up.

@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import type { UiCall, UiFlow } from "@cockpit/protocol";
+import type { UiCall, UiFlow } from "@vidar/protocol";
 import {
   flowsText,
   outcomeText,

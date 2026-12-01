@@ -13,7 +13,7 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { FieldAccess } from "@cockpit/harness";
+import type { FieldAccess } from "@vidar/harness";
 import {
   type BoxProfile,
   type BoxSnapshot,
@@ -32,7 +32,7 @@ import {
   type Rollout,
   type Site,
   type SiteDraft,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { EspDeviceRow, ServiceDatabase } from "./db.ts";
 import type { FieldOps } from "./field-ops.ts";
 import type { NewInboxItem } from "./inbox.ts";
@@ -50,7 +50,7 @@ const SEVERITY_RANK: Record<IncidentSeverity, number> = { info: 0, warning: 1, c
 const INFRA_TITLED: ReadonlySet<string> = new Set<string>([...INFRA_RULES, "ci_failed", "stock_low"]);
 /** Who acted, in logs: the owner from the app, or the service itself. */
 export const BY_USER = "you";
-export const BY_SERVICE = "cockpit";
+export const BY_SERVICE = "vidar";
 
 export interface FieldDeps {
   db: ServiceDatabase;
@@ -218,7 +218,7 @@ export class FieldManager {
     installedAt?: string | null;
     notes?: string;
   }): BoxProfile {
-    if (!this.deps.devices.get(params.deviceId)) throw new RequestError("This box was removed from cockpit.");
+    if (!this.deps.devices.get(params.deviceId)) throw new RequestError("This box was removed from Vidar.");
     if (params.siteId && !this.deps.db.listSites().some((s) => s.id === params.siteId))
       throw new RequestError("That site was removed.");
     const current: BoxProfile = this.#profile(params.deviceId) ?? {
@@ -239,7 +239,7 @@ export class FieldManager {
     return next;
   }
 
-  /** A box was removed from cockpit: its card goes, its history and incidents stay. */
+  /** A box was removed from Vidar: its card goes, its history and incidents stay. */
   forgetBox(deviceId: string): void {
     this.deps.db.removeBoxProfile(deviceId);
     this.#lastSample.delete(deviceId);
@@ -263,7 +263,7 @@ export class FieldManager {
     if (target.kind === "site" && !this.deps.db.listSites().some((s) => s.id === target.id))
       throw new RequestError("That site was removed.");
     if (target.kind === "device" && !this.deps.devices.get(target.id))
-      throw new RequestError("This box was removed from cockpit.");
+      throw new RequestError("This box was removed from Vidar.");
     const entry: Maintenance = {
       id: crypto.randomUUID().slice(0, 8),
       target,
@@ -327,7 +327,7 @@ export class FieldManager {
     by: string;
   }): { incident: Incident; created: boolean } {
     if (params.deviceId && !this.deps.devices.get(params.deviceId))
-      throw new RequestError("This box was removed from cockpit.");
+      throw new RequestError("This box was removed from Vidar.");
     const siteId = params.siteId ?? (params.deviceId ? this.#profile(params.deviceId)?.siteId : undefined);
     const window = this.maintenanceOf({
       ...(params.deviceId ? { deviceId: params.deviceId } : {}),
@@ -463,7 +463,7 @@ export class FieldManager {
     const camera = this.deps.camera;
     if (!camera) throw new RequestError("No camera is reachable here.");
     const device = this.deps.devices.get(deviceId);
-    if (!device) throw new RequestError("This box was removed from cockpit.");
+    if (!device) throw new RequestError("This box was removed from Vidar.");
     this.#requireIncident(incidentId);
     const shot = await camera(deviceId);
     // Read again: the incident may have changed while the photo was taken.

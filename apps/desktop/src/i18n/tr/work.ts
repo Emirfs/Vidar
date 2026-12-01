@@ -83,14 +83,14 @@ export const WORK: Readonly<Record<string, string>> = {
   "No result yet.": "Henüz sonuç yok.",
   "Not started yet.": "Henüz başlatılmadı.",
   "Started {time}": "Başladı: {time}",
-  "{column} (cockpit only)": "{column} (yalnızca cockpit)",
+  "{column} (Vidar only)": "{column} (yalnızca Vidar)",
   "The card could not move.": "Kart taşınamadı.",
   "Back to {column} (as in Jira)": "{column} sütununa dön (Jira'daki gibi)",
   "Jira's transitions could not be read.": "Jira'nın geçişleri okunamadı.",
   "Jira allows no transition now": "Jira şu an hiçbir geçişe izin vermiyor",
   "The comment draft could not start.": "Yorum taslağı başlatılamadı.",
-  "Move the card: Jira's transitions, or a column cockpit keeps for itself":
-    "Kartı taşı: Jira'nın geçişleri ya da cockpit'in kendine ayırdığı bir sütun",
+  "Move the card: Jira's transitions, or a column Vidar keeps for itself":
+    "Kartı taşı: Jira'nın geçişleri ya da Vidar'ın kendine ayırdığı bir sütun",
   "Mark done": "Bitti olarak işaretle",
   "Open in Jira": "Jira'da aç",
   "An agent reads the issue and the folder, then drafts a progress comment for you to approve":
@@ -160,8 +160,8 @@ export const WORK: Readonly<Record<string, string>> = {
   "Memory saved.": "Hafıza kaydedildi.",
   "Memory forgotten.": "Hafıza unutuldu.",
   "Private memory": "Özel hafıza",
-  "Save facts you want Cockpit to recall, with a source. Project entries are still private to your account.":
-    "Cockpit'in hatırlamasını istediğiniz bilgileri bir kaynakla kaydedin. Proje kayıtları da hesabınıza özeldir.",
+  "Save facts you want Vidar to recall, with a source. Project entries are still private to your account.":
+    "Vidar'ın hatırlamasını istediğiniz bilgileri bir kaynakla kaydedin. Proje kayıtları da hesabınıza özeldir.",
   "In a non-forwarded chat, use": "İletilmeyen bir sohbette",
   "to include matching excerpts in that conversation.":
     "yazarak eşleşen alıntıları o sohbete ekleyebilirsiniz.",

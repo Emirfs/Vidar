@@ -143,7 +143,7 @@ export const FIELD: Readonly<Record<string, string>> = {
     "Henüz okunmadı: Şimdi kontrol et, kontroller kapalıyken bile okur.",
 
   // Engineering.
-  "Connect to the cockpit service.": "Cockpit servisine bağlanın.",
+  "Connect to the Vidar service.": "Vidar servisine bağlanın.",
   "The engineer bot gets a working copy of its own on a bot/<handle> branch: a worktree of a local git repository, or a clone of a GitHub repository, in its folder. Your own checkout is never touched.":
     "Mühendis botu, klasöründe bot/<kullanıcı adı> dalında kendi çalışma kopyasını alır: yerel bir git deposunun çalışma ağacı ya da bir GitHub deposunun klonu. Sizin kendi çalışma kopyanıza hiç dokunulmaz.",
   Bot: "Bot",
@@ -265,7 +265,7 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Rollouts ●": "Dağıtımlar ●",
   Rollouts: "Dağıtımlar",
   "{sites}, {boxes}, {incidents}.": "{sites}, {boxes}, {incidents}.",
-  "Connect to the cockpit service to see the field.": "Sahayı görmek için cockpit servisine bağlanın.",
+  "Connect to the Vidar service to see the field.": "Sahayı görmek için Vidar servisine bağlanın.",
   "{count} box": "{count} kutu",
   "{count} boxes": "{count} kutu",
   "{count} site": "{count} nokta",
@@ -403,7 +403,7 @@ export const FIELD: Readonly<Record<string, string>> = {
   Recipes: "Tarifler",
   "reports to {name}": "{name} botuna bağlı",
   "Loading bots…": "Botlar yükleniyor…",
-  "Connect to the cockpit service to see your bots.": "Botlarınızı görmek için cockpit servisine bağlanın.",
+  "Connect to the Vidar service to see your bots.": "Botlarınızı görmek için Vidar servisine bağlanın.",
   "Teammates that hold a job and work in your place: hand them cards, write to them from your phone as @handle, and follow what they do here.":
     "Bir işi üstlenip sizin yerinize çalışan ekip arkadaşları: onlara görev verin, telefonunuzdan @kullanıcıadı ile yazın ve burada ne yaptıklarını izleyin.",
   "{bots}, {working} working on their own.": "{bots}, {working} tanesi kendi başına çalışıyor.",

@@ -10,9 +10,9 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 function tempDbPath() {
-  const dir = mkdtempSync(join(tmpdir(), "cockpit-db-"));
+  const dir = mkdtempSync(join(tmpdir(), "vidar-db-"));
   dirs.push(dir);
-  return join(dir, "cockpit.db");
+  return join(dir, "vidar.db");
 }
 
 test("reopening an existing database keeps its data and does not re-run migrations", () => {
@@ -192,4 +192,37 @@ test("memory retrieval isolates owners and projects across edits, forget and exp
   } finally {
     db.close();
   }
+});
+
+test("the codename's engine id and ledger source become vidar in columns and stored documents", () => {
+  const path = tempDbPath();
+  openDatabase(path).close();
+  const raw = new Database(path);
+  raw.run(
+    `INSERT INTO runs (id, workspace_id, cwd, engine, title, status, created_at, updated_at)
+     VALUES ('r1', 'personal', 'C:/w', 'cockpit', 't', 'idle', '2026-01-01', '2026-01-01'),
+            ('r2', 'personal', 'C:/w', 'claude', 't', 'idle', '2026-01-01', '2026-01-01')`,
+  );
+  raw.run(
+    `INSERT INTO usage (id, workspace_id, at, day, source, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_is_estimate)
+     VALUES ('u1', 'personal', '2026-01-01', '2026-01-01', 'cockpit', 'm', 1, 1, 0, 0, 0)`,
+  );
+  raw.run(
+    `INSERT INTO tasks (id, workspace_id, task, created_at, updated_at)
+     VALUES ('t1', 'personal', '{"title":"cockpit docs","engine":"cockpit","mode":"cockpit"}', '2026-01-01', '2026-01-01')`,
+  );
+  raw.run(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+  raw.close();
+
+  openDatabase(path).close();
+  const after = new Database(path);
+  expect(after.query("SELECT id, engine FROM runs ORDER BY id").all()).toEqual([
+    { id: "r1", engine: "vidar" },
+    { id: "r2", engine: "claude" },
+  ]);
+  expect(after.query("SELECT source FROM usage").get()).toEqual({ source: "vidar" });
+  expect(after.query("SELECT task FROM tasks").get()).toEqual({
+    task: '{"title":"cockpit docs","engine":"vidar","mode":"vidar"}',
+  });
+  after.close();
 });

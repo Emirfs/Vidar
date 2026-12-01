@@ -7,7 +7,7 @@
  * newest snapshot is older than `SNAPSHOT_EVERY_MS` (dragging a split must not flood the ring), and always
  * before a template or a snapshot replaces it.
  */
-import { Layout, LayoutSnapshotView, LayoutTemplateView, OWNER_USER_ID } from "@cockpit/protocol";
+import { Layout, LayoutSnapshotView, LayoutTemplateView, OWNER_USER_ID } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 

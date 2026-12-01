@@ -3,14 +3,14 @@
  * to guess what a place in the sidebar does. "Got it" folds the intro away for that page; the ⓘ button in
  * the pane's header brings it back. Which pages are folded is kept in this browser.
  */
-import type { PaneView } from "@cockpit/protocol";
+import type { PaneView } from "@vidar/protocol";
 import { useSyncExternalStore } from "react";
 import { t } from "./i18n.tsx";
 import { InfoIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { PLACES } from "./places.ts";
 
-const KEY = "cockpit.intros.folded";
+const KEY = "vidar.intros.folded";
 const listeners = new Set<() => void>();
 
 function read(): ReadonlySet<string> {

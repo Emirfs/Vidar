@@ -1,8 +1,8 @@
 /**
- * Helper agents of one run or chat as the conversation list shows them, followed from the events cockpit's
+ * Helper agents of one run or chat as the conversation list shows them, followed from the events Vidar's
  * own engine already emits: a `task` tool call starts its helpers, the call's result ends them.
  */
-import type { HelperView, RunEvent } from "@cockpit/protocol";
+import type { HelperView, RunEvent } from "@vidar/protocol";
 
 /** How long a finished helper stays listed, so the list can fade it out before it goes. */
 export const HELPER_LINGER_MS = 90_000;

@@ -1,4 +1,4 @@
-import type { PoolPage, WorkspaceState } from "@cockpit/protocol";
+import type { PoolPage, WorkspaceState } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { locale, msg, t } from "./i18n.tsx";
 import { type Request, useStore } from "./store.tsx";

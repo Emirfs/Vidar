@@ -1,5 +1,5 @@
 /**
- * ESP devices (ADR 0017): boards anywhere on the internet that cockpit reads and controls through public
+ * ESP devices (ADR 0017): boards anywhere on the internet that Vidar reads and controls through public
  * MQTT brokers, speaking device protocol v1 (field-device's wire protocol, so existing boards need no new
  * firmware). Not the phones and PCs paired for remote access, which are `Devices` in devices.ts.
  *
@@ -10,7 +10,7 @@
  *
  * Beyond command lines the owner reaches everything field-device's own host tools do: a full status read,
  * the OLED, Wi-Fi, the arm, camera photos (saved under `<data>/devices/<id>/camera`) and firmware updates
- * of the ESP, the STM app and the STM bootloader (`@cockpit/devices` updates), one at a time per device,
+ * of the ESP, the STM app and the STM bootloader (`@vidar/devices` updates), one at a time per device,
  * from signed releases or images signed with the imported firmware signing key (credential store
  * `firmware:signing`, never returned).
  */
@@ -45,9 +45,9 @@ import {
   UpdateError,
   type UpdateProgress,
   updateStmBootloader,
-} from "@cockpit/devices";
-import type { DeviceAccess, DeviceListing } from "@cockpit/harness";
-import type { SecretStore } from "@cockpit/llm";
+} from "@vidar/devices";
+import type { DeviceAccess, DeviceListing } from "@vidar/harness";
+import type { SecretStore } from "@vidar/llm";
 import type {
   DeviceEvent,
   DeviceInfo,
@@ -58,7 +58,7 @@ import type {
   DevicesView,
   FirmwareKind,
   FirmwareRelease,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { EspDeviceRow, ServiceDatabase, TelegramTopic } from "./db.ts";
 import { errorText } from "./gateway.ts";
 import { RequestError } from "./runs.ts";
@@ -88,7 +88,7 @@ export interface DeviceManagerOptions {
   keepaliveSeconds?: number;
   retryMs?: { min: number; max: number };
   /** Firmware update pacing; tests make it fast. */
-  updateTiming?: Partial<import("@cockpit/devices").UpdateTiming>;
+  updateTiming?: Partial<import("@vidar/devices").UpdateTiming>;
   cameraQuietMs?: number;
 }
 
@@ -249,7 +249,7 @@ export class DeviceManager {
     db: ServiceDatabase;
     secrets: SecretStore;
     listener: DeviceListener;
-    /** cockpit's data folder: photos, backups and the last good STM app go under `devices/<id>`. */
+    /** Vidar's data folder: photos, backups and the last good STM app go under `devices/<id>`. */
     dataDir: string;
     options?: DeviceManagerOptions;
   }) {
@@ -684,7 +684,7 @@ export class DeviceManager {
     } else if (params.kind !== "stm-boot") {
       if (!pem)
         throw new RequestError("This image has no .manifest.json beside it and no signing key is set up.");
-      if (!params.version) throw new RequestError("Give the image's version: cockpit signs it with it.");
+      if (!params.version) throw new RequestError("Give the image's version: Vidar signs it with it.");
       try {
         manifest = signManifest(pem, target, params.version, image);
       } catch (error) {
@@ -804,7 +804,7 @@ export class DeviceManager {
     });
   }
 
-  /** The last STM app this device confirmed: cockpit's own copy, else field-device's record in the releases folder. */
+  /** The last STM app this device confirmed: Vidar's own copy, else field-device's record in the releases folder. */
   #goodStm(deviceId: string, target: string): StmImage | undefined {
     const read = (bin: string, manifestFile: string): StmImage | undefined => {
       try {

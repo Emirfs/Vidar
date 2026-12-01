@@ -6,7 +6,7 @@ import {
   Preferences,
   TEXT_SCALE_MAX,
   TEXT_SCALE_MIN,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { LANGUAGE_NAMES, msg, t } from "./i18n.tsx";
 import { IS_MAC, Keys } from "./keys.tsx";
@@ -133,7 +133,7 @@ export function AppearancePage() {
     const blob = new Blob([`${JSON.stringify(preferences, null, 2)}\n`], { type: "application/json" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = "cockpit-preferences.json";
+    link.download = "vidar-preferences.json";
     link.click();
     URL.revokeObjectURL(link.href);
   }
@@ -147,7 +147,7 @@ export function AppearancePage() {
     }
     if (!parsed.success) {
       setNotice(
-        t("That file is not a cockpit preferences file ({reason}). Nothing changed.", {
+        t("That file is not a Vidar preferences file ({reason}). Nothing changed.", {
           reason: parsed.error.issues[0]?.message ?? "",
         }),
       );
@@ -179,9 +179,7 @@ export function AppearancePage() {
         {t("Appearance")}
       </h2>
       <p className="muted">
-        {t(
-          "These choices are yours only and follow you to every window and device you use with this cockpit.",
-        )}
+        {t("These choices are yours only and follow you to every window and device you use with this Vidar.")}
       </p>
       <fieldset className="appearance-group">
         <legend>{t("Language")}</legend>

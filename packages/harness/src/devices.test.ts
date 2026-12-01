@@ -122,7 +122,7 @@ test("device_add imports a project's devices.json from its folder, and a new dev
   const { mkdtemp, mkdir, writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const project = await mkdtemp(join(tmpdir(), "cockpit-devices-"));
+  const project = await mkdtemp(join(tmpdir(), "vidar-devices-"));
   const imported: string[] = [];
   const generated: Record<string, unknown>[] = [];
   const adding: DeviceAccess = {
@@ -141,7 +141,7 @@ test("device_add imports a project's devices.json from its folder, and a new dev
   try {
     await mkdir(join(project, "private"));
     await writeFile(join(project, "private", "devices.json"), "{}");
-    // The folder is enough: its private/devices.json is found. Adding changes cockpit, so it is a write.
+    // The folder is enough: its private/devices.json is found. Adding changes Vidar, so it is a write.
     expect(add.tier).toBe("write");
     const prepared = await add.prepare({ op: "import", path: "." }, at);
     expect(prepared.summary).toContain("devices.json");

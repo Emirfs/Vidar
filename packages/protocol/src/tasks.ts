@@ -22,9 +22,9 @@ export const Task = z.object({
   /** The folder the runs work in; `~` is the home folder, the home folder when omitted. */
   cwd: z.string().min(1).optional(),
   engine: EngineId,
-  /** The engine's model: a `provider/modelId` for cockpit's own engine (required there), else optional. */
+  /** The engine's model: a `provider/modelId` for Vidar's own engine (required there), else optional. */
   model: z.string().min(1).optional(),
-  /** cockpit's own engine only: one account instead of the provider's rotation. */
+  /** Vidar's own engine only: one account instead of the provider's rotation. */
   accountId: z.string().optional(),
   /** The machine the runs work on: a joined worker's id, this computer when omitted (owner only). */
   machineId: z.string().optional(),

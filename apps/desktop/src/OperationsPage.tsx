@@ -14,7 +14,7 @@ import {
   type ReachSettings,
   type ReachView,
   type Report,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { useEffect, useRef, useState } from "react";
 import { STATE_LABEL, TRIGGER_LABEL } from "./BotsPage.tsx";
 import { ROLLOUT_STATUS_LABEL, SEVERITY_LABEL, STATUS_LABEL } from "./FieldPage.tsx";

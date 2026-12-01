@@ -1,7 +1,7 @@
 /**
  * The Telegram gateway in the service: the bot token, the bot's life (polling, pairing) and the settings
  * page's view. What the paired chat is told and what it can ask is `Gateway` (gateway.ts), shared with
- * WhatsApp; the bot itself lives in @cockpit/gateways.
+ * WhatsApp; the bot itself lives in @vidar/gateways.
  *
  * The bot token is kept in the OS credential store under `gateway:telegram`, never in the database, logs or
  * frames. Without a token nothing here runs.
@@ -20,9 +20,9 @@ import {
   TelegramError,
   type TelegramOwner,
   type TelegramUser,
-} from "@cockpit/gateways";
-import type { SecretStore } from "@cockpit/llm";
-import type { GatewayNotify, TelegramView } from "@cockpit/protocol";
+} from "@vidar/gateways";
+import type { SecretStore } from "@vidar/llm";
+import type { GatewayNotify, TelegramView } from "@vidar/protocol";
 import type { TelegramTopic } from "./db.ts";
 import {
   COMMANDS,
@@ -194,7 +194,7 @@ export class TelegramChannel {
       await this.#topics
         .get(device.id)
         ?.gateway.send(
-          `${topicName(device.label)}\nThis topic is ${device.label}'s chat (${device.id}). Its news lands here, and what you write here goes to its own cockpit chat, which can read and control it.`,
+          `${topicName(device.label)}\nThis topic is ${device.label}'s chat (${device.id}). Its news lands here, and what you write here goes to its own Vidar chat, which can read and control it.`,
         );
     }
   }
@@ -371,9 +371,7 @@ export class TelegramChannel {
         this.#dropTopics();
         this.#save();
         this.#deps.changed();
-        void this.gateway
-          .send(`Paired with cockpit.\n\n${helpText("Telegram")}`)
-          .then(() => this.syncTopics());
+        void this.gateway.send(`Paired with Vidar.\n\n${helpText("Telegram")}`).then(() => this.syncTopics());
       },
       saveOffset: (offset) => {
         this.#config.offset = offset;

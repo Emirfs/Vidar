@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AssistantMessage, CallRequest } from "@cockpit/llm";
+import type { AssistantMessage, CallRequest } from "@vidar/llm";
 import type {
   CallEvent,
   ChatMessage,
@@ -10,7 +10,7 @@ import type {
   PendingApproval,
   PendingQuestion,
   RunStatus,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { CallManager, sentences, spokenDecision, wavFromPcm } from "./calls.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
@@ -272,7 +272,7 @@ describe("through the service", () => {
   const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "cockpit-calls-"));
+    dir = mkdtempSync(join(tmpdir(), "vidar-calls-"));
     db = openDatabase(":memory:");
     service = startTestService(db, dir, model, { voice: voiceStubs(dir) }).service;
   });

@@ -1,6 +1,6 @@
 /**
  * What a board accepts in a `cmd` request, as field-device's firmware decides it (`allowed()` in
- * `esp32/src/main.cpp`), and which of those only read. cockpit refuses anything else before it is sent, so
+ * `esp32/src/main.cpp`), and which of those only read. Vidar refuses anything else before it is sent, so
  * the agent learns at once instead of getting `not_allowed` back from the board.
  */
 

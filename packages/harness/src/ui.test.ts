@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { UiCall, UiFlowStep } from "@cockpit/protocol";
+import type { UiCall, UiFlowStep } from "@vidar/protocol";
 import type { HarnessTool, ToolContext } from "./tools.ts";
 import { layoutText, type UiAccess, uiTools } from "./ui.ts";
 

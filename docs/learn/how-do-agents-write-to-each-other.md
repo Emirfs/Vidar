@@ -1,6 +1,6 @@
 # How do agents write to each other?
 
-Your chats, cockpit runs and device agents can reach each other with three tools
+Your chats, Vidar runs and device agents can reach each other with three tools
 (`packages/harness/src/agents.ts`):
 
 - `agent_list` shows the others, with an id like `chat:…`, `run:…` or `device:fa-…`.

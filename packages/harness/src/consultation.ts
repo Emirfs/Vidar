@@ -1,5 +1,5 @@
 /** The read-only session that answers another computer's consultation (see consult.ts). */
-import type { Llm } from "@cockpit/llm";
+import type { Llm } from "@vidar/llm";
 import { startAgent } from "./engine.ts";
 
 export interface ConsultStart {

@@ -3,7 +3,7 @@
  * goes, and give each Jira project the folder its tasks work in. The token goes to the service once and is
  * never shown again; the service keeps it in the OS credential store.
  */
-import { JIRA_DEFAULT_INTERVAL_MINUTES, type JiraView } from "@cockpit/protocol";
+import { JIRA_DEFAULT_INTERVAL_MINUTES, type JiraView } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { FolderInput } from "./FolderInput.tsx";
 import { locale, msg, t } from "./i18n.tsx";

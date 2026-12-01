@@ -5,7 +5,7 @@
  * WhatsApp, and go on here with the model you choose. The computer's owner can also bring in Claude Code's
  * sessions and memory files straight from this computer (ADR 0029, `ClaudeCodeImport`).
  */
-import type { ChatSearchHit, ClaudeCodeImportReport, ClaudeImportReport } from "@cockpit/protocol";
+import type { ChatSearchHit, ClaudeCodeImportReport, ClaudeImportReport } from "@vidar/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import { takeClaudeExports, uploadExport } from "./claudeImport.ts";
@@ -94,12 +94,12 @@ export function ClaudeImportPage() {
       </h2>
       <p className="muted">
         {t(
-          "Bring the conversations you had in Claude (claude.ai or Claude Desktop) into cockpit. In Claude, open Settings › Privacy › Export data; Claude e-mails you a link to a .zip. Pick that file here or drop it on the window.",
+          "Bring the conversations you had in Claude (claude.ai or Claude Desktop) into Vidar. In Claude, open Settings › Privacy › Export data; Claude e-mails you a link to a .zip. Pick that file here or drop it on the window.",
         )}
       </p>
       <p className="muted">
         {t(
-          "Everything stays on this computer: the file goes only to your cockpit service. Imported chats are yours alone, are never sent to Telegram or WhatsApp, and are found by search and /recall. Your name and e-mail in the export are not read.",
+          "Everything stays on this computer: the file goes only to your Vidar service. Imported chats are yours alone, are never sent to Telegram or WhatsApp, and are found by search and /recall. Your name and e-mail in the export are not read.",
         )}
       </p>
 
@@ -283,7 +283,7 @@ function ClaudeCodeImport({ model, setModel }: { model: string; setModel: (model
       <h3 className="panel-subtitle">{t("Claude Code on this computer")}</h3>
       <p className="muted">
         {t(
-          "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the cockpit service reads the folder itself. Each session becomes a chat in the folder it worked in; reading again later only brings what changed.",
+          "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the Vidar service reads the folder itself. Each session becomes a chat in the folder it worked in; reading again later only brings what changed.",
         )}
       </p>
       <FollowLive model={model} />

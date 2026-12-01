@@ -60,7 +60,7 @@ beforeAll(() => {
     },
   });
   base = `http://127.0.0.1:${upstream.port}`;
-  dir = mkdtempSync(join(tmpdir(), "cockpit-headless-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-headless-"));
   headless = new HeadlessPreviews({
     dir,
     toProxy: (url) => previews.open(url),

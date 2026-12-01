@@ -3,7 +3,7 @@
  * start with its core tools and the groups its context implies, and load the others when the agent asks
  * (`load_tools`). A loaded group stays for the session, so the cached prefix changes once per group.
  */
-import type { Message } from "@cockpit/llm";
+import type { Message } from "@vidar/llm";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, stringArg } from "./tools.ts";
 

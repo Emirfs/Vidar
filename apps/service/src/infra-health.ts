@@ -22,7 +22,7 @@ import {
   type InfraReading,
   type InfraRule,
   type InfraSettings,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import type { FieldManager } from "./field.ts";
 import { BY_SERVICE } from "./field.ts";

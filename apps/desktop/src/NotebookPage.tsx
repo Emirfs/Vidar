@@ -5,7 +5,7 @@
  * another window saved first, nothing is overwritten and both texts are offered. A tab keeps unsaved text
  * in sessionStorage, so a reload brings it back. Notes never reach agents, broadcasts or the team.
  */
-import type { Note, NoteSummary } from "@cockpit/protocol";
+import type { Note, NoteSummary } from "@vidar/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { locale, t } from "./i18n.tsx";
 import { NotebookIcon, PlusIcon, SearchIcon, TrashIcon } from "./icons.tsx";
@@ -16,8 +16,8 @@ import { useStore } from "./store.tsx";
 
 /** How long typing must pause before the note saves itself. */
 const AUTOSAVE_MS = 800;
-const MODE_KEY = "cockpit.notes.mode";
-const LAST_KEY = "cockpit.notes.last";
+const MODE_KEY = "vidar.notes.mode";
+const LAST_KEY = "vidar.notes.last";
 
 type Mode = "edit" | "split" | "preview";
 type SaveState = "saved" | "unsaved" | "saving" | "conflict" | "error";
@@ -47,7 +47,7 @@ export function NotebookPage() {
   const { workspace } = useStore();
   if (!workspace) return <p role="status">{t("Waiting for the service…")}</p>;
   const { userId, role } = workspace.team.me;
-  const scope = JSON.stringify(["cockpit.notes", new URL(SERVICE_URL).origin, userId]);
+  const scope = JSON.stringify(["vidar.notes", new URL(SERVICE_URL).origin, userId]);
   return <Notes key={scope} scope={scope} readOnly={role === "viewer"} />;
 }
 

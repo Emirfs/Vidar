@@ -1,12 +1,12 @@
 /**
- * Dev servers started from cockpit (ADR 0026, phase 4): a project's `package.json` script (dev, start,
+ * Dev servers started from Vidar (ADR 0026, phase 4): a project's `package.json` script (dev, start,
  * serve…) run in its folder with the folder's package manager, kept running while the service runs, its
  * output kept (the last lines), and its address read from what it prints, so the preview pane can open it
  * by itself. One per folder and script; starting one that runs gives the running one. The owner's.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { DevServerView } from "@cockpit/protocol";
+import type { DevServerView } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 
 /** Output lines kept per server. */

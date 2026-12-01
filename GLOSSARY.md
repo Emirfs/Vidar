@@ -1,6 +1,11 @@
-# cockpit
+# Vidar
 
 A personal workspace where one person directs AI agents, automations and chats from a single place.
+
+**Vidar**:
+The product's name (ADR 0030). Vidar in prose and the UI; `vidar` in code, paths and ids, including the id of
+its own engine.
+_Avoid_: cockpit (the codename it had before; it survives only in fallbacks for old data)
 
 ## Work
 
@@ -45,8 +50,8 @@ The list of things waiting for the user: task results, schedule results, approva
 _Avoid_: notifications, feed
 
 **Jira task**:
-A task that mirrors a Jira issue assigned to the owner, kept in step by the sync. Jira owns its title, description, priority and status; its folder, engine, model and labels are cockpit's. It shows the issue key as a chip and stays on the board, marked "no longer assigned", once the issue leaves the synced scope (ADR 0019).
-_Avoid_: ticket, Jira card, issue (the issue is Jira's; the task is cockpit's copy)
+A task that mirrors a Jira issue assigned to the owner, kept in step by the sync. Jira owns its title, description, priority and status; its folder, engine, model and labels are Vidar's. It shows the issue key as a chip and stays on the board, marked "no longer assigned", once the issue leaves the synced scope (ADR 0019).
+_Avoid_: ticket, Jira card, issue (the issue is Jira's; the task is Vidar's copy)
 
 **Transition**:
 A move Jira allows from an issue's current status to another ("Start progress", "Resolve"). A Jira task changes status only through one; dropping it on a column applies the one transition into that column, asks when there are several, and refuses when there is none.
@@ -59,7 +64,7 @@ _Avoid_: repository inspector (that is the older read-mostly page under Settings
 ## Agents
 
 **Engine**:
-A pluggable agent implementation that executes runs: Claude Code, omp, or cockpit's own engine (`cockpit`).
+A pluggable agent implementation that executes runs: Claude Code, omp, or Vidar's own engine (`vidar`).
 _Avoid_: runtime, backend, agent (when the implementation is meant)
 
 **Run**:
@@ -91,22 +96,22 @@ _Avoid_: options, admin; preferences (those are one user's own look and keys, th
 
 **Preferences**:
 One user's own look and keys: theme, text size, density, reading width, accent, fonts and shortcut overrides. Each value is chosen from a fixed list. The service keeps them for each user, and the user changes them in Settings → Appearance. They can be exported, imported and reset.
-_Avoid_: settings (settings set up the cockpit for everyone), theme (one of the preferences), user CSS
+_Avoid_: settings (settings set up Vidar for everyone), theme (one of the preferences), user CSS
 
 **Chip**:
 A small pill control in the composer: a mode chip picks what a new conversation starts, the folder and model chips open a searchable picker.
 _Avoid_: pill (a pill shows a status), tag, badge
 
 **Document**:
-A Markdown file on the service's computer shown in a pane by the reader, read from disk each time it opens, on Reload and when the window gets the focus back. cockpit only reads it; editing happens elsewhere.
-_Avoid_: note, page (a page is one of cockpit's own views), file (in the UI)
+A Markdown file on the service's computer shown in a pane by the reader, read from disk each time it opens, on Reload and when the window gets the focus back. Vidar only reads it; editing happens elsewhere.
+_Avoid_: note, page (a page is one of Vidar's own views), file (in the UI)
 
 **Turn**:
 The part of a run from one user message until the agent hands control back (idle): any number of model calls and tool calls.
 _Avoid_: step, iteration
 
 **Chat**:
-A conversation with cockpit's agent through cockpit's accounts. It works in a folder (home unless the user picks another) with the same tools, approvals, questions, plan and checkpoints as a run of the `cockpit` engine. It never ends; it can be continued, with any model, at any time.
+A conversation with Vidar's agent through Vidar's accounts. It works in a folder (home unless the user picks another) with the same tools, approvals, questions, plan and checkpoints as a run of the `vidar` engine. It never ends; it can be continued, with any model, at any time.
 _Avoid_: thread, conversation (as the feature's name), session
 
 **Approval**:
@@ -114,7 +119,7 @@ A run's or chat's request for the user to allow an action before its agent conti
 _Avoid_: permission prompt, confirmation
 
 **Approval mode**:
-omp's approval modes, chosen per chat or cockpit run message in the composer (a run keeps its last choice): Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default; only a Jira comment still waits). Which calls ask follows the tool's tier.
+omp's approval modes, chosen per chat or Vidar run message in the composer (a run keeps its last choice): Always ask (only reads run unasked), Write (file changes in the folder run too), YOLO (everything runs, the default; only a Jira comment still waits). Which calls ask follows the tool's tier.
 _Avoid_: auto mode, trust mode
 
 **Queue**:
@@ -142,7 +147,7 @@ How hard a reasoning model thinks in one chat turn: Auto (the model's default) o
 _Avoid_: reasoning budget (as the setting's name)
 
 **Agent profile**:
-A Markdown file in a project's or the user's `.cockpit/agents` folder that shapes a turn: extra instructions, model, approval mode, thinking, allowed tools, a call cap, an advisor and a prewalk model. The project's hides the user's of the same name.
+A Markdown file in a project's or the user's `.vidar/agents` folder that shapes a turn: extra instructions, model, approval mode, thinking, allowed tools, a call cap, an advisor and a prewalk model. The project's hides the user's of the same name.
 _Avoid_: persona, preset, mode (a mode is a chip on the start screen)
 
 **Context notes**:
@@ -190,7 +195,7 @@ A template is a layout the user saved under a name, to apply or export later. A 
 _Avoid_: preset, backup
 
 **Notice**:
-A desktop notification raised when one of your conversations starts waiting, finishes a turn or fails while cockpit is in the background.
+A desktop notification raised when one of your conversations starts waiting, finishes a turn or fails while Vidar is in the background.
 _Avoid_: alert (an alert is a budget crossing), toast
 
 **Raw drawer**:
@@ -216,11 +221,11 @@ The account a chat or run asked for. A preference, not a cage: tried first whene
 _Avoid_: locked account, explicit account
 
 **Limited**:
-An account that hit a provider's rate or usage limit; it is skipped until the time the provider (or cockpit's default) gives.
+An account that hit a provider's rate or usage limit; it is skipped until the time the provider (or Vidar's default) gives.
 _Avoid_: exhausted, blocked
 
 **Ledger**:
-One row per model call: when, which source (cockpit agent, chat, Claude Code, omp), provider, model, account, folder, tokens and cost.
+One row per model call: when, which source (Vidar agent, chat, Claude Code, omp), provider, model, account, folder, tokens and cost.
 _Avoid_: usage log, stats
 
 **Budget**:
@@ -242,7 +247,7 @@ A connection between the service and a messaging platform, such as Telegram or W
 _Avoid_: bot, bridge, integration
 
 **Pairing**:
-Binding a gateway to the one chat that may command cockpit, by sending a one-time code from that chat. Messages from any other chat are ignored.
+Binding a gateway to the one chat that may command Vidar, by sending a one-time code from that chat. Messages from any other chat are ignored.
 _Avoid_: login, registration
 
 **Owner**:
@@ -258,7 +263,7 @@ How the WhatsApp gateway reaches WhatsApp: *Baileys* (linked to the user's own n
 _Avoid_: driver, provider (a provider serves models)
 
 **Linked device**:
-cockpit as WhatsApp sees it with the Baileys adapter: one of the account's linked devices, like WhatsApp Web, added by scanning a QR code.
+Vidar as WhatsApp sees it with the Baileys adapter: one of the account's linked devices, like WhatsApp Web, added by scanning a QR code.
 _Avoid_: session (in UI text), bot
 
 **Numbered choices**:
@@ -266,7 +271,7 @@ An approval's or question's options written as "1 = Allow, 2 = Deny" where a pla
 _Avoid_: menu, buttons (on WhatsApp)
 
 **Voice note**:
-A short recorded audio message, as Telegram and WhatsApp send it (OGG/Opus). cockpit turns incoming ones into text and can answer with one.
+A short recorded audio message, as Telegram and WhatsApp send it (OGG/Opus). Vidar turns incoming ones into text and can answer with one.
 _Avoid_: audio message, voice message, recording (for what a messenger sends)
 
 **Transcript**:
@@ -300,7 +305,7 @@ A program that gives remote access an HTTPS address without opening the router: 
 _Avoid_: proxy, port forwarding
 
 **User**:
-A person who uses this cockpit: the computer's owner, or someone the owner invited. Owns devices, chats, runs and tasks, and has an inbox, spend and optionally a budget of their own.
+A person who uses this Vidar: the computer's owner, or someone the owner invited. Owns devices, chats, runs and tasks, and has an inbox, spend and optionally a budget of their own.
 _Avoid_: account (an account pays a provider), member (a member is one role)
 
 **Role**:
@@ -328,7 +333,7 @@ A computer runs and tasks can work on: this computer, or a worker joined to it.
 _Avoid_: host, node, server
 
 **Worker**:
-A second PC whose cockpit joined this one with a one-time code. It keeps a connection out to remote access, says which engines and folders it has, sends a heartbeat, and runs what this computer sends it; offline, its live runs are interrupted.
+A second PC whose Vidar joined this one with a one-time code. It keeps a connection out to remote access, says which engines and folders it has, sends a heartbeat, and runs what this computer sends it; offline, its live runs are interrupted.
 _Avoid_: agent, runner, node, helper agent (a helper agent is a short-lived agent inside a run)
 
 **Consultation**:
@@ -369,10 +374,10 @@ A short-lived agent the run's agent starts with the `task` tool for one self-con
 _Avoid_: subagent (in UI text), worker
 
 **Compaction**:
-Replacing older messages of a long run with a summary so it fits the model's context window. Automatic past 75% of the window; the Compact button of a chat or cockpit run (`/compact`) does it on request.
+Replacing older messages of a long run with a summary so it fits the model's context window. Automatic past 75% of the window; the Compact button of a chat or Vidar run (`/compact`) does it on request.
 
 **Clear context**:
-Dropping everything a chat's agent remembers (conversation, plan, notes) while the messages stay visible; the next message starts fresh in the same folder with the same model. The Clear button of a chat or cockpit run, or `/clear`.
+Dropping everything a chat's agent remembers (conversation, plan, notes) while the messages stay visible; the next message starts fresh in the same folder with the same model. The Clear button of a chat or Vidar run, or `/clear`.
 _Avoid_: delete chat (deleting removes the chat and its messages)
 
 **Anchor**:
@@ -381,11 +386,11 @@ A line number plus a short hash of the line (`12#a3f`) that `read` shows and `ed
 ## Devices
 
 **ESP device**:
-An internet-connected board (an ESP32, e.g. a field-device) that cockpit reads and controls through public MQTT brokers with end-to-end encrypted messages (device protocol v1). It has an id, a label and aliases, a 32-byte key kept in the credential store, and is online while it sent anything in the last 150 s. Called just "device" on the Devices page and in the agent's tools.
+An internet-connected board (an ESP32, e.g. a field-device) that Vidar reads and controls through public MQTT brokers with end-to-end encrypted messages (device protocol v1). It has an id, a label and aliases, a 32-byte key kept in the credential store, and is online while it sent anything in the last 150 s. Called just "device" on the Devices page and in the agent's tools.
 _Avoid_: box, board (in UI text), IoT device; "device" alone where it could mean a paired phone
 
 **Device protocol v1**:
-How an ESP device and cockpit talk: field-device's wire protocol, unchanged (`docs/devices/protocol-v1.md`).
+How an ESP device and Vidar talk: field-device's wire protocol, unchanged (`docs/devices/protocol-v1.md`).
 _Avoid_: field protocol, MQTT protocol
 
 **Device topic**:
@@ -393,7 +398,7 @@ An ESP device's own topic in the paired Telegram chat. What the owner writes the
 _Avoid_: thread, device group
 
 **Device chat**:
-The cockpit chat that belongs to one ESP device: started by the first message in its device topic, its agent told which device it is about.
+The Vidar chat that belongs to one ESP device: started by the first message in its device topic, its agent told which device it is about.
 _Avoid_: device session
 
 **Board kind**:
@@ -409,7 +414,7 @@ The signed description of a firmware image: target, version, size, SHA-256 and a
 _Avoid_: firmware header, metadata file
 
 **Firmware signing key**:
-The private key that signs firmware manifests, made by field-device's `the signing tool`. Optional in cockpit (credential store `firmware:signing`): needed to sign images without a manifest and for STM bootloader updates.
+The private key that signs firmware manifests, made by field-device's `the signing tool`. Optional in Vidar (credential store `firmware:signing`): needed to sign images without a manifest and for STM bootloader updates.
 _Avoid_: device key (that one encrypts messages)
 
 **Firmware update**:
@@ -642,7 +647,7 @@ A conversation's page open in the service's own headless Edge or Chrome, where t
 _Avoid_: background browser, hidden pane
 
 **Dev server**:
-A project's `package.json` script (dev, start, serve…) that cockpit runs in a conversation's folder so its page can be previewed, kept running while the service runs; its address is read from what it prints.
+A project's `package.json` script (dev, start, serve…) that Vidar runs in a conversation's folder so its page can be previewed, kept running while the service runs; its address is read from what it prints.
 _Avoid_: watcher, local server
 
 **Live view**:
@@ -664,7 +669,7 @@ _Avoid_: ghost cursor, mouse
 ## App
 
 **Language**:
-The language of cockpit's own text, English or Turkish, one of the user's preferences. What the service or a model writes stays as written.
+The language of Vidar's own text, English or Turkish, one of the user's preferences. What the service or a model writes stays as written.
 _Avoid_: locale (the format for dates and numbers that follows from it), translation
 
 **Place**:
@@ -672,8 +677,8 @@ A page reached from the sidebar or Ctrl+K (Inbox, Board, Designs, Bots…), with
 _Avoid_: section, screen, module
 
 **Imported chat**:
-A chat brought in from Claude's data export (ADR 0025) or from a Claude Code session on this computer (ADR 0029), with its messages at their original dates; it is the importer's own and goes on in cockpit like any chat.
-_Avoid_: archive, synced chat, Claude chat (a chat with a Claude model made in cockpit)
+A chat brought in from Claude's data export (ADR 0025) or from a Claude Code session on this computer (ADR 0029), with its messages at their original dates; it is the importer's own and goes on in Vidar like any chat.
+_Avoid_: archive, synced chat, Claude chat (a chat with a Claude model made in Vidar)
 
 **Claude export**:
 The zip claude.ai e-mails from Settings › Privacy › Export data: `conversations.json`, `projects.json`, `users.json`. The only source of Claude Desktop's history, which lives on Anthropic's servers.

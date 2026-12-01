@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Engine, RunStart } from "@cockpit/engines";
-import type { RunEvent, RunSummary } from "@cockpit/protocol";
+import type { Engine, RunStart } from "@vidar/engines";
+import type { RunEvent, RunSummary } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { HelperTracker } from "./helpers.ts";
 import { RETRY_NOTE, RETRY_PROMPT, RunManager } from "./runs.ts";
@@ -20,9 +20,9 @@ let turns: Turn[];
 /** Called with each recorded event; `restingAfter` hooks in here. */
 let onEvent: (event: RunEvent) => void;
 
-/** Like cockpit's own engine: each start or follow-up plays the next scripted turn. */
+/** Like Vidar's own engine: each start or follow-up plays the next scripted turn. */
 const engine: Engine = {
-  id: "cockpit",
+  id: "vidar",
   label: "Scripted",
   available: async () => ({ ok: true, version: "test" }),
   start(run, sink) {
@@ -50,7 +50,7 @@ const engine: Engine = {
 };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-runs-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-runs-"));
   db = openDatabase(":memory:");
   starts = [];
   sends = [];
@@ -111,7 +111,7 @@ test("a transient failure is retried once; a second one in the same turn is not"
   turns = [failing("503 Service Unavailable", "failed"), failing("fetch failed: socket timed out", "idle")];
   let runId = "";
   const run = await restingAfter(() => {
-    runId = runs.start({ engine: "cockpit", prompt: "Build it" });
+    runId = runs.start({ engine: "vidar", prompt: "Build it" });
     return runId;
   });
 
@@ -137,7 +137,7 @@ test("a transient failure is retried once; a second one in the same turn is not"
 
 test("an auth failure is never retried", async () => {
   turns = [failing("401 Unauthorized: invalid x-api-key", "failed")];
-  const run = await restingAfter(() => runs.start({ engine: "cockpit", prompt: "Build it" }));
+  const run = await restingAfter(() => runs.start({ engine: "vidar", prompt: "Build it" }));
 
   expect(starts).toHaveLength(1);
   expect(run.status).toBe("failed");
@@ -176,7 +176,7 @@ test("helpers appear on a task call and end on its result", async () => {
   ];
   let runId = "";
   const rest = restingAfter(() => {
-    runId = runs.start({ engine: "cockpit", prompt: "Look around" });
+    runId = runs.start({ engine: "vidar", prompt: "Look around" });
     return runId;
   });
   const finish = await called;

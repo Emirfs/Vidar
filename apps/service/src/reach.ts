@@ -26,7 +26,7 @@ import {
   type ReportFacts,
   type ReportKind,
   type SiteReliability,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { EspDeviceRow, ServiceDatabase } from "./db.ts";
 import type { NewInboxItem } from "./inbox.ts";
 import { RequestError } from "./runs.ts";
@@ -439,7 +439,7 @@ export class Reach {
       kind,
       facts,
       text: reportText(kind, facts),
-      by: "cockpit",
+      by: "vidar",
       createdAt: new Date(this.#now()).toISOString(),
     };
     this.deps.db.saveReport(report);

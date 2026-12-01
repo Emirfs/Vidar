@@ -3,16 +3,16 @@
  * only on HTTPS pages, and Meta's webhook needs it too), without opening a port on the router:
  *
  * - **Tailscale** (recommended): `tailscale serve` publishes the listener inside the user's own tailnet as
- *   `https://<machine>.<tailnet>.ts.net`, reachable only by the user's own devices. cockpit shows the
+ *   `https://<machine>.<tailnet>.ts.net`, reachable only by the user's own devices. Vidar shows the
  *   command; it changes Tailscale's settings, so the user runs it.
  * - **Cloudflare quick tunnel**: `cloudflared tunnel --url` gives a random public `trycloudflare.com`
- *   address while it runs. cockpit starts and stops it on request. The address is public: only the pairing
+ *   address while it runs. Vidar starts and stops it on request. The address is public: only the pairing
  *   page and signed webhooks answer without a device token.
  *
- * Neither program is ever installed by cockpit; both are found on PATH or in their usual install folders.
+ * Neither program is ever installed by Vidar; both are found on PATH or in their usual install folders.
  */
 import { existsSync } from "node:fs";
-import type { TunnelState } from "@cockpit/protocol";
+import type { TunnelState } from "@vidar/protocol";
 import type { Subprocess } from "bun";
 
 /** How long cloudflared may take to print its address. */

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Options, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { RunEvent } from "@cockpit/protocol";
+import type { RunEvent } from "@vidar/protocol";
 import {
   approvalSummary,
   ClaudeTranslator,

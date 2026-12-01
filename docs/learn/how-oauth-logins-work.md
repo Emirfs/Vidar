@@ -1,16 +1,16 @@
 # How do subscription logins work?
 
 An **API key** is a password you paste once. A **subscription login** (Claude Pro/Max, ChatGPT,
-GitHub Copilot) works differently: you never give cockpit your password. You log in on the provider's
-own page, and the provider hands cockpit a **token** that says "this app may act for this account".
+GitHub Copilot) works differently: you never give Vidar your password. You log in on the provider's
+own page, and the provider hands Vidar a **token** that says "this app may act for this account".
 This is OAuth.
 
 ## The flow, step by step
 ```mermaid
 sequenceDiagram
   participant You
-  participant UI as cockpit window
-  participant S as cockpit service
+  participant UI as Vidar window
+  participant S as Vidar service
   participant P as Provider
   You->>UI: Add account → Log in
   UI->>S: account_login
@@ -23,7 +23,7 @@ sequenceDiagram
 ```
 
 Some providers (Copilot) use a **device code** instead: the page asks you to type a short code shown
-in cockpit. Same idea, no redirect.
+in Vidar. Same idea, no redirect.
 
 ## Two tokens
 - **Access token:** sent with every model call. Short-lived (minutes to hours).
@@ -35,12 +35,12 @@ move to your next account.
 
 ## Where the tokens live
 In the operating system's credential store (Windows Credential Manager), under the service name
-`cockpit`, one entry per account. cockpit's database only stores the account's name, provider and
+`vidar`, one entry per account. Vidar's database only stores the account's name, provider and
 status. Open *Credential Manager → Windows Credentials* and you can see (and delete) them.
 
 ## Several accounts on one provider
-Each account has its own token, so cockpit can hold "Personal Max" and "Work Max" side by side. When
-one reaches its usage limit, the provider answers with an error such as HTTP 429; cockpit marks that
+Each account has its own token, so Vidar can hold "Personal Max" and "Work Max" side by side. When
+one reaches its usage limit, the provider answers with an error such as HTTP 429; Vidar marks that
 account **Limited until …** and, in *Use the next one* mode, retries the same call on the next account.
 In *Spread evenly* mode, runs take turns from the start.
 

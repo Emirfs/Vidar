@@ -1,8 +1,8 @@
 # Fork comparison: inspection versus operation
 
-Baseline: Fork's [published Mac and Windows feature overviews and screenshots](https://git-fork.com/). **Listed** means the vendor advertises the capability, not that we installed or tested that edition. **Not listed** is not evidence of absence. Cockpit status below refers to the **Projects → Inspect** surface, not shell commands an agent could run.
+Baseline: Fork's [published Mac and Windows feature overviews and screenshots](https://git-fork.com/). **Listed** means the vendor advertises the capability, not that we installed or tested that edition. **Not listed** is not evidence of absence. Vidar status below refers to the **Projects → Inspect** surface, not shell commands an agent could run.
 
-| Surface | Fork for Mac | Fork for Windows | Cockpit inspector | Missing to match |
+| Surface | Fork for Mac | Fork for Windows | Vidar inspector | Missing to match |
 | --- | --- | --- | --- | --- |
 | Commit list, history and graph | Listed | Listed | Paginated commits with full parent IDs, a text lane graph (● commit, ◆ merge, │ open branch) per page, commit message and patch | Lanes across page boundaries, file/folder history |
 | Working directory and commit view | Listed | Listed | Index vs. working tree status; per-file unified diff against HEAD with old/new line numbers; stage/unstage a file or a hunk and commit the index locally | Side-by-side text and image diffs; line-level staging; amend, recent messages |

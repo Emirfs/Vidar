@@ -11,7 +11,7 @@
 import type { Server, ServerWebSocket } from "bun";
 import { bridgeScript } from "./ui-bridge.ts";
 
-export const BRIDGE_PATH = "/__cockpit/bridge.js";
+export const BRIDGE_PATH = "/__vidar/bridge.js";
 const BRIDGE_TAG = `<script src="${BRIDGE_PATH}"></script>`;
 
 /** Response headers that would stop the frame or the bridge, or no longer describe the body. */
@@ -114,7 +114,7 @@ export class UiPreviews {
     return undefined;
   }
 
-  /** The origins of proxies whose upstream is one of `upstreams` (cockpit's own dev UI, for its WebSocket). */
+  /** The origins of proxies whose upstream is one of `upstreams` (Vidar's own dev UI, for its WebSocket). */
   originsOf(upstreams: ReadonlySet<string>): Set<string> {
     const found = new Set<string>();
     for (const proxy of this.#proxies.values()) if (upstreams.has(proxy.upstream)) found.add(proxy.origin);

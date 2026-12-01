@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { DesignComment, RunEvent } from "@cockpit/protocol";
+import type { DesignComment, RunEvent } from "@vidar/protocol";
 import {
   type CadAccess,
   type CadCallInput,

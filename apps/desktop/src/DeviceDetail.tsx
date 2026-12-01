@@ -11,7 +11,7 @@ import {
   commandsFor,
   isAllowedCommand,
   isReadOnlyCommand,
-} from "@cockpit/devices/catalog";
+} from "@vidar/devices/catalog";
 import type {
   BoardKind,
   BoxSnapshot,
@@ -21,7 +21,7 @@ import type {
   DeviceSummary,
   FirmwareKind,
   FirmwareRelease,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { DeviceAgentPanel } from "./DeviceAgentPanel.tsx";
 import { locale, msg, t } from "./i18n.tsx";
@@ -812,7 +812,7 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
       )}
       {servedRemotely && (
         <p className="field-hint">
-          {t("Firmware is flashed only from the app on the computer cockpit runs on.")}
+          {t("Firmware is flashed only from the app on the computer Vidar runs on.")}
         </p>
       )}
       {!device.info?.board && (
@@ -908,7 +908,7 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
         </div>
         <span className="field-hint">
           {t(
-            "Its .manifest.json beside it is used; without one, cockpit signs it with the signing key. The ESP rolls back by itself if the new image never reaches the cloud; a failed STM app is replaced by the last good one. A bootloader update is backed up first, but power loss during its copy needs a cable.",
+            "Its .manifest.json beside it is used; without one, Vidar signs it with the signing key. The ESP rolls back by itself if the new image never reaches the cloud; a failed STM app is replaced by the last good one. A bootloader update is backed up first, but power loss during its copy needs a cable.",
           )}
         </span>
         <div className="row-actions">

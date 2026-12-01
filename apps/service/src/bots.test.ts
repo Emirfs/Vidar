@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RunEvent, RunStatus, Task, TaskView } from "@cockpit/protocol";
+import type { RunEvent, RunStatus, Task, TaskView } from "@vidar/protocol";
 import { BotManager } from "./bots.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { NewInboxItem } from "./inbox.ts";
@@ -25,7 +25,7 @@ function card(fields: Partial<Task> = {}): Task {
     id: crypto.randomUUID(),
     title: "Check the north site",
     description: "Two boxes reconnect often.",
-    engine: "cockpit",
+    engine: "vidar",
     model: "fake/echo-1",
     status: "backlog",
     priority: "normal",
@@ -42,7 +42,7 @@ function saveCard(task: Task): void {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-bots-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-bots-"));
   db = openDatabase(":memory:");
   chatCount = 0;
   created = [];

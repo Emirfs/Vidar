@@ -10,7 +10,7 @@ body, the face index, the exact point in millimetres and the outward normal. Tha
 A small form opens where you clicked; saving sends `design_comment_add` with the anchor and the text, and
 the service stores it (`design_comments`) with the revision it was written on.
 
-**Drawing the pins.** A pin is a cockpit button over the editor, not part of the design. Four times a
+**Drawing the pins.** A pin is a Vidar button over the editor, not part of the design. Four times a
 second the layer asks SolidCraft for its camera (`ui.camera`); when the camera, the pane's size or the
 comments changed, it asks `ui.at` for each open comment's point, which answers where that point is on
 screen, and moves the pins there. A point off screen hides its pin. Clicking a pin opens its thread and

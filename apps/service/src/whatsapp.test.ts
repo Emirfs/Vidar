@@ -2,16 +2,16 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { webhookSignature } from "@cockpit/gateways";
+import { webhookSignature } from "@vidar/gateways";
 import {
   FakeGraphApi,
   FakeTelegram,
   FakeWhatsAppLink,
   waitFor,
   webhookPayload,
-} from "@cockpit/gateways/testing";
-import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@cockpit/llm";
-import type { WhatsAppView } from "@cockpit/protocol";
+} from "@vidar/gateways/testing";
+import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@vidar/llm";
+import type { WhatsAppView } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService, voiceStubs } from "./testing.ts";
@@ -36,7 +36,7 @@ let nextIncoming = 1;
 const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-whatsapp-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-whatsapp-"));
   db = openDatabase(":memory:");
   graph = new FakeGraphApi();
   telegram = new FakeTelegram();
@@ -149,7 +149,7 @@ test("the Cloud API is checked with Meta, keeps its secrets in the credential st
   const connected = await client.next("state", (s) => s.state.whatsapp.state === "connected");
   expect(connected.state.whatsapp).toMatchObject({
     adapter: "cloud",
-    account: "cockpit test · +1 555-0100",
+    account: "Vidar test · +1 555-0100",
     phoneNumberId: "1100220033",
     webhookPath: WEBHOOK_PATH,
   });
@@ -187,11 +187,11 @@ test("the Cloud API is checked with Meta, keeps its secrets in the credential st
 test("only the number that sent the pairing code is heard, and its text reaches a chat whose answer comes back", async () => {
   const client = await cloudPaired();
   expect(pairedView).toMatchObject({ owner: "Owner", selfChat: false });
-  await waitFor(textTo(OWNER, (t) => t.startsWith("Paired with cockpit")));
+  await waitFor(textTo(OWNER, (t) => t.startsWith("Paired with Vidar")));
 
   expect((await say(STRANGER, "/status")).status).toBe(200);
   await say(OWNER, "/status");
-  await waitFor(textTo(OWNER, (t) => t.startsWith("cockpit service")));
+  await waitFor(textTo(OWNER, (t) => t.startsWith("Vidar service")));
   expect(graph.textsTo(STRANGER)).toEqual([]);
 
   await client.request({ type: "chat_create", model: "fake/echo-1", text: "first" });
@@ -204,7 +204,7 @@ test("only the number that sent the pairing code is heard, and its text reaches 
   expect(graph.textsTo(OWNER).filter((t) => t === "Thinking…")).toEqual([]);
 
   expect(await client.request({ type: "gateway_test", gateway: "whatsapp" })).toMatchObject({ ok: true });
-  await waitFor(textTo(OWNER, (t) => t.startsWith("Test message from cockpit")));
+  await waitFor(textTo(OWNER, (t) => t.startsWith("Test message from Vidar")));
   client.close();
 });
 
@@ -225,7 +225,7 @@ test("an approval comes with numbered choices, and replying with a number answer
   await waitFor(textTo(OWNER, (t) => t.startsWith('Run "Deploy it" finished its turn')));
 
   // A question lists its options; the number picks one.
-  await client.request({ type: "run_start", engine: "cockpit", prompt: "Pick one" });
+  await client.request({ type: "run_start", engine: "vidar", prompt: "Pick one" });
   await waitFor(
     textTo(OWNER, (t) => t === 'Run "Pick one" asks:\nWhich one?\n\n1 = A\n2 = B\n\nReply with the number.'),
   );
@@ -250,11 +250,11 @@ test("Baileys shows a QR code, then the linked account's own chat is the owner a
   const connected = await client.next("state", (s) => s.state.whatsapp.state === "connected");
   expect(connected.state.whatsapp).toMatchObject({ account: "Me", selfChat: true });
   expect(connected.state.whatsapp.qrSvg).toBeUndefined();
-  await waitFor(() => link.textsTo(SELF).find((t) => t.startsWith("cockpit is linked to this WhatsApp")));
+  await waitFor(() => link.textsTo(SELF).find((t) => t.startsWith("Vidar is linked to this WhatsApp")));
 
   link.receive({ chat: "15550009999@s.whatsapp.net", text: "/status" });
   link.receive({ chat: SELF, text: "/status", self: true });
-  await waitFor(() => link.textsTo(SELF).find((t) => t.startsWith("cockpit service")));
+  await waitFor(() => link.textsTo(SELF).find((t) => t.startsWith("Vidar service")));
   expect(link.sent.filter((m) => m.chat !== SELF)).toEqual([]);
 
   expect(await client.request({ type: "whatsapp_remove" })).toMatchObject({ ok: true });

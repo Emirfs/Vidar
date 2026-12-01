@@ -12,7 +12,7 @@ import type {
   DesignDetail,
   SimulationResult,
   SimulationSetup,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { BoardFileFormat } from "./board-files.ts";
 import { applyOps, BoardOpError, parseSource, sourceText } from "./board-ops.ts";
 import { type CompileReply, type CompileRequest, netsOf, type PictureView } from "./board-worker.ts";

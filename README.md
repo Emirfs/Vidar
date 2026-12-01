@@ -1,8 +1,8 @@
-# cockpit
+<img src="docs/brand/vidar-wordmark.svg" alt="Vidar" width="240">
 
-> Codename. The final name is chosen before the repository goes public.
+> Says nothing. Finishes everything.
 
-A personal AI workspace: one always-on local service that runs coding agents, automations and chat
+Vidar (built under the codename `cockpit`, ADR 0030) is a personal AI workspace: one always-on local service that runs coding agents, automations and chat
 gateways and tracks token spend. You reach it from a desktop app, a phone (PWA) and Telegram or WhatsApp.
 
 **Status:** design done, F0 (foundation) in progress. No runnable code yet.

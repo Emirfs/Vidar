@@ -10,10 +10,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RunStart } from "@cockpit/engines";
-import type { AssistantMessage, CallRequest } from "@cockpit/llm";
-import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
-import { type Layout, PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
+import type { RunStart } from "@vidar/engines";
+import type { AssistantMessage, CallRequest } from "@vidar/llm";
+import { scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
+import { type Layout, PROTOCOL_VERSION, type ServiceMessage } from "@vidar/protocol";
 import { MIGRATIONS, openDatabase, type ServiceDatabase } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import type { RunningService } from "./server.ts";
@@ -52,7 +52,7 @@ function serve(): RunningService {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-service-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-service-"));
   db = openDatabase(":memory:");
   calls = [];
   script = [];
@@ -221,7 +221,7 @@ test("a run's id is the service's own, never the request's id", async () => {
 test("a run's question is answered once, and its checkpoint is undone only when the turn is over", async () => {
   const client = await connect();
   client.send(hello);
-  const runId = (await client.request({ type: "run_start", engine: "cockpit", prompt: "Pick" })).createdId;
+  const runId = (await client.request({ type: "run_start", engine: "vidar", prompt: "Pick" })).createdId;
   const waiting = await client.next("state", (s) => s.state.runs[0]?.status === "waiting");
   expect(waiting.state.runs[0]?.pendingQuestions).toEqual([
     { questionId: "q1", question: "Which one?", options: ["A", "B"], allowText: false },
@@ -305,7 +305,7 @@ test("a login the user cancels ends with a cancelled result", async () => {
 });
 
 test("runs that were on a turn when the service died come back as interrupted; runs at rest stay", () => {
-  const path = join(dir, "cockpit.db");
+  const path = join(dir, "vidar.db");
   const first = openDatabase(path);
   const now = new Date().toISOString();
   const row = {
@@ -475,18 +475,18 @@ test("an idle run's engine is released after a while and the next message resume
   client.close();
 });
 
-test("a released cockpit run wakes at rest to be compacted or cleared, and goes on from there", async () => {
+test("a released Vidar run wakes at rest to be compacted or cleared, and goes on from there", async () => {
   await service.stop();
   service = startTestService(
     db,
     dir,
     { calls, script },
-    { cockpitEngine: true, runs: { releaseAfterMs: 20 } },
+    { vidarEngine: true, runs: { releaseAfterMs: 20 } },
   ).service;
   const client = await connect();
   client.send(hello);
   const runId = (
-    await client.request({ type: "run_start", engine: "cockpit", model: "fake/echo-1", prompt: "one" })
+    await client.request({ type: "run_start", engine: "vidar", model: "fake/echo-1", prompt: "one" })
   ).createdId as string;
   await client.next("run_event", (e) => e.event.kind === "message" && e.event.text === "echo: one (1)");
   await client.request({ type: "run_send", runId, text: "two" });
@@ -517,7 +517,7 @@ test("a released cockpit run wakes at rest to be compacted or cleared, and goes 
     .createdId as string;
   expect(await client.request({ type: "run_clear", runId: claude })).toMatchObject({
     ok: false,
-    error: "Only cockpit's own agent on this computer can be cleared.",
+    error: "Only Vidar's own agent on this computer can be cleared.",
   });
   client.close();
 });
@@ -677,7 +677,7 @@ test("the field operations team is set up off, and a card handed to its lead wak
       id: taskId,
       title: "Look at the north site",
       description: "",
-      engine: "cockpit",
+      engine: "vidar",
       model: "fake/echo-1",
       status: "todo",
       priority: "normal",
@@ -761,7 +761,7 @@ test("reports and reach: a report made on request reaches the inbox, and the set
   const reportId = (await client.request({ type: "report_make", kind: "morning" })).createdId as string;
   const state = await client.next("state", (s) => s.state.reach.reports.some((r) => r.id === reportId));
   // No lead bot on: the service's own words go out at once.
-  expect(state.state.reach.reports[0]).toMatchObject({ id: reportId, kind: "morning", by: "cockpit" });
+  expect(state.state.reach.reports[0]).toMatchObject({ id: reportId, kind: "morning", by: "vidar" });
   expect(state.state.reach.reports[0]?.deliveredAt).toBeDefined();
   expect(state.state.inbox.some((i) => i.kind === "report" && i.reportId === reportId)).toBe(true);
   expect(await client.request({ type: "reach_settings_set", settings: { quietHours: true } })).toMatchObject({
@@ -1219,7 +1219,7 @@ test("an artifact the agent makes is listed, and its page previews in an isolate
   expect(page.status).toBe(200);
   expect(await page.text()).toBe("<h1>Hello</h1>");
   const policy = page.headers.get("content-security-policy") ?? "";
-  // Scripts run in an opaque origin that reaches nothing: no cockpit, no network but the script CDNs.
+  // Scripts run in an opaque origin that reaches nothing: no Vidar, no network but the script CDNs.
   expect(policy).toContain("sandbox allow-scripts");
   expect(policy).not.toContain("allow-same-origin");
   expect(policy).toContain("connect-src 'none'");
@@ -1262,7 +1262,7 @@ test("a Claude export becomes the caller's chats: marked, searchable, recalled a
   const search = await client.request({ type: "chat_search", query: "keepalive" });
   expect(search.chatHits?.map((hit) => hit.chatId)).toEqual([chatId, chatId]);
 
-  // Continued in cockpit, with what was said in Claude recalled.
+  // Continued in Vidar, with what was said in Claude recalled.
   await client.request({ type: "chat_send", chatId, text: "/recall keepalive" });
   await client.next("chat_message", (m) => m.message.text === "60 seconds it is.");
   const sent = calls.at(-1)?.context.messages ?? [];
@@ -1364,7 +1364,7 @@ test("the agent draws in the CAD pane of the window that holds the design, and e
   // SolidCraft counts as downloaded: the pane is played by this test's client.
   const web = join(dir, "data", "solidcraft", `web-${SOLIDCRAFT_VERSION}`);
   mkdirSync(web, { recursive: true });
-  writeFileSync(join(web, ".cockpit-verified"), SOLIDCRAFT_VERSION);
+  writeFileSync(join(web, ".vidar-verified"), SOLIDCRAFT_VERSION);
   await service.stop();
   service = serve();
   script.push(

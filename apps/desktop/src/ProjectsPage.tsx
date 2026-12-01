@@ -1,4 +1,4 @@
-import { isBusy, type Project } from "@cockpit/protocol";
+import { isBusy, type Project } from "@vidar/protocol";
 import { useState } from "react";
 import { t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";

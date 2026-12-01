@@ -1,5 +1,5 @@
 {
-  "name": "@cockpit/ledger",
+  "name": "@vidar/ledger",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@cockpit/protocol": "workspace:*"
+    "@vidar/protocol": "workspace:*"
   }
 }

@@ -8,7 +8,7 @@ import { request } from "./request.ts";
 const ModelRef = z.string().regex(/^[^/\s]+\/\S+$/);
 
 /**
- * A Markdown file with front matter in `<folder>/.cockpit/agents/` (project) or `~/.cockpit/agents/`
+ * A Markdown file with front matter in `<folder>/.vidar/agents/` (project) or `~/.vidar/agents/`
  * (user); a project profile hides a user profile of the same name.
  */
 export const AgentProfileView = z.object({

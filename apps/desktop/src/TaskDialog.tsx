@@ -1,9 +1,9 @@
 /**
  * Create or edit a task: what to do (title and description, which together are the run's prompt), where
- * (a folder), who does it (an engine, with a model and account for cockpit's own), and where it sits on the
+ * (a folder), who does it (an engine, with a model and account for Vidar's own), and where it sits on the
  * board (column, priority, labels). "Create and start" also starts its run.
  */
-import { type EngineId, type Task, type TaskPriority, TaskStatus } from "@cockpit/protocol";
+import { type EngineId, type Task, type TaskPriority, TaskStatus } from "@vidar/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { FolderInput, lastFolder } from "./FolderInput.tsx";
 import { t } from "./i18n.tsx";
@@ -45,7 +45,7 @@ export function TaskDialog({
   );
   const [engine, setEngine] = useState<EngineId>(
     task?.engine ??
-      (models.length > 0 ? "cockpit" : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude")),
+      (models.length > 0 ? "vidar" : (engines.find((e) => e.ok && e.id !== "vidar")?.id ?? "claude")),
   );
   const [model, setModel] = useState(task?.model ?? "");
   const [accountId, setAccountId] = useState(task?.accountId ?? "");
@@ -61,11 +61,11 @@ export function TaskDialog({
     return () => previous?.focus();
   }, []);
 
-  const cockpit = engine === "cockpit";
+  const vidar = engine === "vidar";
   const chosenModel = models.find((m) => m.ref === model.trim());
   const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
   // A card handed to a bot is worked on by the bot, with its own model: the engine fields do not matter.
-  const valid = Boolean(title.trim() && (bot || !cockpit || (machineId ? model.trim() : chosenModel)));
+  const valid = Boolean(title.trim() && (bot || !vidar || (machineId ? model.trim() : chosenModel)));
 
   const build = (): Task => ({
     id: task?.id ?? crypto.randomUUID(),
@@ -76,8 +76,8 @@ export function TaskDialog({
     priority,
     labels: parseLabels(labels),
     ...(folder.trim() && folder.trim() !== "~" ? { cwd: folder.trim() } : {}),
-    ...(model.trim() ? { model: model.trim() } : bot && cockpit ? { model: bot.model } : {}),
-    ...(cockpit && accountId && !machineId ? { accountId } : {}),
+    ...(model.trim() ? { model: model.trim() } : bot && vidar ? { model: bot.model } : {}),
+    ...(vidar && accountId && !machineId ? { accountId } : {}),
     ...(machineId ? { machineId } : {}),
     ...(assigneeId ? { assigneeId } : {}),
     ...(bot ? { botId: bot.id } : {}),
@@ -205,7 +205,7 @@ export function TaskDialog({
           </div>
         </fieldset>
 
-        {cockpit ? (
+        {vidar ? (
           <div className="field-row">
             <label className="field">
               <span className="field-label">{t("Model")}</span>

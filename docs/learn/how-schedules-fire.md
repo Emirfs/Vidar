@@ -15,7 +15,7 @@ The **When** field takes a few forms, all in this computer's local time (`apps/s
 | `mon,thu 18:00`, `mon-fri at 07:45` | on those days |
 | `0 */2 * * *` | a classic five-field cron line: minute, hour, day of month, month, day of week |
 
-cockpit parses these itself. The cron line knows `*`, lists (`1,15`), ranges (`1-5`), steps (`*/10`) and
+Vidar parses these itself. The cron line knows `*`, lists (`1,15`), ranges (`1-5`), steps (`*/10`) and
 names (`jan`, `mon`). As in classic cron, when both the day of the month and the day of the week are
 limited, a day matching either one counts.
 
@@ -25,9 +25,9 @@ match is skipped whole, then a day, then an hour, then minutes, until every fiel
 even for "29 February".
 
 Clocks change twice a year, which makes two times tricky:
-- When the clock jumps from 02:00 to 03:00, a 02:30 job would never happen that night. cockpit fires it at
+- When the clock jumps from 02:00 to 03:00, a 02:30 job would never happen that night. Vidar fires it at
   the jump, 03:00.
-- When the clock goes back from 03:00 to 02:00, 02:30 happens twice. cockpit fires it only the first time.
+- When the clock goes back from 03:00 to 02:00, 02:30 happens twice. Vidar fires it only the first time.
 
 ## 3. The timer
 The service stores each schedule's next fire time (`schedules.next_fire_at`). One timer

@@ -73,7 +73,7 @@ export type IncidentStatus = z.infer<typeof IncidentStatus>;
 /** One step in an incident's log: what someone did or found. */
 export const IncidentStep = z.object({
   at: z.iso.datetime(),
-  /** "you", a bot's @handle, or "cockpit" for what the service noticed itself. */
+  /** "you", a bot's @handle, or "vidar" for what the service noticed itself. */
   by: z.string(),
   text: z.string(),
 });

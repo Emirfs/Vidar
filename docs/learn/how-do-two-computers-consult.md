@@ -42,4 +42,4 @@ The calls run on the answering computer's accounts through its metered `Llm`, un
 
 ## Not covered
 
-Runs started with the `cockpit` engine do not get the consult tools; only chats do. The other engines (Claude Code, omp) are separate programs and cannot use them.
+Runs started with the `vidar` engine do not get the consult tools; only chats do. The other engines (Claude Code, omp) are separate programs and cannot use them.

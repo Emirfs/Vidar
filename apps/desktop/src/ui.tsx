@@ -6,13 +6,13 @@ import type {
   TaskPriority,
   TaskStatus,
   WorkspaceState,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { useCallback, useEffect, useId, useState } from "react";
 import { locale, msg, t } from "./i18n.tsx";
 import type { Ack, Request } from "./store.tsx";
 
 export const ENGINE_LABEL: Record<EngineId, string> = {
-  cockpit: "cockpit",
+  vidar: "Vidar",
   claude: "Claude Code",
   omp: "omp",
 };
@@ -125,7 +125,7 @@ export function userName(userId: string | undefined, workspace: WorkspaceState |
   return workspace?.team.users.find((u) => u.id === userId)?.name ?? t("Removed person");
 }
 
-/** More than one person uses this cockpit: owners and assignees are worth showing. */
+/** More than one person uses this Vidar: owners and assignees are worth showing. */
 export const isTeam = (workspace: WorkspaceState | undefined) => (workspace?.team.users.length ?? 0) > 1;
 
 /** A chat or an agent run: what the conversation list shows side by side. */
@@ -183,7 +183,7 @@ export function MachinePicker({
 export type Scope = "mine" | "all";
 
 export function useScope(key: string): [Scope, (scope: Scope) => void] {
-  const storageKey = `cockpit.scope.${key}`;
+  const storageKey = `vidar.scope.${key}`;
   const [scope, setScope] = useState<Scope>(() =>
     localStorage.getItem(storageKey) === "mine" ? "mine" : "all",
   );
@@ -197,7 +197,7 @@ export function useScope(key: string): [Scope, (scope: Scope) => void] {
   return [scope, set];
 }
 
-/** The mine / everyone switch above a list; shown only when more than one person uses cockpit. */
+/** The mine / everyone switch above a list; shown only when more than one person uses Vidar. */
 export function ScopeFilter({
   workspace,
   scope,

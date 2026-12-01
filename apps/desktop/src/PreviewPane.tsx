@@ -21,7 +21,7 @@ import type {
   UiFlow,
   UiFlowStep,
   UiPin,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import {
   type ReactNode,
   useCallback,
@@ -77,7 +77,7 @@ interface PreviewSide {
   width: PreviewWidth;
 }
 
-const KEY = "cockpit.preview.";
+const KEY = "vidar.preview.";
 const DEFAULT: PreviewSide = { open: false, ratio: 0.6, wide: false, width: "full" };
 const MIN_RATIO = 0.25;
 const MAX_RATIO = 0.85;
@@ -375,7 +375,7 @@ interface PageAt {
 }
 
 interface BridgeEvent {
-  cockpitUi: 1;
+  vidarUi: 1;
   event?: "location" | "leaving" | "picked" | "pickEnd" | "pin" | "pinMissing" | "recorded";
   step?: UiFlowStep;
   reply?: string;
@@ -508,7 +508,7 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
     const target = loadedRef.current;
     if (!target) return;
     frame.current?.contentWindow?.postMessage(
-      { cockpitUi: 1, ...message },
+      { vidarUi: 1, ...message },
       target.sandboxed ? "*" : target.proxyOrigin,
     );
   }, []);
@@ -692,7 +692,7 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
       if (event.source !== frame.current?.contentWindow) return;
       if (event.origin !== loaded.proxyOrigin && !(loaded.sandboxed && event.origin === "null")) return;
       const data = event.data as BridgeEvent | undefined;
-      if (data?.cockpitUi !== 1) return;
+      if (data?.vidarUi !== 1) return;
       if (data.reply !== undefined) {
         const step = steps.current.get(data.reply);
         if (!step) return;

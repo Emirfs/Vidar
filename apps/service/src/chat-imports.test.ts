@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { IMPORT_CHUNK_BYTES, OWNER_USER_ID } from "@cockpit/protocol";
+import { IMPORT_CHUNK_BYTES, OWNER_USER_ID } from "@vidar/protocol";
 import { ChatImports, excerpt, projectNote } from "./chat-imports.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { SAMPLE_CONVERSATION, storedZip } from "./testing-claude.ts";
@@ -93,7 +93,7 @@ test("a dry run counts; the import makes private, unforwarded chats at Claude's 
   );
 });
 
-test("a newer export updates a chat in place, or beside it once it was continued in cockpit", () => {
+test("a newer export updates a chat in place, or beside it once it was continued in Vidar", () => {
   imports.claude(OWNER_USER_ID, {
     uploadId: upload(exportOf([SAMPLE_CONVERSATION])),
     dryRun: false,
@@ -131,7 +131,7 @@ test("a newer export updates a chat in place, or beside it once it was continued
   const chatId = chat?.id ?? "";
   expect(db.listChatMessages(chatId).at(-1)?.text).toBe("Thanks");
 
-  // Continued in cockpit: the next newer copy does not overwrite what was said here.
+  // Continued in Vidar: the next newer copy does not overwrite what was said here.
   db.appendChatMessage(chatId, {
     seq: 99,
     at: "2026-11-30T12:30:00.000Z",

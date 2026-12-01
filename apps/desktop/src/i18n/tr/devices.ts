@@ -20,21 +20,21 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Add device": "Cihaz ekle",
   "Path of a field-device devices.json on this computer":
     "Bu bilgisayardaki bir field-device devices.json dosyasının yolu",
-  "Files are imported only from the app on the computer cockpit runs on.":
-    "Dosyalar yalnızca cockpit'in çalıştığı bilgisayardaki uygulamadan içe aktarılır.",
+  "Files are imported only from the app on the computer Vidar runs on.":
+    "Dosyalar yalnızca Vidar'ın çalıştığı bilgisayardaki uygulamadan içe aktarılır.",
   "Every device in it is added or updated; its keys go straight to the credential store.":
     "İçindeki her cihaz eklenir veya güncellenir; anahtarları doğrudan kimlik bilgisi deposuna gider.",
   "Imported {ids}.": "{ids} içe aktarıldı.",
   "Importing…": "İçe aktarılıyor…",
   Import: "İçe aktar",
-  "Flash this key into the board now. cockpit keeps it only in the credential store and will not show it again.":
-    "Bu anahtarı şimdi karta yükleyin. cockpit onu yalnızca kimlik bilgisi deposunda tutar ve bir daha göstermez.",
+  "Flash this key into the board now. Vidar keeps it only in the credential store and will not show it again.":
+    "Bu anahtarı şimdi karta yükleyin. Vidar onu yalnızca kimlik bilgisi deposunda tutar ve bir daha göstermez.",
   Key: "Anahtar",
   "Copy key": "Anahtarı kopyala",
   "I have saved it": "Kaydettim",
   "Name of the new board": "Yeni kartın adı",
-  "cockpit makes a new id and a random key for a board you are about to provision.":
-    "cockpit, hazırlamak üzere olduğunuz kart için yeni bir kimlik ve rastgele bir anahtar üretir.",
+  "Vidar makes a new id and a random key for a board you are about to provision.":
+    "Vidar, hazırlamak üzere olduğunuz kart için yeni bir kimlik ve rastgele bir anahtar üretir.",
   "Generating…": "Üretiliyor…",
   Generate: "Üret",
   "firmware {version}": "yazılım {version}",
@@ -53,8 +53,8 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Removing deletes its key from the credential store. Its Telegram topic and chat stay.":
     "Kaldırmak, anahtarını kimlik bilgisi deposundan siler. Telegram konusu ve sohbeti kalır.",
   "Recent events of {name}": "{name} cihazının son olayları",
-  "ESP boards that cockpit's agent can read and control from anywhere.":
-    "cockpit ajanının her yerden okuyup denetleyebildiği ESP kartları.",
+  "ESP boards that Vidar's agent can read and control from anywhere.":
+    "Vidar ajanının her yerden okuyup denetleyebildiği ESP kartları.",
   "{online} of {total} online · {connected} of {brokers} brokers connected.":
     "{total} cihazdan {online} tanesi çevrimiçi · {brokers} aracıdan {connected} tanesi bağlı.",
   "Import devices.json": "devices.json içe aktar",
@@ -211,8 +211,8 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Failed at {stage}: {error}": "{stage} aşamasında başarısız: {error}",
   "The last good app ({version}) went back.": "Son çalışan uygulama ({version}) geri yüklendi.",
   "The board needs a cable (SWD) to recover.": "Kartın kurtarılması için kablo (SWD) gerekiyor.",
-  "Firmware is flashed only from the app on the computer cockpit runs on.":
-    "Yazılım yalnızca cockpit'in çalıştığı bilgisayardaki uygulamadan yüklenir.",
+  "Firmware is flashed only from the app on the computer Vidar runs on.":
+    "Yazılım yalnızca Vidar'ın çalıştığı bilgisayardaki uygulamadan yüklenir.",
   "Set the board on the Overview tab first: the firmware depends on it.":
     "Önce Genel bakış sekmesinde kartı ayarlayın: yazılım ona bağlıdır.",
   "Look again": "Yeniden bak",
@@ -225,8 +225,8 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Image on this computer (.bin)": "Bu bilgisayardaki görüntü (.bin)",
   What: "Ne",
   "Version (unsigned only)": "Sürüm (yalnızca imzasız)",
-  "Its .manifest.json beside it is used; without one, cockpit signs it with the signing key. The ESP rolls back by itself if the new image never reaches the cloud; a failed STM app is replaced by the last good one. A bootloader update is backed up first, but power loss during its copy needs a cable.":
-    "Yanındaki .manifest.json kullanılır; yoksa cockpit onu imzalama anahtarıyla imzalar. Yeni görüntü buluta hiç ulaşmazsa ESP kendiliğinden geri döner; başarısız olan STM uygulamasının yerine son çalışan geri konur. Önyükleyici güncellemesi önce yedeklenir, ancak kopyalama sırasında elektrik kesilirse kablo gerekir.",
+  "Its .manifest.json beside it is used; without one, Vidar signs it with the signing key. The ESP rolls back by itself if the new image never reaches the cloud; a failed STM app is replaced by the last good one. A bootloader update is backed up first, but power loss during its copy needs a cable.":
+    "Yanındaki .manifest.json kullanılır; yoksa Vidar onu imzalama anahtarıyla imzalar. Yeni görüntü buluta hiç ulaşmazsa ESP kendiliğinden geri döner; başarısız olan STM uygulamasının yerine son çalışan geri konur. Önyükleyici güncellemesi önce yedeklenir, ancak kopyalama sırasında elektrik kesilirse kablo gerekir.",
   "Releases folder and signing key": "Sürüm klasörü ve imzalama anahtarı",
   "Releases folder": "Sürüm klasörü",
   "Save folder": "Klasörü kaydet",

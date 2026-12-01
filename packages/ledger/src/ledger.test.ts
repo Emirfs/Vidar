@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Budget } from "@cockpit/protocol";
+import type { Budget } from "@vidar/protocol";
 import { budgetViews, decide, localDay, nextMidnight } from "./budget.ts";
 import { findLogs, type LogCursor, type Pricer, parseLog, readLog } from "./logs.ts";
 
@@ -104,7 +104,7 @@ describe("omp logs", () => {
 });
 
 describe("reading a growing log", () => {
-  const dir = mkdtempSync(join(tmpdir(), "cockpit-ledger-"));
+  const dir = mkdtempSync(join(tmpdir(), "vidar-ledger-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   test("reads only complete new lines and keeps the omp header across reads", async () => {

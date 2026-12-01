@@ -1,6 +1,6 @@
 /**
  * What an account's secret holds, and the one place that reads, refreshes and writes it. The JSON shapes match
- * what earlier cockpit versions stored, so existing accounts keep working.
+ * what earlier Vidar versions stored, so existing accounts keep working.
  */
 import type { SecretStore } from "./types.ts";
 

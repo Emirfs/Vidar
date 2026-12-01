@@ -1,5 +1,5 @@
 /**
- * Agent profiles (F10): Markdown files in `<folder>/.cockpit/agents/` (project) and `~/.cockpit/agents/`
+ * Agent profiles (F10): Markdown files in `<folder>/.vidar/agents/` (project) and `~/.vidar/agents/`
  * (user). The front matter between two `---` lines holds the settings, the body the extra instructions.
  * The front matter is a small, strict subset of YAML: `key: value` lines, a list either inline
  * (`tools: [read, grep]`) or as `- item` lines under an empty `key:`, and `#` comments (whole lines, or
@@ -8,7 +8,7 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { type AgentProfileSettings, AgentProfileView } from "@cockpit/protocol";
+import { type AgentProfileSettings, AgentProfileView } from "@vidar/protocol";
 import { skillTool } from "./context.ts";
 import { type DeviceAccess, deviceTools } from "./devices.ts";
 import { type JiraAccess, jiraTools } from "./jira.ts";
@@ -72,7 +72,17 @@ const KEYS: Record<string, "list" | "scalar"> = {
 };
 
 /** The folder a profile source lives in. */
-export const profileFolder = (root: string) => join(root, ".cockpit", "agents");
+export const profileFolder = (root: string) => join(root, ".vidar", "agents");
+/** Where profiles lived while the product was called `cockpit` (ADR 0030); still read, never written. */
+export const legacyProfileFolder = (root: string) => join(root, ".cockpit", "agents");
+
+/** A scope's profiles from its folder and its legacy folder; a profile in the current folder wins by name. */
+async function readScope(root: string, source: Source, problems: ProfileProblem[]): Promise<AgentProfile[]> {
+  const legacy = await readFolder(legacyProfileFolder(root), source, problems);
+  const current = await readFolder(profileFolder(root), source, problems);
+  const names = new Set(current.map((profile) => profile.name));
+  return [...current, ...legacy.filter((profile) => !names.has(profile.name))];
+}
 
 function unquote(value: string): string {
   const first = value[0];
@@ -275,28 +285,28 @@ async function readFolder(
   return profiles;
 }
 
-/** One scope's own profiles, in `<root>/.cockpit/agents`, with none hidden by the other scope. */
+/** One scope's own profiles, in `<root>/.vidar/agents`, with none hidden by the other scope. */
 export async function loadScope(root: string, source: Source): Promise<LoadedProfiles> {
   const problems: ProfileProblem[] = [];
-  const profiles = await readFolder(profileFolder(resolve(root)), source, problems);
+  const profiles = await readScope(resolve(root), source, problems);
   return { profiles, problems };
 }
 
 /**
- * The profiles a chat or run in `cwd` can use: the project's (`<cwd>/.cockpit/agents`) and the user's
- * (`<homeDir>/.cockpit/agents`), a project profile hiding a user profile of the same name. In the home
+ * The profiles a chat or run in `cwd` can use: the project's (`<cwd>/.vidar/agents`) and the user's
+ * (`<homeDir>/.vidar/agents`), a project profile hiding a user profile of the same name. In the home
  * folder both are one folder, read once as the user's.
  */
 export async function loadProfiles(cwd: string, homeDir: string): Promise<LoadedProfiles> {
   const problems: ProfileProblem[] = [];
   const userFolder = profileFolder(resolve(homeDir));
   const projectFolder = profileFolder(resolve(cwd));
-  const user = await readFolder(userFolder, "user", problems);
+  const user = await readScope(resolve(homeDir), "user", problems);
   const sameFolder =
     process.platform === "win32"
       ? projectFolder.toLowerCase() === userFolder.toLowerCase()
       : projectFolder === userFolder;
-  const project = sameFolder ? [] : await readFolder(projectFolder, "project", problems);
+  const project = sameFolder ? [] : await readScope(resolve(cwd), "project", problems);
   const byName = new Map<string, AgentProfile>();
   for (const profile of [...user, ...project]) byName.set(profile.name, profile);
   return {

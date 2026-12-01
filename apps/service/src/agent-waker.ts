@@ -6,7 +6,7 @@
  * wait). When the plan's 5-hour window passes 80 %, the "slow" triggers (goal steps, periodic checks) wait
  * for the window's reset; the others still wake it.
  */
-import type { AccountView, RunEvent, RunStatus, WakeTrigger } from "@cockpit/protocol";
+import type { AccountView, RunEvent, RunStatus, WakeTrigger } from "@vidar/protocol";
 
 type PlanQuota = NonNullable<AccountView["quota"]>;
 

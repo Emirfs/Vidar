@@ -10,7 +10,7 @@ import remarkGfm from "remark-gfm";
 import { MermaidDiagram, renderMermaid } from "./Mermaid.tsx";
 import { useStore } from "./store.tsx";
 
-/** Links open in the system browser: navigating the app's own window would leave cockpit. */
+/** Links open in the system browser: navigating the app's own window would leave Vidar. */
 export function useMarkdownComponents(): Components {
   const { request } = useStore();
   return useMemo<Components>(

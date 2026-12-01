@@ -6,7 +6,7 @@ import type {
   GitQuery,
   GitReply,
   GitSequence,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GitChanges } from "./GitChanges.tsx";
 import { GitCommitView } from "./GitCommit.tsx";
@@ -196,7 +196,7 @@ export function GitClient({ projectId }: { projectId: string }) {
       if (reply.kind !== "overview") return;
       setOverview(reply);
       setError(undefined);
-      // Refs moved outside cockpit (a terminal, another app): the graph is read again.
+      // Refs moved outside Vidar (a terminal, another app): the graph is read again.
       const key = JSON.stringify([reply.head, reply.branches, reply.remotes, reply.tags]);
       if (refsKey.current && refsKey.current !== key) setGeneration((count) => count + 1);
       refsKey.current = key;

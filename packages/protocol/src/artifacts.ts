@@ -1,5 +1,5 @@
 /**
- * Artifacts: what cockpit's agent makes for the user to look at beside the conversation (its `artifact`
+ * Artifacts: what Vidar's agent makes for the user to look at beside the conversation (its `artifact`
  * tool), as Claude's artifacts. Each one is an `artifact` run event; a later event with the same id is its
  * next version. Previews of pages run in an isolated document the service hosts (`artifact_preview`).
  */

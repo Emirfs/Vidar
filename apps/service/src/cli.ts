@@ -1,5 +1,5 @@
 /**
- * `bun run cockpit worker join <url> <code> [name]`, `… worker leave`, `… worker status`: asks the cockpit
+ * `bun run vidar worker join <url> <code> [name]`, `… worker leave`, `… worker status`: asks the Vidar
  * service running on this computer (over its loopback address) to join a main service as a worker, to stop
  * being one, or how its link is (ADR 0016). The service does the work, so the app shows the same thing.
  */
@@ -9,20 +9,21 @@ import {
   parseFrame,
   ServiceMessage,
   type WorkerLinkView,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
+import { setting } from "./paths.ts";
 
 const USAGE = `Usage:
-  bun run cockpit worker join <url> <code> [name]   join the main service at <url> (its remote address)
-  bun run cockpit worker leave                      stop working for the main service
-  bun run cockpit worker status                     show this computer's link to the main service`;
+  bun run vidar worker join <url> <code> [name]   join the main service at <url> (its remote address)
+  bun run vidar worker leave                      stop working for the main service
+  bun run vidar worker status                     show this computer's link to the main service`;
 /** How long `join` waits for the link to come online. */
 const ONLINE_WAIT_MS = 15_000;
 
-const port = Number(process.env.COCKPIT_PORT ?? DEFAULT_SERVICE_PORT);
+const port = Number(setting("PORT") ?? DEFAULT_SERVICE_PORT);
 const [group, command, ...rest] = process.argv.slice(2);
 
 function describe(view: WorkerLinkView): string {
-  if (view.state === "off") return "This computer is not a worker of another cockpit.";
+  if (view.state === "off") return "This computer is not a worker of another Vidar.";
   const where = `${view.name ?? "This computer"} → ${view.url ?? "?"}`;
   return `${where}: ${view.state}${view.error ? ` (${view.error})` : ""}`;
 }
@@ -45,7 +46,7 @@ async function run(
     if (request) socket.send(JSON.stringify({ ...request, id: "cli" }));
   });
   socket.addEventListener("error", () =>
-    done.reject(new Error(`No cockpit service answers on 127.0.0.1:${port}. Start it with: bun run service`)),
+    done.reject(new Error(`No Vidar service answers on 127.0.0.1:${port}. Start it with: bun run service`)),
   );
   socket.addEventListener("message", (event) => {
     const message = parseFrame(ServiceMessage, String(event.data));

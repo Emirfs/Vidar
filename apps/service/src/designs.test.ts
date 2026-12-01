@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { OWNER_USER_ID } from "@cockpit/protocol";
+import { OWNER_USER_ID } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { COALESCE_MS, Designs, designCard, fixMessage, searchQuery } from "./designs.ts";
 import type { Actor } from "./team.ts";

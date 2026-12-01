@@ -360,7 +360,7 @@ export const SyncIcon = () => (
   </Icon>
 );
 
-/** A tilted square split by a line: Jira, an issue tracker outside cockpit. */
+/** A tilted square split by a line: Jira, an issue tracker outside Vidar. */
 export const JiraIcon = () => (
   <Icon>
     <path d="M8 1.75L14.25 8 8 14.25 1.75 8z" />
@@ -368,7 +368,7 @@ export const JiraIcon = () => (
   </Icon>
 );
 
-/** cockpit's own agent: a dial's needle in a circle, the mark without its frame. */
+/** Vidar's own agent: a dial's needle in a circle, the mark without its frame. */
 /** A bot: a rounded head with an antenna and two eyes. */
 export const BotIcon = () => (
   <Icon>
@@ -404,7 +404,7 @@ export const TerminalIcon = () => (
 );
 
 /**
- * The cockpit mark: a gauge dial with its needle — the product's one drawn object.
+ * The Vidar mark: a gauge dial with its needle — the product's one drawn object.
  * The needle takes the signal hue; the dial is ink.
  */
 export function Mark({ size = 28 }: { size?: number }) {

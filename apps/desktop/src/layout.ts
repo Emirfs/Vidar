@@ -2,7 +2,7 @@
  * Tabs and panes as plain data: every change returns a new layout, so the UI, the service copy and the
  * tests all see the same thing. The shapes live in packages/protocol (`Layout`).
  */
-import type { Layout, LayoutTab, PaneLeaf, PaneNode, PaneView } from "@cockpit/protocol";
+import type { Layout, LayoutTab, PaneLeaf, PaneNode, PaneView } from "@vidar/protocol";
 
 export type Direction = "left" | "right" | "up" | "down";
 /** Which child to follow from the root to reach a split: `a` (left/top) or `b` (right/bottom). */

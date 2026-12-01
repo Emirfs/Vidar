@@ -1,7 +1,7 @@
 # How does the agent plan, ask and remember?
 
 The agent loop ("How does the agent loop work?") calls a model and runs tools. On top of that loop the
-`cockpit` engine has six helpers that make long work possible. They live next to the loop in
+`vidar` engine has six helpers that make long work possible. They live next to the loop in
 `packages/harness/src/` because each one needs the loop itself, not just a file or a command.
 
 ## 1. Rules and skills (`context.ts`, `prompt.ts`)
@@ -11,8 +11,8 @@ folder, then in its parent, and so on up to the root of the drive. The nearest f
 system prompt, because rules close to the code are the most specific. All rules together are capped at
 30,000 characters; a `CLAUDE.md` that repeats its `AGENTS.md` word for word is left out.
 
-**Skills** are folders with a `SKILL.md`, looked for in `<folder>/.cockpit/skills`,
-`<folder>/.claude/skills`, `~/.cockpit/skills` and `~/.claude/skills`, in that order (the first skill
+**Skills** are folders with a `SKILL.md`, looked for in `<folder>/.vidar/skills`,
+`<folder>/.claude/skills`, `~/.vidar/skills` and `~/.claude/skills`, in that order (the first skill
 with a name wins). Only each skill's name and description go into the prompt, read from the file's front
 matter:
 

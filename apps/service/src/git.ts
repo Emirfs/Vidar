@@ -17,7 +17,7 @@ import type {
   GitQuery,
   GitReply,
   GitSequence,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { gitArgs, redact, spawnText } from "./git-process.ts";
 import { hunkPatch, sideDiff } from "./repository.ts";
 
@@ -528,7 +528,7 @@ async function perform(action: GitAction, git: (...args: string[]) => Promise<st
       const patch = hunkPatch(await git(...sideDiff("worktree", action.path)), action.index, action.header);
       if (!patch) throw new Error("The file changed since this hunk was shown. Refresh and try again.");
       // `git apply` reads the patch from a file: no shell, and the patch never becomes an argument.
-      const dir = mkdtempSync(join(tmpdir(), "cockpit-hunk-"));
+      const dir = mkdtempSync(join(tmpdir(), "vidar-hunk-"));
       try {
         const file = join(dir, "hunk.patch");
         writeFileSync(file, patch);

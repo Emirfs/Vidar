@@ -3,7 +3,7 @@
  * kind in the layout (`accounts`, `gateways`, …), so a stored layout and every link to a page keep working;
  * this frame only puts the list of sections beside whichever one a pane shows.
  */
-import type { PaneView } from "@cockpit/protocol";
+import type { PaneView } from "@vidar/protocol";
 import { type ReactNode, useEffect } from "react";
 import { msg, t } from "./i18n.tsx";
 import {
@@ -48,14 +48,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     page: "accounts",
     label: msg("Accounts"),
-    description: msg("Model providers cockpit's own agent and chats use"),
+    description: msg("Model providers Vidar's own agent and chats use"),
     icon: <KeyIcon />,
     ownerOnly: true,
   },
   {
     page: "gateways",
     label: msg("Telegram & WhatsApp"),
-    description: msg("Answer approvals and chat with cockpit from your messaging apps"),
+    description: msg("Answer approvals and chat with Vidar from your messaging apps"),
     icon: <GatewayIcon />,
     ownerOnly: true,
   },
@@ -95,14 +95,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     page: "remote",
     label: msg("Remote access"),
-    description: msg("Reach this computer's cockpit from your phone"),
+    description: msg("Reach this computer's Vidar from your phone"),
     icon: <RemoteIcon />,
     ownerOnly: true,
   },
   {
     page: "team",
     label: msg("Team"),
-    description: msg("People who use this cockpit, and the PCs that work for it"),
+    description: msg("People who use this Vidar, and the PCs that work for it"),
     icon: <TeamIcon />,
   },
   {
@@ -114,12 +114,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     page: "import",
     label: msg("Import"),
-    description: msg("Your conversations from Claude, brought into cockpit"),
+    description: msg("Your conversations from Claude, brought into Vidar"),
     icon: <PullIcon />,
   },
 ];
 
-const LAST_SECTION_KEY = "cockpit.settingsSection";
+const LAST_SECTION_KEY = "vidar.settingsSection";
 
 export const settingsSections = (owner: boolean): SettingsSection[] =>
   SETTINGS_SECTIONS.filter((section) => owner || !section.ownerOnly);

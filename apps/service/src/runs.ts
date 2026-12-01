@@ -1,4 +1,4 @@
-import type { CompactOutcome, Engine, RunHandle, RunResume, TranscriptMessage } from "@cockpit/engines";
+import type { CompactOutcome, Engine, RunHandle, RunResume, TranscriptMessage } from "@vidar/engines";
 import {
   type ApprovalDecision,
   classifyFailure,
@@ -14,7 +14,7 @@ import {
   type RunSummary,
   type StoredRunEvent,
   TRANSIENT_FAILURES,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { RunRow, ServiceDatabase } from "./db.ts";
 import { HelperTracker } from "./helpers.ts";
 import { projectFor, resolveFolder } from "./projects.ts";
@@ -46,7 +46,7 @@ interface LoadedRun {
   /** Checkpoints the engine still holds. */
   undoable: Set<string>;
   release?: ReturnType<typeof setTimeout>;
-  /** Helper agents of cockpit's own engine (its `task` tool). */
+  /** Helper agents of Vidar's own engine (its `task` tool). */
   helpers: HelperTracker;
   /** Automatic retries of the current user turn. */
   retries: number;
@@ -59,7 +59,7 @@ interface LoadedRun {
 }
 
 /**
- * A queued message of a run. `handed`: the engine holds it and reports its delivery (cockpit's own);
+ * A queued message of a run. `handed`: the engine holds it and reports its delivery (Vidar's own);
  * otherwise the service keeps it and sends it once the run is at rest.
  */
 interface QueuedRunMessage extends QueuedMessage {
@@ -70,7 +70,7 @@ interface QueuedRunMessage extends QueuedMessage {
 export interface RunListener {
   event(runId: string, stored: StoredRunEvent): void;
   raw(runId: string, line: string): void;
-  /** Live text of a cockpit run's agent (its answer or thinking), not stored. */
+  /** Live text of a Vidar run's agent (its answer or thinking), not stored. */
   stream?(runId: string, stream: "text" | "thinking", text: string): void;
   /** The run list (statuses, approvals, totals) changed. */
   changed(): void;
@@ -110,7 +110,7 @@ export interface RunManagerOptions {
   retryAfterMs?: number;
   /**
    * The run's turn controls (`RunControls`), sent with every message its engine gets; engines other than
-   * cockpit's ignore them.
+   * Vidar's ignore them.
    */
   controls?: (runId: string) => unknown;
 }
@@ -375,7 +375,7 @@ export class RunManager {
   }
 
   /**
-   * Compacts a cockpit run's conversation now (`run_compact`), waking its released agent at rest first;
+   * Compacts a Vidar run's conversation now (`run_compact`), waking its released agent at rest first;
    * resolves once the summary is stored. Refused while a turn works or when there is nothing to summarise.
    */
   async compact(runId: string): Promise<void> {
@@ -395,7 +395,7 @@ export class RunManager {
     }
   }
 
-  /** Clears a cockpit run's conversation for its agent (`run_clear`); the events stay visible. */
+  /** Clears a Vidar run's conversation for its agent (`run_clear`); the events stay visible. */
   clear(runId: string): void {
     const loaded = this.#atRest(runId, "cleared");
     try {
@@ -407,12 +407,12 @@ export class RunManager {
     this.listener.changed();
   }
 
-  /** The run's cockpit agent at rest on this computer; a released one is started again without a turn. */
+  /** The run's Vidar agent at rest on this computer; a released one is started again without a turn. */
   #atRest(runId: string, what: string): LoadedRun {
     const row = this.#loaded.get(runId)?.row ?? this.db.getRun(runId);
     if (!row) throw new RequestError("This conversation no longer exists.");
-    if (row.engine !== "cockpit" || row.machineId !== undefined)
-      throw new RequestError(`Only cockpit's own agent on this computer can be ${what}.`);
+    if (row.engine !== "vidar" || row.machineId !== undefined)
+      throw new RequestError(`Only Vidar's own agent on this computer can be ${what}.`);
     if (!this.#loaded.has(runId)) this.#resume(row, undefined, 0);
     const loaded = this.#loaded.get(runId);
     if (!loaded) throw new RequestError("The run's agent could not start.");
@@ -477,8 +477,8 @@ export class RunManager {
       const failure = this.#failureOf(row.id, row.status);
       const usage = this.#contextOf(row.id);
       const contextTokens = usage === undefined ? undefined : promptTokensOf(usage);
-      // A cockpit run's model can change between messages, so clients see which one it is set to.
-      const switchable = row.engine === "cockpit" && row.machineId === undefined;
+      // A Vidar run's model can change between messages, so clients see which one it is set to.
+      const switchable = row.engine === "vidar" && row.machineId === undefined;
       return {
         ...row,
         ...(switchable && requestedModel !== undefined ? { modelRef: requestedModel } : {}),
@@ -521,15 +521,15 @@ export class RunManager {
   }
 
   /**
-   * Switches a cockpit run on this computer to another model (any provider's) and account (empty: the
+   * Switches a Vidar run on this computer to another model (any provider's) and account (empty: the
    * provider's rotation) from its next model call on; the loaded agent takes it at once.
    */
   setModel(runId: string, model: string | undefined, accountId: string | undefined): void {
     const loaded = this.#loaded.get(runId);
     const row = loaded?.row ?? this.db.getRun(runId);
     if (!row) throw new RequestError("This conversation no longer exists.");
-    if (row.engine !== "cockpit" || row.machineId !== undefined)
-      throw new RequestError("Only cockpit's own agent on this computer can change its model mid-run.");
+    if (row.engine !== "vidar" || row.machineId !== undefined)
+      throw new RequestError("Only Vidar's own agent on this computer can change its model mid-run.");
     const next = model?.trim();
     if (next !== undefined && !MODEL_REF.test(next))
       throw new RequestError(`"${next}" is not a model reference; pick one as provider/model.`);
@@ -700,7 +700,7 @@ export class RunManager {
         context: (entry) => {
           if (!current()) return;
           this.db.appendRunContext(row.id, entry);
-          // cockpit's agent moved itself (`cd`): the run now works in that folder, as its list shows.
+          // Vidar's agent moved itself (`cd`): the run now works in that folder, as its list shows.
           const moved = entry as { kind?: unknown; cwd?: unknown };
           if (moved.kind === "directory" && typeof moved.cwd === "string" && row.machineId === undefined) {
             row.cwd = moved.cwd;
@@ -809,7 +809,7 @@ export class RunManager {
     const { row } = loaded;
     this.db.appendEvent(row.id, stored);
 
-    let summaryChanged = row.engine === "cockpit" && loaded.helpers.event(event, at);
+    let summaryChanged = row.engine === "vidar" && loaded.helpers.event(event, at);
     switch (event.kind) {
       case "status":
         row.status = event.status;

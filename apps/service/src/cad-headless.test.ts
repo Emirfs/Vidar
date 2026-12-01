@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OWNER_USER_ID } from "@cockpit/protocol";
+import { OWNER_USER_ID } from "@vidar/protocol";
 import { fileNameOf, HeadlessCad, type McpConnection, McpProcess, type McpResult } from "./cad-headless.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { Designs } from "./designs.ts";
@@ -68,7 +68,7 @@ function fakeSolidCraft() {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-headless-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-headless-"));
   db = openDatabase(":memory:");
   designs = new Designs(
     db.designs,

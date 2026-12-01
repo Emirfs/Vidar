@@ -1,6 +1,6 @@
 /**
  * Machines (ADR 0016): second PCs joined to this service as workers. The owner opens a one-time code; the
- * other PC's cockpit trades it at the remote listener's join endpoint for a worker token (stored here only
+ * other PC's Vidar trades it at the remote listener's join endpoint for a worker token (stored here only
  * as its SHA-256), then keeps a WebSocket open to the remote listener: outbound from the worker, so it
  * works through Tailscale or a Cloudflare tunnel without an open port there.
  *
@@ -11,7 +11,7 @@
  * is refused until the worker is back, when the worker resumes the run itself (ADR 0018).
  */
 import { createHash, randomBytes } from "node:crypto";
-import type { Engine, RunHandle, RunSink, RunStart } from "@cockpit/engines";
+import type { Engine, RunHandle, RunSink, RunStart } from "@vidar/engines";
 import {
   type EngineId,
   type MachineFolder,
@@ -21,7 +21,7 @@ import {
   PROTOCOL_VERSION,
   parseFrame,
   WorkerToMain,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import type { ServerWebSocket } from "bun";
 import type { Consultations } from "./consultations.ts";
 import type { ServiceDatabase, WorkerRow } from "./db.ts";
@@ -29,7 +29,7 @@ import { PairingCode } from "./gateway.ts";
 import { type MachineEngines, RequestError } from "./runs.ts";
 import type { Connection } from "./server.ts";
 
-/** Marks cockpit's worker tokens, so one is recognisable when it leaks into a log or a paste. */
+/** Marks Vidar's worker tokens, so one is recognisable when it leaks into a log or a paste. */
 const TOKEN_PREFIX = "cpw_";
 /** How often a worker sends a heartbeat; three missed ones make it offline. */
 export const HEARTBEAT_MS = 15_000;
@@ -140,7 +140,7 @@ export class Machines implements MachineEngines {
     const code = this.#pairing.view();
     this.#command =
       "pairingCode" in code
-        ? `bun run cockpit worker join ${baseUrl.replace(/\/+$/, "")} ${code.pairingCode}`
+        ? `bun run vidar worker join ${baseUrl.replace(/\/+$/, "")} ${code.pairingCode}`
         : "";
     this.#changed();
   }

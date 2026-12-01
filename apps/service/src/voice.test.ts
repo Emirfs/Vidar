@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeTelegram } from "@cockpit/gateways/testing";
-import { type AssistantMessage, type CallRequest, memorySecretStore } from "@cockpit/llm";
+import { FakeTelegram } from "@vidar/gateways/testing";
+import { type AssistantMessage, type CallRequest, memorySecretStore } from "@vidar/llm";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService, voiceStubs } from "./testing.ts";
@@ -18,7 +18,7 @@ let service: RunningService;
 const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "cockpit-voice-"));
+  dir = mkdtempSync(join(tmpdir(), "vidar-voice-"));
   db = openDatabase(":memory:");
   telegram = new FakeTelegram();
   model.calls = [];

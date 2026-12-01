@@ -1,5 +1,5 @@
 /**
- * A fake Jira Cloud for tests and visual checks: a local Bun server with the REST v3 calls cockpit makes
+ * A fake Jira Cloud for tests and visual checks: a local Bun server with the REST v3 calls Vidar makes
  * (myself, search/jql, issue, comments, transitions), Basic auth, and a log of every request. Never a real
  * Jira.
  */
@@ -36,7 +36,7 @@ export interface FakeRequest {
   body?: FakeBody;
 }
 
-/** What cockpit posts to the fake: a search page token, a comment's ADF, a transition. */
+/** What Vidar posts to the fake: a search page token, a comment's ADF, a transition. */
 export interface FakeBody {
   nextPageToken?: string;
   body?: AdfNode;
@@ -98,7 +98,7 @@ export class FakeJira {
 
   async #handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    // The fake trusts its only client, cockpit's own JiraClient, to post these shapes.
+    // The fake trusts its only client, Vidar's own JiraClient, to post these shapes.
     const body =
       request.method === "POST"
         ? ((await request.json().catch(() => undefined)) as FakeBody | undefined)

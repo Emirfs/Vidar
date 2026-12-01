@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import type { DeviceEventRecord, InboxItem } from "@cockpit/protocol";
+import type { DeviceEventRecord, InboxItem } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { BY_USER, FieldManager } from "./field.ts";
 import type { NewInboxItem } from "./inbox.ts";
@@ -128,7 +128,7 @@ test("the morning report goes out at its time once a day; with the lead on, the 
   now += LEAD_WAIT_MS;
   reach.tick();
   expect(inbox.at(-1)?.item.reportId).toBe(late);
-  expect(db.getReport(late)?.by).toBe("cockpit");
+  expect(db.getReport(late)?.by).toBe("vidar");
 });
 
 test("quiet hours hold back all but critical incidents and send them as one message after", () => {

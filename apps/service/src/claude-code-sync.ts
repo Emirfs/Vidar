@@ -1,12 +1,12 @@
 /**
  * Claude Code followed live (ADR 0029 §4): with the owner's switch on, the service brings new Claude Code
  * work in by itself. It reads all of `~/.claude` when it starts and every `SCAN_MS`, and watches the
- * `projects` folder so a session that goes on in Claude Code shows its new messages in its cockpit chat a
+ * `projects` folder so a session that goes on in Claude Code shows its new messages in its Vidar chat a
  * moment after Claude Code writes them. Off by default; the setting lives in `ui_state`.
  */
 import { type FSWatcher, readFileSync, watch } from "node:fs";
 import { basename, join } from "node:path";
-import { type ClaudeCodeSyncSettings, OWNER_USER_ID } from "@cockpit/protocol";
+import { type ClaudeCodeSyncSettings, OWNER_USER_ID } from "@vidar/protocol";
 import type { ChatImports } from "./chat-imports.ts";
 import { readSession } from "./claude-code-import.ts";
 import type { ServiceDatabase } from "./db.ts";

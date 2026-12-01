@@ -20,8 +20,8 @@ import {
   nameKey,
   WIFI_OPS,
   WIFI_READ_OPS,
-} from "@cockpit/devices";
-import type { ProtocolCard } from "@cockpit/protocol";
+} from "@vidar/devices";
+import type { ProtocolCard } from "@vidar/protocol";
 import { absolutePath, ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg, type ToolArgs } from "./tools.ts";
 
@@ -126,7 +126,7 @@ const deviceParameter = {
 
 function resolve(access: DeviceAccess, args: ToolArgs): DeviceListing {
   const devices = access.list();
-  if (devices.length === 0) throw new ToolError("No device is set up in cockpit.");
+  if (devices.length === 0) throw new ToolError("No device is set up in Vidar.");
   const names = devices.map((device) => device.label).join(", ");
   const asked = optionalString(args, "device");
   if (asked === undefined) {
@@ -434,7 +434,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
           },
           version: {
             type: "string",
-            description: "Only for an image without a manifest, signed by cockpit.",
+            description: "Only for an image without a manifest, signed by Vidar.",
           },
         },
         required: ["op"],
@@ -482,7 +482,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     definition: {
       name: "device_add",
       description:
-        "Add ESP devices to cockpit, so the other device_* tools reach them. " +
+        "Add ESP devices to Vidar, so the other device_* tools reach them. " +
         "op import {path}: every device of a field-device devices.json; path is the file or the project folder (its devices.json, private/devices.json … is found). Devices already added get their key and names updated; the keys go to the credential store and are never shown. " +
         "op new {label, id?}: a new device with a random key for a board that has none yet; the key is returned once, to put into the board's firmware config.",
       parameters: {
@@ -741,7 +741,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
 
 /** What the system prompt says once devices are offered. */
 export const DEVICE_RULES = [
-  "- When the user wants a device in cockpit, add it yourself with device_add (import a project's devices.json, or new for a board without a key) instead of telling them to do it in the app.",
+  "- When the user wants a device in Vidar, add it yourself with device_add (import a project's devices.json, or new for a board without a key) instead of telling them to do it in the app.",
   "- The device_* tools reach the user's ESP devices over the internet. Read a device before changing it, say what you changed and what it answered, and never change a device the user did not ask about. Start a firmware update only when the user asked for that update.",
   "- Keep what you learn about a board in its notebook (device_notes) and each protocol you work out on a protocol card (protocol_card); other agents and the user read them. Hand long or state-changing work on a board to its own agent with agent_send when you are not that agent.",
 ];

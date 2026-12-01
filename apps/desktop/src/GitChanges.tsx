@@ -1,4 +1,4 @@
-import type { GitDiff, GitOverview } from "@cockpit/protocol";
+import type { GitDiff, GitOverview } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import type { GitApi } from "./GitClient.tsx";
 import { GitDiffView, type HunkButton } from "./GitDiff.tsx";

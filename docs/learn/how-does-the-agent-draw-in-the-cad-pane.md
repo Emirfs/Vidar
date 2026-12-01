@@ -1,6 +1,6 @@
 # How does the agent draw in the CAD pane?
 
-cockpit's agent gets CAD tools (`packages/harness/src/cad.ts`) in every chat and run: `cad_design`,
+Vidar's agent gets CAD tools (`packages/harness/src/cad.ts`) in every chat and run: `cad_design`,
 `cad_find_commands`, `cad_execute`, `cad_batch`, `cad_screenshot`, `cad_comments`, `cad_export`,
 `cad_import` and `cad_guide`. Their names follow SolidCraft's own MCP tools, so SolidCraft's modeling
 guides (kept unchanged in `cad-guides/`, read with `cad_guide`) apply as written: where a guide says

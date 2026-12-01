@@ -1,5 +1,5 @@
 {
-  "name": "@cockpit/desktop",
+  "name": "@vidar/desktop",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -10,8 +10,8 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@cockpit/devices": "workspace:*",
-    "@cockpit/protocol": "workspace:*",
+    "@vidar/devices": "workspace:*",
+    "@vidar/protocol": "workspace:*",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@tauri-apps/api": "^2",

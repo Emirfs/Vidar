@@ -24,7 +24,7 @@ check as its other writes.
 
 ## KiCad as the last word
 
-cockpit runs its own checks on every compile (DRC and ERC, see "How does a board get simulated?").
+Vidar runs its own checks on every compile (DRC and ERC, see "How does a board get simulated?").
 When KiCad is installed, "Check with KiCad" (`board_kicad_check`, the agent's `pcb_files kicad_check`)
 goes further:
 1. it exports the KiCad project into a temporary folder;
@@ -33,7 +33,7 @@ goes further:
 3. it reads the reports into the board's problems, marked "KiCad DRC" or "KiCad ERC" (`kicadIssues`).
 
 `findKicadCli` looks for the program in three places, in order:
-- `COCKPIT_KICAD_CLI`;
+- `VIDAR_KICAD_CLI`;
 - the PATH;
 - `Program Files\KiCad\<version>\bin`.
 

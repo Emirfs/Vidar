@@ -7,7 +7,7 @@
  * The adapter stays on protocol v1. v2 only adds chunking for frames over 1 MiB; in v1 such frames
  * arrive with large fields elided, and tool output is truncated to a few KiB here anyway.
  */
-import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
+import type { ApprovalDecision, RunEvent, RunStatus } from "@vidar/protocol";
 import type { Subprocess } from "bun";
 import { promptWithTranscript } from "./resume.ts";
 import type { Engine, EngineAvailability, RunHandle, RunSink, RunStart } from "./types.ts";

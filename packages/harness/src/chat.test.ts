@@ -11,9 +11,9 @@ import {
   type Llm,
   type Message,
   type ToolResultMessage,
-} from "@cockpit/llm";
-import { eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
-import type { RunEvent } from "@cockpit/protocol";
+} from "@vidar/llm";
+import { eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
+import type { RunEvent } from "@vidar/protocol";
 import { ADVISOR_SYSTEM_PROMPT } from "./advisor.ts";
 import { type ChatStart, startChat } from "./chat.ts";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
@@ -157,7 +157,7 @@ let folder: string;
 const handles: AgentHandle[] = [];
 
 beforeEach(async () => {
-  folder = await realpath(await mkdtemp(join(tmpdir(), "cockpit-chat-")));
+  folder = await realpath(await mkdtemp(join(tmpdir(), "vidar-chat-")));
   await writeFile(join(folder, "note.txt"), "alpha\nbeta\n");
 });
 

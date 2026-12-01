@@ -1,6 +1,6 @@
 # How does the agent read and edit files?
 
-cockpit's own agent changes your project only through tools. The file tools live in
+Vidar's own agent changes your project only through tools. The file tools live in
 `packages/harness/src/files/`: `read`, `grep`, `glob`, `ast_grep`, `edit`, `write`, `move` and
 `delete`. This note follows a file from the first read to a safe edit.
 
@@ -94,7 +94,7 @@ applied blindly. Right before a file is created, changed, moved or deleted the t
 ## 5. Finding things
 - `grep` searches contents with a regular expression (or plain text with `literal`). Its output uses
   the same anchors and tags as `read`, so a match can be edited directly. It uses ripgrep when `rg`
-  is on PATH and a JavaScript walk otherwise; both give the same result. On cockpit's own repo
+  is on PATH and a JavaScript walk otherwise; both give the same result. On Vidar's own repo
   (about 200 files) a search takes about 10 ms in JavaScript and 20 ms with ripgrep (most of that is
   starting the process); on a 40 000-file folder both take about a second.
 - `glob` finds files by name, newest first.

@@ -2,7 +2,7 @@
  * Mouse-first ways to act, beside the keys: a context menu (right-click, or a "…" button) and
  * dragging a conversation onto a pane, like Tern and every tabbed editor.
  */
-import { PaneView } from "@cockpit/protocol";
+import { PaneView } from "@vidar/protocol";
 import {
   createContext,
   type ReactNode,
@@ -144,7 +144,7 @@ function Menu({
   );
 }
 
-const VIEW_TYPE = "application/x-cockpit-view";
+const VIEW_TYPE = "application/x-vidar-view";
 
 /** Makes an element carry a view when dragged: a conversation from the list onto a pane or the tab bar. */
 export function dragViewProps(view: PaneView) {
@@ -157,7 +157,7 @@ export function dragViewProps(view: PaneView) {
   };
 }
 
-/** True while something cockpit can open is dragged over (its data is readable only on drop). */
+/** True while something Vidar can open is dragged over (its data is readable only on drop). */
 export const carriesView = (event: React.DragEvent): boolean => event.dataTransfer.types.includes(VIEW_TYPE);
 
 export function droppedView(event: React.DragEvent): PaneView | undefined {

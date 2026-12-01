@@ -1,6 +1,6 @@
 # How do helper agents show up in the conversation list?
 
-cockpit's own agent can split work with its `task` tool: it names a few helpers, gives each a prompt, and
+Vidar's own agent can split work with its `task` tool: it names a few helpers, gives each a prompt, and
 up to four run at the same time (`packages/harness/src/subagents.ts`). While they work, the conversation
 list shows them indented under their chat or run, each with a status mark: a pulsing dot while it works,
 then done or failed. Finished helpers fade and disappear after about 90 seconds.
@@ -34,9 +34,9 @@ The engine already reports everything the list needs, with events every run has
    the list changed.
 
 A turn that ends while helpers still work marks them failed; a stopped turn or a released engine clears
-the list at once. `RunManager` uses a tracker only for runs of cockpit's own engine; Claude Code and omp
-have their own sub-agents, which cockpit does not see, so their runs always list none. `ChatManager` uses
-one for every chat, since chats always run cockpit's agent.
+the list at once. `RunManager` uses a tracker only for runs of Vidar's own engine; Claude Code and omp
+have their own sub-agents, which Vidar does not see, so their runs always list none. `ChatManager` uses
+one for every chat, since chats always run Vidar's agent.
 
 ## 3. On the wire and on screen
 `RunSummary.helpers` and `ChatSummary.helpers` (`HelperView` in `packages/protocol/src/conveniences.ts`)

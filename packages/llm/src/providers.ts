@@ -1,5 +1,5 @@
 /**
- * The providers cockpit offers: how each takes credentials, which wire protocol and address serve its models, and
+ * The providers Vidar offers: how each takes credentials, which wire protocol and address serve its models, and
  * which headers it needs. Local OpenAI-compatible servers are a provider per account, built from what the server
  * lists.
  */
@@ -176,7 +176,7 @@ export function builtinProviders(): Provider[] {
       headers: (api, { credential, sessionId }) => ({
         ...bearer(credential),
         ...(api === "anthropic-messages" ? { "x-api-key": secretOf(credential) } : {}),
-        "x-title": "cockpit",
+        "x-title": "Vidar",
         // Keeps one run on one upstream so its prompt cache is reused.
         "x-session-id": sessionId,
       }),

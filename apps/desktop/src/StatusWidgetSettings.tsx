@@ -81,7 +81,7 @@ export function StatusWidgetSettings() {
             "Runs in {shell} in your home folder on the service's computer, stops after 10 seconds, and shows the first line it prints.",
             { shell: SHELL },
           )}
-          {servedRemotely && t(" It can be set only from the computer cockpit runs on.")}
+          {servedRemotely && t(" It can be set only from the computer Vidar runs on.")}
         </p>
         <div className="row-actions">
           <button

@@ -4,7 +4,7 @@
  * model, or a KiCad footprint by "Library:Name"; give a part a 3D model drawn in the CAD workspace. The
  * suppliers' keys are the computer owner's, kept in the OS credential store.
  */
-import type { LibraryPart, PartHit, PartSearchSource, PartSources } from "@cockpit/protocol";
+import type { LibraryPart, PartHit, PartSearchSource, PartSources } from "@vidar/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
@@ -70,7 +70,7 @@ function Keys({ sources, onSaved }: { sources: PartSources | undefined; onSaved:
       <summary>{t("Supplier keys")}</summary>
       <p className="muted">
         {t(
-          "Mouser and DigiKey search with your own API keys; they are kept in this computer's credential store, never in cockpit's database. JLCPCB/LCSC needs none.",
+          "Mouser and DigiKey search with your own API keys; they are kept in this computer's credential store, never in Vidar's database. JLCPCB/LCSC needs none.",
         )}
       </p>
       <form

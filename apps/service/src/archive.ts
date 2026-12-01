@@ -2,8 +2,8 @@
  * The context archive in the service's database (ADR 0028): the parts of a chat's or run's conversation its
  * agent shortened, word for word, so `context_get` still finds them after a restart.
  */
-import { type ContextArchive, newArchiveId } from "@cockpit/harness";
-import type { Message } from "@cockpit/llm";
+import { type ContextArchive, newArchiveId } from "@vidar/harness";
+import type { Message } from "@vidar/llm";
 import type { ServiceDatabase } from "./db.ts";
 
 export function databaseArchive(db: Pick<ServiceDatabase, "putArchive" | "getArchive">): ContextArchive {

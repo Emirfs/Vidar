@@ -1,8 +1,8 @@
-# How do Claude conversations come into cockpit?
+# How do Claude conversations come into Vidar?
 
-Someone who used Claude before cockpit asks Claude for their data (Settings › Privacy › Export data) and
+Someone who used Claude before Vidar asks Claude for their data (Settings › Privacy › Export data) and
 gets a zip by e-mail. Picking it in Settings › Import, or dropping it on the window, turns every
-conversation in it into a cockpit chat (ADR 0025).
+conversation in it into a Vidar chat (ADR 0025).
 
 **Sending the file.** The page reads the file itself and sends it in 6 MB pieces, as base64, with
 `import_upload` (`uploadExport` in `apps/desktop/src/claudeImport.ts`). A drop works without the desktop

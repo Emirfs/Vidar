@@ -66,7 +66,7 @@ async function copilotToken(githubToken: string, domain: string | undefined, sig
 
 /**
  * Some models (Claude, Gemini) stay off until the account accepts their policy once. Copilot's own editor does
- * that on first use; cockpit does it after sign-in for the catalog's models. Best effort: a failure only means
+ * that on first use; Vidar does it after sign-in for the catalog's models. Best effort: a failure only means
  * that model answers with an error later.
  */
 async function enableModels(credential: OAuthCredential, signal: AbortSignal): Promise<void> {

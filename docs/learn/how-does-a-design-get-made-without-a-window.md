@@ -18,7 +18,7 @@ against the release's published SHA-256 and unpacked into `<data>/solidcraft/cli
 
 **A headless session.** `HeadlessCad` (`apps/service/src/cad-headless.ts`) starts
 `solidcraft-cli mcp --headless --in design.json --allow-path <its folder>` for the design: SolidCraft's MCP
-server, with no window, allowed to touch only its own working folder. cockpit speaks MCP to it over stdin
+server, with no window, allowed to touch only its own working folder. Vidar speaks MCP to it over stdin
 and stdout (`McpProcess`: JSON-RPC, one message per line; `initialize`, then `tools/call`). Each kind of
 call becomes one of its tools: a command becomes `execute`, a batch `batch`, a picture `screenshot` (drawn
 on the GPU), and `save` becomes `save` to `design.json` followed by `inspect_design`, after which the

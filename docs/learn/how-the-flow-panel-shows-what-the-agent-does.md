@@ -14,7 +14,7 @@ it reads the events the thread already has.
 batches before it are older work and stay out of the panel.
 
 ## 2. Which step a call belongs to
-When the agent starts a tool call, cockpit's engine puts the text of the plan item that is in progress into
+When the agent starts a tool call, Vidar's engine puts the text of the plan item that is in progress into
 the call:
 
 ```json
@@ -27,7 +27,7 @@ The panel puts each call under the step with that text. A call without `step` go
 have no step). A step the agent has since dropped from its plan keeps its calls in a group of its own.
 
 ## 3. Status and time
-- A call is **running** until its `tool_result` arrives (then done or failed). The cockpit engine asks
+- A call is **running** until its `tool_result` arrives (then done or failed). The Vidar engine asks
   for approval with the call's id, so an `approval` with that id and no `approval_resolved` means
   **waiting for approval**. A call with no result once the turn is over shows "No result".
 - A step's time runs from the plan that set it `in_progress` to the plan that set it `done`, both read
@@ -43,7 +43,7 @@ plain list with their time.
 
 ## 5. Opening it and finding a call
 The pane header's Flow button opens the panel for that one conversation; the open ones are a list in
-`localStorage` (`cockpit.flowOpen`), so each device remembers its own. Clicking a call scrolls the thread
+`localStorage` (`vidar.flowOpen`), so each device remembers its own. Clicking a call scrolls the thread
 to its card (each card's `<li>` has `data-seq`) and outlines it for a moment.
 
 The panel lays out by the conversation's own width: `.flow-host` is a CSS container, and only when it is at

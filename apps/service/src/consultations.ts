@@ -7,15 +7,15 @@
  * Every frame carries the consultation's id (the correlation id); a reply or cancel counts only on the link
  * it belongs to. Deadlines run on both ends, and a dropped link fails everything that crossed it.
  */
-import { answerConsultation } from "@cockpit/harness";
-import type { Llm } from "@cockpit/llm";
+import { answerConsultation } from "@vidar/harness";
+import type { Llm } from "@vidar/llm";
 import {
   CONSULT_DEADLINE_MS,
   type ConsultAsk,
   type ConsultCancel,
   type ConsultReply,
   type MachineFolder,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { pathKey } from "./projects.ts";
 
 export type ConsultFrame = ConsultAsk | ConsultReply | ConsultCancel;

@@ -129,7 +129,7 @@ test("daylight saving: a skipped time fires when the clock jumps, a repeated tim
   ]);
 });
 
-test("specs cockpit cannot read, or that never fire, are refused with a reason", () => {
+test("specs Vidar cannot read, or that never fire, are refused with a reason", () => {
   for (const bad of [
     "",
     "sometimes",

@@ -2,12 +2,12 @@
  * What the board and the task page share about Jira tasks: the key chip, and moving an issue through a
  * transition, which may need the user to pick one when several lead into the same column.
  */
-import { JiraColumn, type JiraTransition, type TaskJira, type TaskStatus } from "@cockpit/protocol";
+import { JiraColumn, type JiraTransition, type TaskJira, type TaskStatus } from "@vidar/protocol";
 import { t } from "./i18n.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { type Ack, useStore } from "./store.tsx";
 
-/** A column Jira owns (Todo, In progress, Done); Backlog and Review stay cockpit's. */
+/** A column Jira owns (Todo, In progress, Done); Backlog and Review stay Vidar's. */
 export const isJiraColumn = (status: TaskStatus): status is JiraColumn =>
   (JiraColumn.options as readonly string[]).includes(status);
 

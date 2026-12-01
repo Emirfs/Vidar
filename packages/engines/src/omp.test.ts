@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RunEvent } from "@cockpit/protocol";
+import type { RunEvent } from "@vidar/protocol";
 import { createOmpEngine, OmpTranslator, parseModelSelector } from "./omp.ts";
 import type { RunStart } from "./types.ts";
 
@@ -258,7 +258,7 @@ process.stdin.on("end", () => process.exit(0));
 
 describe("omp engine: sessions", () => {
   test("keeps the session, reports its file, resumes it with --resume, and stops without a status", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "cockpit-omp-"));
+    const dir = await mkdtemp(join(tmpdir(), "vidar-omp-"));
     try {
       const script = join(dir, "fake-omp.cjs");
       await writeFile(script, FAKE_OMP);

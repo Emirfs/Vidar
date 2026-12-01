@@ -1,5 +1,5 @@
 /**
- * Text for Telegram. cockpit sends plain text (no `parse_mode`), so nothing a model writes can break a
+ * Text for Telegram. Vidar sends plain text (no `parse_mode`), so nothing a model writes can break a
  * message's formatting or be refused as bad Markdown; only the length needs care.
  */
 import { MESSAGE_LIMIT } from "./api.ts";

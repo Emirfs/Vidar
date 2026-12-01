@@ -3,7 +3,7 @@
  * loop with its own messages (the engine runs it); every helper whose prerequisites are done runs at
  * once, and the tool returns every helper's final answer.
  */
-import type { RunEvent } from "@cockpit/protocol";
+import type { RunEvent } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import type { HarnessTool, ToolOutcome } from "./tools.ts";
 

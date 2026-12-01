@@ -8,7 +8,7 @@
  * Missed fires: a time that passed while the service was down fires once at start, however many times it
  * was missed, and the next time is counted from then.
  */
-import { excerpt } from "@cockpit/gateways";
+import { excerpt } from "@vidar/gateways";
 import {
   type ChatMessage,
   type EngineId,
@@ -21,7 +21,7 @@ import {
   type ScheduleFire,
   type ScheduleView,
   shortWindowReset,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { checkSpec, nextFire, parseSpec, type ScheduleSpec, SpecError, withinWorkHours } from "./cron.ts";
 import type { ScheduleRow, ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
@@ -127,8 +127,8 @@ export class Scheduler {
     }
     const { target } = schedule;
     if (schedule.quotaReserve !== undefined) {
-      if (target.kind !== "chat" && target.engine !== "cockpit")
-        throw new RequestError("Quota pacing needs Cockpit Agent.");
+      if (target.kind !== "chat" && target.engine !== "vidar")
+        throw new RequestError("Quota pacing needs Vidar Agent.");
       const account = this.db.accounts.list().find((a) => a.id === target.accountId);
       const model =
         target.kind === "chat" && target.chatId ? this.db.getChat(target.chatId)?.model : target.model;
@@ -148,8 +148,8 @@ export class Scheduler {
       if (target.chatId !== undefined && !this.db.getChat(target.chatId))
         throw new RequestError("That chat no longer exists.");
     }
-    if (target.kind === "task" && target.engine === "cockpit" && !target.model)
-      throw new RequestError("cockpit's own agent needs a model.");
+    if (target.kind === "task" && target.engine === "vidar" && !target.model)
+      throw new RequestError("Vidar's own agent needs a model.");
     const existing = this.db.getSchedule(schedule.id);
     const keepNext =
       existing?.schedule.enabled &&

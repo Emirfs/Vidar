@@ -4,7 +4,7 @@
  * It only advises: the engine decides what a finding does (a `blocker` on a call makes it wait for the
  * user). A failed or garbled answer is no advice plus the reason, which the engine reports; never a throw.
  */
-import type { Message, ToolCall } from "@cockpit/llm";
+import type { Message, ToolCall } from "@vidar/llm";
 import type { Advice, AdviceLevel, AdviceRequest } from "./turn.ts";
 
 export const ADVISOR_SYSTEM_PROMPT = `You are the advisor of a coding agent. You do not act and you have no tools. You read the end of the agent's conversation with the user and the tool calls the agent is about to make, and you judge whether those calls serve the user's request safely.

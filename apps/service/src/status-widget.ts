@@ -4,8 +4,8 @@
  * non-empty line of its output is what the status bar shows; a failed run keeps the last good line and says
  * why. The setting is a `ui_state` value; only the owner sees the widget.
  */
-import { runShell, type ShellResult } from "@cockpit/harness";
-import type { StatusWidgetView } from "@cockpit/protocol";
+import { runShell, type ShellResult } from "@vidar/harness";
+import type { StatusWidgetView } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 
 const KEY = "status_widget";

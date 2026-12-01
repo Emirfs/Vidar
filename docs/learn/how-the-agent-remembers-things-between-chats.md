@@ -2,7 +2,7 @@
 
 A chat or a run starts with an empty conversation: the model knows nothing about you except what the
 system prompt and your message say. To carry facts from one session to the next ("the user's projects use
-Bun", "commit messages are in English"), cockpit's agent has a **memory**: a short list of facts it chose
+Bun", "commit messages are in English"), Vidar's agent has a **memory**: a short list of facts it chose
 to keep, stored by the service, one list per user.
 
 ## 1. The agent's side: one `memory` tool
@@ -43,7 +43,7 @@ memories (`WorkspaceState.memories`).
 ## 3. Who gets which memory
 
 `server.ts` gives each agent its owner's memory through the same extras that give the owner's agent the
-Jira and device tools: `extras(row)` for chats, `runExtras` for cockpit runs. Ana's chats get Ana's
+Jira and device tools: `extras(row)` for chats, `runExtras` for Vidar runs. Ana's chats get Ana's
 memory; the owner's runs get the owner's. Memory is personal: nobody's agent reads anyone else's list.
 
 The access does not hold a user id. `Memories.accessFor` takes a function that asks for the session's

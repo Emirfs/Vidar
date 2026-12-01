@@ -4,7 +4,7 @@
  * members. Every proposal, review and deletion is written to `pool_audit`, which keeps no item content.
  */
 import type { Database } from "bun:sqlite";
-import { MemoryEntry, type PoolAudit, type PoolItem, type PoolPage } from "@cockpit/protocol";
+import { MemoryEntry, type PoolAudit, type PoolItem, type PoolPage } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 
 export const POOL_MIGRATION = `CREATE TABLE pool_items (

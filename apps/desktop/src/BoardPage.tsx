@@ -1,11 +1,11 @@
 /**
  * The board: every task in its column (Backlog, Todo, In progress, Review, Done). Drag a card to another
  * column, or right-click it for the same moves; click it to open the task. Filters narrow the board to a
- * project, a label, an engine or where a task comes from (Jira or cockpit). Starting a task moves it to
+ * project, a label, an engine or where a task comes from (Jira or Vidar). Starting a task moves it to
  * In progress; when its run's turn ends it moves to Review by itself. A Jira task moved into Todo, In
  * progress or Done moves its issue in Jira through a transition.
  */
-import { type TaskPriority, TaskStatus, type TaskView, type WorkspaceState } from "@cockpit/protocol";
+import { type TaskPriority, TaskStatus, type TaskView, type WorkspaceState } from "@vidar/protocol";
 import { useState } from "react";
 import { msg, t } from "./i18n.tsx";
 import { EditIcon, PlusIcon, RunsIcon, SyncIcon, TrashIcon } from "./icons.tsx";
@@ -30,7 +30,7 @@ import {
 } from "./ui.tsx";
 
 /** What a dragged card carries: its task id. */
-const TASK_TYPE = "application/x-cockpit-task";
+const TASK_TYPE = "application/x-vidar-task";
 
 const PRIORITY_RANK: Record<TaskPriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
@@ -175,7 +175,7 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
   );
 }
 
-/** Where a task comes from: Jira, or made in cockpit. */
+/** Where a task comes from: Jira, or made in Vidar. */
 type Source = "all" | "jira" | "local";
 
 const SOURCES: readonly [Source, string][] = [

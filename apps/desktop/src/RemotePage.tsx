@@ -1,10 +1,10 @@
 /**
- * Remote access: cockpit on the phone (ADR 0014). A second listener, off until turned on here, serves
+ * Remote access: Vidar on the phone (ADR 0014). A second listener, off until turned on here, serves
  * the app to paired devices only. Pairing shows a QR code with a one-time code; each paired device gets
  * its own token and can be revoked. Tailscale or Cloudflare's quick tunnel give it an HTTPS address,
  * which browsers need for the microphone.
  */
-import { DEFAULT_REMOTE_PORT, DEFAULT_SERVICE_PORT, type RemoteView } from "@cockpit/protocol";
+import { DEFAULT_REMOTE_PORT, DEFAULT_SERVICE_PORT, type RemoteView } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { formatClock } from "./format.ts";
 import { t } from "./i18n.tsx";
@@ -164,7 +164,7 @@ function PairSection({ view }: { view: RemoteView }) {
       </div>
       <p className="field-hint">
         {t(
-          "Scan the QR code with the phone's camera, or open the address and type the code. The device keeps a long random token of its own; cockpit stores only a hash of it.",
+          "Scan the QR code with the phone's camera, or open the address and type the code. The device keeps a long random token of its own; Vidar stores only a hash of it.",
         )}
       </p>
       {view.addresses.length > 1 && (
@@ -274,7 +274,7 @@ function TunnelsSection({ view }: { view: RemoteView }) {
       </div>
       <p className="field-hint">
         {t(
-          "Browsers allow the microphone (calls, voice notes) only on HTTPS pages. Both ways below give remote access an HTTPS address without opening a port on your router. cockpit never installs them.",
+          "Browsers allow the microphone (calls, voice notes) only on HTTPS pages. Both ways below give remote access an HTTPS address without opening a port on your router. Vidar never installs them.",
         )}
       </p>
 
@@ -356,14 +356,14 @@ export function RemotePage() {
           <h1>{t("Remote access")}</h1>
           <p className="title-line">
             {t(
-              "cockpit on your phone: chats, inbox, approvals and calls, from anywhere, for paired devices only.",
+              "Vidar on your phone: chats, inbox, approvals and calls, from anywhere, for paired devices only.",
             )}
           </p>
         </div>
       </div>
       {servedRemotely && (
         <p className="pairing-code">
-          {t("You are on a paired device. Remote access is changed only on the computer cockpit runs on.")}
+          {t("You are on a paired device. Remote access is changed only on the computer Vidar runs on.")}
         </p>
       )}
       {view && (

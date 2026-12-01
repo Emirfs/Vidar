@@ -35,7 +35,7 @@ export const Bot = z.object({
   model: z.string().min(1),
   /** A specific account, or omitted for the provider's rotation. */
   accountId: z.string().optional(),
-  /** The folder it works in (its own folder under cockpit's data unless set). */
+  /** The folder it works in (its own folder under Vidar's data unless set). */
   workspace: z.string().min(1),
   enabled: z.boolean(),
   paused: z.boolean(),

@@ -1,4 +1,4 @@
-import { isBusy, type ServiceStatus, type TelegramState, type WhatsAppState } from "@cockpit/protocol";
+import { isBusy, type ServiceStatus, type TelegramState, type WhatsAppState } from "@vidar/protocol";
 import { formatClock, formatDuration } from "./format.ts";
 import { msg, plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";

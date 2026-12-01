@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { RunEvent } from "@cockpit/protocol";
+import type { RunEvent } from "@vidar/protocol";
 import { artifactTool } from "./artifacts.ts";
 import { ToolError } from "./paths.ts";
 import type { ToolContext } from "./tools.ts";

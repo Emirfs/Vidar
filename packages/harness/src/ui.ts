@@ -4,8 +4,8 @@
  * holds the conversation's preview; the bridge in the page runs it and moves a visible cursor to each element
  * it touches. UI pins (notes the user pinned to elements) are read and resolved with `ui_pins`.
  */
-import type { JsonObject } from "@cockpit/llm";
-import type { RunEvent, UiCall, UiFlowStep } from "@cockpit/protocol";
+import type { JsonObject } from "@vidar/llm";
+import type { RunEvent, UiCall, UiFlowStep } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg, type ToolOutcome, type ToolTier } from "./tools.ts";
 
@@ -19,7 +19,7 @@ export interface UiAccess {
   pins(): Promise<string>;
   /** Resolves pins by number with what was done; returns the numbers it found. */
   resolve(numbers: readonly number[], note: string): Promise<number[]>;
-  /** The dev servers of a folder (phase 4): its scripts, and those started from cockpit. */
+  /** The dev servers of a folder (phase 4): its scripts, and those started from Vidar. */
   devServer?: DevServerAccess;
   /** The conversation's recorded flows: the way to a state of a page, played again. */
   flows?: UiFlowAccess;
@@ -60,7 +60,7 @@ export const UI_RULES = [
   "- ui_open opens an address and returns the page's outline: headings, text and the elements you can use, each with a ref like e12. ui_snapshot reads it again after the page changed. Name an element by ref (from the latest outline), by CSS selector, or by its visible text.",
   "- ui_click, ui_type (also chooses an option of a select), ui_press (keys such as Enter, Escape, Tab) and ui_scroll act on the page; ui_navigate goes to an address, back, forward or reloads; ui_wait waits for text or an element; ui_read gives an element's (or the page's) text and ui_read console the page's console messages and errors.",
   "- ui_screenshot shows you the page as a picture: use it to judge layout, spacing, colour and alignment, which the outline does not show, and to check a visual change before you say it is done.",
-  "- When no window of cockpit is open the page runs in a browser on the service instead, and the same tools work; the user sees the page when they open the conversation.",
+  "- When no window of Vidar is open the page runs in a browser on the service instead, and the same tools work; the user sees the page when they open the conversation.",
   "- Give each step a short label in the user's language saying what it does: the user reads it beside the page.",
   "- The user pins notes to elements of the page (UI pins), numbered per conversation. ui_pins list shows them with the element's selector, text and component; when you have changed what a pin asks and checked it on the page, resolve it with its number and a line saying what you did.",
   "- ui_dev_server starts the project's dev server (a package.json script such as dev) in the conversation's folder, waits for its address and tells you; then ui_open it. It keeps running for the user; read its output with logs when the page shows an error.",

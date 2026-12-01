@@ -3,7 +3,7 @@
  * everyone on the team, the others only to the person who saved them, and only that person may change or
  * remove one, whatever their role. All of them are one list in `ui_state`.
  */
-import { OWNER_USER_ID, QuickAction } from "@cockpit/protocol";
+import { OWNER_USER_ID, QuickAction } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 

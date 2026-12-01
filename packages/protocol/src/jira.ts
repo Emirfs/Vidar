@@ -2,12 +2,12 @@
  * Jira Cloud on the board (ADR 0019). The owner connects one Jira site with an e-mail and an API token (the
  * token stays in the OS credential store, never in a frame); the service polls the issues assigned to them
  * and keeps one task per issue. Jira owns the issue's title, description and status; the task's folder,
- * engine, model and labels stay cockpit's.
+ * engine, model and labels stay Vidar's.
  */
 import { z } from "zod";
 import { request } from "./request.ts";
 
-/** The board's columns Jira owns: each matches one status category. Backlog and Review are cockpit's. */
+/** The board's columns Jira owns: each matches one status category. Backlog and Review are Vidar's. */
 export const JiraColumn = z.enum(["todo", "in_progress", "done"]);
 export type JiraColumn = z.infer<typeof JiraColumn>;
 
@@ -31,7 +31,7 @@ export const TaskJira = z.object({
   assignee: z.string().optional(),
   /** When the issue last changed in Jira. */
   updated: z.iso.datetime(),
-  /** When cockpit last read it. */
+  /** When Vidar last read it. */
   syncedAt: z.iso.datetime(),
   /** False once the issue left the sync scope (assigned elsewhere, or done more than 14 days ago). */
   inScope: z.boolean(),
@@ -151,7 +151,7 @@ export const JiraTransitionApply = request("jira_transition", {
   transitionId: z.string(),
 });
 /**
- * Starts a cockpit-engine run in the task's folder that reads the issue, looks at the folder and posts a
+ * Starts a vidar-engine run in the task's folder that reads the issue, looks at the folder and posts a
  * short progress comment, which waits for the user's approval. The ack's `createdId` is the run.
  */
 export const JiraDraftComment = request("jira_draft_comment", { taskId: z.string() });

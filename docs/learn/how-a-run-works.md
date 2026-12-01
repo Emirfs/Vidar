@@ -1,11 +1,11 @@
 # How does a run work?
 
-A **run** is a conversation with one agent (Claude Code, omp or cockpit's own) in one folder. It starts
+A **run** is a conversation with one agent (Claude Code, omp or Vidar's own) in one folder. It starts
 with your first prompt and never ends: you can always write to it again, days later or after a restart.
 This note follows one run through the code.
 
 ## 1. You start it
-On the Conversations page you pick an engine (cockpit agent, Claude Code, omp) and a folder, or use the
+On the Conversations page you pick an engine (Vidar agent, Claude Code, omp) and a folder, or use the
 new-run dialog (`apps/desktop/src/NewRunDialog.tsx`). Either sends one message to the service:
 
 ```json
@@ -79,7 +79,7 @@ itself stays. When you write again, `RunManager.send` sees no loaded engine and 
 | --- | --- |
 | Claude Code | The SDK's `session_id` was saved in `runs.session`; the new `query()` gets `resume: <id>` and Claude Code reloads its own transcript |
 | omp | The adapter asked omp for its `sessionFile` after `ready`; the new process starts with `omp --resume <file>` |
-| cockpit | Every change to the agent's conversation was stored in `run_context`; `toModelMessages` rebuilds it, as for chats |
+| Vidar | Every change to the agent's conversation was stored in `run_context`; `toModelMessages` rebuilds it, as for chats |
 
 A run on a second PC resumes there, under the same run id; while that PC is offline the service refuses
 the message and says so. What only the old engine knew is gone: an approval or question it was waiting on

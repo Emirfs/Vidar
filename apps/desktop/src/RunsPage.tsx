@@ -1,4 +1,4 @@
-import { isBusy, type RunSummary } from "@cockpit/protocol";
+import { isBusy, type RunSummary } from "@vidar/protocol";
 import { plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { type Request, useStore } from "./store.tsx";

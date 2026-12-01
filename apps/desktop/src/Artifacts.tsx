@@ -2,9 +2,9 @@
  * Artifacts, as in Claude: what the agent made with its `artifact` tool. A card in the thread, a panel
  * beside the conversation with Preview and Code, versions, copy and download, and the Artifacts page that
  * lists them all. Pages and images preview in an iframe the service hosts (`artifact_preview`), so their
- * scripts run in an opaque origin and never in cockpit's own document.
+ * scripts run in an opaque origin and never in Vidar's own document.
  */
-import type { ArtifactSummary, ArtifactType, RunEvent } from "@cockpit/protocol";
+import type { ArtifactSummary, ArtifactType, RunEvent } from "@vidar/protocol";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ArtifactIcon, CheckIcon, CloseIcon, CodeIcon, DocIcon, PickIcon } from "./icons.tsx";

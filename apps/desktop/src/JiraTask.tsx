@@ -1,6 +1,6 @@
 /**
  * A Jira task's own parts of the task page: its one status control (Jira's transitions, plus the columns
- * cockpit keeps for itself), links to Jira and the AI comment draft in the header, and the issue as Jira has
+ * Vidar keeps for itself), links to Jira and the AI comment draft in the header, and the issue as Jira has
  * it now (description and comments, read on open) with a comment composer. Jira owns these; the service
  * talks to Jira on each request.
  */
@@ -11,7 +11,7 @@ import type {
   TaskJira,
   TaskRun,
   TaskStatus,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { locale, t } from "./i18n.tsx";
 import { ChevronIcon } from "./icons.tsx";
@@ -27,7 +27,7 @@ const JIRA_COLUMN = { new: "todo", indeterminate: "in_progress", done: "done" } 
   JiraStatusCategory,
   TaskStatus
 >;
-/** Columns cockpit keeps for itself: a Jira task enters and leaves them without Jira knowing. */
+/** Columns Vidar keeps for itself: a Jira task enters and leaves them without Jira knowing. */
 const LOCAL_COLUMNS = ["backlog", "review"] as const satisfies readonly TaskStatus[];
 
 /** The header buttons of a Jira task. Refusals go to `onError`, shown with the page's other errors. */
@@ -39,7 +39,7 @@ export function JiraTaskActions({
 }: {
   taskId: string;
   jira: TaskJira;
-  /** The card's column on the board, which may be one cockpit keeps (Backlog, Review). */
+  /** The card's column on the board, which may be one Vidar keeps (Backlog, Review). */
   column: TaskStatus;
   onError: (error: string | undefined) => void;
 }) {
@@ -52,11 +52,11 @@ export function JiraTaskActions({
   const jiraColumn = JIRA_COLUMN[jira.statusCategory];
   const local = column !== jiraColumn;
 
-  /** Moves within cockpit only: into Backlog or Review, or back to the column Jira's status gives. */
+  /** Moves within Vidar only: into Backlog or Review, or back to the column Jira's status gives. */
   const localEntries = (at: { x: number; y: number }): MenuEntry[] => [
     ...LOCAL_COLUMNS.filter((c) => c !== column).map(
       (c): MenuEntry => ({
-        label: t("{column} (cockpit only)", { column: t(TASK_STATUS_LABEL[c]) }),
+        label: t("{column} (Vidar only)", { column: t(TASK_STATUS_LABEL[c]) }),
         run: () =>
           void request({ type: "task_move", taskId, status: c }).then((ack) => {
             if (!ack.ok) onError(ack.error ?? t("The card could not move."));
@@ -81,7 +81,7 @@ export function JiraTaskActions({
     setBusy(undefined);
     if (!ack.ok) onError(ack.error ?? t("Jira's transitions could not be read."));
     const jiraEntries = ack.ok ? entries(taskId, ack.transitions ?? [], onError) : [];
-    // Jira's transitions first, then a separator and the columns cockpit keeps.
+    // Jira's transitions first, then a separator and the columns Vidar keeps.
     menu.at(at, [
       ...(ack.ok && jiraEntries.length === 0
         ? [{ label: t("Jira allows no transition now"), run: () => {} }]
@@ -112,7 +112,7 @@ export function JiraTaskActions({
         type="button"
         className="button button-secondary jira-status-button"
         aria-haspopup="menu"
-        title={t("Move the card: Jira's transitions, or a column cockpit keeps for itself")}
+        title={t("Move the card: Jira's transitions, or a column Vidar keeps for itself")}
         disabled={busy === "transitions"}
         onClick={(event) => void status(event)}
       >

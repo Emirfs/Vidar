@@ -1,4 +1,4 @@
-import type { EngineId } from "@cockpit/protocol";
+import type { EngineId } from "@vidar/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   ControlPickers,
@@ -13,8 +13,8 @@ import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { MachinePicker, useAction } from "./ui.tsx";
 
-/** The last model the user ran cockpit's engine with, offered first next time. */
-const LAST_MODEL_KEY = "cockpit.lastModel";
+/** The last model the user ran Vidar's engine with, offered first next time. */
+const LAST_MODEL_KEY = "vidar.lastModel";
 
 /** Start a run: pick a folder (home by default) and an engine, write the prompt. Ctrl+Enter starts it. */
 export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => void }) {
@@ -27,7 +27,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
   const accounts = workspace?.accounts ?? [];
   const [folder, setFolder] = useState(cwd ?? lastFolder());
   const [engine, setEngine] = useState<EngineId>(
-    models.length > 0 ? "cockpit" : (engines.find((e) => e.ok && e.id !== "cockpit")?.id ?? "claude"),
+    models.length > 0 ? "vidar" : (engines.find((e) => e.ok && e.id !== "vidar")?.id ?? "claude"),
   );
   const folderListId = useId();
   const [model, setModel] = useState(() => {
@@ -41,7 +41,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const modelListId = useId();
 
-  const cockpit = engine === "cockpit";
+  const vidar = engine === "vidar";
   const chosenModel = models.find((m) => m.ref === model.trim());
   const modelAccounts = chosenModel ? accounts.filter((a) => a.provider === chosenModel.provider) : [];
   const rotation = workspace?.providers.find((p) => p.id === chosenModel?.provider)?.rotation;
@@ -60,13 +60,13 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
           ? { machineId: machine.id, ...(folder.trim() ? { cwd: folder.trim() } : {}) }
           : {
               cwd: folder.trim() || "~",
-              accountId: cockpit && accountId ? accountId : undefined,
-              // Approvals and thinking reach cockpit's own engine on this computer only.
-              ...(cockpit ? { controls: { approvals, ...(thinking ? { thinking } : {}) } } : {}),
+              accountId: vidar && accountId ? accountId : undefined,
+              // Approvals and thinking reach Vidar's own engine on this computer only.
+              ...(vidar ? { controls: { approvals, ...(thinking ? { thinking } : {}) } } : {}),
             }),
       }),
     (ack) => {
-      if (cockpit) localStorage.setItem(LAST_MODEL_KEY, model.trim());
+      if (vidar) localStorage.setItem(LAST_MODEL_KEY, model.trim());
       if (!machine) rememberFolder(folder.trim() || "~");
       onClose();
       if (ack.createdId) go({ page: "run", runId: ack.createdId });
@@ -81,10 +81,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
 
   const selectedEngine = engines.find((e) => e.id === engine);
   const canStart = Boolean(
-    prompt.trim() &&
-      selectedEngine?.ok &&
-      !start.busy &&
-      (!cockpit || (machine ? model.trim() : chosenModel)),
+    prompt.trim() && selectedEngine?.ok && !start.busy && (!vidar || (machine ? model.trim() : chosenModel)),
   );
   const submit = () => {
     if (canStart) void start.trigger();
@@ -186,12 +183,12 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
           )}
         </fieldset>
 
-        {cockpit ? (
+        {vidar ? (
           models.length === 0 ? (
             <div className="empty">
               <strong>{t("No model accounts yet.")}</strong>
               <span className="muted">
-                {t("cockpit's own agent needs an API key, a subscription login or a local server.")}
+                {t("Vidar's own agent needs an API key, a subscription login or a local server.")}
               </span>
               <div>
                 <button

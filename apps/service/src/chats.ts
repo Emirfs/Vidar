@@ -6,8 +6,8 @@ import {
   type ConversationChange,
   startChat,
   type TurnControls,
-} from "@cockpit/harness";
-import type { Llm } from "@cockpit/llm";
+} from "@vidar/harness";
+import type { Llm } from "@vidar/llm";
 import {
   type ApprovalDecision,
   type ChatControls,
@@ -23,7 +23,7 @@ import {
   type QueueMode,
   type RunEvent,
   type RunStatus,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { databaseArchive } from "./archive.ts";
 import type { ChatMessageRow, ChatRow, ServiceDatabase } from "./db.ts";
 import { HelperTracker } from "./helpers.ts";
@@ -122,7 +122,7 @@ function chatStatus(status: RunStatus | undefined): ChatStatus {
 }
 
 /**
- * Owns every chat: stores its messages and its agent's events, runs its agent (cockpit's loop, through
+ * Owns every chat: stores its messages and its agent's events, runs its agent (Vidar's loop, through
  * `startChat`) in the chat's folder, and streams the answer to clients while it is written.
  */
 export class ChatManager {

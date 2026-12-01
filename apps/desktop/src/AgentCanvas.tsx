@@ -5,7 +5,7 @@
  * inspector beside the canvas: live thinking, the decision log, the plan, and a device's notebook and
  * protocol cards. Drawn by hand in SVG under HTML cards: no graph library.
  */
-import type { AgentEdge, AgentGraph, AgentNode } from "@cockpit/protocol";
+import type { AgentEdge, AgentGraph, AgentNode } from "@vidar/protocol";
 import { useMemo, useState } from "react";
 import {
   AgentTodo,

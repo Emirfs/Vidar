@@ -1,4 +1,4 @@
-import type { RunEvent } from "@cockpit/protocol";
+import type { RunEvent } from "@vidar/protocol";
 import { locale, msg, plural, t } from "./i18n.tsx";
 
 type Batch = Extract<RunEvent, { kind: "helper_batch" }>;

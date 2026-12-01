@@ -7,7 +7,7 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { MemoryKind, RunEvent } from "@cockpit/protocol";
+import type { MemoryKind, RunEvent } from "@vidar/protocol";
 import type { ImportedConversation, ImportedMessage } from "./claude-export.ts";
 
 /** A Claude Code session as a conversation, with the folder it worked in. */
@@ -260,7 +260,7 @@ export function frontMatter(text: string): { fields: Record<string, string>; bod
   return { fields, body: (match[2] ?? "").trim() };
 }
 
-/** Claude Code's memory types in cockpit's kinds: guidance on how to work is a preference, kept in view. */
+/** Claude Code's memory types in Vidar's kinds: guidance on how to work is a preference, kept in view. */
 const KINDS: Record<string, MemoryKind> = {
   user: "fact",
   feedback: "preference",

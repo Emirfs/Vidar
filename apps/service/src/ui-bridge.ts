@@ -3,7 +3,7 @@
  * It runs inside the previewed page, same-origin with it, and talks to the preview pane with `postMessage`.
  * It hears only the app's own origins, and only from the window that framed the page.
  *
- * Messages carry `cockpitUi: 1`.
+ * Messages carry `vidarUi: 1`.
  * - The pane sends `{op}`: `pick {on}` (choose an element by clicking), `pins {pins: [{id, n, selector}]}`
  *   (draw them), `focus {id}` (scroll a pin's element into view), `back`, `forward`, `reload`,
  *   `navigate {url}` (a path or an address on the proxy).
@@ -15,7 +15,7 @@
  *   element clicked in Pick, `pickEnd` when Escape leaves Pick, `pin {id}` when a pin is clicked,
  *   `pinMissing {ids}` for pins whose element is not on the page.
  *
- * The page has no other way in: the proxy serves nothing else of cockpit, and the service's WebSocket
+ * The page has no other way in: the proxy serves nothing else of Vidar, and the service's WebSocket
  * refuses the proxy's origin.
  */
 
@@ -27,10 +27,10 @@ export function bridgeScript(origins: readonly string[]): string {
 const BRIDGE = String.raw`
 function (origins) {
   // In a frame of the pane; or, with no window, in the service's headless browser (phase 3), which calls
-  // window.__cockpitUiStep itself.
-  var headless = window.__cockpitHeadless === true;
-  if (window.__cockpitUi || (window.parent === window && !headless)) return;
-  window.__cockpitUi = true;
+  // window.__vidarUiStep itself.
+  var headless = window.__vidarHeadless === true;
+  if (window.__vidarUi || (window.parent === window && !headless)) return;
+  window.__vidarUi = true;
   var allowed = new Set(origins);
   var parentOrigin = null;
   var Z = 2147483647;
@@ -77,7 +77,7 @@ function (origins) {
   }
 
   function post(message) {
-    message.cockpitUi = 1;
+    message.vidarUi = 1;
     // Until the pane has spoken, announce to each origin it may have; the browser drops the others.
     var targets = parentOrigin ? [parentOrigin] : origins;
     for (var i = 0; i < targets.length; i++) {
@@ -104,7 +104,7 @@ function (origins) {
   window.addEventListener("hashchange", announce);
 
   // --- The overlay: pins and the Pick highlight, in a shadow root the page's styles cannot reach -----------
-  var host = document.createElement("cockpit-ui-overlay");
+  var host = document.createElement("vidar-ui-overlay");
   host.style.cssText = "all:initial;position:fixed;inset:0;pointer-events:none;z-index:" + Z;
   var root = host.attachShadow({ mode: "closed" });
   var style = document.createElement("style");
@@ -994,9 +994,9 @@ function (origins) {
   }
 
   if (headless) {
-    window.__cockpitUiStep = runStep;
+    window.__vidarUiStep = runStep;
     // The live view on the phone pins what was tapped (phase 4).
-    window.__cockpitUiDescribeAt = function (x, y) {
+    window.__vidarUiDescribeAt = function (x, y) {
       var element = document.elementFromPoint(x, y);
       return element && element !== host ? describe(element) : null;
     };
@@ -1005,7 +1005,7 @@ function (origins) {
   // --- The pane's calls ---------------------------------------------------------------------------------------
   window.addEventListener("message", function (event) {
     var data = event.data;
-    if (!data || data.cockpitUi !== 1 || event.source !== window.parent || !allowed.has(event.origin)) return;
+    if (!data || data.vidarUi !== 1 || event.source !== window.parent || !allowed.has(event.origin)) return;
     parentOrigin = event.origin;
     switch (data.op) {
       case "hello":

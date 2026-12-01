@@ -1,6 +1,6 @@
 # Where do the account limits come from?
 
-Open **Settings → Accounts** and expand **Provider quota**. Cockpit reads selected response headers on an ordinary model call or a 429. It never opens a billing session to check a gauge. The snapshot belongs to the account that actually made that attempt, including failed attempts before failover. The database retains the last reported snapshot; signing in again clears it.
+Open **Settings → Accounts** and expand **Provider quota**. Vidar reads selected response headers on an ordinary model call or a 429. It never opens a billing session to check a gauge. The snapshot belongs to the account that actually made that attempt, including failed attempts before failover. The database retains the last reported snapshot; signing in again clears it.
 
 Anthropic OAuth reports utilization fractions in its [observed 5h/7d header family](https://github.com/fivelidz/claude-pulse/blob/main/docs/RATE_LIMITS.md); these fields are not a public API guarantee. OpenAI OAuth may return [Codex window headers](https://github.com/openai/codex/blob/main/codex-rs/codex-api/src/rate_limits.rs), which already report percentages and supply their own window lengths. If this connection does not return those headers, the dashboard cannot know plan usage. Other providers show unsupported, and local endpoints have no provider plan window. An API token bucket or a retry cooldown is not a subscription allowance.
 

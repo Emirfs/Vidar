@@ -1,5 +1,5 @@
 /**
- * Builds an assistant message from a provider's stream and emits cockpit's events for it. Every wire client
+ * Builds an assistant message from a provider's stream and emits Vidar's events for it. Every wire client
  * feeds it the same way: open a block under a key of its choosing, append to it, close it, finish.
  */
 import type { ModelSpec } from "../catalog.ts";

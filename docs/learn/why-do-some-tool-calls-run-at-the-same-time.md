@@ -1,7 +1,7 @@
 # Why do some tool calls run at the same time?
 
 Because reading three files one after another wastes time when nothing depends on the order. When the
-model asks for several tool calls in one message, cockpit's loop runs the **reads** among them at once and
+model asks for several tool calls in one message, Vidar's loop runs the **reads** among them at once and
 everything else one by one.
 
 ## The rule

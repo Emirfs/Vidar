@@ -157,7 +157,7 @@ export class FakeGraphApi {
       return Response.json({
         id: this.phoneNumberId,
         display_phone_number: "+1 555-0100",
-        verified_name: "cockpit test",
+        verified_name: "Vidar test",
       });
     if (request.method === "POST" && path === `${this.phoneNumberId}/messages`)
       return Response.json({ messaging_product: "whatsapp", messages: [{ id: `wamid.${this.#next++}` }] });

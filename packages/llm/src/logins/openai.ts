@@ -48,7 +48,7 @@ async function login(interaction: LoginInteraction, accountId: string): Promise<
   const url = new URL(AUTHORIZE_URL);
   url.search = new URLSearchParams({
     client_id: "dynamic_agent_client",
-    agent_name_hint: "cockpit",
+    agent_name_hint: "vidar",
     // OpenAI tells installations apart by a stable id; the account id is stable across re-logins.
     ext_agent_host_id: `urn:uuid:${accountId.toLowerCase()}`,
     response_type: "code",

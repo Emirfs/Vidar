@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { CadCall } from "@cockpit/protocol";
+import type { CadCall } from "@vidar/protocol";
 import { CadRelay } from "./cad-relay.ts";
 
 type Sent = { socket: string; callId: string; designId: string; call: CadCall };

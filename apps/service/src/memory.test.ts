@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { scriptedAnswer, toolCallBlock } from "@cockpit/llm/testing";
-import { OWNER_USER_ID } from "@cockpit/protocol";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
+import { OWNER_USER_ID } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { Memories } from "./memory.ts";
 import type { RunningService } from "./server.ts";
@@ -53,14 +53,14 @@ test("a nearly identical fact updates the one kept instead of adding a second", 
 
 test("recall puts the best match first, counts tags, and gives the newest for an empty query", () => {
   const { memories } = store();
-  memories.retain(OWNER_USER_ID, "Deploys of cockpit go through the release workflow.", ["cockpit"]);
+  memories.retain(OWNER_USER_ID, "Deploys of Vidar go through the release workflow.", ["vidar"]);
   memories.retain(OWNER_USER_ID, "The user runs tests with bun test before every commit.", ["testing"]);
   memories.retain(OWNER_USER_ID, "The user likes short answers.", []);
   expect(memories.recall(OWNER_USER_ID, "how do I run the tests?", 5).map((m) => m.text)[0]).toBe(
     "The user runs tests with bun test before every commit.",
   );
-  expect(memories.recall(OWNER_USER_ID, "cockpit", 5).map((m) => m.text)).toEqual([
-    "Deploys of cockpit go through the release workflow.",
+  expect(memories.recall(OWNER_USER_ID, "vidar", 5).map((m) => m.text)).toEqual([
+    "Deploys of Vidar go through the release workflow.",
   ]);
   expect(memories.recall(OWNER_USER_ID, "kubernetes", 5)).toEqual([]);
   expect(memories.recall(OWNER_USER_ID, "", 2).map((m) => m.text)).toEqual([
@@ -139,7 +139,7 @@ test("facts kept in the old per-user list move into memory_items once", () => {
 
 /** A service on a fresh database; `seed` writes memories before it starts. */
 function service(seed: (memories: Memories) => void = () => {}) {
-  const dir = mkdtempSync(join(tmpdir(), "cockpit-memory-"));
+  const dir = mkdtempSync(join(tmpdir(), "vidar-memory-"));
   const db = openDatabase(":memory:");
   seed(new Memories(db, () => {}));
   const model: FakeModel = { calls: [], script: [] };

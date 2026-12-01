@@ -1,6 +1,6 @@
 /**
  * Conversations brought in from Claude (ADR 0025): the user's claude.ai data export (the zip from Settings ›
- * Privacy › Export data) becomes cockpit chats of theirs, marked as imported, found by search and recall.
+ * Privacy › Export data) becomes Vidar chats of theirs, marked as imported, found by search and recall.
  * The zip reaches the service in chunks over the WebSocket, so a picker, a drop on the window, the phone
  * and team members all send it the same way.
  */
@@ -24,7 +24,7 @@ export type ChatImported = z.infer<typeof ChatImported>;
 export const ClaudeImportReport = z.object({
   /** Conversations with at least one message. */
   conversations: z.number().int().nonnegative(),
-  /** Of those, new to cockpit, newer than the copy already here, and the same as it. */
+  /** Of those, new to Vidar, newer than the copy already here, and the same as it. */
   added: z.number().int().nonnegative(),
   updated: z.number().int().nonnegative(),
   unchanged: z.number().int().nonnegative(),

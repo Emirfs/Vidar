@@ -1,7 +1,7 @@
 /**
  * A Telegram bot that belongs to one person. It long-polls `getUpdates` (no webhook: the service is
  * loopback-only and needs no public address), remembers how far it read, pairs with the first private chat
- * that sends the one-time code shown in cockpit, and from then on hears only that chat. Everything from
+ * that sends the one-time code shown in Vidar, and from then on hears only that chat. Everything from
  * anyone else is dropped without an answer, so a stranger who finds the bot learns nothing.
  */
 
@@ -68,7 +68,7 @@ export interface TelegramBotOptions {
   /** The next update id to ask for: one past the last update handled. */
   offset: number;
   owner?: TelegramOwner;
-  /** Consumes a pairing code: true only for the one-time code cockpit is showing right now. */
+  /** Consumes a pairing code: true only for the one-time code Vidar is showing right now. */
   claimPairing(code: string): boolean;
   paired(owner: TelegramOwner): void;
   /** Called after each batch of updates, so a restart does not handle them again. */
@@ -234,7 +234,7 @@ export class TelegramBot {
         const fatal = error instanceof TelegramError && (error.status === 401 || error.status === 404);
         const message =
           error instanceof TelegramError && error.status === 409
-            ? "Another program is reading this bot's messages (a second cockpit, or a webhook)."
+            ? "Another program is reading this bot's messages (a second Vidar, or a webhook)."
             : error instanceof Error
               ? this.api.redact(error.message)
               : "Telegram failed.";

@@ -58,7 +58,7 @@ export const RemoteView = z.object({
       url: z.string().optional(),
       error: z.string().optional(),
     }),
-    /** Tailscale: the user runs `tailscale serve`; cockpit only shows the command and the address. */
+    /** Tailscale: the user runs `tailscale serve`; Vidar only shows the command and the address. */
     tailscale: z.object({
       installed: z.boolean(),
       /** This machine's MagicDNS name while Tailscale is connected, e.g. `pc.tail1234.ts.net`. */

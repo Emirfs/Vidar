@@ -9,7 +9,7 @@ hour) in `ui_state` under `status_widget`. Once the service starts, and again wh
 changes, it runs the command, waits the interval, and runs it again. Because the service does it, every
 window shows the same line, and nothing runs twice when two windows are open.
 
-The command goes through `runShell`, the same runner cockpit's agent uses for its `shell` tool
+The command goes through `runShell`, the same runner Vidar's agent uses for its `shell` tool
 (`packages/harness/src/shell.ts`): Windows PowerShell on Windows (as a script file, so errors come back as
 plain text), `sh` elsewhere, in your home folder. It gets 10 seconds; after that the whole process tree is
 ended, not only the shell.

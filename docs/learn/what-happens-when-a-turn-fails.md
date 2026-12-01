@@ -2,7 +2,7 @@
 
 A turn can end badly for very different reasons: an expired login, a used-up limit, a provider that was
 busy for a moment, an engine that is not installed, an agent that gave up. The fix is different each time,
-so cockpit sorts every failure into a **failure class** and shows the usual fix next to it. The classes
+so Vidar sorts every failure into a **failure class** and shows the usual fix next to it. The classes
 that clear up by themselves get one automatic second try.
 
 ## 1. Sorting the message into a class
@@ -27,7 +27,7 @@ all three so the service and the app agree without asking each other.
 `RunManager` (`apps/service/src/runs.ts`) watches the end of every turn in `#settle`:
 
 - the engine reports `status: failed` (Claude Code or omp crashed, a model reference is wrong), or
-- the turn ends `idle` but its last word was an `error`. This is how cockpit's own engine reports a
+- the turn ends `idle` but its last word was an `error`. This is how Vidar's own engine reports a
   model call that failed: it writes the error and stops the turn, without failing the whole engine.
 
 Any `error` before the agent's next message does not count: the agent went on after it. Errors of a

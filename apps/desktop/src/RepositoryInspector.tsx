@@ -1,4 +1,4 @@
-import type { Ack, ClientRequest, Project } from "@cockpit/protocol";
+import type { Ack, ClientRequest, Project } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { msg, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";

@@ -1,5 +1,5 @@
 /**
- * The few Telegram Bot API methods cockpit uses, spoken over plain `fetch`
+ * The few Telegram Bot API methods Vidar uses, spoken over plain `fetch`
  * (https://core.telegram.org/bots/api). Every method is a POST with a JSON body to
  * `<base>/bot<token>/<method>`; every answer is `{ ok, result }` or `{ ok: false, description }`.
  * The token is part of every URL, so every error that leaves this file has it removed.

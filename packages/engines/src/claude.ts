@@ -8,7 +8,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
+import type { ApprovalDecision, RunEvent, RunStatus } from "@vidar/protocol";
 import { promptWithTranscript } from "./resume.ts";
 import type { Engine, EngineAvailability, RunHandle, RunSink, RunStart } from "./types.ts";
 
@@ -330,7 +330,7 @@ async function available(): Promise<EngineAvailability> {
     if (binary === undefined) {
       return {
         ok: false,
-        reason: `The Claude Code binary for ${process.platform}-${process.arch} is missing. Run \`bun install\` in the cockpit repo.`,
+        reason: `The Claude Code binary for ${process.platform}-${process.arch} is missing. Run \`bun install\` in the Vidar repo.`,
       };
     }
     const proc = Bun.spawn([binary, "--version"], { stdout: "pipe", stderr: "pipe", timeout: 15_000 });

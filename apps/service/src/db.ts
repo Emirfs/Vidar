@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
-import { type LogCursor, localDay, type SpendByScope, type UsageRecord } from "@cockpit/ledger";
-import type { Account, AccountMetaStore, RotationMode } from "@cockpit/llm";
+import { type LogCursor, localDay, type SpendByScope, type UsageRecord } from "@vidar/ledger";
+import type { Account, AccountMetaStore, RotationMode } from "@vidar/llm";
 import {
   Bot,
   type BotLesson,
@@ -52,7 +52,7 @@ import {
   TaskJira,
   type TaskRun,
   WorkOrder,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import {
   CLAUDE_CODE_IMPORTS_MIGRATION,
   IMPORTS_MIGRATION,
@@ -72,6 +72,27 @@ import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
 import { type ProjectRooms, projectRooms, ROOM_MIGRATION } from "./rooms.ts";
 import { UI_FLOWS_MIGRATION, type UiFlowStore, uiFlowStore } from "./ui-flows.ts";
 import { UI_PINS_MIGRATION, type UiPinStore, uiPinStore } from "./ui-pins.ts";
+
+/** JSON documents that may name an engine (`"engine":"…"`) or a start mode (`"mode":"…"`). */
+const ENGINE_DOCUMENTS: readonly (readonly [table: string, column: string])[] = [
+  ["tasks", "task"],
+  ["schedules", "schedule"],
+  ["schedule_fires", "fire"],
+  ["ui_state", "value"],
+  ["inbox_items", "item"],
+  ["gateways", "config"],
+  ["bots", "bot"],
+];
+
+/** Schema 45: the engine id and ledger source `cockpit` become `vidar` (ADR 0030). */
+export const LEGACY_ENGINE_MIGRATION = [
+  `UPDATE runs SET engine = 'vidar' WHERE engine = 'cockpit';`,
+  `UPDATE usage SET source = 'vidar' WHERE source = 'cockpit';`,
+  ...ENGINE_DOCUMENTS.map(
+    ([table, column]) =>
+      `UPDATE ${table} SET ${column} = replace(replace(${column}, '"engine":"cockpit"', '"engine":"vidar"'), '"mode":"cockpit"', '"mode":"vidar"') WHERE ${column} LIKE '%"cockpit"%';`,
+  ),
+].join("\n");
 
 /**
  * Ordered schema migrations. Index + 1 is the schema version the migration produces.
@@ -192,7 +213,7 @@ export const MIGRATIONS: readonly string[] = [
      updated_at TEXT NOT NULL,
      PRIMARY KEY (workspace_id, key)
    ) WITHOUT ROWID;`,
-  // 7: the ledger. One row per model call, from cockpit's own calls or read from other engines' logs; `id`
+  // 7: the ledger. One row per model call, from Vidar's own calls or read from other engines' logs; `id`
   // makes re-reading a log harmless. `day` is the local day at write time. No foreign keys: usage outlives
   // the accounts, runs and chats it came from. `ledger_sources` remembers how far each log was read.
   `CREATE TABLE usage (
@@ -328,7 +349,7 @@ export const MIGRATIONS: readonly string[] = [
    ALTER TABLE chats ADD COLUMN forward INTEGER NOT NULL DEFAULT 1;`,
   // 14: ESP devices (ADR 0017), not the devices paired for remote access in `devices`. Keys live in the OS
   // credential store (`device:<id>`), never here; every device uses the same broker list. `info` is what the
-  // board said in its last online or heartbeat event (JSON); `chat_id` the cockpit chat about it (no foreign
+  // board said in its last online or heartbeat event (JSON); `chat_id` the Vidar chat about it (no foreign
   // key: deleting that chat only means the next topic message starts a new one); `topics` its topic per
   // gateway (JSON, e.g. Telegram's chat and thread ids).
   `CREATE TABLE esp_devices (
@@ -345,7 +366,7 @@ export const MIGRATIONS: readonly string[] = [
    ) WITHOUT ROWID;`,
   // 15: runs never end (ADR 0018). What a released run needs to resume its engine: the model and account it
   // asked for (`model` holds the one the engine reported last), the engine's session reference (Claude
-  // Code's session id, omp's session file), and for cockpit's own engine the conversation it reported,
+  // Code's session id, omp's session file), and for Vidar's own engine the conversation it reported,
   // one change per row.
   `ALTER TABLE runs ADD COLUMN requested_model TEXT;
    ALTER TABLE runs ADD COLUMN account_id TEXT;
@@ -548,6 +569,9 @@ export const MIGRATIONS: readonly string[] = [
   UI_FLOWS_MIGRATION,
   // 44: chats made from Claude Code's sessions (ADR 0029) are forgotten with their chat, as claude.ai ones.
   CLAUDE_CODE_IMPORTS_MIGRATION,
+  // 45: the codename `cockpit` became Vidar (ADR 0030). The service's own engine and its ledger source are
+  // `vidar` now; the old id is rewritten in the columns and in the JSON documents that name an engine.
+  LEGACY_ENGINE_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -695,7 +719,7 @@ export interface RunRow {
   model?: string;
   /** The model the run asked for (`RunStart.model`); undefined in runs from before ADR 0018. */
   requestedModel?: string;
-  /** cockpit engine: the account the run asked for; the provider's rotation when undefined. */
+  /** Vidar engine: the account the run asked for; the provider's rotation when undefined. */
   accountId?: string;
   /** What the engine reported to go on in a later process (`RunSink.session`). */
   session?: string;
@@ -1105,7 +1129,7 @@ export function openDatabase(path: string): ServiceDatabase {
   if (current > MIGRATIONS.length) {
     db.close();
     throw new Error(
-      `Database schema v${current} is newer than this service (v${MIGRATIONS.length}). Update cockpit.`,
+      `Database schema v${current} is newer than this service (v${MIGRATIONS.length}). Update Vidar.`,
     );
   }
   // Foreign keys stay off while migrations run (SQLite cannot switch them inside a transaction), so a

@@ -1,6 +1,6 @@
 # How do tabs and panes work?
 
-cockpit's window works like a terminal multiplexer (tmux, herdr) or Tern: **tabs** along the top, and in
+Vidar's window works like a terminal multiplexer (tmux, herdr) or Tern: **tabs** along the top, and in
 each tab one or more **panes**, split right or down. Each pane shows one thing: a chat, a run, the start
 screen, or a page such as Runs.
 

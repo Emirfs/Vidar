@@ -1,12 +1,12 @@
 /**
- * ESP devices (ADR 0017): boards anywhere on the internet that reach cockpit through public MQTT brokers,
+ * ESP devices (ADR 0017): boards anywhere on the internet that reach Vidar through public MQTT brokers,
  * the same field-device boards Hermes talks to. Each row shows whether the board is live, what it said about
  * itself in its last `online` event and its Telegram topic; actions add, import, generate, rename and remove
  * devices and open a device's own chat. "Details" opens everything else about a board under its row
  * (`DeviceDetail.tsx`): status, commands, the OLED, Wi-Fi, camera, arm and firmware. Keys go to the service
  * once and never come back, except a generated one, shown here once to flash into the board.
  */
-import type { DeviceEvent, DeviceSummary, TestHost } from "@cockpit/protocol";
+import type { DeviceEvent, DeviceSummary, TestHost } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { AgentStateBadge } from "./DeviceAgentPanel.tsx";
 import { DeviceDetail } from "./DeviceDetail.tsx";
@@ -53,7 +53,7 @@ type Form = "add" | "import" | "generate" | undefined;
 
 /** Set by Ctrl+K "Add an ESP device…" until a Devices page takes it, mounted already or about to be. */
 let addRequested = false;
-const ADD_EVENT = "cockpit:add-device";
+const ADD_EVENT = "vidar:add-device";
 
 /** Opens the add form on the Devices page that is (or is about to be) shown. */
 export function requestAddDevice(): void {
@@ -69,7 +69,7 @@ function takeAddRequest(): boolean {
 
 /** Devices Ctrl+K asked to open in detail, until their row on the Devices page takes the request. */
 const openRequested = new Set<string>();
-const OPEN_EVENT = "cockpit:open-device";
+const OPEN_EVENT = "vidar:open-device";
 
 /** Opens a device's detail on the Devices page that is (or is about to be) shown. */
 export function requestOpenDevice(deviceId: string): void {
@@ -83,7 +83,7 @@ function takeOpenRequest(deviceId: string): boolean {
 
 /** Errors of actions run elsewhere (Ctrl+K), by device, until that device's row shows them. */
 const pendingErrors = new Map<string, string>();
-const ERROR_EVENT = "cockpit:device-error";
+const ERROR_EVENT = "vidar:device-error";
 
 /** Shows `error` on the device's row of the Devices page that is (or is about to be) shown. */
 export function showDeviceError(deviceId: string, error: string): void {
@@ -190,7 +190,7 @@ function ImportForm({ onDone }: { onDone: () => void }) {
         />
         <span className="field-hint">
           {servedRemotely
-            ? t("Files are imported only from the app on the computer cockpit runs on.")
+            ? t("Files are imported only from the app on the computer Vidar runs on.")
             : t("Every device in it is added or updated; its keys go straight to the credential store.")}
         </span>
       </label>
@@ -228,7 +228,7 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
       <div className="esp-form">
         <p className="esp-warning" role="alert">
           {t(
-            "Flash this key into the board now. cockpit keeps it only in the credential store and will not show it again.",
+            "Flash this key into the board now. Vidar keeps it only in the credential store and will not show it again.",
           )}
         </p>
         <dl className="details">
@@ -263,7 +263,7 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
         <span className="field-label">{t("Name of the new board")}</span>
         <input value={label} onChange={(event) => setLabel(event.target.value)} />
         <span className="field-hint">
-          {t("cockpit makes a new id and a random key for a board you are about to provision.")}
+          {t("Vidar makes a new id and a random key for a board you are about to provision.")}
         </span>
       </label>
       <div className="row-actions">
@@ -522,7 +522,7 @@ export function DevicesPage() {
           <h1>{t("Devices")}</h1>
           <p className="title-line">
             {devices.length === 0
-              ? t("ESP boards that cockpit's agent can read and control from anywhere.")
+              ? t("ESP boards that Vidar's agent can read and control from anywhere.")
               : t("{online} of {total} online · {connected} of {brokers} brokers connected.", {
                   online,
                   total: devices.length,

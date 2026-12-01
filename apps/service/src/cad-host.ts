@@ -3,7 +3,7 @@
  * SolidCraft's editor (`?embed=editor`) from the same origin, so it can reach `window.solidcraft`, and
  * carries calls between that API and the app with `postMessage`. Only the app's own origins are heard.
  *
- * Messages carry `cockpitCad: 1`. The app sends `{id, op, …}` (ops: hello, request, execute, commands,
+ * Messages carry `vidarCad: 1`. The app sends `{id, op, …}` (ops: hello, request, execute, commands,
  * capture, pick, at); the host answers `{id, ok, result | error}` and announces `{event: "loading" | "ready"}`.
  */
 
@@ -15,7 +15,7 @@ export const CAD_HOST_SCRIPT = `"use strict";
   let api;
   let parentOrigin;
   const post = (message) => {
-    if (parentOrigin) parent.postMessage(Object.assign({ cockpitCad: 1 }, message), parentOrigin);
+    if (parentOrigin) parent.postMessage(Object.assign({ vidarCad: 1 }, message), parentOrigin);
   };
   const waitForApi = () => {
     const inner = frame.contentWindow;
@@ -88,7 +88,7 @@ export const CAD_HOST_SCRIPT = `"use strict";
   addEventListener("message", async (event) => {
     if (event.source !== parent || !origins.has(event.origin)) return;
     const message = event.data;
-    if (!message || message.cockpitCad !== 1) return;
+    if (!message || message.vidarCad !== 1) return;
     parentOrigin = event.origin;
     if (message.op === "hello") return post({ event: api ? "ready" : "loading" });
     if (!api) return post({ id: message.id, ok: false, error: "SolidCraft is still starting." });

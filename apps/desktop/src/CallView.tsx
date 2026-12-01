@@ -3,7 +3,7 @@
  * approval or question waiting (answer by voice or tap), and the controls: hands-free or push to talk,
  * and hanging up. Full screen on a phone, a floating panel on the desktop.
  */
-import type { ChatSummary } from "@cockpit/protocol";
+import type { ChatSummary } from "@vidar/protocol";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import type { CallClient, CallSnapshot } from "./call.ts";
 import { msg, t } from "./i18n.tsx";

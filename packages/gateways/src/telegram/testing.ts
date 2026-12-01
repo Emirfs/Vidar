@@ -22,8 +22,8 @@ export interface FakeMessage {
 export const FAKE_BOT: TelegramUser = {
   id: 4242,
   is_bot: true,
-  first_name: "cockpit",
-  username: "cockpit_test_bot",
+  first_name: "vidar",
+  username: "vidar_test_bot",
 };
 
 type Body = Record<string, unknown>;

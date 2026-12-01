@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { emptyBoard } from "@cockpit/protocol";
+import { emptyBoard } from "@vidar/protocol";
 import { categoryOf } from "./board-checks.ts";
 import { applyOps } from "./board-ops.ts";
 import { WorkerCompiler } from "./boards.ts";

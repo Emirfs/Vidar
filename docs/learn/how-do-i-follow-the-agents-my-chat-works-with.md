@@ -46,5 +46,5 @@ it is there again whenever you open the chat.
 - **Hide:** folds the panel away. The "N agents" button on the thread brings it back.
 - **All agents:** opens the Agents page.
 
-Each conversation remembers this in the browser (`cockpit.agents-beside.<conversation>`). A new message to
+Each conversation remembers this in the browser (`vidar.agents-beside.<conversation>`). A new message to
 another agent opens the panel again, even after you hid it.

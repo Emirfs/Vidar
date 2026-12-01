@@ -4,7 +4,7 @@
  * current turn, and one line with what happens now, the model, tokens and cost. Built only from the
  * events the thread already has; opened per conversation from the pane header and remembered per device.
  */
-import type { PaneView, RunEvent, RunStatus, TodoItem } from "@cockpit/protocol";
+import type { PaneView, RunEvent, RunStatus, TodoItem } from "@vidar/protocol";
 import { type ReactNode, useMemo, useRef, useSyncExternalStore } from "react";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, t } from "./i18n.tsx";
@@ -23,7 +23,7 @@ export interface FlowEntry {
 
 // --- Open or closed, per conversation, in this device's localStorage -------------------------------
 
-const FLOW_KEY = "cockpit.flowOpen";
+const FLOW_KEY = "vidar.flowOpen";
 const listeners = new Set<() => void>();
 let cachedRaw: string | null = null;
 let cachedOpen: ReadonlySet<string> = new Set();
@@ -211,7 +211,7 @@ function buildFlow(entries: readonly FlowEntry[]): Flow {
         break;
       }
       case "approval": {
-        // The cockpit engine asks with the call's id; other engines' approvals stay off the calls.
+        // The Vidar engine asks with the call's id; other engines' approvals stay off the calls.
         const call = byId.get(event.approvalId);
         if (call) {
           call.approval = { event, resolved: false };

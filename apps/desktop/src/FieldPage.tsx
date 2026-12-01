@@ -15,7 +15,7 @@ import type {
   Site,
   StockItem,
   WorkOrder,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import {
   DEFAULT_FIELD_SETTINGS,
   DEFAULT_INFRA_SETTINGS,
@@ -25,7 +25,7 @@ import {
   type FieldView,
   type InfraSettings,
   type Rollout,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -1301,7 +1301,7 @@ function EngineeringTab() {
     () => setSource(""),
   );
   const poll = useAction(() => request({ type: "engineering_poll" }));
-  if (!view) return <p className="muted agent-quiet">{t("Connect to the cockpit service.")}</p>;
+  if (!view) return <p className="muted agent-quiet">{t("Connect to the Vidar service.")}</p>;
   const { settings } = view;
   const text = (key: "repository" | "branch", label: string, placeholder: string) => (
     <label className="field">
@@ -2218,7 +2218,7 @@ export function FieldPage({
                   boxes: plural(workspace.devices.list.length, "{count} box", "{count} boxes"),
                   incidents: plural(open, "{count} open incident", "{count} open incidents"),
                 })
-              : t("Connect to the cockpit service to see the field.")}
+              : t("Connect to the Vidar service to see the field.")}
           </p>
         </div>
       </div>

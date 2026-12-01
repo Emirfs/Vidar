@@ -16,7 +16,7 @@ import type {
   PartHit,
   PartSearchSource,
   PartSources,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import {
   digikeyImport,
   digikeySearch,

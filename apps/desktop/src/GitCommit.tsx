@@ -1,4 +1,4 @@
-import type { GitChangedFile, GitCommitDetail, GitDiff } from "@cockpit/protocol";
+import type { GitChangedFile, GitCommitDetail, GitDiff } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import type { GitApi } from "./GitClient.tsx";
 import { GitDiffView } from "./GitDiff.tsx";

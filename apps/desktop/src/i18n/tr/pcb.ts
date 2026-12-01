@@ -128,8 +128,8 @@ export const PCB: Readonly<Record<string, string>> = {
   "Saved in the credential store.": "Kimlik deposuna kaydedildi.",
   "The key could not be saved.": "Anahtar kaydedilemedi.",
   "Supplier keys": "Tedarikçi anahtarları",
-  "Mouser and DigiKey search with your own API keys; they are kept in this computer's credential store, never in cockpit's database. JLCPCB/LCSC needs none.":
-    "Mouser ve DigiKey araması kendi API anahtarlarınızla yapılır; anahtarlar cockpit'in veritabanında değil, bu bilgisayarın kimlik deposunda saklanır. JLCPCB/LCSC için anahtar gerekmez.",
+  "Mouser and DigiKey search with your own API keys; they are kept in this computer's credential store, never in Vidar's database. JLCPCB/LCSC needs none.":
+    "Mouser ve DigiKey araması kendi API anahtarlarınızla yapılır; anahtarlar Vidar'ın veritabanında değil, bu bilgisayarın kimlik deposunda saklanır. JLCPCB/LCSC için anahtar gerekmez.",
   "Mouser API key": "Mouser API anahtarı",
   "Mouser: set up; type to replace": "Mouser: ayarlı; değiştirmek için yazın",
   "DigiKey client id": "DigiKey istemci kimliği",

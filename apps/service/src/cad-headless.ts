@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { type CadCall, type DesignFacts, designFacts } from "@cockpit/protocol";
+import { type CadCall, type DesignFacts, designFacts } from "@vidar/protocol";
 import type { Designs } from "./designs.ts";
 import { RequestError } from "./runs.ts";
 import type { Actor } from "./team.ts";
@@ -82,7 +82,7 @@ export class McpProcess implements McpConnection {
     await process.#request("initialize", {
       protocolVersion: "2025-06-18",
       capabilities: {},
-      clientInfo: { name: "cockpit", version: "1" },
+      clientInfo: { name: "vidar", version: "1" },
     });
     process.#send({ jsonrpc: "2.0", method: "notifications/initialized" });
     return process;

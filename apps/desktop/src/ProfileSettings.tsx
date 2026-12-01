@@ -1,6 +1,6 @@
 /**
- * Settings › Workspace › Agent profiles (F10): the user's profiles (`~/.cockpit/agents/`, offered in every
- * folder) or one folder's own (`<folder>/.cockpit/agents/`), the files there that are not valid profiles,
+ * Settings › Workspace › Agent profiles (F10): the user's profiles (`~/.vidar/agents/`, offered in every
+ * folder) or one folder's own (`<folder>/.vidar/agents/`), the files there that are not valid profiles,
  * and, for the owner, an editor that creates, changes and deletes them. The service writes the files
  * (`agent_profile_save`/`agent_profile_delete`) and answers with the folder's fresh `agent_profiles`.
  */
@@ -11,7 +11,7 @@ import {
   type AgentProfileView,
   ApprovalMode,
   ThinkingEffort,
-} from "@cockpit/protocol";
+} from "@vidar/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { FolderInput } from "./FolderInput.tsx";
 import { msg, plural, t } from "./i18n.tsx";
@@ -476,7 +476,7 @@ export function ProfileSettings() {
         <p>
           {t(
             "Each profile is a Markdown file in {user} (yours) or a folder's {folder} (that folder only; it hides one of yours with the same name). The editor writes them; you can also write one by hand:",
-            { user: "~/.cockpit/agents", folder: ".cockpit/agents" },
+            { user: "~/.vidar/agents", folder: ".vidar/agents" },
           )}
         </p>
         <pre className="profile-example">{EXAMPLE}</pre>

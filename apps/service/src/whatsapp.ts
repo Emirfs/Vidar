@@ -1,8 +1,8 @@
 /**
  * The WhatsApp gateway in the service, with either adapter the user picks:
  *
- * - **Baileys** links cockpit to the user's own WhatsApp account as a linked device, by a QR code shown on
- *   the Gateways page. Unless another number is paired, the owner is the account itself: cockpit reads and
+ * - **Baileys** links Vidar to the user's own WhatsApp account as a linked device, by a QR code shown on
+ *   the Gateways page. Unless another number is paired, the owner is the account itself: Vidar reads and
  *   writes the "Message yourself" chat. The session lives in `<data>/whatsapp`. Unofficial: WhatsApp may ban
  *   numbers that use it.
  * - **Cloud API** sends from a Meta business number; the owner is the number that sent the pairing code.
@@ -25,9 +25,9 @@ import {
   type WhatsAppLinkEvents,
   type WhatsAppLinkState,
   whatsappMessenger,
-} from "@cockpit/gateways";
-import type { SecretStore } from "@cockpit/llm";
-import type { GatewayNotify, WhatsAppAdapter, WhatsAppConnect, WhatsAppView } from "@cockpit/protocol";
+} from "@vidar/gateways";
+import type { SecretStore } from "@vidar/llm";
+import type { GatewayNotify, WhatsAppAdapter, WhatsAppConnect, WhatsAppView } from "@vidar/protocol";
 import QRCode from "qrcode";
 import {
   errorText,
@@ -171,8 +171,7 @@ export class WhatsAppChannel {
       ...(state?.state === "error" ? { error: state.error } : {}),
       ...(state?.state === "logged_out"
         ? {
-            error:
-              "WhatsApp unlinked cockpit (removed from Linked devices). Link again to get a new QR code.",
+            error: "WhatsApp unlinked Vidar (removed from Linked devices). Link again to get a new QR code.",
           }
         : {}),
       selfChat: adapter === "baileys" && !this.#config.owner,
@@ -229,7 +228,7 @@ export class WhatsAppChannel {
     } catch (error) {
       throw new RequestError(`The credential store refused the secrets: ${probe.redact(errorText(error))}`);
     }
-    // Leaving Baileys unlinks cockpit from the phone, so it does not stay among the linked devices.
+    // Leaving Baileys unlinks Vidar from the phone, so it does not stay among the linked devices.
     if (this.#config.adapter === "baileys") {
       await this.#link?.logout().catch(() => {});
       rmSync(this.#authDir, { recursive: true, force: true });
@@ -352,7 +351,7 @@ export class WhatsAppChannel {
     this.#deps.changed();
     if (state.state === "connected" && wasLinking) {
       this.#linking = false;
-      void this.gateway.send(`cockpit is linked to this WhatsApp.\n\n${helpText("WhatsApp")}`);
+      void this.gateway.send(`Vidar is linked to this WhatsApp.\n\n${helpText("WhatsApp")}`);
     }
   }
 
@@ -375,7 +374,7 @@ export class WhatsAppChannel {
       this.gateway.reset();
       this.#save();
       this.#deps.changed();
-      await this.gateway.send(`Paired with cockpit.\n\n${helpText("WhatsApp")}`);
+      await this.gateway.send(`Paired with Vidar.\n\n${helpText("WhatsApp")}`);
       return;
     }
     if (!this.#isOwner(message)) return;

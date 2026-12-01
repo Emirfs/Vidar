@@ -1,4 +1,4 @@
-import type { MemoryDraft, MemoryEntry, MemoryRoute } from "@cockpit/protocol";
+import type { MemoryDraft, MemoryEntry, MemoryRoute } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { t } from "./i18n.tsx";
 import { MemorySelection } from "./MemorySelection.tsx";
@@ -85,7 +85,7 @@ function Memory({ writable }: { writable: boolean }) {
       <h2 className="panel-title">{t("Private memory")}</h2>
       <p className="muted">
         {t(
-          "Save facts you want Cockpit to recall, with a source. Project entries are still private to your account.",
+          "Save facts you want Vidar to recall, with a source. Project entries are still private to your account.",
         )}{" "}
         {t("In a non-forwarded chat, use")} <code>/recall search words</code>{" "}
         {t("to include matching excerpts in that conversation.")}

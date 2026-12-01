@@ -4,7 +4,7 @@
  * reports each click, typed text and key as a step); the service keeps it per conversation and plays it
  * again, in the pane, for the owner or the agent (`ui_flows`).
  */
-import type { UiFlow, UiFlowStep } from "@cockpit/protocol";
+import type { UiFlow, UiFlowStep } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { msg, plural, t } from "./i18n.tsx";
 import { CloseIcon, PlayIcon, RecordIcon } from "./icons.tsx";
