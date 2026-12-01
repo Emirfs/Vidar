@@ -30,7 +30,6 @@ import {
   DocIcon,
   FieldIcon,
   InboxIcon,
-  Mark,
   MenuIcon,
   NotebookIcon,
   OperationsIcon,
@@ -39,6 +38,7 @@ import {
   SettingsIcon,
   SidebarIcon,
   SunMoonIcon,
+  Wordmark,
 } from "./icons.tsx";
 import { IconButton, Keys, keyLabel, matchesCombo } from "./keys.tsx";
 import {
@@ -1145,8 +1145,9 @@ function Shell() {
       <div className="shell" data-sidebar={sidebarOpen ? "open" : "closed"}>
         <header className="topbar">
           <div className="product">
-            <Mark size={22} />
-            <span className="product-name">Vidar</span>
+            <span className="product-name">
+              <Wordmark height={16} />
+            </span>
           </div>
           <button
             type="button"
@@ -1171,7 +1172,9 @@ function Shell() {
             >
               <SidebarIcon />
             </IconButton>
-            <span className="product-name sidebar-label">Vidar</span>
+            <span className="product-name sidebar-label">
+              <Wordmark height={15} />
+            </span>
           </div>
           <button
             type="button"

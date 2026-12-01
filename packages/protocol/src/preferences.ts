@@ -7,8 +7,8 @@ import { z } from "zod";
 
 /** auto: the palette's own accent. */
 export const ACCENTS = ["auto", "blue", "green", "violet", "orange", "rose", "graphite"] as const;
-/** The colours of every surface: neutral graphite, blue slate, true black, warm sand. */
-export const PALETTES = ["graphite", "slate", "black", "sand"] as const;
+/** The colours of every surface: Vidar's black and bone, neutral graphite, blue slate, true black, warm sand. */
+export const PALETTES = ["bone", "graphite", "slate", "black", "sand"] as const;
 /** The languages the app's own text comes in. */
 export const LANGUAGES = ["en", "tr"] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -53,7 +53,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   density: "comfortable",
   lineLength: "medium",
   accent: "auto",
-  palette: "graphite",
+  palette: "bone",
   uiFont: "geist",
   codeFont: "geist",
   shortcuts: {},

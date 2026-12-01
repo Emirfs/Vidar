@@ -12,6 +12,7 @@ import { isBusy } from "@vidar/protocol";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
+import { AsciiIntro } from "./AsciiIntro.tsx";
 import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
@@ -26,7 +27,6 @@ import {
   MoreIcon,
   NewTabIcon,
   SendIcon,
-  SparkIcon,
   SplitDownIcon,
   SplitRightIcon,
   TerminalIcon,
@@ -873,12 +873,8 @@ export function NewConversation() {
         </div>
       ) : (
         <div className="chat-welcome">
-          <h1>
-            <span className="greeting-mark" aria-hidden="true">
-              <SparkIcon />
-            </span>
-            {mode === "chat" ? greeting(workspace?.team.me.name) : t("What should the agent do?")}
-          </h1>
+          <AsciiIntro />
+          <h1>{mode === "chat" ? greeting(workspace?.team.me.name) : t("What should the agent do?")}</h1>
           <p className="muted">
             {mode === "chat"
               ? t("Ask a question, or choose a folder to work in. Without one, tools use your home folder.")

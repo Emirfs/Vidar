@@ -27,6 +27,7 @@ const ACCENT_LABEL: Record<(typeof ACCENTS)[number], string> = {
 const LABELS = {
   theme: { system: msg("Follow the system"), light: msg("Light"), dark: msg("Dark") },
   palette: {
+    bone: msg("Bone: black and bone, Vidar's colours"),
     graphite: msg("Graphite: neutral greys"),
     slate: msg("Slate: blue-grey with indigo"),
     black: msg("Black: true black, green accent"),

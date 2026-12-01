@@ -193,6 +193,37 @@
   --pill-neutral-ink: #d6d3cb;
 }
 
+/* Bone, the default (docs/brand): Vidar's black and bone, warm neutrals, one cool ink for live data. */
+:root[data-palette="bone"]:not([data-theme="dark"]) {
+  --paper-ground: #f2efe8;
+  --paper: #faf9f5;
+  --paper-raised: #ebe7de;
+  --paper-active: #e0dbd0;
+  --border: #e3dfd5;
+  --paper-rule: #eeebe4;
+  --control: #cdc7ba;
+  --text: #0a0a09;
+  --muted: #5f5b53;
+  --palette-signal: #2f5d8a;
+  --paper-pill-neutral-bg: #ebe7de;
+  --pill-neutral-ink: #3a3732;
+}
+:root[data-palette="bone"][data-theme="dark"] {
+  --paper-ground: #050505;
+  --paper: #0f0f0e;
+  --paper-raised: #191917;
+  --paper-active: #23221f;
+  --border: #1f1e1c;
+  --paper-rule: #151513;
+  --control: #3a3834;
+  --text: #f2efe8;
+  --muted: #a29d93;
+  --palette-signal: #a9c1d9;
+  --on-primary: #050505;
+  --paper-pill-neutral-bg: #1f1e1c;
+  --pill-neutral-ink: #d9d4ca;
+}
+
 /* Appearance (packages/protocol/src/preferences.ts): fixed choices mapped to tokens, never user CSS. */
 
 /*
@@ -6659,7 +6690,13 @@ h1 {
   transform: translateY(-50%);
 }
 
+.product-name svg {
+  display: block;
+}
+
 .product-name {
+  display: inline-flex;
+  align-items: center;
   font-family: var(--font-display);
   font-size: calc(19px * var(--text-scale));
   font-weight: 500;
@@ -6938,17 +6975,13 @@ h1 {
   line-height: 1.15;
 }
 
-.greeting-mark {
-  flex: none;
-  width: calc(32px * var(--text-scale));
-  height: calc(32px * var(--text-scale));
-  color: var(--clay);
-}
-
-.greeting-mark svg {
-  width: 100%;
-  height: 100%;
-  stroke-width: 1.2;
+/* The new conversation's opening picture (AsciiIntro.tsx): characters in the text colour, sized by script. */
+.ascii-intro {
+  display: block;
+  max-width: 100%;
+  margin-bottom: 6px;
+  color: var(--text);
+  pointer-events: none;
 }
 
 .chat-welcome p {
