@@ -1,120 +1,140 @@
 # Context economy and memory
 
-**Status:** draft (branch `feature/advanced-memory`, not merged until the whole system has settled).
+**Status:** built on branch `feature/advanced-memory` (worktree `C:\GitHub\kisisel\cockpit-memory`, from
+`main` at `2c6a3f0`); not merged until the whole system has settled. Protocol 47, schema v35.
 
-The owner pays for every token an agent reads, and long sessions get slow, forgetful and expensive. Today:
+The owner pays for every token an agent reads, and long sessions get slow, forgetful and expensive. Before
+this ADR:
 
-- every tool schema is sent on every call, whether the turn needs it or not;
-- the context notes are joined into the system prompt (`engine.ts`, `notesSection`), so each `notes`
-  write changes the prefix and throws away the provider's prompt cache;
-- compaction (`compaction.ts`) fires at 75 % of the window and writes a lossy summary: tool results are cut
-  to 2 000 characters and the raw text is gone;
-- nothing stops an agent from reading the same file twice, or a whole 2 000-line file to find one function;
-- `memory_items` (migration 19, FTS5) holds free-text facts with tags; recall is one keyword search, and
-  nothing is written unless the agent remembers to call `retain`.
+- every tool schema was sent on every call, whether the turn needed it or not;
+- the context notes were joined into the system prompt, so each `notes` write changed the prefix and threw
+  away the provider's prompt cache;
+- compaction fired at 75 % of the window and wrote a lossy summary: tool results were cut to 2 000
+  characters and the raw text was gone;
+- nothing stopped an agent from reading the same file twice, or a whole 1 000-line file to find one
+  function;
+- the agent's memory was a free-text list per user in `ui_state`, recalled by word overlap, written only
+  when the agent remembered to call `retain`.
 
 This ADR has two halves. **Context economy** (M0) makes each call cheaper without losing anything.
-**Memory** (M1–M3) makes what was learned survive the session. Both are enforced by the harness
-(`packages/harness`) for every agent (chats, runs, helpers, device agents, bots), not left to prompt rules
-the model may ignore.
+**Memory** (M1–M3) makes what was learned survive the session. Both live in the harness
+(`packages/harness`) and the service, for every agent (chats, runs, helpers, device agents, bots), not in
+prompt rules the model may ignore.
 
 ## 1. Measure first (M0a)
 
-Nothing is optimised before it is measured.
-
-- Each model call records a **token breakdown** next to the usage it already stores: system prompt, tool
-  schemas, notes, memory block, conversation history, tool results (per tool), cached vs. uncached.
-- Estimates use the same 4-characters-per-token rule as `compaction.ts`; the provider's real `input`,
-  `cacheRead`, `cacheWrite` stay the source of truth for the total.
-- The app shows the breakdown per turn and per session, so each later step is judged by numbers
-  (target: the same task, before and after).
+- Each model call of cockpit's engine carries a **token breakdown** on its `usage` event
+  (`breakdown.ts`, `ContextBreakdown`): system prompt, notes, tool schemas (and how many), user messages,
+  answers, tool results, and tool results per tool (the eight largest). Estimates use the 4-characters-per-
+  token rule of `compaction.ts`; the provider's `input`/`cacheRead`/`cacheWrite` stay the total.
+- Chats and runs keep the latest main-agent breakdown (`contextBreakdown` in `ChatSummary`/`RunSummary`);
+  the usage panel under the composer lists it, largest part first.
 
 ## 2. A smaller, stable prompt (M0b)
 
-- **Cache-friendly fixed prefix.** The order is: fixed instructions → tool schemas → project rules and
-  skills → conversation. Nothing that changes inside a session (notes, time of day, memory hits) lives in
-  the prefix. Provider cache breakpoints are set at the end of the prefix and at the last stable message.
-- **Notes leave the system prompt.** The notebook is sent as a small message right before the newest user
-  turn (or attached to it), so writing notes no longer invalidates the cache.
-- **Tools on demand.** Tools are grouped (files, shell, web, lsp, devices, field, cad, jira, agents,
-  memory…). A turn starts with the core group plus the groups its context implies (a device chat gets
-  devices; a CAD pane open gets cad; a bot gets its role's groups). A `tools` meta-tool lists the other
-  groups in one line each and loads a group's schemas when the agent asks; loaded groups stay for the
-  session so the prefix stays stable after the first load.
-- **Re-read guard.** The harness remembers which file ranges were read and their hash. Reading the same
-  unchanged range again returns "unchanged since call N" instead of the text; changed files are read again.
+- **Notes leave the system prompt.** The `notes` write call carries the text; the loop puts the notebook
+  back where the conversation loses that call: in the first message of a restored session, in a
+  compaction's summary message, and in a rewind's report. The system prompt now changes only when the
+  turn's profile, folder or loaded tool groups change.
+- **Tools on demand** (`tool-groups.ts`). The devices, field, Jira, agents, bot and peers tools are groups.
+  A session starts with its core tools (files, shell, web, LSP, plan, ask, helpers, skill, notes,
+  context_get, handover, memory) and the groups its context implies:
+  - plain chats and runs: none;
+  - a device's chat: devices, field, agents;
+  - a bot: bot, field, devices, agents.
+  `load_tools` lists the other groups in one line each and adds one for the rest of the session (with its
+  prompt rules); a call to a tool of a group not loaded yet loads that group first, and a restored session
+  loads every group its history used. Sessions without `toolGroups` (helpers, consultations, tests) load
+  everything, as before.
+- **Re-read guard** (`reread.ts`). A read, grep, glob, ast_grep, lsp, fetch or web_search call that returns
+  exactly what the same call returned earlier in the live context (400 characters or more) is answered
+  with a pointer to that earlier call. The guard forgets everything when the context loses results
+  (compaction, rewind, clear).
+- Prompt caching itself was already in the wire layer (Anthropic `cache_control` on the system prompt and
+  the newest user turn; OpenAI `prompt_cache_key`); these changes keep that prefix stable.
 
 ## 3. Lossless cleanup (M0c)
 
-Compaction no longer throws text away.
+- **Archive** (`archive.ts`, `context_archive`, migration 33). Whatever is shortened is first stored word
+  for word under an id; the shortened conversation names it `ctx:<id>` (or `ctx:<id>#<n>` for one tool
+  result). `context_get` brings it back, whole or filtered by a query. The service keeps the archive in the
+  database (`databaseArchive`), so it survives restarts; it is deleted with its chat.
+- **Old tool results first.** When the context passes 75 %, tool results over 1 500 characters before the
+  kept tail are archived behind a one-line stub (their first line). When that brings the prompt under
+  about half the window, nothing is summarised.
+- **Summaries keep what matters.** A summary's message names the archive id of the part it replaces, lists
+  the paths, commit hashes, issue keys, device ids and `ctx:` references the user and the agent wrote that
+  the summary does not mention (`missingTerms`), and quotes the user's own messages in that part word for
+  word (`userWords`, up to 6 000 characters), with the plan and notes after it.
+- **Rewind** archives the folded exploration and the report names it.
+- **Skeleton before body.** `read` returns the outline (first lines plus declarations with line numbers) for
+  files over 400 lines or 24 000 characters unless a range is asked for.
+- **Helpers.** A helper is told to answer in findings, well under 8 000 characters, reading outlines and
+  ranges; an answer over 8 000 characters reaches the main agent cut, with the whole of it archived.
 
-- **Archive, then shrink.** Before a part of the conversation is shortened, its raw text is stored in an
-  archive table under an id; the shortened message keeps a `ctx:<id>` reference. A `context_get` tool (or
-  `read ctx:<id>`) brings any part back verbatim.
-- **What is never shortened:** user messages, decisions, errors, file paths with line numbers, numbers and
-  ids, and the last exchanges inside the keep share.
-- **Term check.** After a summary is written, the harness checks that the paths, ids and identifiers found
-  in the original part appear in the summary or in an explicit "archived" list; missing ones are appended.
-- **Old tool results first.** Large tool results that later turns did not refer to are archived and
-  replaced with a one-line stub before any message is summarised.
-- **Skeleton before body.** Reading a large source file returns its outline first (the existing summary of
-  `files/read.ts`, extended to declarations with line ranges); the body is read by range.
-- **Helper rules.** A helper gets only its scope, a token budget and the tools it needs; its result must be
-  findings with paths, not logs. The harness truncates a helper answer over its budget into the archive.
+## 4. Batching and handover (M0d)
 
-## 4. Batching and stop points (M0d)
-
-- **Batch tools.** Read several files or ranges, grep several patterns, and run several read-only device
-  commands in one call, so one round trip replaces many.
-- **Stop points.** Before an expensive step (a large read, a helper, a long web fetch) the agent states the
-  scope and estimated cost; past a session budget the harness asks the user to continue, hand over, or
-  stop.
-- **Self handover.** When the context passes a threshold, the agent saves its notes and memory, writes a
-  short handover, opens a **new session itself** with that handover as the first message, and continues
-  there. The old session is archived and linked both ways; the user does not have to open a new chat or
-  retype anything.
+- **Batching.** The loop already runs consecutive read-tier calls of one model message together; the tool
+  rules now say so ("calls that do not depend on each other go in one message"), which gives batching
+  without new batch tools.
+- **Self handover** (`handover.ts`). Past 60 % of the window, a chat's agent is asked once (a `[cockpit]`
+  message after its tool results) to finish its step, save notes and memory, and call `handover` with a
+  handover for an agent that knows nothing. `ChatManager.handover` opens a new chat with the same owner,
+  folder, model, account and forwarding, titled "… (cont.)", whose first message is the handover plus the
+  notes; it starts working at once. The link is stored (`chat_links`, migration 34) and shown both ways
+  (`continuedIn`/`continuedFrom`, a note in the old chat, links in the thread). A bot's chat and a device's
+  chat stay one chat and get no handover tool; runs have none yet.
 
 ## 5. Memory cards (M1)
 
-Memory stays in cockpit's database (`memory_items` + FTS5), shareable with the team pool, not in a
-separate repository.
-
-- **Cards.** A memory item gets a kind (`fact`, `decision`, `preference`, `lesson`, `project`, `task`,
-  `log`), a scope (user, project, folder, device, bot), a source (session and message), a confidence and a
-  validity window. Project and task cards hold the living state of a piece of work.
-- **Fixed block.** A small pinned block (user preferences, the current project card) is sent every session
-  as one stable message after the prefix, within a budget.
-- **Three-step search.** `recall` returns titles and ids first (cheap), then the chosen cards, then their
-  sources only when asked. Filters: kind, scope, tags, time, project.
+- **Storage.** The agent's memory moved into `memory_items` (migration 19, FTS5), the memory page's store,
+  as decided: shareable with the team pool, one place for a person's notes and the agent's cards. The old
+  `ui_state` list moves there once, ids and times kept. `MemoryDraft` grew optional card fields: `kind`
+  (fact, decision, preference, lesson, project, task, log), `tags`, `pinned`, `confidence`, `uses`,
+  `supersededBy`, `distilled`, `createdAt`; ids may be `m-xxxxxxxx` as well as UUIDs.
+- **Fixed block.** A new conversation's first message starts with the pinned cards and the preferences
+  (pinned first, within 2 000 characters), once, so it is cached with the history.
+- **Three-step search.** `recall` lists matching cards by title with kind, tags and date (filters: `kind`,
+  `tag`, `since`); `get` reads chosen cards whole with their source session (and counts a use); the source
+  (`chat:<id>`, `run:<id>`) can be read with the agent tools. `retain` takes `kind`, `title`, `pinned` and
+  `replaces`; a replaced card is kept (superseded) out of recall.
 
 ## 6. Session-end distillation (M2)
 
-When a session ends, hands over, or idles long enough, a distillation pass reads it and writes cards
-(decisions, lessons, updated project/task state, a session log). The owner chooses the distillation model
-per user. Writing is fully automatic with no approval, but every write is visible on the memory page and
-can be undone.
+`Distiller` (`distill.ts`): ten minutes after a chat or a cockpit run on this computer goes idle (cancelled
+if it gets busy), one call reads what was said since the last distillation (at least 1 500 characters, at
+most the newest 40 000) and the user's existing cards, and returns at most eight cards as JSON, one of them a
+short log of the session. Cards are validated field by field; anything that looks like a secret is
+dropped; `replaces` only points at existing cards. They are written with `distilled: true` and the session
+as source. The model is the user's memory route (the setting the memory page already has) when set, else
+the conversation's own model and account. Bot and device chats are not distilled (they keep their own
+notebooks and lessons).
 
 ## 7. Learning, timeline and undo (M3)
 
-- Cards that are recalled and used gain weight; cards contradicted by a newer one are marked superseded,
-  not deleted.
-- A timeline shows what was learned, from which session, and what changed.
-- Every automatic write is an event that can be reverted from the timeline.
+- **Weight.** Each `get` counts a use; recall ranks equal matches by use, then by recency.
+- **Supersede, not delete.** A card that `replaces` another (by the agent or the distillation) leaves the
+  old one marked, visible, out of recall.
+- **Timeline and undo** (`memory_changes`, migration 35). Every creation, update, replacement and deletion
+  is logged with the card before and after it. `state.memoryChanges` holds the latest 40;
+  `memory_undo` puts the card back as it was before a change. Settings › Workspace › Agent memory shows the
+  cards with kind, pinned, distilled and replaced marks, and a "Recent changes" list with Undo.
 
 ## Settings
 
-Token budgets (session, helper, fixed memory block, notes, handover threshold) ship with efficient
-defaults and can be changed in Settings. The distillation model is a per-user setting.
+The budgets are constants with efficient defaults: compaction at 75 %, handover at 60 %, prune above 1 500
+characters, helper answers 8 000, fixed block 2 000, distillation after 10 minutes. **Not done yet:** making
+them editable in Settings. The distillation model is per user through the existing memory route.
 
-## Order of work
+## Order of work (as built)
 
-M0a → M0b → M0c → M0d → M1 → M2 → M3. Each step lands with its measurement from M0a. Work happens in the
-worktree `C:\GitHub\kisisel\cockpit-memory` on `feature/advanced-memory`, branched from `main` at
-`2c6a3f0`; it is merged only when the whole system has settled.
+M0a `3a458f3`, `55d87bb` · M0b `136f929`, `420c6a0`, `38c61c6` · M0c `be1cfce` · M0d `594af8b` ·
+M1 `014733e` · M2 `16cd92f` · M3 `8464f4e`.
 
 ## Open questions
 
-- Which providers support explicit cache breakpoints, and what the fallback is for the others.
-- Archive retention: how long `ctx:` parts are kept, and whether they count toward a user's storage.
-- How tool groups are chosen for bots whose job spans several groups.
+- Budgets in Settings (above), and a session cost budget that asks to continue, hand over or stop.
+- Handover for runs, and for bots and device agents (they would need their chat to move with them).
+- How long `context_archive` and `memory_changes` rows are kept.
+- Distilling a run handed to a worker, and project-scoped cards (`projectId`) from the session's folder.
 - Whether device notebooks (ADR 0021) become memory cards or stay separate documents linked to them.
