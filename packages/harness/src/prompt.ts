@@ -61,7 +61,7 @@ const FEATURE_RULES: Record<string, string> = {
   artifact:
     "- When you make something self-contained the user will look at, run or reuse (a page or small app, a chart, an SVG, a long document, a diagram), show it with the artifact tool instead of pasting it into your answer.",
   notes:
-    "- Keep what you must not lose in this session (the user's goal and preferences, decisions, key paths) in your notes with the notes tool. They are shown to you on every call and survive summaries; keep them short and current.",
+    "- Keep what you must not lose in this session (the user's goal and preferences, decisions, key paths) in your notes with the notes tool. They survive summaries and rewinds; keep them short and current.",
   rewind:
     "- After a long exploration (many searches or file reads), call rewind alone with a report of what you found: the exploration is replaced by the report, which frees context. Put everything you still need in the report.",
   memory:

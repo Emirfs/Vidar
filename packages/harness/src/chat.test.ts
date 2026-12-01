@@ -345,7 +345,7 @@ function profile(fields: Partial<AgentProfile>): AgentProfile {
 const userText = (message: Message | undefined) =>
   message?.role === "user" && typeof message.content === "string" ? message.content : "";
 
-test("a note written before a compaction stays in the system prompt and survives a restart", async () => {
+test("a note survives a compaction and a restart, outside the cached system prompt", async () => {
   const first = openChat([
     scriptedAnswer(toolCallBlock("notes", { action: "write", text: "Goal: ship F10." }, { id: "n1" })),
     // A prompt this large fills the default window past the threshold: the next call compacts first.
@@ -362,15 +362,17 @@ test("a note written before a compaction stays in the system prompt and survives
   expect(summary?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
   expect(first.store.events.some((event) => event.kind === "compacted")).toBe(true);
   expect(userText(after?.context.messages[0])).toContain("summarised");
-  expect(after?.context.systemPrompt).toContain("Your notes");
-  expect(after?.context.systemPrompt).toContain("Goal: ship F10.");
+  expect(after?.context.systemPrompt).not.toContain("Goal: ship F10.");
+  expect(userText(after?.context.messages[0])).toContain("Your notes as they are now:");
+  expect(userText(after?.context.messages[0])).toContain("Goal: ship F10.");
   await first.handle.stop();
 
   expect(notesFrom(first.store.history)).toBe("Goal: ship F10.");
   const second = openChat([scriptedAnswer("Yes.")], first.store.history);
   second.handle.send("Still the goal?");
   await second.store.idle(2);
-  expect(second.requests[0]?.context.systemPrompt).toContain("Goal: ship F10.");
+  expect(second.requests[0]?.context.systemPrompt).not.toContain("Goal: ship F10.");
+  expect(userText(second.requests[0]?.context.messages.at(-1))).toContain("Goal: ship F10.");
 });
 
 test("compact on request summarises everything before the latest message, and replay starts from it", async () => {

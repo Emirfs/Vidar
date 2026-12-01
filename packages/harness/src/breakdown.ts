@@ -8,7 +8,7 @@ import type { Context } from "@cockpit/llm";
 export interface ContextBreakdown {
   /** The system prompt without the notes. */
   system: number;
-  /** The context notes joined into the system prompt. */
+  /** A part of the system prompt the caller names (`notesChars`); 0 since notes left it (ADR 0028). */
   notes: number;
   /** Tool schemas: names, descriptions and parameters. */
   tools: number;

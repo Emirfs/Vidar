@@ -130,7 +130,7 @@ export interface AgentStart {
   memory?: MemoryAccess;
   /** Controls for every turn whose message brings none (a run's profile and approval mode). */
   controls?: TurnControls;
-  /** The agent's context notes as last stored (`notesFrom`): shown again in its system prompt. */
+  /** The agent's context notes as last stored (`notesFrom`): shown again with its next message. */
   notes?: string;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
   turns?: number;
@@ -267,10 +267,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   /** The turn's profile has handed over to its prewalk model already (or had no reason to). */
   let prewalked = false;
   let lastModel: string | undefined;
-  /** The main agent's context notes (`notes` tool), shown at the end of its system prompt. */
+  /**
+   * The main agent's context notes (`notes` tool). They stay out of the system prompt, which would lose its
+   * prompt cache on every write (ADR 0028): a write's own call carries them, and they are put back where
+   * the conversation loses that call (a restored session's first message, a compaction, a rewind).
+   */
   let notebookText = session.notes ?? "";
-  /** The main agent's system prompt for this turn, without its notes. */
-  let mainSystem = "";
+  if (notebookText !== "") notices.push(notesSection(notebookText).join("\n").trim());
   /** A report from the `rewind` tool, applied once the model message's calls are done. */
   let rewindReport: string | undefined;
   /** The advisor's failure was reported this turn already. */
@@ -575,11 +578,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         cacheWriteTokens: usage.cacheWrite,
         costUsd: usage.cost.total,
         costIsEstimate: answering?.kind === "oauth",
-        // Only the main agent's system prompt carries the notes (`showNotes`).
-        breakdown: contextBreakdown(
-          context,
-          agent === main && notebookText !== "" ? notesSection(notebookText).join("\n").length + 1 : 0,
-        ),
+        breakdown: contextBreakdown(context),
       });
     }
     if (message.stopReason === "error") {
@@ -636,7 +635,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       return "failed";
     }
     const plan = agent.name === undefined && todo.items().length > 0 ? renderTodo(todo.items()) : undefined;
-    agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan);
+    const notes = agent.name === undefined && notebookText !== "" ? notebookText : undefined;
+    agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan, notes);
     if (agent.name === undefined) sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
     emit({
       kind: "compacted",
@@ -807,7 +807,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // Only the main agent has the rewind tool; a helper's turn must not take its pending report.
       const folded = agent.name === undefined ? rewindReport : undefined;
       if (agent.name === undefined) rewindReport = undefined;
-      const rewound = folded === undefined ? undefined : rewoundMessages(agent.messages, folded);
+      const kept = folded === undefined ? undefined : [folded, ...notesSection(notebookText)].join("\n");
+      const rewound = kept === undefined ? undefined : rewoundMessages(agent.messages, kept);
       if (rewound !== undefined) {
         agent.messages = rewound.messages;
         // The exploration that filled the context is gone; a compaction it called for is not needed.
@@ -873,15 +874,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return answer;
   };
 
-  /** The notes go last in the system prompt, so the stable part before them stays in prompt caches. */
-  const showNotes = (): void => {
-    main.system = [mainSystem, ...notesSection(notebookText)].join("\n");
-  };
   const notebook: Notebook = {
     read: () => notebookText,
     write(text) {
       notebookText = text;
-      showNotes();
       sink.conversation?.({ kind: "notes", text });
     },
   };
@@ -935,7 +931,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     rewindReport = undefined;
     main.tools = allowed(mainTools);
     const tools = main.tools.map((tool) => tool.definition.name);
-    mainSystem = [
+    main.system = [
       consulting
         ? consultPrompt(cwd, startedAt, context)
         : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
@@ -947,7 +943,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ...(session.context ? ["", session.context] : []),
       ...profileSection(profile),
     ].join("\n");
-    showNotes();
   };
 
   /** Ends a turn: when it changed files, its checkpoint goes out so the user can undo them. */

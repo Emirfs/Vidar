@@ -112,6 +112,7 @@ export function compactedMessages(
   older: readonly Message[],
   kept: readonly Message[],
   plan: string | undefined,
+  notes?: string,
 ): Message[] {
   const lines = [
     "[The earlier part of this session was summarised to save context. Summary:]",
@@ -119,6 +120,7 @@ export function compactedMessages(
     summary.trim(),
   ];
   if (plan !== undefined) lines.push("", "Your plan (todo) as it is now:", plan);
+  if (notes !== undefined) lines.push("", "Your notes as they are now:", "<notes>", notes, "</notes>");
   if (!kept.some((message) => message.role === "user")) {
     // The user's request of this turn was summarised away; the agent needs it word for word.
     const request = older.findLast((message): message is UserMessage => message.role === "user");
