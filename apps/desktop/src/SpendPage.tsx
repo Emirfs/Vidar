@@ -5,6 +5,7 @@
  */
 import type { Budget, BudgetView, LedgerRow, LedgerSource, WorkspaceState } from "@cockpit/protocol";
 import { useEffect, useMemo, useState } from "react";
+import { locale, msg, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 import { folderLabel, formatTokens, useAction } from "./ui.tsx";
 
@@ -12,18 +13,18 @@ const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
 
 const GROUPS = {
-  source: "Engine",
-  model: "Model",
-  account: "Account",
-  folder: "Folder",
+  source: msg("Engine"),
+  model: msg("Model"),
+  account: msg("Account"),
+  folder: msg("Folder"),
 } as const;
 type Group = keyof typeof GROUPS;
 
 export const SOURCE_LABEL: Record<LedgerSource, string> = {
-  cockpit: "cockpit agent",
-  chat: "Chats",
-  memory: "Memory selection",
-  consult: "Consultations answered",
+  cockpit: msg("cockpit agent"),
+  chat: msg("Chats"),
+  memory: msg("Memory selection"),
+  consult: msg("Consultations answered"),
   "claude-code": "Claude Code",
   omp: "omp",
 };
@@ -53,14 +54,14 @@ function rowKey(row: LedgerRow, group: Group): string {
 function keyLabel(key: string, group: Group, workspace: WorkspaceState | undefined): string {
   switch (group) {
     case "source":
-      return SOURCE_LABEL[key as LedgerSource] ?? key;
+      return t(SOURCE_LABEL[key as LedgerSource] ?? key);
     case "model":
       return key;
     case "account":
-      if (!key) return "No account (other engines)";
-      return workspace?.accounts.find((a) => a.id === key)?.label ?? "Removed account";
+      if (!key) return t("No account (other engines)");
+      return workspace?.accounts.find((a) => a.id === key)?.label ?? t("Removed account");
     case "folder":
-      return key ? folderLabel(key, workspace?.homeDir) : "No folder (chats)";
+      return key ? folderLabel(key, workspace?.homeDir) : t("No folder (chats)");
   }
 }
 
@@ -106,26 +107,26 @@ function summarize(rows: readonly LedgerRow[], group: Group): Sum[] {
 export function budgetScopeLabel(budget: Budget, workspace: WorkspaceState | undefined): string {
   switch (budget.scope.kind) {
     case "total":
-      return "All spend";
+      return t("All spend");
     case "provider": {
       const { provider } = budget.scope;
       return workspace?.providers.find((p) => p.id === provider)?.name ?? provider;
     }
     case "account": {
       const { accountId } = budget.scope;
-      return workspace?.accounts.find((a) => a.id === accountId)?.label ?? "Removed account";
+      return workspace?.accounts.find((a) => a.id === accountId)?.label ?? t("Removed account");
     }
     case "user": {
       const { userId } = budget.scope;
-      return workspace?.team.users.find((u) => u.id === userId)?.name ?? "Removed person";
+      return workspace?.team.users.find((u) => u.id === userId)?.name ?? t("Removed person");
     }
   }
 }
 
 const ACTION_LABEL: Record<Budget["action"], string> = {
-  alert: "Only warn",
-  block: "Stop calls until midnight",
-  fallback: "Switch to another model",
+  alert: msg("Only warn"),
+  block: msg("Stop calls until midnight"),
+  fallback: msg("Switch to another model"),
 };
 
 function BudgetRow({ view }: { view: BudgetView }) {
@@ -137,10 +138,14 @@ function BudgetRow({ view }: { view: BudgetView }) {
       <div className="budget-main">
         <strong>{budgetScopeLabel(view.budget, workspace)}</strong>
         <span className="muted">
-          {money(view.spentUsd)} of {money(view.budget.dailyUsd)} today ·{" "}
-          {view.budget.action === "fallback"
-            ? `then ${view.budget.fallbackModel}`
-            : ACTION_LABEL[view.budget.action].toLowerCase()}
+          {t("{spent} of {limit} today · {action}", {
+            spent: money(view.spentUsd),
+            limit: money(view.budget.dailyUsd),
+            action:
+              view.budget.action === "fallback"
+                ? t("then {model}", { model: view.budget.fallbackModel ?? "" })
+                : t(ACTION_LABEL[view.budget.action]).toLocaleLowerCase(locale()),
+          })}
         </span>
       </div>
       <div className="budget-bar" aria-hidden="true">
@@ -148,7 +153,7 @@ function BudgetRow({ view }: { view: BudgetView }) {
       </div>
       {view.state !== "ok" && (
         <span className={view.state === "reached" ? "pill pill-negative" : "pill pill-warning"}>
-          {view.state === "reached" ? "Reached" : "Over 80%"}
+          {view.state === "reached" ? t("Reached") : t("Over 80%")}
         </span>
       )}
       <button
@@ -157,7 +162,7 @@ function BudgetRow({ view }: { view: BudgetView }) {
         disabled={remove.busy}
         onClick={() => void remove.trigger()}
       >
-        Remove
+        {t("Remove")}
       </button>
       {remove.error && <span className="inline-error">{remove.error}</span>}
     </li>
@@ -204,9 +209,9 @@ function BudgetForm() {
       }}
     >
       <label className="field">
-        <span className="field-label">Applies to</span>
+        <span className="field-label">{t("Applies to")}</span>
         <select value={scope} onChange={(event) => setScope(event.target.value)}>
-          <option value="total">All spend</option>
+          <option value="total">{t("All spend")}</option>
           {providers.map((p) => (
             <option key={p.id} value={`provider:${p.id}`}>
               {p.name}
@@ -214,18 +219,18 @@ function BudgetForm() {
           ))}
           {(workspace?.accounts ?? []).map((a) => (
             <option key={a.id} value={`account:${a.id}`}>
-              Account: {a.label}
+              {t("Account: {name}", { name: a.label })}
             </option>
           ))}
           {(workspace?.team.users ?? []).map((u) => (
             <option key={u.id} value={`user:${u.id}`}>
-              Person: {u.name}
+              {t("Person: {name}", { name: u.name })}
             </option>
           ))}
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Dollars per day</span>
+        <span className="field-label">{t("Dollars per day")}</span>
         <input
           type="number"
           min="0.01"
@@ -235,20 +240,20 @@ function BudgetForm() {
         />
       </label>
       <label className="field">
-        <span className="field-label">When it is used up</span>
+        <span className="field-label">{t("When it is used up")}</span>
         <select value={action} onChange={(event) => setAction(event.target.value as Budget["action"])}>
           {(Object.keys(ACTION_LABEL) as Budget["action"][]).map((a) => (
             <option key={a} value={a}>
-              {ACTION_LABEL[a]}
+              {t(ACTION_LABEL[a])}
             </option>
           ))}
         </select>
       </label>
       {action === "fallback" && (
         <label className="field">
-          <span className="field-label">Model to switch to</span>
+          <span className="field-label">{t("Model to switch to")}</span>
           <select value={fallback} onChange={(event) => setFallback(event.target.value)}>
-            <option value="">Pick a model</option>
+            <option value="">{t("Pick a model")}</option>
             {models.map((m) => (
               <option key={m.ref} value={m.ref}>
                 {m.name} ({m.provider})
@@ -258,7 +263,7 @@ function BudgetForm() {
         </label>
       )}
       <button type="submit" className="button button-primary" disabled={!valid || save.busy}>
-        Add budget
+        {t("Add budget")}
       </button>
       {save.error && <span className="inline-error">{save.error}</span>}
     </form>
@@ -297,17 +302,19 @@ export function SpendPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Spend</h1>
+          <h1>{t("Spend")}</h1>
           <p className="title-line">
-            {money(spendToday?.billedUsd ?? 0)} billed and ≈{money(spendToday?.estimatedUsd ?? 0)} estimated
-            today.
+            {t("{billed} billed and ≈{estimated} estimated today.", {
+              billed: money(spendToday?.billedUsd ?? 0),
+              estimated: money(spendToday?.estimatedUsd ?? 0),
+            })}
           </p>
         </div>
-        <div className="segmented" role="radiogroup" aria-label="Days shown">
+        <div className="segmented" role="radiogroup" aria-label={t("Days shown")}>
           {RANGES.map((r) => (
             <label key={r} className="segment">
               <input type="radio" name="spend-range" checked={range === r} onChange={() => setRange(r)} />
-              {r} days
+              {t("{count} days", { count: r })}
             </label>
           ))}
         </div>
@@ -316,18 +323,30 @@ export function SpendPage() {
       <section className="panel" aria-labelledby="days-title">
         <div className="panel-head">
           <h2 className="panel-title" id="days-title">
-            Last {range} days
+            {t("Last {range} days", { range })}
           </h2>
           <span className="panel-note">
-            {money(totals.billed)} billed · ≈{money(totals.estimated)} estimated
+            {t("{billed} billed · ≈{estimated} estimated", {
+              billed: money(totals.billed),
+              estimated: money(totals.estimated),
+            })}
           </span>
         </div>
-        <div className="spend-chart" role="img" aria-label={`Spend per day over the last ${range} days`}>
+        <div
+          className="spend-chart"
+          role="img"
+          aria-label={t("Spend per day over the last {range} days", { range })}
+        >
           {(report?.days ?? []).map((d, index, days) => (
             <div
               key={d.day}
               className="spend-day"
-              title={`${d.day}: ${money(d.billedUsd)} billed, ≈${money(d.estimatedUsd)} estimated, ${formatTokens(d.tokens)} tokens`}
+              title={t("{day}: {billed} billed, ≈{estimated} estimated, {tokens} tokens", {
+                day: d.day,
+                billed: money(d.billedUsd),
+                estimated: money(d.estimatedUsd),
+                tokens: formatTokens(d.tokens),
+              })}
             >
               <div className="spend-stack">
                 <span className="spend-estimated" style={{ height: `${(d.estimatedUsd / peak) * 100}%` }} />
@@ -340,41 +359,41 @@ export function SpendPage() {
           ))}
         </div>
         <p className="field-hint">
-          <span className="legend legend-billed" /> Billed: API-key calls, money spent.{" "}
-          <span className="legend legend-estimated" /> Estimated: what subscription calls and other engines'
-          logs would cost at API prices.
+          <span className="legend legend-billed" /> {t("Billed: API-key calls, money spent.")}{" "}
+          <span className="legend legend-estimated" />{" "}
+          {t("Estimated: what subscription calls and other engines' logs would cost at API prices.")}
         </p>
       </section>
 
       <section className="panel" aria-labelledby="breakdown-title">
         <div className="panel-head">
           <h2 className="panel-title" id="breakdown-title">
-            Breakdown
+            {t("Breakdown")}
           </h2>
-          <div className="segmented" role="radiogroup" aria-label="Group by">
+          <div className="segmented" role="radiogroup" aria-label={t("Group by")}>
             {(Object.keys(GROUPS) as Group[]).map((g) => (
               <label key={g} className="segment">
                 <input type="radio" name="spend-group" checked={group === g} onChange={() => setGroup(g)} />
-                {GROUPS[g]}
+                {t(GROUPS[g])}
               </label>
             ))}
           </div>
         </div>
         {sums.length === 0 ? (
-          <p className="muted empty-line">No model calls in these days.</p>
+          <p className="muted empty-line">{t("No model calls in these days.")}</p>
         ) : (
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard to scroll it.
-          <section className="table-scroll" aria-label="Spend by group" tabIndex={0}>
+          <section className="table-scroll" aria-label={t("Spend by group")} tabIndex={0}>
             <table className="ledger-table">
               <thead>
                 <tr>
-                  <th>{GROUPS[group]}</th>
-                  <th>Calls</th>
-                  <th>Input</th>
-                  <th>Output</th>
-                  <th>Cache</th>
-                  <th>Billed</th>
-                  <th>Estimated</th>
+                  <th>{t(GROUPS[group])}</th>
+                  <th>{t("Calls")}</th>
+                  <th>{t("Input")}</th>
+                  <th>{t("Output")}</th>
+                  <th>{t("Cache")}</th>
+                  <th>{t("Billed")}</th>
+                  <th>{t("Estimated")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -389,9 +408,9 @@ export function SpendPage() {
                     <td>
                       ≈{money(s.estimated)}
                       {s.unpriced > 0 && (
-                        <span className="muted" title="Calls to models without a known price">
+                        <span className="muted" title={t("Calls to models without a known price")}>
                           {" "}
-                          +{s.unpriced} unpriced
+                          {t("+{count} unpriced", { count: s.unpriced })}
                         </span>
                       )}
                     </td>
@@ -402,16 +421,21 @@ export function SpendPage() {
           </section>
         )}
         <p className="field-hint">
-          Claude Code and omp are read from their own session logs
-          {report?.importedAt ? `, last at ${new Date(report.importedAt).toLocaleTimeString()}` : ""}; runs
-          cockpit starts with them are counted there.
+          {t(
+            "Claude Code and omp are read from their own session logs{time}; runs cockpit starts with them are counted there.",
+            {
+              time: report?.importedAt
+                ? t(", last at {time}", { time: new Date(report.importedAt).toLocaleTimeString(locale()) })
+                : "",
+            },
+          )}
         </p>
       </section>
 
       <section className="panel" aria-labelledby="budgets-title">
         <div className="panel-head">
           <h2 className="panel-title" id="budgets-title">
-            Daily budgets
+            {t("Daily budgets")}
           </h2>
           <span className="pill">{budgets.length}</span>
         </div>
@@ -424,8 +448,9 @@ export function SpendPage() {
         )}
         <BudgetForm />
         <p className="field-hint">
-          Budgets count billed dollars of the local day. They warn from 80%; stopping and switching apply to
-          cockpit's own agent and chats. Claude Code and omp are only counted.
+          {t(
+            "Budgets count billed dollars of the local day. They warn from 80%; stopping and switching apply to cockpit's own agent and chats. Claude Code and omp are only counted.",
+          )}
         </p>
       </section>
     </div>

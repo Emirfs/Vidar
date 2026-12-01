@@ -11,6 +11,7 @@ import type { Llm } from "@cockpit/llm";
 import {
   type ApprovalDecision,
   type ChatControls,
+  type ChatImported,
   type ChatMessage,
   type ChatStatus,
   type ChatSummary,
@@ -50,7 +51,7 @@ export interface ChatListener {
  */
 export type ChatExtras = Pick<
   ChatStart,
-  "devices" | "peers" | "jira" | "context" | "memory" | "agents" | "bot" | "field"
+  "devices" | "peers" | "jira" | "context" | "memory" | "agents" | "bot" | "field" | "cad" | "ui"
 >;
 
 /**
@@ -107,6 +108,8 @@ export class ChatManager {
   readonly #sessions = new Map<string, ChatSession>();
   /** Prompt tokens of each chat's latest agent call since the service started: how full its context is. */
   readonly #contextTokens = new Map<string, number>();
+  /** Where a chat was imported from (ADR 0025); set by the service once its imports exist. */
+  importedOf: (chatId: string) => ChatImported | undefined = () => undefined;
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -438,22 +441,32 @@ export class ChatManager {
 
   /** The chat list; with `userId`, only that user's chats. */
   summaries(userId?: string): ChatSummary[] {
-    return this.db.listChats(LISTED_CHATS, userId).map((stored) => {
-      const session = this.#sessions.get(stored.id);
-      const row = session?.row ?? stored;
-      const contextTokens = this.#contextTokens.get(stored.id);
-      return {
-        ...row,
-        ...(contextTokens === undefined ? {} : { contextTokens }),
-        cwd: row.cwd ?? this.homeDir,
-        status: chatStatus(session?.status),
-        pendingApprovals: session ? [...session.pending.values()] : [],
-        pendingQuestions: session ? [...session.questions.values()] : [],
-        undoable: session ? [...session.undoable] : [],
-        helpers: session ? session.helpers.list() : [],
-        queued: session ? [...session.queue] : [],
-      };
-    });
+    return this.db.listChats(LISTED_CHATS, userId).map((stored) => this.#summary(stored));
+  }
+
+  /** One chat as the list shows it, also one older than the list keeps (an imported one, say). */
+  summary(chatId: string): ChatSummary | undefined {
+    const stored = this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId);
+    return stored ? this.#summary(stored) : undefined;
+  }
+
+  #summary(stored: ChatRow): ChatSummary {
+    const session = this.#sessions.get(stored.id);
+    const row = session?.row ?? stored;
+    const contextTokens = this.#contextTokens.get(stored.id);
+    const imported = this.importedOf(stored.id);
+    return {
+      ...row,
+      ...(contextTokens === undefined ? {} : { contextTokens }),
+      ...(imported ? { imported } : {}),
+      cwd: row.cwd ?? this.homeDir,
+      status: chatStatus(session?.status),
+      pendingApprovals: session ? [...session.pending.values()] : [],
+      pendingQuestions: session ? [...session.questions.values()] : [],
+      undoable: session ? [...session.undoable] : [],
+      helpers: session ? session.helpers.list() : [],
+      queued: session ? [...session.queue] : [],
+    };
   }
 
   /** Whether the chat is still there (not deleted). */
@@ -533,6 +546,8 @@ export class ChatManager {
         ...(extras.agents ? { agents: extras.agents } : {}),
         ...(extras.bot ? { bot: extras.bot } : {}),
         ...(extras.field ? { field: extras.field } : {}),
+        ...(extras.cad ? { cad: extras.cad } : {}),
+        ...(extras.ui ? { ui: extras.ui } : {}),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {

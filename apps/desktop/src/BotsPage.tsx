@@ -13,53 +13,54 @@ import {
   LiveThinking,
   useTimeline,
 } from "./DeviceAgentPanel.tsx";
+import { locale, msg, plural, t } from "./i18n.tsx";
 import { BotIcon } from "./icons.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
-import { timeAgo, useAction, useNow } from "./ui.tsx";
+import { PRIORITY_LABEL, TASK_STATUS_LABEL, timeAgo, useAction, useNow } from "./ui.tsx";
 
 const ROLE_LABEL: Record<BotRole, string> = {
-  lead: "Team lead",
-  technician: "Field technician",
-  infra: "Infrastructure",
-  engineer: "Firmware engineer",
-  field_ops: "Field operations",
-  custom: "Custom",
+  lead: msg("Team lead"),
+  technician: msg("Field technician"),
+  infra: msg("Infrastructure"),
+  engineer: msg("Firmware engineer"),
+  field_ops: msg("Field operations"),
+  custom: msg("Custom"),
 };
 
-const STATE_LABEL: Record<BotState, string> = {
-  off: "Off",
-  listening: "Listening",
-  thinking: "Thinking",
-  acting: "Acting",
-  waiting: "Waiting for you",
-  paused: "Paused",
-  slowed: "Slowed down",
+export const STATE_LABEL: Record<BotState, string> = {
+  off: msg("Off"),
+  listening: msg("Listening"),
+  thinking: msg("Thinking"),
+  acting: msg("Acting"),
+  waiting: msg("Waiting for you"),
+  paused: msg("Paused"),
+  slowed: msg("Slowed down"),
 };
 
-const TRIGGER_LABEL: Record<NonNullable<BotView["lastTrigger"]>, string> = {
-  event: "a board event",
-  goal: "its goal",
-  interval: "its check",
-  agent: "a message from an agent",
-  card: "a card",
-  phone: "your phone",
-  finding: "a health check",
-  schedule: "a routine",
+export const TRIGGER_LABEL: Record<NonNullable<BotView["lastTrigger"]>, string> = {
+  event: msg("a board event"),
+  goal: msg("its goal"),
+  interval: msg("its check"),
+  agent: msg("a message from an agent"),
+  card: msg("a card"),
+  phone: msg("your phone"),
+  finding: msg("a health check"),
+  schedule: msg("a routine"),
   github: "GitHub",
 };
 
 export function BotStateBadge({ bot }: { bot: BotView }) {
   const until = bot.slowedUntil
-    ? ` · until ${new Date(bot.slowedUntil).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`
+    ? ` · ${t("until {time}", { time: new Date(bot.slowedUntil).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) })}`
     : "";
   return (
     <span className="agent-state" data-state={bot.state}>
       <span className="agent-state-dot" aria-hidden="true" />
-      {STATE_LABEL[bot.state]}
+      {t(STATE_LABEL[bot.state])}
       {until}
-      {bot.pending > 0 ? ` · ${bot.pending} waiting` : ""}
+      {bot.pending > 0 ? ` · ${t("{count} waiting", { count: bot.pending })}` : ""}
     </span>
   );
 }
@@ -75,7 +76,7 @@ function useDefaultModel(models: readonly ModelView[]): string {
 function ModelSelect({
   value,
   onChange,
-  label = "Model",
+  label = t("Model"),
 }: {
   value: string;
   onChange: (model: string) => void;
@@ -86,7 +87,9 @@ function ModelSelect({
     <label className="field">
       <span className="field-label">{label}</span>
       <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {!models.some((m) => m.ref === value) && <option value={value}>{value || "Choose a model"}</option>}
+        {!models.some((m) => m.ref === value) && (
+          <option value={value}>{value || t("Choose a model")}</option>
+        )}
         {models.map((m) => (
           <option key={m.ref} value={m.ref}>
             {m.name} · {m.provider}
@@ -139,7 +142,7 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
   const hasTeam = bots.some((b) => b.handle === "lead");
   return (
     <section className="panel bots-add">
-      <ModelSelect value={chosen} onChange={setModel} label="Model for new bots" />
+      <ModelSelect value={chosen} onChange={setModel} label={t("Model for new bots")} />
       <div className="row-actions">
         {!hasTeam && (
           <button
@@ -148,18 +151,18 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
             disabled={team.busy || !chosen}
             onClick={() => void team.trigger()}
           >
-            Set up the field operations team
+            {t("Set up the field operations team")}
           </button>
         )}
         <button type="button" className="button button-secondary" onClick={() => setAdding((on) => !on)}>
-          {adding ? "Cancel" : "Add a bot"}
+          {adding ? t("Cancel") : t("Add a bot")}
         </button>
       </div>
       {!hasTeam && (
         <p className="field-hint">
-          A lead (@lead) and four specialists: field technician (@tech), infrastructure (@infra), firmware
-          engineer (@engineer) and field operations (@fieldops). They start off; turn each on when its job
-          reads right.
+          {t(
+            "A lead (@lead) and four specialists: field technician (@tech), infrastructure (@infra), firmware engineer (@engineer) and field operations (@fieldops). They start off; turn each on when its job reads right.",
+          )}
         </p>
       )}
       {adding && (
@@ -171,34 +174,34 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
           }}
         >
           <label className="field">
-            <span className="field-label">Name</span>
+            <span className="field-label">{t("Name")}</span>
             <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
           </label>
           <label className="field">
-            <span className="field-label">Handle</span>
+            <span className="field-label">{t("Handle")}</span>
             <input
               value={draft.handle}
-              placeholder="e.g. support"
+              placeholder={t("e.g. support")}
               onChange={(e) => setDraft({ ...draft, handle: e.target.value })}
             />
           </label>
           <label className="field">
-            <span className="field-label">Role</span>
+            <span className="field-label">{t("Role")}</span>
             <select
               value={draft.role}
               onChange={(e) => setDraft({ ...draft, role: e.target.value as BotRole })}
             >
               {(Object.keys(ROLE_LABEL) as BotRole[]).map((role) => (
                 <option key={role} value={role}>
-                  {ROLE_LABEL[role]}
+                  {t(ROLE_LABEL[role])}
                 </option>
               ))}
             </select>
           </label>
           <label className="field">
-            <span className="field-label">Lead</span>
+            <span className="field-label">{t("Lead")}</span>
             <select value={draft.leadId} onChange={(e) => setDraft({ ...draft, leadId: e.target.value })}>
-              <option value="">None</option>
+              <option value="">{t("None")}</option>
               {bots.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -207,11 +210,11 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
             </select>
           </label>
           <label className="field bots-form-wide">
-            <span className="field-label">Job</span>
+            <span className="field-label">{t("Job")}</span>
             <textarea
               rows={5}
               value={draft.job}
-              placeholder="What it owns, what it does on its own, when it must ask."
+              placeholder={t("What it owns, what it does on its own, when it must ask.")}
               onChange={(e) => setDraft({ ...draft, job: e.target.value })}
             />
           </label>
@@ -223,7 +226,7 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
                 create.busy || !draft.name.trim() || !draft.handle.trim() || !draft.job.trim() || !chosen
               }
             >
-              Add
+              {t("Add")}
             </button>
           </div>
         </form>
@@ -246,7 +249,7 @@ function BotList({ bots, selected }: { bots: readonly BotView[]; selected: strin
     return level;
   };
   return (
-    <ul className="bot-list" aria-label="Bots">
+    <ul className="bot-list" aria-label={t("Bots")}>
       {bots.map((bot) => (
         <li key={bot.id}>
           <button
@@ -263,7 +266,7 @@ function BotList({ bots, selected }: { bots: readonly BotView[]; selected: strin
               <span className="bot-list-name">{bot.name}</span>
               <span className="muted bot-list-meta">
                 @{bot.handle}
-                {bot.cards > 0 ? ` · ${bot.cards} card${bot.cards === 1 ? "" : "s"}` : ""}
+                {bot.cards > 0 ? ` · ${plural(bot.cards, "{count} card", "{count} cards")}` : ""}
               </span>
             </span>
             <BotStateBadge bot={bot} />
@@ -293,7 +296,7 @@ function BotControls({ bot }: { bot: BotView }) {
             disabled={set.busy}
             onChange={(event) => void set.trigger({ enabled: event.target.checked })}
           />
-          <span>Works on its own</span>
+          <span>{t("Works on its own")}</span>
         </label>
         <BotStateBadge bot={bot} />
         {bot.enabled && (
@@ -303,23 +306,26 @@ function BotControls({ bot }: { bot: BotView }) {
             disabled={set.busy}
             onClick={() => void set.trigger({ paused: !bot.paused })}
           >
-            {bot.paused ? "Resume" : "Pause"}
+            {bot.paused ? t("Resume") : t("Pause")}
           </button>
         )}
         {bot.lastWakeAt && bot.lastTrigger && (
           <span className="muted">
-            Last woke {timeAgo(bot.lastWakeAt, now)} for {TRIGGER_LABEL[bot.lastTrigger]}
+            {t("Last woke {ago} for {reason}", {
+              ago: timeAgo(bot.lastWakeAt, now),
+              reason: t(TRIGGER_LABEL[bot.lastTrigger]),
+            })}
           </span>
         )}
       </div>
       {!bot.enabled && (
         <p className="field-hint">
-          While it is off, cards handed to it wait; messages from you or other agents still reach it.
+          {t("While it is off, cards handed to it wait; messages from you or other agents still reach it.")}
         </p>
       )}
       {bot.goal && (
         <div className="agent-goal" data-state={bot.goalState}>
-          <span className="agent-goal-label">{bot.goalState === "done" ? "Goal done" : "Goal"}</span>
+          <span className="agent-goal-label">{bot.goalState === "done" ? t("Goal done") : t("Goal")}</span>
           <span className="agent-goal-text">{bot.goal}</span>
           {bot.goalSummary && <MarkdownText className="agent-goal-summary" text={bot.goalSummary} />}
           <button
@@ -328,7 +334,7 @@ function BotControls({ bot }: { bot: BotView }) {
             disabled={set.busy}
             onClick={() => void set.trigger({ goal: null })}
           >
-            Clear
+            {t("Clear")}
           </button>
         </div>
       )}
@@ -342,12 +348,12 @@ function BotControls({ bot }: { bot: BotView }) {
         <input
           type="text"
           value={goal}
-          placeholder={bot.goal ? "Give it a new goal…" : "Give it a goal it works on until done"}
-          aria-label="Goal"
+          placeholder={bot.goal ? t("Give it a new goal…") : t("Give it a goal it works on until done")}
+          aria-label={t("Goal")}
           onChange={(event) => setGoal(event.target.value)}
         />
         <button type="submit" className="button button-small" disabled={set.busy || !goal.trim()}>
-          Start
+          {t("Start")}
         </button>
       </form>
       {set.error && <p className="inline-error">{set.error}</p>}
@@ -402,19 +408,21 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       }}
     >
       <label className="field">
-        <span className="field-label">Name</span>
+        <span className="field-label">{t("Name")}</span>
         <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       </label>
       <label className="field">
-        <span className="field-label">Handle (@ from your phone and other agents)</span>
+        <span className="field-label">{t("Handle (@ from your phone and other agents)")}</span>
         <input value={form.handle} onChange={(e) => setForm({ ...form, handle: e.target.value })} />
       </label>
       <label className="field bots-form-wide">
-        <span className="field-label">Job: what it owns, what it does on its own, when it must ask</span>
+        <span className="field-label">
+          {t("Job: what it owns, what it does on its own, when it must ask")}
+        </span>
         <textarea rows={12} value={form.job} onChange={(e) => setForm({ ...form, job: e.target.value })} />
       </label>
       <label className="field bots-form-wide">
-        <span className="field-label">Also keep in mind</span>
+        <span className="field-label">{t("Also keep in mind")}</span>
         <textarea
           rows={3}
           value={form.instructions}
@@ -423,9 +431,9 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       </label>
       <ModelSelect value={form.model} onChange={(model) => setForm({ ...form, model, accountId: "" })} />
       <label className="field">
-        <span className="field-label">Account</span>
+        <span className="field-label">{t("Account")}</span>
         <select value={form.accountId} onChange={(e) => setForm({ ...form, accountId: e.target.value })}>
-          <option value="">Automatic</option>
+          <option value="">{t("Automatic")}</option>
           {accounts.map((a) => (
             <option key={a.id} value={a.id}>
               {a.label}
@@ -434,9 +442,9 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Lead</span>
+        <span className="field-label">{t("Lead")}</span>
         <select value={form.leadId} onChange={(e) => setForm({ ...form, leadId: e.target.value })}>
-          <option value="">None</option>
+          <option value="">{t("None")}</option>
           {bots
             .filter((b) => b.id !== bot.id)
             .map((b) => (
@@ -447,7 +455,7 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Look over its job every … minutes (empty: never)</span>
+        <span className="field-label">{t("Look over its job every … minutes (empty: never)")}</span>
         <input
           type="number"
           min={1}
@@ -457,16 +465,16 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
         />
       </label>
       <label className="field bots-form-wide">
-        <span className="field-label">Folder it works in</span>
+        <span className="field-label">{t("Folder it works in")}</span>
         <input value={form.workspace} onChange={(e) => setForm({ ...form, workspace: e.target.value })} />
       </label>
       <div className="row-actions bots-form-wide">
         <button type="submit" className="button button-primary" disabled={save.busy || !changed}>
-          Save
+          {t("Save")}
         </button>
         {changed && (
           <button type="button" className="button button-secondary" onClick={() => setForm(initial)}>
-            Discard
+            {t("Discard")}
           </button>
         )}
         {save.error && <span className="inline-error">{save.error}</span>}
@@ -482,7 +490,9 @@ function BotCards({ bot }: { bot: BotView }) {
   if (cards.length === 0)
     return (
       <p className="muted agent-quiet">
-        No cards. On the Board, hand a card to {bot.name} and move it to To do; it takes it from there.
+        {t("No cards. On the Board, hand a card to {name} and move it to To do; it takes it from there.", {
+          name: bot.name,
+        })}
       </p>
     );
   return (
@@ -495,10 +505,10 @@ function BotCards({ bot }: { bot: BotView }) {
             onClick={(event) => open({ page: "task", taskId: task.id }, event)}
           >
             <span className="bot-card-status" data-status={task.status}>
-              {task.status.replace("_", " ")}
+              {t(TASK_STATUS_LABEL[task.status])}
             </span>
             <span className="bot-card-title">{task.title}</span>
-            <span className="muted">{task.priority}</span>
+            <span className="muted">{t(PRIORITY_LABEL[task.priority])}</span>
           </button>
         </li>
       ))}
@@ -514,8 +524,9 @@ function BotLessons({ bot }: { bot: BotView }) {
   if (bot.lessons.length === 0)
     return (
       <p className="muted agent-quiet">
-        Nothing yet. When you correct it ("that is not important", "don't restart it, call me"), it writes the
-        rule down here and follows it from then on.
+        {t(
+          'Nothing yet. When you correct it ("that is not important", "don\'t restart it, call me"), it writes the rule down here and follows it from then on.',
+        )}
       </p>
     );
   return (
@@ -523,14 +534,14 @@ function BotLessons({ bot }: { bot: BotView }) {
       {bot.lessons.map((lesson) => (
         <li key={lesson.id}>
           <span>{lesson.text}</span>
-          <span className="muted">{new Date(lesson.at).toLocaleDateString()}</span>
+          <span className="muted">{new Date(lesson.at).toLocaleDateString(locale())}</span>
           <button
             type="button"
             className="link-button"
             disabled={remove.busy}
             onClick={() => void remove.trigger(lesson.id)}
           >
-            Forget
+            {t("Forget")}
           </button>
         </li>
       ))}
@@ -543,8 +554,10 @@ function BotRecipes({ bot }: { bot: BotView }) {
   if (bot.skills.length === 0)
     return (
       <p className="muted agent-quiet">
-        No recipes yet. When a job works, it saves the steps as a recipe in {bot.workspace} and follows it
-        next time.
+        {t(
+          "No recipes yet. When a job works, it saves the steps as a recipe in {folder} and follows it next time.",
+          { folder: bot.workspace },
+        )}
       </p>
     );
   return (
@@ -555,7 +568,9 @@ function BotRecipes({ bot }: { bot: BotView }) {
             <strong>{skill.name}</strong> {skill.description}
           </span>
           <span className="muted">
-            {skill.uses === 0 ? "not used yet" : `worked ${skill.successes} of ${skill.uses}`}
+            {skill.uses === 0
+              ? t("not used yet")
+              : t("worked {successes} of {uses}", { successes: skill.successes, uses: skill.uses })}
           </span>
         </li>
       ))}
@@ -579,12 +594,12 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
   );
   const lead = bots.find((b) => b.id === bot.leadId);
   const tabs: [BotTab, string][] = [
-    ["live", "Live"],
-    ["log", "Decision log"],
-    ["job", "Job"],
-    ["cards", bot.cards > 0 ? `Cards (${bot.cards})` : "Cards"],
-    ["taught", bot.lessons.length > 0 ? `Taught (${bot.lessons.length})` : "Taught"],
-    ["recipes", bot.skills.length > 0 ? `Recipes (${bot.skills.length})` : "Recipes"],
+    ["live", t("Live")],
+    ["log", t("Decision log")],
+    ["job", t("Job")],
+    ["cards", bot.cards > 0 ? t("Cards ({count})", { count: bot.cards }) : t("Cards")],
+    ["taught", bot.lessons.length > 0 ? t("Taught ({count})", { count: bot.lessons.length }) : t("Taught")],
+    ["recipes", bot.skills.length > 0 ? t("Recipes ({count})", { count: bot.skills.length }) : t("Recipes")],
   ];
   return (
     <section className="panel bot-detail" aria-label={bot.name}>
@@ -595,8 +610,8 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
         <div>
           <h2 className="panel-title">{bot.name}</h2>
           <p className="muted">
-            @{bot.handle} · {ROLE_LABEL[bot.role]}
-            {lead ? ` · reports to ${lead.name}` : ""}
+            @{bot.handle} · {t(ROLE_LABEL[bot.role])}
+            {lead ? ` · ${t("reports to {name}", { name: lead.name })}` : ""}
           </p>
         </div>
         <div className="row-actions">
@@ -606,7 +621,7 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
               className="button button-secondary button-small"
               onClick={(event) => open({ page: "chat", chatId: bot.chatId as string }, event)}
             >
-              Open its conversation
+              {t("Open its conversation")}
             </button>
           )}
           {confirming ? (
@@ -617,14 +632,14 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
                 disabled={remove.busy}
                 onClick={() => void remove.trigger()}
               >
-                Remove {bot.name}
+                {t("Remove {name}", { name: bot.name })}
               </button>
               <button
                 type="button"
                 className="button button-secondary button-small"
                 onClick={() => setConfirming(false)}
               >
-                Keep
+                {t("Keep")}
               </button>
             </>
           ) : (
@@ -633,7 +648,7 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
               className="button button-secondary button-small"
               onClick={() => setConfirming(true)}
             >
-              Remove
+              {t("Remove")}
             </button>
           )}
         </div>
@@ -651,7 +666,7 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       {tab === "live" && (
         <>
           <LiveThinking target={target} />
-          <span className="agent-section-label">Plan</span>
+          <span className="agent-section-label">{t("Plan")}</span>
           <AgentTodo items={items} />
         </>
       )}
@@ -673,15 +688,20 @@ export function BotsPage({ botId }: { botId: string | undefined }) {
     <div className="canvas-inner bots-page">
       <div className="title-row">
         <div>
-          <h1>Bots</h1>
+          <h1>{t("Bots")}</h1>
           <p className="title-line">
             {!workspace
               ? connection.state === "connected"
-                ? "Loading bots…"
-                : "Connect to the cockpit service to see your bots."
+                ? t("Loading bots…")
+                : t("Connect to the cockpit service to see your bots.")
               : bots.length === 0
-                ? "Teammates that hold a job and work in your place: hand them cards, write to them from your phone as @handle, and follow what they do here."
-                : `${bots.length} bot${bots.length === 1 ? "" : "s"}, ${bots.filter((b) => b.enabled).length} working on their own.`}
+                ? t(
+                    "Teammates that hold a job and work in your place: hand them cards, write to them from your phone as @handle, and follow what they do here.",
+                  )
+                : t("{bots}, {working} working on their own.", {
+                    bots: plural(bots.length, "{count} bot", "{count} bots"),
+                    working: bots.filter((b) => b.enabled).length,
+                  })}
           </p>
         </div>
       </div>

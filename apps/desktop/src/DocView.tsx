@@ -8,6 +8,7 @@ import type { Ack } from "@cockpit/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Components } from "react-markdown";
 import { resolveDocPath } from "./docPath.ts";
+import { locale, t } from "./i18n.tsx";
 import { MarkdownText, printMarkdown, useMarkdownComponents } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
@@ -42,7 +43,11 @@ function DocImage({ docPath, src, alt }: { docPath: string; src: string; alt: st
     };
   }, [request, docPath, src]);
   if (failed) return <span className="doc-missing">{alt || src}</span>;
-  return url ? <img src={url} alt={alt} /> : <span className="doc-missing">{alt || "Loading image…"}</span>;
+  return url ? (
+    <img src={url} alt={alt} />
+  ) : (
+    <span className="doc-missing">{alt || t("Loading image…")}</span>
+  );
 }
 
 export function DocPane({ path }: { path: string }) {
@@ -64,7 +69,7 @@ export function DocPane({ path }: { path: string }) {
       setError(undefined);
       // Same file, same time: keep the old object so nothing re-renders.
       setDoc((current) => (current?.path === next.path && current.mtime === next.mtime ? current : next));
-    } else setError(ack.error ?? "The document could not be read.");
+    } else setError(ack.error ?? t("The document could not be read."));
   }, [request, path]);
 
   useEffect(() => {
@@ -136,8 +141,9 @@ export function DocPane({ path }: { path: string }) {
         </span>
         {doc && (
           <span className="doc-time muted">
-            Changed{" "}
-            {new Date(doc.mtime).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+            {t("Changed {when}", {
+              when: new Date(doc.mtime).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }),
+            })}
           </span>
         )}
         <button
@@ -146,7 +152,7 @@ export function DocPane({ path }: { path: string }) {
           disabled={loading}
           onClick={() => void load()}
         >
-          {loading ? "Reading…" : "Reload"}
+          {loading ? t("Reading…") : t("Reload")}
         </button>
         <button
           type="button"
@@ -160,7 +166,7 @@ export function DocPane({ path }: { path: string }) {
               );
           }}
         >
-          Save as PDF
+          {t("Save as PDF")}
         </button>
       </div>
       {error && (
@@ -173,7 +179,7 @@ export function DocPane({ path }: { path: string }) {
           <MarkdownText text={doc.text} className="doc-markdown" components={components} headingIds />
         </article>
       ) : (
-        !error && <p className="muted doc-loading">Reading the document…</p>
+        !error && <p className="muted doc-loading">{t("Reading the document…")}</p>
       )}
     </div>
   );
@@ -203,7 +209,7 @@ export function OpenDocDialog({ onOpen, onClose }: { onOpen: (path: string) => v
       <button
         type="button"
         className="palette-backdrop"
-        aria-label="Close open document"
+        aria-label={t("Close open document")}
         tabIndex={-1}
         onClick={onClose}
       />
@@ -221,10 +227,10 @@ export function OpenDocDialog({ onOpen, onClose }: { onOpen: (path: string) => v
         }}
       >
         <h2 id="open-doc-title" className="dialog-title">
-          Open a Markdown file
+          {t("Open a Markdown file")}
         </h2>
         <label className="field">
-          <span className="field-label">Path</span>
+          <span className="field-label">{t("Path")}</span>
           <input
             ref={input}
             value={path}
@@ -243,10 +249,10 @@ export function OpenDocDialog({ onOpen, onClose }: { onOpen: (path: string) => v
             </span>
           )}
           <button type="button" className="button button-secondary" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button type="submit" className="button button-primary" disabled={!path.trim() || read.busy}>
-            {read.busy ? "Opening…" : "Open"}
+            {read.busy ? t("Opening…") : t("Open")}
           </button>
         </div>
       </form>

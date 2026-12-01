@@ -2,6 +2,8 @@
  * Settings › Workspace: how this workspace feels to use. Each section is its own component and panel, so
  * adding one is one line here.
  */
+
+import { t } from "./i18n.tsx";
 import { LayoutSettings } from "./LayoutSettings.tsx";
 import { MemorySettings } from "./MemorySettings.tsx";
 import { NotifySettings } from "./NotifySettings.tsx";
@@ -18,10 +20,11 @@ export function WorkspaceSettings() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Workspace</h1>
+          <h1>{t("Workspace")}</h1>
           <p className="title-line">
-            Saved prompts, saved layouts, agent profiles, the agent's memory, notifications and the status
-            bar.
+            {t(
+              "Saved prompts, saved layouts, agent profiles, the agent's memory, notifications and the status bar.",
+            )}
           </p>
         </div>
       </div>

@@ -440,6 +440,10 @@ _Avoid_: protocol note, decoder
 The Agents page: every agent at work as a card and what passes between them as arrows, with an inspector for live thinking, the decision log, the plan, the notebook and the cards.
 _Avoid_: agent map, graph view
 
+**Agents panel**:
+The panel beside a conversation's thread, inside the conversation's own pane, that follows the agents it works with: each chat, run, bot or device agent it exchanged agent messages with, with its live status and the latest steps of its thread. Related agents sit under one heading (a bot under its lead, an agent under the one that wrote to it). It opens when the agent writes to another agent; Hide folds it away and the agents button on the thread brings it back.
+_Avoid_: side chat, agent drawer, follow panel
+
 **Bot**:
 A named agent with a job that works in the user's place (ADR 0022): its own chat and folder, an `@handle`, a job description, woken by cards handed to it, the user's phone, other agents, its check and its goal. Runs in YOLO; its job says when it must ask.
 _Avoid_: assistant, agent (in UI text for bots), worker (that is a second PC)
@@ -531,3 +535,146 @@ _Avoid_: availability (in UI text), SLA
 **Decision log**:
 An agent's history grouped by what started each turn (a wake, a message): what it thought, each call with its result, what it said.
 _Avoid_: audit log, trace
+
+## CAD
+
+**Design**:
+A 3D part or assembly made in the CAD pane, by a person or the agent, kept with every saved revision. Private to its maker until shared with the team.
+_Avoid_: drawing (a drawing is a 2D sheet in SolidCraft), model file, CAD file
+
+**Design revision**:
+One saved state of a design (SolidCraft's design JSON), with who made it, a one-line summary and what it measures. Quick hand edits fold into one; each agent step is its own.
+_Avoid_: version (artifacts have versions), snapshot
+
+**CAD pane**:
+The editor that shows one design in SolidCraft, either inside a conversation's pane beside its thread (the design the agent touched last, which can be resized, enlarged or hidden) or as a pane of its own; it is the design's live session while it is open.
+_Avoid_: SolidCraft pane, viewer, CAD window
+
+**Live session**:
+The one place a design is being worked on: the CAD pane that holds it, or a headless session when no window does.
+_Avoid_: open file, workspace
+
+**Headless session**:
+SolidCraft's command-line program working on a design with no window, for the agent when no pane holds it; it saves each change as a revision like the pane.
+_Avoid_: background CAD, server render
+
+**Design comment**:
+A note pinned to a point of a design (a body, a face, a point and its normal; on a circuit board, a part, pin, trace or the board, which the pin follows), a thread that stays open until someone or the agent resolves it. Shown on the model as a pin.
+_Avoid_: annotation, markup, SolidCraft note (a note SolidCraft keeps inside the design)
+
+**Fix request**:
+Sending a design's open comments (or one) to its chat, so the agent changes those places and resolves them.
+_Avoid_: issue, ticket
+
+**Design card**:
+What recall finds for a design: its name, description, sizes, volumes, parameters, features and open comments, written from its latest revision. A circuit board's card has its size, parts with values, footprints and part numbers, nets and problems instead.
+_Avoid_: summary, metadata
+
+## Circuit boards
+
+**Circuit board** (board):
+A design of kind `board`: a schematic and a printed circuit board made in the board pane, by a person or the agent, kept with every revision like any design. Its revisions hold a board source.
+_Avoid_: PCB file, KiCad project (KiCad files are exported from it), Board (the task board)
+
+**Board source**:
+A board's revision as data: the board's props and a list of tscircuit elements in JSON (parts, traces, nets, holes). Never code.
+_Avoid_: TSX, netlist (a netlist is what the source compiles to)
+
+**Board operation**:
+One change to a board's source (add, set, remove, connect, move, board), the only way a board changes, for the pane and the agent alike. A list that does not apply or does not compile is refused whole.
+_Avoid_: patch, command (SolidCraft's commands are something else)
+
+**Board pane**:
+The pane that shows one circuit board as its schematic, its layout and in 3D, and sends hand edits as board operations. Beside a conversation like the CAD pane.
+_Avoid_: PCB viewer, KiCanvas
+
+**Reference** (of a part):
+A part's name on the board, its kind's letter and a number (R1, C2, U1, D1), which pin selectors (`.R1 > .pin1`) and operations use.
+_Avoid_: designator, id
+
+**Net**:
+A set of pins that are connected, named (`GND`, `V5`) when a connection names it, otherwise `Net1`, `Net2`.
+_Avoid_: signal, wire
+
+**Parts library**:
+The real parts boards use, kept on this computer: each with its footprint, pin names, photo, 3D model and datasheet, brought in from JLCPCB/LCSC, Mouser, DigiKey or KiCad, or made by hand. A board names a part by its id and gets the rest when it compiles.
+_Avoid_: component database, BOM (a BOM is what a board needs to be built)
+
+**Simulation setup**:
+What a board is simulated with: an analysis (operating point, DC sweep, AC, transient), the supplies put on its nets (a net and its volts, since connectors are invisible to SPICE), a signal, and which switches are pressed.
+_Avoid_: test bench, stimulus file
+
+**Probe**:
+A net's voltage or a part's current picked to be plotted in a simulation's chart.
+_Avoid_: meter, scope channel
+
+**Flow view**:
+A simulation drawn on the board's layout: copper coloured by voltage, current running along the traces, volts and milliamps labelled.
+_Avoid_: animation, heat map
+
+**Board files**:
+What a board is made from: Gerber and drill files (zipped), the bill of materials and the pick-and-place list (CSV in JLCPCB's columns), a KiCad project, STEP or GLB, written to `Boards/<name>`.
+_Avoid_: fabrication package, outputs
+
+**DRC / ERC**:
+Design rule checks (copper, clearances, placement, routing) and electrical rule checks (how the circuit is wired: an LED without a resistor, a reversed polarized capacitor, a supply shorted to ground); each board problem says which.
+
+## UI preview
+
+**Preview pane**:
+A web interface being worked on (a dev server, any address), shown beside a conversation through the preview proxy, where the owner uses it, pins changes and watches the agent work on it (ADR 0026).
+_Avoid_: browser pane, live view, iframe
+
+**Preview proxy**:
+The service's loopback server for one previewed origin: it forwards everything to that origin and adds the bridge to its pages.
+_Avoid_: tunnel, dev proxy
+
+**Bridge**:
+The small script the preview proxy adds to each page, which picks elements, draws pins and carries the pane's calls into the page.
+_Avoid_: injector, content script
+
+**UI pin**:
+A note pinned to an element of a previewed page (by its selector), saying what should change there, numbered per conversation. Send to the agent sends the open ones to the conversation; the agent resolves each with what it did.
+_Avoid_: annotation, design comment (those are pinned to a CAD design)
+
+**Headless preview**:
+A conversation's page open in the service's own headless Edge or Chrome, where the agent's `ui_*` calls run while no preview pane holds the page; a pane that opens takes it over.
+_Avoid_: background browser, hidden pane
+
+**Dev server**:
+A project's `package.json` script (dev, start, serve…) that cockpit runs in a conversation's folder so its page can be previewed, kept running while the service runs; its address is read from what it prints.
+_Avoid_: watcher, local server
+
+**Live view**:
+The preview pane on a device that cannot reach the preview proxy (the phone): pictures of the page as it runs in the service's headless browser, where a tap is a click and typed text goes into the page.
+_Avoid_: stream, remote desktop, mirror
+
+**Tweak**:
+Trying a change on a picked element in the preview (its text, colours, sizes, spaces) before pinning it; the pin carries the tried values as the change wanted.
+_Avoid_: live edit, devtools, inspector
+
+**Agent cursor**:
+The pointer the bridge draws in a previewed page, which moves to each element the agent touches with the step's label beside it, so the owner can watch the agent work.
+_Avoid_: ghost cursor, mouse
+
+## App
+
+**Language**:
+The language of cockpit's own text, English or Turkish, one of the user's preferences. What the service or a model writes stays as written.
+_Avoid_: locale (the format for dates and numbers that follows from it), translation
+
+**Place**:
+A page reached from the sidebar or Ctrl+K (Inbox, Board, Designs, Bots…), with a name, a one-line hint and a short description in `places.ts`.
+_Avoid_: section, screen, module
+
+**Imported chat**:
+A chat brought in from Claude's data export (ADR 0025), with its messages at Claude's dates; it is the importer's own and goes on in cockpit like any chat.
+_Avoid_: archive, synced chat, Claude chat (a chat with a Claude model made in cockpit)
+
+**Claude export**:
+The zip claude.ai e-mails from Settings › Privacy › Export data: `conversations.json`, `projects.json`, `users.json`. The only source of Claude Desktop's history, which lives on Anthropic's servers.
+_Avoid_: backup, dump
+
+**Page intro**:
+The short description at the top of a place saying what it is for, folded away with "Got it" and brought back with the ⓘ button in the pane header.
+_Avoid_: help, tooltip (the one-line hint on a sidebar item), onboarding

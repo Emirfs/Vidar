@@ -11,6 +11,7 @@ import {
   type TodoItem,
 } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ChatAgents } from "./AgentFollow.tsx";
 import {
   ArtifactCard,
   type ArtifactEvent,
@@ -19,11 +20,14 @@ import {
   useArtifactAutoOpen,
   useShownArtifact,
 } from "./Artifacts.tsx";
+import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer } from "./Composer.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
+import { msg, plural, t } from "./i18n.tsx";
 import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
+import { ChatPreview } from "./PreviewPane.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { FolderChip } from "./UsageMeter.tsx";
@@ -46,8 +50,9 @@ const atRest = (host: CardHost): boolean =>
   host.kind === "run" ? !isBusy(host.run.status) : host.chat.status === "idle";
 
 /** Why an expired card shows no buttons, in its tooltip. */
-const EXPIRED_TITLE =
-  "The agent was restarted before this was answered, so it no longer waits for it. Send a message to go on.";
+const EXPIRED_TITLE = msg(
+  "The agent was restarted before this was answered, so it no longer waits for it. Send a message to go on.",
+);
 
 export function toolInputLine(input: unknown): string {
   if (input && typeof input === "object") {
@@ -70,10 +75,10 @@ function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_r
         <span className="tool-name">{call.name}</span>
         <code className="tool-input">{toolInputLine(call.input)}</code>
         <span className="tool-state" data-ok={result ? result.ok : undefined}>
-          {result ? (result.ok ? "done" : "failed") : "running"}
+          {result ? (result.ok ? t("done") : t("failed")) : t("running")}
         </span>
       </summary>
-      <pre className="tool-output">{result?.output || "No output yet."}</pre>
+      <pre className="tool-output">{result?.output || t("No output yet.")}</pre>
     </details>
   );
 }
@@ -84,10 +89,10 @@ function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_r
  */
 function ExpiredCard({ kind, text }: { kind: string; text: string }) {
   return (
-    <div className="expired-card" title={EXPIRED_TITLE}>
+    <div className="expired-card" title={t(EXPIRED_TITLE)}>
       <strong>{kind}</strong>
       <span className="expired-text">{text.split("\n", 1)[0]}</span>
-      <span className="expired-tag">Expired</span>
+      <span className="expired-tag">{t("Expired")}</span>
     </div>
   );
 }
@@ -113,7 +118,7 @@ function ApprovalCard({
 }) {
   const listed = summaryOf(host).pendingApprovals.some((p) => p.approvalId === approval.approvalId);
   const expired = !listed && !resolution && isExpired(host, index, approval.approvalId);
-  if (expired) return <ExpiredCard kind="Approval" text={`${approval.tool} · ${approval.summary}`} />;
+  if (expired) return <ExpiredCard kind={t("Approval")} text={`${approval.tool} · ${approval.summary}`} />;
   const pending = listed || !resolution;
   const answer = (allow: boolean): Request =>
     host.kind === "run"
@@ -122,7 +127,7 @@ function ApprovalCard({
   return (
     <div className="approval-card" data-pending={pending ? "true" : undefined}>
       <div className="approval-head">
-        <strong>{pending ? "Allow this?" : "Approval"}</strong>
+        <strong>{pending ? t("Allow this?") : t("Approval")}</strong>
         <span className="muted">{approval.tool}</span>
         {approval.agent && <span className="agent-tag">{approval.agent}</span>}
       </div>
@@ -130,7 +135,7 @@ function ApprovalCard({
       {pending ? (
         <ApprovalButtons answer={answer} />
       ) : (
-        <span className="muted">{resolution?.allowed ? "Allowed" : "Denied"}</span>
+        <span className="muted">{resolution?.allowed ? t("Allowed") : t("Denied")}</span>
       )}
     </div>
   );
@@ -138,9 +143,9 @@ function ApprovalCard({
 
 const PLAN_MARK: Record<TodoItem["status"], string> = { pending: "○", in_progress: "◐", done: "●" };
 const PLAN_LABEL: Record<TodoItem["status"], string> = {
-  pending: "Not started",
-  in_progress: "In progress",
-  done: "Done",
+  pending: msg("Not started"),
+  in_progress: msg("In progress"),
+  done: msg("Done"),
 };
 
 /** The agent's latest plan, pinned above the thread; collapsible so it never hides the conversation. */
@@ -149,16 +154,14 @@ export function Plan({ items }: { items: readonly TodoItem[] }) {
   return (
     <details className="plan" open>
       <summary>
-        <strong>Plan</strong>
-        <span className="muted">
-          {done} of {items.length} done
-        </span>
+        <strong>{t("Plan")}</strong>
+        <span className="muted">{t("{done} of {total} done", { done, total: items.length })}</span>
       </summary>
       <ol className="plan-list">
         {items.map((item, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a plan step is identified by its position.
           <li key={index} className="plan-item" data-status={item.status}>
-            <span className="plan-mark" role="img" aria-label={PLAN_LABEL[item.status]}>
+            <span className="plan-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
               {PLAN_MARK[item.status]}
             </span>
             <span>{item.text}</span>
@@ -192,12 +195,12 @@ function QuestionCard({
   );
   const listed = summaryOf(host).pendingQuestions.some((p) => p.questionId === questionId);
   if (!listed && !answer && isExpired(host, index, questionId))
-    return <ExpiredCard kind="Question" text={question.question} />;
+    return <ExpiredCard kind={t("Question")} text={question.question} />;
   const pending = listed || !answer;
   return (
     <div className="approval-card question-card" data-pending={pending ? "true" : undefined}>
       <div className="approval-head">
-        <strong>{pending ? "The agent asks" : "Question"}</strong>
+        <strong>{pending ? t("The agent asks") : t("Question")}</strong>
       </div>
       <p className="question-text">{question.question}</p>
       {pending ? (
@@ -227,8 +230,10 @@ function QuestionCard({
             >
               <input
                 value={text}
-                placeholder={question.options.length > 0 ? "Or answer in your own words" : "Your answer"}
-                aria-label="Your answer"
+                placeholder={
+                  question.options.length > 0 ? t("Or answer in your own words") : t("Your answer")
+                }
+                aria-label={t("Your answer")}
                 onChange={(event) => setText(event.target.value)}
               />
               <button
@@ -236,7 +241,7 @@ function QuestionCard({
                 className="button button-primary button-small"
                 disabled={!text.trim() || reply.busy}
               >
-                Answer
+                {t("Answer")}
               </button>
             </form>
           )}
@@ -248,7 +253,9 @@ function QuestionCard({
         </>
       ) : (
         <span className="muted">
-          {answer?.answer !== undefined ? `Answered: ${answer.answer}` : "Not answered: the turn was stopped"}
+          {answer?.answer !== undefined
+            ? t("Answered: {answer}", { answer: answer.answer })
+            : t("Not answered: the turn was stopped")}
         </span>
       )}
     </div>
@@ -256,9 +263,9 @@ function QuestionCard({
 }
 
 const CHANGE_LABEL: Record<Of<"checkpoint">["files"][number]["change"], string> = {
-  added: "added",
-  modified: "changed",
-  deleted: "deleted",
+  added: msg("added"),
+  modified: msg("changed"),
+  deleted: msg("deleted"),
 };
 
 /** The files one turn changed, with the way back: undo puts them as they were before the turn. */
@@ -290,20 +297,21 @@ function CheckpointCard({
   const undoable = summaryOf(host).undoable.includes(checkpointId);
   const idle = atRest(host);
   const count = checkpoint.files.length;
-  const label = laterKept > 0 ? "Undo changes of this turn and later ones" : "Undo changes of this turn";
+  const label =
+    laterKept > 0 ? t("Undo changes of this turn and later ones") : t("Undo changes of this turn");
   return (
     <div className="checkpoint-card" data-undone={undone ? "true" : undefined}>
       <div className="checkpoint-head">
         <strong>
-          {undone ? "Undone: " : ""}
-          {count === 1 ? "1 file" : `${count} files`} changed in this turn
+          {undone ? t("Undone: ") : ""}
+          {plural(count, "{count} file changed in this turn", "{count} files changed in this turn")}
         </strong>
         {!undone && undoable && !confirming && (
           <button
             type="button"
             className="button button-secondary button-small"
             disabled={!idle}
-            title={idle ? undefined : "Possible once the agent finishes its turn"}
+            title={idle ? undefined : t("Possible once the agent finishes its turn")}
             onClick={() => setConfirming(true)}
           >
             {label}
@@ -314,7 +322,7 @@ function CheckpointCard({
         {checkpoint.files.map((file) => (
           <li key={file.path}>
             <span className="checkpoint-change" data-change={file.change}>
-              {CHANGE_LABEL[file.change]}
+              {t(CHANGE_LABEL[file.change])}
             </span>
             <code className="checkpoint-path">{file.path}</code>
           </li>
@@ -323,9 +331,13 @@ function CheckpointCard({
       {confirming && !undone && (
         <div className="approval-actions">
           <span>
-            Put{" "}
-            {laterKept > 0 ? "these and the later turns' files" : count === 1 ? "this file" : "these files"}{" "}
-            back as they were before this turn? Edits made since are lost.
+            {laterKept > 0
+              ? t(
+                  "Put these and the later turns' files back as they were before this turn? Edits made since are lost.",
+                )
+              : count === 1
+                ? t("Put this file back as it was before this turn? Edits made since are lost.")
+                : t("Put these files back as they were before this turn? Edits made since are lost.")}
           </span>
           <button
             type="button"
@@ -333,7 +345,7 @@ function CheckpointCard({
             disabled={undo.busy || !idle}
             onClick={() => undo.trigger()}
           >
-            Undo
+            {t("Undo")}
           </button>
           <button
             type="button"
@@ -341,12 +353,14 @@ function CheckpointCard({
             disabled={undo.busy}
             onClick={() => setConfirming(false)}
           >
-            Cancel
+            {t("Cancel")}
           </button>
         </div>
       )}
       {!undone && !undoable && (
-        <span className="muted">These changes can no longer be undone: the agent has restarted since.</span>
+        <span className="muted">
+          {t("These changes can no longer be undone: the agent has restarted since.")}
+        </span>
       )}
       {undo.error && (
         <span className="inline-error" role="alert">
@@ -422,14 +436,14 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
 /** Events shown as a card of their own; the others only update one (results, answers, undos) or show elsewhere. */
 /** What woke a device agent, as its thread says it. */
 const WAKE_LABEL: Record<Of<"wake">["trigger"], string> = {
-  event: "Board event",
-  goal: "Goal step",
-  interval: "Periodic check",
-  agent: "Message from an agent",
-  card: "Card handed over",
-  phone: "Message from your phone",
-  finding: "Health check found something",
-  schedule: "Routine",
+  event: msg("Board event"),
+  goal: msg("Goal step"),
+  interval: msg("Periodic check"),
+  agent: msg("Message from an agent"),
+  card: msg("Card handed over"),
+  phone: msg("Message from your phone"),
+  finding: msg("Health check found something"),
+  schedule: msg("Routine"),
   github: "GitHub",
 };
 
@@ -442,15 +456,16 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   compacted: true,
   advice: true,
   artifact: true,
+  design: true,
   thinking: true,
   wake: true,
   agent_message: true,
 };
 
 const ADVICE_LABEL: Record<Of<"advice">["level"], string> = {
-  nit: "Nit",
-  concern: "Concern",
-  blocker: "Blocker",
+  nit: msg("Nit"),
+  concern: msg("Concern"),
+  blocker: msg("Blocker"),
 };
 
 /** The advisor's finding: its level, its text, and the tool call it is about when the timeline has it. */
@@ -463,11 +478,11 @@ function AdviceCard({ advice, call }: { advice: Of<"advice">; call?: Of<"tool_ca
     >
       <div className="advice-head">
         {advice.agent && <span className="agent-tag">{advice.agent}</span>}
-        <strong className="advice-level">{ADVICE_LABEL[advice.level]}</strong>
-        <span className="advice-from">Advisor</span>
+        <strong className="advice-level">{t(ADVICE_LABEL[advice.level])}</strong>
+        <span className="advice-from">{t("Advisor")}</span>
         {call && (
           <span className="advice-call">
-            on <code>{call.name}</code> <code className="tool-input">{toolInputLine(call.input)}</code>
+            {t("on")} <code>{call.name}</code> <code className="tool-input">{toolInputLine(call.input)}</code>
           </span>
         )}
       </div>
@@ -488,7 +503,10 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
     case "thinking":
       return (
         <details className="thread-thinking">
-          <summary>Thought{event.agent ? ` (${event.agent})` : ""}</summary>
+          <summary>
+            {t("Thought")}
+            {event.agent ? ` (${event.agent})` : ""}
+          </summary>
           <p>{event.text}</p>
         </details>
       );
@@ -496,7 +514,7 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
       return (
         <div className="thread-wake" data-trigger={event.trigger}>
           <span className="log-trigger" data-trigger={event.trigger}>
-            {WAKE_LABEL[event.trigger]}
+            {t(WAKE_LABEL[event.trigger])}
           </span>
           <span className="thread-wake-text">{event.text}</span>
         </div>
@@ -505,12 +523,16 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
       return (
         <div className="thread-agent-message" data-direction={event.direction}>
           <span className="thread-agent-peer">
-            {event.direction === "out" ? `To ${event.peer.title}` : `From ${event.peer.title}`}
-            {event.wait && event.direction === "out" ? " · waits for the answer" : ""}
+            {event.direction === "out"
+              ? t("To {name}", { name: event.peer.title })
+              : t("From {name}", { name: event.peer.title })}
+            {event.wait && event.direction === "out" ? ` · ${t("waits for the answer")}` : ""}
           </span>
           <MarkdownText text={event.text} />
         </div>
       );
+    case "design":
+      return <DesignCard event={event} />;
     case "artifact":
       return (
         <ArtifactCard
@@ -554,8 +576,18 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
           <span>
             {event.agent ? `${event.agent}: ` : ""}
             {event.cleared
-              ? "Context cleared: the agent starts fresh from here and no longer reads the messages above"
-              : `${event.messages} earlier messages summarised to free context${event.requested ? ", as you asked" : ""}`}
+              ? t("Context cleared: the agent starts fresh from here and no longer reads the messages above")
+              : event.requested
+                ? plural(
+                    event.messages,
+                    "{count} earlier message summarised to free context, as you asked",
+                    "{count} earlier messages summarised to free context, as you asked",
+                  )
+                : plural(
+                    event.messages,
+                    "{count} earlier message summarised to free context",
+                    "{count} earlier messages summarised to free context",
+                  )}
           </span>
         </div>
       );
@@ -604,7 +636,7 @@ export function AgentMessage({
           className="link-button"
           onClick={() => void navigator.clipboard.writeText(text)}
         >
-          Copy
+          {t("Copy")}
         </button>
         <button
           type="button"
@@ -612,7 +644,11 @@ export function AgentMessage({
           disabled={speaker.loading === id}
           onClick={() => void speaker.speak(id, text)}
         >
-          {speaker.playing === id ? "Stop reading" : speaker.loading === id ? "Preparing…" : "Read aloud"}
+          {speaker.playing === id
+            ? t("Stop reading")
+            : speaker.loading === id
+              ? t("Preparing…")
+              : t("Read aloud")}
         </button>
         <button
           type="button"
@@ -622,10 +658,10 @@ export function AgentMessage({
             // The PDF is named after the answer's first line, its heading if it starts with one.
             const first = text.split("\n").find((line) => line.trim() !== "") ?? "";
             if (markdown)
-              void printMarkdown(markdown, first.replace(/^[#>*\s-]+/, "").slice(0, 60) || "Answer");
+              void printMarkdown(markdown, first.replace(/^[#>*\s-]+/, "").slice(0, 60) || t("Answer"));
           }}
         >
-          Save as PDF
+          {t("Save as PDF")}
         </button>
       </div>
     </li>
@@ -733,7 +769,10 @@ function RunThread({
           case "model":
             return event.reason ? (
               <li key={seq} className="timeline-note">
-                {seq === firstModelSeq ? "Using" : "Switched to"} {event.model} · {event.reason}
+                {seq === firstModelSeq
+                  ? t("Using {model}", { model: event.model })
+                  : t("Switched to {model}", { model: event.model })}{" "}
+                · {event.reason}
               </li>
             ) : null;
           case "status":
@@ -760,13 +799,13 @@ function RunThread({
 
 /** What each failure class is called next to the failure. */
 const FAILURE_LABEL: Record<FailureClass, string> = {
-  auth: "Sign-in problem",
-  limit: "Limit reached",
-  timeout: "Timed out",
-  provider: "Provider trouble",
-  runtime: "Engine problem",
-  agent: "Agent stopped",
-  other: "Failed",
+  auth: msg("Sign-in problem"),
+  limit: msg("Limit reached"),
+  timeout: msg("Timed out"),
+  provider: msg("Provider trouble"),
+  runtime: msg("Engine problem"),
+  agent: msg("Agent stopped"),
+  other: msg("Failed"),
 };
 
 /** The class of a chat's error and its usual fix, under the error row; chats keep no failure of their own. */
@@ -774,7 +813,7 @@ export function FailureHint({ message }: { message: string }) {
   const failureClass = classifyFailure(message);
   return (
     <span className="failure-hint">
-      <strong>{FAILURE_LABEL[failureClass]}</strong> · {FAILURE_FIX[failureClass]}
+      <strong>{t(FAILURE_LABEL[failureClass])}</strong> · {FAILURE_FIX[failureClass]}
     </span>
   );
 }
@@ -785,11 +824,13 @@ function FailureBanner({ failure, retrying }: { failure: RunFailure; retrying: b
     failure.retries === 0
       ? undefined
       : retrying
-        ? "Retrying once on its own…"
-        : `Retried ${failure.retries === 1 ? "once" : `${failure.retries} times`} on its own.`;
+        ? t("Retrying once on its own…")
+        : failure.retries === 1
+          ? t("Retried once on its own.")
+          : t("Retried {count} times on its own.", { count: failure.retries });
   return (
     <div className="failure-banner" role="status" data-class={failure.class}>
-      <strong className="failure-banner-class">{FAILURE_LABEL[failure.class]}</strong>
+      <strong className="failure-banner-class">{t(FAILURE_LABEL[failure.class])}</strong>
       <span>{FAILURE_FIX[failure.class]}</span>
       {retries && <span className="failure-banner-retries">{retries}</span>}
     </div>
@@ -810,17 +851,17 @@ function RawDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
     end.current?.scrollIntoView({ block: "end" });
   }, [lines.length]);
   return (
-    <aside className="raw-drawer" aria-label="Raw engine output">
+    <aside className="raw-drawer" aria-label={t("Raw engine output")}>
       <div className="raw-head">
-        <strong>Raw engine output</strong>
-        <span className="muted">Live from now on, not stored</span>
+        <strong>{t("Raw engine output")}</strong>
+        <span className="muted">{t("Live from now on, not stored")}</span>
         <button type="button" className="button button-secondary button-small" onClick={onClose}>
-          Close
+          {t("Close")}
         </button>
       </div>
       <div className="raw-body">
         {lines.length === 0 ? (
-          <p className="muted">Waiting for the next frame from the engine…</p>
+          <p className="muted">{t("Waiting for the next frame from the engine…")}</p>
         ) : (
           lines.map((line, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: lines are append-only.
@@ -850,15 +891,18 @@ function WorkingLine({
 }) {
   const now = useNow(1000);
   const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
-  const elapsed = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  const elapsed =
+    seconds < 60
+      ? t("{n} s", { n: seconds })
+      : t("{m} min {s} s", { m: Math.floor(seconds / 60), s: seconds % 60 });
   return (
     <li className="chat-msg chat-msg-assistant" aria-live="off">
       <p className="working-line">
         <StatusMark status="working" />
-        Working · {elapsed} since the last step
+        {t("Working · {elapsed} since the last step", { elapsed })}
         {!rawOpen && (
           <button type="button" className="link-button" onClick={onOpenRaw}>
-            Watch it write
+            {t("Watch it write")}
           </button>
         )}
       </p>
@@ -890,6 +934,7 @@ export function RunView({
   const artifacts = useMemo(() => collectArtifacts((runEvents ?? []).map(({ event }) => event)), [runEvents]);
   const shownArtifact = useShownArtifact(`run:${runId}`);
   useArtifactAutoOpen(`run:${runId}`, artifacts, runEvents !== undefined);
+  const plainEvents = useMemo(() => (runEvents ?? []).map(({ event }) => event), [runEvents]);
 
   useEffect(() => {
     openRun(runId);
@@ -899,11 +944,11 @@ export function RunView({
     return (
       <div className="chat-start">
         <p className="chat-welcome muted">
-          {workspace ? "This run is older than the 50 the service lists." : "Connecting…"}
+          {workspace ? t("This run is older than the 50 the service lists.") : t("Connecting…")}
         </p>
         {workspace && (
           <button type="button" className="button button-secondary" onClick={() => go({ page: "runs" })}>
-            Back to runs
+            {t("Back to runs")}
           </button>
         )}
       </div>
@@ -917,102 +962,110 @@ export function RunView({
   const lastModel = runEvents?.findLast(({ event }) => event.kind === "model")?.event;
   const lastProvider = lastModel?.kind === "model" ? lastModel.provider : undefined;
   return (
-    <FlowLayout
-      panel={
-        shownArtifact && artifacts.has(shownArtifact.artifactId) ? (
-          <ArtifactPanel conversation={`run:${run.id}`} artifacts={artifacts} />
-        ) : (
-          flowOpen && (
-            <WorkflowPanel
-              host={{ kind: "run", run }}
-              entries={runEvents ?? []}
-              onClose={() => setFlowOpen(false)}
-            />
-          )
-        )
-      }
-    >
-      <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
-        <div className="run-convo">
-          <ThreadScroll
-            id={run.id}
-            follow={runEvents?.length ?? 0}
-            pin={runEvents?.filter(({ event }) => event.kind === "message" && event.role === "user").length}
+    <ChatPreview conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
+      <ChatDrawing conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
+        <ChatAgents conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
+          <FlowLayout
+            panel={
+              shownArtifact && artifacts.has(shownArtifact.artifactId) ? (
+                <ArtifactPanel conversation={`run:${run.id}`} artifacts={artifacts} />
+              ) : (
+                flowOpen && (
+                  <WorkflowPanel
+                    host={{ kind: "run", run }}
+                    entries={runEvents ?? []}
+                    onClose={() => setFlowOpen(false)}
+                  />
+                )
+              )
+            }
           >
-            {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
-            {runEvents ? (
-              <RunThread
-                run={run}
-                events={runEvents}
-                speaker={speaker}
-                working={
-                  (run.status === "working" || run.status === "starting") && (
-                    <WorkingLine
-                      since={runEvents.at(-1)?.at ?? run.updatedAt}
-                      rawOpen={rawOpen}
-                      onOpenRaw={onToggleRaw}
+            <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
+              <div className="run-convo">
+                <ThreadScroll
+                  id={run.id}
+                  follow={runEvents?.length ?? 0}
+                  pin={
+                    runEvents?.filter(({ event }) => event.kind === "message" && event.role === "user").length
+                  }
+                >
+                  {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
+                  {runEvents ? (
+                    <RunThread
+                      run={run}
+                      events={runEvents}
+                      speaker={speaker}
+                      working={
+                        (run.status === "working" || run.status === "starting") && (
+                          <WorkingLine
+                            since={runEvents.at(-1)?.at ?? run.updatedAt}
+                            rawOpen={rawOpen}
+                            onOpenRaw={onToggleRaw}
+                          />
+                        )
+                      }
                     />
-                  )
-                }
-              />
-            ) : (
-              <ol className="chat-thread">
-                <li className="muted">Loading the conversation…</li>
-              </ol>
-            )}
-          </ThreadScroll>
-          {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
-          <Composer
-            key={run.id}
-            // cockpit's own agent can go on with any provider's model from the next message.
-            withModel={controlled}
-            initialModel={controlled ? (run.modelRef ?? runModel?.ref ?? "") : ""}
-            initialAccountId={run.accountId ?? ""}
-            withControls={controlled}
-            leading={<FolderChip cwd={run.cwd} />}
-            usage={{
-              ...(run.contextTokens === undefined ? {} : { contextTokens: run.contextTokens }),
-              ...(run.model === undefined ? {} : { model: run.model }),
-              ...(lastProvider === undefined ? {} : { provider: lastProvider }),
-            }}
-            busy={busy}
-            stop={{ type: "run_stop", runId: run.id }}
-            queue={{
-              items: run.queued,
-              drop: (queuedId) => ({ type: "run_unqueue", runId: run.id, queuedId }),
-            }}
-            placeholder="Message the agent…"
-            onSend={(text, model, accountId, controls, mode) => ({
-              type: "run_send",
-              runId: run.id,
-              text,
-              ...(controlled ? { controls } : {}),
-              // Only a change goes along: the run keeps its model otherwise.
-              ...(controlled && model && model !== (run.modelRef ?? runModel?.ref) ? { model } : {}),
-              ...(controlled && accountId !== (run.accountId ?? "") ? { accountId } : {}),
-              ...(mode === undefined ? {} : { mode }),
-            })}
-            // cockpit's own agent holds its conversation, so it can be compacted and cleared like a chat's.
-            {...(controlled
-              ? {
-                  commands: {
-                    compact: { type: "run_compact", runId: run.id },
-                    clear: { type: "run_clear", runId: run.id },
-                    onNew: () => {
-                      startLike({
-                        folder: run.cwd,
-                        model: run.modelRef ?? runModel?.ref ?? "",
-                        mode: "cockpit",
-                      });
-                      open({ page: "new" }, "tab");
-                    },
-                  },
-                }
-              : {})}
-          />
-        </div>
-        {rawOpen && <RawDrawer runId={runId} onClose={onToggleRaw} />}
-      </div>
-    </FlowLayout>
+                  ) : (
+                    <ol className="chat-thread">
+                      <li className="muted">{t("Loading the conversation…")}</li>
+                    </ol>
+                  )}
+                </ThreadScroll>
+                {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
+                <Composer
+                  key={run.id}
+                  // cockpit's own agent can go on with any provider's model from the next message.
+                  withModel={controlled}
+                  initialModel={controlled ? (run.modelRef ?? runModel?.ref ?? "") : ""}
+                  initialAccountId={run.accountId ?? ""}
+                  withControls={controlled}
+                  leading={<FolderChip cwd={run.cwd} />}
+                  usage={{
+                    ...(run.contextTokens === undefined ? {} : { contextTokens: run.contextTokens }),
+                    ...(run.model === undefined ? {} : { model: run.model }),
+                    ...(lastProvider === undefined ? {} : { provider: lastProvider }),
+                  }}
+                  busy={busy}
+                  stop={{ type: "run_stop", runId: run.id }}
+                  queue={{
+                    items: run.queued,
+                    drop: (queuedId) => ({ type: "run_unqueue", runId: run.id, queuedId }),
+                  }}
+                  placeholder={t("Message the agent…")}
+                  onSend={(text, model, accountId, controls, mode) => ({
+                    type: "run_send",
+                    runId: run.id,
+                    text,
+                    ...(controlled ? { controls } : {}),
+                    // Only a change goes along: the run keeps its model otherwise.
+                    ...(controlled && model && model !== (run.modelRef ?? runModel?.ref) ? { model } : {}),
+                    ...(controlled && accountId !== (run.accountId ?? "") ? { accountId } : {}),
+                    ...(mode === undefined ? {} : { mode }),
+                  })}
+                  // cockpit's own agent holds its conversation, so it can be compacted and cleared like a chat's.
+                  {...(controlled
+                    ? {
+                        commands: {
+                          compact: { type: "run_compact", runId: run.id },
+                          clear: { type: "run_clear", runId: run.id },
+                          onNew: () => {
+                            startLike({
+                              folder: run.cwd,
+                              model: run.modelRef ?? runModel?.ref ?? "",
+                              mode: "cockpit",
+                            });
+                            open({ page: "new" }, "tab");
+                          },
+                        },
+                      }
+                    : {})}
+                />
+              </div>
+              {rawOpen && <RawDrawer runId={runId} onClose={onToggleRaw} />}
+            </div>
+          </FlowLayout>
+        </ChatAgents>
+      </ChatDrawing>
+    </ChatPreview>
   );
 }

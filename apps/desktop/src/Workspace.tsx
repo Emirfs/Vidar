@@ -11,7 +11,10 @@ import { AppearancePage } from "./AppearancePage.tsx";
 import { ArtifactsPage } from "./Artifacts.tsx";
 import { BoardPage } from "./BoardPage.tsx";
 import { BotsPage } from "./BotsPage.tsx";
+import { DesignPane } from "./CadPanel.tsx";
+import { ClaudeImportPage } from "./ClaudeImportPage.tsx";
 import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
+import { DesignsPage } from "./DesignsPage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { DocPane } from "./DocView.tsx";
 import { docFolder, docName } from "./docPath.ts";
@@ -19,6 +22,7 @@ import { FieldPage } from "./FieldPage.tsx";
 import { GatewaysPage } from "./GatewaysPage.tsx";
 import { GitClient } from "./GitClient.tsx";
 import { InboxPage } from "./InboxPage.tsx";
+import { locale, msg, plural, t } from "./i18n.tsx";
 import {
   AgentIcon,
   AppearanceIcon,
@@ -30,6 +34,7 @@ import {
   ChipIcon,
   CloseIcon,
   CodeIcon,
+  CubeIcon,
   DocIcon,
   FieldIcon,
   FolderIcon,
@@ -42,6 +47,7 @@ import {
   OperationsIcon,
   OverviewIcon,
   PlusIcon,
+  PullIcon,
   RemoteIcon,
   RunsIcon,
   SparkIcon,
@@ -61,8 +67,12 @@ import { NotebookPage } from "./NotebookPage.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { OperationsPage } from "./OperationsPage.tsx";
 import { Overview } from "./Overview.tsx";
+import { IntroButton, PageIntro } from "./PageIntro.tsx";
 import { PaneError } from "./PaneError.tsx";
+import { PartsPage } from "./PartsPage.tsx";
+import { PreviewButton } from "./PreviewPane.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
+import { PLACES } from "./places.ts";
 import { quotaDetail, quotaSummary } from "./quota.ts";
 import { RemotePage } from "./RemotePage.tsx";
 import { RunsPage } from "./RunsPage.tsx";
@@ -98,27 +108,34 @@ export interface ViewInfo {
 }
 
 export function describeView(view: PaneView, workspace: WorkspaceState | undefined): ViewInfo {
+  const info = viewInfo(view, workspace);
+  // A page's own name comes from PLACES, in the user's language; a chosen bot keeps its name.
+  const place = PLACES[view.page];
+  return place && !(view.page === "bots" && view.botId) ? { ...info, title: t(place.label) } : info;
+}
+
+function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewInfo {
   switch (view.page) {
     case "new":
-      return { title: "New conversation", icon: <SparkIcon /> };
+      return { title: t("New conversation"), icon: <SparkIcon /> };
     case "chat": {
       const chat = workspace?.chats.find((c) => c.id === view.chatId);
-      if (!chat) return { title: "Chat", icon: <ChatIcon /> };
+      if (!chat) return { title: t("Chat"), icon: <ChatIcon /> };
       return {
         title: chat.title,
         icon: <ChatIcon />,
         status: chat.status === "idle" ? undefined : chat.status,
-        meta: `${folderLabel(chat.cwd, workspace?.homeDir)} · ${chat.model} · ${formatTokens(chat.inputTokens + chat.outputTokens)} tokens · ${formatCost(chat)}`,
+        meta: `${folderLabel(chat.cwd, workspace?.homeDir)} · ${chat.model} · ${t("{count} tokens", { count: formatTokens(chat.inputTokens + chat.outputTokens) })} · ${formatCost(chat)}`,
       };
     }
     case "run": {
       const run = workspace?.runs.find((r) => r.id === view.runId);
-      if (!run) return { title: "Run", icon: <RunsIcon /> };
+      if (!run) return { title: t("Run"), icon: <RunsIcon /> };
       return {
         title: run.title,
         icon: <RunsIcon />,
         status: run.status,
-        meta: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}${run.model ? ` · ${run.model}` : ""} · ${formatTokens(run.inputTokens + run.outputTokens)} tokens · ${formatCost(run)}`,
+        meta: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}${run.model ? ` · ${run.model}` : ""} · ${t("{count} tokens", { count: formatTokens(run.inputTokens + run.outputTokens) })} · ${formatCost(run)}`,
       };
     }
     case "overview":
@@ -153,6 +170,8 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return { title: "Team", icon: <TeamIcon /> };
     case "appearance":
       return { title: "Appearance", icon: <AppearanceIcon /> };
+    case "import":
+      return { title: "Import", icon: <PullIcon /> };
     case "devices":
       return { title: "Devices", icon: <ChipIcon /> };
     case "agents":
@@ -168,7 +187,7 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return {
         title: "Operations",
         icon: <OperationsIcon />,
-        ...(ringing > 0 ? { meta: `${ringing} escalating` } : {}),
+        ...(ringing > 0 ? { meta: t("{count} escalating", { count: ringing }) } : {}),
       };
     }
     case "field": {
@@ -176,7 +195,7 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       return {
         title: "Field",
         icon: <FieldIcon />,
-        ...(open > 0 ? { meta: `${open} open incident${open === 1 ? "" : "s"}` } : {}),
+        ...(open > 0 ? { meta: plural(open, "{count} open incident", "{count} open incidents") } : {}),
       };
     }
     case "workspace":
@@ -185,11 +204,27 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
       const task = workspace?.tasks.find((t) => t.task.id === view.taskId);
       const run = task?.runs[0];
       return {
-        title: task?.task.title ?? "Task",
+        title: task?.task.title ?? t("Task"),
         icon: <BoardIcon />,
         ...(run && isBusy(run.status) ? { status: run.status } : {}),
         ...(task
-          ? { meta: `${ENGINE_LABEL[task.task.engine]} · ${TASK_STATUS_LABEL[task.task.status]}` }
+          ? { meta: `${ENGINE_LABEL[task.task.engine]} · ${t(TASK_STATUS_LABEL[task.task.status])}` }
+          : {}),
+      };
+    }
+    case "designs":
+      return { title: "Designs", icon: <CubeIcon /> };
+    case "parts":
+      return { title: t("Parts"), icon: <ChipIcon /> };
+    case "design": {
+      const design = workspace?.designs.find((d) => d.id === view.designId);
+      return {
+        title: design?.name ?? t("Design"),
+        icon: <CubeIcon />,
+        ...(design
+          ? {
+              meta: `${design.kind === "board" ? t("Circuit board") : "CAD"} · ${t("revision {revision}", { revision: design.revision })}${design.sharing === "team" ? ` · ${t("shared")}` : ""}`,
+            }
           : {}),
       };
     }
@@ -202,7 +237,7 @@ export function describeView(view: PaneView, workspace: WorkspaceState | undefin
     case "git": {
       const project = workspace?.projects.find((entry) => entry.id === view.projectId);
       return {
-        title: `Git: ${project?.name ?? "project"}`,
+        title: t("Git: {name}", { name: project?.name ?? t("project") }),
         icon: <CodeIcon />,
         ...(project ? { meta: folderLabel(project.path, workspace?.homeDir) } : {}),
       };
@@ -265,6 +300,8 @@ function SettingsBody({ page }: { page: SettingsPage }) {
       <WorkspaceSettings />
     ) : page === "appearance" ? (
       <AppearancePage />
+    ) : page === "import" ? (
+      <ClaudeImportPage />
     ) : (
       <TeamPage />
     );
@@ -298,6 +335,7 @@ function PaneBody({
     case "team":
     case "workspace":
     case "appearance":
+    case "import":
       return <SettingsBody page={view.page} />;
     case "new":
       return <NewConversation />;
@@ -381,6 +419,21 @@ function PaneBody({
       return <DocPane path={view.path} />;
     case "git":
       return <GitClient projectId={view.projectId} />;
+    case "designs":
+      return (
+        <Page>
+          <DesignsPage />
+        </Page>
+      );
+    case "design":
+      // A full-height editor of its own, like the Git client.
+      return <DesignPane designId={view.designId} />;
+    case "parts":
+      return (
+        <Page>
+          <PartsPage />
+        </Page>
+      );
   }
 }
 
@@ -470,13 +523,13 @@ function Pane({
   const splitDownKeys = useShortcut("split-down");
   const entries: MenuEntry[] = [
     {
-      label: "Split right",
+      label: t("Split right"),
       icon: <SplitRightIcon />,
       combo: "mod+d",
       run: () => actions.split(tab, leaf.id, "row"),
     },
     {
-      label: "Split down",
+      label: t("Split down"),
       icon: <SplitDownIcon />,
       combo: "mod+shift+d",
       run: () => actions.split(tab, leaf.id, "column"),
@@ -484,16 +537,21 @@ function Pane({
     ...(multiple
       ? [
           {
-            label: zoomed ? "Restore panes" : "Zoom pane",
+            label: zoomed ? t("Restore panes") : t("Zoom pane"),
             icon: <ZoomIcon />,
             combo: zoomKeys,
             run: () => actions.zoom(tab, leaf.id),
           },
-          { label: "Move to new tab", icon: <NewTabIcon />, run: () => actions.toTab(tab, leaf.id) },
+          { label: t("Move to new tab"), icon: <NewTabIcon />, run: () => actions.toTab(tab, leaf.id) },
         ]
       : []),
     null,
-    { label: "Close pane", icon: <CloseIcon />, combo: closeKeys, run: () => actions.close(tab, leaf.id) },
+    {
+      label: t("Close pane"),
+      icon: <CloseIcon />,
+      combo: closeKeys,
+      run: () => actions.close(tab, leaf.id),
+    },
   ];
 
   // Keys go where the focus is, like in a terminal: a pane that becomes focused (by a shortcut, a
@@ -566,7 +624,7 @@ function Pane({
         // the tab bar for a tab of its own.
         draggable={movable}
         data-movable={movable || undefined}
-        title={movable ? "Drag to move this pane" : undefined}
+        title={movable ? t("Drag to move this pane") : undefined}
         onDragStart={(event) => {
           if (!movable || (event.target as HTMLElement).closest("button")) {
             event.preventDefault();
@@ -591,31 +649,33 @@ function Pane({
         {info.status && (
           <span className="pane-status" data-status={info.status}>
             <StatusMark status={info.status} />
-            {STATUS_LABEL[info.status]}
+            {t(STATUS_LABEL[info.status])}
           </span>
         )}
         {info.meta && <span className="pane-meta">{info.meta}</span>}
         <div className="pane-actions">
           {runId !== undefined && (
             <IconButton
-              label={rawOpen ? "Hide raw engine output" : "Raw engine output"}
+              label={rawOpen ? t("Hide raw engine output") : t("Raw engine output")}
               pressed={rawOpen}
               onClick={toggleRaw}
             >
               <TerminalIcon />
             </IconButton>
           )}
+          <IntroButton page={leaf.view.page} />
           <FlowButton view={leaf.view} />
+          <PreviewButton view={leaf.view} />
           <ForwardButton view={leaf.view} />
           <IconButton
-            label="Split right"
+            label={t("Split right")}
             combo={splitRightKeys}
             onClick={() => actions.split(tab, leaf.id, "row")}
           >
             <SplitRightIcon />
           </IconButton>
           <IconButton
-            label="Split down"
+            label={t("Split down")}
             combo={splitDownKeys}
             onClick={() => actions.split(tab, leaf.id, "column")}
           >
@@ -623,7 +683,7 @@ function Pane({
           </IconButton>
           {multiple ? (
             <IconButton
-              label={zoomed ? "Restore panes" : "Zoom pane"}
+              label={zoomed ? t("Restore panes") : t("Zoom pane")}
               combo={zoomKeys}
               pressed={zoomed}
               onClick={() => actions.zoom(tab, leaf.id)}
@@ -631,12 +691,13 @@ function Pane({
               <ZoomIcon />
             </IconButton>
           ) : null}
-          <IconButton label="Close pane" combo={closeKeys} onClick={() => actions.close(tab, leaf.id)}>
+          <IconButton label={t("Close pane")} combo={closeKeys} onClick={() => actions.close(tab, leaf.id)}>
             <CloseIcon />
           </IconButton>
         </div>
       </header>
       <div className="pane-body">
+        <PageIntro page={leaf.view.page} />
         <NavContext.Provider value={actions.navFor(tab, leaf)}>
           {/* A view that fails shows its error here; the rest of the window keeps working. */}
           <PaneError key={viewKey}>
@@ -674,7 +735,7 @@ function Divider({
       aria-valuemin={10}
       aria-valuemax={90}
       aria-valuenow={Math.round(ratio * 100)}
-      aria-label="Resize panes"
+      aria-label={t("Resize panes")}
       onPointerDown={(event) => {
         const parent = ref.current?.parentElement;
         if (!parent) return;
@@ -816,10 +877,10 @@ export function TabBar({
         onNew(view);
       }}
     >
-      <div className="tabs" role="tablist" aria-label="Tabs" data-tauri-drag-region>
+      <div className="tabs" role="tablist" aria-label={t("Tabs")} data-tauri-drag-region>
         {tabs.map((tab, index) => {
           const focused = leaves(tab.root).find((leaf) => leaf.id === tab.focus) ?? leaves(tab.root)[0];
-          const info = focused ? describeView(focused.view, workspace) : { title: "Tab", icon: null };
+          const info = focused ? describeView(focused.view, workspace) : { title: t("Tab"), icon: null };
           const status = tabStatus(tab, workspace);
           const count = leaves(tab.root).length;
           const active = tab.id === activeId;
@@ -845,11 +906,11 @@ export function TabBar({
                 if (event.button === 1) onClose(tab.id);
               }}
               onContextMenu={menu.onContextMenu([
-                { label: "New tab", icon: <PlusIcon />, combo: newTabKeys, run: () => onNew() },
+                { label: t("New tab"), icon: <PlusIcon />, combo: newTabKeys, run: () => onNew() },
                 null,
-                { label: "Close tab", icon: <CloseIcon />, run: () => onClose(tab.id) },
+                { label: t("Close tab"), icon: <CloseIcon />, run: () => onClose(tab.id) },
                 ...(tabs.length > 1
-                  ? [{ label: "Close other tabs", icon: <CloseIcon />, run: () => onCloseOthers(tab.id) }]
+                  ? [{ label: t("Close other tabs"), icon: <CloseIcon />, run: () => onCloseOthers(tab.id) }]
                   : []),
               ])}
               onKeyDown={(event) => {
@@ -862,7 +923,7 @@ export function TabBar({
               <button
                 type="button"
                 className="tab-close"
-                aria-label={`Close tab ${info.title}`}
+                aria-label={t("Close tab {title}", { title: info.title })}
                 onClick={(event) => {
                   event.stopPropagation();
                   onClose(tab.id);
@@ -874,14 +935,14 @@ export function TabBar({
           );
         })}
       </div>
-      <IconButton label="New tab" combo={newTabKeys} onClick={() => onNew()}>
+      <IconButton label={t("New tab")} combo={newTabKeys} onClick={() => onNew()}>
         <PlusIcon />
       </IconButton>
       <div className="tabbar-actions">
-        <IconButton label="Split right" combo={splitRightKeys} onClick={() => onSplit("row")}>
+        <IconButton label={t("Split right")} combo={splitRightKeys} onClick={() => onSplit("row")}>
           <SplitRightIcon />
         </IconButton>
-        <IconButton label="Split down" combo={splitDownKeys} onClick={() => onSplit("column")}>
+        <IconButton label={t("Split down")} combo={splitDownKeys} onClick={() => onSplit("column")}>
           <SplitDownIcon />
         </IconButton>
       </div>
@@ -891,10 +952,10 @@ export function TabBar({
 }
 
 const CONNECTION_LABEL: Record<Connection["state"], string> = {
-  connecting: "Connecting",
-  connected: "Connected",
-  retrying: "Reconnecting",
-  incompatible: "Version mismatch",
+  connecting: msg("Connecting"),
+  connected: msg("Connected"),
+  retrying: msg("Reconnecting"),
+  incompatible: msg("Version mismatch"),
 };
 
 export function StatusBar({
@@ -936,20 +997,20 @@ export function StatusBar({
   });
   // Before the first run "…"; a failed run keeps the last good line beside its error.
   const widgetText =
-    widget && (widget.text === undefined ? (widget.error ? undefined : "…") : widget.text || "No output");
+    widget && (widget.text === undefined ? (widget.error ? undefined : "…") : widget.text || t("No output"));
   return (
     <footer className="statusbar">
       <span className="status-item">
         <span className="state-dot" data-state={connection.state} />
-        {CONNECTION_LABEL[connection.state]}
+        {t(CONNECTION_LABEL[connection.state])}
         {connection.state === "connected" && ` · v${connection.status.serviceVersion}`}
       </span>
       <button type="button" className="status-item status-button" onClick={onOpenRuns}>
-        <StatusMark status="working" /> {working} working
+        <StatusMark status="working" /> {t("{count} working", { count: working })}
         {waiting > 0 && (
           <>
             {" "}
-            · <StatusMark status="waiting" /> {waiting} need you
+            · <StatusMark status="waiting" /> {t("{count} need you", { count: waiting })}
           </>
         )}
       </button>
@@ -957,18 +1018,22 @@ export function StatusBar({
         type="button"
         className="status-item status-button"
         data-budget={budgetState}
-        title="Today's spend: billed, and estimated at API prices"
+        title={t("Today's spend: billed, and estimated at API prices")}
         onClick={onOpenSpend}
       >
-        <SpendIcon /> {money(spend?.billedUsd ?? 0)} · ≈{money(spend?.estimatedUsd ?? 0)} today
-        {budgetState && ` · ${budgetState === "reached" ? "budget reached" : "budget over 80%"}`}
+        <SpendIcon />{" "}
+        {t("{billed} · ≈{estimated} today", {
+          billed: money(spend?.billedUsd ?? 0),
+          estimated: money(spend?.estimatedUsd ?? 0),
+        })}
+        {budgetState && ` · ${budgetState === "reached" ? t("budget reached") : t("budget over 80%")}`}
       </button>
       {plans.map((plan) => (
         <button
           key={plan.id}
           type="button"
           className="status-item status-button"
-          title={`${plan.detail}\nFrom the provider's last answer; ~ means stale.`}
+          title={`${plan.detail}\n${t("From the provider's last answer; ~ means stale.")}`}
           onClick={onOpenAccounts}
         >
           {plan.text}
@@ -978,7 +1043,7 @@ export function StatusBar({
         <span
           className="status-item status-widget"
           data-state={widget.error ? "error" : undefined}
-          title={`${widget.command}${widget.error ? `\n${widget.error}` : ""}${widget.at ? `\nAt ${new Date(widget.at).toLocaleTimeString()}` : ""}`}
+          title={`${widget.command}${widget.error ? `\n${widget.error}` : ""}${widget.at ? `\n${t("At {time}", { time: new Date(widget.at).toLocaleTimeString(locale()) })}` : ""}`}
         >
           <TerminalIcon />
           {widgetText && <span className="status-widget-text">{widgetText}</span>}
@@ -987,12 +1052,13 @@ export function StatusBar({
       )}
       <span className="status-spacer" />
       <span className="status-item">
-        Tab {tabIndex + 1}/{tabCount} · {paneCount} {paneCount === 1 ? "pane" : "panes"}
+        {t("Tab {n}/{total}", { n: tabIndex + 1, total: tabCount })} ·{" "}
+        {plural(paneCount, "{count} pane", "{count} panes")}
       </span>
       <span className="status-item status-hints">
-        <Keys combo={paletteKeys} /> Commands
-        <Keys combo={splitKeys} /> Split
-        <Keys combo={moveKeys} /> Move
+        <Keys combo={paletteKeys} /> {t("Commands")}
+        <Keys combo={splitKeys} /> {t("Split")}
+        <Keys combo={moveKeys} /> {t("Move")}
       </span>
     </footer>
   );

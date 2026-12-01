@@ -91,7 +91,7 @@ fn app_origin(app: &tauri::AppHandle) -> Option<tauri::Url> {
     tauri::Url::parse(if https { "https://tauri.localhost" } else { "http://tauri.localhost" }).ok()
 }
 
-/// Markdown files dragged in from Explorer open like double-clicked ones. Tauri's own file drop stays off
+/// Files dragged in from Explorer go to the UI with their paths (`files-dropped`). Tauri's own file drop stays off
 /// (`dragDropEnabled: false`) because on Windows it takes every drag from the page, and the board and the
 /// tab bar need HTML drag and drop. A page cannot read a dropped file's path, so the UI hands the dropped
 /// `File`s to WebView2 (`chrome.webview.postMessageWithAdditionalObjects`), which passes them here as
@@ -135,8 +135,12 @@ fn accept_dropped_files(window: &tauri::WebviewWindow) -> tauri::Result<()> {
                     files.push(take_pwstr(path));
                 }
             }
-            files.retain(|file| is_markdown(Path::new(file)));
-            queue_open_files(&app, files);
+            // The UI decides what each file becomes by where it was dropped (`FileDrop.tsx`).
+            files.retain(|file| Path::new(file).exists());
+            if !files.is_empty() {
+                use tauri::Emitter;
+                let _ = app.emit("files-dropped", files);
+            }
             Ok(())
         }));
         let mut token = 0;
@@ -148,19 +152,67 @@ fn accept_dropped_files(window: &tauri::WebviewWindow) -> tauri::Result<()> {
                 .and_then(|core| core.add_WebMessageReceived(&handler, &mut token))
         };
         if let Err(error) = added {
-            eprintln!("cockpit: dropped Markdown files will not open: {error}");
+            eprintln!("cockpit: dropped files will not be taken: {error}");
         }
     })
 }
 
-/// A Markdown file the reader opens: `.md` or `.markdown`, any case.
+/// A picture of the window's web view as PNG, for the preview pane's screenshots (ADR 0026, phase 3): the
+/// UI crops it to the pane's frame, so the agent sees exactly what the user sees, typed text and open menus
+/// included. Windows only; elsewhere the UI asks the service's headless browser instead.
 #[cfg(windows)]
-fn is_markdown(path: &Path) -> bool {
-    let markdown = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"));
-    markdown && path.is_file()
+#[tauri::command]
+async fn capture_view(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, String> {
+    use std::sync::mpsc;
+    use webview2_com::{CapturePreviewCompletedHandler, Microsoft::Web::WebView2::Win32::*};
+    use windows::Win32::System::Com::{STREAM_SEEK_END, STREAM_SEEK_SET, StructuredStorage::CreateStreamOnHGlobal};
+
+    let (sender, receiver) = mpsc::channel::<Result<Vec<u8>, String>>();
+    let failed = sender.clone();
+    window
+        .with_webview(move |webview| {
+            // SAFETY: COM calls on Tauri's live WebView2 controller, on the UI thread `with_webview` runs on;
+            // the stream lives in the handler until the picture is read out of it.
+            let started = unsafe {
+                CreateStreamOnHGlobal(Default::default(), true).and_then(|stream| {
+                    let target = stream.clone();
+                    let handler = CapturePreviewCompletedHandler::create(Box::new(move |result| {
+                        let bytes = result.and_then(|()| {
+                            let mut size = 0u64;
+                            target.Seek(0, STREAM_SEEK_END, Some(&mut size))?;
+                            target.Seek(0, STREAM_SEEK_SET, None)?;
+                            let mut bytes = vec![0u8; size as usize];
+                            let mut read = 0u32;
+                            target.Read(bytes.as_mut_ptr().cast(), bytes.len() as u32, Some(&mut read)).ok()?;
+                            bytes.truncate(read as usize);
+                            Ok(bytes)
+                        });
+                        let _ = sender.send(bytes.map_err(|error| error.to_string()));
+                        Ok(())
+                    }));
+                    webview.controller().CoreWebView2()?.CapturePreview(
+                        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                        &stream,
+                        &handler,
+                    )
+                })
+            };
+            if let Err(error) = started {
+                let _ = failed.send(Err(error.to_string()));
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    let bytes = tauri::async_runtime::spawn_blocking(move || receiver.recv_timeout(Duration::from_secs(10)))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|_| "The window did not take a picture in time.".to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+async fn capture_view() -> Result<tauri::ipc::Response, String> {
+    Err("Pictures of the window are taken on Windows only.".into())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -176,7 +228,7 @@ pub fn run() {
         // Desktop notifications when a conversation needs the user (`apps/desktop/src/notify.ts`).
         .plugin(tauri_plugin_notification::init())
         .manage(OpenFiles(Mutex::new(launched_with)))
-        .invoke_handler(tauri::generate_handler![take_open_files])
+        .invoke_handler(tauri::generate_handler![take_open_files, capture_view])
         .setup(|app| {
             #[cfg(windows)]
             {

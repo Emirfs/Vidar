@@ -1,0 +1,13 @@
+diff --git a/dist/index.js b/dist/index.js
+index 30adc18fa32bd8e852efa6e1b719aca937c4bf6f..6537a8b338bce0393179f074eff170c7f6c01059 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2,7 +2,7 @@
+ import parseSExpression from "s-expression";
+ 
+ // src/kicad-zod.ts
+-import { z } from "zod";
++import { z } from "zod/v3";
+ var point2 = z.tuple([z.coerce.number(), z.coerce.number()]);
+ var point3 = z.tuple([z.number(), z.number(), z.number()]);
+ var point = z.union([point2, point3]);

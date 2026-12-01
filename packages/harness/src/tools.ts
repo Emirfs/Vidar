@@ -43,6 +43,8 @@ export interface ToolContext {
 export interface ToolOutcome {
   ok: boolean;
   output: string;
+  /** Pictures the model should see with the output (base64), e.g. the CAD pane's view. */
+  images?: { data: string; mimeType: string }[];
 }
 
 /**

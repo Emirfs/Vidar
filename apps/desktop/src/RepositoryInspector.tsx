@@ -1,28 +1,29 @@
 import type { Ack, ClientRequest, Project } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
+import { msg, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 
 type Page = NonNullable<Ack["repository"]>;
 type Row = Page["rows"][number];
 type RepositoryChange = Extract<ClientRequest, { type: "project_git" }>["change"];
 const labels: Record<Page["view"], string> = {
-  changes: "Changes",
-  history: "History",
-  search: "Search at HEAD",
-  refs: "Branches and tags",
-  worktrees: "Worktrees",
-  stashes: "Stashes",
-  reflog: "Reference updates",
-  github: "GitHub issues and pull requests",
-  apiQuota: "GitHub API quota",
-  tree: "Revision file tree",
-  diff: "File changes",
-  commit: "Commit",
-  blame: "Blame",
-  files: "Changed files",
-  reviews: "Reviews",
-  checks: "Check runs",
-  statuses: "Commit statuses",
+  changes: msg("Changes"),
+  history: msg("History"),
+  search: msg("Search at HEAD"),
+  refs: msg("Branches and tags"),
+  worktrees: msg("Worktrees"),
+  stashes: msg("Stashes"),
+  reflog: msg("Reference updates"),
+  github: msg("GitHub issues and pull requests"),
+  apiQuota: msg("GitHub API quota"),
+  tree: msg("Revision file tree"),
+  diff: msg("File changes"),
+  commit: msg("Commit"),
+  blame: msg("Blame"),
+  files: msg("Changed files"),
+  reviews: msg("Reviews"),
+  checks: msg("Check runs"),
+  statuses: msg("Commit statuses"),
 };
 const isPullView = (view: string) =>
   view === "files" || view === "reviews" || view === "checks" || view === "statuses";
@@ -88,7 +89,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
     setGitBusy(true);
     const ack = await request({ type: "project_git", projectId: project.id, change: next });
     setGitBusy(false);
-    setGitNotice(ack.ok ? done : (ack.error ?? "Git refused the change."));
+    setGitNotice(ack.ok ? done : (ack.error ?? t("Git refused the change.")));
     if (ack.ok && next.action === "commit") setMessage("");
     setResult(undefined);
     setQuery({ ...query });
@@ -132,35 +133,35 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
     query.view === "tree"
       ? (query.dir ?? []).join(" / ")
       : query.view === "blame" || query.view === "diff"
-        ? `${query.path}${query.side === "worktree" ? " · not staged" : query.side === "index" ? " · staged" : ""}`
+        ? `${query.path}${query.side === "worktree" ? ` · ${t("not staged")}` : query.side === "index" ? ` · ${t("staged")}` : ""}`
         : query.view === "commit"
           ? query.commit?.slice(0, 12)
           : undefined;
   return (
-    <section className="panel" aria-label={`${project.name} repository`}>
+    <section className="panel" aria-label={t("{name} repository", { name: project.name })}>
       <div className="panel-head">
         <h2 className="panel-title">{project.name}</h2>
         <button className="button button-secondary button-small" type="button" onClick={close}>
-          Close inspector
+          {t("Close inspector")}
         </button>
       </div>
       <div className="repo-controls">
-        {query.pullNumber && <strong>Pull request #{query.pullNumber}</strong>}
+        {query.pullNumber && <strong>{t("Pull request #{number}", { number: query.pullNumber })}</strong>}
         {heading && <strong className="mono">{heading}</strong>}
         {trail.length > 0 && (
           <button type="button" className="button button-secondary button-small" onClick={back}>
-            Back
+            {t("Back")}
           </button>
         )}
         <label>
-          View{" "}
+          {t("View")}{" "}
           <select value={query.view} onChange={(e) => select(e.target.value as Page["view"], 0)}>
             {Object.entries(labels)
               .filter(([key]) => query.pullNumber || !isPullView(key))
               .filter(([key]) => !isDrillView(key) || query.view === key)
               .map(([key, label]) => (
                 <option key={key} value={key}>
-                  {label}
+                  {t(label)}
                 </option>
               ))}
           </select>
@@ -174,7 +175,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
             setQuery({ ...query });
           }}
         >
-          Refresh
+          {t("Refresh")}
         </button>
       </div>
       {query.view === "changes" && (
@@ -182,11 +183,11 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
           className="repo-controls"
           onSubmit={(event) => {
             event.preventDefault();
-            if (message.trim()) void change({ action: "commit", message: message.trim() }, "Committed.");
+            if (message.trim()) void change({ action: "commit", message: message.trim() }, t("Committed."));
           }}
         >
           <label className="field">
-            <span className="field-label">Commit message for the staged changes</span>
+            <span className="field-label">{t("Commit message for the staged changes")}</span>
             <textarea
               rows={2}
               maxLength={10_000}
@@ -195,7 +196,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
             />
           </label>
           <button type="submit" className="button button-small" disabled={gitBusy || !message.trim()}>
-            Commit staged
+            {t("Commit staged")}
           </button>
         </form>
       )}
@@ -212,7 +213,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
           }}
         >
           <label>
-            Text in tracked files at HEAD{" "}
+            {t("Text in tracked files at HEAD")}{" "}
             <input
               type="search"
               minLength={2}
@@ -226,16 +227,16 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
             className="button button-secondary button-small"
             disabled={search.trim().length < 2}
           >
-            Search
+            {t("Search")}
           </button>
         </form>
       )}
       {query.view === "search" && !query.text ? (
         <p className="muted">
-          Search matches the text literally, in every tracked file of the current commit.
+          {t("Search matches the text literally, in every tracked file of the current commit.")}
         </p>
       ) : !result ? (
-        <p role="status">Loading {labels[query.view]}…</p>
+        <p role="status">{t("Loading {name}…", { name: t(labels[query.view]) })}</p>
       ) : !result.ok ? (
         <p className="inline-error" role="alert">
           {result.error}
@@ -243,13 +244,13 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
       ) : !rows?.length ? (
         <p className="muted">
           {query.view === "changes"
-            ? "The working tree is clean."
+            ? t("The working tree is clean.")
             : query.view === "diff"
-              ? "This file has no changes against HEAD."
-              : "No entries on this page."}
+              ? t("This file has no changes against HEAD.")
+              : t("No entries on this page.")}
         </p>
       ) : isLineView(query.view) ? (
-        <ol className="repo-lines" aria-label={labels[query.view]}>
+        <ol className="repo-lines" aria-label={t(labels[query.view])}>
           {rows.map((row, position) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: patch and blame lines have no identity but their place; a page is replaced whole.
             <li key={`${query.page}:${position}`} data-kind={row.label}>
@@ -272,11 +273,13 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                         index: Number(row.detail.slice(5)) - 1,
                         header: row.title,
                       },
-                      `${query.side === "worktree" ? "Staged" : "Unstaged"} ${row.detail}.`,
+                      query.side === "worktree"
+                        ? t("Staged {detail}.", { detail: row.detail })
+                        : t("Unstaged {detail}.", { detail: row.detail }),
                     )
                   }
                 >
-                  {query.side === "worktree" ? "Stage hunk" : "Unstage hunk"}
+                  {query.side === "worktree" ? t("Stage hunk") : t("Unstage hunk")}
                 </button>
               )}
               {query.view === "blame" && row.commit && (
@@ -285,7 +288,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                   className="button button-secondary button-small"
                   onClick={() => row.commit && open({ view: "commit", page: 0, commit: row.commit })}
                 >
-                  Open commit
+                  {t("Open commit")}
                 </button>
               )}
             </li>
@@ -314,7 +317,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                 )}
                 <small>
                   {row.detail}
-                  {(row.parents?.length ?? 0) > 1 ? " · merge" : ""}
+                  {(row.parents?.length ?? 0) > 1 ? ` · ${t("merge")}` : ""}
                 </small>
                 <div className="repo-row-actions">
                   {query.view === "history" && row.commit && (
@@ -323,7 +326,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                       className="button button-secondary button-small"
                       onClick={() => row.commit && open({ view: "commit", page: 0, commit: row.commit })}
                     >
-                      Open commit
+                      {t("Open commit")}
                     </button>
                   )}
                   {row.treeId && (
@@ -341,7 +344,9 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                         })
                       }
                     >
-                      {query.view === "history" ? `Browse ${row.label}` : `Open ${row.title}`}
+                      {query.view === "history"
+                        ? t("Browse {name}", { name: row.label })
+                        : t("Open {name}", { name: row.title })}
                     </button>
                   )}
                   {query.view === "tree" && row.label === "file" && query.commit && (
@@ -358,7 +363,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                         })
                       }
                     >
-                      Blame
+                      {t("Blame")}
                     </button>
                   )}
                   {query.view === "changes" && row.path && row.label !== "??" && (
@@ -367,7 +372,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                       className="button button-secondary button-small"
                       onClick={() => row.path && open({ view: "diff", page: 0, path: row.path })}
                     >
-                      Show changes
+                      {t("Show changes")}
                     </button>
                   )}
                   {query.view === "changes" &&
@@ -381,7 +386,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                           row.path && open({ view: "diff", page: 0, path: row.path, side: "worktree" })
                         }
                       >
-                        Stage hunks…
+                        {t("Stage hunks…")}
                       </button>
                     )}
                   {query.view === "changes" &&
@@ -395,7 +400,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                           row.path && open({ view: "diff", page: 0, path: row.path, side: "index" })
                         }
                       >
-                        Unstage hunks…
+                        {t("Unstage hunks…")}
                       </button>
                     )}
                   {query.view === "changes" &&
@@ -411,11 +416,13 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                           row.path &&
                           void change(
                             { action: "resolve", path: row.path, side },
-                            `Took ${side === "ours" ? "our" : "their"} version of ${row.path}.`,
+                            side === "ours"
+                              ? t("Took our version of {path}.", { path: row.path })
+                              : t("Took their version of {path}.", { path: row.path }),
                           )
                         }
                       >
-                        {side === "ours" ? "Take ours" : "Take theirs"}
+                        {side === "ours" ? t("Take ours") : t("Take theirs")}
                       </button>
                     ))}
                   {query.view === "changes" && row.path && /^(?:\?\?|.[^ ])$/.test(row.label) && (
@@ -427,11 +434,13 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                         row.path &&
                         void change(
                           { action: "stage", path: row.path },
-                          isConflict(row.label) ? `Marked ${row.path} resolved.` : `Staged ${row.path}.`,
+                          isConflict(row.label)
+                            ? t("Marked {path} resolved.", { path: row.path })
+                            : t("Staged {path}.", { path: row.path }),
                         )
                       }
                     >
-                      {isConflict(row.label) ? "Mark resolved" : "Stage"}
+                      {isConflict(row.label) ? t("Mark resolved") : t("Stage")}
                     </button>
                   )}
                   {query.view === "changes" &&
@@ -444,10 +453,13 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                         disabled={gitBusy}
                         onClick={() =>
                           row.path &&
-                          void change({ action: "unstage", path: row.path }, `Unstaged ${row.path}.`)
+                          void change(
+                            { action: "unstage", path: row.path },
+                            t("Unstaged {path}.", { path: row.path }),
+                          )
                         }
                       >
-                        Unstage
+                        {t("Unstage")}
                       </button>
                     )}
                   {query.view === "search" && row.commit && row.path && (
@@ -460,7 +472,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                         open({ view: "blame", page: 0, commit: row.commit, path: row.path })
                       }
                     >
-                      Blame
+                      {t("Blame")}
                     </button>
                   )}
                   {row.pullNumber && (
@@ -469,7 +481,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
                       className="button button-secondary button-small"
                       onClick={() => select("files", 0, row.pullNumber)}
                     >
-                      Inspect PR #{row.pullNumber}
+                      {t("Inspect PR #{number}", { number: row.pullNumber })}
                     </button>
                   )}
                 </div>
@@ -479,23 +491,23 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
         </ul>
       )}
       {(query.page > 0 || result?.repository?.more) && (
-        <nav className="repo-controls" aria-label="Repository pages">
+        <nav className="repo-controls" aria-label={t("Repository pages")}>
           <button
             type="button"
             className="button button-secondary button-small"
             disabled={query.page === 0 || !result}
             onClick={() => turnPage(query.page - 1)}
           >
-            Previous
+            {t("Previous")}
           </button>
-          <span>Page {query.page + 1}</span>
+          <span>{t("Page {n}", { n: query.page + 1 })}</span>
           <button
             type="button"
             className="button button-secondary button-small"
             disabled={!result?.repository?.more}
             onClick={() => turnPage(query.page + 1)}
           >
-            Next
+            {t("Next")}
           </button>
         </nav>
       )}

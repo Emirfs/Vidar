@@ -1,5 +1,6 @@
 import type { MemoryExcerpt, MemoryRoute } from "@cockpit/protocol";
 import { useId, useState } from "react";
+import { t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 
 export function MemorySelection({
@@ -29,32 +30,33 @@ export function MemorySelection({
     const ack = await request({ type: "memory_route_set", route: next });
     setBusy(false);
     if (ack.ok) saved(next);
-    else setNotice(ack.error ?? "Route was not saved.");
+    else setNotice(ack.error ?? t("Route was not saved."));
   }
   async function digest() {
     if (!route) return;
     setBusy(true);
     setExcerpts(undefined);
-    setNotice("Selecting passages…");
+    setNotice(t("Selecting passages…"));
     const ack = await request({ type: "memory_digest", route, query, projectId });
     setBusy(false);
     if (!ack.ok) {
-      setNotice(ack.error ?? "Selection unavailable.");
+      setNotice(ack.error ?? t("Selection unavailable."));
       return;
     }
     setExcerpts(ack.memoryDigest ?? []);
-    setNotice(ack.memoryDigest?.length ? "Selected passages" : "No matching passages selected.");
+    setNotice(ack.memoryDigest?.length ? t("Selected passages") : t("No matching passages selected."));
   }
   return (
     <details className="notebook">
-      <summary>Memory model · {route?.model ?? "Index only"}</summary>
+      <summary>{t("Memory model · {model}", { model: route?.model ?? t("Index only") })}</summary>
       <p className="muted">
-        Search stays offline. Selecting passages sends the query and excerpts from up to six matching memories
-        to the saved account. An API call may be billed. Results quote saved text; nothing is written back.
+        {t(
+          "Search stays offline. Selecting passages sends the query and excerpts from up to six matching memories to the saved account. An API call may be billed. Results quote saved text; nothing is written back.",
+        )}
       </p>
       <div className="repo-controls">
         <label>
-          Selection account{" "}
+          {t("Selection account")}{" "}
           <select
             value={accountId}
             disabled={busy}
@@ -64,7 +66,7 @@ export function MemorySelection({
               setExcerpts(undefined);
             }}
           >
-            <option value="">Index only · no model</option>
+            <option value="">{t("Index only · no model")}</option>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.label} · {a.provider}
@@ -74,7 +76,7 @@ export function MemorySelection({
         </label>
         {accountId && (
           <label>
-            Selection model{" "}
+            {t("Selection model")}{" "}
             <input
               value={model}
               disabled={busy}
@@ -99,7 +101,7 @@ export function MemorySelection({
           }
           onClick={() => void save()}
         >
-          Save memory route
+          {t("Save memory route")}
         </button>
       </div>
       {route && (
@@ -109,7 +111,9 @@ export function MemorySelection({
           disabled={busy || !query.trim() || modified || !selected}
           onClick={() => void digest()}
         >
-          Select passages{query.trim() ? ` for “${query}”` : " after searching"}
+          {query.trim()
+            ? t("Select passages for “{query}”", { query })
+            : t("Select passages after searching")}
         </button>
       )}
       <p role="status">{notice}</p>
@@ -119,7 +123,7 @@ export function MemorySelection({
             <li key={`${e.source}:${e.title}:${e.text.slice(0, 80)}`}>
               <strong>{e.title}</strong>
               <blockquote>{e.text}</blockquote>
-              <small>Source: {e.source}</small>
+              <small>{t("Source: {source}", { source: e.source })}</small>
             </li>
           ))}
         </ol>

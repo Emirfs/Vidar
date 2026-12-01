@@ -27,6 +27,7 @@ import {
   type Rollout,
 } from "@cockpit/protocol";
 import { useEffect, useMemo, useState } from "react";
+import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
@@ -44,17 +45,17 @@ type FieldTab =
   | "infra"
   | "engineering";
 
-const SEVERITY_LABEL: Record<IncidentSeverity, string> = {
-  info: "Info",
-  warning: "Warning",
-  critical: "Critical",
+export const SEVERITY_LABEL: Record<IncidentSeverity, string> = {
+  info: msg("Info"),
+  warning: msg("Warning"),
+  critical: msg("Critical"),
 };
-const STATUS_LABEL: Record<IncidentStatus, string> = {
-  open: "Open",
-  fixing: "Being fixed",
-  waiting: "Waiting",
-  escalated: "Needs you",
-  resolved: "Resolved",
+export const STATUS_LABEL: Record<IncidentStatus, string> = {
+  open: msg("Still open"),
+  fixing: msg("Being fixed"),
+  waiting: msg("Waiting"),
+  escalated: msg("Needs you"),
+  resolved: msg("Resolved"),
 };
 
 function useField() {
@@ -71,13 +72,12 @@ function useField() {
   };
   const devices = workspace?.devices.list ?? [];
   const bots = workspace?.bots ?? [];
-  const where = (incident: Pick<Incident, "deviceId" | "siteId">) =>
-    [
-      incident.deviceId ? devices.find((d) => d.id === incident.deviceId)?.label : undefined,
-      incident.siteId ? field.sites.find((s) => s.id === incident.siteId)?.name : undefined,
-    ]
-      .filter(Boolean)
-      .join(" at ");
+  const where = (incident: Pick<Incident, "deviceId" | "siteId">) => {
+    const box = incident.deviceId ? devices.find((d) => d.id === incident.deviceId)?.label : undefined;
+    const site = incident.siteId ? field.sites.find((s) => s.id === incident.siteId)?.name : undefined;
+    if (box && site) return t("{box} at {site}", { box, site });
+    return box ?? site ?? "";
+  };
   return { field, devices, bots, where };
 }
 
@@ -103,16 +103,16 @@ function IncidentDetail({ incident }: { incident: Incident }) {
     <section className="panel incident-detail" aria-label={incident.title}>
       <header className="incident-head">
         <span className="incident-severity" data-severity={incident.severity}>
-          {SEVERITY_LABEL[incident.severity]}
+          {t(SEVERITY_LABEL[incident.severity])}
         </span>
         <div>
           <h2 className="panel-title">{incident.title}</h2>
           <p className="muted">
             {[
               where(incident),
-              STATUS_LABEL[incident.status],
-              `opened ${timeAgo(incident.openedAt, now)}`,
-              incident.count > 1 ? `seen ${incident.count} times` : "",
+              t(STATUS_LABEL[incident.status]),
+              t("opened {ago}", { ago: timeAgo(incident.openedAt, now) }),
+              incident.count > 1 ? t("seen {count} times", { count: incident.count }) : "",
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -122,16 +122,16 @@ function IncidentDetail({ incident }: { incident: Incident }) {
       {incident.evidence && <MarkdownText className="incident-evidence" text={incident.evidence} />}
       <div className="incident-controls">
         <label className="field">
-          <span className="field-label">Bot on it</span>
+          <span className="field-label">{t("Bot on it")}</span>
           <select
             value={incident.botId ?? ""}
             disabled={update.busy}
             onChange={(event) => void update.trigger({ botId: event.target.value || null })}
           >
-            <option value="">Nobody</option>
+            <option value="">{t("Nobody")}</option>
             {bots.map((bot) => (
               <option key={bot.id} value={bot.id}>
-                {bot.name} (@{bot.handle}){bot.enabled ? "" : " · off"}
+                {bot.name} (@{bot.handle}){bot.enabled ? "" : ` · ${t("off")}`}
               </option>
             ))}
           </select>
@@ -149,7 +149,7 @@ function IncidentDetail({ incident }: { incident: Incident }) {
               disabled={update.busy}
               onClick={() => void update.trigger({ status, ...(note.trim() ? { note: note.trim() } : {}) })}
             >
-              {status === "open" ? "Reopen" : STATUS_LABEL[status]}
+              {status === "open" ? t("Reopen") : t(STATUS_LABEL[status])}
             </button>
           ))}
         </div>
@@ -163,12 +163,12 @@ function IncidentDetail({ incident }: { incident: Incident }) {
       >
         <input
           value={note}
-          placeholder="Add a note to its log (also saved with a status change)"
-          aria-label="Note"
+          placeholder={t("Add a note to its log (also saved with a status change)")}
+          aria-label={t("Note")}
           onChange={(event) => setNote(event.target.value)}
         />
         <button type="submit" className="button button-small" disabled={update.busy || !note.trim()}>
-          Add
+          {t("Add")}
         </button>
       </form>
       <form
@@ -180,8 +180,8 @@ function IncidentDetail({ incident }: { incident: Incident }) {
       >
         <input
           value={issue}
-          placeholder="GitHub issue that follows it (https://…)"
-          aria-label="Issue link"
+          placeholder={t("GitHub issue that follows it (https://…)")}
+          aria-label={t("Issue link")}
           onChange={(event) => setIssue(event.target.value)}
         />
         <button
@@ -189,23 +189,23 @@ function IncidentDetail({ incident }: { incident: Incident }) {
           className="button button-secondary button-small"
           disabled={update.busy || issue.trim() === (incident.issueUrl ?? "")}
         >
-          Link
+          {t("Link")}
         </button>
         {incident.issueUrl && (
           <a className="link-button" href={incident.issueUrl} target="_blank" rel="noreferrer">
-            Open
+            {t("Open")}
           </a>
         )}
       </form>
       {update.error && <p className="inline-error">{update.error}</p>}
       {(incident.photos?.length ?? 0) > 0 && <IncidentPhotos incident={incident} />}
-      <span className="agent-section-label">Log</span>
+      <span className="agent-section-label">{t("Log")}</span>
       <ol className="incident-log">
         {[...incident.steps].reverse().map((step) => (
           <li key={`${step.at}:${step.by}:${step.text.slice(0, 20)}`}>
             <span className="incident-log-who">{step.by}</span>
             <span className="incident-log-text">{step.text}</span>
-            <span className="muted" title={new Date(step.at).toLocaleString()}>
+            <span className="muted" title={new Date(step.at).toLocaleString(locale())}>
               {timeAgo(step.at, now)}
             </span>
           </li>
@@ -251,26 +251,26 @@ function OpenIncident({ onOpened }: { onOpened: (id: string) => void }) {
       }}
     >
       <label className="field bots-form-wide">
-        <span className="field-label">What is wrong</span>
+        <span className="field-label">{t("What is wrong")}</span>
         <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
       </label>
       <label className="field">
-        <span className="field-label">Severity</span>
+        <span className="field-label">{t("Severity")}</span>
         <select
           value={draft.severity}
           onChange={(e) => setDraft({ ...draft, severity: e.target.value as IncidentSeverity })}
         >
           {(Object.keys(SEVERITY_LABEL) as IncidentSeverity[]).map((s) => (
             <option key={s} value={s}>
-              {SEVERITY_LABEL[s]}
+              {t(SEVERITY_LABEL[s])}
             </option>
           ))}
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Box</span>
+        <span className="field-label">{t("Box")}</span>
         <select value={draft.deviceId} onChange={(e) => setDraft({ ...draft, deviceId: e.target.value })}>
-          <option value="">None</option>
+          <option value="">{t("None")}</option>
           {devices.map((d) => (
             <option key={d.id} value={d.id}>
               {d.label}
@@ -279,9 +279,9 @@ function OpenIncident({ onOpened }: { onOpened: (id: string) => void }) {
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Site</span>
+        <span className="field-label">{t("Site")}</span>
         <select value={draft.siteId} onChange={(e) => setDraft({ ...draft, siteId: e.target.value })}>
-          <option value="">The box's, or none</option>
+          <option value="">{t("The box's, or none")}</option>
           {field.sites.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -290,9 +290,9 @@ function OpenIncident({ onOpened }: { onOpened: (id: string) => void }) {
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Hand to</span>
+        <span className="field-label">{t("Hand to")}</span>
         <select value={draft.botId} onChange={(e) => setDraft({ ...draft, botId: e.target.value })}>
-          <option value="">Nobody yet</option>
+          <option value="">{t("Nobody yet")}</option>
           {bots.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name} (@{b.handle})
@@ -301,7 +301,7 @@ function OpenIncident({ onOpened }: { onOpened: (id: string) => void }) {
         </select>
       </label>
       <label className="field bots-form-wide">
-        <span className="field-label">Details</span>
+        <span className="field-label">{t("Details")}</span>
         <textarea
           rows={3}
           value={draft.detail}
@@ -310,7 +310,7 @@ function OpenIncident({ onOpened }: { onOpened: (id: string) => void }) {
       </label>
       <div className="row-actions bots-form-wide">
         <button type="submit" className="button button-primary" disabled={open.busy || !draft.title.trim()}>
-          Open incident
+          {t("Open incident")}
         </button>
         {open.error && <span className="inline-error">{open.error}</span>}
       </div>
@@ -330,11 +330,11 @@ function Incidents({ selected }: { selected: string | undefined }) {
     <>
       <div className="row-actions">
         <button type="button" className="button button-secondary" onClick={() => setAdding((on) => !on)}>
-          {adding ? "Cancel" : "Open an incident"}
+          {adding ? t("Cancel") : t("Open an incident")}
         </button>
         <label className="check">
           <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
-          Show resolved (last 7 days)
+          {t("Show resolved (last 7 days)")}
         </label>
       </div>
       {adding && (
@@ -347,11 +347,11 @@ function Incidents({ selected }: { selected: string | undefined }) {
       )}
       {list.length === 0 ? (
         <p className="muted agent-quiet">
-          No open incidents. The bots open them as they find problems; you can open one here too.
+          {t("No open incidents. The bots open them as they find problems; you can open one here too.")}
         </p>
       ) : (
         <div className="bots-layout">
-          <ul className="bot-list" aria-label="Incidents">
+          <ul className="bot-list" aria-label={t("Incidents")}>
             {list.map((incident) => (
               <li key={incident.id}>
                 <button
@@ -366,9 +366,9 @@ function Incidents({ selected }: { selected: string | undefined }) {
                     <span className="muted bot-list-meta">
                       {[
                         where(incident),
-                        STATUS_LABEL[incident.status],
+                        t(STATUS_LABEL[incident.status]),
                         incident.botId
-                          ? `@${bots.find((b) => b.id === incident.botId)?.handle ?? "bot"}`
+                          ? `@${bots.find((b) => b.id === incident.botId)?.handle ?? t("bot")}`
                           : "",
                         timeAgo(incident.updatedAt, now),
                       ]
@@ -388,6 +388,12 @@ function Incidents({ selected }: { selected: string | undefined }) {
 }
 
 // Sites and boxes.
+
+const SITE_FIELD_LABEL = {
+  name: msg("Name"),
+  customer: msg("Customer"),
+  address: msg("Address"),
+} as const;
 
 const EMPTY_SITE = { name: "", customer: "", address: "", contact: "", notes: "" };
 
@@ -419,12 +425,12 @@ function SiteEditor({ site, onDone }: { site: Site | undefined; onDone: () => vo
     >
       {(["name", "customer", "address"] as const).map((key) => (
         <label key={key} className="field">
-          <span className="field-label">{key[0]?.toUpperCase() + key.slice(1)}</span>
+          <span className="field-label">{t(SITE_FIELD_LABEL[key])}</span>
           <input value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
         </label>
       ))}
       <label className="field bots-form-wide">
-        <span className="field-label">Contact (kept on this computer only)</span>
+        <span className="field-label">{t("Contact (kept on this computer only)")}</span>
         <textarea
           rows={2}
           value={form.contact}
@@ -432,15 +438,15 @@ function SiteEditor({ site, onDone }: { site: Site | undefined; onDone: () => vo
         />
       </label>
       <label className="field bots-form-wide">
-        <span className="field-label">Notes</span>
+        <span className="field-label">{t("Notes")}</span>
         <textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
       </label>
       <div className="row-actions bots-form-wide">
         <button type="submit" className="button button-primary" disabled={save.busy || !form.name.trim()}>
-          {site ? "Save" : "Add site"}
+          {site ? t("Save") : t("Add site")}
         </button>
         <button type="button" className="button button-secondary" onClick={onDone}>
-          Cancel
+          {t("Cancel")}
         </button>
         {site && (
           <button
@@ -449,7 +455,7 @@ function SiteEditor({ site, onDone }: { site: Site | undefined; onDone: () => vo
             disabled={remove.busy}
             onClick={() => void remove.trigger()}
           >
-            Remove site
+            {t("Remove site")}
           </button>
         )}
         {(save.error ?? remove.error) && <span className="inline-error">{save.error ?? remove.error}</span>}
@@ -499,10 +505,10 @@ function BoxRow({
       <td>
         <select
           value={form.siteId}
-          aria-label={`${device.label}'s site`}
+          aria-label={t("{box}'s site", { box: device.label })}
           onChange={(e) => setForm({ ...form, siteId: e.target.value })}
         >
-          <option value="">No site</option>
+          <option value="">{t("No site")}</option>
           {sites.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -513,8 +519,8 @@ function BoxRow({
       <td>
         <input
           value={form.system}
-          placeholder="e.g. MHI VRF outdoor unit 2"
-          aria-label={`What ${device.label} drives`}
+          placeholder={t("e.g. MHI VRF outdoor unit 2")}
+          aria-label={t("What {box} drives", { box: device.label })}
           onChange={(e) => setForm({ ...form, system: e.target.value })}
         />
       </td>
@@ -522,14 +528,14 @@ function BoxRow({
         <input
           type="date"
           value={form.installedAt}
-          aria-label={`When ${device.label} was installed`}
+          aria-label={t("When {box} was installed", { box: device.label })}
           onChange={(e) => setForm({ ...form, installedAt: e.target.value })}
         />
       </td>
       <td>
         <input
           value={form.notes}
-          aria-label={`Notes on ${device.label}`}
+          aria-label={t("Notes on {box}", { box: device.label })}
           onChange={(e) => setForm({ ...form, notes: e.target.value })}
         />
       </td>
@@ -541,7 +547,7 @@ function BoxRow({
           onClick={() => void save.trigger()}
           title={save.error}
         >
-          Save
+          {t("Save")}
         </button>
       </td>
     </tr>
@@ -555,7 +561,7 @@ function Sites() {
     <>
       <div className="row-actions">
         <button type="button" className="button button-secondary" onClick={() => setEditing("new")}>
-          Add a site
+          {t("Add a site")}
         </button>
       </div>
       {editing !== undefined && (
@@ -579,7 +585,7 @@ function Sites() {
                   {site.name}
                 </button>
                 <span className="muted">
-                  {[site.customer, site.address, `${boxes.length} box${boxes.length === 1 ? "" : "es"}`]
+                  {[site.customer, site.address, plural(boxes.length, "{count} box", "{count} boxes")]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -589,21 +595,21 @@ function Sites() {
         </ul>
       )}
       <section className="panel">
-        <h2 className="panel-title">Boxes</h2>
+        <h2 className="panel-title">{t("Boxes")}</h2>
         {devices.length === 0 ? (
-          <p className="muted">No boxes yet: add them on the Devices page.</p>
+          <p className="muted">{t("No boxes yet: add them on the Devices page.")}</p>
         ) : (
           <div className="table-scroll">
             <table className="field-boxes">
               <thead>
                 <tr>
-                  <th scope="col">Box</th>
-                  <th scope="col">Site</th>
-                  <th scope="col">Drives</th>
-                  <th scope="col">Installed</th>
-                  <th scope="col">Notes</th>
+                  <th scope="col">{t("Box")}</th>
+                  <th scope="col">{t("Site")}</th>
+                  <th scope="col">{t("Drives")}</th>
+                  <th scope="col">{t("Installed")}</th>
+                  <th scope="col">{t("Notes")}</th>
                   <th scope="col">
-                    <span className="visually-hidden">Save</span>
+                    <span className="visually-hidden">{t("Save")}</span>
                   </th>
                 </tr>
               </thead>
@@ -652,23 +658,23 @@ function MaintenanceTab() {
         }}
       >
         <label className="field">
-          <span className="field-label">Site or box</span>
+          <span className="field-label">{t("Site or box")}</span>
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
-            <option value="">Choose…</option>
+            <option value="">{t("Choose…")}</option>
             {field.sites.map((s) => (
               <option key={s.id} value={`site:${s.id}`}>
-                Site: {s.name}
+                {t("Site: {name}", { name: s.name })}
               </option>
             ))}
             {devices.map((d) => (
               <option key={d.id} value={`device:${d.id}`}>
-                Box: {d.label}
+                {t("Box: {name}", { name: d.label })}
               </option>
             ))}
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Hours</span>
+          <span className="field-label">{t("Hours")}</span>
           <input
             type="number"
             min={0.25}
@@ -678,10 +684,10 @@ function MaintenanceTab() {
           />
         </label>
         <label className="field">
-          <span className="field-label">Why</span>
+          <span className="field-label">{t("Why")}</span>
           <input
             value={reason}
-            placeholder="e.g. filter change"
+            placeholder={t("e.g. filter change")}
             onChange={(e) => setReason(e.target.value)}
           />
         </label>
@@ -691,18 +697,18 @@ function MaintenanceTab() {
             className="button button-primary"
             disabled={start.busy || !target || !(Number(hours) > 0)}
           >
-            Start maintenance
+            {t("Start maintenance")}
           </button>
           {start.error && <span className="inline-error">{start.error}</span>}
         </div>
         <p className="field-hint bots-form-wide">
-          While it lasts, nothing is raised for the site or box, its device agent is not woken by its events,
-          and the bots leave it alone. From the phone: /maintenance &lt;site or box&gt; &lt;hours&gt;
-          [reason].
+          {t(
+            "While it lasts, nothing is raised for the site or box, its device agent is not woken by its events, and the bots leave it alone. From the phone: /maintenance <site or box> <hours> [reason].",
+          )}
         </p>
       </form>
       {field.maintenance.length === 0 ? (
-        <p className="muted agent-quiet">Nothing is in maintenance.</p>
+        <p className="muted agent-quiet">{t("Nothing is in maintenance.")}</p>
       ) : (
         <ul className="bot-lessons">
           {field.maintenance.map((m) => (
@@ -712,7 +718,11 @@ function MaintenanceTab() {
                 {m.reason ? ` · ${m.reason}` : ""}
               </span>
               <span className="muted">
-                until {new Date(m.until).toLocaleString()} · started {timeAgo(m.startedAt, now)} by {m.by}
+                {t("until {time} · started {ago} by {name}", {
+                  time: new Date(m.until).toLocaleString(locale()),
+                  ago: timeAgo(m.startedAt, now),
+                  name: m.by,
+                })}
               </span>
               <button
                 type="button"
@@ -720,7 +730,7 @@ function MaintenanceTab() {
                 disabled={end.busy}
                 onClick={() => void end.trigger(m.id)}
               >
-                End now
+                {t("End now")}
               </button>
             </li>
           ))}
@@ -741,7 +751,7 @@ function IncidentPhotos({ incident }: { incident: Incident }) {
   );
   return (
     <div className="incident-photos">
-      <span className="agent-section-label">Photos</span>
+      <span className="agent-section-label">{t("Photos")}</span>
       <div className="row-actions">
         {(incident.photos ?? []).map((photo, index) => (
           <button
@@ -751,12 +761,14 @@ function IncidentPhotos({ incident }: { incident: Incident }) {
             disabled={load.busy}
             onClick={() => void load.trigger(index)}
           >
-            {new Date(photo.at).toLocaleString()} · {photo.by}
+            {new Date(photo.at).toLocaleString(locale())} · {photo.by}
           </button>
         ))}
       </div>
       {load.error && <p className="inline-error">{load.error}</p>}
-      {shown && <img className="incident-photo" src={shown.dataUrl} alt="Evidence from the box's camera" />}
+      {shown && (
+        <img className="incident-photo" src={shown.dataUrl} alt={t("Evidence from the box's camera")} />
+      )}
     </div>
   );
 }
@@ -764,17 +776,17 @@ function IncidentPhotos({ incident }: { incident: Incident }) {
 // Health checks.
 
 const NUMBER_SETTINGS: [keyof FieldSettings, string, number, number][] = [
-  ["scanMinutes", "Check every (minutes)", 1, 120],
-  ["offlineMinutes", "Offline after (minutes)", 3, 1_440],
-  ["criticalOfflineMinutes", "Critical after (minutes)", 5, 10_080],
-  ["flapCount", "Drops in an hour that count as flapping", 2, 50],
-  ["weakSignalDbm", "Weak signal below (dBm)", -100, -40],
+  ["scanMinutes", msg("Check every (minutes)"), 1, 120],
+  ["offlineMinutes", msg("Offline after (minutes)"), 3, 1_440],
+  ["criticalOfflineMinutes", msg("Critical after (minutes)"), 5, 10_080],
+  ["flapCount", msg("Drops in an hour that count as flapping"), 2, 50],
+  ["weakSignalDbm", msg("Weak signal below (dBm)"), -100, -40],
 ];
 const SWITCH_SETTINGS: [keyof FieldSettings, string][] = [
-  ["enabled", "Run the health checks"],
-  ["forecast", "Warn before a box fails (signal getting weaker, restarts getting frequent)"],
-  ["autoAssign", "Hand new incidents to the field technician bot (firmware suspicions to the engineer)"],
-  ["dailyBackup", "Back up every online box once a day"],
+  ["enabled", msg("Run the health checks")],
+  ["forecast", msg("Warn before a box fails (signal getting weaker, restarts getting frequent)")],
+  ["autoAssign", msg("Hand new incidents to the field technician bot (firmware suspicions to the engineer)")],
+  ["dailyBackup", msg("Back up every online box once a day")],
 ];
 
 function HealthTab() {
@@ -792,16 +804,18 @@ function HealthTab() {
     <section className="panel bots-form">
       {!settings.enabled && (
         <p className="field-hint bots-form-wide health-off">
-          The health checks are off. Once on, every problem they find opens an incident at once, reaches your
-          Inbox and, with Field incidents switched on, your phone; boxes that are down now count too.
+          {t(
+            "The health checks are off. Once on, every problem they find opens an incident at once, reaches your Inbox and, with Field incidents switched on, your phone; boxes that are down now count too.",
+          )}
         </p>
       )}
       <p className="field-hint bots-form-wide">
         {field.lastScanAt
-          ? `Last check ${timeAgo(field.lastScanAt, now)}. `
-          : "Not checked yet since the service started. "}
-        Each problem opens an incident; it is resolved by itself when the problem is gone. Boxes and sites in
-        maintenance are left out.
+          ? t("Last check {ago}.", { ago: timeAgo(field.lastScanAt, now) })
+          : t("Not checked yet since the service started.")}{" "}
+        {t(
+          "Each problem opens an incident; it is resolved by itself when the problem is gone. Boxes and sites in maintenance are left out.",
+        )}
       </p>
       {SWITCH_SETTINGS.map(([key, label]) => (
         <label key={key} className="check bots-form-wide">
@@ -811,12 +825,12 @@ function HealthTab() {
             disabled={save.busy}
             onChange={(event) => void save.trigger({ [key]: event.target.checked })}
           />
-          {label}
+          {t(label)}
         </label>
       ))}
       {NUMBER_SETTINGS.map(([key, label, min, max]) => (
         <label key={key} className="field">
-          <span className="field-label">{label}</span>
+          <span className="field-label">{t(label)}</span>
           <input
             type="number"
             min={min}
@@ -837,7 +851,7 @@ function HealthTab() {
           disabled={scan.busy}
           onClick={() => void scan.trigger()}
         >
-          Check now
+          {t("Check now")}
         </button>
         {(save.error ?? scan.error) && <span className="inline-error">{save.error ?? scan.error}</span>}
       </div>
@@ -848,15 +862,23 @@ function HealthTab() {
 // Rollouts.
 
 const STEP_LABEL: Record<Rollout["steps"][number]["state"], string> = {
-  pending: "waiting its turn",
-  backing_up: "backing up",
-  updating: "updating",
-  watching: "being watched",
-  healthy: "healthy",
-  skipped: "skipped",
-  failed: "failed",
-  rolling_back: "putting the old version back",
-  rolled_back: "back on its old version",
+  pending: msg("waiting its turn"),
+  backing_up: msg("backing up"),
+  updating: msg("updating"),
+  watching: msg("being watched"),
+  healthy: msg("healthy"),
+  skipped: msg("skipped"),
+  failed: msg("failed"),
+  rolling_back: msg("putting the old version back"),
+  rolled_back: msg("back on its old version"),
+};
+
+export const ROLLOUT_STATUS_LABEL: Record<Rollout["status"], string> = {
+  running: msg("running"),
+  paused: msg("paused"),
+  done: msg("done"),
+  failed: msg("failed"),
+  stopped: msg("stopped"),
 };
 
 function RolloutCard({ rollout }: { rollout: Rollout }) {
@@ -873,15 +895,20 @@ function RolloutCard({ rollout }: { rollout: Rollout }) {
           className="incident-severity"
           data-severity={rollout.status === "failed" ? "critical" : undefined}
         >
-          {rollout.status}
+          {t(ROLLOUT_STATUS_LABEL[rollout.status])}
         </span>
         <div>
           <h2 className="panel-title">
             {rollout.kind.toUpperCase()} {rollout.version}
           </h2>
           <p className="muted">
-            started {timeAgo(rollout.startedAt, now)} by {rollout.by} · {rollout.batchSize} at a time after
-            the canary · each watched {rollout.watchMinutes} min{rollout.note ? ` · ${rollout.note}` : ""}
+            {t("started {ago} by {name} · {batch} at a time after the canary · each watched {minutes} min", {
+              ago: timeAgo(rollout.startedAt, now),
+              name: rollout.by,
+              batch: rollout.batchSize,
+              minutes: rollout.watchMinutes,
+            })}
+            {rollout.note ? ` · ${rollout.note}` : ""}
           </p>
         </div>
         {live && (
@@ -892,7 +919,7 @@ function RolloutCard({ rollout }: { rollout: Rollout }) {
               disabled={control.busy}
               onClick={() => void control.trigger(rollout.status === "paused" ? "resume" : "pause")}
             >
-              {rollout.status === "paused" ? "Resume" : "Pause"}
+              {rollout.status === "paused" ? t("Resume") : t("Pause")}
             </button>
             <button
               type="button"
@@ -900,7 +927,7 @@ function RolloutCard({ rollout }: { rollout: Rollout }) {
               disabled={control.busy}
               onClick={() => void control.trigger("stop")}
             >
-              Stop
+              {t("Stop")}
             </button>
           </div>
         )}
@@ -910,15 +937,15 @@ function RolloutCard({ rollout }: { rollout: Rollout }) {
         {rollout.steps.map((step, index) => (
           <li key={step.deviceId}>
             <span className="incident-log-who">
-              {index === 0 ? "canary · " : ""}
+              {index === 0 ? `${t("canary")} · ` : ""}
               {step.label}
             </span>
             <span className="incident-log-text">
-              {STEP_LABEL[step.state]}
+              {t(STEP_LABEL[step.state])}
               {step.state === "watching" && step.watchUntil
-                ? ` until ${new Date(step.watchUntil).toLocaleTimeString()}`
+                ? ` ${t("until {time}", { time: new Date(step.watchUntil).toLocaleTimeString(locale()) })}`
                 : ""}
-              {step.from ? ` · was ${step.from}` : ""}
+              {step.from ? ` · ${t("was {version}", { version: step.from })}` : ""}
               {step.note ? ` · ${step.note}` : ""}
             </span>
             <span className="muted">{step.finishedAt ? timeAgo(step.finishedAt, now) : ""}</span>
@@ -961,25 +988,25 @@ function RolloutsTab() {
           }}
         >
           <label className="field">
-            <span className="field-label">Firmware</span>
+            <span className="field-label">{t("Firmware")}</span>
             <select
               value={form.kind}
               onChange={(e) => setForm({ ...form, kind: e.target.value as "esp" | "stm" })}
             >
               <option value="esp">ESP</option>
-              <option value="stm">STM app</option>
+              <option value="stm">{t("STM app")}</option>
             </select>
           </label>
           <label className="field">
-            <span className="field-label">Version (from the releases folder)</span>
+            <span className="field-label">{t("Version (from the releases folder)")}</span>
             <input
               value={form.version}
-              placeholder="e.g. 1.4.2"
+              placeholder={t("e.g. 1.4.2")}
               onChange={(e) => setForm({ ...form, version: e.target.value })}
             />
           </label>
           <label className="field">
-            <span className="field-label">Boxes at a time after the canary</span>
+            <span className="field-label">{t("Boxes at a time after the canary")}</span>
             <input
               type="number"
               min={1}
@@ -989,7 +1016,7 @@ function RolloutsTab() {
             />
           </label>
           <label className="field">
-            <span className="field-label">Watch each box (minutes)</span>
+            <span className="field-label">{t("Watch each box (minutes)")}</span>
             <input
               type="number"
               min={1}
@@ -1000,7 +1027,7 @@ function RolloutsTab() {
           </label>
           <fieldset className="bots-form-wide rollout-boxes">
             <legend className="field-label">
-              Boxes, in order (none chosen: every box that takes it; the first is the canary)
+              {t("Boxes, in order (none chosen: every box that takes it; the first is the canary)")}
             </legend>
             {devices.map((d) => (
               <label key={d.id} className="check">
@@ -1012,7 +1039,7 @@ function RolloutsTab() {
                   }
                 />
                 {d.label}
-                {chosen.indexOf(d.id) === 0 ? " (canary)" : ""}
+                {chosen.indexOf(d.id) === 0 ? ` (${t("canary")})` : ""}
               </label>
             ))}
           </fieldset>
@@ -1022,18 +1049,19 @@ function RolloutsTab() {
               className="button button-primary"
               disabled={start.busy || !form.version.trim()}
             >
-              Start rollout
+              {t("Start rollout")}
             </button>
             {start.error && <span className="inline-error">{start.error}</span>}
           </div>
           <p className="field-hint bots-form-wide">
-            Each box is backed up first and watched after its update; an unhealthy box stops the rollout, gets
-            its old image back when it is in the releases folder, and the field technician gets an incident.
+            {t(
+              "Each box is backed up first and watched after its update; an unhealthy box stops the rollout, gets its old image back when it is in the releases folder, and the field technician gets an incident.",
+            )}
           </p>
         </form>
       )}
       {field.rollouts.length === 0 ? (
-        <p className="muted agent-quiet">No rollouts yet.</p>
+        <p className="muted agent-quiet">{t("No rollouts yet.")}</p>
       ) : (
         field.rollouts.map((rollout) => <RolloutCard key={rollout.id} rollout={rollout} />)
       )}
@@ -1044,16 +1072,16 @@ function RolloutsTab() {
 // Infrastructure.
 
 const INFRA_NUMBERS: [keyof InfraSettings, string, number, number][] = [
-  ["scanMinutes", "Check every (minutes)", 1, 120],
-  ["diskFreePercent", "Disk low below (% free)", 1, 50],
-  ["memoryFreePercent", "Memory low below (% free)", 1, 50],
-  ["cpuPercent", "CPU busy above (%, two checks)", 50, 100],
-  ["brokerLatencyMs", "Broker slow above (ms)", 50, 30_000],
-  ["certDays", "Certificate warning (days before)", 1, 365],
+  ["scanMinutes", msg("Check every (minutes)"), 1, 120],
+  ["diskFreePercent", msg("Disk low below (% free)"), 1, 50],
+  ["memoryFreePercent", msg("Memory low below (% free)"), 1, 50],
+  ["cpuPercent", msg("CPU busy above (%, two checks)"), 50, 100],
+  ["brokerLatencyMs", msg("Broker slow above (ms)"), 50, 30_000],
+  ["certDays", msg("Certificate warning (days before)"), 1, 365],
 ];
 const INFRA_TEXTS: [keyof InfraSettings, string, string][] = [
-  ["internetTarget", "Way out to the internet (host:port, empty: not checked)", "1.1.1.1:443"],
-  ["dnsName", "Name looked up for DNS (empty: not checked)", "example.com"],
+  ["internetTarget", msg("Way out to the internet (host:port, empty: not checked)"), "1.1.1.1:443"],
+  ["dnsName", msg("Name looked up for DNS (empty: not checked)"), "example.com"],
 ];
 
 const bytes = (value: number) =>
@@ -1078,8 +1106,9 @@ function InfraTab() {
       <section className="panel bots-form">
         {!settings.enabled && (
           <p className="field-hint bots-form-wide health-off">
-            The infrastructure checks are off. Once on, what they find opens incidents for the infrastructure
-            bot (@infra, else the lead) and reaches your Inbox and phone like the field's.
+            {t(
+              "The infrastructure checks are off. Once on, what they find opens incidents for the infrastructure bot (@infra, else the lead) and reaches your Inbox and phone like the field's.",
+            )}
           </p>
         )}
         <label className="check bots-form-wide">
@@ -1089,11 +1118,11 @@ function InfraTab() {
             disabled={save.busy}
             onChange={(event) => void save.trigger({ enabled: event.target.checked })}
           />
-          Run the infrastructure checks
+          {t("Run the infrastructure checks")}
         </label>
         {INFRA_NUMBERS.map(([key, label, min, max]) => (
           <label key={key} className="field">
-            <span className="field-label">{label}</span>
+            <span className="field-label">{t(label)}</span>
             <input
               type="number"
               min={min}
@@ -1109,7 +1138,7 @@ function InfraTab() {
         ))}
         {INFRA_TEXTS.map(([key, label, placeholder]) => (
           <label key={key} className="field">
-            <span className="field-label">{label}</span>
+            <span className="field-label">{t(label)}</span>
             <input
               value={draft[key] ?? String(settings[key])}
               placeholder={placeholder}
@@ -1121,7 +1150,7 @@ function InfraTab() {
           </label>
         ))}
         <label className="field bots-form-wide">
-          <span className="field-label">More TLS certificates to watch (host:port, one per line)</span>
+          <span className="field-label">{t("More TLS certificates to watch (host:port, one per line)")}</span>
           <textarea
             rows={2}
             value={draft.certHosts ?? settings.certHosts.join("\n")}
@@ -1145,21 +1174,21 @@ function InfraTab() {
             disabled={scan.busy}
             onClick={() => void scan.trigger()}
           >
-            {scan.busy ? "Checking…" : "Check now"}
+            {scan.busy ? t("Checking…") : t("Check now")}
           </button>
           {(save.error ?? scan.error) && <span className="inline-error">{save.error ?? scan.error}</span>}
         </div>
       </section>
       {reading ? (
         <section className="panel">
-          <h2 className="panel-title">Latest reading · {timeAgo(reading.at, now)}</h2>
+          <h2 className="panel-title">
+            {t("Latest reading")} · {timeAgo(reading.at, now)}
+          </h2>
           <table className="field-boxes infra-reading">
             <tbody>
               {reading.brokers.map((broker) => (
                 <tr key={`${broker.host}:${broker.port}`}>
-                  <th scope="row">
-                    Broker {broker.host}:{broker.port}
-                  </th>
+                  <th scope="row">{t("Broker {host}:{port}", { host: broker.host, port: broker.port })}</th>
                   <td data-ok={broker.state === "connected" || undefined}>
                     {broker.state}
                     {broker.connectMs === undefined ? "" : ` · TCP ${Math.round(broker.connectMs)} ms`}
@@ -1169,34 +1198,40 @@ function InfraTab() {
               ))}
               {reading.disk && (
                 <tr>
-                  <th scope="row">Disk ({reading.disk.path})</th>
+                  <th scope="row">{t("Disk ({path})", { path: reading.disk.path })}</th>
                   <td>
-                    {bytes(reading.disk.freeBytes)} free of {bytes(reading.disk.totalBytes)} (
-                    {reading.disk.freePercent.toFixed(1)}%)
+                    {t("{free} free of {total} ({percent}%)", {
+                      free: bytes(reading.disk.freeBytes),
+                      total: bytes(reading.disk.totalBytes),
+                      percent: reading.disk.freePercent.toFixed(1),
+                    })}
                   </td>
                 </tr>
               )}
               <tr>
-                <th scope="row">Memory</th>
+                <th scope="row">{t("RAM")}</th>
                 <td>
-                  {bytes(reading.memory.freeBytes)} free of {bytes(reading.memory.totalBytes)} (
-                  {reading.memory.freePercent.toFixed(1)}%)
+                  {t("{free} free of {total} ({percent}%)", {
+                    free: bytes(reading.memory.freeBytes),
+                    total: bytes(reading.memory.totalBytes),
+                    percent: reading.memory.freePercent.toFixed(1),
+                  })}
                 </td>
               </tr>
               <tr>
                 <th scope="row">CPU</th>
                 <td>
                   {reading.cpuPercent === undefined
-                    ? "known from the second check"
-                    : `${Math.round(reading.cpuPercent)}% busy`}
+                    ? t("known from the second check")
+                    : t("{percent}% busy", { percent: Math.round(reading.cpuPercent) })}
                 </td>
               </tr>
               {reading.internet && (
                 <tr>
-                  <th scope="row">Internet</th>
+                  <th scope="row">{t("Internet")}</th>
                   <td data-ok={reading.internet.ok || undefined}>
                     {reading.internet.ok
-                      ? `reachable · ${Math.round(reading.internet.ms ?? 0)} ms`
+                      ? t("reachable · {ms} ms", { ms: Math.round(reading.internet.ms ?? 0) })
                       : reading.internet.error}
                   </td>
                 </tr>
@@ -1205,33 +1240,41 @@ function InfraTab() {
                 <tr>
                   <th scope="row">DNS</th>
                   <td data-ok={reading.dns.ok || undefined}>
-                    {reading.dns.ok ? `answers · ${Math.round(reading.dns.ms ?? 0)} ms` : reading.dns.error}
+                    {reading.dns.ok
+                      ? t("answers · {ms} ms", { ms: Math.round(reading.dns.ms ?? 0) })
+                      : reading.dns.error}
                   </td>
                 </tr>
               )}
               {reading.certs.map((cert) => (
                 <tr key={`cert:${cert.host}:${cert.port}`}>
-                  <th scope="row">
-                    Certificate {cert.host}:{cert.port}
-                  </th>
+                  <th scope="row">{t("Certificate {host}:{port}", { host: cert.host, port: cert.port })}</th>
                   <td>
                     {cert.error ??
-                      `until ${new Date(cert.validTo ?? "").toLocaleDateString()} (${Math.floor(cert.daysLeft ?? 0)} days)`}
+                      t("until {date} ({days} days)", {
+                        date: new Date(cert.validTo ?? "").toLocaleDateString(locale()),
+                        days: Math.floor(cert.daysLeft ?? 0),
+                      })}
                   </td>
                 </tr>
               ))}
               <tr>
-                <th scope="row">This service</th>
+                <th scope="row">{t("This service")}</th>
                 <td>
-                  up {Math.round(reading.service.uptimeSeconds / 3600)} h · {bytes(reading.service.rssBytes)}{" "}
-                  · event loop {Math.round(reading.service.eventLoopLagMs)} ms late
+                  {t("up {hours} h · {memory} · event loop {ms} ms late", {
+                    hours: Math.round(reading.service.uptimeSeconds / 3600),
+                    memory: bytes(reading.service.rssBytes),
+                    ms: Math.round(reading.service.eventLoopLagMs),
+                  })}
                 </td>
               </tr>
             </tbody>
           </table>
         </section>
       ) : (
-        <p className="muted agent-quiet">Not read yet: Check now reads it, even while the checks are off.</p>
+        <p className="muted agent-quiet">
+          {t("Not read yet: Check now reads it, even while the checks are off.")}
+        </p>
       )}
     </>
   );
@@ -1258,7 +1301,7 @@ function EngineeringTab() {
     () => setSource(""),
   );
   const poll = useAction(() => request({ type: "engineering_poll" }));
-  if (!view) return <p className="muted agent-quiet">Connect to the cockpit service.</p>;
+  if (!view) return <p className="muted agent-quiet">{t("Connect to the cockpit service.")}</p>;
   const { settings } = view;
   const text = (key: "repository" | "branch", label: string, placeholder: string) => (
     <label className="field">
@@ -1278,14 +1321,14 @@ function EngineeringTab() {
     <>
       <section className="panel bots-form">
         <p className="field-hint bots-form-wide">
-          The engineer bot gets a working copy of its own on a bot/&lt;handle&gt; branch: a worktree of a
-          local git repository, or a clone of a GitHub repository, in its folder. Your own checkout is never
-          touched.
+          {t(
+            "The engineer bot gets a working copy of its own on a bot/<handle> branch: a worktree of a local git repository, or a clone of a GitHub repository, in its folder. Your own checkout is never touched.",
+          )}
         </p>
         <label className="field">
-          <span className="field-label">Bot</span>
+          <span className="field-label">{t("Bot")}</span>
           <select value={chosenBot} onChange={(event) => setBotId(event.target.value)}>
-            <option value="">Choose…</option>
+            <option value="">{t("Choose…")}</option>
             {bots.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name} (@{b.handle})
@@ -1294,10 +1337,10 @@ function EngineeringTab() {
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Repository: a local git folder or GitHub owner/name</span>
+          <span className="field-label">{t("Repository: a local git folder or GitHub owner/name")}</span>
           <input
             value={source}
-            placeholder="e.g. C:\code\firmware or acme/firmware"
+            placeholder={t("e.g. C:\\code\\firmware or acme/firmware")}
             onChange={(e) => setSource(e.target.value)}
           />
         </label>
@@ -1308,19 +1351,22 @@ function EngineeringTab() {
             disabled={link.busy || !chosenBot || !source.trim()}
             onClick={() => void link.trigger()}
           >
-            {link.busy ? "Setting up…" : "Give it a working copy"}
+            {link.busy ? t("Setting up…") : t("Give it a working copy")}
           </button>
           {link.error && <span className="inline-error">{link.error}</span>}
         </div>
         {settings.workingCopy && (
-          <p className="field-hint bots-form-wide">Working copy: {settings.workingCopy}</p>
+          <p className="field-hint bots-form-wide">
+            {t("Working copy: {path}", { path: settings.workingCopy })}
+          </p>
         )}
       </section>
       <section className="panel bots-form">
         {!settings.enabled && (
           <p className="field-hint bots-form-wide health-off">
-            The repository watcher is off. Once on, it uses your gh login to read CI and pull requests; a
-            failing workflow opens an incident for the engineer.
+            {t(
+              "The repository watcher is off. Once on, it uses your gh login to read CI and pull requests; a failing workflow opens an incident for the engineer.",
+            )}
           </p>
         )}
         <label className="check bots-form-wide">
@@ -1330,12 +1376,12 @@ function EngineeringTab() {
             disabled={save.busy}
             onChange={(event) => void save.trigger({ enabled: event.target.checked })}
           />
-          Watch the repository on GitHub
+          {t("Watch the repository on GitHub")}
         </label>
-        {text("repository", "GitHub repository (owner/name)", "found from the working copy")}
-        {text("branch", "Branch whose CI is watched (empty: the default)", "main")}
+        {text("repository", t("GitHub repository (owner/name)"), t("found from the working copy"))}
+        {text("branch", t("Branch whose CI is watched (empty: the default)"), "main")}
         <label className="field">
-          <span className="field-label">Look every (minutes)</span>
+          <span className="field-label">{t("Look every (minutes)")}</span>
           <input
             type="number"
             min={1}
@@ -1356,9 +1402,10 @@ function EngineeringTab() {
             disabled={save.busy}
             onChange={(event) => void save.trigger({ issues: event.target.checked })}
           />
-          Open a GitHub issue for an incident that lasts {settings.issueAfterHours} h or comes back 3 times,
-          and close it when the incident is resolved (title, box and evidence only; keep the repository
-          private)
+          {t(
+            "Open a GitHub issue for an incident that lasts {hours} h or comes back 3 times, and close it when the incident is resolved (title, box and evidence only; keep the repository private)",
+            { hours: settings.issueAfterHours },
+          )}
         </label>
         <label className="check bots-form-wide">
           <input
@@ -1367,7 +1414,7 @@ function EngineeringTab() {
             disabled={save.busy}
             onChange={(event) => void save.trigger({ jiraToEngineer: event.target.checked })}
           />
-          Hand Jira cards that come onto the board to the engineer bot
+          {t("Hand Jira cards that come onto the board to the engineer bot")}
         </label>
         <div className="row-actions bots-form-wide">
           <button
@@ -1376,9 +1423,11 @@ function EngineeringTab() {
             disabled={poll.busy || !settings.enabled || !settings.repository}
             onClick={() => void poll.trigger()}
           >
-            {poll.busy ? "Looking…" : "Look now"}
+            {poll.busy ? t("Looking…") : t("Look now")}
           </button>
-          {view.lastPollAt && <span className="muted">Last look {timeAgo(view.lastPollAt, now)}</span>}
+          {view.lastPollAt && (
+            <span className="muted">{t("Last look {ago}", { ago: timeAgo(view.lastPollAt, now) })}</span>
+          )}
           {(save.error ?? poll.error ?? view.error) && (
             <span className="inline-error">{save.error ?? poll.error ?? view.error}</span>
           )}
@@ -1386,7 +1435,9 @@ function EngineeringTab() {
       </section>
       {(view.ci.length > 0 || view.pullRequests.length > 0) && (
         <section className="panel">
-          <h2 className="panel-title">{view.branch ? `CI on ${view.branch}` : "CI"}</h2>
+          <h2 className="panel-title">
+            {view.branch ? t("CI on {branch}", { branch: view.branch }) : t("CI")}
+          </h2>
           <ol className="incident-log">
             {view.ci.map((run) => (
               <li key={run.workflow}>
@@ -1402,7 +1453,7 @@ function EngineeringTab() {
           </ol>
           {view.pullRequests.length > 0 && (
             <>
-              <h2 className="panel-title">Bot pull requests</h2>
+              <h2 className="panel-title">{t("Bot pull requests")}</h2>
               <ol className="incident-log">
                 {view.pullRequests.map((pr) => (
                   <li key={pr.number}>
@@ -1425,10 +1476,10 @@ function EngineeringTab() {
 // Work orders (phase 6).
 
 const ORDER_STATUS_LABEL: Record<WorkOrder["status"], string> = {
-  open: "Open",
-  scheduled: "Planned",
-  done: "Done",
-  cancelled: "Cancelled",
+  open: msg("Still open"),
+  scheduled: msg("Planned"),
+  done: msg("Done"),
+  cancelled: msg("Cancelled"),
 };
 
 const EMPTY_ORDER = {
@@ -1505,24 +1556,24 @@ function WorkOrderEditor({ order, onDone }: { order: WorkOrder | undefined; onDo
       }}
     >
       <label className="field">
-        <span className="field-label">Title</span>
+        <span className="field-label">{t("Title")}</span>
         <input
           value={form.title}
-          placeholder="e.g. Replace the box at the North site"
+          placeholder={t("e.g. Replace the box at the North site")}
           onChange={set("title")}
         />
       </label>
       <label className="field">
-        <span className="field-label">Kind</span>
+        <span className="field-label">{t("Kind")}</span>
         <select value={form.kind} onChange={set("kind")}>
-          <option value="visit">Visit (fix something)</option>
-          <option value="install">Installation</option>
+          <option value="visit">{t("Visit (fix something)")}</option>
+          <option value="install">{t("Installation")}</option>
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Site</span>
+        <span className="field-label">{t("Site")}</span>
         <select value={form.siteId} onChange={set("siteId")}>
-          <option value="">The box's site</option>
+          <option value="">{t("The box's site")}</option>
           {field.sites.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -1531,9 +1582,9 @@ function WorkOrderEditor({ order, onDone }: { order: WorkOrder | undefined; onDo
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Box</span>
+        <span className="field-label">{t("Box")}</span>
         <select value={form.deviceId} onChange={set("deviceId")}>
-          <option value="">None</option>
+          <option value="">{t("None")}</option>
           {devices.map((d) => (
             <option key={d.id} value={d.id}>
               {d.label}
@@ -1542,9 +1593,9 @@ function WorkOrderEditor({ order, onDone }: { order: WorkOrder | undefined; onDo
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Technician</span>
+        <span className="field-label">{t("Technician")}</span>
         <select value={form.technicianId} onChange={set("technicianId")}>
-          <option value="">Nobody yet</option>
+          <option value="">{t("Nobody yet")}</option>
           {users.map((u) => (
             <option key={u.id} value={u.id}>
               {u.name}
@@ -1553,13 +1604,13 @@ function WorkOrderEditor({ order, onDone }: { order: WorkOrder | undefined; onDo
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Planned for</span>
+        <span className="field-label">{t("Planned for")}</span>
         <input type="datetime-local" value={form.visitAt} onChange={set("visitAt")} />
       </label>
       <label className="field">
-        <span className="field-label">Incident</span>
+        <span className="field-label">{t("Incident")}</span>
         <select value={form.incidentId} onChange={set("incidentId")}>
-          <option value="">None</option>
+          <option value="">{t("None")}</option>
           {field.incidents
             .filter((i) => i.status !== "resolved" || i.id === form.incidentId)
             .map((i) => (
@@ -1570,29 +1621,30 @@ function WorkOrderEditor({ order, onDone }: { order: WorkOrder | undefined; onDo
         </select>
       </label>
       <label className="field">
-        <span className="field-label">Parts to take</span>
-        <input value={form.parts} placeholder="Comma-separated stock names" onChange={set("parts")} />
+        <span className="field-label">{t("Parts to take")}</span>
+        <input value={form.parts} placeholder={t("Comma-separated stock names")} onChange={set("parts")} />
       </label>
       <label className="field bots-form-wide">
-        <span className="field-label">What is wrong</span>
+        <span className="field-label">{t("What is wrong")}</span>
         <textarea rows={2} value={form.symptom} onChange={set("symptom")} />
       </label>
       <label className="field bots-form-wide">
-        <span className="field-label">What to do on site</span>
+        <span className="field-label">{t("What to do on site")}</span>
         <textarea rows={5} value={form.steps} placeholder="1. …" onChange={set("steps")} />
       </label>
       <div className="row-actions bots-form-wide">
         <button type="submit" className="button button-primary" disabled={save.busy || !form.title.trim()}>
-          {order ? "Save" : "Write work order"}
+          {order ? t("Save") : t("Write work order")}
         </button>
         <button type="button" className="button button-secondary" onClick={onDone}>
-          Cancel
+          {t("Cancel")}
         </button>
         {save.error && <span className="inline-error">{save.error}</span>}
       </div>
       <p className="field-hint bots-form-wide">
-        The work order goes on the board as a card for the technician and into their inbox, with the site's
-        address and contact. Its incident waits for the visit.
+        {t(
+          "The work order goes on the board as a card for the technician and into their inbox, with the site's address and contact. Its incident waits for the visit.",
+        )}
       </p>
     </form>
   );
@@ -1618,7 +1670,7 @@ function WorkOrderReportForm({ order }: { order: WorkOrder }) {
   return (
     <div className="work-order-report">
       <label className="field">
-        <span className="field-label">What you found and did</span>
+        <span className="field-label">{t("What you found and did")}</span>
         <textarea rows={3} value={result} onChange={(e) => setResult(e.target.value)} />
       </label>
       <div className="row-actions">
@@ -1628,11 +1680,11 @@ function WorkOrderReportForm({ order }: { order: WorkOrder }) {
           disabled={report.busy || !result.trim()}
           onClick={() => void report.trigger("done")}
         >
-          Report done
+          {t("Report done")}
         </button>
         <input
           type="datetime-local"
-          aria-label="Visit planned for"
+          aria-label={t("Visit planned for")}
           value={visitAt}
           onChange={(e) => setVisitAt(e.target.value)}
         />
@@ -1642,7 +1694,7 @@ function WorkOrderReportForm({ order }: { order: WorkOrder }) {
           disabled={report.busy || !visitAt}
           onClick={() => void report.trigger("scheduled")}
         >
-          Plan the visit
+          {t("Plan the visit")}
         </button>
         <button
           type="button"
@@ -1650,7 +1702,7 @@ function WorkOrderReportForm({ order }: { order: WorkOrder }) {
           disabled={report.busy}
           onClick={() => void report.trigger("cancelled")}
         >
-          Cancel the work order
+          {t("Cancel the work order")}
         </button>
         {report.error && <span className="inline-error">{report.error}</span>}
       </div>
@@ -1672,7 +1724,7 @@ function WorkOrdersTab() {
       {owner && (
         <div className="row-actions">
           <button type="button" className="button button-secondary" onClick={() => setEditing("new")}>
-            Write a work order
+            {t("Write a work order")}
           </button>
         </div>
       )}
@@ -1685,8 +1737,9 @@ function WorkOrdersTab() {
       )}
       {orders.length === 0 ? (
         <p className="muted agent-quiet">
-          No work orders. When a problem cannot be fixed from afar, a bot (or you) writes one for a technician
-          on the team.
+          {t(
+            "No work orders. When a problem cannot be fixed from afar, a bot (or you) writes one for a technician on the team.",
+          )}
         </p>
       ) : (
         <ul className="field-orders">
@@ -1708,17 +1761,19 @@ function WorkOrdersTab() {
                     {order.title}
                   </button>
                   <span className={`pill${order.status === "open" ? " pill-warning" : ""}`}>
-                    {ORDER_STATUS_LABEL[order.status]}
+                    {t(ORDER_STATUS_LABEL[order.status])}
                   </span>
                 </div>
                 <span className="muted">
                   {[
-                    order.kind === "install" ? "Installation" : "Visit",
+                    order.kind === "install" ? t("Installation") : t("Visit"),
                     site?.name,
                     box?.label,
-                    technician ? `for ${technician.name}` : "no technician yet",
-                    order.visitAt ? `planned ${new Date(order.visitAt).toLocaleString()}` : undefined,
-                    `written ${timeAgo(order.createdAt, now)} by ${order.by}`,
+                    technician ? t("for {name}", { name: technician.name }) : t("no technician yet"),
+                    order.visitAt
+                      ? t("planned {time}", { time: new Date(order.visitAt).toLocaleString(locale()) })
+                      : undefined,
+                    t("written {ago} by {name}", { ago: timeAgo(order.createdAt, now), name: order.by }),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -1734,31 +1789,31 @@ function WorkOrdersTab() {
                         {site.contact ? (
                           <>
                             <br />
-                            Contact: {site.contact}
+                            {t("Contact: {contact}", { contact: site.contact })}
                           </>
                         ) : null}
                       </p>
                     )}
                     {order.symptom && (
                       <p>
-                        <strong>What is wrong:</strong> {order.symptom}
+                        <strong>{t("What is wrong:")}</strong> {order.symptom}
                       </p>
                     )}
                     {order.steps && <MarkdownText text={order.steps} />}
                     {order.parts.length > 0 && (
                       <p>
-                        <strong>Take:</strong> {order.parts.join(", ")}
+                        <strong>{t("Take:")}</strong> {order.parts.join(", ")}
                       </p>
                     )}
                     {order.result && (
                       <p>
-                        <strong>Report:</strong> {order.result}
+                        <strong>{t("Report:")}</strong> {order.result}
                       </p>
                     )}
                     {live && mine && <WorkOrderReportForm order={order} />}
                     {live && owner && (
                       <button type="button" className="link-button" onClick={() => setEditing(order.id)}>
-                        Change the work order
+                        {t("Change the work order")}
                       </button>
                     )}
                   </div>
@@ -1775,10 +1830,10 @@ function WorkOrdersTab() {
 // Customer notices (phase 6).
 
 const NOTICE_STATUS_LABEL: Record<CustomerNotice["status"], string> = {
-  draft: "Waiting for you",
-  approved: "Approved, not sent",
-  sent: "Sent",
-  rejected: "Rejected",
+  draft: msg("Waiting for you"),
+  approved: msg("Approved, not sent"),
+  sent: msg("Sent"),
+  rejected: msg("Rejected"),
 };
 
 /** The link that opens an approved notice ready to send in the owner's own WhatsApp or mail app. */
@@ -1810,39 +1865,42 @@ function NoticeCard({ notice }: { notice: CustomerNotice }) {
     <li className={`panel field-notice field-notice-${notice.status}`}>
       <div className="field-order-head">
         <strong>
-          {notice.channel === "whatsapp" ? "WhatsApp" : "E-mail"} to {notice.to}
+          {t("{channel} to {to}", {
+            channel: notice.channel === "whatsapp" ? "WhatsApp" : t("E-mail"),
+            to: notice.to,
+          })}
         </strong>
         <span
           className={`pill${notice.status === "draft" || notice.status === "approved" ? " pill-warning" : ""}`}
         >
-          {NOTICE_STATUS_LABEL[notice.status]}
+          {t(NOTICE_STATUS_LABEL[notice.status])}
         </span>
       </div>
       <span className="muted">
         {[
           site?.name,
-          incident ? `about ${incident.title}` : undefined,
-          `written ${timeAgo(notice.createdAt, now)} by ${notice.by}`,
+          incident ? t("about {title}", { title: incident.title }) : undefined,
+          t("written {ago} by {name}", { ago: timeAgo(notice.createdAt, now), name: notice.by }),
         ]
           .filter(Boolean)
           .join(" · ")}
       </span>
       {notice.subject && (
         <p>
-          <strong>Subject:</strong> {notice.subject}
+          <strong>{t("Subject:")}</strong> {notice.subject}
         </p>
       )}
       {notice.status === "draft" ? (
         <>
           <label className="field">
-            <span className="field-label">Text (change it before approving if you like)</span>
+            <span className="field-label">{t("Text (change it before approving if you like)")}</span>
             <textarea rows={5} value={body} onChange={(e) => setBody(e.target.value)} />
           </label>
           <label className="field">
-            <span className="field-label">Note for the bot</span>
+            <span className="field-label">{t("Note for the bot")}</span>
             <input
               value={note}
-              placeholder="Why, if you reject it"
+              placeholder={t("Why, if you reject it")}
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
@@ -1853,7 +1911,7 @@ function NoticeCard({ notice }: { notice: CustomerNotice }) {
               disabled={decide.busy || !body.trim()}
               onClick={() => void decide.trigger("approved")}
             >
-              Approve
+              {t("Approve")}
             </button>
             <button
               type="button"
@@ -1861,7 +1919,7 @@ function NoticeCard({ notice }: { notice: CustomerNotice }) {
               disabled={decide.busy}
               onClick={() => void decide.trigger("rejected")}
             >
-              Reject
+              {t("Reject")}
             </button>
             {decide.error && <span className="inline-error">{decide.error}</span>}
           </div>
@@ -1872,7 +1930,7 @@ function NoticeCard({ notice }: { notice: CustomerNotice }) {
       {notice.status === "approved" && (
         <div className="row-actions">
           <a className="button button-primary" href={sendLink(notice)} target="_blank" rel="noreferrer">
-            Open in {notice.channel === "whatsapp" ? "WhatsApp" : "your mail app"}
+            {notice.channel === "whatsapp" ? t("Open in WhatsApp") : t("Open in your mail app")}
           </a>
           <button
             type="button"
@@ -1880,12 +1938,12 @@ function NoticeCard({ notice }: { notice: CustomerNotice }) {
             disabled={decide.busy}
             onClick={() => void decide.trigger("sent")}
           >
-            Mark sent
+            {t("Mark sent")}
           </button>
           {decide.error && <span className="inline-error">{decide.error}</span>}
         </div>
       )}
-      {notice.note && <p className="muted">Note: {notice.note}</p>}
+      {notice.note && <p className="muted">{t("Note: {note}", { note: notice.note })}</p>}
     </li>
   );
 }
@@ -1896,12 +1954,12 @@ function NoticesTab() {
   return (
     <>
       <p className="field-hint">
-        Bots only draft messages to customers. Nothing reaches a customer until you approve it and send it
-        yourself from your own WhatsApp or mail app. From the phone: /notices, /approve &lt;id&gt;, /reject
-        &lt;id&gt;.
+        {t(
+          "Bots only draft messages to customers. Nothing reaches a customer until you approve it and send it yourself from your own WhatsApp or mail app. From the phone: /notices, /approve <id>, /reject <id>.",
+        )}
       </p>
       {notices.length === 0 ? (
-        <p className="muted agent-quiet">No customer notices.</p>
+        <p className="muted agent-quiet">{t("No customer notices.")}</p>
       ) : (
         <ul className="field-orders">
           {notices.map((notice) => (
@@ -1957,29 +2015,29 @@ function StockRow({ item }: { item: StockItem }) {
         {item.name}
         {item.notes ? <span className="muted"> · {item.notes}</span> : null}
       </th>
-      <td>{item.kind === "box" ? "Box" : "Part"}</td>
+      <td>{item.kind === "box" ? t("Box") : t("Part")}</td>
       <td>
         <input
           type="number"
           min={0}
-          aria-label={`${item.name} quantity`}
+          aria-label={t("{name} quantity", { name: item.name })}
           value={form.quantity}
           onChange={(e) => setForm({ ...form, quantity: e.target.value })}
         />
-        {low && <span className="inline-error"> below minimum</span>}
+        {low && <span className="inline-error"> {t("below minimum")}</span>}
       </td>
       <td>
         <input
           type="number"
           min={0}
-          aria-label={`${item.name} minimum`}
+          aria-label={t("{name} minimum", { name: item.name })}
           value={form.minimum}
           onChange={(e) => setForm({ ...form, minimum: e.target.value })}
         />
       </td>
       <td>
         <input
-          aria-label={`${item.name} place`}
+          aria-label={t("{name} place", { name: item.name })}
           value={form.location}
           onChange={(e) => setForm({ ...form, location: e.target.value })}
         />
@@ -1991,7 +2049,7 @@ function StockRow({ item }: { item: StockItem }) {
           disabled={save.busy || !changed}
           onClick={() => void save.trigger()}
         >
-          Save
+          {t("Save")}
         </button>
         <button
           type="button"
@@ -1999,7 +2057,7 @@ function StockRow({ item }: { item: StockItem }) {
           disabled={remove.busy}
           onClick={() => void remove.trigger()}
         >
-          Remove
+          {t("Remove")}
         </button>
         {(save.error ?? remove.error) && <span className="inline-error">{save.error ?? remove.error}</span>}
       </td>
@@ -2039,58 +2097,59 @@ function StockTab() {
         }}
       >
         <label className="field">
-          <span className="field-label">Name</span>
-          <input value={form.name} placeholder="e.g. Spare field box" onChange={set("name")} />
+          <span className="field-label">{t("Name")}</span>
+          <input value={form.name} placeholder={t("e.g. Spare field box")} onChange={set("name")} />
         </label>
         <label className="field">
-          <span className="field-label">Kind</span>
+          <span className="field-label">{t("Kind")}</span>
           <select value={form.kind} onChange={set("kind")}>
-            <option value="box">Spare box</option>
-            <option value="part">Part</option>
+            <option value="box">{t("Spare box")}</option>
+            <option value="part">{t("Part")}</option>
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Quantity</span>
+          <span className="field-label">{t("Quantity")}</span>
           <input type="number" min={0} value={form.quantity} onChange={set("quantity")} />
         </label>
         <label className="field">
-          <span className="field-label">Minimum</span>
+          <span className="field-label">{t("Minimum")}</span>
           <input type="number" min={0} value={form.minimum} onChange={set("minimum")} />
         </label>
         <label className="field">
-          <span className="field-label">Where it is kept</span>
+          <span className="field-label">{t("Where it is kept")}</span>
           <input value={form.location} onChange={set("location")} />
         </label>
         <label className="field">
-          <span className="field-label">Notes</span>
+          <span className="field-label">{t("Notes")}</span>
           <input value={form.notes} onChange={set("notes")} />
         </label>
         <div className="row-actions bots-form-wide">
           <button type="submit" className="button button-primary" disabled={add.busy || !form.name.trim()}>
-            Add to stock
+            {t("Add to stock")}
           </button>
           {add.error && <span className="inline-error">{add.error}</span>}
         </div>
         <p className="field-hint bots-form-wide">
-          When an item falls below its minimum, an incident is opened for the field operations bot to order
-          more. Bots take items out of stock when a work order needs them.
+          {t(
+            "When an item falls below its minimum, an incident is opened for the field operations bot to order more. Bots take items out of stock when a work order needs them.",
+          )}
         </p>
       </form>
       {stock.length === 0 ? (
-        <p className="muted agent-quiet">Nothing in stock yet.</p>
+        <p className="muted agent-quiet">{t("Nothing in stock yet.")}</p>
       ) : (
         <section className="panel">
           <div className="table-scroll">
             <table className="field-boxes">
               <thead>
                 <tr>
-                  <th scope="col">Item</th>
-                  <th scope="col">Kind</th>
-                  <th scope="col">Quantity</th>
-                  <th scope="col">Minimum</th>
-                  <th scope="col">Place</th>
+                  <th scope="col">{t("Item")}</th>
+                  <th scope="col">{t("Kind")}</th>
+                  <th scope="col">{t("Quantity")}</th>
+                  <th scope="col">{t("Minimum")}</th>
+                  <th scope="col">{t("Place")}</th>
                   <th scope="col">
-                    <span className="visually-hidden">Actions</span>
+                    <span className="visually-hidden">{t("Actions")}</span>
                   </th>
                 </tr>
               </thead>
@@ -2131,29 +2190,35 @@ export function FieldPage({
   const lowStock = field.ops.stock.filter((i) => i.quantity < i.minimum).length;
   const open = field.incidents.filter((i) => i.status !== "resolved").length;
   const tabs: [FieldTab, string][] = [
-    ["incidents", open > 0 ? `Incidents (${open})` : "Incidents"],
-    ["work_orders", liveOrders > 0 ? `Work orders (${liveOrders})` : "Work orders"],
-    ["notices", drafts > 0 ? `Customer notices (${drafts})` : "Customer notices"],
-    ["stock", lowStock > 0 ? `Stock (${lowStock} low)` : "Stock"],
-    ["sites", "Sites and boxes"],
+    ["incidents", open > 0 ? t("Incidents ({count})", { count: open }) : t("Incidents")],
+    ["work_orders", liveOrders > 0 ? t("Work orders ({count})", { count: liveOrders }) : t("Work orders")],
+    ["notices", drafts > 0 ? t("Customer notices ({count})", { count: drafts }) : t("Customer notices")],
+    ["stock", lowStock > 0 ? t("Stock ({count} low)", { count: lowStock }) : t("Stock")],
+    ["sites", t("Sites and boxes")],
     [
       "maintenance",
-      field.maintenance.length > 0 ? `Maintenance (${field.maintenance.length})` : "Maintenance",
+      field.maintenance.length > 0
+        ? t("Maintenance ({count})", { count: field.maintenance.length })
+        : t("Maintenance"),
     ],
-    ["health", "Health checks"],
-    ["infra", "Infrastructure"],
-    ["engineering", "Engineering"],
-    ["rollouts", field.rollouts.some((r) => r.status === "running") ? "Rollouts ●" : "Rollouts"],
+    ["health", t("Health checks")],
+    ["infra", t("Infrastructure")],
+    ["engineering", t("Engineering")],
+    ["rollouts", field.rollouts.some((r) => r.status === "running") ? t("Rollouts ●") : t("Rollouts")],
   ];
   return (
     <div className="canvas-inner bots-page field-page">
       <div className="title-row">
         <div>
-          <h1>Field</h1>
+          <h1>{t("Field")}</h1>
           <p className="title-line">
             {workspace
-              ? `${field.sites.length} site${field.sites.length === 1 ? "" : "s"}, ${workspace.devices.list.length} box${workspace.devices.list.length === 1 ? "" : "es"}, ${open} open incident${open === 1 ? "" : "s"}.`
-              : "Connect to the cockpit service to see the field."}
+              ? t("{sites}, {boxes}, {incidents}.", {
+                  sites: plural(field.sites.length, "{count} site", "{count} sites"),
+                  boxes: plural(workspace.devices.list.length, "{count} box", "{count} boxes"),
+                  incidents: plural(open, "{count} open incident", "{count} open incidents"),
+                })
+              : t("Connect to the cockpit service to see the field.")}
           </p>
         </div>
       </div>

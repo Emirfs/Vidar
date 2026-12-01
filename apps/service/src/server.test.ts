@@ -13,11 +13,27 @@ import { join } from "node:path";
 import type { RunStart } from "@cockpit/engines";
 import type { AssistantMessage, CallRequest } from "@cockpit/llm";
 import { scriptedAnswer, textBlock, toolCallBlock } from "@cockpit/llm/testing";
-import { type Layout, PROTOCOL_VERSION } from "@cockpit/protocol";
+import { type Layout, PROTOCOL_VERSION, type ServiceMessage } from "@cockpit/protocol";
 import { MIGRATIONS, openDatabase, type ServiceDatabase } from "./db.ts";
 import type { Ledger } from "./ledger.ts";
 import type { RunningService } from "./server.ts";
+import { SOLIDCRAFT_VERSION } from "./solidcraft.ts";
 import { connect as connectTo, hello, startTestService } from "./testing.ts";
+import { SAMPLE_CONVERSATION, storedZip } from "./testing-claude.ts";
+import { findBrowser } from "./ui-headless.ts";
+
+/** Removes a folder, waiting a little while something (a browser that just ended) still holds it. */
+async function removeDir(path: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt >= 50) throw error;
+      await Bun.sleep(200);
+    }
+  }
+}
 
 let dir: string;
 let db: ServiceDatabase;
@@ -46,7 +62,8 @@ beforeEach(() => {
 afterEach(async () => {
   await service.stop();
   db.close();
-  rmSync(dir, { recursive: true, force: true });
+  // A headless browser's helper processes let go of its profile a moment after it ends.
+  await removeDir(dir);
 });
 
 const connect = () => connectTo(service.port);
@@ -1211,6 +1228,50 @@ test("an artifact the agent makes is listed, and its page previews in an isolate
   client.close();
 });
 
+test("a Claude export becomes the caller's chats: marked, searchable, recalled and continued", async () => {
+  script.push(scriptedAnswer("60 seconds it is."));
+  const client = await connect();
+  client.send(hello);
+  const zip = storedZip({ "conversations.json": JSON.stringify([SAMPLE_CONVERSATION]) });
+  const uploadId = crypto.randomUUID();
+  const data = Buffer.from(zip).toString("base64");
+  expect((await client.request({ type: "import_upload", uploadId, offset: 0, data })).ok).toBe(true);
+  const counted = await client.request({
+    type: "claude_import",
+    uploadId,
+    dryRun: true,
+    model: "fake/echo-1",
+  });
+  expect(counted.claudeImport).toMatchObject({ conversations: 1, added: 1, messages: 4 });
+  const done = await client.request({ type: "claude_import", uploadId, dryRun: false, model: "fake/echo-1" });
+  expect(done.claudeImport?.added).toBe(1);
+
+  const state = await client.next("state", (m) => m.state.chats.length === 1);
+  const chat = state.state.chats[0];
+  expect(chat).toMatchObject({
+    title: "ESP32 MQTT reconnect",
+    forward: false,
+    imported: { source: "claude" },
+  });
+  const chatId = chat?.id ?? "";
+  client.send({ type: "chat_open", id: "o1", chatId });
+  const history = await client.next("chat_history");
+  expect(history.chat?.imported?.source).toBe("claude");
+  expect(history.messages.filter((m) => m.role === "assistant")).toHaveLength(2);
+
+  const search = await client.request({ type: "chat_search", query: "keepalive" });
+  expect(search.chatHits?.map((hit) => hit.chatId)).toEqual([chatId, chatId]);
+
+  // Continued in cockpit, with what was said in Claude recalled.
+  await client.request({ type: "chat_send", chatId, text: "/recall keepalive" });
+  await client.next("chat_message", (m) => m.message.text === "60 seconds it is.");
+  const sent = calls.at(-1)?.context.messages ?? [];
+  expect(JSON.stringify(sent.at(-1))).toContain("Imported chat: ESP32 MQTT reconnect");
+  // Claude's earlier turns reached the model as plain history.
+  expect(JSON.stringify(sent)).toContain("The keepalive is too long.");
+  client.close();
+});
+
 test("notes are the caller's own, saved by revision, pinned and deleted", async () => {
   const client = await connect();
   client.send(hello);
@@ -1245,3 +1306,362 @@ test("notes are the caller's own, saved by revision, pinned and deleted", async 
   expect(await client.request({ type: "note_read", noteId: note.id })).toMatchObject({ ok: false });
   client.close();
 });
+
+test("the agent draws in the CAD pane of the window that holds the design, and each change is a revision", async () => {
+  // SolidCraft counts as downloaded: the pane is played by this test's client.
+  const web = join(dir, "data", "solidcraft", `web-${SOLIDCRAFT_VERSION}`);
+  mkdirSync(web, { recursive: true });
+  writeFileSync(join(web, ".cockpit-verified"), SOLIDCRAFT_VERSION);
+  await service.stop();
+  service = serve();
+  script.push(
+    scriptedAnswer(toolCallBlock("cad_design", { action: "new", name: "Sensor box" }, { id: "n1" })),
+    scriptedAnswer(
+      toolCallBlock(
+        "cad_execute",
+        { command: "solid.box", params: { length: 60, width: 40, height: 20 }, step: "Body" },
+        { id: "x1" },
+      ),
+    ),
+    scriptedAnswer("Drawn."),
+  );
+  const client = await connect();
+  client.send(hello);
+  const pane: { calls: unknown[]; text: string } = { calls: [], text: "" };
+  // The window: it opens the pane when the agent says so, attaches the design and answers each call.
+  client.onMessage((message) => void answer(message));
+  const answer = async (message: ServiceMessage) => {
+    if (message.type === "chat_message" && message.message.event?.kind === "design") {
+      await client.request({ type: "cad_attach", designId: message.message.event.designId });
+    }
+    if (message.type !== "cad_call") return;
+    pane.calls.push(message.call);
+    if (message.call.op === "save") {
+      const saved = await client.request({
+        type: "design_save",
+        designId: message.designId,
+        baseRevision: 0,
+        text: '{"format":"solidcraft/75","features":[{"id":1}]}',
+        source: "agent",
+        summary: message.call.summary,
+      });
+      client.send({
+        type: "cad_result",
+        id: "r",
+        callId: message.callId,
+        ok: true,
+        result: { saved: true, revision: saved.design?.revision },
+      });
+    } else
+      client.send({ type: "cad_result", id: "r", callId: message.callId, ok: true, result: { feature: 1 } });
+  };
+  const { createdId } = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    text: "Draw a box",
+    controls: { approvals: "yolo" },
+  });
+  const done = await client.next(
+    "state",
+    (s) =>
+      s.state.chats.find((chat) => chat.id === createdId)?.status === "idle" && s.state.designs.length > 0,
+  );
+  const design = done.state.designs[0];
+  expect(design).toMatchObject({ name: "Sensor box", chatId: createdId, revision: 1, sharing: "private" });
+  expect(pane.calls).toEqual([
+    { op: "execute", command: "solid.box", params: { length: 60, width: 40, height: 20 }, summary: "Body" },
+    { op: "save", summary: "Body" },
+  ]);
+  const read = await client.request({ type: "design_read", designId: design?.id ?? "" });
+  expect(read.design?.revisions[0]).toMatchObject({ source: "agent", summary: "Body" });
+  client.close();
+});
+
+test("a fix request sends the design's open comments to its chat, or to a new chat bound to it", async () => {
+  const client = await connect();
+  client.send(hello);
+  const { createdId: designId } = await client.request({ type: "design_create", name: "Lid" });
+  expect(
+    await client.request({
+      type: "design_comment_add",
+      designId,
+      anchor: { point: [1, 2, 3], body: "Lid", face: 2 },
+      text: "Make this wall thicker",
+    }),
+  ).toMatchObject({ ok: true });
+  expect(
+    (await client.next("state", (s) => s.state.designs[0]?.openComments === 1)).state.designs[0],
+  ).toMatchObject({
+    openComments: 1,
+  });
+  // Made by hand, so no chat yet: one is made with the model asked for and bound to the design.
+  const fixed = await client.request({ type: "design_fix", designId, model: "fake/echo-1" });
+  expect(fixed).toMatchObject({ ok: true });
+  const state = await client.next("state", (s) => s.state.designs[0]?.chatId === fixed.createdId);
+  expect(state.state.chats.find((chat) => chat.id === fixed.createdId)?.title).toBe("Design: Lid");
+  const first = await client.next(
+    "chat_message",
+    (m) => m.chatId === fixed.createdId && m.message.role === "user",
+  );
+  expect(first.message.text).toContain('"Make this wall thicker" (at (1, 2, 3) mm, on body "Lid", face 2)');
+  // The next request goes to the same chat.
+  const again = await client.request({ type: "design_fix", designId });
+  expect(again.createdId).toBe(fixed.createdId);
+  const resolved = await client.request({ type: "design_comments_list", designId });
+  const commentId = resolved.designComments?.[0]?.id ?? "";
+  await client.request({ type: "design_comment_resolve", commentId, resolved: true, note: "Done" });
+  expect(await client.request({ type: "design_fix", designId })).toMatchObject({
+    ok: false,
+    error: "There is no open comment to fix.",
+  });
+  client.close();
+});
+
+test("the agent uses a page in the preview pane of the window that holds it, and resolves UI pins", async () => {
+  script.push(
+    scriptedAnswer(toolCallBlock("ui_open", { url: "localhost:5173/settings" }, { id: "o1" })),
+    scriptedAnswer(toolCallBlock("ui_click", { ref: "e2", label: "Save the form" }, { id: "c1" })),
+    scriptedAnswer(toolCallBlock("ui_pins", { action: "list" }, { id: "p1" })),
+    scriptedAnswer(
+      toolCallBlock(
+        "ui_pins",
+        { action: "resolve", numbers: [1, 7], note: "Save is primary now" },
+        { id: "p2" },
+      ),
+    ),
+    scriptedAnswer("Done."),
+  );
+  const client = await connect();
+  client.send(hello);
+  const pane: unknown[] = [];
+  // The window: it opens the pane when the agent says so, attaches the conversation and answers each call.
+  client.onMessage((message) => void answer(message));
+  const answer = async (message: ServiceMessage) => {
+    if (message.type === "chat_message" && message.message.event?.kind === "preview") {
+      await client.request({ type: "ui_attach", conversation: `chat:${message.chatId}` });
+    }
+    if (message.type !== "ui_call") return;
+    pane.push(message.call);
+    const result =
+      message.call.op === "snapshot"
+        ? {
+            url: "http://localhost:5173/settings",
+            title: "Settings",
+            outline: '# Settings\n[e1] textbox "Name"\n[e2] button "Save"',
+          }
+        : message.call.op === "open"
+          ? { url: "http://localhost:5173/settings", title: "Settings" }
+          : { errors: ["TypeError: x is undefined"] };
+    client.send({ type: "ui_result", id: "r", callId: message.callId, ok: true, result });
+  };
+  const { createdId: chatId } = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    text: "Look at the settings page",
+    controls: { approvals: "yolo" },
+  });
+  const conversation = `chat:${chatId}`;
+  // The owner pinned a note before the agent got to it.
+  const element = {
+    selector: "main > button",
+    tag: "button",
+    classes: ["btn"],
+    text: "Save",
+    rect: { x: 1, y: 2, width: 60, height: 30 },
+    viewport: { width: 800, height: 600 },
+    url: "http://127.0.0.1:5555/settings",
+  };
+  const added = await client.request({
+    type: "ui_pin_add",
+    conversation,
+    note: "Make Save primary",
+    page: "http://localhost:5173/settings",
+    element,
+  });
+  expect(added.ok).toBe(true);
+  await client.next(
+    "state",
+    (s) => s.state.chats.find((chat) => chat.id === chatId)?.status === "idle" && calls.length >= 5,
+  );
+  expect(pane).toEqual([
+    { op: "open", url: "http://localhost:5173/settings", label: "Open http://localhost:5173/settings" },
+    { op: "snapshot" },
+    { op: "click", ref: "e2", label: "Save the form" },
+    { op: "snapshot" },
+  ]);
+  const seen = JSON.stringify(calls.map((call) => call.context.messages));
+  expect(seen).toContain('[e2] button \\"Save\\"');
+  expect(seen).toContain("Console errors since the last step");
+  expect(seen).toContain('Pin 1 [open]: \\"Make Save primary\\"');
+  expect(seen).toContain("Resolved 1. No pin numbered 7 in this conversation.");
+  const pins = await client.request({ type: "ui_pin_list", conversation });
+  expect(pins.uiPins).toEqual([
+    expect.objectContaining({ n: 1, status: "resolved", resolution: "Save is primary now" }),
+  ]);
+  client.close();
+});
+
+test("UI pins are sent to their conversation as one message and cleared when done", async () => {
+  const client = await connect();
+  client.send(hello);
+  const { createdId: chatId } = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    text: "Hi",
+  });
+  const conversation = `chat:${chatId}`;
+  const element = {
+    selector: "#title",
+    tag: "h1",
+    id: "title",
+    classes: [],
+    text: "Welcome",
+    rect: { x: 0, y: 0, width: 300, height: 40 },
+    viewport: { width: 800, height: 600 },
+    url: "http://127.0.0.1:5555/",
+  };
+  expect(
+    (
+      await client.request({
+        type: "ui_pin_add",
+        conversation,
+        note: "Roomier",
+        page: "http://localhost:3000/",
+        element,
+        tweaks: [
+          { property: "padding", from: "8px", to: "16px" },
+          { property: "text", from: "Welcome", to: "Hello there" },
+        ],
+        before: "data:image/jpeg;base64,AAAA",
+      })
+    ).ok,
+  ).toBe(true);
+  for (const note of ["Bigger", "Warmer colour"])
+    expect(
+      (
+        await client.request({
+          type: "ui_pin_add",
+          conversation,
+          note,
+          page: "http://localhost:3000/",
+          element,
+        })
+      ).ok,
+    ).toBe(true);
+  const changed = client.next(
+    "ui_pins",
+    (m) => m.conversation === conversation && m.pins.every((p) => p.status === "sent"),
+  );
+  expect(await client.request({ type: "ui_pin_send", conversation })).toMatchObject({ ok: true });
+  const sentPins = (await changed).pins;
+  expect(sentPins.map((p) => p.n)).toEqual([1, 2, 3]);
+  expect(sentPins[0]).toMatchObject({ before: "data:image/jpeg;base64,AAAA" });
+  expect(sentPins[0]?.tweaks).toHaveLength(2);
+  const sent = (
+    await client.next(
+      "chat_message",
+      (m) => m.chatId === chatId && m.message.role === "user" && m.message.text.startsWith("Change"),
+    )
+  ).message.text;
+  expect(sent).toContain("Change the interface at http://localhost:3000/");
+  expect(sent).toContain('Pin 3: "Warmer colour"\n   - element: h1#title, selector `#title`');
+  expect(sent).toContain(
+    '   - wanted (tried in the preview): padding 8px → 16px; text "Welcome" → "Hello there"',
+  );
+  // Nothing left to send; a pin of a conversation that does not exist is refused.
+  expect(await client.request({ type: "ui_pin_send", conversation })).toMatchObject({ ok: false });
+  expect(await client.request({ type: "ui_pin_list", conversation: "chat:nope" })).toMatchObject({
+    ok: false,
+  });
+  client.close();
+});
+
+test.skipIf(!findBrowser())(
+  "a screenshot the window cannot take is taken beside it, and the model sees the picture",
+  async () => {
+    const site = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () =>
+        new Response("<!doctype html><title>Home</title><h1 style='color:red'>Home</h1>", {
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    try {
+      const home = `http://127.0.0.1:${site.port}/`;
+      const client = await connect();
+      client.send(hello);
+      const { createdId: chatId } = await client.request({
+        type: "chat_create",
+        model: "fake/echo-1",
+        text: "Hi",
+      });
+      await client.next("state", (s) => s.state.chats.find((chat) => chat.id === chatId)?.status === "idle");
+      script.push(
+        scriptedAnswer(toolCallBlock("ui_screenshot", { maxWidth: 400 }, { id: "s1" })),
+        scriptedAnswer("Red heading."),
+      );
+      // A pane in a browser (not the desktop app) holds the page and cannot picture it.
+      client.onMessage((message) => {
+        if (message.type !== "ui_call") return;
+        client.send({
+          type: "ui_result",
+          id: "r",
+          callId: message.callId,
+          ok: true,
+          result: { fallback: true, url: home, width: 600, height: 300 },
+        });
+      });
+      await client.request({ type: "ui_attach", conversation: `chat:${chatId}` });
+      expect(await client.request({ type: "chat_send", chatId, text: "How does it look?" })).toMatchObject({
+        ok: true,
+      });
+      await client.next("chat_message", (m) => m.chatId === chatId && m.message.text === "Red heading.");
+      const sent = JSON.stringify(calls.at(-1)?.context.messages);
+      expect(sent).toContain("image/png");
+      expect(sent).toContain("separate browser at the same address");
+      client.close();
+    } finally {
+      site.stop(true);
+    }
+  },
+  60_000,
+);
+
+test.skipIf(!findBrowser())(
+  "with no window open the agent works on the page in a headless browser",
+  async () => {
+    const site = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () =>
+        new Response("<!doctype html><title>Shop</title><h1>Shop</h1><button>Buy</button>", {
+          headers: { "content-type": "text/html" },
+        }),
+    });
+    try {
+      script.push(
+        scriptedAnswer(toolCallBlock("ui_open", { url: `http://127.0.0.1:${site.port}/` }, { id: "o1" })),
+        scriptedAnswer("Seen."),
+      );
+      const client = await connect();
+      client.send(hello);
+      const { createdId: chatId } = await client.request({
+        type: "chat_create",
+        model: "fake/echo-1",
+        text: "Look at the shop",
+      });
+      // The window goes away; the agent is left to work without one.
+      client.close();
+      const deadline = Date.now() + 40_000;
+      while (calls.length < 2 && Date.now() < deadline) await Bun.sleep(100);
+      const seen = JSON.stringify(calls.at(-1)?.context.messages);
+      expect(seen).toContain('[e1] button \\"Buy\\"');
+      expect(seen).toContain(`Page: http://127.0.0.1:${site.port}/ — Shop`);
+      expect(chatId).toBeString();
+    } finally {
+      site.stop(true);
+    }
+  },
+  60_000,
+);

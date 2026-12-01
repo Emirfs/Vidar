@@ -25,9 +25,9 @@ the new text when you come back to its window.
 You can also open a file by hand: Ctrl+K, "Open a Markdown file…", type a path (`~` is your home folder).
 
 ## Dragging files onto the window
-Drag one or more `.md` or `.markdown` files from Explorer onto cockpit: while they hover, the window shows
-"Drop Markdown files to open them"; let go and each opens in a tab, like a double-click. Other files are
-skipped with a short note at the bottom of the window.
+Drag one or more `.md` or `.markdown` files from Explorer onto cockpit, anywhere but a conversation: let
+go and each opens in a tab, like a double-click. (Dropped on a conversation, their paths go into its message
+box instead; CAD files become designs. See "What happens to files dropped on the window?")
 
 This takes a detour, because two things are in the way:
 
@@ -43,12 +43,12 @@ to the program hosting it, and the program sees each one with its path.
 1. **The page catches file drags.** `apps/desktop/src/FileDrop.tsx` listens on the window before anything
    else does (capture phase) and acts only when the drag carries files. Internal drags never do, so they
    reach the board and the panes untouched.
-2. **It hands the Markdown files over.** On the drop it calls
+2. **It hands the files over.** On the drop it calls
    `chrome.webview.postMessageWithAdditionalObjects("cockpit:files-dropped", files)`.
 3. **The shell reads the paths.** `accept_dropped_files` in `src-tauri/src/lib.rs` listens to WebView2's
    web messages. It takes only that exact message from cockpit's own page (`http://tauri.localhost`, or the
-   dev server), reads each file's path, keeps the existing `.md`/`.markdown` files, and puts them in the
-   same list a double-click fills, with the same `open-files` nudge. From there it is step 4 above.
+   dev server), reads each file's path and sends the existing ones back to the page as a `files-dropped`
+   event. The page opens the Markdown ones with the same `openDoc` a double-click reaches in step 4.
 
 Why a string message: Tauri listens to the same WebView2 messages for its own calls and is asked first.
 Its listener fails on anything that is not a string, and WebView2 then stops asking the rest, so an object

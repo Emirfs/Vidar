@@ -1,19 +1,27 @@
 import type { RoomPage, RoomSend, WorkspaceState } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
+import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { type Request, useStore } from "./store.tsx";
 
+const KIND_LABEL: Record<string, string> = {
+  message: msg("message"),
+  note: msg("note"),
+  result: msg("result"),
+  task: msg("task"),
+};
+
 export function ProjectMessages({ workspace }: { workspace: WorkspaceState }) {
   const [project, setProject] = useState("");
   return (
-    <section className="panel" aria-label="Project messages">
+    <section className="panel" aria-label={t("Project messages")}>
       <div className="panel-head">
-        <h2 className="panel-title">Project messages</h2>
+        <h2 className="panel-title">{t("Project messages")}</h2>
         <label>
-          Project room{" "}
+          {t("Project room")}{" "}
           <select value={project} onChange={(e) => setProject(e.target.value)}>
-            <option value="">Choose a project</option>
+            <option value="">{t("Choose a project")}</option>
             {workspace.projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -26,7 +34,7 @@ export function ProjectMessages({ workspace }: { workspace: WorkspaceState }) {
         <Room key={project} projectId={project} workspace={workspace} />
       ) : (
         <p className="muted">
-          Open a project to exchange notes, task links and results with named teammates.
+          {t("Open a project to exchange notes, task links and results with named teammates.")}
         </p>
       )}
     </section>
@@ -53,36 +61,37 @@ function Room({ projectId, workspace }: { projectId: string; workspace: Workspac
     // (for example, revoked membership) clears it.
     void request({ type: "room_read", projectId, before }).then((a) => {
       if (!active) return;
-      fail(a.ok && a.room ? "" : (a.error ?? "Room unavailable."));
+      fail(a.ok && a.room ? "" : (a.error ?? t("Room unavailable.")));
       setPage(a.ok ? a.room : undefined);
     });
     return () => {
       active = false;
     };
   }, [projectId, before, request, roomRevision]);
-  const name = (id: string) => users.find((u) => u.id === id)?.name ?? "Removed person";
+  const name = (id: string) => users.find((u) => u.id === id)?.name ?? t("Removed person");
   async function act(req: Request) {
     setBusy(true);
     const a = await request(req);
     setBusy(false);
     setConfirm("");
     if (!a.ok) {
-      setNotice(a.error ?? "Action refused.");
+      setNotice(a.error ?? t("Action refused."));
       return false;
     }
     return true;
   }
   const memberIds = page?.members ?? [],
     tasks = workspace.tasks.filter((t) => t.projectId === projectId);
-  if (!page) return <p role="status">{error || "Loading room…"}</p>;
+  if (!page) return <p role="status">{error || t("Loading room…")}</p>;
   return (
     <div className="notebook">
       {me.role === "owner" && !servedRemotely && (
         <details>
-          <summary>Manage room access</summary>
+          <summary>{t("Manage room access")}</summary>
           <p className="muted">
-            Removing someone erases their room deliveries and messages they authored. Rejoining does not
-            restore them.
+            {t(
+              "Removing someone erases their room deliveries and messages they authored. Rejoining does not restore them.",
+            )}
           </p>
           {users
             .filter((u) => u.id !== me.userId)
@@ -105,14 +114,14 @@ function Room({ projectId, workspace }: { projectId: string; workspace: Workspac
                   >
                     {joined
                       ? confirm === u.id
-                        ? `Confirm remove ${u.name}`
-                        : `Remove ${u.name}`
-                      : `Add ${u.name}`}
+                        ? t("Confirm remove {name}", { name: u.name })
+                        : t("Remove {name}", { name: u.name })
+                      : t("Add {name}", { name: u.name })}
                   </button>
                 </div>
               );
             })}
-          {users.length === 1 && <p>Invite a teammate in Team settings first.</p>}
+          {users.length === 1 && <p>{t("Invite a teammate in Team settings first.")}</p>}
         </details>
       )}
       {me.role !== "viewer" && (
@@ -128,12 +137,12 @@ function Room({ projectId, workspace }: { projectId: string; workspace: Workspac
             ) {
               setText("");
               setBefore(undefined);
-              setNotice("Sent to the selected recipients.");
+              setNotice(t("Sent to the selected recipients."));
             }
           }}
         >
           <fieldset>
-            <legend>Recipients</legend>
+            <legend>{t("Recipients")}</legend>
             {memberIds
               .filter((id) => id !== me.userId)
               .map((id) => (
@@ -151,23 +160,23 @@ function Room({ projectId, workspace }: { projectId: string; workspace: Workspac
                   {name(id)}
                 </label>
               ))}
-            {memberIds.length === 1 && <span className="muted">No other room members yet.</span>}
+            {memberIds.length === 1 && <span className="muted">{t("No other room members yet.")}</span>}
           </fieldset>
           <label>
-            Share as{" "}
+            {t("Share as")}{" "}
             <select value={kind} onChange={(e) => setKind(e.target.value as RoomSend["kind"])}>
               {["message", "note", "result", "task"].map((k) => (
                 <option key={k} value={k}>
-                  {k}
+                  {t(KIND_LABEL[k] ?? k)}
                 </option>
               ))}
             </select>
           </label>
           {kind === "task" && (
             <label>
-              Linked board task{" "}
+              {t("Linked board task")}{" "}
               <select required value={taskId} onChange={(e) => setTask(e.target.value)}>
-                <option value="">Choose a task</option>
+                <option value="">{t("Choose a task")}</option>
                 {tasks.map((t) => (
                   <option key={t.task.id} value={t.task.id}>
                     {t.task.title}
@@ -177,7 +186,7 @@ function Room({ projectId, workspace }: { projectId: string; workspace: Workspac
             </label>
           )}
           <label>
-            Message{" "}
+            {t("Message")}{" "}
             <textarea required maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
           </label>
           <button
@@ -191,31 +200,31 @@ function Room({ projectId, workspace }: { projectId: string; workspace: Workspac
               (kind === "task" && !taskId)
             }
           >
-            Send to recipients
+            {t("Send to recipients")}
           </button>
         </form>
       )}
       <p role="status">{notice}</p>
       {page.posts.length === 0 ? (
-        <p className="muted">No messages on this page.</p>
+        <p className="muted">{t("No messages on this page.")}</p>
       ) : (
         <ul className="repo-entries">
           {page.posts.map((p) => (
             <li key={p.seq}>
-              <span>{p.kind}</span>
+              <span>{t(KIND_LABEL[p.kind] ?? p.kind)}</span>
               <div>
                 <strong>
-                  {name(p.sender)} → {p.recipients.map(name).join(", ") || "Removed recipients"}
+                  {name(p.sender)} → {p.recipients.map(name).join(", ") || t("Removed recipients")}
                 </strong>
                 <p>{p.text}</p>
-                <small>{new Date(p.at).toLocaleString()}</small>
+                <small>{new Date(p.at).toLocaleString(locale())}</small>
                 {p.taskId && tasks.some((t) => t.task.id === p.taskId) && (
                   <button
                     type="button"
                     className="button button-secondary"
                     onClick={() => p.taskId && open({ page: "task", taskId: p.taskId })}
                   >
-                    Open linked task
+                    {t("Open linked task")}
                   </button>
                 )}
                 {p.sender === me.userId && me.role !== "viewer" && (
@@ -229,7 +238,7 @@ function Room({ projectId, workspace }: { projectId: string; workspace: Workspac
                       else void act({ type: "room_retract", projectId, seq: p.seq });
                     }}
                   >
-                    {confirm === `post:${p.seq}` ? "Confirm withdrawal" : "Withdraw"}
+                    {confirm === `post:${p.seq}` ? t("Confirm withdrawal") : t("Withdraw")}
                   </button>
                 )}
               </div>
@@ -240,12 +249,12 @@ function Room({ projectId, workspace }: { projectId: string; workspace: Workspac
       <div className="repo-controls">
         {before !== undefined && (
           <button type="button" onClick={() => setBefore(undefined)}>
-            Newest messages
+            {t("Newest messages")}
           </button>
         )}
         {page.more && (
           <button type="button" onClick={() => setBefore(page.posts.at(-1)?.seq)}>
-            Older messages
+            {t("Older messages")}
           </button>
         )}
       </div>

@@ -171,6 +171,10 @@ export const RunEvent = z.discriminatedUnion("kind", [
     language: z.string().max(40).optional(),
     content: z.string().max(ARTIFACT_CHARS),
   }),
+  /** The agent works on a design (ADR 0023): the CAD pane opens on it beside the conversation. */
+  z.object({ kind: z.literal("design"), designId: z.string().min(1), name: z.string().max(200) }),
+  /** The agent works on a web page (ADR 0026): the preview pane opens on `url` beside the conversation. */
+  z.object({ kind: z.literal("preview"), url: z.string().min(1).max(4_000) }),
   /** The agent's whole plan after it changed. The latest one is the current plan. */
   z.object({ kind: z.literal("todo"), items: z.array(TodoItem) }),
   /** The run is blocked until the user answers: one of `options`, or own words when `allowText`. */

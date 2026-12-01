@@ -6,6 +6,7 @@
 import { JIRA_DEFAULT_INTERVAL_MINUTES, type JiraView } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import { FolderInput } from "./FolderInput.tsx";
+import { locale, msg, t } from "./i18n.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 import { folderLabel, timeAgo, useAction, useNow } from "./ui.tsx";
@@ -19,10 +20,10 @@ function ErrorLine({ error }: { error: string | undefined }) {
 }
 
 const STATUS: Record<JiraView["state"], { text: string; tone?: string }> = {
-  off: { text: "Not connected" },
-  ok: { text: "Connected" },
-  syncing: { text: "Syncing…" },
-  error: { text: "Sync failed", tone: "negative" },
+  off: { text: msg("Not connected") },
+  ok: { text: msg("Connected") },
+  syncing: { text: msg("Syncing…") },
+  error: { text: msg("Sync failed"), tone: "negative" },
 };
 
 function ConnectionSection({ jira }: { jira: JiraView }) {
@@ -50,7 +51,7 @@ function ConnectionSection({ jira }: { jira: JiraView }) {
   const importFile = useAction(() => request({ type: "jira_import_token_file", site: site.trim() }));
   const test = useAction(
     () => request({ type: "jira_test" }),
-    (ack) => setTested(ack.text ?? "Jira answered."),
+    (ack) => setTested(ack.text ?? t("Jira answered.")),
   );
   const remove = useAction(
     () => request({ type: "jira_remove" }),
@@ -67,10 +68,10 @@ function ConnectionSection({ jira }: { jira: JiraView }) {
     <section className="panel" aria-labelledby="jira-connection-title">
       <div className="panel-head">
         <h2 className="panel-title" id="jira-connection-title">
-          Connection
+          {t("Connection")}
         </h2>
         <span className="account-status" data-tone={status.tone}>
-          {status.text}
+          {t(status.text)}
           {jira.account ? ` · ${jira.account}` : ""}
         </span>
       </div>
@@ -82,7 +83,7 @@ function ConnectionSection({ jira }: { jira: JiraView }) {
         }}
       >
         <label className="field">
-          <span className="field-label">Site</span>
+          <span className="field-label">{t("Site")}</span>
           <input
             type="url"
             value={site}
@@ -93,44 +94,49 @@ function ConnectionSection({ jira }: { jira: JiraView }) {
           />
         </label>
         <label className="field">
-          <span className="field-label">E-mail</span>
+          <span className="field-label">{t("E-mail")}</span>
           <input
             type="email"
             value={email}
             autoComplete="off"
             spellCheck={false}
-            placeholder="The e-mail of your Atlassian account"
+            placeholder={t("The e-mail of your Atlassian account")}
             onChange={(event) => setEmail(event.target.value)}
           />
         </label>
         <label className="field">
-          <span className="field-label">API token</span>
+          <span className="field-label">{t("API token")}</span>
           <input
             type="password"
             value={token}
             autoComplete="off"
             spellCheck={false}
-            placeholder={connected ? "A token is stored; type a new one to replace it" : "Your API token"}
+            placeholder={
+              connected ? t("A token is stored; type a new one to replace it") : t("Your API token")
+            }
             onChange={(event) => setToken(event.target.value)}
           />
           <span className="field-hint">
-            Create one at id.atlassian.com › Security › API tokens. It is kept in this computer's credential
-            store and never shown again.
+            {t(
+              "Create one at id.atlassian.com › Security › API tokens. It is kept in this computer's credential store and never shown again.",
+            )}
           </span>
         </label>
         <div className="row-actions jira-actions">
           <button type="submit" className="button button-primary" disabled={!ready || busy}>
-            {connect.busy ? "Checking with Jira…" : connected ? "Save" : "Connect"}
+            {connect.busy ? t("Checking with Jira…") : connected ? t("Save") : t("Connect")}
           </button>
           {!servedRemotely && (
             <button
               type="button"
               className="button button-secondary"
               disabled={!site.trim() || busy}
-              title="Reads the e-mail (first line) and the token (second line) from that file on this computer"
+              title={t(
+                "Reads the e-mail (first line) and the token (second line) from that file on this computer",
+              )}
               onClick={() => void importFile.trigger()}
             >
-              {importFile.busy ? "Importing…" : "Import from ~/.jira_token.txt"}
+              {importFile.busy ? t("Importing…") : t("Import from ~/.jira_token.txt")}
             </button>
           )}
           {connected && (
@@ -140,7 +146,7 @@ function ConnectionSection({ jira }: { jira: JiraView }) {
               disabled={test.busy}
               onClick={() => void test.trigger()}
             >
-              {test.busy ? "Testing…" : "Test connection"}
+              {test.busy ? t("Testing…") : t("Test connection")}
             </button>
           )}
           {connected &&
@@ -152,25 +158,25 @@ function ConnectionSection({ jira }: { jira: JiraView }) {
                   disabled={remove.busy}
                   onClick={() => void remove.trigger()}
                 >
-                  Disconnect Jira
+                  {t("Disconnect Jira")}
                 </button>
                 <button
                   type="button"
                   className="button button-secondary"
                   onClick={() => setConfirming(false)}
                 >
-                  Keep
+                  {t("Keep")}
                 </button>
               </>
             ) : (
               <button type="button" className="button button-secondary" onClick={() => setConfirming(true)}>
-                Disconnect
+                {t("Disconnect")}
               </button>
             ))}
         </div>
         {confirming && (
           <p className="field-hint">
-            Disconnecting stops syncing and deletes the stored token. Jira tasks stay on the board.
+            {t("Disconnecting stops syncing and deletes the stored token. Jira tasks stay on the board.")}
           </p>
         )}
         {tested && (
@@ -198,7 +204,7 @@ function SyncSection({ jira }: { jira: JiraView }) {
     <section className="panel" aria-labelledby="jira-sync-title">
       <div className="panel-head">
         <h2 className="panel-title" id="jira-sync-title">
-          Sync
+          {t("Sync")}
         </h2>
         <button
           type="button"
@@ -206,18 +212,18 @@ function SyncSection({ jira }: { jira: JiraView }) {
           disabled={sync.busy || jira.state === "syncing"}
           onClick={() => void sync.trigger()}
         >
-          {jira.state === "syncing" ? "Syncing…" : "Sync now"}
+          {jira.state === "syncing" ? t("Syncing…") : t("Sync now")}
         </button>
       </div>
       <p className="field-hint">
         {jira.lastSyncAt ? (
-          <span title={new Date(jira.lastSyncAt).toLocaleString()}>
-            Last synced {timeAgo(jira.lastSyncAt, now)}.
+          <span title={new Date(jira.lastSyncAt).toLocaleString(locale())}>
+            {t("Last synced {time}.", { time: timeAgo(jira.lastSyncAt, now) })}
           </span>
         ) : (
-          "Not synced yet."
+          t("Not synced yet.")
         )}{" "}
-        Scope: issues assigned to you that are not done, plus those done in the last 14 days.
+        {t("Scope: issues assigned to you that are not done, plus those done in the last 14 days.")}
       </p>
       {jira.state === "error" && jira.error && (
         <p className="inline-error" role="alert">
@@ -232,7 +238,7 @@ function SyncSection({ jira }: { jira: JiraView }) {
         }}
       >
         <label className="field">
-          <span className="field-label">Sync every (minutes)</span>
+          <span className="field-label">{t("Sync every (minutes)")}</span>
           <input
             type="number"
             min={1}
@@ -247,7 +253,7 @@ function SyncSection({ jira }: { jira: JiraView }) {
           className="button button-secondary"
           disabled={!valid || minutes === jira.intervalMinutes || save.busy}
         >
-          Save
+          {t("Save")}
         </button>
       </form>
       <ErrorLine error={sync.error ?? save.error} />
@@ -278,15 +284,15 @@ function ProjectFolderRow({ project, folder }: { project: string; folder: string
         <FolderInput
           value={value}
           onChange={setValue}
-          placeholder="No default folder"
-          aria-label={`Default folder of ${project}`}
+          placeholder={t("No default folder")}
+          aria-label={t("Default folder of {project}", { project })}
         />
         <button
           type="submit"
           className="button button-secondary button-small"
           disabled={typed === stored || save.busy}
         >
-          {typed || !stored ? "Save" : "Remove"}
+          {typed || !stored ? t("Save") : t("Remove")}
         </button>
       </form>
       <ErrorLine error={save.error} />
@@ -302,16 +308,18 @@ function FoldersSection({ jira }: { jira: JiraView }) {
     <section className="panel" aria-labelledby="jira-folders-title">
       <div className="panel-head">
         <h2 className="panel-title" id="jira-folders-title">
-          Project folders
+          {t("Project folders")}
         </h2>
       </div>
       <p className="field-hint">
-        The folder a Jira project's tasks work in: the repository the agent reads and changes. Tasks without a
-        folder take it; a task with its own keeps it (change it in the task). Clear a folder to remove the
-        mapping.
+        {t(
+          "The folder a Jira project's tasks work in: the repository the agent reads and changes. Tasks without a folder take it; a task with its own keeps it (change it in the task). Clear a folder to remove the mapping.",
+        )}
       </p>
       {projects.length === 0 ? (
-        <p className="muted empty-line">The projects of your issues appear here after the first sync.</p>
+        <p className="muted empty-line">
+          {t("The projects of your issues appear here after the first sync.")}
+        </p>
       ) : (
         <ul className="jira-folders">
           {projects.map((project) => (
@@ -333,8 +341,9 @@ export function JiraPage() {
         <div>
           <h1>Jira</h1>
           <p className="title-line">
-            Issues assigned to you become tasks on the board. Jira owns their title, description and status;
-            the folder, engine and model stay yours.
+            {t(
+              "Issues assigned to you become tasks on the board. Jira owns their title, description and status; the folder, engine and model stay yours.",
+            )}
           </p>
         </div>
       </div>

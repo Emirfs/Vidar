@@ -4,6 +4,7 @@
  * voices); the app only records and plays.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "./i18n.tsx";
 import { type Ack, useStore } from "./store.tsx";
 
 /** A recording longer than this stops by itself. */
@@ -44,7 +45,9 @@ export function useRecorder(onText: (text: string) => void): Recorder {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (cause) {
       setError(
-        cause instanceof Error ? `The microphone is not available: ${cause.message}` : "No microphone.",
+        cause instanceof Error
+          ? t("The microphone is not available: {error}", { error: cause.message })
+          : t("No microphone."),
       );
       return;
     }
@@ -64,9 +67,9 @@ export function useRecorder(onText: (text: string) => void): Recorder {
       setState("transcribing");
       const ack = await request({ type: "voice_transcribe", audio: await base64(blob), mime: blob.type });
       setState("idle");
-      if (!ack.ok) setError(ack.error ?? "Speech to text failed.");
+      if (!ack.ok) setError(ack.error ?? t("Speech to text failed."));
       else if (ack.text) deliver.current(ack.text);
-      else setError("No words were heard.");
+      else setError(t("No words were heard."));
     };
     recorder.current = media;
     media.start();
@@ -147,7 +150,7 @@ export function useSpeaker(): Speaker {
       const ack = await request({ type: "voice_speak", text });
       setLoading(undefined);
       if (!ack.ok || !ack.audio) {
-        setError(ack.error ?? "Reading aloud failed.");
+        setError(ack.error ?? t("Reading aloud failed."));
         return;
       }
       setPlaying(key);

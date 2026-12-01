@@ -10493,3 +10493,1656 @@ select option {
 .ops-alert-row .row-actions {
   margin-left: auto;
 }
+
+/* --- Designs and the CAD pane (ADR 0023) ------------------------------------------------------------ */
+
+.button-danger {
+  background: var(--negative);
+  color: #ffffff;
+}
+
+.designs-page {
+  display: grid;
+  gap: 16px;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.designs-new {
+  display: flex;
+  gap: 8px;
+}
+
+.designs-new input {
+  flex: 1;
+}
+
+.designs-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.designs-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.designs-open {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.designs-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.designs-description {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cad-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cad-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.cad-name {
+  min-width: 120px;
+  max-width: 320px;
+  border-color: transparent;
+  background: transparent;
+  font-weight: 600;
+}
+
+.cad-name:hover,
+.cad-name:focus {
+  border-color: var(--border);
+}
+
+.cad-save {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.cad-save-conflict,
+.cad-save-failed {
+  color: var(--negative);
+}
+
+.cad-spacer {
+  flex: 1;
+}
+
+.cad-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.cad-error {
+  margin: 6px 10px 0;
+}
+
+.cad-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cad-frame {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: #2b2f36;
+}
+
+.cad-starting {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  pointer-events: none;
+}
+
+.cad-side {
+  flex: 0 0 min(340px, 45%);
+  overflow-y: auto;
+  border-left: 1px solid var(--border);
+  background: var(--paper);
+}
+
+.cad-history {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cad-history-item {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--paper-rule);
+}
+
+.cad-history-text {
+  display: grid;
+  gap: 2px;
+}
+
+.cad-history .muted {
+  font-size: var(--fs-small);
+}
+
+.cad-history-empty,
+.cad-message {
+  padding: 16px;
+}
+
+.cad-install {
+  display: grid;
+  gap: 12px;
+  max-width: 560px;
+  margin: 48px auto;
+  padding: 0 16px;
+}
+
+.cad-install-title {
+  margin: 0;
+}
+
+.cad-install progress {
+  width: 100%;
+}
+
+.cad-install .button {
+  justify-self: start;
+}
+
+.cad-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cad-steps {
+  position: absolute;
+  right: 12px;
+  bottom: 44px;
+  display: grid;
+  width: min(360px, 60%);
+  max-height: 45%;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  box-shadow: var(--float-shadow);
+  font-size: var(--fs-small);
+  backdrop-filter: blur(8px);
+}
+
+.cad-steps-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cad-steps-live::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--signal);
+  animation: cad-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes cad-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.cad-steps-list {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  margin: 0;
+  padding: 0 10px 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.cad-step {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 6px;
+}
+
+.cad-step-mark {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.cad-step[data-state="running"] .cad-step-mark {
+  background: var(--signal);
+  animation: cad-pulse 1.2s ease-in-out infinite;
+}
+
+.cad-step[data-state="failed"] .cad-step-mark {
+  background: var(--negative);
+}
+
+.cad-step-label {
+  overflow-wrap: anywhere;
+}
+
+.cad-step-detail {
+  grid-column: 2;
+  color: var(--negative);
+  overflow-wrap: anywhere;
+}
+
+.design-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.design-card-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.design-card .muted {
+  font-size: var(--fs-small);
+}
+
+/* Comments pinned to the model (phase 3): the layer over the editor, its pins, and the threads beside it. */
+.cad-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cad-overlay.is-pinning {
+  outline: 2px solid color-mix(in srgb, var(--signal) 70%, transparent);
+  outline-offset: -2px;
+}
+
+.cad-pin-catcher {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: crosshair;
+  pointer-events: auto;
+}
+
+.cad-pin {
+  position: absolute;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  padding: 0;
+  border: 2px solid #ffffff;
+  border-radius: 50% 50% 50% 0;
+  background: var(--signal);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translate(0, -100%);
+}
+
+.cad-pin.is-selected {
+  background: var(--warning);
+  transform: translate(0, -100%) scale(1.15);
+}
+
+.cad-pin-static {
+  position: static;
+  flex: 0 0 auto;
+  transform: none;
+}
+
+.cad-draft {
+  position: absolute;
+  display: grid;
+  width: 280px;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  box-shadow: var(--float-shadow);
+  cursor: auto;
+  pointer-events: auto;
+}
+
+.cad-draft-text {
+  resize: vertical;
+}
+
+.cad-draft-where {
+  font-size: var(--fs-small);
+}
+
+.cad-draft-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.cad-overlay-error {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  transform: translateX(-50%);
+}
+
+.cad-comments {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.cad-comments-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+}
+
+.cad-fix-all {
+  justify-content: center;
+  margin: 0 12px;
+}
+
+.cad-comments-note {
+  margin: 0;
+  padding: 0 12px;
+  font-size: var(--fs-small);
+}
+
+.cad-comment-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cad-comment {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--paper-rule);
+}
+
+.cad-comment.is-selected {
+  background: color-mix(in srgb, var(--signal) 10%, transparent);
+}
+
+.cad-comment[data-status="resolved"] {
+  opacity: 0.7;
+}
+
+.cad-comment-main {
+  display: flex;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cad-comment-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cad-comment-where {
+  font-size: var(--fs-small);
+}
+
+.cad-reply {
+  margin: 0 0 0 32px;
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.cad-resolution {
+  color: var(--muted);
+}
+
+.cad-comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: 32px;
+}
+
+.cad-reply-form {
+  margin-left: 32px;
+}
+
+.cad-reply-form input {
+  width: 100%;
+}
+
+.cad-export {
+  max-width: 130px;
+}
+
+.cad-export-note {
+  max-width: 280px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* A chat's drawing area (ChatDrawing in CadPanel.tsx): the thread on the left, the design leading on the right. */
+.draw-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container: draw / inline-size;
+}
+
+.draw-chat {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.draw-split[data-open="true"] .draw-chat {
+  flex: 0 0 calc((1 - var(--draw-ratio)) * 100%);
+  min-width: 260px;
+}
+
+.draw-split[data-open="true"][data-wide="true"] .draw-chat {
+  flex-basis: 280px;
+}
+
+.draw-area {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+}
+
+.draw-divider {
+  flex: 0 0 6px;
+  margin: 0 -3px;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.draw-divider:hover,
+.draw-divider:focus-visible {
+  background: var(--accent);
+  opacity: 0.5;
+}
+
+.draw-reopen-bar {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: 6px 12px 0;
+}
+
+.draw-reopen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Too narrow for both side by side: the drawing takes the pane while open; Hide brings the thread back. */
+@container draw (max-width: 720px) {
+  .draw-split[data-open="true"] .draw-chat,
+  .draw-split[data-open="true"] .draw-divider {
+    display: none;
+  }
+}
+
+/* The Agents panel: the agents a conversation works with, beside its thread (ChatAgents in AgentFollow.tsx). */
+.follow-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container: follow / inline-size;
+}
+
+.follow-chat {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.follow-split[data-open="true"] .follow-chat {
+  flex: 0 0 calc((1 - var(--follow-ratio)) * 100%);
+  min-width: 280px;
+}
+
+.follow-split[data-open="true"][data-wide="true"] .follow-chat {
+  flex-basis: 300px;
+}
+
+.follow-area {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 260px;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--paper);
+}
+
+.follow-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.follow-head > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.follow-heading {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.follow-heading strong {
+  font-size: var(--fs-body);
+}
+
+.follow-list,
+.follow-group,
+.follow-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.follow-list {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 8px;
+  padding: 10px;
+  overflow: auto;
+}
+
+.follow-card {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+}
+
+.follow-card[data-busy] {
+  border-color: color-mix(in srgb, var(--signal) 45%, var(--border));
+}
+
+/* Related agents under one heading: indented, with a rule down the left like the canvas's team bracket. */
+.follow-group {
+  display: grid;
+  gap: 6px;
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--paper-rule);
+}
+
+.follow-group > .follow-card {
+  background: var(--paper-raised);
+}
+
+.follow-card-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.follow-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.follow-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 120ms ease;
+}
+
+.follow-chevron[data-open="true"] {
+  transform: none;
+}
+
+.follow-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.follow-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.follow-card[data-status="listening"] .agent-card-dot {
+  background: #22c55e;
+}
+
+.follow-card[data-busy] .agent-card-dot {
+  background: var(--signal);
+  animation: agent-breathe 1.2s ease-in-out infinite;
+}
+
+.follow-card[data-status="waiting"] .agent-card-dot {
+  background: #f59e0b;
+}
+
+.follow-card[data-status="failed"] .agent-card-dot {
+  background: #ef4444;
+}
+
+.follow-when {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-small);
+}
+
+.follow-now {
+  display: -webkit-box;
+  margin: 0 0 0 22px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.follow-now[data-live] {
+  font-style: italic;
+}
+
+.follow-body {
+  display: grid;
+  gap: 8px;
+  margin-left: 22px;
+}
+
+.follow-live {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--paper-raised);
+}
+
+.follow-live p {
+  max-height: 120px;
+  margin: 0;
+  overflow: auto;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-style: italic;
+  white-space: pre-wrap;
+}
+
+.follow-steps {
+  display: grid;
+  gap: 4px;
+}
+
+.follow-step {
+  display: grid;
+  gap: 1px;
+  font-size: var(--fs-small);
+}
+
+.follow-step-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.follow-step[data-kind="tool"] .follow-step-label {
+  color: var(--signal);
+}
+
+.follow-step[data-ok="false"] .follow-step-label,
+.follow-step[data-kind="error"] .follow-step-label {
+  color: var(--negative);
+}
+
+.follow-step-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.follow-step[data-kind="tool"] .follow-step-text,
+.follow-step[data-kind="thinking"] .follow-step-text {
+  color: var(--muted);
+}
+
+.follow-quiet {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.follow-working {
+  margin-left: 4px;
+  color: var(--signal);
+  font-size: var(--fs-small);
+}
+
+/* Too narrow for both side by side: the panel takes the pane while open; Hide brings the thread back. */
+@container follow (max-width: 600px) {
+  .follow-split[data-open="true"] .follow-chat,
+  .follow-split[data-open="true"] .draw-divider {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .follow-card[data-busy] .agent-card-dot {
+    animation: none;
+  }
+}
+
+/* The sidebar's groups (NAV_GROUPS in App.tsx); Automation folds away. */
+.nav-group-toggle {
+  width: 100%;
+  justify-content: space-between;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: start;
+}
+
+.nav-group-toggle:hover {
+  color: var(--text);
+}
+
+.nav-group-chevron {
+  display: inline-flex;
+  transition: transform 120ms ease;
+}
+
+.nav-group-chevron[data-folded="true"] {
+  transform: rotate(-90deg);
+}
+
+/* What a page is for (PageIntro.tsx), above the page until "Got it". */
+.page-intro {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 10px 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.page-intro > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.page-intro p {
+  flex: 1;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.page-intro strong {
+  color: var(--text);
+}
+
+.page-intro .button {
+  flex: 0 0 auto;
+}
+
+/*
+ * A narrow conversation (beside a design, or a small pane): the composer's bar takes two rows, the folder,
+ * mode and commands on the first and usage, model and send on the second, so neither side runs under the
+ * other.
+ */
+@container composer (max-width: 460px) {
+  .chat-composer-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .composer-side {
+    flex: none;
+    max-width: 100%;
+  }
+  .composer-actions {
+    margin-left: auto;
+  }
+  .composer-actions .chip-picker .chip-label {
+    max-width: 120px;
+  }
+}
+
+/* --- Conversations imported from Claude (ADR 0025) -------------------------------------------------- */
+
+/* The small "Claude" tag after an imported chat's title in the list. */
+.chat-item-tag {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-size: calc(10.5px * var(--text-scale));
+  line-height: 1.5;
+}
+
+/* The line on top of an imported chat. */
+.chat-imported {
+  margin-bottom: 16px;
+  padding: 8px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+/* Messages of imported chats that match the filter or the Import page's search. */
+.imported-hits {
+  margin-top: 8px;
+}
+
+.imported-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.imported-hit:hover {
+  background: var(--active);
+}
+
+.imported-hit-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.imported-hit-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+.imported-hit-meta {
+  color: var(--muted);
+  font-size: calc(11px * var(--text-scale));
+}
+
+.claude-import-summary {
+  margin: 12px 0;
+}
+
+.claude-import-report {
+  margin: 0 0 12px;
+  padding-left: 18px;
+}
+
+.claude-import-hits {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The UI preview pane beside a conversation (ChatPreview in PreviewPane.tsx, ADR 0026): the thread on the
+   left, the page leading on the right. Child combinators only: a drawing or agents split nests inside. */
+.preview-split {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container: preview / inline-size;
+}
+
+.preview-split > .preview-chat {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.preview-split[data-open="true"] > .preview-chat {
+  flex: 0 0 calc((1 - var(--preview-ratio)) * 100%);
+  min-width: 260px;
+}
+
+.preview-split[data-open="true"][data-wide="true"] > .preview-chat {
+  flex-basis: 280px;
+}
+
+/* While the divider is dragged the page's frame must not swallow the pointer. */
+.preview-split[data-dragging] .preview-frame {
+  pointer-events: none;
+}
+
+.preview-split > .preview-area {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+}
+
+.preview-split > .preview-divider {
+  flex: 0 0 6px;
+  margin: 0 -3px;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.preview-split > .preview-divider:hover,
+.preview-split > .preview-divider:focus-visible {
+  background: var(--accent);
+  opacity: 0.5;
+}
+
+@container preview (max-width: 720px) {
+  .preview-split[data-open="true"] > .preview-chat,
+  .preview-split[data-open="true"] > .preview-divider {
+    display: none;
+  }
+}
+
+.preview-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.preview-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.preview-address {
+  display: flex;
+  flex: 1 1 200px;
+  min-width: 140px;
+}
+
+.preview-address input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+
+.preview-widths .segment {
+  padding: 4px 10px;
+  font-size: var(--fs-small);
+}
+
+.preview-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preview-error {
+  margin: 6px 10px 0;
+}
+
+.preview-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.preview-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  /* "safe": a phone or tablet frame wider than the pane scrolls from its left edge instead of being cut. */
+  justify-content: safe center;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--paper-ground);
+}
+
+.preview-frame {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.preview-stage[data-width="tablet"] .preview-frame,
+.preview-stage[data-width="phone"] .preview-frame {
+  flex: 0 0 auto;
+  border-inline: 1px solid var(--border);
+  box-shadow: var(--float-shadow);
+}
+
+.preview-empty {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  max-width: 30rem;
+  padding: var(--space-5);
+  text-align: center;
+}
+
+.preview-empty h2 {
+  margin: 0;
+  font-size: var(--fs-section);
+}
+
+.preview-empty p {
+  margin: 0;
+}
+
+.preview-empty-row {
+  display: flex;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.preview-empty-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.preview-hint {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  translate: -50% 0;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--paper);
+  font-size: var(--fs-small);
+  box-shadow: var(--float-shadow);
+  pointer-events: none;
+}
+
+.preview-draft {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  gap: var(--space-2);
+  width: min(360px, calc(100% - 24px));
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  box-shadow: var(--float-shadow);
+}
+
+.preview-draft-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.preview-draft-head code,
+.preview-pin-meta code {
+  overflow: hidden;
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-draft-text {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-draft textarea {
+  resize: vertical;
+}
+
+.preview-draft-actions,
+.preview-pins-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.preview-side {
+  display: flex;
+  flex: 0 0 min(320px, 45%);
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--paper);
+}
+
+.preview-pins {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.preview-pins-empty {
+  margin: 0;
+  padding: var(--space-4);
+}
+
+.preview-pin-list {
+  flex: 1;
+  margin: 0;
+  padding: var(--space-2);
+  overflow-x: hidden;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.preview-pin {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.preview-pin[data-selected="true"] {
+  background: var(--raised);
+}
+
+.preview-pin-n {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid var(--paper);
+  border-radius: 50% 50% 50% 2px;
+  background: #d97757;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  cursor: pointer;
+}
+
+.preview-pin-body {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.preview-pin-note {
+  min-height: 0;
+  padding: 2px 4px;
+  border-color: transparent;
+  background: transparent;
+  resize: vertical;
+}
+
+.preview-pin-note:hover,
+.preview-pin-note:focus {
+  border-color: var(--border);
+}
+
+.preview-pin-meta {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.preview-pins-foot {
+  justify-content: stretch;
+  padding: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.preview-pins-foot .button {
+  flex: 1;
+}
+
+/* What the agent is doing in the previewed page (phase 2): a pill at the stage's foot. */
+.preview-agent {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: var(--float-shadow);
+  font-size: var(--fs-small);
+  pointer-events: none;
+}
+
+.preview-agent-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d97757;
+}
+
+.preview-agent[data-busy="true"] .preview-agent-dot {
+  animation: preview-agent-pulse 1s ease-in-out infinite;
+}
+
+@keyframes preview-agent-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.preview-agent-who {
+  flex: none;
+  font-weight: 600;
+}
+
+.preview-agent-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-pin[data-status="sent"] .preview-pin-n {
+  opacity: 0.6;
+}
+
+.preview-pin[data-status="resolved"] .preview-pin-n {
+  display: grid;
+  place-items: center;
+  background: var(--signal);
+}
+
+.preview-pin-text,
+.preview-pin-resolution {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.preview-pin-resolution {
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+/* The folder's dev server above the page (phase 4). */
+.preview-dev {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-small);
+}
+
+.preview-dev .button {
+  padding-block: 2px;
+  font-size: var(--fs-small);
+}
+
+.preview-dev-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.preview-dev[data-status="running"] .preview-dev-dot {
+  background: #2f9e44;
+}
+
+.preview-dev[data-status="starting"] .preview-dev-dot {
+  background: #d97757;
+  animation: preview-agent-pulse 1s ease-in-out infinite;
+}
+
+.preview-dev[data-status="failed"] .preview-dev-dot {
+  background: var(--negative);
+}
+
+.preview-dev-state {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-dev[data-status="failed"] .preview-dev-state {
+  color: var(--negative);
+}
+
+.preview-dev-spacer {
+  flex: 1;
+}
+
+.preview-empty-dev {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-3);
+}
+
+.preview-empty-scripts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.preview-logs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.preview-logs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 6px 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.preview-logs-text {
+  flex: 1;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The live view on the phone (phase 4): a picture of the page in the service's browser, tapped to use it. */
+.preview-live-stage {
+  align-items: flex-start;
+}
+
+.preview-live-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.preview-live-image[data-mode="pin"] {
+  cursor: crosshair;
+  outline: 2px dashed #d97757;
+  outline-offset: -2px;
+}
+
+.preview-live-empty {
+  margin: auto;
+  padding: var(--space-5);
+  max-width: 26rem;
+  text-align: center;
+}
+
+.preview-live-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+}
+
+.preview-live-keys input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+/* Tweak: trying a change on the picked element before pinning it. */
+.preview-tweak summary {
+  cursor: pointer;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.preview-tweak-grid {
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  margin-top: 6px;
+  overflow-y: auto;
+}
+
+.preview-tweak-row {
+  display: grid;
+  grid-template-columns: 96px auto 1fr;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+}
+
+.preview-tweak-row input:not([type="color"]) {
+  grid-column: 3;
+  min-width: 0;
+  padding-block: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+
+.preview-tweak-row input[type="color"] {
+  grid-column: 2;
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+}
+
+.preview-tweak-text input {
+  grid-column: 2 / 4;
+}
+
+/* A pin's element before and after the agent changed it. */
+.preview-pin-pictures {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.preview-pin-pictures figure {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+
+.preview-pin-pictures img {
+  display: block;
+  max-width: 100%;
+  max-height: 90px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  object-fit: contain;
+  background: #fff;
+}
+
+.preview-pin-pictures figcaption {
+  color: var(--muted);
+  font-size: calc(11px * var(--text-scale));
+}

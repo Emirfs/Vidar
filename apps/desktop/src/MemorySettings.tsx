@@ -4,6 +4,7 @@
  */
 import type { MemoryView } from "@cockpit/protocol";
 import { useState } from "react";
+import { locale, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction } from "./ui.tsx";
 
@@ -20,8 +21,10 @@ function MemoryRow({ memory, canChange }: { memory: MemoryView; canChange: boole
               {tag}
             </span>
           ))}
-          <span title={new Date(memory.updatedAt).toLocaleString()}>
-            {memory.updatedAt === memory.createdAt ? "remembered" : "updated"} {timeAgo(memory.updatedAt)}
+          <span title={new Date(memory.updatedAt).toLocaleString(locale())}>
+            {memory.updatedAt === memory.createdAt
+              ? t("remembered {time}", { time: timeAgo(memory.updatedAt) })
+              : t("updated {time}", { time: timeAgo(memory.updatedAt) })}
           </span>
         </span>
       </div>
@@ -32,10 +35,10 @@ function MemoryRow({ memory, canChange }: { memory: MemoryView; canChange: boole
             type="button"
             className="button button-secondary button-small"
             disabled={remove.busy}
-            aria-label={`Delete memory: ${memory.text.slice(0, 60)}`}
+            aria-label={t("Delete memory: {text}", { text: memory.text.slice(0, 60) })}
             onClick={() => void remove.trigger()}
           >
-            Delete
+            {t("Delete")}
           </button>
         </div>
       )}
@@ -62,16 +65,17 @@ export function MemorySettings() {
     <section className="panel" aria-labelledby="memory-title">
       <div className="panel-head">
         <h2 className="panel-title" id="memory-title">
-          Agent memory
+          {t("Agent memory")}
         </h2>
         <span className="pill">{memories.length}</span>
       </div>
       <p className="field-hint">
-        Facts the agent chose to keep about you, your projects and your preferences. It recalls them in later
-        chats and runs, and is told never to store secrets. Delete anything wrong or out of date.
+        {t(
+          "Facts the agent chose to keep about you, your projects and your preferences. It recalls them in later chats and runs, and is told never to store secrets. Delete anything wrong or out of date.",
+        )}
       </p>
       {memories.length === 0 ? (
-        <p className="muted empty-line">The agent remembers nothing yet.</p>
+        <p className="muted empty-line">{t("The agent remembers nothing yet.")}</p>
       ) : (
         <ul className="project-list memory-list">
           {memories.map((memory) => (
@@ -89,21 +93,21 @@ export function MemorySettings() {
                 disabled={clear.busy}
                 onClick={() => void clear.trigger()}
               >
-                {`Forget all ${memories.length}`}
+                {t("Forget all {count}", { count: memories.length })}
               </button>
               <button type="button" className="button button-secondary" onClick={() => setConfirming(false)}>
-                Keep
+                {t("Keep")}
               </button>
             </>
           ) : (
             <button type="button" className="button button-secondary" onClick={() => setConfirming(true)}>
-              Clear all…
+              {t("Clear all…")}
             </button>
           )}
         </div>
       )}
       {confirming && (
-        <p className="field-hint">The agent forgets everything it remembers. This cannot be undone.</p>
+        <p className="field-hint">{t("The agent forgets everything it remembers. This cannot be undone.")}</p>
       )}
       {clear.error && (
         <p className="inline-error" role="alert">

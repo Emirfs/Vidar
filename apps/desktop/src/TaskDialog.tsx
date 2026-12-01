@@ -6,6 +6,7 @@
 import { type EngineId, type Task, type TaskPriority, TaskStatus } from "@cockpit/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { FolderInput, lastFolder } from "./FolderInput.tsx";
+import { t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { folderLabel, MachinePicker, PRIORITY_LABEL, TASK_STATUS_LABEL, useAction } from "./ui.tsx";
@@ -105,7 +106,7 @@ export function TaskDialog({
       <button
         type="button"
         className="palette-backdrop"
-        aria-label="Close task"
+        aria-label={t("Close task")}
         tabIndex={-1}
         onClick={onClose}
       />
@@ -127,31 +128,33 @@ export function TaskDialog({
         }}
       >
         <h2 id="task-title" className="dialog-title">
-          {task ? "Edit task" : "New task"}
+          {task ? t("Edit task") : t("New task")}
         </h2>
 
         <label className="field">
-          <span className="field-label">Title</span>
+          <span className="field-label">{t("Title")}</span>
           <input
             ref={titleRef}
             value={title}
             maxLength={200}
             readOnly={fromJira}
-            placeholder="e.g. Fix the login button on Safari"
+            placeholder={t("e.g. Fix the login button on Safari")}
             onChange={(event) => setTitle(event.target.value)}
           />
         </label>
 
         <label className="field">
-          <span className="field-label">Description</span>
+          <span className="field-label">{t("Description")}</span>
           <textarea
             value={description}
             rows={5}
             readOnly={fromJira}
-            placeholder="What the agent should know and do. The run's prompt is the title and this."
+            placeholder={t("What the agent should know and do. The run's prompt is the title and this.")}
             onChange={(event) => setDescription(event.target.value)}
           />
-          {fromJira && <span className="field-hint">From Jira: change the title and description there.</span>}
+          {fromJira && (
+            <span className="field-hint">{t("From Jira: change the title and description there.")}</span>
+          )}
         </label>
 
         <MachinePicker
@@ -166,13 +169,13 @@ export function TaskDialog({
 
         <div className="field">
           <span className="field-label" aria-hidden="true">
-            Folder
+            {t("Folder")}
           </span>
           {machineId ? (
             <input
-              aria-label={`Folder on ${machine?.name ?? "the second PC"}`}
+              aria-label={t("Folder on {name}", { name: machine?.name ?? t("the second PC") })}
               value={folder}
-              placeholder={`Home folder on ${machine?.name ?? "the second PC"}`}
+              placeholder={t("Home folder on {name}", { name: machine?.name ?? t("the second PC") })}
               onChange={(event) => setFolder(event.target.value)}
             />
           ) : (
@@ -181,7 +184,7 @@ export function TaskDialog({
         </div>
 
         <fieldset className="field">
-          <legend className="field-label">Engine</legend>
+          <legend className="field-label">{t("Engine")}</legend>
           <div className="segmented">
             {engines.map((e) => (
               <label key={e.id} className="segment" data-disabled={!e.ok || undefined} title={e.reason}>
@@ -205,11 +208,11 @@ export function TaskDialog({
         {cockpit ? (
           <div className="field-row">
             <label className="field">
-              <span className="field-label">Model</span>
+              <span className="field-label">{t("Model")}</span>
               <input
                 value={model}
                 list={modelListId}
-                placeholder="Type to search, e.g. anthropic/claude"
+                placeholder={t("Type to search, e.g. anthropic/claude")}
                 onChange={(event) => {
                   setModel(event.target.value);
                   setAccountId("");
@@ -223,17 +226,17 @@ export function TaskDialog({
                 ))}
               </datalist>
               {model.trim() && !chosenModel && (
-                <span className="inline-error">Pick a model from the list.</span>
+                <span className="inline-error">{t("Pick a model from the list.")}</span>
               )}
             </label>
             <label className="field">
-              <span className="field-label">Account</span>
+              <span className="field-label">{t("Account")}</span>
               <select
                 value={accountId}
                 disabled={!chosenModel || Boolean(machineId)}
                 onChange={(event) => setAccountId(event.target.value)}
               >
-                <option value="">Automatic</option>
+                <option value="">{t("Automatic")}</option>
                 {modelAccounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.label}
@@ -244,13 +247,13 @@ export function TaskDialog({
           </div>
         ) : (
           <label className="field">
-            <span className="field-label">Model</span>
+            <span className="field-label">{t("Model")}</span>
             <input
               value={model}
               placeholder={
                 engine === "claude"
-                  ? "Default (e.g. sonnet, opus, haiku)"
-                  : "Default (omp's configured model)"
+                  ? t("Default (e.g. sonnet, opus, haiku)")
+                  : t("Default (omp's configured model)")
               }
               onChange={(event) => setModel(event.target.value)}
             />
@@ -259,46 +262,46 @@ export function TaskDialog({
 
         <div className="task-dialog-row">
           <label className="field">
-            <span className="field-label">Column</span>
+            <span className="field-label">{t("Column")}</span>
             <select
               value={column}
               disabled={fromJira}
-              title={fromJira ? "Move a Jira task on the board or the task page" : undefined}
+              title={fromJira ? t("Move a Jira task on the board or the task page") : undefined}
               onChange={(event) => setColumn(event.target.value as Task["status"])}
             >
               {TaskStatus.options.map((s) => (
                 <option key={s} value={s}>
-                  {TASK_STATUS_LABEL[s]}
+                  {t(TASK_STATUS_LABEL[s])}
                 </option>
               ))}
             </select>
           </label>
           <label className="field">
-            <span className="field-label">Priority</span>
+            <span className="field-label">{t("Priority")}</span>
             <select value={priority} onChange={(event) => setPriority(event.target.value as TaskPriority)}>
               {(Object.keys(PRIORITY_LABEL) as TaskPriority[]).map((p) => (
                 <option key={p} value={p}>
-                  {PRIORITY_LABEL[p]}
+                  {t(PRIORITY_LABEL[p])}
                 </option>
               ))}
             </select>
           </label>
           <label className="field">
-            <span className="field-label">Labels</span>
+            <span className="field-label">{t("Labels")}</span>
             <input
               value={labels}
-              placeholder="bug, frontend"
+              placeholder={t("bug, frontend")}
               onChange={(event) => setLabels(event.target.value)}
             />
           </label>
           {(workspace?.team.users.length ?? 0) > 1 && (
             <label className="field">
-              <span className="field-label">Assignee</span>
+              <span className="field-label">{t("Assignee")}</span>
               <select value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}>
-                <option value="">Nobody</option>
+                <option value="">{t("Nobody")}</option>
                 {workspace?.team.users.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.id === workspace.team.me.userId ? `${u.name} (you)` : u.name}
+                    {u.id === workspace.team.me.userId ? t("{name} (you)", { name: u.name }) : u.name}
                   </option>
                 ))}
               </select>
@@ -307,12 +310,12 @@ export function TaskDialog({
         </div>
         {bots.length > 0 && (
           <label className="field">
-            <span className="field-label">Hand to a bot</span>
+            <span className="field-label">{t("Hand to a bot")}</span>
             <select value={botId} onChange={(event) => setBotId(event.target.value)}>
-              <option value="">No bot: start it as a run</option>
+              <option value="">{t("No bot: start it as a run")}</option>
               {bots.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name} (@{b.handle}){b.enabled ? "" : " · off"}
+                  {b.name} (@{b.handle}){b.enabled ? "" : ` · ${t("off")}`}
                 </option>
               ))}
             </select>
@@ -320,8 +323,13 @@ export function TaskDialog({
         )}
         <p className="field-hint">
           {bot
-            ? `${bot.name} takes the card when it reaches To do (or when you press Start): it moves it, writes notes on it and puts it in Review when its part is done.${bot.enabled ? "" : " It is off now: it takes the card once you turn it on, or right away when you press Start."}`
-            : "Starting a task runs its engine in its folder. Approvals work as in any run: reads go ahead, writes and commands wait for you."}
+            ? `${t(
+                "{name} takes the card when it reaches To do (or when you press Start): it moves it, writes notes on it and puts it in Review when its part is done.",
+                { name: bot.name },
+              )}${bot.enabled ? "" : ` ${t("It is off now: it takes the card once you turn it on, or right away when you press Start.")}`}`
+            : t(
+                "Starting a task runs its engine in its folder. Approvals work as in any run: reads go ahead, writes and commands wait for you.",
+              )}
         </p>
 
         <div className="dialog-actions">
@@ -331,7 +339,7 @@ export function TaskDialog({
             </span>
           )}
           <button type="button" className="button button-secondary" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button
             type="button"
@@ -339,10 +347,10 @@ export function TaskDialog({
             disabled={!valid || busy}
             onClick={() => void saveAndStart.trigger()}
           >
-            {saveAndStart.busy ? "Starting…" : task ? "Save and start" : "Create and start"}
+            {saveAndStart.busy ? t("Starting…") : task ? t("Save and start") : t("Create and start")}
           </button>
           <button type="submit" className="button button-primary" disabled={!valid || busy}>
-            {save.busy ? "Saving…" : task ? "Save" : "Create"}
+            {save.busy ? t("Saving…") : task ? t("Save") : t("Create")}
             <kbd className="kbd-on-primary">Ctrl ↵</kbd>
           </button>
         </div>

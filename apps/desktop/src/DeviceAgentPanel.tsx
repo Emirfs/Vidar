@@ -14,6 +14,7 @@ import type {
   StoredRunEvent,
 } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
@@ -44,47 +45,57 @@ export function useTimeline(target: ConversationRef | undefined): readonly Timel
       : target.kind === "chat"
         ? chatMessages.get(target.id)
         : events.get(target.id);
-  return useMemo(() => {
-    if (!target || !source) return [];
-    if (target.kind === "chat")
-      return (source as readonly ChatMessage[]).map((m) => ({
-        key: String(m.seq),
-        at: m.at,
-        ...(m.role === "event" ? { event: m.event } : { role: m.role as TimelineItem["role"], text: m.text }),
-      }));
-    return (source as readonly StoredRunEvent[]).map(({ seq, at, event }) =>
-      event.kind === "message"
-        ? { key: String(seq), at, role: event.role, text: event.text }
-        : event.kind === "error"
-          ? { key: String(seq), at, role: "error" as const, text: event.message }
-          : { key: String(seq), at, event },
-    );
-  }, [target, source]);
+  return useMemo(() => (target && source ? timelineOf(target, source) : []), [target, source]);
+}
+
+/** A chat's messages or a run's events as timeline items. */
+export function timelineOf(
+  target: ConversationRef,
+  source: readonly ChatMessage[] | readonly StoredRunEvent[],
+): TimelineItem[] {
+  if (target.kind === "chat")
+    return (source as readonly ChatMessage[]).map((m) => ({
+      key: String(m.seq),
+      at: m.at,
+      ...(m.role === "event" ? { event: m.event } : { role: m.role as TimelineItem["role"], text: m.text }),
+    }));
+  return (source as readonly StoredRunEvent[]).map(({ seq, at, event }) =>
+    event.kind === "message"
+      ? { key: String(seq), at, role: event.role, text: event.text }
+      : event.kind === "error"
+        ? { key: String(seq), at, role: "error" as const, text: event.message }
+        : { key: String(seq), at, event },
+  );
 }
 
 const STATE_LABEL: Record<DeviceAgentState, string> = {
-  off: "Off",
-  listening: "Listening",
-  thinking: "Thinking",
-  acting: "Acting",
-  waiting: "Waiting for you",
-  paused: "Paused",
-  slowed: "Slowed down",
-  offline: "Waiting for the board to come online",
+  off: msg("Off"),
+  listening: msg("Listening"),
+  thinking: msg("Thinking"),
+  acting: msg("Acting"),
+  waiting: msg("Waiting for you"),
+  paused: msg("Paused"),
+  slowed: msg("Slowed down"),
+  offline: msg("Waiting for the board to come online"),
 };
 
 /** A device agent's state as a dot and a word; slowed says until when. */
 export function AgentStateBadge({ device }: { device: DeviceSummary }) {
   const { agent } = device;
   const until = agent.slowedUntil
-    ? ` · until ${new Date(agent.slowedUntil).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`
+    ? ` · ${t("until {time}", {
+        time: new Date(agent.slowedUntil).toLocaleTimeString(locale(), {
+          hour: "2-digit",
+          minute: "2-digit",
+        }),
+      })}`
     : "";
   return (
     <span className="agent-state" data-state={agent.state}>
       <span className="agent-state-dot" aria-hidden="true" />
-      {STATE_LABEL[agent.state]}
+      {t(STATE_LABEL[agent.state])}
       {until}
-      {agent.pending > 0 ? ` · ${agent.pending} waiting` : ""}
+      {agent.pending > 0 ? ` · ${t("{count} waiting", { count: agent.pending })}` : ""}
     </span>
   );
 }
@@ -117,7 +128,7 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
             disabled={set.busy}
             onChange={(event) => void set.trigger({ enabled: event.target.checked })}
           />
-          <span>Agent works on its own</span>
+          <span>{t("Agent works on its own")}</span>
         </label>
         <AgentStateBadge device={device} />
         {agent.enabled && (
@@ -127,13 +138,13 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
             disabled={set.busy}
             onClick={() => void set.trigger({ paused: !agent.paused })}
           >
-            {agent.paused ? "Resume" : "Pause"}
+            {agent.paused ? t("Resume") : t("Pause")}
           </button>
         )}
       </div>
       {agent.goal && (
         <div className="agent-goal" data-state={agent.goalState}>
-          <span className="agent-goal-label">{agent.goalState === "done" ? "Goal done" : "Goal"}</span>
+          <span className="agent-goal-label">{agent.goalState === "done" ? t("Goal done") : t("Goal")}</span>
           <span className="agent-goal-text">{agent.goal}</span>
           {agent.goalSummary && <MarkdownText className="agent-goal-summary" text={agent.goalSummary} />}
           <button
@@ -142,7 +153,7 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
             disabled={set.busy}
             onClick={() => void set.trigger({ goal: null })}
           >
-            Clear
+            {t("Clear")}
           </button>
         </div>
       )}
@@ -158,25 +169,25 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
           value={goal}
           placeholder={
             agent.goal
-              ? "Give it a new goal…"
-              : "Give it a goal, e.g. work out the air conditioner's RF protocol"
+              ? t("Give it a new goal…")
+              : t("Give it a goal, e.g. work out the air conditioner's RF protocol")
           }
-          aria-label="Goal"
+          aria-label={t("Goal")}
           onChange={(event) => setGoal(event.target.value)}
         />
         <button type="submit" className="button button-small" disabled={set.busy || !goal.trim()}>
-          Start
+          {t("Start")}
         </button>
       </form>
       <label className="agent-interval">
-        Check the board every
+        {t("Check the board every")}
         <input
           type="number"
           min={1}
           max={10080}
           value={interval}
           placeholder="—"
-          aria-label="Minutes between checks"
+          aria-label={t("Minutes between checks")}
           onChange={(event) => setIntervalText(event.target.value)}
           onBlur={() => {
             const minutes = Number.parseInt(interval, 10);
@@ -184,7 +195,7 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
             if (next !== (agent.intervalMinutes ?? null)) void set.trigger({ intervalMinutes: next });
           }}
         />
-        minutes
+        {t("minutes")}
       </label>
       {set.error && <p className="inline-error">{set.error}</p>}
     </div>
@@ -199,19 +210,21 @@ export function LiveThinking({ target }: { target: ConversationRef | undefined }
   const text = stream?.text || (target?.kind === "chat" ? drafts.get(target.id) : undefined) || "";
   if (!stream?.thinking && !text)
     return (
-      <p className="muted agent-quiet">Nothing in progress. The next wake shows its thinking here, live.</p>
+      <p className="muted agent-quiet">
+        {t("Nothing in progress. The next wake shows its thinking here, live.")}
+      </p>
     );
   return (
     <div className="agent-live">
       {stream?.thinking && (
         <div className="agent-thinking" aria-live="polite">
-          <span className="agent-section-label">Thinking</span>
+          <span className="agent-section-label">{t("Thinking")}</span>
           <p>{stream.thinking}</p>
         </div>
       )}
       {text && (
         <div className="agent-writing">
-          <span className="agent-section-label">Writing</span>
+          <span className="agent-section-label">{t("Writing")}</span>
           <MarkdownText text={text} />
         </div>
       )}
@@ -223,7 +236,7 @@ export function LiveThinking({ target }: { target: ConversationRef | undefined }
 export function AgentTodo({ items }: { items: readonly TimelineItem[] }) {
   const todo = items.findLast((item) => item.event?.kind === "todo")?.event;
   if (todo?.kind !== "todo" || todo.items.length === 0)
-    return <p className="muted agent-quiet">No plan yet.</p>;
+    return <p className="muted agent-quiet">{t("No plan yet.")}</p>;
   return (
     <ol className="agent-todo">
       {todo.items.map((item, index) => (
@@ -240,10 +253,10 @@ export function AgentTodo({ items }: { items: readonly TimelineItem[] }) {
 }
 
 const TRIGGER_LABEL: Record<string, string> = {
-  event: "Board event",
-  goal: "Goal step",
-  interval: "Periodic check",
-  agent: "Message from an agent",
+  event: msg("Board event"),
+  goal: msg("Goal step"),
+  interval: msg("Periodic check"),
+  agent: msg("Message from an agent"),
 };
 
 /** One line of a decision log entry. */
@@ -252,21 +265,21 @@ function LogLine({ item, results }: { item: TimelineItem; results: Map<string, R
   if (item.role === "assistant" && item.text)
     return (
       <li className="log-line" data-kind="answer">
-        <span className="log-kind">Answer</span>
+        <span className="log-kind">{t("Answered")}</span>
         <MarkdownText text={item.text} />
       </li>
     );
   if (item.role === "user" && item.text)
     return (
       <li className="log-line" data-kind="user">
-        <span className="log-kind">Told</span>
+        <span className="log-kind">{t("Told")}</span>
         <p className="log-text">{item.text}</p>
       </li>
     );
   if (item.role === "error" && item.text)
     return (
       <li className="log-line" data-kind="error">
-        <span className="log-kind">Error</span>
+        <span className="log-kind">{t("Error")}</span>
         <p className="log-text">{item.text}</p>
       </li>
     );
@@ -277,7 +290,7 @@ function LogLine({ item, results }: { item: TimelineItem; results: Map<string, R
         <li className="log-line" data-kind="thinking">
           <details>
             <summary>
-              <span className="log-kind">Thought</span> {event.text.slice(0, 140)}
+              <span className="log-kind">{t("Thought")}</span> {event.text.slice(0, 140)}
               {event.text.length > 140 ? "…" : ""}
             </summary>
             <p className="log-text">{event.text}</p>
@@ -312,7 +325,7 @@ function LogLine({ item, results }: { item: TimelineItem; results: Map<string, R
     case "artifact":
       return (
         <li className="log-line" data-kind="artifact">
-          <span className="log-kind">Made</span> {event.title}
+          <span className="log-kind">{t("Made")}</span> {event.title}
         </li>
       );
     default:
@@ -342,7 +355,8 @@ export function DecisionLog({ items }: { items: readonly TimelineItem[] }) {
     }
     return { groups: groups.reverse(), results };
   }, [items]);
-  if (entries.groups.length === 0) return <p className="muted agent-quiet">Nothing has happened yet.</p>;
+  if (entries.groups.length === 0)
+    return <p className="muted agent-quiet">{t("Nothing has happened yet.")}</p>;
   return (
     <ol className="decision-log">
       {entries.groups.slice(0, 40).map(({ start, lines }, index) => {
@@ -352,7 +366,7 @@ export function DecisionLog({ items }: { items: readonly TimelineItem[] }) {
             <details open={index === 0}>
               <summary>
                 <span className="log-trigger" data-trigger={wake?.trigger ?? "user"}>
-                  {wake ? TRIGGER_LABEL[wake.trigger] : "Message"}
+                  {wake ? t(TRIGGER_LABEL[wake.trigger] as string) : t("Message")}
                 </span>
                 <span className="log-what">{(wake?.text ?? start.text ?? "").slice(0, 160)}</span>
                 <span className="log-when muted">{timeAgo(start.at, now)}</span>
@@ -392,26 +406,26 @@ export function DeviceNotebook({ device }: { device: DeviceSummary }) {
   if (!notes || (notes.revision === 0 && version === undefined))
     return (
       <p className="muted agent-quiet">
-        The notebook is empty. The device's agent writes here what it learns about the board.
+        {t("The notebook is empty. The device's agent writes here what it learns about the board.")}
       </p>
     );
   return (
     <div className="device-notebook">
       <div className="device-notebook-head">
         <span className="muted">
-          Revision {notes.revision}
+          {t("Revision {n}", { n: notes.revision })}
           {notes.updatedAt ? ` · ${timeAgo(notes.updatedAt)}` : ""}
         </span>
         {notes.versions.length > 1 && (
           <select
-            aria-label="Version"
+            aria-label={t("Version")}
             value={version ?? ""}
             onChange={(event) => setVersion(event.target.value ? Number(event.target.value) : undefined)}
           >
-            <option value="">Latest</option>
+            <option value="">{t("Latest")}</option>
             {notes.versions.slice(1).map((v) => (
               <option key={v.revision} value={v.revision}>
-                Revision {v.revision} · {new Date(v.at).toLocaleString()}
+                {t("Revision {n}", { n: v.revision })} · {new Date(v.at).toLocaleString(locale())}
               </option>
             ))}
           </select>
@@ -443,7 +457,9 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
   if (cards.length === 0)
     return (
       <p className="muted agent-quiet">
-        No protocols yet. Each one the agent works out (an air conditioner's frames, a bus) gets a card here.
+        {t(
+          "No protocols yet. Each one the agent works out (an air conditioner's frames, a bus) gets a card here.",
+        )}
       </p>
     );
   return (
@@ -452,8 +468,8 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
         <input
           type="search"
           value={query}
-          placeholder="Search protocols"
-          aria-label="Search protocols"
+          placeholder={t("Search protocols")}
+          aria-label={t("Search protocols")}
           onChange={(event) => setQuery(event.target.value)}
         />
       )}
@@ -466,12 +482,12 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
           <dl>
             {(
               [
-                ["Medium", card.medium],
-                ["Brand", card.brand],
-                ["Model", card.model],
-                ["Frequency", card.frequency],
-                ["Encoding", card.encoding],
-                ["Checksum", card.checksum],
+                [t("Transmission medium"), card.medium],
+                [t("Brand"), card.brand],
+                [t("Model"), card.model],
+                [t("Frequency"), card.frequency],
+                [t("Encoding"), card.encoding],
+                [t("Checksum"), card.checksum],
               ] as const
             )
               .filter(([, value]) => value)
@@ -485,12 +501,14 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
           {card.layout && <pre className="protocol-layout">{card.layout}</pre>}
           {card.examples.length > 0 && (
             <details>
-              <summary>{card.examples.length} captured frames</summary>
+              <summary>
+                {plural(card.examples.length, "{count} captured frame", "{count} captured frames")}
+              </summary>
               <pre className="protocol-examples">{card.examples.join("\n")}</pre>
             </details>
           )}
           {card.notes && <MarkdownText text={card.notes} />}
-          <footer className="muted">Updated {timeAgo(card.updatedAt)}</footer>
+          <footer className="muted">{t("Updated {time}", { time: timeAgo(card.updatedAt) })}</footer>
         </article>
       ))}
     </div>
@@ -509,16 +527,19 @@ export function DeviceAgentPanel({ device, compact = false }: { device: DeviceSu
   const { open } = useNav();
   const [tab, setTab] = useState<AgentTab>("live");
   const tabs: [AgentTab, string][] = [
-    ["live", "Live"],
-    ["log", "Decision log"],
-    ["notebook", device.notesRevision > 0 ? "Notebook ●" : "Notebook"],
-    ["protocols", device.protocolCards > 0 ? `Protocols (${device.protocolCards})` : "Protocols"],
+    ["live", t("Live")],
+    ["log", t("Decision log")],
+    ["notebook", device.notesRevision > 0 ? `${t("Notebook")} ●` : t("Notebook")],
+    [
+      "protocols",
+      device.protocolCards > 0 ? t("Protocols ({count})", { count: device.protocolCards }) : t("Protocols"),
+    ],
   ];
   return (
     <section
       className="device-agent"
       data-compact={compact || undefined}
-      aria-label={`${device.label}'s agent`}
+      aria-label={t("{name}'s agent", { name: device.label })}
     >
       <DeviceAgentControls device={device} />
       <div className="segmented agent-tabs" role="tablist">
@@ -537,7 +558,7 @@ export function DeviceAgentPanel({ device, compact = false }: { device: DeviceSu
       {tab === "live" && (
         <>
           <LiveThinking target={target} />
-          <span className="agent-section-label">Plan</span>
+          <span className="agent-section-label">{t("Plan")}</span>
           <AgentTodo items={items} />
         </>
       )}
@@ -550,7 +571,7 @@ export function DeviceAgentPanel({ device, compact = false }: { device: DeviceSu
           className="link-button agent-open-chat"
           onClick={(event) => open({ page: "chat", chatId: device.chatId as string }, event)}
         >
-          Open its conversation
+          {t("Open its conversation")}
         </button>
       )}
     </section>

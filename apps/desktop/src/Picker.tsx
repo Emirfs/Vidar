@@ -15,6 +15,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { locale, t } from "./i18n.tsx";
 import { CheckIcon, ChevronIcon } from "./icons.tsx";
 
 export interface PickerOption {
@@ -206,7 +207,7 @@ export function Picker({
     ref: inputRef,
     placeholder,
     role: "combobox",
-    "aria-label": `Search ${label.toLocaleLowerCase()}`,
+    "aria-label": t("Search {label}", { label: label.toLocaleLowerCase(locale()) }),
     "aria-expanded": true,
     "aria-controls": listId,
     "aria-autocomplete": "list",
@@ -232,7 +233,7 @@ export function Picker({
         className="chip chip-picker"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`${label}: ${chip}`}
+        aria-label={t("{label}: {chip}", { label, chip })}
         title={chipTitle}
         onClick={() => (open ? close(true) : setOpen(true))}
       >
@@ -247,7 +248,7 @@ export function Picker({
             ref={popRef}
             className="picker"
             role="dialog"
-            aria-label={`Choose ${label.toLocaleLowerCase()}`}
+            aria-label={t("Choose {label}", { label: label.toLocaleLowerCase(locale()) })}
             data-side={at?.bottom !== undefined ? "above" : "below"}
             style={
               at
@@ -277,7 +278,7 @@ export function Picker({
             <div id={listId} role="listbox" aria-label={label} className="picker-list">
               {list.length === 0 && (
                 <p className="picker-empty">
-                  {!query.trim() && emptyMessage ? emptyMessage : `Nothing matches “${query}”.`}
+                  {!query.trim() && emptyMessage ? emptyMessage : t("Nothing matches “{query}”.", { query })}
                 </p>
               )}
               {groups.map((group) => (
@@ -308,7 +309,7 @@ export function Picker({
                       {isCurrent(option) && (
                         <span className="picker-check">
                           <CheckIcon />
-                          <span className="visually-hidden">(current)</span>
+                          <span className="visually-hidden">{t("(current)")}</span>
                         </span>
                       )}
                     </div>

@@ -5,6 +5,7 @@
  */
 import type { AccountView, ModelView } from "@cockpit/protocol";
 import { shortFolder } from "./FolderInput.tsx";
+import { locale, t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 import { isStale, windowLabel } from "./quota.ts";
@@ -25,10 +26,10 @@ const compact = (tokens: number): string =>
 function resetText(at: string, now: number): string {
   const date = new Date(at);
   const days = (date.getTime() - now) / 86_400_000;
-  const time = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const time = date.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   if (days < 1 && date.getDate() === new Date(now).getDate()) return time;
-  if (days < 7) return `${date.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  if (days < 7) return `${date.toLocaleDateString(locale(), { weekday: "short" })} ${time}`;
+  return date.toLocaleDateString(locale(), { day: "numeric", month: "short" });
 }
 
 /** The model a conversation names: a `provider/modelId` ref, or the bare id an engine reported. */
@@ -99,6 +100,8 @@ interface UsageProps {
 interface UsageRow {
   key: string;
   label: string;
+  /** The label for the small chip beside the model. */
+  short: string;
   percent: number | undefined;
   value: string;
   detail: string;
@@ -118,7 +121,8 @@ function useUsage({ model, provider, accountId, contextTokens }: UsageProps) {
   const rows: UsageRow[] = [
     {
       key: "context",
-      label: "Context",
+      label: t("Context"),
+      short: t("Context"),
       percent: contextPercent,
       value:
         contextTokens === undefined
@@ -128,18 +132,29 @@ function useUsage({ model, provider, accountId, contextTokens }: UsageProps) {
             : compact(contextTokens),
       detail:
         contextTokens === undefined
-          ? "Shown after the agent's next model call"
-          : `Older messages are summarised past ${Math.round(COMPACT_AT * 100)}%`,
+          ? t("Shown after the agent's next model call")
+          : t("Older messages are summarised past {percent}%", { percent: Math.round(COMPACT_AT * 100) }),
     },
   ];
   for (const w of quota ? [...quota.windows].sort((a, b) => a.minutes - b.minutes) : []) {
     const stale = quota ? isStale(quota, w, now) : false;
     rows.push({
       key: String(w.minutes),
-      label: w.minutes === 10_080 ? "Week" : windowLabel(w.minutes).replace("-hour", " hours"),
+      label:
+        w.minutes === 10_080
+          ? t("Week")
+          : w.minutes % 60 === 0
+            ? t("{hours} hours", { hours: w.minutes / 60 })
+            : windowLabel(w.minutes),
+      short:
+        w.minutes === 10_080
+          ? t("wk")
+          : w.minutes % 60 === 0
+            ? t("{hours}h", { hours: w.minutes / 60 })
+            : t("{minutes}m", { minutes: w.minutes }),
       percent: w.usedPercent,
       value: `${stale ? "~" : ""}${Math.round(w.usedPercent)}%`,
-      detail: `${w.resetAt ? `Resets ${resetText(w.resetAt, now)}` : "Reset unknown"}${stale ? " · last reported a while ago" : ""}`,
+      detail: `${w.resetAt ? t("Resets {when}", { when: resetText(w.resetAt, now) }) : t("Reset unknown")}${stale ? t(" · last reported a while ago") : ""}`,
       stale,
     });
   }
@@ -159,7 +174,7 @@ export function UsageIndicator(props: UsageProps) {
   );
   return (
     <Popover
-      label="Usage"
+      label={t("Usage")}
       title={summary.join(" · ")}
       className="usage-indicator"
       panelClassName="usage-panel"
@@ -172,7 +187,7 @@ export function UsageIndicator(props: UsageProps) {
             <span key={row.key} className="usage-indicator-window" data-stale={row.stale || undefined}>
               <Ring percent={row.percent} />
               <span className="num">
-                {row.label === "Week" ? "wk" : row.label.replace(" hours", "h")} {row.value}
+                {row.short} {row.value}
               </span>
             </span>
           ))}
@@ -204,10 +219,10 @@ export function UsageIndicator(props: UsageProps) {
       {account && (
         <p className="usage-panel-foot muted">
           {windowsKnown
-            ? `${account.label} · from the provider's last answer`
+            ? t("{account} · from the provider's last answer", { account: account.label })
             : account.kind === "oauth"
-              ? `${account.label} · plan limits show after the next answer`
-              : `${account.label} · an API key has no plan limits`}
+              ? t("{account} · plan limits show after the next answer", { account: account.label })
+              : t("{account} · an API key has no plan limits", { account: account.label })}
         </p>
       )}
     </Popover>
@@ -219,7 +234,7 @@ export function FolderChip({ cwd }: { cwd: string }) {
   const { workspace } = useStore();
   const label = folderLabel(cwd, workspace?.homeDir);
   return (
-    <span className="folder-chip" title={`Working in ${cwd}`}>
+    <span className="folder-chip" title={t("Working in {folder}", { folder: cwd })}>
       <FolderIcon />
       <span>{shortFolder(label)}</span>
     </span>

@@ -4,6 +4,7 @@
  * commands here.
  */
 import { useEffect, useState } from "react";
+import { t } from "./i18n.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
@@ -38,9 +39,9 @@ export function StatusWidgetSettings() {
     <section className="panel" aria-labelledby="status-widget-title">
       <div className="panel-head">
         <h2 className="panel-title" id="status-widget-title">
-          Status bar command
+          {t("Status bar command")}
         </h2>
-        <span className="pill">{widget ? "On" : "Off"}</span>
+        <span className="pill">{widget ? t("On") : t("Off")}</span>
       </div>
       <form
         className="dialog-form"
@@ -51,7 +52,7 @@ export function StatusWidgetSettings() {
       >
         <div className="field-row">
           <label className="field">
-            <span className="field-label">Command</span>
+            <span className="field-label">{t("Command")}</span>
             <input
               className="mono"
               value={command}
@@ -64,7 +65,7 @@ export function StatusWidgetSettings() {
             />
           </label>
           <label className="field">
-            <span className="field-label">Every (seconds)</span>
+            <span className="field-label">{t("Every (seconds)")}</span>
             <input
               type="number"
               min={5}
@@ -76,9 +77,11 @@ export function StatusWidgetSettings() {
           </label>
         </div>
         <p className="field-hint">
-          Runs in {SHELL} in your home folder on the service's computer, stops after 10 seconds, and shows the
-          first line it prints.
-          {servedRemotely && " It can be set only from the computer cockpit runs on."}
+          {t(
+            "Runs in {shell} in your home folder on the service's computer, stops after 10 seconds, and shows the first line it prints.",
+            { shell: SHELL },
+          )}
+          {servedRemotely && t(" It can be set only from the computer cockpit runs on.")}
         </p>
         <div className="row-actions">
           <button
@@ -86,7 +89,7 @@ export function StatusWidgetSettings() {
             className="button button-primary"
             disabled={servedRemotely || !command.trim() || !validInterval || !changed || set.busy}
           >
-            {widget ? "Save" : "Turn on"}
+            {widget ? t("Save") : t("Turn on")}
           </button>
           {widget && (
             <button
@@ -95,7 +98,7 @@ export function StatusWidgetSettings() {
               disabled={servedRemotely || set.busy}
               onClick={() => void set.trigger("")}
             >
-              Turn off
+              {t("Turn off")}
             </button>
           )}
         </div>
@@ -106,7 +109,10 @@ export function StatusWidgetSettings() {
         )}
         {widget?.at && (
           <p className="field-hint" role="status">
-            Last run {timeAgo(widget.at)}: {widget.error ?? (widget.text || "no output")}
+            {t("Last run {time}: {result}", {
+              time: timeAgo(widget.at),
+              result: widget.error ?? (widget.text || t("no output")),
+            })}
           </p>
         )}
       </form>

@@ -2,6 +2,7 @@ import type { GitDiff, GitOverview } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import type { GitApi } from "./GitClient.tsx";
 import { GitDiffView, type HunkButton } from "./GitDiff.tsx";
+import { msg, plural, t } from "./i18n.tsx";
 
 type Change = GitOverview["changes"][number];
 
@@ -13,14 +14,14 @@ const isConflict = (change: Change) =>
   (change.index === "D" && change.worktree === "D");
 
 const LETTER: Record<string, string> = {
-  M: "Modified",
-  A: "Added",
-  D: "Deleted",
-  R: "Renamed",
-  C: "Copied",
-  T: "Type changed",
-  "?": "Untracked",
-  U: "Conflict",
+  M: msg("Modified"),
+  A: msg("Added"),
+  D: msg("Deleted"),
+  R: msg("Renamed"),
+  C: msg("Copied"),
+  T: msg("Type changed"),
+  "?": msg("Untracked"),
+  U: msg("Conflict"),
 };
 
 function FileRow({
@@ -38,13 +39,18 @@ function FileRow({
 }) {
   return (
     <li className="git-file" aria-current={selected || undefined}>
-      <button type="button" className="git-file-open" onClick={open} title={LETTER[code] ?? code}>
+      <button
+        type="button"
+        className="git-file-open"
+        onClick={open}
+        title={LETTER[code] === undefined ? code : t(LETTER[code])}
+      >
         <span className="git-status" data-code={code}>
           {code === "?" ? "U" : code}
         </span>
         <span className="git-file-path">
           {change.path}
-          {change.oldPath && <small className="muted"> from {change.oldPath}</small>}
+          {change.oldPath && <small className="muted"> {t("from {path}", { path: change.oldPath })}</small>}
         </span>
       </button>
       <span className="git-file-actions">{children}</span>
@@ -102,34 +108,40 @@ export function GitChanges({ api }: { api: GitApi }) {
       setAmend(false);
     };
     if (!amend) {
-      void api.change("Commit", [{ action: "commit", message: text }]).then(done);
+      void api.change(t("Commit"), [{ action: "commit", message: text }]).then(done);
       return;
     }
     api.ask({
-      title: "Amend the last commit?",
-      text: "The last commit is replaced by one with this message and everything staged. If it was already pushed, pushing again needs a force push.",
-      confirm: "Amend",
+      title: t("Amend the last commit?"),
+      text: t(
+        "The last commit is replaced by one with this message and everything staged. If it was already pushed, pushing again needs a force push.",
+      ),
+      confirm: t("Amend"),
       danger: true,
-      run: () => void api.act("Amend", { action: "amend", message: text }).then(done),
+      run: () => void api.act(t("Amend"), { action: "amend", message: text }).then(done),
     });
   };
   const discard = (paths: string[]) =>
     api.ask({
       title:
-        paths.length === 1 ? `Discard changes to ${paths[0]}?` : `Discard changes to ${paths.length} files?`,
-      text: "Changes that are not staged are thrown away and untracked files are deleted. This cannot be undone.",
-      confirm: "Discard",
+        paths.length === 1
+          ? t("Discard changes to {path}?", { path: paths[0] as string })
+          : t("Discard changes to {count} files?", { count: paths.length }),
+      text: t(
+        "Changes that are not staged are thrown away and untracked files are deleted. This cannot be undone.",
+      ),
+      confirm: t("Discard changes"),
       danger: true,
-      run: () => void api.act("Discard", { action: "discard", paths }),
+      run: () => void api.act(t("Discard changes"), { action: "discard", paths }),
     });
 
   const buttons: HunkButton[] =
     selected?.side === "index"
       ? [
           {
-            label: "Unstage hunk",
+            label: t("Unstage hunk"),
             run: ({ index, header }) =>
-              void api.change("Unstage hunk", [
+              void api.change(t("Unstage hunk"), [
                 { action: "unstage_hunk", path: selected.path, index, header },
               ]),
           },
@@ -137,21 +149,23 @@ export function GitChanges({ api }: { api: GitApi }) {
       : selected
         ? [
             {
-              label: "Stage hunk",
+              label: t("Stage hunk"),
               run: ({ index, header }) =>
-                void api.change("Stage hunk", [{ action: "stage_hunk", path: selected.path, index, header }]),
+                void api.change(t("Stage hunk"), [
+                  { action: "stage_hunk", path: selected.path, index, header },
+                ]),
             },
             {
-              label: "Discard hunk",
+              label: t("Discard hunk"),
               danger: true,
               run: ({ index, header }) =>
                 api.ask({
-                  title: "Discard this hunk?",
-                  text: `${header}\n\nThe hunk's change is removed from the working tree. This cannot be undone.`,
-                  confirm: "Discard hunk",
+                  title: t("Discard this hunk?"),
+                  text: `${header}\n\n${t("The hunk's change is removed from the working tree. This cannot be undone.")}`,
+                  confirm: t("Discard hunk"),
                   danger: true,
                   run: () =>
-                    void api.act("Discard hunk", {
+                    void api.act(t("Discard hunk"), {
                       action: "discard_hunk",
                       path: selected.path,
                       index,
@@ -172,8 +186,8 @@ export function GitChanges({ api }: { api: GitApi }) {
     <div className="git-changes">
       <div className="git-changes-lists">
         {conflicts.length > 0 && (
-          <section aria-label="Conflicts">
-            <h3 className="git-list-title">Conflicts ({conflicts.length})</h3>
+          <section aria-label={t("Conflicts")}>
+            <h3 className="git-list-title">{t("Conflicts ({count})", { count: conflicts.length })}</h3>
             <ul className="git-files">
               {conflicts.map((change) => (
                 <FileRow
@@ -188,40 +202,44 @@ export function GitChanges({ api }: { api: GitApi }) {
                     className="button button-secondary button-small"
                     disabled={api.busy}
                     onClick={() =>
-                      void api.change("Take ours", [{ action: "resolve", path: change.path, side: "ours" }])
+                      void api.change(t("Take ours"), [
+                        { action: "resolve", path: change.path, side: "ours" },
+                      ])
                     }
                   >
-                    Ours
+                    {t("Ours")}
                   </button>
                   <button
                     type="button"
                     className="button button-secondary button-small"
                     disabled={api.busy}
                     onClick={() =>
-                      void api.change("Take theirs", [
+                      void api.change(t("Take theirs"), [
                         { action: "resolve", path: change.path, side: "theirs" },
                       ])
                     }
                   >
-                    Theirs
+                    {t("Theirs")}
                   </button>
                   <button
                     type="button"
                     className="button button-secondary button-small"
                     disabled={api.busy}
-                    title="Stage the file as it is now (after editing out the conflict markers)"
-                    onClick={() => void api.change("Mark resolved", [{ action: "stage", path: change.path }])}
+                    title={t("Stage the file as it is now (after editing out the conflict markers)")}
+                    onClick={() =>
+                      void api.change(t("Mark resolved"), [{ action: "stage", path: change.path }])
+                    }
                   >
-                    Resolved
+                    {t("Resolved")}
                   </button>
                 </FileRow>
               ))}
             </ul>
           </section>
         )}
-        <section aria-label="Unstaged changes">
+        <section aria-label={t("Unstaged changes")}>
           <h3 className="git-list-title">
-            Unstaged ({unstaged.length})
+            {t("Unstaged ({count})", { count: unstaged.length })}
             {unstaged.length > 0 && (
               <span className="git-list-actions">
                 <button
@@ -230,12 +248,12 @@ export function GitChanges({ api }: { api: GitApi }) {
                   disabled={api.busy}
                   onClick={() =>
                     void api.change(
-                      "Stage all",
+                      t("Stage all"),
                       unstaged.map((change) => ({ action: "stage" as const, path: change.path })),
                     )
                   }
                 >
-                  Stage all
+                  {t("Stage all")}
                 </button>
                 <button
                   type="button"
@@ -243,7 +261,7 @@ export function GitChanges({ api }: { api: GitApi }) {
                   disabled={api.busy}
                   onClick={() => discard(unstaged.map((change) => change.path))}
                 >
-                  Discard all
+                  {t("Discard all")}
                 </button>
               </span>
             )}
@@ -261,9 +279,9 @@ export function GitChanges({ api }: { api: GitApi }) {
                   type="button"
                   className="button button-secondary button-small"
                   disabled={api.busy}
-                  onClick={() => void api.change("Stage", [{ action: "stage", path: change.path }])}
+                  onClick={() => void api.change(t("Stage"), [{ action: "stage", path: change.path }])}
                 >
-                  Stage
+                  {t("Stage")}
                 </button>
                 <button
                   type="button"
@@ -271,15 +289,15 @@ export function GitChanges({ api }: { api: GitApi }) {
                   disabled={api.busy}
                   onClick={() => discard([change.path])}
                 >
-                  Discard
+                  {t("Discard changes")}
                 </button>
               </FileRow>
             ))}
           </ul>
         </section>
-        <section aria-label="Staged changes">
+        <section aria-label={t("Staged changes")}>
           <h3 className="git-list-title">
-            Staged ({staged.length})
+            {t("Staged ({count})", { count: staged.length })}
             {staged.length > 0 && (
               <span className="git-list-actions">
                 <button
@@ -288,12 +306,12 @@ export function GitChanges({ api }: { api: GitApi }) {
                   disabled={api.busy}
                   onClick={() =>
                     void api.change(
-                      "Unstage all",
+                      t("Unstage all"),
                       staged.map((change) => ({ action: "unstage" as const, path: change.path })),
                     )
                   }
                 >
-                  Unstage all
+                  {t("Unstage all")}
                 </button>
               </span>
             )}
@@ -311,9 +329,9 @@ export function GitChanges({ api }: { api: GitApi }) {
                   type="button"
                   className="button button-secondary button-small"
                   disabled={api.busy}
-                  onClick={() => void api.change("Unstage", [{ action: "unstage", path: change.path }])}
+                  onClick={() => void api.change(t("Unstage"), [{ action: "unstage", path: change.path }])}
                 >
-                  Unstage
+                  {t("Unstage")}
                 </button>
               </FileRow>
             ))}
@@ -327,7 +345,7 @@ export function GitChanges({ api }: { api: GitApi }) {
           }}
         >
           <label className="field">
-            <span className="field-label">Commit message</span>
+            <span className="field-label">{t("Commit message")}</span>
             <textarea
               rows={4}
               value={message}
@@ -348,14 +366,14 @@ export function GitChanges({ api }: { api: GitApi }) {
                 disabled={!overview?.head.commit}
                 onChange={(event) => void toggleAmend(event.target.checked)}
               />
-              Amend last commit
+              {t("Amend last commit")}
             </label>
             <button
               type="submit"
               className="button button-primary button-small"
               disabled={api.busy || !message.trim() || (!amend && staged.length === 0)}
             >
-              {amend ? "Amend" : `Commit ${staged.length} ${staged.length === 1 ? "file" : "files"}`}
+              {amend ? t("Amend") : plural(staged.length, "Commit {count} file", "Commit {count} files")}
             </button>
           </div>
         </form>
@@ -363,7 +381,7 @@ export function GitChanges({ api }: { api: GitApi }) {
       <div className="git-changes-diff">
         {!selected ? (
           <p className="muted git-diff-note">
-            {changes.length === 0 ? "The working tree is clean." : "Select a file to see its changes."}
+            {changes.length === 0 ? t("The working tree is clean.") : t("Select a file to see its changes.")}
           </p>
         ) : diffError ? (
           <p className="inline-error" role="alert">
@@ -372,7 +390,7 @@ export function GitChanges({ api }: { api: GitApi }) {
         ) : (
           <>
             <p className="git-diff-title mono">
-              {selected.path} · {selected.side === "index" ? "staged" : "not staged"}
+              {selected.path} · {selected.side === "index" ? t("staged") : t("not staged")}
             </p>
             <GitDiffView diff={diff} buttons={hunkButtons} disabled={api.busy} />
           </>

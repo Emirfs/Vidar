@@ -1,5 +1,6 @@
 import type { MemoryDraft, MemoryEntry, MemoryRoute } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
+import { t } from "./i18n.tsx";
 import { MemorySelection } from "./MemorySelection.tsx";
 import { useStore } from "./store.tsx";
 import { TeamPool } from "./TeamPool.tsx";
@@ -12,7 +13,7 @@ export function MemoryPage() {
       <TeamPool key={`pool-${workspace.team.me.userId}`} workspace={workspace} />
     </>
   ) : (
-    <p role="status">Waiting for service…</p>
+    <p role="status">{t("Waiting for service…")}</p>
   );
 }
 function Memory({ writable }: { writable: boolean }) {
@@ -42,8 +43,8 @@ function Memory({ writable }: { writable: boolean }) {
     setOffer(undefined);
     setNotice(
       ack.ok
-        ? "Sent to the owner for review. Nobody else reads it before approval."
-        : (ack.error ?? "Refused."),
+        ? t("Sent to the owner for review. Nobody else reads it before approval.")
+        : (ack.error ?? t("Refused.")),
     );
   }
   const [route, setRoute] = useState<MemoryRoute | null>();
@@ -55,7 +56,7 @@ function Memory({ writable }: { writable: boolean }) {
       if (active) {
         setEntries(a.memories ?? []);
         setRoute(a.ok ? (a.memoryRoute ?? null) : undefined);
-        if (!a.ok) setNotice(a.error ?? "Could not load memory.");
+        if (!a.ok) setNotice(a.error ?? t("Could not load memory."));
       }
     });
     return () => {
@@ -71,29 +72,32 @@ function Memory({ writable }: { writable: boolean }) {
     );
     setBusy(false);
     if (!ack.ok) {
-      setNotice(ack.error ?? "Change refused.");
+      setNotice(ack.error ?? t("Change refused."));
       return;
     }
     setDraft(undefined);
     setRemove(undefined);
-    setNotice(action === "save" ? "Memory saved." : "Memory forgotten.");
+    setNotice(action === "save" ? t("Memory saved.") : t("Memory forgotten."));
     refresh((v) => v + 1);
   }
   return (
-    <section className="panel notebook" aria-label="Private memory">
-      <h2 className="panel-title">Private memory</h2>
+    <section className="panel notebook" aria-label={t("Private memory")}>
+      <h2 className="panel-title">{t("Private memory")}</h2>
       <p className="muted">
-        Save facts you want Cockpit to recall, with a source. Project entries are still private to your
-        account. In a non-forwarded chat, use <code>/recall search words</code> to include matching excerpts
-        in that conversation.
+        {t(
+          "Save facts you want Cockpit to recall, with a source. Project entries are still private to your account.",
+        )}{" "}
+        {t("In a non-forwarded chat, use")} <code>/recall search words</code>{" "}
+        {t("to include matching excerpts in that conversation.")}
       </p>
       <p className="muted">
-        Recall sends excerpts to the chat model. They remain in chat history, visible to the service owner,
-        even after you forget the original.
+        {t(
+          "Recall sends excerpts to the chat model. They remain in chat history, visible to the service owner, even after you forget the original.",
+        )}
       </p>
       <div className="repo-controls">
         <label>
-          Search scope{" "}
+          {t("Search scope")}{" "}
           <select
             disabled={!!draft}
             value={project}
@@ -102,10 +106,10 @@ function Memory({ writable }: { writable: boolean }) {
               setRemove(undefined);
             }}
           >
-            <option value="">Personal only</option>
+            <option value="">{t("Personal only")}</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name} + personal
+                {t("{name} + personal", { name: p.name })}
               </option>
             ))}
           </select>
@@ -118,11 +122,11 @@ function Memory({ writable }: { writable: boolean }) {
           }}
         >
           <label>
-            Search memory{" "}
+            {t("Search memory")}{" "}
             <input type="search" value={input} maxLength={200} onChange={(e) => setInput(e.target.value)} />
           </label>{" "}
           <button type="submit" className="button button-secondary">
-            Search
+            {t("Search")}
           </button>
         </form>
         {writable && !draft && (
@@ -141,7 +145,7 @@ function Memory({ writable }: { writable: boolean }) {
               });
             }}
           >
-            New memory
+            {t("New memory")}
           </button>
         )}
       </div>
@@ -163,11 +167,11 @@ function Memory({ writable }: { writable: boolean }) {
           }}
         >
           <strong>
-            {draft.revision ? "Edit" : "New"} ·{" "}
-            {projects.find((p) => p.id === draft.projectId)?.name ?? "Personal"}
+            {draft.revision ? t("Edit") : t("New")} ·{" "}
+            {projects.find((p) => p.id === draft.projectId)?.name ?? t("Personal")}
           </strong>
           <label>
-            Title{" "}
+            {t("Title")}{" "}
             <input
               required
               maxLength={120}
@@ -176,7 +180,7 @@ function Memory({ writable }: { writable: boolean }) {
             />
           </label>
           <label>
-            Fact
+            {t("Fact")}
             <textarea
               required
               maxLength={4000}
@@ -185,7 +189,7 @@ function Memory({ writable }: { writable: boolean }) {
             />
           </label>
           <label>
-            Source{" "}
+            {t("Source")}{" "}
             <input
               required
               maxLength={500}
@@ -194,7 +198,7 @@ function Memory({ writable }: { writable: boolean }) {
             />
           </label>
           <label>
-            Expires on (UTC, optional){" "}
+            {t("Expires on (UTC, optional)")}{" "}
             <input
               type="date"
               value={draft.expiresAt?.slice(0, 10) ?? ""}
@@ -208,7 +212,7 @@ function Memory({ writable }: { writable: boolean }) {
           </label>
           <div className="repo-controls">
             <button className="button" disabled={busy} type="submit">
-              Save memory
+              {t("Save memory")}
             </button>
             <button
               type="button"
@@ -216,25 +220,25 @@ function Memory({ writable }: { writable: boolean }) {
               disabled={busy}
               onClick={() => setDraft(undefined)}
             >
-              Cancel edit
+              {t("Cancel edit")}
             </button>
           </div>
         </form>
       )}
       <p role="status">{notice}</p>
       {entries.length === 0 ? (
-        <p className="muted">No matching memories.</p>
+        <p className="muted">{t("No matching memories.")}</p>
       ) : (
         <ul className="repo-entries">
           {entries.map((e) => (
             <li key={e.id}>
-              <span>{e.projectId ? "Project" : "Personal"}</span>
+              <span>{e.projectId ? t("Project") : t("Personal")}</span>
               <div>
                 <strong>{e.title}</strong>
                 <p>{e.text}</p>
                 <small>
-                  Source: {e.source} · revision {e.revision}
-                  {e.expiresAt ? ` · expires ${e.expiresAt.slice(0, 10)}` : ""}
+                  {t("Source: {source} · revision {n}", { source: e.source, n: e.revision })}
+                  {e.expiresAt ? ` · ${t("expires {date}", { date: e.expiresAt.slice(0, 10) })}` : ""}
                 </small>
                 {writable && !draft && (
                   <div className="repo-controls">
@@ -246,7 +250,7 @@ function Memory({ writable }: { writable: boolean }) {
                         setRemove(undefined);
                       }}
                     >
-                      Edit
+                      {t("Edit")}
                     </button>
                     <button
                       type="button"
@@ -254,11 +258,11 @@ function Memory({ writable }: { writable: boolean }) {
                       disabled={busy}
                       onClick={() => (remove === e.id ? void change("forget", e) : setRemove(e.id))}
                     >
-                      {remove === e.id ? "Confirm forget" : "Forget"}
+                      {remove === e.id ? t("Confirm forget") : t("Forget")}
                     </button>
                     {remove === e.id && (
                       <button type="button" onClick={() => setRemove(undefined)}>
-                        Keep
+                        {t("Keep")}
                       </button>
                     )}
                     <button
@@ -270,41 +274,43 @@ function Memory({ writable }: { writable: boolean }) {
                         setOffer({ entry: e, projectId: e.projectId ?? "" });
                       }}
                     >
-                      Offer to team…
+                      {t("Offer to team…")}
                     </button>
                   </div>
                 )}
                 {offer?.entry.id === e.id && (
                   <fieldset className="notebook">
-                    <legend>Offer to team</legend>
+                    <legend>{t("Offer to team")}</legend>
                     <p>
-                      Revision {e.revision} is copied as it is now and sent to the owner for review. Later
-                      edits here do not change it.
+                      {t(
+                        "Revision {n} is copied as it is now and sent to the owner for review. Later edits here do not change it.",
+                        { n: e.revision },
+                      )}
                     </p>
                     <label>
-                      Readable by{" "}
+                      {t("Readable by")}{" "}
                       <select
                         value={offer.projectId}
                         onChange={(event) => setOffer({ entry: e, projectId: event.target.value })}
                       >
-                        <option value="">The whole team</option>
+                        <option value="">{t("The whole team")}</option>
                         {projects.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.name} room members
+                            {t("{name} room members", { name: p.name })}
                           </option>
                         ))}
                       </select>
                     </label>
                     <div className="repo-controls">
                       <button type="button" className="button" disabled={busy} onClick={() => void propose()}>
-                        Send for review
+                        {t("Send for review")}
                       </button>
                       <button
                         type="button"
                         className="button button-secondary"
                         onClick={() => setOffer(undefined)}
                       >
-                        Cancel
+                        {t("Cancel")}
                       </button>
                     </div>
                   </fieldset>
@@ -314,7 +320,9 @@ function Memory({ writable }: { writable: boolean }) {
           ))}
         </ul>
       )}
-      {entries.length === 30 && <small>Showing 30 results. Narrow your search for older entries.</small>}
+      {entries.length === 30 && (
+        <small>{t("Showing 30 results. Narrow your search for older entries.")}</small>
+      )}
     </section>
   );
 }

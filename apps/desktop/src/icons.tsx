@@ -322,6 +322,14 @@ export const ChipIcon = () => (
   </Icon>
 );
 
+/** A cube: designs and the CAD pane. */
+export const CubeIcon = () => (
+  <Icon>
+    <path d="M8 1.75l5.5 3v6.5L8 14.25l-5.5-3v-6.5z" />
+    <path d="M2.5 4.75L8 7.75l5.5-3M8 7.75v6.5" />
+  </Icon>
+);
+
 /** A cog: the Settings place. */
 export const SettingsIcon = () => (
   <Icon>
@@ -453,5 +461,55 @@ export const SlidersIcon = () => (
     <circle cx="10" cy="4" r="1.5" />
     <circle cx="6" cy="8" r="1.5" />
     <circle cx="11" cy="12" r="1.5" />
+  </Icon>
+);
+
+export const InfoIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="6" />
+    <path d="M8 7.25v3.5M8 5.25v.01" />
+  </Icon>
+);
+
+/** A browser window: the UI preview pane (ADR 0026). */
+export const PreviewIcon = () => (
+  <Icon>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M2 6h12M4 4.5h.01M5.75 4.5h.01" />
+  </Icon>
+);
+
+export const BackIcon = () => (
+  <Icon>
+    <path d="M13 8H3.5M7.5 4l-4 4 4 4" />
+  </Icon>
+);
+
+export const ForwardIcon = () => (
+  <Icon>
+    <path d="M3 8h9.5M8.5 4l4 4-4 4" />
+  </Icon>
+);
+
+/** An arrow coming round: load the page again. */
+export const ReloadIcon = () => (
+  <Icon>
+    <path d="M12.75 8a4.75 4.75 0 1 1-1.4-3.36" />
+    <path d="M12.5 2.25v2.75H9.75" />
+  </Icon>
+);
+
+/** A box with an arrow leaving it: open outside the app. */
+export const ExternalIcon = () => (
+  <Icon>
+    <path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3" />
+  </Icon>
+);
+
+/** An arrow pointer with a target: pick an element. */
+export const PickIcon = () => (
+  <Icon>
+    <path d="M3 3l3.6 9.5 1.5-4 4-1.5z" />
+    <path d="M8.5 8.5l4 4" />
   </Icon>
 );

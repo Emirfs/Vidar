@@ -12,6 +12,7 @@ import {
   type RunSummary,
   type WorkspaceState,
 } from "@cockpit/protocol";
+import { t } from "./i18n.tsx";
 
 export type NoticeEvent = "waiting" | "finished" | "failed";
 
@@ -46,10 +47,13 @@ function clip(text: string): string {
 
 function waitingBody({ pendingApprovals, pendingQuestions }: ChatSummary | RunSummary): string {
   const approval = pendingApprovals[0];
-  if (approval) return clip(`Needs your approval: ${approval.tool}, ${approval.summary}`);
+  if (approval)
+    return clip(
+      t("Needs your approval: {tool}, {summary}", { tool: approval.tool, summary: approval.summary }),
+    );
   const question = pendingQuestions[0];
-  if (question) return clip(`Asks: ${question.question}`);
-  return "Needs you.";
+  if (question) return clip(t("Asks: {question}", { question: question.question }));
+  return t("Needs you.");
 }
 
 /**
@@ -89,9 +93,19 @@ export function noticesBetween(
     } else if (chat.status === "idle" && (before === "working" || before === "waiting")) {
       const end = chatTurnEnd(chatMessages.get(chat.id) ?? []);
       if (end.failed !== undefined) {
-        notices.push({ event: "failed", title: chat.title, body: clip(`Failed: ${end.failed}`), view });
+        notices.push({
+          event: "failed",
+          title: chat.title,
+          body: clip(t("Failed: {error}", { error: end.failed })),
+          view,
+        });
       } else {
-        notices.push({ event: "finished", title: chat.title, body: clip(end.answer ?? "Answered."), view });
+        notices.push({
+          event: "finished",
+          title: chat.title,
+          body: clip(end.answer ?? t("Answered.")),
+          view,
+        });
       }
     }
   }
@@ -109,11 +123,11 @@ export function noticesBetween(
       notices.push({
         event: "failed",
         title: run.title,
-        body: clip(why ? `Failed: ${why}` : "Failed."),
+        body: clip(why ? t("Failed: {error}", { error: why }) : t("Failed.")),
         view,
       });
     } else if (ended) {
-      notices.push({ event: "finished", title: run.title, body: "Finished its turn.", view });
+      notices.push({ event: "finished", title: run.title, body: t("Finished its turn."), view });
     }
   }
   return notices;

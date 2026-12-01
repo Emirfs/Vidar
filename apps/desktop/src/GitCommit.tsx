@@ -2,9 +2,10 @@ import type { GitChangedFile, GitCommitDetail, GitDiff } from "@cockpit/protocol
 import { useEffect, useState } from "react";
 import type { GitApi } from "./GitClient.tsx";
 import { GitDiffView } from "./GitDiff.tsx";
+import { locale, t } from "./i18n.tsx";
 
 const when = (iso: string) =>
-  iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+  iso ? new Date(iso).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "";
 
 /**
  * One commit: message, author, parents, the files it changed against its first parent, and the selected
@@ -69,7 +70,7 @@ export function GitCommitView({
         {error}
       </p>
     );
-  if (!detail) return <p className="muted git-detail-note">Loading the commit…</p>;
+  if (!detail) return <p className="muted git-detail-note">{t("Loading the commit…")}</p>;
   const [subject, ...body] = detail.message.split("\n");
   return (
     <div className="git-commit">
@@ -78,24 +79,24 @@ export function GitCommitView({
           <h3 className="git-commit-subject">{subject}</h3>
           {body.join("\n").trim() && <pre className="git-commit-body">{body.join("\n").trim()}</pre>}
           <dl className="git-commit-meta">
-            <dt>Commit</dt>
+            <dt>{t("Commit")}</dt>
             <dd className="mono">{detail.id}</dd>
-            <dt>Author</dt>
+            <dt>{t("Author")}</dt>
             <dd>
               {detail.author} &lt;{detail.authorEmail}&gt; · {when(detail.authorDate)}
             </dd>
             {(detail.committer !== detail.author || detail.committerDate !== detail.authorDate) && (
               <>
-                <dt>Committer</dt>
+                <dt>{t("Committer")}</dt>
                 <dd>
                   {detail.committer} · {when(detail.committerDate)}
                 </dd>
               </>
             )}
-            <dt>{detail.parents.length > 1 ? "Parents" : "Parent"}</dt>
+            <dt>{detail.parents.length > 1 ? t("Parents") : t("Parent")}</dt>
             <dd>
               {detail.parents.length === 0
-                ? "None (first commit)"
+                ? t("None (first commit)")
                 : detail.parents.map((parent) => (
                     <button
                       key={parent}
@@ -109,7 +110,7 @@ export function GitCommitView({
             </dd>
           </dl>
         </header>
-        <ul className="git-files" aria-label="Changed files">
+        <ul className="git-files" aria-label={t("Changed files")}>
           {detail.files.map((entry) => (
             <li key={entry.path} className="git-file" aria-current={entry.path === file?.path || undefined}>
               <button type="button" className="git-file-open" onClick={() => setFile(entry)}>
@@ -118,7 +119,9 @@ export function GitCommitView({
                 </span>
                 <span className="git-file-path">
                   {entry.path}
-                  {entry.oldPath && <small className="muted"> from {entry.oldPath}</small>}
+                  {entry.oldPath && (
+                    <small className="muted"> {t("from {path}", { path: entry.oldPath })}</small>
+                  )}
                 </span>
                 {entry.additions !== undefined && (
                   <small className="git-counts">
@@ -129,7 +132,9 @@ export function GitCommitView({
               </button>
             </li>
           ))}
-          {detail.files.length === 0 && <li className="muted">No file changes against the first parent.</li>}
+          {detail.files.length === 0 && (
+            <li className="muted">{t("No file changes against the first parent.")}</li>
+          )}
         </ul>
       </div>
       <div className="git-commit-diff">
@@ -141,7 +146,7 @@ export function GitCommitView({
               className="button button-secondary button-small"
               onClick={() => fileHistory(file.path)}
             >
-              File history
+              {t("File history")}
             </button>
           </div>
         )}

@@ -23,6 +23,7 @@ import { advise } from "./advisor.ts";
 import { AGENT_RULES, type AgentAccess, agentTools } from "./agents.ts";
 import { artifactTool } from "./artifacts.ts";
 import { BOT_RULES, type BotAccess, botTools } from "./bots.ts";
+import { CAD_RULES, type CadAccess, cadTools } from "./cad.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import {
   COMPACT_AT,
@@ -53,6 +54,7 @@ import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { memoryTool } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
 import { ToolError } from "./paths.ts";
+import { PCB_RULES, pcbTools } from "./pcb.ts";
 import {
   chatPrompt,
   consultPrompt,
@@ -68,6 +70,7 @@ import { createTodo, renderTodo } from "./todo.ts";
 import { type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
+import { UI_RULES, type UiAccess, uiTools } from "./ui.ts";
 import { validateArguments } from "./validate.ts";
 
 /** The tools that change files: the first of them in a turn is where a prewalk profile hands off. */
@@ -123,6 +126,10 @@ export interface AgentStart {
   field?: FieldAccess;
   /** The user's Jira issues, offered through jira_issue and jira_comment (ADR 0019). */
   jira?: JiraAccess;
+  /** Designs and the CAD pane that holds them (ADR 0023), through the cad_* tools. */
+  cad?: CadAccess;
+  /** Web pages in the preview pane beside the conversation (ADR 0026), through the ui_* tools. */
+  ui?: UiAccess;
   /** Added to the system prompt, e.g. which device a device's chat is about. */
   context?: string;
   /** The user's persistent memory, offered to the session's own agent through the memory tool. */
@@ -440,7 +447,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       role: "toolResult",
       toolCallId: call.id,
       toolName: call.name,
-      content: [{ type: "text", text: outcome.output }],
+      content: [
+        { type: "text", text: outcome.output },
+        ...(outcome.images ?? []).map((image) => ({ type: "image" as const, ...image })),
+      ],
       isError: !outcome.ok,
       timestamp: Date.now(),
     };
@@ -894,6 +904,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         ...(session.agents ? agentTools(session.agents) : []),
         ...(session.bot ? botTools(session.bot) : []),
         ...(session.field ? fieldTools(session.field) : []),
+        ...(session.cad ? cadTools(session.cad, emit) : []),
+        ...(session.cad?.boards ? pcbTools(session.cad.boards, emit) : []),
+        ...(session.ui ? uiTools(session.ui, emit) : []),
         todo.tool,
         artifactTool(emit),
         cdTool({
@@ -938,6 +951,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ...(session.agents ? AGENT_RULES : []),
       ...(session.bot ? BOT_RULES : []),
       ...(session.field ? FIELD_RULES : []),
+      ...(session.cad ? CAD_RULES : []),
+      ...(session.cad?.boards ? PCB_RULES : []),
+      ...(session.ui ? UI_RULES : []),
       ...(session.context ? ["", session.context] : []),
       ...profileSection(profile),
     ].join("\n");
@@ -1156,7 +1172,10 @@ function resumedItems(resume: RunResume | undefined): ChatHistoryItem[] {
 }
 
 /** What a run of the cockpit engine gets beyond its folder and model, decided by the service per run. */
-export type RunExtras = Pick<AgentStart, "jira" | "memory" | "controls" | "devices" | "agents" | "field">;
+export type RunExtras = Pick<
+  AgentStart,
+  "jira" | "memory" | "controls" | "devices" | "agents" | "field" | "cad" | "ui"
+>;
 
 /**
  * `extras` is asked once per run, as it starts (a resumed run too); the service uses it for Jira's tools,
@@ -1173,7 +1192,7 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
       const notes = notesFrom(items);
       // A resumed run goes on in the folder its agent last moved to, while that folder still exists.
       const moved = directoryFrom(items);
-      const { jira, memory, controls, devices, agents, field } = extras?.(run) ?? {};
+      const { jira, memory, controls, devices, agents, field, cad, ui } = extras?.(run) ?? {};
       return startAgent(
         llm,
         {
@@ -1192,6 +1211,8 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
           ...(devices === undefined ? {} : { devices }),
           ...(agents === undefined ? {} : { agents }),
           ...(field === undefined ? {} : { field }),
+          ...(cad === undefined ? {} : { cad }),
+          ...(ui === undefined ? {} : { ui }),
         },
         {
           emit: (event) => sink.emit(event),

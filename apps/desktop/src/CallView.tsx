@@ -6,27 +6,28 @@
 import type { ChatSummary } from "@cockpit/protocol";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import type { CallClient, CallSnapshot } from "./call.ts";
+import { msg, t } from "./i18n.tsx";
 import { PhoneIcon } from "./icons.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
 function statusText(snapshot: CallSnapshot): string {
-  if (snapshot.state === "ended") return "Call ended";
-  if (snapshot.state === "connecting") return "Connecting…";
-  if (snapshot.talking) return "Listening to you…";
-  if (snapshot.playing) return "Speaking — talk to interrupt";
+  if (snapshot.state === "ended") return t("Call ended");
+  if (snapshot.state === "connecting") return t("Connecting…");
+  if (snapshot.talking) return t("Listening to you…");
+  if (snapshot.playing) return t("Speaking — talk to interrupt");
   switch (snapshot.state) {
     case "listening":
-      return snapshot.mode === "push" ? "Hold the button and talk" : "Go ahead, I'm listening";
+      return snapshot.mode === "push" ? t("Hold the button and talk") : t("Go ahead, I'm listening");
     case "transcribing":
-      return "Writing down what you said…";
+      return t("Writing down what you said…");
     case "thinking":
-      return "Working on it…";
+      return t("Working on it…");
     case "waiting":
-      return "Waiting for your answer";
+      return t("Waiting for your answer");
     case "speaking":
-      return "Answering…";
+      return t("Answering…");
   }
 }
 
@@ -69,7 +70,7 @@ export function CallView({
       <button
         type="button"
         className="palette-backdrop"
-        aria-label="End call"
+        aria-label={t("End call")}
         tabIndex={-1}
         onClick={onClose}
       />
@@ -91,9 +92,9 @@ export function CallView({
           {transcript.length === 0 && !draft && (
             <li className="muted">
               {snapshot.mode === "push"
-                ? "Hold the button below while you talk."
-                : "Talk when you are ready; a pause ends what you said."}{" "}
-              The agent has the same tools as in the chat, and asks before it changes anything.
+                ? t("Hold the button below while you talk.")
+                : t("Talk when you are ready; a pause ends what you said.")}{" "}
+              {t("The agent has the same tools as in the chat, and asks before it changes anything.")}
             </li>
           )}
           {transcript.map((m) => (
@@ -111,8 +112,8 @@ export function CallView({
         {approval && (
           <div className="approval-card" data-pending="true">
             <div className="approval-head">
-              <strong>Allow this?</strong>
-              <span className="muted">{approval.tool} · say “allow” or “deny”</span>
+              <strong>{t("Allow this?")}</strong>
+              <span className="muted">{t("{tool} · say “allow” or “deny”", { tool: approval.tool })}</span>
             </div>
             <pre className="approval-summary">{approval.summary}</pre>
             <ApprovalButtons
@@ -156,11 +157,11 @@ export function CallView({
         )}
 
         <div className="call-controls">
-          <div className="segmented" role="radiogroup" aria-label="How you talk">
+          <div className="segmented" role="radiogroup" aria-label={t("How you talk")}>
             {(
               [
-                ["hands-free", "Hands-free"],
-                ["push", "Push to talk"],
+                ["hands-free", msg("Hands-free")],
+                ["push", msg("Push to talk")],
               ] as const
             ).map(([mode, label]) => (
               <label key={mode} className="segment">
@@ -171,7 +172,7 @@ export function CallView({
                   disabled={ended}
                   onChange={() => call.setMode(mode)}
                 />
-                {label}
+                {t(label)}
               </label>
             ))}
           </div>
@@ -182,7 +183,11 @@ export function CallView({
             disabled={ended || snapshot.state === "connecting"}
             style={{ "--level": snapshot.level } as CSSProperties}
             aria-label={
-              snapshot.mode === "push" ? "Hold to talk" : snapshot.playing ? "Stop the answer" : "Microphone"
+              snapshot.mode === "push"
+                ? t("Hold to talk")
+                : snapshot.playing
+                  ? t("Stop the answer")
+                  : t("Microphone")
             }
             onPointerDown={(event) => {
               if (snapshot.mode !== "push") return;
@@ -206,14 +211,14 @@ export function CallView({
           >
             {snapshot.mode === "push"
               ? snapshot.talking
-                ? "Talking…"
-                : "Hold to talk"
+                ? t("Talking…")
+                : t("Hold to talk")
               : snapshot.playing
-                ? "Stop"
-                : "Listening"}
+                ? t("Stop")
+                : t("Listening")}
           </button>
           <button type="button" className="button button-primary call-end" onClick={onClose}>
-            {ended ? "Close" : "End call"}
+            {ended ? t("Close") : t("End call")}
           </button>
         </div>
       </section>

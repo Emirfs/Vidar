@@ -1,6 +1,7 @@
 import type { GitCommitRow } from "@cockpit/protocol";
 import { type KeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type GraphRow, graphRows } from "./GitLanes.ts";
+import { locale, t } from "./i18n.tsx";
 
 /** Row height in pixels: rows are positioned by index, so only the visible ones are drawn. */
 const ROW = 28;
@@ -70,7 +71,7 @@ function Avatar({ name, email }: { name: string; email: string }) {
 }
 
 const date = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  new Date(seconds * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 
 /**
  * The commit list with its lanes, virtualized: however long the history, only the rows on screen exist,
@@ -154,7 +155,7 @@ export function GitGraph({
       ref={scroller}
       className="git-graph"
       role="listbox"
-      aria-label="Commits"
+      aria-label={t("Commits")}
       aria-activedescendant={selected ? `git-commit-${selected}` : undefined}
       tabIndex={0}
       onKeyDown={move}
@@ -204,8 +205,8 @@ export function GitGraph({
           );
         })}
       </div>
-      {loading && <p className="muted git-graph-note">Loading commits…</p>}
-      {!loading && commits.length === 0 && <p className="muted git-graph-note">No commits yet.</p>}
+      {loading && <p className="muted git-graph-note">{t("Loading commits…")}</p>}
+      {!loading && commits.length === 0 && <p className="muted git-graph-note">{t("No commits yet.")}</p>}
     </div>
   );
 }

@@ -16,6 +16,9 @@ import {
   type Report,
 } from "@cockpit/protocol";
 import { useEffect, useRef, useState } from "react";
+import { STATE_LABEL, TRIGGER_LABEL } from "./BotsPage.tsx";
+import { ROLLOUT_STATUS_LABEL, SEVERITY_LABEL, STATUS_LABEL } from "./FieldPage.tsx";
+import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
@@ -41,20 +44,27 @@ const EMPTY_REACH: ReachView = {
   quietNow: false,
 };
 
+const ESCALATION_STEP_LABEL: Record<ReachView["escalations"][number]["step"], string> = {
+  notified: msg("notified"),
+  voice: msg("voice note"),
+  ringing: msg("ringing"),
+  backup: msg("backup told"),
+};
+
 const SEVERITY_RANK: Record<Incident["severity"], number> = { critical: 0, warning: 1, info: 2 };
 
 /** A box's state on the board, worst first: in maintenance, a critical incident, offline, an incident, fine. */
 function boxState(device: DeviceSummary, incidents: Incident[], maintained: boolean) {
-  if (maintained) return { key: "maintenance", label: "In maintenance" };
+  if (maintained) return { key: "maintenance", label: t("In maintenance") };
   if (incidents.some((i) => i.severity === "critical"))
-    return { key: "critical", label: "Critical incident" };
-  if (!device.online) return { key: "offline", label: "Offline" };
+    return { key: "critical", label: t("Critical incident") };
+  if (!device.online) return { key: "offline", label: t("Offline") };
   if (incidents.length > 0)
     return {
       key: "incident",
-      label: `${incidents.length} open incident${incidents.length === 1 ? "" : "s"}`,
+      label: plural(incidents.length, "{count} open incident", "{count} open incidents"),
     };
-  return { key: "ok", label: "Online" };
+  return { key: "ok", label: t("Online") };
 }
 
 function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
@@ -83,20 +93,20 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
       detail: site.customer,
       devices: devices.filter((d) => siteOf(d.id) === site.id),
     })),
-    { id: "", name: "No site", detail: "", devices: devices.filter((d) => !siteOf(d.id)) },
+    { id: "", name: t("No site"), detail: "", devices: devices.filter((d) => !siteOf(d.id)) },
   ].filter((g) => g.id !== "" || g.devices.length > 0);
   const running = field.rollouts.filter((r) => r.status === "running" || r.status === "paused");
   const counters: [string, number, boolean][] = [
-    ["Open incidents", open.length, false],
-    ["Critical", open.filter((i) => i.severity === "critical").length, true],
-    ["Boxes offline", devices.filter((d) => !d.online).length, true],
-    ["In maintenance", field.maintenance.length, false],
+    [msg("Open incidents"), open.length, false],
+    [msg("Critical"), open.filter((i) => i.severity === "critical").length, true],
+    [msg("Boxes offline"), devices.filter((d) => !d.online).length, true],
+    [msg("In maintenance"), field.maintenance.length, false],
     [
-      "Work orders open",
+      msg("Work orders open"),
       field.ops.workOrders.filter((o) => o.status === "open" || o.status === "scheduled").length,
       false,
     ],
-    ["Notices waiting", field.ops.notices.filter((n) => n.status === "draft").length, false],
+    [msg("Notices waiting"), field.ops.notices.filter((n) => n.status === "draft").length, false],
   ];
   return (
     <>
@@ -104,21 +114,24 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
         {counters.map(([label, value, alarming]) => (
           <div key={label} className={`ops-counter${alarming && value > 0 ? " ops-counter-alarm" : ""}`}>
             <span className="ops-counter-value">{value}</span>
-            <span className="ops-counter-label">{label}</span>
+            <span className="ops-counter-label">{t(label)}</span>
           </div>
         ))}
       </div>
       {reach.quietNow && (
         <p className="field-hint">
-          Quiet hours: only critical incidents reach your phone now
-          {reach.held > 0 ? `; ${reach.held} item${reach.held === 1 ? "" : "s"} wait for the morning` : ""}.
+          {t("Quiet hours: only critical incidents reach your phone now")}
+          {reach.held > 0
+            ? `; ${plural(reach.held, "{count} item waits for the morning", "{count} items wait for the morning")}`
+            : ""}
+          .
         </p>
       )}
       <div className="ops-grid">
         <section className="panel ops-sites">
-          <h2 className="panel-title">Sites and boxes</h2>
+          <h2 className="panel-title">{t("Sites and boxes")}</h2>
           {groups.length === 0 ? (
-            <p className="muted">No boxes yet: add them on the Devices page.</p>
+            <p className="muted">{t("No boxes yet: add them on the Devices page.")}</p>
           ) : (
             groups.map((group) => (
               <div key={group.id || "none"} className="ops-site">
@@ -156,9 +169,9 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
           )}
         </section>
         <section className="panel">
-          <h2 className="panel-title">Open incidents</h2>
+          <h2 className="panel-title">{t("Open incidents")}</h2>
           {open.length === 0 ? (
-            <p className="muted">Nothing open.</p>
+            <p className="muted">{t("Nothing open.")}</p>
           ) : (
             <ul className="ops-list">
               {open.slice(0, 12).map((incident) => {
@@ -175,12 +188,12 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
                     </button>
                     <span className="muted">
                       {[
-                        incident.severity,
-                        incident.status,
-                        bot ? `@${bot.handle}` : "no bot",
-                        `updated ${timeAgo(incident.updatedAt, now)}`,
+                        t(SEVERITY_LABEL[incident.severity]),
+                        t(STATUS_LABEL[incident.status]),
+                        bot ? `@${bot.handle}` : t("no bot"),
+                        t("updated {ago}", { ago: timeAgo(incident.updatedAt, now) }),
                         escalation && escalation.step !== "notified"
-                          ? `escalation: ${escalation.step}`
+                          ? t("escalation: {step}", { step: t(ESCALATION_STEP_LABEL[escalation.step]) })
                           : undefined,
                       ]
                         .filter(Boolean)
@@ -193,21 +206,29 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
           )}
           {(field.maintenance.length > 0 || running.length > 0) && (
             <>
-              <h2 className="panel-title">Under way</h2>
+              <h2 className="panel-title">{t("Under way")}</h2>
               <ul className="ops-list">
                 {field.maintenance.map((m) => (
                   <li key={m.id}>
-                    <span>Maintenance: {m.title}</span>
-                    <span className="muted">until {new Date(m.until).toLocaleString()}</span>
+                    <span>{t("Maintenance: {title}", { title: m.title })}</span>
+                    <span className="muted">
+                      {t("until {time}", { time: new Date(m.until).toLocaleString(locale()) })}
+                    </span>
                   </li>
                 ))}
                 {running.map((r) => (
                   <li key={r.id}>
                     <span>
-                      Rollout {r.version} ({r.status})
+                      {t("Rollout {version} ({status})", {
+                        version: r.version,
+                        status: t(ROLLOUT_STATUS_LABEL[r.status]),
+                      })}
                     </span>
                     <span className="muted">
-                      {r.steps.filter((s) => s.state === "healthy").length} of {r.steps.length} boxes done
+                      {t("{done} of {total} boxes done", {
+                        done: r.steps.filter((s) => s.state === "healthy").length,
+                        total: r.steps.length,
+                      })}
                     </span>
                   </li>
                 ))}
@@ -216,9 +237,9 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
           )}
         </section>
         <section className="panel">
-          <h2 className="panel-title">The team now</h2>
+          <h2 className="panel-title">{t("The team now")}</h2>
           {bots.length === 0 ? (
-            <p className="muted">No bots yet: set up the field operations team on the Bots page.</p>
+            <p className="muted">{t("No bots yet: set up the field operations team on the Bots page.")}</p>
           ) : (
             <ul className="ops-list">
               {bots.map((bot) => (
@@ -232,13 +253,19 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
                   </button>
                   <span className="muted">
                     {[
-                      !bot.enabled ? "off" : bot.paused ? "paused" : bot.state,
-                      bot.cards > 0 ? `${bot.cards} card${bot.cards === 1 ? "" : "s"}` : undefined,
+                      t(STATE_LABEL[!bot.enabled ? "off" : bot.paused ? "paused" : bot.state]),
+                      bot.cards > 0 ? plural(bot.cards, "{count} card", "{count} cards") : undefined,
                       field.incidents.filter((i) => i.botId === bot.id && i.status !== "resolved").length > 0
-                        ? `${field.incidents.filter((i) => i.botId === bot.id && i.status !== "resolved").length} incident(s)`
+                        ? plural(
+                            field.incidents.filter((i) => i.botId === bot.id && i.status !== "resolved")
+                              .length,
+                            "{count} incident",
+                            "{count} incidents",
+                          )
                         : undefined,
                       bot.lastWakeAt
-                        ? `woke ${timeAgo(bot.lastWakeAt, now)}${bot.lastTrigger ? ` (${bot.lastTrigger})` : ""}`
+                        ? t("woke {ago}", { ago: timeAgo(bot.lastWakeAt, now) }) +
+                          (bot.lastTrigger ? ` (${t(TRIGGER_LABEL[bot.lastTrigger])})` : "")
                         : undefined,
                     ]
                       .filter(Boolean)
@@ -262,10 +289,15 @@ function UptimeChart({ report }: { report: Report }) {
   if (boxes.length === 0) return null;
   return (
     <figure className="ops-chart">
-      <figcaption>Uptime per box, {report.kind === "weekly" ? "last 7 days" : "last day"}</figcaption>
+      <figcaption>
+        {report.kind === "weekly" ? t("Uptime per box, last 7 days") : t("Uptime per box, last day")}
+      </figcaption>
       <ul className="ops-bars">
         {boxes.map((b) => (
-          <li key={b.deviceId} title={`${b.label}: ${b.uptimePercent}% online`}>
+          <li
+            key={b.deviceId}
+            title={t("{label}: {percent}% online", { label: b.label, percent: b.uptimePercent ?? 0 })}
+          >
             <span className="ops-bar-label">{b.label}</span>
             <span className="ops-bar-track">
               <span className="ops-bar" style={{ width: `${Math.max(1, b.uptimePercent ?? 0)}%` }} />
@@ -284,13 +316,13 @@ function ReportDetail({ report }: { report: Report }) {
     <article className="panel ops-report">
       <header className="field-order-head">
         <strong>
-          {report.kind === "morning" ? "Morning report" : "Weekly reliability report"} ·{" "}
-          {new Date(report.createdAt).toLocaleString()}
+          {report.kind === "morning" ? t("Morning report") : t("Weekly reliability report")} ·{" "}
+          {new Date(report.createdAt).toLocaleString(locale())}
         </strong>
         <span className="muted">
           {report.deliveredAt
-            ? `by ${report.by}`
-            : `@lead is writing it (the counted facts go out by themselves)`}
+            ? t("by {name}", { name: report.by })
+            : t("@lead is writing it (the counted facts go out by themselves)")}
         </span>
       </header>
       <MarkdownText text={report.text} />
@@ -300,16 +332,16 @@ function ReportDetail({ report }: { report: Report }) {
           <table className="field-boxes">
             <thead>
               <tr>
-                <th scope="col">Box or site</th>
-                <th scope="col">Uptime</th>
-                <th scope="col">Incidents</th>
-                <th scope="col">Restarts</th>
+                <th scope="col">{t("Box or site")}</th>
+                <th scope="col">{t("Uptime")}</th>
+                <th scope="col">{t("Incidents")}</th>
+                <th scope="col">{t("Restarts")}</th>
               </tr>
             </thead>
             <tbody>
               {facts.sites.map((s) => (
                 <tr key={`site:${s.siteId}`}>
-                  <th scope="row">Site: {s.name}</th>
+                  <th scope="row">{t("Site: {name}", { name: s.name })}</th>
                   <td>{s.uptimePercent === undefined ? "–" : `${s.uptimePercent}%`}</td>
                   <td>{s.incidents}</td>
                   <td>–</td>
@@ -328,12 +360,18 @@ function ReportDetail({ report }: { report: Report }) {
         </div>
       )}
       <p className="muted">
-        {facts.incidents.opened} opened · {facts.incidents.resolved} resolved
+        {t("{opened} opened · {resolved} resolved", {
+          opened: facts.incidents.opened,
+          resolved: facts.incidents.resolved,
+        })}
         {facts.incidents.meanRepairMinutes === undefined
           ? ""
-          : ` · mean repair ${facts.incidents.meanRepairMinutes} min`}
+          : ` · ${t("mean repair {minutes} min", { minutes: facts.incidents.meanRepairMinutes })}`}
         {facts.forecasts.made > 0
-          ? ` · forecasts ${facts.forecasts.cameTrue}/${facts.forecasts.made} came true`
+          ? ` · ${t("forecasts {came} of {made} came true", {
+              came: facts.forecasts.cameTrue,
+              made: facts.forecasts.made,
+            })}`
           : ""}
       </p>
     </article>
@@ -362,7 +400,7 @@ function Reports({ reach, opened }: { reach: ReachView; opened: string | undefin
           disabled={make.busy}
           onClick={() => void make.trigger("morning")}
         >
-          Make the morning report now
+          {t("Make the morning report now")}
         </button>
         <button
           type="button"
@@ -370,14 +408,15 @@ function Reports({ reach, opened }: { reach: ReachView; opened: string | undefin
           disabled={make.busy}
           onClick={() => void make.trigger("weekly")}
         >
-          Make the weekly report now
+          {t("Make the weekly report now")}
         </button>
         {make.error && <span className="inline-error">{make.error}</span>}
       </div>
       {reach.reports.length === 0 ? (
         <p className="muted agent-quiet">
-          No reports yet. Turn them on under Settings, or make one now. With the lead bot on, it writes them
-          from the counted facts; otherwise the facts go out as they are.
+          {t(
+            "No reports yet. Turn them on under Settings, or make one now. With the lead bot on, it writes them from the counted facts; otherwise the facts go out as they are.",
+          )}
         </p>
       ) : (
         <div className="ops-reports">
@@ -390,7 +429,8 @@ function Reports({ reach, opened }: { reach: ReachView; opened: string | undefin
                   aria-current={r.id === report?.id}
                   onClick={() => setSelected(r.id)}
                 >
-                  {r.kind === "morning" ? "Morning" : "Weekly"} · {new Date(r.createdAt).toLocaleDateString()}
+                  {r.kind === "morning" ? t("Morning") : t("Weekly")} ·{" "}
+                  {new Date(r.createdAt).toLocaleDateString(locale())}
                 </button>
               </li>
             ))}
@@ -402,7 +442,15 @@ function Reports({ reach, opened }: { reach: ReachView; opened: string | undefin
   );
 }
 
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const DAYS = [
+  msg("Sunday"),
+  msg("Monday"),
+  msg("Tuesday"),
+  msg("Wednesday"),
+  msg("Thursday"),
+  msg("Friday"),
+  msg("Saturday"),
+];
 
 function ReachSettingsForm({ settings }: { settings: ReachSettings }) {
   const { request, workspace } = useStore();
@@ -435,17 +483,18 @@ function ReachSettingsForm({ settings }: { settings: ReachSettings }) {
   return (
     <section className="panel bots-form">
       <p className="field-hint bots-form-wide">
-        All of these start off. Reports go to your Inbox and, with Reports switched on for a gateway, your
-        phone.
+        {t(
+          "All of these start off. Reports go to your Inbox and, with Reports switched on for a gateway, your phone.",
+        )}
       </p>
-      {check("morningReport", "Morning report: the last day, what is open and who it waits on")}
-      {time("morningAt", "Report time")}
+      {check("morningReport", t("Morning report: the last day, what is open and who it waits on"))}
+      {time("morningAt", t("Report time"))}
       {check(
         "weeklyReport",
-        "Weekly reliability report: uptime per box and site, repairs, forecasts, the team's work",
+        t("Weekly reliability report: uptime per box and site, repairs, forecasts, the team's work"),
       )}
       <label className="field">
-        <span className="field-label">Weekly on</span>
+        <span className="field-label">{t("Weekly on")}</span>
         <select
           value={settings.weeklyDay}
           disabled={save.busy}
@@ -453,20 +502,20 @@ function ReachSettingsForm({ settings }: { settings: ReachSettings }) {
         >
           {DAYS.map((day, index) => (
             <option key={day} value={index}>
-              {day}
+              {t(day)}
             </option>
           ))}
         </select>
       </label>
       {check(
         "quietHours",
-        "Quiet hours: only critical incidents reach the phone; the rest come as one message after",
+        t("Quiet hours: only critical incidents reach the phone; the rest come as one message after"),
       )}
-      {time("quietFrom", "Quiet from")}
-      {time("quietTo", "Quiet until")}
-      {check("escalate", "Escalate critical incidents nobody takes up")}
+      {time("quietFrom", t("Quiet from"))}
+      {time("quietTo", t("Quiet until"))}
+      {check("escalate", t("Escalate critical incidents nobody takes up"))}
       <label className="field">
-        <span className="field-label">Each step after (minutes)</span>
+        <span className="field-label">{t("Each step after (minutes)")}</span>
         <input
           type="number"
           min={5}
@@ -481,13 +530,13 @@ function ReachSettingsForm({ settings }: { settings: ReachSettings }) {
         />
       </label>
       <label className="field">
-        <span className="field-label">Then tell</span>
+        <span className="field-label">{t("Then tell")}</span>
         <select
           value={settings.backupUserId ?? ""}
           disabled={save.busy}
           onChange={(e) => void save.trigger({ backupUserId: e.target.value })}
         >
-          <option value="">Nobody (the app keeps ringing)</option>
+          <option value="">{t("Nobody (the app keeps ringing)")}</option>
           {members.map((u) => (
             <option key={u.id} value={u.id}>
               {u.name}
@@ -496,10 +545,9 @@ function ReachSettingsForm({ settings }: { settings: ReachSettings }) {
         </select>
       </label>
       <p className="field-hint bots-form-wide">
-        The ladder: the incident reaches your Inbox and phone; after one step a voice note goes to the phone;
-        after two this app rings; after three the person above is told. Take it up with “I'm on it”, /ack
-        &lt;id&gt; from the phone, or any change to the incident. Phones cannot be called: the gateways only
-        send messages.
+        {t(
+          "The ladder: the incident reaches your Inbox and phone; after one step a voice note goes to the phone; after two this app rings; after three the person above is told. Take it up with “I'm on it”, /ack <id> from the phone, or any change to the incident. Phones cannot be called: the gateways only send messages.",
+        )}
       </p>
       {save.error && <span className="inline-error bots-form-wide">{save.error}</span>}
     </section>
@@ -515,16 +563,19 @@ export function OperationsPage({ reportId }: { reportId: string | undefined }) {
     if (reportId) setTab("reports");
   }, [reportId]);
   const tabs: [OpsTab, string][] = [
-    ["board", "Board"],
-    ["reports", reach.reports.length > 0 ? `Reports (${reach.reports.length})` : "Reports"],
-    ["settings", "Reports and alerts"],
+    ["board", t("Operations board")],
+    [
+      "reports",
+      reach.reports.length > 0 ? t("Reports ({count})", { count: reach.reports.length }) : t("Reports"),
+    ],
+    ["settings", t("Reports and alerts")],
   ];
   return (
     <div className="canvas-inner bots-page field-page ops-page">
       <div className="title-row">
         <div>
-          <h1>Operations</h1>
-          <p className="title-line">The field, the team and the reports, live.</p>
+          <h1>{t("Operations")}</h1>
+          <p className="title-line">{t("The field, the team and the reports, live.")}</p>
         </div>
       </div>
       <div className="segmented agent-tabs" role="tablist">
@@ -589,8 +640,11 @@ export function EscalationAlert() {
     <div className="ops-alert" role="alert">
       {ringing.map((e) => (
         <div key={e.incidentId} className="ops-alert-row">
-          <strong>Critical, nobody took it up:</strong> <span>{e.title}</span>
-          <span className="muted"> since {new Date(e.startedAt).toLocaleTimeString()}</span>
+          <strong>{t("Critical, nobody took it up:")}</strong> <span>{e.title}</span>
+          <span className="muted">
+            {" "}
+            {t("since {time}", { time: new Date(e.startedAt).toLocaleTimeString(locale()) })}
+          </span>
           <span className="row-actions">
             <button
               type="button"
@@ -598,14 +652,14 @@ export function EscalationAlert() {
               disabled={ack.busy}
               onClick={() => void ack.trigger(e.incidentId)}
             >
-              I'm on it
+              {t("I'm on it")}
             </button>
             <button
               type="button"
               className="button button-secondary"
               onClick={(event) => nav.open({ page: "field", incidentId: e.incidentId }, event)}
             >
-              Open
+              {t("Open")}
             </button>
           </span>
         </div>

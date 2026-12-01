@@ -6,6 +6,7 @@
 import { TaskStatus } from "@cockpit/protocol";
 import { useState } from "react";
 import { taskPlace } from "./BoardPage.tsx";
+import { locale, t } from "./i18n.tsx";
 import { JiraIssuePanel, JiraTaskActions } from "./JiraTask.tsx";
 import { JiraKey } from "./jira.tsx";
 import { useNav } from "./nav.tsx";
@@ -44,11 +45,11 @@ export function TaskPage({ taskId }: { taskId: string }) {
     return (
       <div className="canvas-inner">
         <div className="empty">
-          <strong>This task no longer exists.</strong>
-          <span className="muted">It was deleted. Its runs are still in the run list.</span>
+          <strong>{t("This task no longer exists.")}</strong>
+          <span className="muted">{t("It was deleted. Its runs are still in the run list.")}</span>
           <div>
             <button type="button" className="button button-secondary" onClick={() => go({ page: "board" })}>
-              Open the board
+              {t("Open the board")}
             </button>
           </div>
         </div>
@@ -69,7 +70,7 @@ export function TaskPage({ taskId }: { taskId: string }) {
           {jira && <JiraKey jira={jira} status />}
           <h1>{task.title}</h1>
           <p className="title-line">
-            {ENGINE_LABEL[task.engine]}
+            {t(ENGINE_LABEL[task.engine])}
             {task.model ? ` · ${task.model}` : ""}
             {account ? ` · ${account.label}` : ""} · {taskPlace(view, workspace)}
             {view.costUsd > 0 ? ` · ${formatCost(view)}` : ""}
@@ -80,21 +81,26 @@ export function TaskPage({ taskId }: { taskId: string }) {
             <JiraTaskActions taskId={taskId} jira={jira} column={task.status} onError={setJiraError} />
           ) : (
             <Picker
-              label="Column"
-              chip={TASK_STATUS_LABEL[task.status]}
-              chipTitle="Move the card to another column"
-              placeholder="Search columns"
+              label={t("Column")}
+              chip={t(TASK_STATUS_LABEL[task.status])}
+              chipTitle={t("Move the card to another column")}
+              placeholder={t("Search columns")}
               current={task.status}
               options={(query) =>
                 TaskStatus.options
-                  .filter((s) => matchesQuery(TASK_STATUS_LABEL[s], query))
-                  .map((s) => ({ id: s, label: TASK_STATUS_LABEL[s], group: "Column", disabled: move.busy }))
+                  .filter((s) => matchesQuery(t(TASK_STATUS_LABEL[s]), query))
+                  .map((s) => ({
+                    id: s,
+                    label: t(TASK_STATUS_LABEL[s]),
+                    group: t("Column"),
+                    disabled: move.busy,
+                  }))
               }
               onPick={(option) => void move.trigger(TaskStatus.parse(option.id))}
             />
           )}
           <button type="button" className="button button-secondary" onClick={() => editTask(task)}>
-            Edit
+            {t("Edit")}
           </button>
           <button
             type="button"
@@ -102,16 +108,16 @@ export function TaskPage({ taskId }: { taskId: string }) {
             disabled={remove.busy}
             onClick={() => void remove.trigger()}
           >
-            Delete
+            {t("Delete")}
           </button>
           <button
             type="button"
             className="button button-primary"
             disabled={start.busy || working}
-            title={working ? "Its run is still working" : undefined}
+            title={working ? t("Its run is still working") : undefined}
             onClick={() => void start.trigger()}
           >
-            {view.runs.length > 0 ? "Start again" : "Start"}
+            {view.runs.length > 0 ? t("Start again") : t("Start")}
           </button>
         </div>
       </div>
@@ -122,8 +128,10 @@ export function TaskPage({ taskId }: { taskId: string }) {
       )}
       {jira && !jira.inScope && (
         <p className="warning-note" role="note">
-          {jira.key} is no longer in the sync scope: it is assigned to someone else now, or was done more than
-          14 days ago. The task stays until you delete it.
+          {t(
+            "{key} is no longer in the sync scope: it is assigned to someone else now, or was done more than 14 days ago. The task stays until you delete it.",
+            { key: jira.key },
+          )}
         </p>
       )}
 
@@ -131,56 +139,56 @@ export function TaskPage({ taskId }: { taskId: string }) {
         <dl className="details">
           {jira && (
             <>
-              <dt>Folder</dt>
+              <dt>{t("Folder")}</dt>
               <dd>
                 <span className="mono">{folderLabel(task.cwd ?? "~", workspace.homeDir)}</span>{" "}
                 <button type="button" className="link-button" onClick={() => editTask(task)}>
-                  Change
+                  {t("Change")}
                 </button>
                 <span className="field-hint jira-folder-hint">
-                  The repository the agent works in when you start the task or draft a comment.
+                  {t("The repository the agent works in when you start the task or draft a comment.")}
                 </span>
               </dd>
               <dt>Jira</dt>
               <dd>
                 {jira.issueType}
-                {jira.priority ? ` · ${jira.priority} priority` : ""}
-                {jira.assignee ? ` · assigned to ${jira.assignee}` : ""}
-                <span className="muted" title={new Date(jira.updated).toLocaleString()}>
+                {jira.priority ? ` · ${t("{priority} priority", { priority: jira.priority })}` : ""}
+                {jira.assignee ? ` · ${t("assigned to {name}", { name: jira.assignee })}` : ""}
+                <span className="muted" title={new Date(jira.updated).toLocaleString(locale())}>
                   {" "}
-                  · updated {timeAgo(jira.updated)}
+                  · {t("updated {time}", { time: timeAgo(jira.updated) })}
                 </span>
               </dd>
             </>
           )}
-          <dt>Priority</dt>
-          <dd>{PRIORITY_LABEL[task.priority]}</dd>
-          <dt>Labels</dt>
-          <dd>{task.labels.length > 0 ? task.labels.join(", ") : "None"}</dd>
-          <dt>Created</dt>
-          <dd title={new Date(view.createdAt).toLocaleString()}>
+          <dt>{t("Priority")}</dt>
+          <dd>{t(PRIORITY_LABEL[task.priority])}</dd>
+          <dt>{t("Labels")}</dt>
+          <dd>{task.labels.length > 0 ? task.labels.join(", ") : t("None")}</dd>
+          <dt>{t("Created")}</dt>
+          <dd title={new Date(view.createdAt).toLocaleString(locale())}>
             {timeAgo(view.createdAt)}
-            {schedule ? ` by the schedule "${schedule.name}"` : ""}
+            {schedule ? ` ${t("by the schedule {name}", { name: schedule.name })}` : ""}
           </dd>
         </dl>
         {!jira && (
           <p className="task-description">
-            {task.description || <span className="muted">No description.</span>}
+            {task.description || <span className="muted">{t("No description.")}</span>}
           </p>
         )}
       </section>
 
       {jira && <JiraIssuePanel taskId={taskId} jira={jira} runs={view.runs} fallback={task.description} />}
 
-      <section className="panel" aria-label="Results">
+      <section className="panel" aria-label={t("Results")}>
         <div className="panel-head">
-          <h2 className="panel-title">Results</h2>
+          <h2 className="panel-title">{t("Results")}</h2>
         </div>
         {results.length === 0 ? (
           <p className="muted empty-line">
             {view.runs.length === 0
-              ? "Start the task: when its run's turn ends, the result lands here and in the inbox."
-              : "No result yet."}
+              ? t("Start the task: when its run's turn ends, the result lands here and in the inbox.")
+              : t("No result yet.")}
           </p>
         ) : (
           <ul className="inbox-list">
@@ -196,12 +204,12 @@ export function TaskPage({ taskId }: { taskId: string }) {
         )}
       </section>
 
-      <section className="panel" aria-label="Runs">
+      <section className="panel" aria-label={t("Runs")}>
         <div className="panel-head">
-          <h2 className="panel-title">Runs</h2>
+          <h2 className="panel-title">{t("Runs")}</h2>
         </div>
         {view.runs.length === 0 ? (
-          <p className="muted empty-line">Not started yet.</p>
+          <p className="muted empty-line">{t("Not started yet.")}</p>
         ) : (
           <ul className="run-list">
             {view.runs.map((run) => (
@@ -213,7 +221,7 @@ export function TaskPage({ taskId }: { taskId: string }) {
                 >
                   <StatusPill status={run.status} />
                   <span className="run-row-text">
-                    <span className="run-meta">Started {timeAgo(run.startedAt)}</span>
+                    <span className="run-meta">{t("Started {time}", { time: timeAgo(run.startedAt) })}</span>
                   </span>
                   <span className="run-row-side num">{formatCost(run)}</span>
                 </button>

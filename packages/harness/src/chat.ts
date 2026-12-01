@@ -6,6 +6,7 @@
 import type { Llm } from "@cockpit/llm";
 import type { AgentAccess } from "./agents.ts";
 import type { BotAccess } from "./bots.ts";
+import type { CadAccess } from "./cad.ts";
 import type { PeerAccess } from "./consult.ts";
 import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
 import type { DeviceAccess } from "./devices.ts";
@@ -13,6 +14,7 @@ import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
 import type { FieldAccess } from "./field.ts";
 import type { JiraAccess } from "./jira.ts";
 import type { MemoryAccess } from "./turn.ts";
+import type { UiAccess } from "./ui.ts";
 
 export interface ChatStart {
   chatId: string;
@@ -41,6 +43,10 @@ export interface ChatStart {
   bot?: BotAccess;
   /** Sites, boxes, their history, incidents and maintenance, for the field tools; owner only. */
   field?: FieldAccess;
+  /** Designs and the CAD pane that holds them (ADR 0023), for the cad_* tools. */
+  cad?: CadAccess;
+  /** Web pages in the preview pane beside the chat (ADR 0026), for the ui_* tools; owner only. */
+  ui?: UiAccess;
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
@@ -63,6 +69,8 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.agents ? { agents: chat.agents } : {}),
       ...(chat.bot ? { bot: chat.bot } : {}),
       ...(chat.field ? { field: chat.field } : {}),
+      ...(chat.cad ? { cad: chat.cad } : {}),
+      ...(chat.ui ? { ui: chat.ui } : {}),
       ...(notes === undefined ? {} : { notes }),
     },
     sink,

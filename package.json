@@ -24,5 +24,9 @@
     "@biomejs/biome": "^2",
     "@types/bun": "latest",
     "typescript": "~6.0.3"
+  },
+  "patchedDependencies": {
+    "circuit-json@0.0.564": "patches/circuit-json@0.0.564.patch",
+    "kicad-component-converter@0.1.41": "patches/kicad-component-converter@0.1.41.patch"
   }
 }

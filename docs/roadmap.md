@@ -715,3 +715,133 @@ acts under, and isolation.
     share files run in their own worktree or container, since bots on one computer are not a security
     boundary.
 11. X mentions last, if at all: paid API and strict automation rules.
+
+## Built: CAD workspace (added at the user's request; ADR 0023; real-model demo pending)
+
+A CAD pane beside the conversation running SolidCraft's web editor, built in five phases, each shown in the
+app before the next (with a scripted model: the OpenAI account's login had expired):
+
+1. ✓ Designs, the pane and editing by hand (protocol 47, schema v33): SolidCraft's web build downloaded on
+   first use and checked against its published checksums; the CAD pane and the Designs page; hand edits
+   saved as revisions, a revision gone back to, private or shared with the team.
+2. ✓ The agent draws live (protocol 48): the agent's calls relayed to the pane that holds the design, the
+   pane opening beside the conversation by itself, SolidCraft's agent cursor and a Steps strip, each step a
+   revision; `cad_*` tools after SolidCraft's MCP tools, its modeling guides, pictures of the pane to the
+   model.
+3. ✓ Pinned comments (protocol 49, schema v34): comments pinned to a picked point, pins following the
+   camera, threads, and fix requests that send them to the design's chat, which the agent resolves.
+4. ✓ Recall (schema v35): what each revision measures, a design card indexed for search, found by `/recall`,
+   the agent's memory recall and `cad_design list`, only by those who may open it.
+5. ✓ Files and no window (protocol 50): SolidCraft's command-line program on first use; export to STEP,
+   IGES, STL, 3MF, OBJ, GLB and SolidCraft JSON; STEP, IGES, STL, KiCad and SolidCraft files brought in as
+   designs; the agent works on a design in a headless session when no window holds it.
+
+Exit criterion: with a real model, the agent draws a part live in the pane, fixes a pinned comment, and a
+design one team member shared is recalled in another's chat without uploading it; a design changed from the
+phone with the app closed shows in the pane when it opens, and its STEP opens in another CAD program.
+
+## Built: Turkish, a calmer sidebar, page intros, dropped files and the drawing beside the chat (added at the user's request; ADR 0024)
+
+1. ✓ Language (protocol 51): English or Turkish in Appearance, kept in the user's preferences; every text
+   of the desktop app goes through `t` with a Turkish catalog per area, checked by `i18n.test.ts`.
+2. ✓ The sidebar in two groups, "Your work" and a folding "Automation", with a one-line hint on each item;
+   the Agents page is called Agent map and Field is Field records.
+3. ✓ Page intros: each place says what it is for at its top until "Got it"; the ⓘ in the pane header
+   brings it back.
+4. ✓ Files dropped on the window: CAD files become designs, files dropped on a conversation go into its
+   message box as paths, Markdown elsewhere opens as a document.
+5. ✓ The design beside the chat: a conversation that works on a design shows it inside its own pane, about
+   two thirds of the width, resizable, enlargeable and hidden or shown at will, and still there when the
+   conversation is opened again.
+
+Shown in the dev web app; the Explorer drop needs the rebuilt desktop app and a real drag by hand.
+
+## Current: UI preview pane (added at the user's request; ADR 0026)
+
+The interface being worked on opens beside the conversation; the owner uses it there, pins what should
+change and sends the pins to the agent, and watches the agent work on it. Built in four phases, each shown
+to the user before the next:
+
+1. ✓ Preview pane (protocol 53): the preview proxy and its bridge, the pane beside a chat or run (address
+   bar, back, forward, reload, full/tablet/phone widths, open in the browser), Pick, UI pins and Send to
+   the agent. Learn note "How does the preview pane reach inside a page?". Shown in the dev web app against
+   a throwaway service and a sample page that refuses framing; not yet seen in the rebuilt desktop app
+   (WebView2), whose CSP changed.
+2. ✓ The agent in the page (protocol 54, schema v37): `ui_open`, `ui_snapshot`, `ui_click`, `ui_type`,
+   `ui_press`, `ui_scroll`, `ui_navigate`, `ui_read` (and the console), `ui_wait` and `ui_pins`; its cursor
+   and step label in the page; the pane opens by itself on a `preview` event; UI pins kept by the service,
+   resolved by the agent. Shown in the dev web app with a scripted agent on a sample form (typing, a click
+   that changes the page, another page and back, a pin sent and resolved); not yet with a real model or in
+   the rebuilt desktop app.
+3. ✓ Work without a window and screenshots for the model: a headless Edge or Chrome over the DevTools
+   protocol takes the calls no pane holds (a tab per conversation, the same proxy and bridge); `ui_screenshot`
+   pictures the pane's own web view in the desktop app (`capture_view`, WebView2) and otherwise the same
+   address beside it. Tested against a real Edge (a form typed, clicked, read and pictured with no window; a
+   pane's page pictured beside it) and shown in the dev web app; the desktop capture is built (`cargo
+   check`) but not yet seen in the rebuilt app.
+4. ✓ Dev servers started from cockpit (protocol 55): the folder's scripts in the pane and `ui_dev_server`
+   for the agent, the address read from the output, Output/Stop/Start again; HTML and SVG artifacts shown in
+   the pane, still sandboxed, with pins that ask for the artifact's next version, which opens by itself;
+   cockpit's own dev UI previewed and connected; the live view for the phone (pictures from the headless
+   browser, taps, typing, Pin mode). Tested against a real Edge (the live view's taps and typing, a
+   sandboxed artifact used by the agent) and shown in the dev web app (a dev server started from the pane and
+   its page opened by itself; the live view typed into and pinned from a phone-sized window). Not seen: an
+   artifact framed in the pane (the in-app test browser shows no sandboxed frames), a real phone.
+
+Beyond the phases (at the user's request to keep growing it):
+
+- ✓ Tweak: a picked element's text, colours, sizes and spaces changed in the page as they are typed, and
+  carried by the pin as exact wanted values. Shown in the dev web app (a button turned into an orange pill
+  with new text, pinned and sent).
+- ✓ Pictures before and after on pins (`before` taken by the desktop app at the pick, `after` by the service
+  when the agent resolves). Element pictures tested against a real Edge; the desktop picture not yet seen in
+  the rebuilt app.
+
+## Current: Circuit boards (added at the user's request; ADR 0027)
+
+A PCB and circuit workspace that works like the CAD workspace, on tscircuit. Built in phases, each shown in
+the dev web app with a scripted example board (a 5 V regulator, an LED and its resistor) before the next:
+
+1. ✓ Boards, the pane and editing by hand (protocol 56, schema v38): a board is a design of kind `board`
+   whose revisions hold its source as data; board operations applied and compiled on the service;
+   the board pane with schematic, layout and 3D tabs; parts added from a palette, moved, turned, flipped,
+   removed and wired by hand; props edited in an inspector; problems listed; revisions and going back;
+   Designs page with New circuit board and a kind filter. Learn note "How does the board pane draw a
+   circuit?".
+2. ✓ The agent draws live: `pcb_board`, `pcb_edit`, `pcb_read`, `pcb_view` and `pcb_guide`; the board
+   pane opens beside the conversation on a `design` event; each step is a revision whose changes light
+   up while the agent's cursor glides there, listed in the Steps strip; pictures of the schematic, layout
+   and 3D for the model, drawn on the service; no window needed. Shown with a scripted agent drawing the
+   regulator board in seven steps. Learn note "How does the agent draw a circuit board?".
+3. ✓ Pinned comments on parts, pins, traces and the board, in the layout and the schematic, following
+   what they are pinned to; fix requests that name the board tools; `pcb_comments` for the agent; what
+   each revision holds (parts, values, footprints, part numbers, nets, problems) on the design card, so
+   `pcb_board list`, `/recall` and memory find boards. Shown with a scripted agent fixing a comment on R1
+   and the board recalled in another chat. Learn note "How does a comment stay on a part of a board?".
+4. ✓ Checks and simulation (protocol 56): tscircuit's design rule checks and cockpit's electrical rules
+   (LED without a resistor, polarized capacitor reversed, supply shorted to ground), sorted DRC, ERC and
+   schematic; ngspice (WebAssembly) on the service with an operating point, DC sweep, AC and transient,
+   nets as nodes, generic models and a regulator model, supplies and a signal; the Simulation tab with
+   tables, a chart and probes; the flow view (nets coloured by voltage, current running along traces, a
+   moment of a transient); `pcb_simulate` with a chart for the model. Shown on the regulator board (5 V
+   out, 8.5 mA through the LED) by hand and by a scripted agent. Learn note "How does a board get
+   simulated?".
+5. ✓ Parts library, real images and 3D models (schema v39): the Parts page and `pcb_part`; JLCPCB/LCSC
+   through EasyEDA (pads, pin names, photo, 3D model, price, stock), Mouser and DigiKey with the owner's
+   keys in the credential store, KiCad footprints by Library:Name; a board names a library part and gets
+   its footprint and model when it compiles; the palette and the inspector show library parts with their
+   photos; a part without a model gets one drawn in the CAD workspace and exported as GLB by SolidCraft.
+   Shown with AMS1117-3.3 (C6186) brought in, placed and seen in 3D; a model drawn headless in
+   SolidCraft and kept. Mouser and DigiKey are tested against their documented answers, not yet with real
+   keys. Learn note "Where do a board's real parts come from?".
+6. ✓ Files: Gerber and drill in a zip, the bill of materials and pick-and-place list in JLCPCB's columns,
+   a KiCad project, STEP and GLB, written to `Boards/<name>` (the pane's Export menu, `pcb_files`); KiCad's
+   own DRC and ERC through `kicad-cli` when KiCad is installed (not installed here: the button says so);
+   a `.kicad_pcb` brought in as a board, its parts placed and on their nets, routed again by tscircuit.
+   Shown in the dev web app: all formats written for the regulator board, its KiCad board brought back
+   in. Not yet opened in KiCad itself or ordered from a board house. Learn note "How does a board become
+   files for making it?".
+
+Exit criterion: with a real model, the agent draws the regulator board live in the pane, simulates it,
+fixes a pinned comment, and the board is recalled in another chat; its Gerber and KiCad files open in
+KiCad.

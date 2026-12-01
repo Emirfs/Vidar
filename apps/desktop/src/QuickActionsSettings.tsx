@@ -4,6 +4,7 @@
  */
 import type { QuickAction } from "@cockpit/protocol";
 import { useState } from "react";
+import { t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 import { isTeam, useAction, userName } from "./ui.tsx";
 
@@ -15,16 +16,20 @@ function QuickActionRow({ action, onEdit }: { action: QuickAction; onEdit?: () =
     <li className="project-row">
       <div className="project-text">
         <span className="project-name">
-          {action.title} {action.shared && isTeam(workspace) && <span className="pill">Shared</span>}
+          {action.title} {action.shared && isTeam(workspace) && <span className="pill">{t("Shared")}</span>}
         </span>
         <span className="muted quick-action-text">{action.text}</span>
-        {!mine && <span className="field-hint">From {userName(action.ownerUserId, workspace)}</span>}
+        {!mine && (
+          <span className="field-hint">
+            {t("From {name}", { name: userName(action.ownerUserId, workspace) })}
+          </span>
+        )}
       </div>
       <span />
       {mine ? (
         <div className="row-actions">
           <button type="button" className="button button-secondary button-small" onClick={onEdit}>
-            Edit
+            {t("Edit")}
           </button>
           <button
             type="button"
@@ -32,7 +37,7 @@ function QuickActionRow({ action, onEdit }: { action: QuickAction; onEdit?: () =
             disabled={remove.busy}
             onClick={() => void remove.trigger()}
           >
-            Delete
+            {t("Delete")}
           </button>
         </div>
       ) : (
@@ -78,13 +83,13 @@ export function QuickActionsSettings() {
     <section className="panel" aria-labelledby="quick-actions-title">
       <div className="panel-head">
         <h2 className="panel-title" id="quick-actions-title">
-          Quick actions
+          {t("Quick actions")}
         </h2>
         <span className="pill">{actions.length}</span>
       </div>
       {actions.length === 0 ? (
         <p className="muted empty-line">
-          No quick actions yet. Save a prompt you type often; the message box and Ctrl+K offer it.
+          {t("No quick actions yet. Save a prompt you type often; the message box and Ctrl+K offer it.")}
         </p>
       ) : (
         <ul className="project-list">
@@ -112,37 +117,37 @@ export function QuickActionsSettings() {
           }}
         >
           <label className="field">
-            <span className="field-label">Title</span>
+            <span className="field-label">{t("Title")}</span>
             <input
               value={title}
               maxLength={80}
-              placeholder="Review the diff"
+              placeholder={t("Review the diff")}
               onChange={(event) => setTitle(event.target.value)}
             />
           </label>
           <label className="field">
-            <span className="field-label">Text</span>
+            <span className="field-label">{t("Text")}</span>
             <textarea
               value={text}
               rows={4}
               maxLength={8000}
-              placeholder="What the message box gets when you pick it"
+              placeholder={t("What the message box gets when you pick it")}
               onChange={(event) => setText(event.target.value)}
             />
           </label>
           {isTeam(workspace) && (
             <label className="check">
               <input type="checkbox" checked={shared} onChange={(event) => setShared(event.target.checked)} />
-              Share with the team
+              {t("Share with the team")}
             </label>
           )}
           <div className="row-actions">
             <button type="submit" className="button button-primary" disabled={!ready || save.busy}>
-              {editing ? "Save changes" : "Add quick action"}
+              {editing ? t("Save changes") : t("Add quick action")}
             </button>
             {editing && (
               <button type="button" className="button button-secondary" onClick={reset}>
-                Cancel
+                {t("Cancel")}
               </button>
             )}
           </div>

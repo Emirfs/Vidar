@@ -14,6 +14,7 @@ import {
 } from "@cockpit/protocol";
 import { useCallback, useEffect, useState } from "react";
 import { FolderInput } from "./FolderInput.tsx";
+import { msg, plural, t } from "./i18n.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
@@ -31,21 +32,25 @@ tools: [read, glob, grep]
 Review the change the user names. Point out bugs first, then risks.`;
 
 const APPROVAL_LABEL: Record<ApprovalMode, string> = {
-  "always-ask": "Always ask",
-  write: "Write",
+  "always-ask": msg("Always ask"),
+  write: msg("Write"),
   yolo: "YOLO",
 };
-const THINKING_LABEL: Record<ThinkingEffort, string> = { low: "Low", medium: "Medium", high: "High" };
+const THINKING_LABEL: Record<ThinkingEffort, string> = {
+  low: msg("Low"),
+  medium: msg("Medium"),
+  high: msg("High"),
+};
 
 /** One line of what a profile sets, e.g. "anthropic/… · approvals always-ask · 3 tools". */
 function settingsLine(profile: AgentProfileView): string {
   return [
     profile.model,
-    profile.approvals && `approvals ${profile.approvals}`,
-    profile.thinking && `thinking ${profile.thinking}`,
-    profile.tools && `${profile.tools.length} ${profile.tools.length === 1 ? "tool" : "tools"}`,
-    profile.advisor && `advisor ${profile.advisor}`,
-    profile.prewalk && `prewalk ${profile.prewalk}`,
+    profile.approvals && t("approvals {value}", { value: profile.approvals }),
+    profile.thinking && t("thinking {value}", { value: profile.thinking }),
+    profile.tools && plural(profile.tools.length, "{count} tool", "{count} tools"),
+    profile.advisor && t("advisor {value}", { value: profile.advisor }),
+    profile.prewalk && t("prewalk {value}", { value: profile.prewalk }),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -73,16 +78,21 @@ function ModelRefPicker({
       showLabel
       chip={value ? (current?.name ?? value) : none}
       chipTitle={value || none}
-      placeholder="Search models, or type provider/model"
+      placeholder={t("Search models, or type provider/model")}
       current={value}
       options={(query) => {
         const typed = query.trim();
         const list: PickerOption[] = [];
         if (MODEL_REF.test(typed) && !models.some((m) => m.ref === typed))
-          list.push({ id: typed, label: `Use ${typed}`, group: "Type a model" });
-        if (matchesQuery(none, query)) list.push({ id: "", label: none, group: "None" });
+          list.push({ id: typed, label: t("Use {ref}", { ref: typed }), group: t("Type a model") });
+        if (matchesQuery(none, query)) list.push({ id: "", label: none, group: t("None") });
         if (value && !current && matchesQuery(value, query))
-          list.push({ id: value, label: value, hint: "Not among your accounts' models", group: "Chosen" });
+          list.push({
+            id: value,
+            label: value,
+            hint: t("Not among your accounts' models"),
+            group: t("Chosen"),
+          });
         const sorted = [...models].sort((a, b) => a.provider.localeCompare(b.provider));
         for (const m of sorted)
           if (matchesQuery(`${m.name} ${m.ref}`, query))
@@ -147,7 +157,7 @@ function ProfileEditor({
   return (
     <form
       className="dialog-form profile-editor"
-      aria-label={initial ? `Edit profile ${initial.name}` : "New profile"}
+      aria-label={initial ? t("Edit profile {name}", { name: initial.name }) : t("New profile")}
       onSubmit={(event) => {
         event.preventDefault();
         if (ready) void save.trigger();
@@ -155,7 +165,7 @@ function ProfileEditor({
     >
       <div className="field-row">
         <label className="field">
-          <span className="field-label">Name</span>
+          <span className="field-label">{t("Name")}</span>
           <input
             value={name}
             maxLength={80}
@@ -166,48 +176,53 @@ function ProfileEditor({
         </label>
       </div>
       <label className="field">
-        <span className="field-label">Description</span>
+        <span className="field-label">{t("Description")}</span>
         <input
           value={description}
-          placeholder="What it is for, shown in the Profile picker"
+          placeholder={t("What it is for, shown in the Profile picker")}
           onChange={(event) => setDescription(event.target.value)}
         />
       </label>
       <div className="profile-editor-pickers">
-        <ModelRefPicker label="Model" none="The conversation's model" value={model} onChange={setModel} />
-        <ModelRefPicker label="Advisor" none="No advisor" value={advisor} onChange={setAdvisor} />
-        <ModelRefPicker label="Prewalk" none="No prewalk" value={prewalk} onChange={setPrewalk} />
+        <ModelRefPicker
+          label={t("Model")}
+          none={t("The conversation's model")}
+          value={model}
+          onChange={setModel}
+        />
+        <ModelRefPicker label={t("Advisor")} none={t("No advisor")} value={advisor} onChange={setAdvisor} />
+        <ModelRefPicker label={t("Prewalk")} none={t("No prewalk")} value={prewalk} onChange={setPrewalk} />
       </div>
       <div className="field-row">
         <label className="field">
-          <span className="field-label">Approvals</span>
+          <span className="field-label">{t("Approvals")}</span>
           <select value={approvals} onChange={(event) => setApprovals(event.target.value)}>
-            <option value="">As chosen in the composer</option>
+            <option value="">{t("As chosen in the composer")}</option>
             {ApprovalMode.options.map((mode) => (
               <option key={mode} value={mode}>
-                {APPROVAL_LABEL[mode]}
+                {t(APPROVAL_LABEL[mode])}
               </option>
             ))}
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Thinking</span>
+          <span className="field-label">{t("Thinking")}</span>
           <select value={thinking} onChange={(event) => setThinking(event.target.value)}>
-            <option value="">The model's default</option>
+            <option value="">{t("The model's default")}</option>
             {ThinkingEffort.options.map((level) => (
               <option key={level} value={level}>
-                {THINKING_LABEL[level]}
+                {t(THINKING_LABEL[level])}
               </option>
             ))}
           </select>
         </label>
       </div>
       <fieldset className="field">
-        <legend className="field-label">Tools</legend>
+        <legend className="field-label">{t("Tools")}</legend>
         <label className="check">
           <input type="checkbox" checked={limited} onChange={(event) => setLimited(event.target.checked)} />
-          Only the tools checked below
-          {limited && allowed.length === 0 ? " (none: the agent can only ask you)" : ""}
+          {t("Only the tools checked below")}
+          {limited && allowed.length === 0 ? t(" (none: the agent can only ask you)") : ""}
         </label>
         {limited && (
           <div className="profile-tools">
@@ -229,20 +244,20 @@ function ProfileEditor({
         )}
       </fieldset>
       <label className="field">
-        <span className="field-label">Instructions</span>
+        <span className="field-label">{t("Instructions")}</span>
         <textarea
           value={instructions}
           rows={8}
-          placeholder="Added to the agent's system prompt while the profile is in use"
+          placeholder={t("Added to the agent's system prompt while the profile is in use")}
           onChange={(event) => setInstructions(event.target.value)}
         />
       </label>
       <div className="row-actions">
         <button type="submit" className="button button-primary" disabled={!ready}>
-          {initial ? "Save changes" : "Create profile"}
+          {initial ? t("Save changes") : t("Create profile")}
         </button>
         <button type="button" className="button button-secondary" onClick={onDone}>
-          Cancel
+          {t("Cancel")}
         </button>
       </div>
       {save.error && (
@@ -272,27 +287,27 @@ function ProfileActions({ name, target, onEdit }: { name: string; target: Target
               disabled={remove.busy}
               onClick={() => void remove.trigger()}
             >
-              Delete {name}
+              {t("Delete {name}", { name })}
             </button>
             <button
               type="button"
               className="button button-secondary button-small"
               onClick={() => setConfirming(false)}
             >
-              Keep
+              {t("Keep")}
             </button>
           </>
         ) : (
           <>
             <button type="button" className="button button-secondary button-small" onClick={onEdit}>
-              Edit
+              {t("Edit")}
             </button>
             <button
               type="button"
               className="button button-secondary button-small"
               onClick={() => setConfirming(true)}
             >
-              Delete…
+              {t("Delete…")}
             </button>
           </>
         )}
@@ -321,7 +336,7 @@ function ProfileRow({
       <div className="project-text">
         <span className="project-name">{profile.name}</span>
         {profile.description && <span className="muted">{profile.description}</span>}
-        <span className="muted">{settingsLine(profile) || "Instructions only"}</span>
+        <span className="muted">{settingsLine(profile) || t("Instructions only")}</span>
       </div>
       <span />
       {target ? <ProfileActions name={profile.name} target={target} onEdit={onEdit} /> : <span />}
@@ -373,12 +388,12 @@ export function ProfileSettings() {
     <section className="panel" aria-labelledby="agent-profiles-title">
       <div className="panel-head">
         <h2 className="panel-title" id="agent-profiles-title">
-          Agent profiles
+          {t("Agent profiles")}
         </h2>
         <div className="row-actions">
           <span className="pill">{profiles.length}</span>
           <button type="button" className="button button-secondary button-small" onClick={refresh}>
-            Reload
+            {t("Reload")}
           </button>
           {target && editing === undefined && (
             <button
@@ -386,30 +401,30 @@ export function ProfileSettings() {
               className="button button-primary button-small"
               onClick={() => setEditing(null)}
             >
-              New profile
+              {t("New profile")}
             </button>
           )}
         </div>
       </div>
       <div className="profile-scope">
-        <div className="segmented" role="radiogroup" aria-label="Whose profiles">
+        <div className="segmented" role="radiogroup" aria-label={t("Whose profiles")}>
           {(
             [
-              ["user", "Yours (every folder)"],
-              ["project", "A folder"],
+              ["user", msg("Yours (every folder)")],
+              ["project", msg("A folder")],
             ] as const
           ).map(([value, text]) => (
             <label key={value} className="segment">
               <input type="radio" checked={scope === value} onChange={() => switchTo({ scope: value })} />
-              {text}
+              {t(text)}
             </label>
           ))}
         </div>
         {scope === "project" && (
           <FolderInput
             value={folder}
-            placeholder="A folder, e.g. ~/GitHub/project"
-            aria-label="Folder whose profiles to show"
+            placeholder={t("A folder, e.g. ~/GitHub/project")}
+            aria-label={t("Folder whose profiles to show")}
             onChange={(next) => switchTo({ folder: next })}
           />
         )}
@@ -424,10 +439,10 @@ export function ProfileSettings() {
         />
       )}
       {scope === "project" && typedFolder === "" ? (
-        <p className="muted empty-line">Choose a folder to see the profiles only it offers.</p>
+        <p className="muted empty-line">{t("Choose a folder to see the profiles only it offers.")}</p>
       ) : profiles.length === 0 ? (
         <p className="muted empty-line">
-          {scope === "user" ? "No profiles of yours yet." : "This folder has no profiles of its own."}
+          {scope === "user" ? t("No profiles of yours yet.") : t("This folder has no profiles of its own.")}
         </p>
       ) : (
         <ul className="project-list">
@@ -442,7 +457,7 @@ export function ProfileSettings() {
         </ul>
       )}
       {problems.length > 0 && (
-        <ul className="profile-problems" aria-label="Files that are not valid profiles">
+        <ul className="profile-problems" aria-label={t("Files that are not valid profiles")}>
           {problems.map((problem) => (
             <li key={problem.path}>
               <code>{problem.path}</code>
@@ -457,11 +472,12 @@ export function ProfileSettings() {
         </p>
       )}
       <details className="field-hint profile-format">
-        <summary>Where profiles live</summary>
+        <summary>{t("Where profiles live")}</summary>
         <p>
-          Each profile is a Markdown file in <code>~/.cockpit/agents</code> (yours) or a folder's{" "}
-          <code>.cockpit/agents</code> (that folder only; it hides one of yours with the same name). The
-          editor writes them; you can also write one by hand:
+          {t(
+            "Each profile is a Markdown file in {user} (yours) or a folder's {folder} (that folder only; it hides one of yours with the same name). The editor writes them; you can also write one by hand:",
+            { user: "~/.cockpit/agents", folder: ".cockpit/agents" },
+          )}
         </p>
         <pre className="profile-example">{EXAMPLE}</pre>
       </details>

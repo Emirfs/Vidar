@@ -3,6 +3,7 @@
  * Kept in localStorage, so a phone and the desktop app each keep their own.
  */
 import { useEffect, useState } from "react";
+import { msg, t } from "./i18n.tsx";
 import { NOTICE_EVENTS, type NoticeEvent } from "./notices.ts";
 import {
   loadNotifySettings,
@@ -15,15 +16,15 @@ import {
 } from "./notify.ts";
 
 const EVENT_LABEL: Record<NoticeEvent, string> = {
-  waiting: "A conversation waits for an approval or an answer",
-  finished: "A conversation finishes its turn",
-  failed: "A conversation fails",
+  waiting: msg("A conversation waits for an approval or an answer"),
+  finished: msg("A conversation finishes its turn"),
+  failed: msg("A conversation fails"),
 };
 
 const PERMISSION_HINT: Record<Exclude<NotifyPermission, "granted">, string> = {
-  default: "The system asks for permission when you turn notifications on or send a test.",
-  denied: "Notifications are blocked for cockpit; allow them in the browser's or the system's settings.",
-  unavailable: "This browser cannot show notifications.",
+  default: msg("The system asks for permission when you turn notifications on or send a test."),
+  denied: msg("Notifications are blocked for cockpit; allow them in the browser's or the system's settings."),
+  unavailable: msg("This browser cannot show notifications."),
 };
 
 export function NotifySettings() {
@@ -49,9 +50,9 @@ export function NotifySettings() {
     <section className="panel" aria-labelledby="notify-title">
       <div className="panel-head">
         <h2 className="panel-title" id="notify-title">
-          Notifications
+          {t("Notifications")}
         </h2>
-        <span className="panel-note">This device</span>
+        <span className="panel-note">{t("This device")}</span>
       </div>
       <fieldset className="field notify-list">
         <label className="check">
@@ -61,7 +62,7 @@ export function NotifySettings() {
             disabled={unavailable}
             onChange={(event) => change({ ...settings, enabled: event.target.checked })}
           />
-          Notify me while cockpit is in the background
+          {t("Notify me while cockpit is in the background")}
         </label>
         <label className="check">
           <input
@@ -70,11 +71,11 @@ export function NotifySettings() {
             disabled={unavailable || !settings.enabled}
             onChange={(event) => change({ ...settings, sound: event.target.checked })}
           />
-          Play a sound
+          {t("Play a sound")}
         </label>
       </fieldset>
       <fieldset className="field notify-list">
-        <legend className="field-label">Tell me when</legend>
+        <legend className="field-label">{t("Tell me when")}</legend>
         {NOTICE_EVENTS.map((event) => (
           <label key={event} className="check">
             <input
@@ -85,12 +86,13 @@ export function NotifySettings() {
                 change({ ...settings, events: { ...settings.events, [event]: input.target.checked } })
               }
             />
-            {EVENT_LABEL[event]}
+            {t(EVENT_LABEL[event])}
           </label>
         ))}
         <span className="field-hint">
-          Only your own conversations, and only while this window is hidden or not focused. Clicking a
-          notification opens its conversation where the system reports the click.
+          {t(
+            "Only your own conversations, and only while this window is hidden or not focused. Clicking a notification opens its conversation where the system reports the click.",
+          )}
         </span>
       </fieldset>
       <div className="notify-settings-actions">
@@ -102,15 +104,17 @@ export function NotifySettings() {
             setTesting(true);
             setTestError(undefined);
             void sendTestNotification(settings.sound)
-              .then(setPermission, (error: unknown) => setTestError(`Could not show it: ${String(error)}`))
+              .then(setPermission, (error: unknown) =>
+                setTestError(t("Could not show it: {error}", { error: String(error) })),
+              )
               .finally(() => setTesting(false));
           }}
         >
-          Send test notification
+          {t("Send test notification")}
         </button>
         {permission !== undefined && permission !== "granted" && (
           <span className="field-hint" role="status">
-            {PERMISSION_HINT[permission]}
+            {t(PERMISSION_HINT[permission])}
           </span>
         )}
         {testError && (

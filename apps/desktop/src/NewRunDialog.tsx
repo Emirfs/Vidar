@@ -8,6 +8,7 @@ import {
   rememberThinking,
 } from "./Composer.tsx";
 import { FolderInput, lastFolder, rememberFolder } from "./FolderInput.tsx";
+import { t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { MachinePicker, useAction } from "./ui.tsx";
@@ -94,7 +95,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
       <button
         type="button"
         className="palette-backdrop"
-        aria-label="Close new run"
+        aria-label={t("Close new run")}
         tabIndex={-1}
         onClick={onClose}
       />
@@ -116,7 +117,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
         }}
       >
         <h2 id="new-run-title" className="dialog-title">
-          New run
+          {t("New run")}
         </h2>
 
         <MachinePicker
@@ -130,15 +131,15 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
 
         <div className="field">
           <span className="field-label" aria-hidden="true">
-            Folder
+            {t("Folder")}
           </span>
           {machine ? (
             <>
               <input
-                aria-label={`Folder on ${machine.name}`}
+                aria-label={t("Folder on {name}", { name: machine.name })}
                 value={folder}
                 list={folderListId}
-                placeholder={`Home folder on ${machine.name}${machine.info ? ` (${machine.info.homeDir})` : ""}`}
+                placeholder={`${t("Home folder on {name}", { name: machine.name })}${machine.info ? ` (${machine.info.homeDir})` : ""}`}
                 onChange={(event) => setFolder(event.target.value)}
               />
               <datalist id={folderListId}>
@@ -158,7 +159,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
         </div>
 
         <fieldset className="field">
-          <legend className="field-label">Engine</legend>
+          <legend className="field-label">{t("Engine")}</legend>
           <div className="segmented">
             {engines.map((e) => (
               <label key={e.id} className="segment" data-disabled={!e.ok || undefined} title={e.reason}>
@@ -179,16 +180,18 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
             ))}
           </div>
           {selectedEngine && !selectedEngine.ok && (
-            <span className="inline-error">{selectedEngine.reason ?? "This engine is not available."}</span>
+            <span className="inline-error">
+              {selectedEngine.reason ?? t("This engine is not available.")}
+            </span>
           )}
         </fieldset>
 
         {cockpit ? (
           models.length === 0 ? (
             <div className="empty">
-              <strong>No model accounts yet.</strong>
+              <strong>{t("No model accounts yet.")}</strong>
               <span className="muted">
-                cockpit's own agent needs an API key, a subscription login or a local server.
+                {t("cockpit's own agent needs an API key, a subscription login or a local server.")}
               </span>
               <div>
                 <button
@@ -199,7 +202,7 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
                     addAccount();
                   }}
                 >
-                  Add account
+                  {t("Add account")}
                 </button>
               </div>
             </div>
@@ -207,11 +210,11 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
             <>
               <div className="field-row">
                 <label className="field">
-                  <span className="field-label">Model</span>
+                  <span className="field-label">{t("Model")}</span>
                   <input
                     value={model}
                     list={modelListId}
-                    placeholder="Type to search, e.g. anthropic/claude"
+                    placeholder={t("Type to search, e.g. anthropic/claude")}
                     onChange={(event) => {
                       setModel(event.target.value);
                       setAccountId("");
@@ -225,19 +228,21 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
                     ))}
                   </datalist>
                   {model.trim() && !chosenModel && (
-                    <span className="inline-error">Pick a model from the list.</span>
+                    <span className="inline-error">{t("Pick a model from the list.")}</span>
                   )}
                 </label>
                 {!machine && (
                   <label className="field">
-                    <span className="field-label">Account</span>
+                    <span className="field-label">{t("Account")}</span>
                     <select
                       value={accountId}
                       disabled={!chosenModel}
                       onChange={(event) => setAccountId(event.target.value)}
                     >
                       <option value="">
-                        Automatic ({rotation === "spread" ? "spread evenly" : "next one on limit"})
+                        {rotation === "spread"
+                          ? t("Automatic (spread evenly)")
+                          : t("Automatic (next one on limit)")}
                       </option>
                       {modelAccounts.map((a) => (
                         <option key={a.id} value={a.id}>
@@ -269,13 +274,13 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
           )
         ) : (
           <label className="field">
-            <span className="field-label">Model</span>
+            <span className="field-label">{t("Model")}</span>
             <input
               value={model}
               placeholder={
                 engine === "claude"
-                  ? "Default (e.g. sonnet, opus, haiku)"
-                  : "Default (omp's configured model)"
+                  ? t("Default (e.g. sonnet, opus, haiku)")
+                  : t("Default (omp's configured model)")
               }
               onChange={(event) => setModel(event.target.value)}
             />
@@ -283,12 +288,12 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
         )}
 
         <label className="field">
-          <span className="field-label">Prompt</span>
+          <span className="field-label">{t("Prompt")}</span>
           <textarea
             ref={promptRef}
             value={prompt}
             rows={6}
-            placeholder="What should the agent do?"
+            placeholder={t("What should the agent do?")}
             onChange={(event) => setPrompt(event.target.value)}
           />
         </label>
@@ -300,10 +305,10 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
             </span>
           )}
           <button type="button" className="button button-secondary" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button type="submit" className="button button-primary" disabled={!canStart}>
-            {start.busy ? "Starting…" : "Start run"}
+            {start.busy ? t("Starting…") : t("Start run")}
             <kbd className="kbd-on-primary">Ctrl ↵</kbd>
           </button>
         </div>

@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { HelperView } from "./conveniences.ts";
+import { ChatImported } from "./imports.ts";
 import { PendingApproval, PendingQuestion, QueuedMessage, RunEvent } from "./runs.ts";
 
 /**
@@ -65,6 +66,8 @@ export const ChatSummary = z.object({
   helpers: z.array(HelperView),
   /** Messages sent while the agent worked that have not reached it yet, oldest first. */
   queued: z.array(QueuedMessage),
+  /** Brought in from another app (ADR 0025); it goes on in cockpit like any chat. */
+  imported: ChatImported.optional(),
 });
 export type ChatSummary = z.infer<typeof ChatSummary>;
 

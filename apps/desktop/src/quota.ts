@@ -1,4 +1,5 @@
 import type { AccountView } from "@cockpit/protocol";
+import { locale, t } from "./i18n.tsx";
 
 type PlanQuota = NonNullable<AccountView["quota"]>;
 type QuotaWindow = PlanQuota["windows"][number];
@@ -14,13 +15,13 @@ export function isStale(quota: PlanQuota, window: QuotaWindow, now: number): boo
 }
 
 export function windowLabel(minutes: number): string {
-  if (minutes === 10_080) return "Weekly";
-  return minutes % 60 === 0 ? `${minutes / 60}-hour` : `${minutes}-minute`;
+  if (minutes === 10_080) return t("Weekly");
+  return minutes % 60 === 0 ? t("{hours}-hour", { hours: minutes / 60 }) : t("{minutes}-minute", { minutes });
 }
 
 function shortLabel(minutes: number): string {
-  if (minutes === 10_080) return "wk";
-  return minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`;
+  if (minutes === 10_080) return t("wk");
+  return minutes % 60 === 0 ? t("{hours}h", { hours: minutes / 60 }) : t("{minutes}m", { minutes });
 }
 
 /** `5h 40% · wk 62%`, shortest window first; `~` marks a stale number. Undefined without windows. */
@@ -38,8 +39,10 @@ export function quotaDetail(quota: PlanQuota, now: number): string {
     .sort((a, b) => a.minutes - b.minutes)
     .map(
       (w) =>
-        `${windowLabel(w.minutes)}: ${Number(w.usedPercent.toFixed(2))}% used${isStale(quota, w, now) ? " (stale)" : ""}, ` +
-        (w.resetAt ? `resets ${new Date(w.resetAt).toLocaleString()}` : "reset unknown"),
+        `${t("{window}: {percent}% used", { window: windowLabel(w.minutes), percent: Number(w.usedPercent.toFixed(2)) })}${isStale(quota, w, now) ? t(" (stale)") : ""}, ` +
+        (w.resetAt
+          ? t("resets {when}", { when: new Date(w.resetAt).toLocaleString(locale()) })
+          : t("reset unknown")),
     )
     .join("\n");
 }

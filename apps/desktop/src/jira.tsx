@@ -3,6 +3,7 @@
  * transition, which may need the user to pick one when several lead into the same column.
  */
 import { JiraColumn, type JiraTransition, type TaskJira, type TaskStatus } from "@cockpit/protocol";
+import { t } from "./i18n.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { type Ack, useStore } from "./store.tsx";
 
@@ -21,7 +22,7 @@ export function pointBelow(element: Element): Point {
 /** The issue key as a small chip, with Jira's status name when asked. */
 export function JiraKey({ jira, status = false }: { jira: TaskJira; status?: boolean }) {
   return (
-    <span className="jira-key" title={`${jira.key} in Jira: ${jira.status}`}>
+    <span className="jira-key" title={t("{key} in Jira: {status}", { key: jira.key, status: jira.status })}>
       <span className="mono">{jira.key}</span>
       {status && <span className="jira-key-status">{jira.status}</span>}
     </span>
@@ -35,11 +36,11 @@ export function useTransitionEntries() {
   const { request } = useStore();
   return (taskId: string, transitions: readonly JiraTransition[], onError: (error: string) => void) =>
     transitions.map(
-      (t): MenuEntry => ({
-        label: t.name === t.to ? t.to : `${t.name} → ${t.to}`,
+      (tr): MenuEntry => ({
+        label: tr.name === tr.to ? tr.to : `${tr.name} → ${tr.to}`,
         run: () =>
-          void request({ type: "jira_transition", taskId, transitionId: t.id }).then((ack) => {
-            if (!ack.ok) onError(ack.error ?? "Jira refused the transition.");
+          void request({ type: "jira_transition", taskId, transitionId: tr.id }).then((ack) => {
+            if (!ack.ok) onError(ack.error ?? t("Jira refused the transition."));
           }),
       }),
     );
@@ -60,10 +61,10 @@ export function useJiraMove() {
     onError: (error: string) => void,
   ): Promise<Ack> => {
     const ack = await request({ type: "jira_move", taskId, status });
-    if (!ack.ok) onError(ack.error ?? "Jira refused the move.");
+    if (!ack.ok) onError(ack.error ?? t("Jira refused the move."));
     else if (ack.transitions) {
       if (ack.transitions.length > 0) menu.at(at, entries(taskId, ack.transitions, onError));
-      else onError("Jira allows no transition into that column now.");
+      else onError(t("Jira allows no transition into that column now."));
     }
     return ack;
   };

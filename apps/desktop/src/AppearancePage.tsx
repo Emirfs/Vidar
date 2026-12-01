@@ -2,31 +2,49 @@ import {
   ACCENTS,
   DEFAULT_PREFERENCES,
   KeyCombo,
+  LANGUAGES,
   Preferences,
   TEXT_SCALE_MAX,
   TEXT_SCALE_MIN,
 } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
+import { LANGUAGE_NAMES, msg, t } from "./i18n.tsx";
 import { IS_MAC, Keys } from "./keys.tsx";
 import { combosFor, SHORTCUTS, type ShortcutId, shortcutCapture, takenBy } from "./shortcuts.ts";
 import { useStore } from "./store.tsx";
 
+/** Each accent's name; "auto" is the palette's own. */
+const ACCENT_LABEL: Record<(typeof ACCENTS)[number], string> = {
+  auto: msg("Auto"),
+  blue: msg("Blue"),
+  green: msg("Green"),
+  violet: msg("Violet"),
+  orange: msg("Orange"),
+  rose: msg("Rose"),
+  graphite: msg("Graphite"),
+};
+
 const LABELS = {
-  theme: { system: "Follow the system", light: "Light", dark: "Dark" },
+  theme: { system: msg("Follow the system"), light: msg("Light"), dark: msg("Dark") },
   palette: {
-    graphite: "Graphite: neutral greys",
-    slate: "Slate: blue-grey with indigo",
-    black: "Black: true black, green accent",
-    sand: "Sand: warm paper with teal",
+    graphite: msg("Graphite: neutral greys"),
+    slate: msg("Slate: blue-grey with indigo"),
+    black: msg("Black: true black, green accent"),
+    sand: msg("Sand: warm paper with teal"),
   },
-  density: { comfortable: "Comfortable", compact: "Compact" },
+  density: { comfortable: msg("Comfortable"), compact: msg("Compact") },
   lineLength: {
-    narrow: "Narrow (about 62 characters)",
-    medium: "Medium (about 72)",
-    wide: "Wide (about 92)",
+    narrow: msg("Narrow (about 62 characters)"),
+    medium: msg("Medium (about 72)"),
+    wide: msg("Wide (about 92)"),
   },
-  uiFont: { geist: "Geist", system: "System", legible: "Extra legible (Verdana)", serif: "Serif" },
-  codeFont: { geist: "Geist Mono", system: "System monospace" },
+  uiFont: {
+    geist: "Geist",
+    system: msg("System"),
+    legible: msg("Extra legible (Verdana)"),
+    serif: msg("Serif"),
+  },
+  codeFont: { geist: "Geist Mono", system: msg("System monospace") },
 } as const;
 
 /** The combo a key press makes, as `keys.tsx` writes it; undefined while only modifiers are down. */
@@ -69,7 +87,7 @@ export function AppearancePage() {
 
   async function save(next: Preferences, done = "") {
     const ack = await request({ type: "preferences_set", preferences: next });
-    setNotice(ack.ok ? done : (ack.error ?? "Not saved."));
+    setNotice(ack.ok ? done : (ack.error ?? t("Not saved.")));
     return ack.ok;
   }
   const set = <K extends keyof Preferences>(key: K, value: Preferences[K]) =>
@@ -83,25 +101,25 @@ export function AppearancePage() {
       event.stopPropagation();
       if (event.key === "Escape") {
         setCapturing(undefined);
-        setNotice("Shortcut unchanged.");
+        setNotice(t("Shortcut unchanged."));
         return;
       }
       const combo = comboOf(event);
       if (!combo) return;
       const valid = KeyCombo.safeParse(combo);
       if (!valid.success) {
-        setNotice("Use at least Ctrl, Alt or ⌘ with a letter, digit, arrow, Enter, Tab, \\, [ or ].");
+        setNotice(t("Use at least Ctrl, Alt or ⌘ with a letter, digit, arrow, Enter, Tab, \\, [ or ]."));
         return;
       }
       const taken = takenBy(combo, preferences.shortcuts, capturing);
       setCapturing(undefined);
       if (taken) {
-        setNotice(`That combo already runs "${taken}". Shortcut unchanged.`);
+        setNotice(t("That combo already runs “{command}”. Shortcut unchanged.", { command: t(taken) }));
         return;
       }
       void save(
         { ...preferences, shortcuts: { ...preferences.shortcuts, [capturing]: combo } },
-        "Shortcut saved.",
+        t("Shortcut saved."),
       );
     };
     window.addEventListener("keydown", onKey, true);
@@ -124,16 +142,18 @@ export function AppearancePage() {
     try {
       parsed = Preferences.safeParse(JSON.parse(await file.text()));
     } catch {
-      setNotice("That file is not JSON. Nothing changed.");
+      setNotice(t("That file is not JSON. Nothing changed."));
       return;
     }
     if (!parsed.success) {
       setNotice(
-        `That file is not a cockpit preferences file (${parsed.error.issues[0]?.message}). Nothing changed.`,
+        t("That file is not a cockpit preferences file ({reason}). Nothing changed.", {
+          reason: parsed.error.issues[0]?.message ?? "",
+        }),
       );
       return;
     }
-    await save(parsed.data, "Preferences imported.");
+    await save(parsed.data, t("Preferences imported."));
   }
 
   const radios = <K extends "theme" | "palette" | "density" | "lineLength">(key: K, legend: string) => (
@@ -147,7 +167,7 @@ export function AppearancePage() {
             checked={preferences[key] === value}
             onChange={() => set(key, value)}
           />
-          {(LABELS[key] as Record<string, string>)[value]}
+          {t((LABELS[key] as Record<string, string>)[value] as string)}
         </label>
       ))}
     </fieldset>
@@ -156,15 +176,33 @@ export function AppearancePage() {
   return (
     <section className="panel notebook appearance" aria-labelledby="appearance-title">
       <h2 className="panel-title" id="appearance-title">
-        Appearance
+        {t("Appearance")}
       </h2>
       <p className="muted">
-        These choices are yours only and follow you to every window and device you use with this cockpit.
+        {t(
+          "These choices are yours only and follow you to every window and device you use with this cockpit.",
+        )}
       </p>
-      {radios("theme", "Theme")}
-      {radios("palette", "Colours")}
+      <fieldset className="appearance-group">
+        <legend>{t("Language")}</legend>
+        {LANGUAGES.map((code) => (
+          <label key={code} className="check" lang={code}>
+            <input
+              type="radio"
+              name="language"
+              checked={preferences.language === code}
+              onChange={() => set("language", code)}
+            />
+            {LANGUAGE_NAMES[code]}
+          </label>
+        ))}
+      </fieldset>
+      {radios("theme", t("Theme"))}
+      {radios("palette", t("Colours"))}
       <label className="field">
-        <span className="field-label">Text size: {Math.round(preferences.textScale * 100)}%</span>
+        <span className="field-label">
+          {t("Text size: {percent}%", { percent: Math.round(preferences.textScale * 100) })}
+        </span>
         <input
           type="range"
           min={TEXT_SCALE_MIN}
@@ -174,10 +212,10 @@ export function AppearancePage() {
           onChange={(event) => set("textScale", Number(event.target.value))}
         />
       </label>
-      {radios("density", "Density")}
-      {radios("lineLength", "Reading width")}
+      {radios("density", t("Density"))}
+      {radios("lineLength", t("Reading width"))}
       <fieldset className="appearance-group">
-        <legend>Accent colour</legend>
+        <legend>{t("Accent colour")}</legend>
         {ACCENTS.map((accent) => (
           <label key={accent} className="check accent-choice" data-accent-swatch={accent}>
             <input
@@ -187,65 +225,68 @@ export function AppearancePage() {
               onChange={() => set("accent", accent)}
             />
             <span className="accent-swatch" aria-hidden="true" />
-            {accent[0]?.toUpperCase()}
-            {accent.slice(1)}
+            {t(ACCENT_LABEL[accent])}
           </label>
         ))}
       </fieldset>
       <div className="field-row">
         <label className="field">
-          <span className="field-label">Text font</span>
+          <span className="field-label">{t("Text font")}</span>
           <select
             value={preferences.uiFont}
             onChange={(event) => set("uiFont", event.target.value as Preferences["uiFont"])}
           >
             {Object.entries(LABELS.uiFont).map(([value, label]) => (
               <option key={value} value={value}>
-                {label}
+                {t(label)}
               </option>
             ))}
           </select>
         </label>
         <label className="field">
-          <span className="field-label">Code font</span>
+          <span className="field-label">{t("Code font")}</span>
           <select
             value={preferences.codeFont}
             onChange={(event) => set("codeFont", event.target.value as Preferences["codeFont"])}
           >
             {Object.entries(LABELS.codeFont).map(([value, label]) => (
               <option key={value} value={value}>
-                {label}
+                {t(label)}
               </option>
             ))}
           </select>
         </label>
       </div>
       <p className="appearance-sample">
-        The quick brown fox reads <code>run_start</code> at {Math.round(preferences.textScale * 100)}%.
+        {t("The quick brown fox reads {sample} at {percent}%.", {
+          sample: "run_start",
+          percent: Math.round(preferences.textScale * 100),
+        })}
       </p>
 
-      <h3 className="panel-subtitle">Shortcuts</h3>
+      <h3 className="panel-subtitle">{t("Shortcuts")}</h3>
       <p className="muted">
-        Change replaces all of a command's keys; Esc cancels. Go to tab 1–9 (Alt or Ctrl with a digit) stays
-        fixed.
+        {t(
+          "Change replaces all of a command's keys; Esc cancels. Go to tab 1–9 (Alt or Ctrl with a digit) stays fixed.",
+        )}
       </p>
       <table className="shortcut-table">
         <thead>
           <tr>
-            <th scope="col">Command</th>
-            <th scope="col">Keys</th>
+            <th scope="col">{t("Command")}</th>
+            <th scope="col">{t("Keys")}</th>
             <th scope="col">
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{t("Actions")}</span>
             </th>
           </tr>
         </thead>
         <tbody>
           {SHORTCUTS.map(({ id, title }) => (
             <tr key={id}>
-              <th scope="row">{title}</th>
+              <th scope="row">{t(title)}</th>
               <td>
                 {capturing === id ? (
-                  <span role="status">Press the new keys…</span>
+                  <span role="status">{t("Press the new keys…")}</span>
                 ) : (
                   combosFor(id, preferences.shortcuts).map((combo) => <Keys key={combo} combo={combo} />)
                 )}
@@ -256,7 +297,7 @@ export function AppearancePage() {
                   className="button button-secondary button-small"
                   onClick={() => setCapturing(capturing === id ? undefined : id)}
                 >
-                  {capturing === id ? "Cancel" : "Change"}
+                  {capturing === id ? t("Cancel") : t("Change")}
                 </button>
                 {preferences.shortcuts[id] && (
                   <button
@@ -264,10 +305,13 @@ export function AppearancePage() {
                     className="button button-secondary button-small"
                     onClick={() => {
                       const { [id]: _removed, ...rest } = preferences.shortcuts;
-                      void save({ ...preferences, shortcuts: rest }, `${title}: default keys back.`);
+                      void save(
+                        { ...preferences, shortcuts: rest },
+                        t("{title}: default keys back.", { title: t(title) }),
+                      );
                     }}
                   >
-                    Use default
+                    {t("Use default")}
                   </button>
                 )}
               </td>
@@ -276,13 +320,13 @@ export function AppearancePage() {
         </tbody>
       </table>
 
-      <h3 className="panel-subtitle">Keep or move your settings</h3>
+      <h3 className="panel-subtitle">{t("Keep or move your settings")}</h3>
       <div className="row-actions">
         <button type="button" className="button button-secondary" onClick={exportFile}>
-          Export to a file
+          {t("Export to a file")}
         </button>
         <label className="field">
-          <span className="field-label">Import from a file</span>
+          <span className="field-label">{t("Import from a file")}</span>
           <input
             type="file"
             accept="application/json,.json"
@@ -298,17 +342,17 @@ export function AppearancePage() {
           className="button button-secondary"
           onClick={() =>
             confirmReset
-              ? void save(DEFAULT_PREFERENCES, "Everything is back to the defaults.").then(() =>
+              ? void save(DEFAULT_PREFERENCES, t("Everything is back to the defaults.")).then(() =>
                   setConfirmReset(false),
                 )
               : setConfirmReset(true)
           }
         >
-          {confirmReset ? "Confirm reset to defaults" : "Reset to defaults"}
+          {confirmReset ? t("Confirm reset to defaults") : t("Reset to defaults")}
         </button>
         {confirmReset && (
           <button type="button" className="button button-secondary" onClick={() => setConfirmReset(false)}>
-            Keep my settings
+            {t("Keep my settings")}
           </button>
         )}
       </div>

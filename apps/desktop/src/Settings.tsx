@@ -5,6 +5,7 @@
  */
 import type { PaneView } from "@cockpit/protocol";
 import { type ReactNode, useEffect } from "react";
+import { msg, t } from "./i18n.tsx";
 import {
   AppearanceIcon,
   AutopilotIcon,
@@ -12,6 +13,7 @@ import {
   GatewayIcon,
   JiraIcon,
   KeyIcon,
+  PullIcon,
   RemoteIcon,
   SpendIcon,
   SplitRightIcon,
@@ -29,7 +31,8 @@ export type SettingsPage =
   | "remote"
   | "team"
   | "workspace"
-  | "appearance";
+  | "appearance"
+  | "import";
 
 export interface SettingsSection {
   page: SettingsPage;
@@ -44,69 +47,75 @@ export interface SettingsSection {
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     page: "accounts",
-    label: "Accounts",
-    description: "Model providers cockpit's own agent and chats use",
+    label: msg("Accounts"),
+    description: msg("Model providers cockpit's own agent and chats use"),
     icon: <KeyIcon />,
     ownerOnly: true,
   },
   {
     page: "gateways",
-    label: "Telegram & WhatsApp",
-    description: "Answer approvals and chat with cockpit from your messaging apps",
+    label: msg("Telegram & WhatsApp"),
+    description: msg("Answer approvals and chat with cockpit from your messaging apps"),
     icon: <GatewayIcon />,
     ownerOnly: true,
   },
   {
     page: "jira",
-    label: "Jira",
-    description: "Issues assigned to you, as tasks on the board",
+    label: msg("Jira"),
+    description: msg("Issues assigned to you, as tasks on the board"),
     icon: <JiraIcon />,
     ownerOnly: true,
   },
   {
     page: "schedules",
-    label: "Schedules",
-    description: "Runs and chats that start by themselves at set times",
+    label: msg("Schedules"),
+    description: msg("Runs and chats that start by themselves at set times"),
     icon: <AutopilotIcon />,
     ownerOnly: true,
   },
   {
     page: "projects",
-    label: "Projects",
-    description: "Folders you work in, kept under a name",
+    label: msg("Projects"),
+    description: msg("Folders you work in, kept under a name"),
     icon: <FolderIcon />,
     ownerOnly: true,
   },
   {
     page: "workspace",
-    label: "Workspace",
-    description: "Quick actions, saved layouts, notifications and the status bar",
+    label: msg("Workspace"),
+    description: msg("Quick actions, saved layouts, notifications and the status bar"),
     icon: <SplitRightIcon />,
   },
   {
     page: "spend",
-    label: "Spend",
-    description: "What the models cost, and the budgets that warn you",
+    label: msg("Spend"),
+    description: msg("What the models cost, and the budgets that warn you"),
     icon: <SpendIcon />,
   },
   {
     page: "remote",
-    label: "Remote access",
-    description: "Reach this computer's cockpit from your phone",
+    label: msg("Remote access"),
+    description: msg("Reach this computer's cockpit from your phone"),
     icon: <RemoteIcon />,
     ownerOnly: true,
   },
   {
     page: "team",
-    label: "Team",
-    description: "People who use this cockpit, and the PCs that work for it",
+    label: msg("Team"),
+    description: msg("People who use this cockpit, and the PCs that work for it"),
     icon: <TeamIcon />,
   },
   {
     page: "appearance",
-    label: "Appearance",
-    description: "Theme, text size, reading width, fonts and shortcuts, for you only",
+    label: msg("Appearance"),
+    description: msg("Theme, text size, reading width, fonts and shortcuts, for you only"),
     icon: <AppearanceIcon />,
+  },
+  {
+    page: "import",
+    label: msg("Import"),
+    description: msg("Your conversations from Claude, brought into cockpit"),
+    icon: <PullIcon />,
   },
 ];
 
@@ -142,8 +151,8 @@ export function SettingsFrame({
 
   return (
     <div className="settings">
-      <nav className="settings-nav" aria-label="Settings sections">
-        <h2 className="settings-heading">Settings</h2>
+      <nav className="settings-nav" aria-label={t("Settings sections")}>
+        <h2 className="settings-heading">{t("Settings")}</h2>
         <ul className="settings-list">
           {settingsSections(owner).map((section) => (
             <li key={section.page}>
@@ -155,8 +164,8 @@ export function SettingsFrame({
               >
                 {section.icon}
                 <span className="settings-item-text">
-                  <span className="settings-item-label">{section.label}</span>
-                  <span className="settings-item-description">{section.description}</span>
+                  <span className="settings-item-label">{t(section.label)}</span>
+                  <span className="settings-item-description">{t(section.description)}</span>
                 </span>
               </button>
             </li>

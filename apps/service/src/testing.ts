@@ -278,10 +278,15 @@ export async function connect(target: number | string, headers?: Record<string, 
   const url = typeof target === "number" ? `ws://127.0.0.1:${target}` : target;
   const socket = headers ? new WebSocket(url, { headers }) : new WebSocket(url);
   const inbox: ServiceMessage[] = [];
-  let wake: (() => void) | undefined;
+  /** Everyone waiting for a frame: several waits may run at once (a listener's request and the test's). */
+  const wakers = new Set<() => void>();
+  const listeners = new Set<(message: ServiceMessage) => void>();
   socket.addEventListener("message", (event) => {
-    inbox.push(JSON.parse(String(event.data)) as ServiceMessage);
-    wake?.();
+    const message = JSON.parse(String(event.data)) as ServiceMessage;
+    inbox.push(message);
+    for (const listener of listeners) listener(message);
+    for (const wake of [...wakers]) wake();
+    wakers.clear();
   });
   const closed = Promise.withResolvers<number>();
   socket.addEventListener("close", (event) => closed.resolve(event.code));
@@ -307,7 +312,7 @@ export async function connect(target: number | string, headers?: Record<string, 
           return found;
         }
         const { promise, resolve } = Promise.withResolvers<void>();
-        wake = resolve;
+        wakers.add(resolve);
         await promise;
       }
     },
@@ -323,6 +328,10 @@ export async function connect(target: number | string, headers?: Record<string, 
       const id = String(++nextId);
       client.send({ ...frame, id });
       return client.next("ack", (a) => a.id === id);
+    },
+    /** Hears every frame as it arrives, besides the queue (a window answering the agent's CAD calls). */
+    onMessage(listener: (message: ServiceMessage) => void) {
+      listeners.add(listener);
     },
     close: () => socket.close(),
     closed: closed.promise,

@@ -9,7 +9,7 @@ import type {
   WorkspaceState,
 } from "@cockpit/protocol";
 import { isBusy } from "@cockpit/protocol";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
@@ -17,6 +17,7 @@ import { requestAddDevice, requestOpenDevice, showDeviceError } from "./DevicesP
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
 import { FileDrop } from "./FileDrop.tsx";
+import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
 import {
   AgentIcon,
   AppearanceIcon,
@@ -25,6 +26,7 @@ import {
   BotIcon,
   ChevronIcon,
   ChipIcon,
+  CubeIcon,
   DocIcon,
   FieldIcon,
   InboxIcon,
@@ -64,6 +66,7 @@ import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { useNotifications } from "./notify.ts";
 import { EscalationAlert } from "./OperationsPage.tsx";
+import { PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
@@ -138,26 +141,66 @@ function useSharedLayout(): [Layout, (change: (layout: Layout) => Layout) => voi
 export function App() {
   return (
     <ServiceProvider>
-      <MenuProvider>
-        <Shell />
-      </MenuProvider>
+      <LanguageScope>
+        <MenuProvider>
+          <Shell />
+        </MenuProvider>
+      </LanguageScope>
     </ServiceProvider>
   );
 }
 
+/**
+ * Puts the user's language in place before anything renders, and renders everything again when it
+ * changes: the key remounts the shell, so every `t` reads the new language at once.
+ */
+function LanguageScope({ children }: { children: ReactNode }) {
+  const { workspace } = useStore();
+  const wanted = workspace?.preferences.language ?? language();
+  if (wanted !== language() || document.documentElement.lang !== wanted) setLanguage(wanted);
+  return <Fragment key={wanted}>{children}</Fragment>;
+}
+
 /** Pages reached from Ctrl+K and the status bar rather than the sidebar. */
 const OTHER_PAGES = [
-  { page: "overview", label: "Overview" },
-  { page: "runs", label: "Runs" },
+  { page: "overview", label: msg("Overview") },
+  { page: "runs", label: msg("Runs") },
 ] as const;
 
 /**
  * The sidebar's places under the conversation list. Kept short on purpose; adding one is one entry here.
  * `view` is what a click opens; `current` tells whether the focused pane shows it.
  */
+/**
+ * The sidebar's groups under Inbox: everyday work first, then the owner's automation (bots, devices and
+ * the field), which folds away. Each item's name and tooltip come from `PLACES`.
+ */
+const NAV_GROUPS = [
+  { id: "work", label: msg("Your work"), foldable: false },
+  { id: "automation", label: msg("Automation"), foldable: true },
+] as const;
+type NavGroup = "top" | (typeof NAV_GROUPS)[number]["id"];
+const FOLDED_KEY = "cockpit.sidebar.folded";
+/** The order inside each group: the places used most first. */
+const NAV_ORDER = [
+  "inbox",
+  "board",
+  "notebook",
+  "designs",
+  "parts",
+  "artifacts",
+  "memory",
+  "bots",
+  "agents",
+  "devices",
+  "operations",
+  "field",
+];
+
 const NAV_ITEMS: {
   id: string;
   label: string;
+  group: NavGroup;
   icon: ReactNode;
   view: (owner: boolean) => PaneView;
   current: (view: PaneView) => boolean;
@@ -168,7 +211,8 @@ const NAV_ITEMS: {
 }[] = [
   {
     id: "inbox",
-    label: "Inbox",
+    group: "top",
+    label: msg("Inbox"),
     icon: <InboxIcon />,
     view: () => ({ page: "inbox" }),
     current: (view) => view.page === "inbox",
@@ -176,35 +220,56 @@ const NAV_ITEMS: {
   },
   {
     id: "artifacts",
-    label: "Artifacts",
+    group: "work",
+    label: msg("Artifacts"),
     icon: <ArtifactIcon />,
     view: () => ({ page: "artifacts" }),
     current: (view) => view.page === "artifacts",
   },
   {
+    id: "designs",
+    group: "work",
+    label: msg("Designs"),
+    icon: <CubeIcon />,
+    view: () => ({ page: "designs" }),
+    current: (view) => view.page === "designs" || view.page === "design",
+  },
+  {
+    id: "parts",
+    group: "work",
+    label: msg("Parts"),
+    icon: <ChipIcon />,
+    view: () => ({ page: "parts" }),
+    current: (view) => view.page === "parts",
+  },
+  {
     id: "notebook",
-    label: "Notebook",
+    group: "work",
+    label: msg("Notebook"),
     icon: <NotebookIcon />,
     view: () => ({ page: "notebook" }),
     current: (view) => view.page === "notebook",
   },
   {
     id: "memory",
-    label: "Memory",
+    group: "work",
+    label: msg("Memory"),
     icon: <DocIcon />,
     view: () => ({ page: "memory" }),
     current: (view) => view.page === "memory",
   },
   {
     id: "board",
-    label: "Board",
+    group: "work",
+    label: msg("Board"),
     icon: <BoardIcon />,
     view: () => ({ page: "board" }),
     current: (view) => view.page === "board" || view.page === "task",
   },
   {
     id: "devices",
-    label: "Devices",
+    group: "automation",
+    label: msg("Devices"),
     icon: <ChipIcon />,
     view: () => ({ page: "devices" }),
     current: (view) => view.page === "devices",
@@ -212,7 +277,8 @@ const NAV_ITEMS: {
   },
   {
     id: "agents",
-    label: "Agents",
+    group: "automation",
+    label: msg("Agents"),
     icon: <AgentIcon />,
     view: () => ({ page: "agents" }),
     current: (view) => view.page === "agents",
@@ -220,7 +286,8 @@ const NAV_ITEMS: {
   },
   {
     id: "bots",
-    label: "Bots",
+    group: "automation",
+    label: msg("Bots"),
     icon: <BotIcon />,
     view: () => ({ page: "bots" }),
     current: (view) => view.page === "bots",
@@ -228,7 +295,8 @@ const NAV_ITEMS: {
   },
   {
     id: "operations",
-    label: "Operations",
+    group: "automation",
+    label: msg("Operations"),
     icon: <OperationsIcon />,
     view: () => ({ page: "operations" }),
     current: (view) => view.page === "operations",
@@ -236,7 +304,8 @@ const NAV_ITEMS: {
   },
   {
     id: "field",
-    label: "Field",
+    group: "automation",
+    label: msg("Field"),
     icon: <FieldIcon />,
     view: () => ({ page: "field" }),
     current: (view) => view.page === "field",
@@ -244,7 +313,8 @@ const NAV_ITEMS: {
   },
   {
     id: "settings",
-    label: "Settings",
+    group: "top",
+    label: msg("Settings"),
     icon: <SettingsIcon />,
     view: settingsView,
     current: (view) => isSettingsPage(view.page),
@@ -268,7 +338,7 @@ function initials(name: string): string {
   return letters.map((word) => [...(word ?? "")][0]?.toLocaleUpperCase() ?? "").join("") || "?";
 }
 
-const ROLE_LABEL = { owner: "Owner", member: "Member", viewer: "Viewer" } as const;
+const ROLE_LABEL = { owner: msg("Owner"), member: msg("Member"), viewer: msg("Viewer") } as const;
 
 /** The sidebar's footer, like Claude's: who you are, and a menu with settings and the theme. */
 function ProfileButton({
@@ -287,7 +357,7 @@ function ProfileButton({
     <button
       type="button"
       className="profile-button"
-      title={`${name} · ${ROLE_LABEL[role]}`}
+      title={`${name} · ${t(ROLE_LABEL[role])}`}
       aria-haspopup="menu"
       aria-current={settingsCurrent ? "page" : undefined}
       onClick={(event) => {
@@ -300,7 +370,7 @@ function ProfileButton({
       </span>
       <span className="profile-text sidebar-label">
         <span className="profile-name">{name}</span>
-        <span className="profile-role">{ROLE_LABEL[role]}</span>
+        <span className="profile-role">{t(ROLE_LABEL[role])}</span>
       </span>
       <ChevronIcon />
     </button>
@@ -319,6 +389,24 @@ function Shell() {
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
   const [activeTabId, setActiveTabId] = useState(() => localStorage.getItem(ACTIVE_TAB_KEY) ?? "");
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== "closed");
+  /** Sidebar groups folded away; Automation starts folded so the everyday places stand out. */
+  const [foldedGroups, setFoldedGroups] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "null");
+      return Array.isArray(saved)
+        ? saved.filter((id): id is string => typeof id === "string")
+        : ["automation"];
+    } catch {
+      return ["automation"];
+    }
+  });
+  const toggleGroup = useCallback((id: string) => {
+    setFoldedGroups((folded) => {
+      const next = folded.includes(id) ? folded.filter((g) => g !== id) : [...folded, id];
+      localStorage.setItem(FOLDED_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newRunFor, setNewRunFor] = useState<{ cwd?: string }>();
@@ -540,12 +628,12 @@ function Shell() {
       "new-run": () => setNewRunFor({}),
     };
     const titles: Partial<Record<ShortcutId, string>> = {
-      zoom: activeTab.zoomed ? "Restore panes" : "Zoom pane",
-      sidebar: sidebarOpen ? "Hide sidebar" : "Show sidebar",
+      zoom: activeTab.zoomed ? msg("Restore panes") : msg("Zoom pane"),
+      sidebar: sidebarOpen ? msg("Hide sidebar") : msg("Show sidebar"),
     };
     const list: Binding[] = SHORTCUTS.map(({ id, title }) => ({
       id,
-      title: titles[id] ?? title,
+      title: t(titles[id] ?? title),
       combos: combosFor(id, preferences.shortcuts),
       run: runs[id],
     }));
@@ -554,7 +642,7 @@ function Shell() {
       if (tab)
         list.push({
           id: `tab-${n}`,
-          title: `Go to tab ${n}`,
+          title: t("Go to tab {n}", { n }),
           combos: [`alt+${n}`, `mod+${n}`],
           run: () => selectTab(tab.id),
         });
@@ -596,36 +684,61 @@ function Shell() {
       .filter((b) => b.id !== "palette")
       .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
     for (const { page, label } of OTHER_PAGES)
-      list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
+      list.push({
+        id: `go-${page}`,
+        title: t("Open {label}", { label: t(label) }),
+        run: () => openView({ page }, here),
+      });
     for (const item of NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly))
       list.push({
         id: `go-${item.id}`,
-        title: `Open ${item.label}`,
+        title: t("Open {label}", { label: t(PLACES[item.view(owner).page]?.label ?? item.label) }),
         run: () => openView(item.view(owner), here),
       });
     for (const { page, label } of settingsSections(owner))
-      list.push({ id: `go-${page}`, title: `Open ${label}`, run: () => openView({ page }, here) });
+      list.push({
+        id: `go-${page}`,
+        title: t("Open {label}", { label: t(label) }),
+        run: () => openView({ page }, here),
+      });
     if (owner)
       list.push(
-        { id: "add-account", title: "Add account", run: () => setAccountDialog({}) },
-        { id: "new-schedule", title: "New schedule…", run: () => setScheduleDialog({}) },
-        { id: "team-invite", title: "Team: invite someone", run: () => openView({ page: "team" }, here) },
+        { id: "add-account", title: t("Add account"), run: () => setAccountDialog({}) },
+        { id: "new-schedule", title: t("New schedule…"), run: () => setScheduleDialog({}) },
+        { id: "team-invite", title: t("Team: invite someone"), run: () => openView({ page: "team" }, here) },
         // Documents are read from the service's disk, which only the owner may do.
-        { id: "open-doc", title: "Open a Markdown file…", run: () => setDocDialog(true) },
+        { id: "open-doc", title: t("Open a Markdown file…"), run: () => setDocDialog(true) },
         {
           id: "device-add",
-          title: "Add an ESP device…",
+          title: t("Add an ESP device…"),
           run: () => {
             requestAddDevice();
             openView({ page: "devices" }, here);
           },
         },
       );
+    // Designs open beside the focused pane, like a document beside the chat it belongs to.
+    for (const design of workspace?.designs ?? [])
+      list.push({
+        id: `design-${design.id}`,
+        title: t("Design: {name}", { name: design.name }),
+        hint: design.description || t("revision {revision}", { revision: design.revision }),
+        run: () => openView({ page: "design", designId: design.id }, here, "right"),
+      });
+    if (workspace?.team.me.role !== "viewer")
+      list.push({
+        id: "design-new",
+        title: t("New design"),
+        run: () =>
+          void request({ type: "design_create", name: t("Untitled design") }).then((ack) => {
+            if (ack.ok && ack.createdId) openView({ page: "design", designId: ack.createdId }, here, "right");
+          }),
+      });
     // The Git client reads and changes the project's repository on the service computer: owner only.
     for (const project of owner ? (workspace?.projects ?? []) : [])
       list.push({
         id: `git-${project.id}`,
-        title: `Git: ${project.name}`,
+        title: t("Git: {name}", { name: project.name }),
         hint: project.path,
         run: () => openView({ page: "git", projectId: project.id }, here),
       });
@@ -633,8 +746,8 @@ function Shell() {
       list.push(
         {
           id: `device-open-${device.id}`,
-          title: `Device: ${device.label}`,
-          hint: "status, commands, Wi-Fi, firmware",
+          title: t("Device: {label}", { label: device.label }),
+          hint: t("status, commands, Wi-Fi, firmware"),
           run: () => {
             requestOpenDevice(device.id);
             openView({ page: "devices" }, here);
@@ -642,12 +755,12 @@ function Shell() {
         },
         {
           id: `device-status-${device.id}`,
-          title: `Read device status: ${device.label}`,
+          title: t("Read device status: {label}", { label: device.label }),
           run: () => {
             requestOpenDevice(device.id);
             openView({ page: "devices" }, here);
             void request({ type: "device_refresh", deviceId: device.id }).then((ack) => {
-              if (!ack.ok) showDeviceError(device.id, ack.error ?? "The device did not answer.");
+              if (!ack.ok) showDeviceError(device.id, ack.error ?? t("The device did not answer."));
             });
           },
         },
@@ -655,7 +768,7 @@ function Shell() {
     for (const device of owner ? (workspace?.devices.list ?? []) : [])
       list.push({
         id: `device-chat-${device.id}`,
-        title: `Open device chat: ${device.label}`,
+        title: t("Open device chat: {label}", { label: device.label }),
         run: () =>
           void request({ type: "device_chat", deviceId: device.id }).then((ack) => {
             if (ack.ok && ack.createdId) {
@@ -663,14 +776,14 @@ function Shell() {
               return;
             }
             // The palette has closed; the device's row on the Devices page says why.
-            showDeviceError(device.id, ack.error ?? "The device chat could not open.");
+            showDeviceError(device.id, ack.error ?? t("The device chat could not open."));
             openView({ page: "devices" }, here);
           }),
       });
     if (owner && workspace && workspace.jira.state !== "off")
       list.push({
         id: "jira-sync",
-        title: "Sync Jira now",
+        title: t("Sync Jira now"),
         run: () =>
           void request({ type: "jira_sync" }).then((ack) => {
             // The palette has closed; Settings › Jira shows why the sync failed.
@@ -678,33 +791,39 @@ function Shell() {
           }),
       });
     if (panes.some((leaf) => leaf.view.page === "doc"))
-      list.push({ id: "reload-docs", title: "Reload documents", run: reloadDocs });
+      list.push({ id: "reload-docs", title: t("Reload documents"), run: reloadDocs });
     if (workspace?.team.me.role !== "viewer")
-      list.push({ id: "new-task", title: "New task…", run: () => setTaskDialog({}) });
+      list.push({ id: "new-task", title: t("New task…"), run: () => setTaskDialog({}) });
     const unreadIds = (workspace?.inbox ?? []).filter((i) => !i.readAt && !i.archivedAt).map((i) => i.id);
     if (unreadIds.length > 0)
       list.push({
         id: "inbox-read-all",
-        title: `Mark the inbox read (${unreadIds.length})`,
+        title: t("Mark the inbox read ({count})", { count: unreadIds.length }),
         run: () => void request({ type: "inbox_read", itemIds: unreadIds, read: true }),
       });
     for (const { task, runs: taskRuns, jira } of workspace?.tasks ?? []) {
       const working = taskRuns.some((r) => isBusy(r.status));
       list.push({
         id: `task-open-${task.id}`,
-        title: `Open task: ${task.title} (${TASK_STATUS_LABEL[task.status]})`,
+        title: t("Open task: {title} ({status})", {
+          title: task.title,
+          status: t(TASK_STATUS_LABEL[task.status]),
+        }),
         run: () => openView({ page: "task", taskId: task.id }, here),
       });
       if (jira)
         list.push({
           id: `task-jira-${task.id}`,
-          title: `Open in Jira: ${jira.key} ${task.title}`,
+          title: t("Open in Jira: {key} {title}", { key: jira.key, title: task.title }),
           run: () => void request({ type: "open_external", url: jira.url }),
         });
       if (!working && task.status !== "done")
         list.push({
           id: `task-start-${task.id}`,
-          title: `${taskRuns.length > 0 ? "Start again" : "Start"} task: ${task.title}`,
+          title:
+            taskRuns.length > 0
+              ? t("Start task again: {title}", { title: task.title })
+              : t("Start task: {title}", { title: task.title }),
           run: () =>
             void request({ type: "task_start", taskId: task.id }).then((ack) => {
               if (ack.createdId) openView({ page: "run", runId: ack.createdId }, here, "right");
@@ -715,18 +834,20 @@ function Shell() {
       list.push(
         {
           id: `schedule-run-${schedule.id}`,
-          title: `Run schedule now: ${schedule.name}`,
+          title: t("Run schedule now: {name}", { name: schedule.name }),
           run: () => void request({ type: "schedule_run_now", scheduleId: schedule.id }),
         },
         {
           id: `schedule-toggle-${schedule.id}`,
-          title: `${schedule.enabled ? "Turn off" : "Turn on"} schedule: ${schedule.name}`,
+          title: schedule.enabled
+            ? t("Turn off schedule: {name}", { name: schedule.name })
+            : t("Turn on schedule: {name}", { name: schedule.name }),
           run: () =>
             void request({ type: "schedule_set", schedule: { ...schedule, enabled: !schedule.enabled } }),
         },
         {
           id: `schedule-edit-${schedule.id}`,
-          title: `Edit schedule: ${schedule.name}`,
+          title: t("Edit schedule: {name}", { name: schedule.name }),
           run: () => setScheduleDialog({ schedule }),
         },
       );
@@ -735,7 +856,7 @@ function Shell() {
     if (telegram?.state === "connected")
       list.push({
         id: "telegram-pair",
-        title: telegram.owner ? "Telegram: pair another chat" : "Telegram: pair a chat",
+        title: telegram.owner ? t("Telegram: pair another chat") : t("Telegram: pair a chat"),
         run: () => {
           void request({ type: "gateway_pair", gateway: "telegram" });
           openView({ page: "gateways" }, here);
@@ -744,20 +865,21 @@ function Shell() {
     if (telegram?.owner)
       list.push({
         id: "telegram-test",
-        title: "Telegram: send a test message",
+        title: t("Telegram: send a test message"),
         run: () => void request({ type: "gateway_test", gateway: "telegram" }),
       });
     const whatsapp = workspace?.whatsapp;
     if (whatsapp?.state === "not_configured")
       list.push({
         id: "whatsapp-setup",
-        title: "WhatsApp: connect",
+        title: t("WhatsApp: connect"),
         run: () => openView({ page: "gateways" }, here),
       });
     if (whatsapp?.state === "connected")
       list.push({
         id: "whatsapp-pair",
-        title: whatsapp.owner || whatsapp.selfChat ? "WhatsApp: pair another chat" : "WhatsApp: pair a chat",
+        title:
+          whatsapp.owner || whatsapp.selfChat ? t("WhatsApp: pair another chat") : t("WhatsApp: pair a chat"),
         run: () => {
           void request({ type: "gateway_pair", gateway: "whatsapp" });
           openView({ page: "gateways" }, here);
@@ -766,7 +888,7 @@ function Shell() {
     if (whatsapp?.state === "connected" && (whatsapp.owner || whatsapp.selfChat))
       list.push({
         id: "whatsapp-test",
-        title: "WhatsApp: send a test message",
+        title: t("WhatsApp: send a test message"),
         run: () => void request({ type: "gateway_test", gateway: "whatsapp" }),
       });
     const paired = gatewayPaired(workspace);
@@ -774,14 +896,14 @@ function Shell() {
       list.push({
         id: "forward-default",
         title: workspace?.forwardByDefault
-          ? "Gateways: stop sending new conversations to Telegram/WhatsApp"
-          : "Gateways: send new conversations to Telegram/WhatsApp",
+          ? t("Gateways: stop sending new conversations to Telegram/WhatsApp")
+          : t("Gateways: send new conversations to Telegram/WhatsApp"),
         run: () => void request({ type: "gateway_forward_default", forward: !workspace?.forwardByDefault }),
       });
     if (workspace?.voice.speechToText.state === "not_downloaded")
       list.push({
         id: "voice-download",
-        title: "Voice: download speech to text",
+        title: t("Voice: download speech to text"),
         run: () => {
           void request({ type: "voice_prepare" });
           openView({ page: "gateways" }, here);
@@ -791,7 +913,7 @@ function Shell() {
     if (remote?.listening !== undefined)
       list.push({
         id: "remote-pair",
-        title: "Remote access: pair a device",
+        title: t("Remote access: pair a device"),
         run: () => {
           void request({ type: "remote_pair" });
           openView({ page: "remote" }, here);
@@ -803,8 +925,8 @@ function Shell() {
       list.push({
         id: "remote-tunnel",
         title: running
-          ? "Remote access: stop the Cloudflare tunnel"
-          : "Remote access: start a Cloudflare quick tunnel",
+          ? t("Remote access: stop the Cloudflare tunnel")
+          : t("Remote access: start a Cloudflare quick tunnel"),
         run: () => void request({ type: "remote_tunnel", on: !running }),
       });
     }
@@ -814,8 +936,16 @@ function Shell() {
         const answer = (allow: boolean) =>
           void request({ type: "run_answer", runId: currentRun.id, approvalId: pending.approvalId, allow });
         list.push(
-          { id: "allow", title: `Allow: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(true) },
-          { id: "deny", title: `Deny: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(false) },
+          {
+            id: "allow",
+            title: t("Allow: {summary}", { summary: pending.summary.split("\n", 1)[0] ?? "" }),
+            run: () => answer(true),
+          },
+          {
+            id: "deny",
+            title: t("Deny: {summary}", { summary: pending.summary.split("\n", 1)[0] ?? "" }),
+            run: () => answer(false),
+          },
         );
       }
       const question = currentRun.pendingQuestions[0];
@@ -823,7 +953,7 @@ function Shell() {
         for (const [index, option] of question.options.entries())
           list.push({
             id: `reply-${index}`,
-            title: `Answer “${question.question}”: ${option}`,
+            title: t("Answer “{question}”: {option}", { question: question.question, option }),
             run: () =>
               void request({
                 type: "run_reply_question",
@@ -847,7 +977,12 @@ function Shell() {
       )
         list.push({
           id: "undo-turn",
-          title: `Undo the changes of turn ${checkpoint.turn} (${checkpoint.files.length} files)`,
+          title: plural(
+            checkpoint.files.length,
+            "Undo the changes of turn {turn} ({count} file)",
+            "Undo the changes of turn {turn} ({count} files)",
+            { turn: checkpoint.turn },
+          ),
           run: () =>
             void request({ type: "run_undo", runId: currentRun.id, checkpointId: checkpoint.checkpointId }),
         });
@@ -855,14 +990,14 @@ function Shell() {
         list.push({
           id: "forward",
           title: currentRun.forward
-            ? "Stop sending this run to Telegram/WhatsApp"
-            : "Send this run to Telegram/WhatsApp",
+            ? t("Stop sending this run to Telegram/WhatsApp")
+            : t("Send this run to Telegram/WhatsApp"),
           run: () => void request(toggleForward({ kind: "run", item: currentRun })),
         });
       if (isBusy(currentRun.status))
         list.push({
           id: "stop",
-          title: "Stop this turn",
+          title: t("Stop this turn"),
           run: () => void request({ type: "run_stop", runId: currentRun.id }),
         });
     }
@@ -877,29 +1012,37 @@ function Shell() {
             allow,
           });
         list.push(
-          { id: "allow", title: `Allow: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(true) },
-          { id: "deny", title: `Deny: ${pending.summary.split("\n", 1)[0]}`, run: () => answer(false) },
+          {
+            id: "allow",
+            title: t("Allow: {summary}", { summary: pending.summary.split("\n", 1)[0] ?? "" }),
+            run: () => answer(true),
+          },
+          {
+            id: "deny",
+            title: t("Deny: {summary}", { summary: pending.summary.split("\n", 1)[0] ?? "" }),
+            run: () => answer(false),
+          },
         );
       }
       if (currentChat.status !== "idle")
         list.push({
           id: "chat-stop",
-          title: "Stop this turn",
+          title: t("Stop this turn"),
           run: () => void request({ type: "chat_stop", chatId: currentChat.id }),
         });
       if (paired)
         list.push({
           id: "forward",
           title: currentChat.forward
-            ? "Stop sending this chat to Telegram/WhatsApp"
-            : "Send this chat to Telegram/WhatsApp",
+            ? t("Stop sending this chat to Telegram/WhatsApp")
+            : t("Send this chat to Telegram/WhatsApp"),
           run: () => void request(toggleForward({ kind: "chat", item: currentChat })),
         });
       list.push(
-        { id: "chat-rename", title: "Rename this chat", run: () => setRenamingChat(currentChat.id) },
+        { id: "chat-rename", title: t("Rename this chat"), run: () => setRenamingChat(currentChat.id) },
         {
           id: "chat-delete",
-          title: `Delete chat: ${currentChat.title}`,
+          title: t("Delete chat: {title}", { title: currentChat.title }),
           run: () =>
             void request({ type: "chat_delete", chatId: currentChat.id }).then((ack) => {
               if (ack.ok) focusedNav.go({ page: "new" });
@@ -910,41 +1053,44 @@ function Shell() {
     for (const chat of chats.slice(0, 20))
       list.push({
         id: `chat-${chat.id}`,
-        title: `Open chat: ${chat.title}`,
+        title: t("Open chat: {title}", { title: chat.title }),
         run: () => openView({ page: "chat", chatId: chat.id }, here),
       });
     for (const run of runs.slice(0, 20))
       list.push({
         id: `open-${run.id}`,
-        title: `Open run: ${run.title}`,
+        title: t("Open run: {title}", { title: run.title }),
         run: () => openView({ page: "run", runId: run.id }, here),
       });
     for (const project of workspace?.projects ?? [])
       list.push({
         id: `new-${project.id}`,
-        title: `New run in ${project.name}`,
+        title: t("New run in {folder}", { folder: project.name }),
         run: () => setNewRunFor({ cwd: project.path }),
       });
     for (const folder of workspace?.recentFolders ?? [])
       list.push({
         id: `new-in-${folder}`,
-        title: `New run in ${folderLabel(folder, workspace?.homeDir)}`,
+        title: t("New run in {folder}", { folder: folderLabel(folder, workspace?.homeDir) }),
         run: () => setNewRunFor({ cwd: folder }),
       });
     for (const account of workspace?.accounts ?? [])
       if (account.kind === "oauth")
         list.push({
           id: `relogin-${account.id}`,
-          title: `Log in again: ${account.label} (${account.provider})`,
+          title: t("Log in again: {label} ({provider})", {
+            label: account.label,
+            provider: account.provider,
+          }),
           run: () => setAccountDialog({ relogin: account }),
         });
     list.push(
       {
         id: "theme",
-        title: theme === "dark" ? "Switch to light theme" : "Switch to dark theme",
+        title: theme === "dark" ? t("Switch to light theme") : t("Switch to dark theme"),
         run: () => setTheme(theme === "dark" ? "light" : "dark"),
       },
-      { id: "reconnect", title: "Reconnect to the service", run: reconnect },
+      { id: "reconnect", title: t("Reconnect to the service"), run: reconnect },
     );
     return list;
   }, [
@@ -966,6 +1112,34 @@ function Shell() {
     panes,
   ]);
 
+  const navItems = NAV_ITEMS.filter((nav) => (owner || !nav.ownerOnly) && nav.id !== "settings").sort(
+    (a, b) => NAV_ORDER.indexOf(a.id) - NAV_ORDER.indexOf(b.id),
+  );
+  const navButton = (item: (typeof NAV_ITEMS)[number]) => {
+    const count = item.badge?.(workspace) ?? 0;
+    const place = PLACES[item.view(owner).page];
+    const label = t(place?.label ?? item.label);
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className="nav-item"
+        title={place ? `${label}: ${t(place.hint)}` : label}
+        aria-current={item.current(focused.view) ? "page" : undefined}
+        onClick={(event) => openView(item.view(owner), here, event)}
+      >
+        {item.icon}
+        <span className="sidebar-label">{label}</span>
+        {count > 0 && (
+          <span className="nav-badge nav-badge-quiet">
+            {count}
+            <span className="visually-hidden"> {t("unread")}</span>
+          </span>
+        )}
+      </button>
+    );
+  };
+
   return (
     <NavContext.Provider value={focusedNav}>
       <div className="shell" data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -977,7 +1151,7 @@ function Shell() {
           <button
             type="button"
             className="icon-button"
-            aria-label="Menu"
+            aria-label={t("Menu")}
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((open) => !open)}
           >
@@ -985,11 +1159,11 @@ function Shell() {
           </button>
         </header>
 
-        <nav className="sidebar" data-open={menuOpen} aria-label="Main">
+        <nav className="sidebar" data-open={menuOpen} aria-label={t("Main")}>
           {/* Part of the window's title bar: its empty space drags the window. */}
           <div className="sidebar-head" data-tauri-drag-region>
             <IconButton
-              label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              label={sidebarOpen ? t("Collapse sidebar") : t("Expand sidebar")}
               combo={combosFor("sidebar", preferences.shortcuts)[0]}
               onClick={toggleSidebar}
               className="sidebar-hide"
@@ -1002,50 +1176,59 @@ function Shell() {
           <button
             type="button"
             className="new-button"
-            title="New chat"
+            title={t("New chat")}
             onClick={(event) => startNewChat(event)}
           >
             <span className="new-plus">
               <PlusIcon />
             </span>
-            <span className="sidebar-label">New chat</span>
+            <span className="sidebar-label">{t("New chat")}</span>
           </button>
           <button
             type="button"
             className="nav-item"
-            title="Search and commands"
+            title={t("Search and commands")}
             onClick={() => setPaletteOpen(true)}
           >
             <SearchIcon />
-            <span className="sidebar-label">Search</span>
+            <span className="sidebar-label">{t("Search")}</span>
             <Keys combo={combosFor("palette", preferences.shortcuts)[0] ?? ""} />
           </button>
           <div className="sidebar-pages">
-            {NAV_ITEMS.filter((nav) => (owner || !nav.ownerOnly) && nav.id !== "settings").map((item) => {
-              const count = item.badge?.(workspace) ?? 0;
+            {navItems.filter((item) => item.group === "top").map(navButton)}
+            {NAV_GROUPS.map((group) => {
+              const items = navItems.filter((item) => item.group === group.id);
+              if (items.length === 0) return null;
+              // A folded group still shows while one of its pages is open, and in the icon-only sidebar.
+              const folded =
+                group.foldable &&
+                foldedGroups.includes(group.id) &&
+                sidebarOpen &&
+                !items.some((item) => item.current(focused.view));
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="nav-item"
-                  title={item.label}
-                  aria-current={item.current(focused.view) ? "page" : undefined}
-                  onClick={(event) => openView(item.view(owner), here, event)}
-                >
-                  {item.icon}
-                  <span className="sidebar-label">{item.label}</span>
-                  {count > 0 && (
-                    <span className="nav-badge nav-badge-quiet">
-                      {count}
-                      <span className="visually-hidden"> unread</span>
-                    </span>
+                <div key={group.id} className="nav-group">
+                  {group.foldable ? (
+                    <button
+                      type="button"
+                      className="nav-group-label nav-group-toggle sidebar-label"
+                      aria-expanded={!folded}
+                      onClick={() => toggleGroup(group.id)}
+                    >
+                      {t(group.label)}
+                      <span className="nav-group-chevron" data-folded={folded}>
+                        <ChevronIcon />
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="nav-group-label sidebar-label">{t(group.label)}</div>
                   )}
-                </button>
+                  {!folded && items.map(navButton)}
+                </div>
               );
             })}
           </div>
           <div className="sidebar-recents">
-            <div className="nav-group-label">Recents</div>
+            <div className="nav-group-label">{t("Recents")}</div>
             <ConversationList
               visibleIds={visibleIds}
               focusedId={focusedConversation}
@@ -1054,28 +1237,28 @@ function Shell() {
             />
           </div>
           <ProfileButton
-            name={workspace?.team.me.name ?? "You"}
+            name={workspace?.team.me.name ?? t("You")}
             role={workspace?.team.me.role ?? "owner"}
             settingsCurrent={isSettingsPage(focused.view.page)}
             entries={[
               {
-                label: "Settings",
+                label: t("Settings"),
                 icon: <SettingsIcon />,
                 run: () => openView(settingsView(owner), here),
               },
               {
-                label: "Appearance",
+                label: t("Appearance"),
                 icon: <AppearanceIcon />,
                 run: () => openView({ page: "appearance" }, here),
               },
               {
-                label: theme === "dark" ? "Light theme" : "Dark theme",
+                label: theme === "dark" ? t("Light theme") : t("Dark theme"),
                 icon: <SunMoonIcon />,
                 run: () => setTheme(theme === "dark" ? "light" : "dark"),
               },
               null,
               {
-                label: "Keyboard shortcuts and commands",
+                label: t("Keyboard shortcuts and commands"),
                 icon: <SearchIcon />,
                 combo: combosFor("palette", preferences.shortcuts)[0],
                 run: () => setPaletteOpen(true),
@@ -1136,7 +1319,7 @@ function Shell() {
             onClose={() => setAccountDialog(undefined)}
           />
         )}
-        <FileDrop />
+        <FileDrop onOpenDoc={openDoc} />
       </div>
     </NavContext.Provider>
   );

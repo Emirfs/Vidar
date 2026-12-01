@@ -1,5 +1,6 @@
 import type { WorkspaceState } from "@cockpit/protocol";
 import { type InputHTMLAttributes, type Ref, useId } from "react";
+import { t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { useStore } from "./store.tsx";
@@ -17,6 +18,22 @@ export interface FolderOption {
   source: string;
   /** A project's name. */
   name?: string;
+}
+
+/** A folder source as the list headings say it. */
+function sourceLabel(source: string): string {
+  switch (source) {
+    case "Home":
+      return t("Home");
+    case "Recent":
+      return t("Recent");
+    case "Projects":
+      return t("Projects");
+    case "Repositories":
+      return t("Repositories");
+    default:
+      return source;
+  }
 }
 
 /** The folders worth offering, each once: home, recent run folders, projects, then repositories the service found. */
@@ -63,9 +80,9 @@ export function FolderInput({
   return (
     <>
       <input
-        placeholder="~ (home folder)"
-        aria-label="Folder"
-        title="The folder the agent works in. Any folder works; ~ is your home folder."
+        placeholder={t("~ (home folder)")}
+        aria-label={t("Folder")}
+        title={t("The folder the agent works in. Any folder works; ~ is your home folder.")}
         {...field}
         className={className}
         value={value}
@@ -77,7 +94,11 @@ export function FolderInput({
         <datalist id={listId}>
           {folderOptions(workspace).map((o) => (
             <option key={o.path} value={folderLabel(o.path, home)}>
-              {o.name ? `Project ${o.name}` : o.source === "Repositories" ? "Repository" : o.source}
+              {o.name
+                ? t("Project {name}", { name: o.name })
+                : o.source === "Repositories"
+                  ? t("Repository")
+                  : sourceLabel(o.source)}
             </option>
           ))}
         </datalist>
@@ -90,7 +111,7 @@ export function FolderInput({
 /** The folder's last part ("Home" for the home folder), as a chip shows it. */
 export function shortFolder(folder: string): string {
   const trimmed = folder.trim().replace(/[\\/]+$/, "");
-  if (trimmed === "" || trimmed === "~") return "Home";
+  if (trimmed === "" || trimmed === "~") return t("Home");
   return trimmed.split(/[\\/]/).at(-1) || trimmed;
 }
 
@@ -107,11 +128,15 @@ export function FolderPicker({ value, onChange }: { value: string; onChange: (fo
   const label = value.trim() || "~";
   return (
     <Picker
-      label="Folder"
-      chip={value.trim() ? shortFolder(label) : "Folder (optional)"}
-      chipTitle={value.trim() ? `Works in ${label}` : "Choose a folder, or chat using your home folder"}
+      label={t("Folder")}
+      chip={value.trim() ? shortFolder(label) : t("Folder (optional)")}
+      chipTitle={
+        value.trim()
+          ? t("Works in {folder}", { folder: label })
+          : t("Choose a folder, or chat using your home folder")
+      }
       icon={<FolderIcon />}
-      placeholder="Search, or type a path (~ is home)"
+      placeholder={t("Search, or type a path (~ is home)")}
       current={label}
       options={(query) => {
         const typed = query.trim();
@@ -121,15 +146,20 @@ export function FolderPicker({ value, onChange }: { value: string; onChange: (fo
             return {
               id: `${option.source}:${option.path}`,
               value: shown,
-              label: option.name ?? (shown === "~" ? "Home" : shortFolder(shown)),
+              label: option.name ?? (shown === "~" ? t("Home") : shortFolder(shown)),
               ...(shown === "~" ? {} : { hint: shown }),
-              group: option.source === "Home" ? "Recent" : option.source,
+              group: sourceLabel(option.source === "Home" ? "Recent" : option.source),
             };
           })
           .filter((option) => !typed || matchesQuery(`${option.label} ${option.hint ?? "~"}`, typed));
         const exact = known.some((option) => option.value?.toLowerCase() === typed.toLowerCase());
         if (!typed || exact) return known;
-        const use: PickerOption = { id: TYPED, value: typed, label: `Use ${typed}`, group: "Type a path" };
+        const use: PickerOption = {
+          id: TYPED,
+          value: typed,
+          label: t("Use {path}", { path: typed }),
+          group: t("Type a path"),
+        };
         // What looks like a path is offered first, so Enter uses it; a word is a search, so matches come first.
         return /^~|[\\/:]/.test(typed) || known.length === 0 ? [use, ...known] : [...known, use];
       }}

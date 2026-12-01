@@ -8,6 +8,7 @@
  * the computer: whisper hears, Windows speaks.
  */
 import { CALL_SAMPLE_RATE, type CallState } from "@cockpit/protocol";
+import { t } from "./i18n.tsx";
 import type { Ack, CallEventMessage, Request } from "./store.tsx";
 
 export type CallMode = "hands-free" | "push";
@@ -146,7 +147,9 @@ export class CallClient {
 
   async #start(): Promise<void> {
     if (!window.isSecureContext) {
-      this.#fail("The microphone works only on an HTTPS page: open cockpit through Tailscale or the tunnel.");
+      this.#fail(
+        t("The microphone works only on an HTTPS page: open cockpit through Tailscale or the tunnel."),
+      );
       return;
     }
     try {
@@ -156,7 +159,9 @@ export class CallClient {
       await this.#context.audioWorklet.addModule("/call-worklet.js");
     } catch (error) {
       this.#fail(
-        `The microphone is not available: ${error instanceof Error ? error.message : String(error)}`,
+        t("The microphone is not available: {error}", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
       );
       return;
     }
@@ -175,7 +180,7 @@ export class CallClient {
 
     const ack = await this.#request({ type: "call_start", chatId: this.chatId });
     if (!ack.ok || !ack.createdId) {
-      this.#fail(ack.error ?? "The call could not start.");
+      this.#fail(ack.error ?? t("The call could not start."));
       return;
     }
     if (this.#closed) {
@@ -194,7 +199,7 @@ export class CallClient {
       case "heard":
         this.#update({
           heard: event.final ? event.text : `${this.#snapshot.heard} ${event.text}`.trim(),
-          ...(event.final && !event.text ? { error: "No words were heard." } : { error: undefined }),
+          ...(event.final && !event.text ? { error: t("No words were heard.") } : { error: undefined }),
         });
         return;
       case "audio":
@@ -299,7 +304,7 @@ export class CallClient {
     // PCM is little-endian on the wire; so is every browser's memory.
     const audio = toBase64(new Uint8Array(pcm.buffer));
     void this.#request({ type: "call_audio", callId, audio, final }).then((ack) => {
-      if (!ack.ok) this.#update({ error: ack.error ?? "The call lost the audio." });
+      if (!ack.ok) this.#update({ error: ack.error ?? t("The call lost the audio.") });
     });
   }
 
@@ -312,7 +317,7 @@ export class CallClient {
       try {
         buffer = await this.#context.decodeAudioData(bytes.buffer);
       } catch {
-        this.#update({ error: "An answer's audio could not be played." });
+        this.#update({ error: t("An answer's audio could not be played.") });
         return;
       }
       if (generation !== this.#generation || this.#closed) return;

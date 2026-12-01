@@ -53,8 +53,19 @@ import {
   type TaskRun,
   WorkOrder,
 } from "@cockpit/protocol";
+import { IMPORTS_MIGRATION, type ImportStore, importStore } from "./chat-imports.ts";
+import {
+  DESIGN_COMMENTS_MIGRATION,
+  DESIGN_KIND_MIGRATION,
+  DESIGN_SEARCH_MIGRATION,
+  DESIGNS_MIGRATION,
+  type DesignStore,
+  designStore,
+} from "./designs.ts";
+import { PARTS_MIGRATION, type PartStore, partStore } from "./parts.ts";
 import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
 import { type ProjectRooms, projectRooms, ROOM_MIGRATION } from "./rooms.ts";
+import { UI_PINS_MIGRATION, type UiPinStore, uiPinStore } from "./ui-pins.ts";
 
 /**
  * Ordered schema migrations. Index + 1 is the schema version the migration produces.
@@ -502,6 +513,20 @@ export const MIGRATIONS: readonly string[] = [
    CREATE TABLE reports (id TEXT PRIMARY KEY, kind TEXT NOT NULL, report TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
    CREATE INDEX reports_by_kind ON reports (kind, created_at);
    CREATE TABLE escalations (incident_id TEXT PRIMARY KEY, escalation TEXT NOT NULL) WITHOUT ROWID;`,
+  // 33: designs made in the CAD pane (ADR 0023) and every saved revision of their SolidCraft JSON.
+  DESIGNS_MIGRATION,
+  // 34: comments pinned to points of designs (ADR 0023, phase 3).
+  DESIGN_COMMENTS_MIGRATION,
+  // 35: the design cards recall searches (ADR 0023, phase 4).
+  DESIGN_SEARCH_MIGRATION,
+  // 36: conversations imported from Claude (ADR 0025): where each came from, and their searchable text.
+  IMPORTS_MIGRATION,
+  // 37: notes pinned to elements of pages in the preview pane, per conversation (ADR 0026, phase 2).
+  UI_PINS_MIGRATION,
+  // 38: circuit boards are designs too (ADR 0027); every design made before is a CAD part.
+  DESIGN_KIND_MIGRATION,
+  // 39: the parts library circuit boards use (ADR 0027, phase 5).
+  PARTS_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -738,6 +763,10 @@ export interface ServiceDatabase {
   readonly schemaVersion: number;
   readonly rooms: ProjectRooms;
   readonly pool: MemoryPool;
+  readonly designs: DesignStore;
+  readonly imports: ImportStore;
+  readonly uiPins: UiPinStore;
+  readonly parts: PartStore;
   countWorkspaces(): number;
   /** The user's notes, pinned first, then the most recently changed. */
   listNotes(userId: string): NoteSummary[];
@@ -1868,6 +1897,10 @@ export function openDatabase(path: string): ServiceDatabase {
     schemaVersion: MIGRATIONS.length,
     rooms: projectRooms(db),
     pool: memoryPool(db),
+    designs: designStore(db),
+    imports: importStore(db),
+    uiPins: uiPinStore(db),
+    parts: partStore(db),
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
     memoryRoute: (userId) => {
       const raw = readRoute.get(userId)?.memory_route;

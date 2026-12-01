@@ -7,6 +7,7 @@
  */
 import { type TaskPriority, TaskStatus, type TaskView, type WorkspaceState } from "@cockpit/protocol";
 import { useState } from "react";
+import { msg, t } from "./i18n.tsx";
 import { EditIcon, PlusIcon, RunsIcon, SyncIcon, TrashIcon } from "./icons.tsx";
 import { isJiraColumn, JiraKey, type Point, useJiraMove } from "./jira.tsx";
 import { IconButton } from "./keys.tsx";
@@ -58,20 +59,20 @@ export function useTaskMenu() {
   return (view: TaskView, onError: (error: string) => void, at: Point): MenuEntry[] => {
     const { task, jira } = view;
     const report = (ack: { ok: boolean; error?: string }) => {
-      if (!ack.ok) onError(ack.error ?? "The request failed.");
+      if (!ack.ok) onError(ack.error ?? t("The request failed."));
     };
     return [
-      { label: "Open task", run: () => open({ page: "task", taskId: task.id }) },
+      { label: t("Open task"), run: () => open({ page: "task", taskId: task.id }) },
       ...(jira
         ? [
             {
-              label: `Open ${jira.key} in Jira`,
+              label: t("Open {key} in Jira", { key: jira.key }),
               run: () => void request({ type: "open_external", url: jira.url }),
             },
           ]
         : []),
       {
-        label: view.runs.length > 0 ? "Start again" : "Start",
+        label: view.runs.length > 0 ? t("Start again") : t("Start"),
         icon: <RunsIcon />,
         run: () =>
           void request({ type: "task_start", taskId: task.id }).then((ack) => {
@@ -79,12 +80,12 @@ export function useTaskMenu() {
             if (ack.createdId) open({ page: "run", runId: ack.createdId }, "right");
           }),
       },
-      { label: "Edit…", icon: <EditIcon />, run: () => editTask(task) },
+      { label: t("Edit…"), icon: <EditIcon />, run: () => editTask(task) },
       null,
       ...TaskStatus.options
         .filter((status) => status !== task.status)
         .map((status) => ({
-          label: `Move to ${TASK_STATUS_LABEL[status]}`,
+          label: t("Move to {status}", { status: t(TASK_STATUS_LABEL[status]) }),
           run: () =>
             view.jira && isJiraColumn(status)
               ? void jiraMove(task.id, status, at, onError)
@@ -92,7 +93,7 @@ export function useTaskMenu() {
         })),
       null,
       {
-        label: "Delete task",
+        label: t("Delete task"),
         icon: <TrashIcon />,
         danger: true,
         run: () => void request({ type: "task_remove", taskId: task.id }).then(report),
@@ -134,23 +135,23 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
         )}
         <span className="task-card-title">{task.title}</span>
         <span className="task-card-meta">
-          {ENGINE_LABEL[task.engine]}
+          {t(ENGINE_LABEL[task.engine])}
           {task.model ? ` · ${task.model}` : ""} · {taskPlace(view, workspace)}
         </span>
         <span className="task-card-foot">
-          {jira && !jira.inScope && <span className="pill pill-warning">No longer assigned</span>}
+          {jira && !jira.inScope && <span className="pill pill-warning">{t("No longer assigned")}</span>}
           {latest ? (
             <span className="task-card-run" data-status={latest.status}>
               <StatusMark status={latest.status} />
-              {STATUS_LABEL[latest.status]}
+              {t(STATUS_LABEL[latest.status])}
             </span>
           ) : (
-            <span className="muted">Not started</span>
+            <span className="muted">{t("Not started")}</span>
           )}
           {view.costUsd > 0 && <span className="num muted">{formatCost(view)}</span>}
           {(task.priority === "urgent" || task.priority === "high") && (
             <span className={`pill ${task.priority === "urgent" ? "pill-negative" : "pill-warning"}`}>
-              {PRIORITY_LABEL[task.priority]}
+              {t(PRIORITY_LABEL[task.priority])}
             </span>
           )}
           {task.labels.map((label) => (
@@ -159,12 +160,12 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
             </span>
           ))}
           {isTeam(workspace) && task.assigneeId && (
-            <span className="task-label" title="Assignee">
+            <span className="task-label" title={t("Assignee")}>
               → {userName(task.assigneeId, workspace)}
             </span>
           )}
           {task.botId && (
-            <span className="task-label task-bot" title="Handed to a bot">
+            <span className="task-label task-bot" title={t("Handed to a bot")}>
               🤖 @{workspace?.bots.find((b) => b.id === task.botId)?.handle ?? "bot"}
             </span>
           )}
@@ -178,9 +179,9 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
 type Source = "all" | "jira" | "local";
 
 const SOURCES: readonly [Source, string][] = [
-  ["all", "All"],
-  ["jira", "Jira only"],
-  ["local", "Local only"],
+  ["all", msg("All")],
+  ["jira", msg("Jira only")],
+  ["local", msg("Local only")],
 ];
 
 export function BoardPage() {
@@ -232,7 +233,7 @@ export function BoardPage() {
     }
     void request({ type: "task_move", taskId, status }).then((ack) => {
       settle();
-      if (!ack.ok) setError(ack.error ?? "The task could not be moved.");
+      if (!ack.ok) setError(ack.error ?? t("The task could not be moved."));
     });
   };
 
@@ -240,43 +241,50 @@ export function BoardPage() {
     <div className="board-page">
       <div className="title-row">
         <div>
-          <h1>Board</h1>
+          <h1>{t("Board")}</h1>
           <p className="title-line">
             {tasks.length === 0
-              ? "Tasks for your agents: pick an engine and a folder, start it, review the result."
-              : `${tasks.filter((t) => t.task.status === "review").length} to review · ${tasks.filter((t) => t.task.status === "in_progress").length} in progress`}
+              ? t("Tasks for your agents: pick an engine and a folder, start it, review the result.")
+              : t("{review} to review · {progress} in progress", {
+                  review: tasks.filter((v) => v.task.status === "review").length,
+                  progress: tasks.filter((v) => v.task.status === "in_progress").length,
+                })}
           </p>
         </div>
         <div className="title-actions">
           <ScopeFilter workspace={workspace} scope={scope} onChange={setScope} />
           {hasJira && (
-            <div className="segmented" role="radiogroup" aria-label="Source">
+            <div className="segmented" role="radiogroup" aria-label={t("Source")}>
               {SOURCES.map(([value, text]) => (
                 <label key={value} className="segment">
                   <input type="radio" checked={source === value} onChange={() => setSource(value)} />
-                  {text}
+                  {t(text)}
                 </label>
               ))}
             </div>
           )}
-          <select aria-label="Project" value={project} onChange={(event) => setProject(event.target.value)}>
-            <option value="">All projects</option>
+          <select
+            aria-label={t("Project")}
+            value={project}
+            onChange={(event) => setProject(event.target.value)}
+          >
+            <option value="">{t("All projects")}</option>
             {(workspace?.projects ?? []).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
           </select>
-          <select aria-label="Label" value={label} onChange={(event) => setLabel(event.target.value)}>
-            <option value="">All labels</option>
+          <select aria-label={t("Label")} value={label} onChange={(event) => setLabel(event.target.value)}>
+            <option value="">{t("All labels")}</option>
             {labels.map((l) => (
               <option key={l} value={l}>
                 {l}
               </option>
             ))}
           </select>
-          <select aria-label="Engine" value={engine} onChange={(event) => setEngine(event.target.value)}>
-            <option value="">All engines</option>
+          <select aria-label={t("Engine")} value={engine} onChange={(event) => setEngine(event.target.value)}>
+            <option value="">{t("All engines")}</option>
             {(workspace?.engines ?? []).map((e) => (
               <option key={e.id} value={e.id}>
                 {e.label}
@@ -287,16 +295,18 @@ export function BoardPage() {
             <IconButton
               label={
                 jiraState === "syncing"
-                  ? "Syncing Jira…"
+                  ? t("Syncing Jira…")
                   : jiraState === "error"
-                    ? `Sync Jira (the last sync failed: ${workspace?.jira.error ?? "unknown error"})`
-                    : "Sync Jira"
+                    ? t("Sync Jira (the last sync failed: {error})", {
+                        error: workspace?.jira.error ?? t("unknown error"),
+                      })
+                    : t("Sync Jira")
               }
               className="jira-sync"
               disabled={jiraState === "syncing"}
               onClick={() =>
                 void request({ type: "jira_sync" }).then((ack) => {
-                  if (!ack.ok) setError(ack.error ?? "Jira could not sync.");
+                  if (!ack.ok) setError(ack.error ?? t("Jira could not sync."));
                 })
               }
             >
@@ -305,7 +315,7 @@ export function BoardPage() {
           )}
           {workspace?.team.me.role !== "viewer" && (
             <button type="button" className="button button-primary" onClick={() => editTask()}>
-              New task
+              {t("New task")}
             </button>
           )}
         </div>
@@ -323,7 +333,7 @@ export function BoardPage() {
             <section
               key={status}
               className="board-column"
-              aria-label={TASK_STATUS_LABEL[status]}
+              aria-label={t(TASK_STATUS_LABEL[status])}
               data-over={over === status || undefined}
               onDragOver={(event) => {
                 if (!event.dataTransfer.types.includes(TASK_TYPE)) return;
@@ -345,13 +355,13 @@ export function BoardPage() {
               }}
             >
               <header className="board-column-head">
-                <span>{TASK_STATUS_LABEL[status]}</span>
+                <span>{t(TASK_STATUS_LABEL[status])}</span>
                 <span className="num muted">{column.length}</span>
                 <button
                   type="button"
                   className="icon-button board-add"
-                  aria-label={`New task in ${TASK_STATUS_LABEL[status]}`}
-                  title={`New task in ${TASK_STATUS_LABEL[status]}`}
+                  aria-label={t("New task in {status}", { status: t(TASK_STATUS_LABEL[status]) })}
+                  title={t("New task in {status}", { status: t(TASK_STATUS_LABEL[status]) })}
                   onClick={() => editTask(undefined, status)}
                 >
                   <PlusIcon />

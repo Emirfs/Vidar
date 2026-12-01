@@ -15,6 +15,7 @@ import {
   type ThinkingEffort,
 } from "@cockpit/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { msg, t } from "./i18n.tsx";
 import {
   ArrowUpIcon,
   CloseIcon,
@@ -41,7 +42,11 @@ import { useRecorder } from "./voice.ts";
 export const LAST_CHAT_MODEL_KEY = "cockpit.lastChatModel";
 const APPROVALS_KEY = "cockpit.chatApprovals";
 const THINKING_KEY = "cockpit.chatThinking";
-const THINKING_LABEL: Record<ThinkingEffort, string> = { low: "Low", medium: "Medium", high: "High" };
+const THINKING_LABEL: Record<ThinkingEffort, string> = {
+  low: msg("Low"),
+  medium: msg("Medium"),
+  high: msg("High"),
+};
 
 /** The approval mode this device uses for new turns of chats and runs: YOLO until the user picks another. */
 export const rememberedApprovals = (): ApprovalMode =>
@@ -62,9 +67,9 @@ export function rememberThinking(level: ThinkingEffort | undefined): void {
 
 /** omp's approval modes, in omp's order from strictest. */
 const APPROVAL_MODES: { id: ApprovalMode; label: string; hint: string }[] = [
-  { id: "always-ask", label: "Always ask", hint: "Reads run; every change and command asks" },
-  { id: "write", label: "Write", hint: "File changes run; commands, devices and Jira ask" },
-  { id: "yolo", label: "YOLO", hint: "Everything runs without asking" },
+  { id: "always-ask", label: msg("Always ask"), hint: msg("Reads run; every change and command asks") },
+  { id: "write", label: msg("Write"), hint: msg("File changes run; commands, devices and Jira ask") },
+  { id: "yolo", label: "YOLO", hint: msg("Everything runs without asking") },
 ];
 
 interface ModelChoice {
@@ -73,11 +78,20 @@ interface ModelChoice {
 }
 
 /** A composer on screen, as the palette reaches it. */
-interface ComposerTarget {
+export interface ComposerTarget {
   insert(text: string, send: boolean): void;
 }
 /** Composers on screen, the one focused last first. */
 const composers: ComposerTarget[] = [];
+/** Each message box's text area, so files dropped on a pane find the box in it (`FileDrop.tsx`). */
+const byBox = new WeakMap<Element, ComposerTarget>();
+
+/** The message box in the pane that holds `element`, if that pane has one. */
+export function composerIn(element: Element): ComposerTarget | undefined {
+  const box = element.closest(".pane")?.querySelector("textarea[data-composer]");
+  return box ? byBox.get(box) : undefined;
+}
+
 /** A quick action asked for while no composer was on screen; the next one to appear takes it. */
 let waiting: { text: string; send: boolean } | undefined;
 
@@ -112,15 +126,15 @@ function QuickActionPicker({
 }) {
   return (
     <Picker
-      label="Insert quick action"
-      chip="Quick actions"
-      chipTitle="Insert a saved prompt (Settings › Workspace)"
+      label={t("Insert quick action")}
+      chip={t("Quick actions")}
+      chipTitle={t("Insert a saved prompt (Settings › Workspace)")}
       icon={<SparkIcon />}
-      placeholder="Search quick actions"
-      emptyMessage="No quick action matches. Add them in Settings › Workspace."
+      placeholder={t("Search quick actions")}
+      emptyMessage={t("No quick action matches. Add them in Settings › Workspace.")}
       options={(query) =>
         actions
-          .map((a) => ({ id: a.id, label: a.title, hint: a.text.slice(0, 60), group: "Quick actions" }))
+          .map((a) => ({ id: a.id, label: a.title, hint: a.text.slice(0, 60), group: t("Quick actions") }))
           .filter((o) => matchesQuery(`${o.label} ${o.hint}`, query))
       }
       onPick={({ id }) => {
@@ -136,11 +150,11 @@ function useAccountState() {
   const { workspace } = useStore();
   const now = new Date().toISOString();
   const accountStatus = (a: AccountView) =>
-    a.needsLogin ? "Needs login" : a.limitedUntil && a.limitedUntil > now ? "Rate-limited" : "";
+    a.needsLogin ? t("Needs login") : a.limitedUntil && a.limitedUntil > now ? t("Rate-limited") : "";
   const held = (provider: string) => {
     const list = workspace?.accounts.filter((a) => a.provider === provider) ?? [];
-    if (list.length && list.every((a) => a.needsLogin)) return "Needs login";
-    return list.length && list.every(accountStatus) ? "Rate-limited" : "";
+    if (list.length && list.every((a) => a.needsLogin)) return t("Needs login");
+    return list.length && list.every(accountStatus) ? t("Rate-limited") : "";
   };
   const providerName = (id: string) => workspace?.providers.find((p) => p.id === id)?.name ?? id;
   return { accountStatus, held, providerName };
@@ -163,16 +177,16 @@ function ModelPicker({
   const providers = [...new Set(models.map((m) => m.provider))];
   return (
     <Picker
-      label="Model"
-      chip={current?.name ?? (model ? `${model} (unavailable)` : "Choose a model")}
+      label={t("Model")}
+      chip={current?.name ?? (model ? t("{model} (unavailable)", { model }) : t("Choose a model"))}
       chipTitle={current ? `${providerName(current.provider)} · ${current.name}` : undefined}
-      placeholder="Search models and providers"
-      emptyMessage="Add a model account to choose a model."
+      placeholder={t("Search models and providers")}
+      emptyMessage={t("Add a model account to choose a model.")}
       current={model}
       options={(query) => {
         const list: PickerOption[] = [];
         if (model && !current && matchesQuery(model, query))
-          list.push({ id: model, label: model, group: "Chosen", hint: "Unavailable", disabled: true });
+          list.push({ id: model, label: model, group: t("Chosen"), hint: t("Unavailable"), disabled: true });
         const lastModel = models.find((m) => m.ref === last && m.ref !== model);
         if (lastModel && matchesQuery(`${lastModel.name} ${providerName(lastModel.provider)}`, query))
           list.push({
@@ -180,7 +194,7 @@ function ModelPicker({
             value: lastModel.ref,
             label: lastModel.name,
             hint: providerName(lastModel.provider),
-            group: "Last used",
+            group: t("Last used"),
           });
         for (const id of providers) {
           const hint = held(id);
@@ -214,17 +228,27 @@ function AccountPicker({
   if (!provider) return null;
   return (
     <Picker
-      label="Account"
+      label={t("Account")}
       showLabel
-      chip={account ? account.label : accountId ? "Unavailable" : "Automatic"}
-      placeholder="Search accounts"
+      chip={account ? account.label : accountId ? t("Unavailable") : t("Automatic")}
+      placeholder={t("Search accounts")}
       current={accountId}
       options={(query) => {
         const list: PickerOption[] = [
-          { id: "", label: "Automatic", hint: "Use provider rotation", group: "Account selection" },
+          {
+            id: "",
+            label: t("Automatic"),
+            hint: t("Use provider rotation"),
+            group: t("Account selection"),
+          },
         ];
         if (accountId && !account)
-          list.push({ id: accountId, label: "Unavailable account", group: "Chosen", disabled: true });
+          list.push({
+            id: accountId,
+            label: t("Unavailable account"),
+            group: t("Chosen"),
+            disabled: true,
+          });
         for (const a of accounts)
           list.push({
             id: a.id,
@@ -258,30 +282,37 @@ export function ControlPickers({
     <>
       {levels.length > 0 && (
         <Picker
-          label="Thinking"
+          label={t("Thinking")}
           showLabel
-          chip={thinking ? THINKING_LABEL[thinking] : "Auto"}
-          placeholder="Search thinking levels"
+          chip={thinking ? t(THINKING_LABEL[thinking]) : t("Auto")}
+          placeholder={t("Search thinking levels")}
           current={thinking ?? ""}
           options={(query) =>
             [
-              { id: "", label: "Auto", hint: "The model's default", group: "Thinking" },
-              ...levels.map((level) => ({ id: level, label: THINKING_LABEL[level], group: "Thinking" })),
+              { id: "", label: t("Auto"), hint: t("The model's default"), group: t("Thinking") },
+              ...levels.map((level) => ({
+                id: level,
+                label: t(THINKING_LABEL[level]),
+                group: t("Thinking"),
+              })),
             ].filter((o) => matchesQuery(o.label, query))
           }
           onPick={({ id }) => onThinking(levels.find((level) => level === id))}
         />
       )}
       <Picker
-        label="Approvals"
+        label={t("Approvals")}
         showLabel
-        chip={APPROVAL_MODES.find((m) => m.id === approvals)?.label ?? approvals}
-        placeholder="Search approval modes"
+        chip={t(APPROVAL_MODES.find((m) => m.id === approvals)?.label ?? approvals)}
+        placeholder={t("Search approval modes")}
         current={approvals}
         options={(query) =>
-          APPROVAL_MODES.map((m) => ({ ...m, group: "Approvals" })).filter((o) =>
-            matchesQuery(`${o.label} ${o.hint}`, query),
-          )
+          APPROVAL_MODES.map((m) => ({
+            id: m.id,
+            label: t(m.label),
+            hint: t(m.hint),
+            group: t("Approvals"),
+          })).filter((o) => matchesQuery(`${o.label} ${o.hint}`, query))
         }
         onPick={({ id }) => onApprovals(ApprovalMode.parse(id))}
       />
@@ -318,30 +349,32 @@ function ProfilePicker({
   const known = profiles.some((p) => p.name === profile);
   return (
     <Picker
-      label="Profile"
+      label={t("Profile")}
       showLabel
-      chip={profile === undefined ? "None" : known ? profile : `${profile} (not in this folder)`}
-      chipTitle="An agent profile: its instructions, model, tools and limits for this conversation"
-      placeholder="Search profiles"
-      emptyMessage={problem ?? "No profile matches."}
+      chip={
+        profile === undefined ? t("None") : known ? profile : t("{profile} (not in this folder)", { profile })
+      }
+      chipTitle={t("An agent profile: its instructions, model, tools and limits for this conversation")}
+      placeholder={t("Search profiles")}
+      emptyMessage={problem ?? t("No profile matches.")}
       current={profile === undefined ? "none" : `profile:${profile}`}
       options={(query) => {
         // Every id is prefixed, so no profile name can be taken for another option.
         const list: PickerOption[] = [
-          { id: "none", label: "None", hint: "The agent as it is", group: "Profiles" },
+          { id: "none", label: t("None"), hint: t("The agent as it is"), group: t("Profiles") },
           ...profiles.map((p) => ({
             id: `profile:${p.name}`,
             label: p.name,
-            hint: p.description ?? (p.source === "project" ? "This folder's" : "Yours"),
-            group: "Profiles",
+            hint: p.description ?? (p.source === "project" ? t("This folder's") : t("Yours")),
+            group: t("Profiles"),
           })),
         ];
         if (profile !== undefined && !known)
           list.push({
             id: `profile:${profile}`,
             label: profile,
-            hint: "Not in this folder",
-            group: "Chosen",
+            hint: t("Not in this folder"),
+            group: t("Chosen"),
             disabled: true,
           });
         for (const p of listed?.problems ?? [])
@@ -349,16 +382,16 @@ function ProfilePicker({
             id: `problem:${p.path}`,
             label: p.path.split(/[\\/]/).at(-1) ?? p.path,
             hint: p.error,
-            group: "Files with problems",
+            group: t("Files with problems"),
             disabled: true,
           });
         const shown = list.filter((o) => matchesQuery(`${o.label} ${o.hint ?? ""}`, query));
         if (owner)
           shown.push({
             id: MANAGE,
-            label: "Manage profiles…",
-            hint: "Settings › Workspace",
-            group: "Settings",
+            label: t("Manage profiles…"),
+            hint: t("Settings › Workspace"),
+            group: t("Settings"),
           });
         return shown;
       }}
@@ -527,6 +560,7 @@ export function Composer({
   useEffect(() => {
     const self = target.current;
     composers.push(self);
+    if (textRef.current) byBox.set(textRef.current, self);
     if (waiting) {
       self.insert(waiting.text, waiting.send);
       waiting = undefined;
@@ -593,22 +627,22 @@ export function Composer({
       }}
     >
       {queue && queue.items.length > 0 && (
-        <ul className="composer-queue" aria-label="Waiting for the agent">
+        <ul className="composer-queue" aria-label={t("Waiting for the agent")}>
           {queue.items.map((item) => (
             <li key={item.id} className="composer-queue-item">
               <span
                 className="composer-queue-mode muted"
                 title={
                   item.mode === "steer"
-                    ? "Reaches the agent once its running tool call finishes"
-                    : "Starts the next turn once this one ends"
+                    ? t("Reaches the agent once its running tool call finishes")
+                    : t("Starts the next turn once this one ends")
                 }
               >
-                {item.mode === "steer" ? "Steer" : "Follow-up"}
+                {item.mode === "steer" ? t("Steer") : t("Follow-up")}
               </span>
               <span className="composer-queue-text">{item.text}</span>
               <IconButton
-                label="Remove from the queue"
+                label={t("Remove from the queue")}
                 tipSide="above"
                 disabled={unqueue.busy}
                 onClick={() => void unqueue.trigger(queue.drop(item.id))}
@@ -624,7 +658,8 @@ export function Composer({
         value={text}
         rows={1}
         placeholder={placeholder}
-        aria-label="Message"
+        aria-label={t("Message")}
+        data-composer=""
         onChange={(event) => setText(event.target.value)}
         onFocus={() => {
           // The palette's quick actions go to the message box used last.
@@ -641,21 +676,23 @@ export function Composer({
       {modes}
       {confirmClear && (
         <div className="composer-confirm" role="alert">
-          <span>Clear what the agent remembers of this conversation? The messages stay on screen.</span>
+          <span>
+            {t("Clear what the agent remembers of this conversation? The messages stay on screen.")}
+          </span>
           <button
             type="button"
             className="button button-primary button-small"
             disabled={command.busy}
             onClick={() => runCommand("clear", true)}
           >
-            Clear
+            {t("Clear")}
           </button>
           <button
             type="button"
             className="button button-secondary button-small"
             onClick={() => setConfirmClear(false)}
           >
-            Cancel
+            {t("Cancel")}
           </button>
         </div>
       )}
@@ -664,14 +701,16 @@ export function Composer({
           {leading}
           {hasOptions && (
             <Popover
-              label="Conversation options"
-              title="Account, thinking, approvals and profile"
+              label={t("Conversation options")}
+              title={t("Account, thinking, approvals and profile")}
               className="composer-options-button"
               panelClassName="composer-options"
               trigger={
                 <>
                   <SlidersIcon />
-                  {withControls && <span>{APPROVAL_MODES.find((m) => m.id === approvals)?.label}</span>}
+                  {withControls && (
+                    <span>{t(APPROVAL_MODES.find((m) => m.id === approvals)?.label ?? approvals)}</span>
+                  )}
                 </>
               }
             >
@@ -709,12 +748,12 @@ export function Composer({
           )}
           {commands && (
             <fieldset className="composer-commands">
-              <legend className="visually-hidden">Conversation commands</legend>
+              <legend className="visually-hidden">{t("Conversation commands")}</legend>
               <IconButton
                 label={
                   command.busy && !confirmClear
-                    ? "Summarising the conversation…"
-                    : "Compact: summarise the conversation to free context (/compact)"
+                    ? t("Summarising the conversation…")
+                    : t("Compact: summarise the conversation to free context (/compact)")
                 }
                 tipSide="above"
                 disabled={busy || command.busy}
@@ -723,7 +762,7 @@ export function Composer({
                 <CompactIcon />
               </IconButton>
               <IconButton
-                label="Clear: the agent starts fresh, the messages stay visible (/clear)"
+                label={t("Clear: the agent starts fresh, the messages stay visible (/clear)")}
                 tipSide="above"
                 disabled={busy || command.busy}
                 pressed={confirmClear}
@@ -732,7 +771,7 @@ export function Composer({
                 <EraserIcon />
               </IconButton>
               <IconButton
-                label="New conversation in this folder, with this model (/new)"
+                label={t("New conversation in this folder, with this model (/new)")}
                 tipSide="above"
                 onClick={() => runCommand("new", false)}
               >
@@ -749,12 +788,12 @@ export function Composer({
           {(recorder.state !== "idle" || busy) && (
             <span className="chat-composer-hint muted">
               {recorder.state === "recording"
-                ? "Listening… press the square to stop"
+                ? t("Listening… press the square to stop")
                 : recorder.state === "transcribing"
-                  ? "Turning speech into text on this computer…"
+                  ? t("Turning speech into text on this computer…")
                   : queue
-                    ? "Enter steers · Alt+Enter waits for the turn"
-                    : "You can send once the turn is over"}
+                    ? t("Enter steers · Alt+Enter waits for the turn")
+                    : t("You can send once the turn is over")}
             </span>
           )}
         </div>
@@ -769,7 +808,7 @@ export function Composer({
           )}
           {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
           <IconButton
-            label={recorder.state === "recording" ? "Stop recording" : "Speak instead of typing"}
+            label={recorder.state === "recording" ? t("Stop recording") : t("Speak instead of typing")}
             tipSide="above"
             className={recorder.state === "recording" ? "mic-button mic-recording" : "mic-button"}
             pressed={recorder.state === "recording"}
@@ -781,13 +820,13 @@ export function Composer({
             {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
           </IconButton>
           {onCall && (
-            <IconButton label="Call: talk with the agent" tipSide="above" onClick={onCall}>
+            <IconButton label={t("Call: talk with the agent")} tipSide="above" onClick={onCall}>
               <PhoneIcon />
             </IconButton>
           )}
           {busy && stop && (
             <IconButton
-              label="Stop the agent's turn"
+              label={t("Stop the agent's turn")}
               tipSide="above"
               className="stop-button"
               disabled={halt.busy}
@@ -804,11 +843,11 @@ export function Composer({
               type="submit"
               className="send-button"
               disabled={!canSend}
-              aria-label={busy && queue ? "Steer" : "Send"}
+              aria-label={busy && queue ? t("Steer") : t("Send")}
               title={
                 busy && queue
-                  ? "Steer (Enter) · Alt+Enter queues a follow-up"
-                  : "Send (Enter) · Shift+Enter for a new line"
+                  ? t("Steer (Enter) · Alt+Enter queues a follow-up")
+                  : t("Send (Enter) · Shift+Enter for a new line")
               }
             >
               <ArrowUpIcon />

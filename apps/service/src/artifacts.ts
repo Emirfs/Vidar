@@ -57,9 +57,11 @@ export class ArtifactPreviews {
 
   /**
    * The response for a preview address, or undefined when the path is not one. `frameAncestors` names
-   * the pages that may show it: the app's own origins.
+   * the pages that may show it: the app's own origins. `bridge`, when given, is the preview pane's bridge
+   * script (ADR 0026, phase 4), put inline at the top of the page: the page stays sandboxed as always, and
+   * the bridge talks to the pane from its opaque origin.
    */
-  serve(pathname: string, frameAncestors: string): Response | undefined {
+  serve(pathname: string, frameAncestors: string, bridge?: string): Response | undefined {
     if (!pathname.startsWith(ARTIFACT_PATH)) return undefined;
     const token = pathname.slice(ARTIFACT_PATH.length);
     const page = TOKEN.test(token) ? this.#pages.get(token) : undefined;
@@ -68,7 +70,8 @@ export class ArtifactPreviews {
         status: 404,
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
       });
-    return new Response(page, {
+    const body = bridge === undefined ? page : inlineScript(page, bridge);
+    return new Response(body, {
       headers: {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
@@ -79,6 +82,17 @@ export class ArtifactPreviews {
       },
     });
   }
+}
+
+/** Puts a script inline at the top of a page's `<head>` (or first, when it has none). */
+export function inlineScript(page: string, script: string): string {
+  // Nothing in the script may close its element early.
+  const tag = `<script>${script.replaceAll("</", "<\\/")}</script>`;
+  const head = /<head(\s[^>]*)?>/i.exec(page);
+  if (head) return page.slice(0, head.index + head[0].length) + tag + page.slice(head.index + head[0].length);
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(page);
+  if (doctype) return doctype[0] + tag + page.slice(doctype[0].length);
+  return tag + page;
 }
 
 /** One stored `artifact` event and the conversation it belongs to. */

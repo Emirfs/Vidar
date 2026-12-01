@@ -24,34 +24,35 @@ import type {
 } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import { DeviceAgentPanel } from "./DeviceAgentPanel.tsx";
+import { locale, msg, t } from "./i18n.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
 const BOARD_TITLES: Record<BoardKind, string> = {
-  lg: "LG wired",
-  mhi: "MHI VRF",
-  toshiba: "Toshiba VRF",
-  rf: "RF (Si4463)",
-  arm: "Arm and camera",
+  lg: msg("LG wired"),
+  mhi: msg("MHI VRF"),
+  toshiba: msg("Toshiba VRF"),
+  rf: msg("RF (Si4463)"),
+  arm: msg("Arm and camera"),
 };
 const KIND_TITLES: Record<FirmwareKind, string> = {
-  esp: "ESP firmware",
-  stm: "STM app",
-  "stm-boot": "STM bootloader",
+  esp: msg("ESP firmware"),
+  stm: msg("STM app"),
+  "stm-boot": msg("STM bootloader"),
 };
 /** ESP-IDF's `esp_reset_reason_t`, the reasons a board reports most. */
 const IDF_RESET: Record<number, string> = {
-  1: "power on",
-  2: "reset pin",
-  3: "software restart",
-  4: "crash",
-  5: "interrupt watchdog",
-  6: "task watchdog",
-  7: "watchdog",
-  8: "deep sleep",
-  9: "brownout",
-  11: "USB",
+  1: msg("power on"),
+  2: msg("reset pin"),
+  3: msg("software restart"),
+  4: msg("crash"),
+  5: msg("interrupt watchdog"),
+  6: msg("task watchdog"),
+  7: msg("watchdog"),
+  8: msg("deep sleep"),
+  9: msg("brownout"),
+  11: msg("USB"),
 };
 const RESOLUTIONS = ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA"] as const;
 
@@ -85,10 +86,12 @@ function Reply({
 
 function duration(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return `${Math.round(ms / 1000)} s`;
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1) return t("{n} s", { n: Math.round(ms / 1000) });
+  if (minutes < 60) return t("{n} min", { n: minutes });
   const hours = Math.floor(minutes / 60);
-  return hours < 48 ? `${hours} h ${minutes % 60} min` : `${Math.floor(hours / 24)} days`;
+  return hours < 48
+    ? t("{hours} h {minutes} min", { hours, minutes: minutes % 60 })
+    : t("{n} days", { n: Math.floor(hours / 24) });
 }
 
 const shown = (value: unknown): string =>
@@ -127,35 +130,46 @@ function Overview({ device }: { device: DeviceSummary }) {
   const esp = status?.esp ?? {};
   const ota = (typeof esp.ota === "object" && esp.ota !== null ? esp.ota : {}) as Record<string, unknown>;
   const facts: [string, string][] = [
-    ["Firmware", shown(info?.firmware)],
-    ["Wi-Fi", info?.ssid ? `${info.ssid}${info.rssi !== undefined ? ` (${info.rssi} dBm)` : ""}` : "—"],
-    ["Address", shown(info?.ip)],
-    ["Up for", info?.uptimeMs === undefined ? "—" : duration(info.uptimeMs)],
-    ["Boots", shown(info?.bootCount)],
+    [t("Firmware"), shown(info?.firmware)],
+    [t("Wi-Fi"), info?.ssid ? `${info.ssid}${info.rssi !== undefined ? ` (${info.rssi} dBm)` : ""}` : "—"],
+    [t("Address"), shown(info?.ip)],
+    [t("Up for"), info?.uptimeMs === undefined ? "—" : duration(info.uptimeMs)],
+    [t("Boots"), shown(info?.bootCount)],
     [
-      "Last reset",
+      t("Last reset"),
       info?.idfReset === undefined
         ? "—"
-        : `${IDF_RESET[info.idfReset] ?? `reason ${info.idfReset}`} (ROM ${shown(info.romReset)})`,
+        : `${
+            IDF_RESET[info.idfReset] === undefined
+              ? t("reason {n}", { n: info.idfReset })
+              : t(IDF_RESET[info.idfReset] as string)
+          } (ROM ${shown(info.romReset)})`,
     ],
-    ["USB", info?.usbHost === undefined ? "—" : info.usbHost ? "a computer is connected" : "no computer"],
     [
-      "Update",
+      t("USB"),
+      info?.usbHost === undefined ? "—" : info.usbHost ? t("a computer is connected") : t("no computer"),
+    ],
+    [
+      t("Update"),
       info?.rolledBack
-        ? `rolled back from ${info.rolledBack}`
+        ? t("rolled back from {version}", { version: info.rolledBack })
         : info?.pendingVerify
-          ? "new image not confirmed yet"
-          : "confirmed",
+          ? t("new image not confirmed yet")
+          : t("confirmed"),
     ],
   ];
   if (status) {
-    facts.push(["Cloud link", esp.cloud === true ? "connected" : shown(esp.cloud)]);
-    facts.push(["OTA slot", shown(ota.running)]);
+    facts.push([t("Cloud link"), esp.cloud === true ? t("connected") : shown(esp.cloud)]);
+    facts.push([t("OTA slot"), shown(ota.running)]);
     // null: the ESP asked the STM32 and got no answer.
     if (esp.rf_tx_enabled !== undefined)
       facts.push([
-        "Radio transmit",
-        esp.rf_tx_enabled === null ? "unknown (STM32 silent)" : esp.rf_tx_enabled ? "allowed" : "off",
+        t("Radio transmit"),
+        esp.rf_tx_enabled === null
+          ? t("unknown (STM32 silent)")
+          : esp.rf_tx_enabled
+            ? t("allowed")
+            : t("off"),
       ]);
   }
   const stm = status?.stm;
@@ -168,25 +182,25 @@ function Overview({ device }: { device: DeviceSummary }) {
           disabled={refresh.busy}
           onClick={() => void refresh.trigger()}
         >
-          {refresh.busy ? "Reading…" : "Read status"}
+          {refresh.busy ? t("Reading…") : t("Read status")}
         </button>
         <label className="esp-inline-field">
-          <span className="field-label">Board</span>
+          <span className="field-label">{t("Board type")}</span>
           <select
             value={info?.board ?? ""}
             disabled={setBoard.busy}
             onChange={(event) => void setBoard.trigger((event.target.value || null) as BoardKind | null)}
           >
-            <option value="">Not set</option>
+            <option value="">{t("Not set")}</option>
             {(Object.keys(BOARD_TITLES) as BoardKind[]).map((kind) => (
               <option key={kind} value={kind}>
-                {BOARD_TITLES[kind]}
+                {t(BOARD_TITLES[kind])}
               </option>
             ))}
           </select>
         </label>
         <span className="muted esp-meta">
-          {status ? `Status read ${timeAgo(status.at, now)}` : "No status read yet"}
+          {status ? t("Status read {time}", { time: timeAgo(status.at, now) }) : t("No status read yet")}
         </span>
         <ErrorLine error={refresh.error ?? setBoard.error} />
       </div>
@@ -213,8 +227,10 @@ function Overview({ device }: { device: DeviceSummary }) {
           </dl>
         </>
       )}
-      {status?.stmError && <p className="muted esp-meta">The STM32 did not answer: {status.stmError}</p>}
-      {status && <Reply title="ESP STATUS reply" reply={status.esp} open={false} />}
+      {status?.stmError && (
+        <p className="muted esp-meta">{t("The STM32 did not answer: {error}", { error: status.stmError })}</p>
+      )}
+      {status && <Reply title={t("ESP STATUS reply")} reply={status.esp} open={false} />}
     </div>
   );
 }
@@ -236,10 +252,10 @@ function CommandBox({ device }: { device: DeviceSummary }) {
   const hint = !typed
     ? undefined
     : !isAllowedCommand(typed)
-      ? "The firmware does not take this command."
+      ? t("The firmware does not take this command.")
       : isReadOnlyCommand(typed)
-        ? "Only reads."
-        : "Changes the board.";
+        ? t("Only reads.")
+        : t("Changes the board.");
   /** Puts the command in the box up to its first placeholder, ready to complete. */
   const pick = (command: CatalogCommand) => {
     const cut = command.syntax.search(/ [<[]/);
@@ -256,7 +272,7 @@ function CommandBox({ device }: { device: DeviceSummary }) {
       >
         <input
           className="mono"
-          aria-label="Command"
+          aria-label={t("Command")}
           list={`esp-commands-${device.id}`}
           placeholder="STATUS, GPIO READ 5, STM BUS STATUS…"
           spellCheck={false}
@@ -275,7 +291,7 @@ function CommandBox({ device }: { device: DeviceSummary }) {
           className="button button-primary button-small"
           disabled={!line.trim() || send.busy}
         >
-          {send.busy ? "Sending…" : "Send"}
+          {send.busy ? t("Sending…") : t("Send")}
         </button>
       </form>
       {hint && <p className="field-hint">{hint}</p>}
@@ -284,15 +300,15 @@ function CommandBox({ device }: { device: DeviceSummary }) {
         <Reply key={entry.at} title={entry.cmd} reply={entry.reply} open={index === 0} />
       ))}
       <details className="esp-reply" open={history.length === 0}>
-        <summary>Commands of this board ({commands.length})</summary>
-        <ul className="esp-catalog" aria-label="Commands of this board">
+        <summary>{t("Commands of this board ({count})", { count: commands.length })}</summary>
+        <ul className="esp-catalog" aria-label={t("Commands of this board")}>
           {commands.map((command) => (
             <li key={command.syntax}>
               <button type="button" className="esp-catalog-item" onClick={() => pick(command)}>
                 <span className="mono">{command.syntax}</span>
                 <span className="muted">{command.summary}</span>
                 <span className="esp-badge" data-change={!command.reads || undefined}>
-                  {command.reads ? "read" : "change"}
+                  {command.reads ? t("read") : t("change")}
                 </span>
               </button>
             </li>
@@ -319,8 +335,9 @@ function DisplayForm({ device }: { device: DeviceSummary }) {
       }}
     >
       <p className="field-hint">
-        Rows 2-7 of the 128×64 OLED for whoever is at the board; rows 0-1 are its own header. 21 characters a
-        row, Turkish letters are folded to ASCII.
+        {t(
+          "Rows 2-7 of the 128×64 OLED for whoever is at the board; rows 0-1 are its own header. 21 characters a row, Turkish letters are folded to ASCII.",
+        )}
       </p>
       <div className="esp-oled">
         {lines.map((text, index) => (
@@ -328,7 +345,7 @@ function DisplayForm({ device }: { device: DeviceSummary }) {
             // biome-ignore lint/suspicious/noArrayIndexKey: the rows are fixed
             key={index}
             className="mono"
-            aria-label={`Row ${index + 2}`}
+            aria-label={t("Row {n}", { n: index + 2 })}
             maxLength={21}
             value={text}
             onChange={(event) =>
@@ -340,14 +357,14 @@ function DisplayForm({ device }: { device: DeviceSummary }) {
       <div className="row-actions">
         <label className="checkbox">
           <input type="checkbox" checked={clear} onChange={(event) => setClear(event.target.checked)} />
-          Clear the rows below
+          {t("Clear the rows below")}
         </label>
         <button
           type="submit"
           className="button button-primary button-small"
           disabled={last < 0 || display.busy}
         >
-          {display.busy ? "Showing…" : "Show"}
+          {display.busy ? t("Showing…") : t("Show")}
         </button>
         <ErrorLine error={display.error} />
       </div>
@@ -370,7 +387,7 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
           disabled={wifi.busy}
           onClick={() => void wifi.trigger({ type: "wifi", op: "list" })}
         >
-          Saved networks
+          {t("Saved networks")}
         </button>
         <button
           type="button"
@@ -378,7 +395,7 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
           disabled={wifi.busy}
           onClick={() => void wifi.trigger({ type: "wifi", op: "scan" })}
         >
-          {wifi.busy ? "Asking…" : "Scan"}
+          {wifi.busy ? t("Asking…") : t("Scan")}
         </button>
         <button
           type="button"
@@ -386,26 +403,26 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
           disabled={wifi.busy}
           onClick={() => void wifi.trigger({ type: "wifi", op: "ap" })}
         >
-          Setup portal password
+          {t("Setup portal password")}
         </button>
         <ErrorLine error={wifi.error} />
       </div>
       {reply && (
         <dl className="esp-facts">
           <div className="esp-fact">
-            <dt>Connected to</dt>
+            <dt>{t("Connected to")}</dt>
             <dd>
               {shown(reply.current)}{" "}
               {typeof reply.rssi === "number" && reply.rssi !== 0 ? `(${reply.rssi} dBm)` : ""}
             </dd>
           </div>
           <div className="esp-fact">
-            <dt>Preferred</dt>
+            <dt>{t("Preferred")}</dt>
             <dd>{shown(reply.preferred)}</dd>
           </div>
           {typeof reply.ap_ssid === "string" && (
             <div className="esp-fact">
-              <dt>Setup portal</dt>
+              <dt>{t("Setup portal")}</dt>
               <dd className="mono">
                 {reply.ap_ssid} · {shown(reply.ap_pass)}
               </dd>
@@ -414,7 +431,7 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
         </dl>
       )}
       {saved.length > 0 && (
-        <ul className="esp-events" aria-label="Saved networks">
+        <ul className="esp-events" aria-label={t("Saved networks")}>
           {saved.map((ssid) => (
             <li key={ssid}>
               <span>{ssid}</span>
@@ -424,17 +441,17 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
                 disabled={wifi.busy || ssid === reply?.current}
                 onClick={() => void wifi.trigger({ type: "wifi", op: "use", ssid })}
               >
-                {ssid === reply?.current ? "In use" : "Use this one"}
+                {ssid === reply?.current ? t("In use") : t("Use this one")}
               </button>
             </li>
           ))}
         </ul>
       )}
       {visible.length > 0 && (
-        <ul className="esp-events" aria-label="Visible networks">
+        <ul className="esp-events" aria-label={t("Visible networks")}>
           {visible.map((network) => (
             <li key={`${network.ssid}-${network.rssi}`}>
-              <span>{network.ssid || "(hidden)"}</span>
+              <span>{network.ssid || t("(hidden)")}</span>
               <span className="muted">{network.rssi} dBm</span>
             </li>
           ))}
@@ -451,16 +468,16 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
         }}
       >
         <label className="field">
-          <span className="field-label">Save a network</span>
+          <span className="field-label">{t("Save a network")}</span>
           <input
             value={form.ssid}
-            placeholder="Network name"
+            placeholder={t("Network name")}
             maxLength={32}
             onChange={(event) => setForm((now) => ({ ...now, ssid: event.target.value }))}
           />
         </label>
         <label className="field">
-          <span className="field-label">Password (8-63, empty for open)</span>
+          <span className="field-label">{t("Password (8-63, empty for open)")}</span>
           <span className="esp-command">
             <input
               type="password"
@@ -474,14 +491,15 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
               className="button button-secondary button-small"
               disabled={!form.ssid.trim()}
             >
-              Save
+              {t("Save")}
             </button>
           </span>
         </label>
       </form>
       <p className="field-hint">
-        A saved network's password goes to the board inside its encrypted envelope and never comes back.
-        Switching keeps the other saved networks as fallbacks.
+        {t(
+          "A saved network's password goes to the board inside its encrypted envelope and never comes back. Switching keeps the other saved networks as fallbacks.",
+        )}
       </p>
     </div>
   );
@@ -502,7 +520,7 @@ function CameraPanel({ device }: { device: DeviceSummary }) {
     <div className="esp-detail-section">
       <div className="row-actions">
         <label className="esp-inline-field">
-          <span className="field-label">Size</span>
+          <span className="field-label">{t("Size")}</span>
           <select
             value={options.resolution}
             onChange={(event) =>
@@ -518,7 +536,7 @@ function CameraPanel({ device }: { device: DeviceSummary }) {
           </select>
         </label>
         <label className="esp-inline-field">
-          <span className="field-label">Quality (4 best – 63)</span>
+          <span className="field-label">{t("Quality (4 best – 63)")}</span>
           <input
             type="number"
             min={4}
@@ -533,15 +551,20 @@ function CameraPanel({ device }: { device: DeviceSummary }) {
           disabled={snap.busy}
           onClick={() => void snap.trigger()}
         >
-          {snap.busy ? "Taking…" : "Take a photo"}
+          {snap.busy ? t("Taking…") : t("Take a photo")}
         </button>
         <ErrorLine error={snap.error} />
       </div>
       {photo && (
         <figure className="esp-photo">
-          <img src={photo.dataUrl} alt={`From ${device.label}`} width={photo.width} height={photo.height} />
+          <img
+            src={photo.dataUrl}
+            alt={t("Photo from {name}", { name: device.label })}
+            width={photo.width}
+            height={photo.height}
+          />
           <figcaption className="muted esp-meta">
-            {photo.width}×{photo.height} · {Math.round(photo.size / 1024)} KB · saved to{" "}
+            {photo.width}×{photo.height} · {Math.round(photo.size / 1024)} KB · {t("saved to")}{" "}
             <span className="mono">{photo.path}</span>
           </figcaption>
         </figure>
@@ -584,14 +607,14 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
           disabled={read.busy}
           onClick={() => void read.trigger()}
         >
-          {read.busy ? "Reading…" : "Read the arm"}
+          {read.busy ? t("Reading…") : t("Read the arm")}
         </button>
         <button
           type="button"
           className="button button-primary button-small esp-stop"
           onClick={() => void arm.trigger({ type: "arm", op: "stop" })}
         >
-          Stop
+          {t("Stop")}
         </button>
         <button
           type="button"
@@ -599,7 +622,7 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
           disabled={arm.busy}
           onClick={() => send({ type: "arm", op: "torque", on: true })}
         >
-          Torque on
+          {t("Torque on")}
         </button>
         <button
           type="button"
@@ -607,7 +630,7 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
           disabled={arm.busy}
           onClick={() => send({ type: "arm", op: "torque", on: false })}
         >
-          Torque off (arm goes limp)
+          {t("Torque off (arm goes limp)")}
         </button>
         <button
           type="button"
@@ -615,7 +638,7 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
           disabled={arm.busy}
           onClick={() => void arm.trigger({ type: "arm", op: "scan", from: 1, to: 20 })}
         >
-          Scan servos 1-20
+          {t("Scan servos 1-20")}
         </button>
         <ErrorLine error={read.error ?? arm.error} />
       </div>
@@ -638,7 +661,7 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
               key={index}
               className="esp-inline-field"
             >
-              <span className="field-label">Joint {index}</span>
+              <span className="field-label">{t("Joint {n}", { n: index })}</span>
               <input
                 type="number"
                 step="0.1"
@@ -650,7 +673,7 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
             </label>
           ))}
           <label className="esp-inline-field">
-            <span className="field-label">Speed °/s</span>
+            <span className="field-label">{t("Speed °/s")}</span>
             <input
               type="number"
               min={1}
@@ -660,12 +683,12 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
             />
           </label>
           <button type="submit" className="button button-primary button-small" disabled={arm.busy}>
-            Move
+            {t("Move arm")}
           </button>
         </form>
       )}
       {Object.keys(poses).length > 0 && (
-        <ul className="esp-events" aria-label="Saved poses">
+        <ul className="esp-events" aria-label={t("Saved poses")}>
           {Object.entries(poses).map(([name, deg]) => (
             <li key={name}>
               <span>
@@ -678,7 +701,7 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
                   disabled={arm.busy}
                   onClick={() => send({ type: "arm", op: "move", pose: name })}
                 >
-                  Go
+                  {t("Go")}
                 </button>
                 <button
                   type="button"
@@ -686,7 +709,7 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
                   disabled={arm.busy}
                   onClick={() => send({ type: "arm", op: "pose_del", name })}
                 >
-                  Delete
+                  {t("Delete")}
                 </button>
               </span>
             </li>
@@ -702,19 +725,19 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
           }}
         >
           <input
-            aria-label="Pose name"
-            placeholder="Save the current angles as… (a-z 0-9 _ -)"
+            aria-label={t("Pose name")}
+            placeholder={t("Save the current angles as… (a-z 0-9 _ -)")}
             maxLength={15}
             value={poseName}
             onChange={(event) => setPoseName(event.target.value)}
           />
           <button type="submit" className="button button-secondary button-small" disabled={!poseName.trim()}>
-            Save pose
+            {t("Save pose")}
           </button>
         </form>
       )}
-      <Reply title="Arm" reply={status} />
-      <Reply title="Last answer" reply={arm.reply} />
+      <Reply title={t("Arm")} reply={status} />
+      <Reply title={t("Last answer")} reply={arm.reply} />
     </div>
   );
 }
@@ -749,10 +772,10 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
   return (
     <div className="esp-detail-section">
       {job && (
-        <section className="esp-job" data-state={job.state} aria-label="Firmware update">
+        <section className="esp-job" data-state={job.state} aria-label={t("Firmware update")}>
           <div className="row-actions">
             <strong>
-              {KIND_TITLES[job.kind]} {job.version}
+              {t(KIND_TITLES[job.kind])} {job.version}
             </strong>
             <span className="muted">
               {job.state === "running"
@@ -766,30 +789,36 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
                 disabled={cancel.busy}
                 onClick={() => void cancel.trigger()}
               >
-                Cancel
+                {t("Cancel")}
               </button>
             )}
           </div>
           {running && (
-            <progress max={100} value={percent ?? undefined} aria-label="Progress">
+            <progress max={100} value={percent ?? undefined} aria-label={t("Progress")}>
               {percent ?? ""}
             </progress>
           )}
           {job.note && <p className="muted esp-meta">{job.note}</p>}
           {job.error && (
             <p className="inline-error" role="alert">
-              Failed at {job.stage}: {job.error}
-              {job.detail?.restored ? ` The last good app (${String(job.detail.restored)}) went back.` : ""}
-              {job.detail?.manualSwdRequired ? " The board needs a cable (SWD) to recover." : ""}
+              {t("Failed at {stage}: {error}", { stage: job.stage, error: job.error })}
+              {job.detail?.restored
+                ? ` ${t("The last good app ({version}) went back.", { version: String(job.detail.restored) })}`
+                : ""}
+              {job.detail?.manualSwdRequired ? ` ${t("The board needs a cable (SWD) to recover.")}` : ""}
             </p>
           )}
         </section>
       )}
       {servedRemotely && (
-        <p className="field-hint">Firmware is flashed only from the app on the computer cockpit runs on.</p>
+        <p className="field-hint">
+          {t("Firmware is flashed only from the app on the computer cockpit runs on.")}
+        </p>
       )}
       {!device.info?.board && (
-        <p className="esp-warning">Set the board on the Overview tab first: the firmware depends on it.</p>
+        <p className="esp-warning">
+          {t("Set the board on the Overview tab first: the firmware depends on it.")}
+        </p>
       )}
       <div className="row-actions">
         <button
@@ -798,20 +827,24 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
           disabled={list.busy}
           onClick={() => void list.trigger()}
         >
-          {releases ? "Look again" : "Show signed releases"}
+          {releases ? t("Look again") : t("Show signed releases")}
         </button>
         <span className="muted esp-meta">
-          {devices?.releasesDir ? `From ${devices.releasesDir}` : "No releases folder set"}
+          {devices?.releasesDir
+            ? t("From {folder}", { folder: devices.releasesDir })
+            : t("No releases folder set")}
         </span>
         <ErrorLine error={list.error ?? start.error ?? cancel.error} />
       </div>
-      {releases && releases.length === 0 && <p className="muted esp-meta">No release fits this board.</p>}
+      {releases && releases.length === 0 && (
+        <p className="muted esp-meta">{t("No release fits this board.")}</p>
+      )}
       {releases && releases.length > 0 && (
-        <ul className="esp-events" aria-label="Signed releases">
+        <ul className="esp-events" aria-label={t("Signed releases")}>
           {releases.map((release) => (
             <li key={release.path}>
               <span>
-                {KIND_TITLES[release.kind]} <strong>{release.version}</strong>{" "}
+                {t(KIND_TITLES[release.kind])} <strong>{release.version}</strong>{" "}
                 <span className="muted mono">
                   {release.target} · {Math.round(release.size / 1024)} KB
                 </span>
@@ -822,7 +855,7 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
                 disabled={busy}
                 onClick={() => void start.trigger(release.kind, release.path)}
               >
-                Install
+                {t("Install")}
               </button>
             </li>
           ))}
@@ -838,7 +871,7 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
       >
         <div className="esp-fields">
           <label className="field">
-            <span className="field-label">Image on this computer (.bin)</span>
+            <span className="field-label">{t("Image on this computer (.bin)")}</span>
             <input
               className="mono"
               spellCheck={false}
@@ -849,7 +882,7 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
           </label>
           <div className="esp-command">
             <label className="esp-inline-field">
-              <span className="field-label">What</span>
+              <span className="field-label">{t("What")}</span>
               <select
                 value={custom.kind}
                 onChange={(event) =>
@@ -858,13 +891,13 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
               >
                 {(Object.keys(KIND_TITLES) as FirmwareKind[]).map((kind) => (
                   <option key={kind} value={kind}>
-                    {KIND_TITLES[kind]}
+                    {t(KIND_TITLES[kind])}
                   </option>
                 ))}
               </select>
             </label>
             <label className="esp-inline-field">
-              <span className="field-label">Version (unsigned only)</span>
+              <span className="field-label">{t("Version (unsigned only)")}</span>
               <input
                 value={custom.version}
                 maxLength={32}
@@ -874,9 +907,9 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
           </div>
         </div>
         <span className="field-hint">
-          Its .manifest.json beside it is used; without one, cockpit signs it with the signing key. The ESP
-          rolls back by itself if the new image never reaches the cloud; a failed STM app is replaced by the
-          last good one. A bootloader update is backed up first, but power loss during its copy needs a cable.
+          {t(
+            "Its .manifest.json beside it is used; without one, cockpit signs it with the signing key. The ESP rolls back by itself if the new image never reaches the cloud; a failed STM app is replaced by the last good one. A bootloader update is backed up first, but power loss during its copy needs a cable.",
+          )}
         </span>
         <div className="row-actions">
           <button
@@ -884,13 +917,13 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
             className="button button-primary button-small"
             disabled={busy || !custom.path.trim()}
           >
-            Install
+            {t("Install")}
           </button>
         </div>
       </form>
       {!servedRemotely && (
         <details className="esp-reply">
-          <summary>Releases folder and signing key</summary>
+          <summary>{t("Releases folder and signing key")}</summary>
           <div className="esp-form">
             <form
               className="esp-command"
@@ -901,20 +934,22 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
             >
               <input
                 className="mono"
-                aria-label="Releases folder"
+                aria-label={t("Releases folder")}
                 spellCheck={false}
                 placeholder="C:\firmware\releases"
                 value={folder}
                 onChange={(event) => setFolder(event.target.value)}
               />
               <button type="submit" className="button button-secondary button-small" disabled={settings.busy}>
-                Save folder
+                {t("Save folder")}
               </button>
             </form>
             <p className="muted esp-meta">
               {devices?.signingKey
-                ? "The firmware signing key is in this computer's credential store."
-                : "No signing key: only images with a signed manifest can be installed, and no bootloader."}
+                ? t("The firmware signing key is in this computer's credential store.")
+                : t(
+                    "No signing key: only images with a signed manifest can be installed, and no bootloader.",
+                  )}
             </p>
             <form
               className="esp-command"
@@ -926,14 +961,14 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
             >
               <input
                 className="mono"
-                aria-label="Signing key file"
+                aria-label={t("Signing key file")}
                 spellCheck={false}
                 placeholder="C:\keys\fw_signing.pem"
                 value={keyPath}
                 onChange={(event) => setKeyPath(event.target.value)}
               />
               <button type="submit" className="button button-secondary button-small" disabled={settings.busy}>
-                Import key
+                {t("Import key")}
               </button>
               {devices?.signingKey && (
                 <button
@@ -942,7 +977,7 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
                   disabled={settings.busy}
                   onClick={() => void settings.trigger({ removeSigningKey: true })}
                 >
-                  Remove key
+                  {t("Remove key")}
                 </button>
               )}
             </form>
@@ -974,7 +1009,7 @@ function BoxHistory({ deviceId }: { deviceId: string }) {
       <div className="row-actions">
         <label className="check">
           <input type="checkbox" checked={samples} onChange={(event) => setSamples(event.target.checked)} />
-          Show telemetry samples
+          {t("Show telemetry samples")}
         </label>
         <button
           type="button"
@@ -982,20 +1017,20 @@ function BoxHistory({ deviceId }: { deviceId: string }) {
           disabled={load.busy}
           onClick={() => void load.trigger()}
         >
-          Refresh
+          {t("Refresh")}
         </button>
       </div>
       {load.error && <p className="inline-error">{load.error}</p>}
       {records !== undefined && shown.length === 0 && (
-        <p className="muted">Nothing yet. Events are kept from now on, the newest 2000 per box.</p>
+        <p className="muted">{t("Nothing yet. Events are kept from now on, the newest 2000 per box.")}</p>
       )}
       <ol className="box-history-list">
         {shown.map((record) => (
           <li key={`${record.at}:${record.name}`} data-kind={record.kind} data-name={record.name}>
-            <span className="box-history-when" title={new Date(record.at).toLocaleString()}>
+            <span className="box-history-when" title={new Date(record.at).toLocaleString(locale())}>
               {timeAgo(record.at, now)}
             </span>
-            <span className="box-history-name">{record.kind === "sample" ? "sample" : record.name}</span>
+            <span className="box-history-name">{record.kind === "sample" ? t("sample") : record.name}</span>
             <code className="box-history-data">
               {Object.entries(record.data)
                 .map(
@@ -1033,29 +1068,31 @@ function BoxBackups({ deviceId }: { deviceId: string }) {
   return (
     <section className="box-backups">
       <div className="row-actions">
-        <span className="agent-section-label">Backups</span>
+        <span className="agent-section-label">{t("Backups")}</span>
         <button
           type="button"
           className="button button-secondary button-small"
           disabled={take.busy}
           onClick={() => void take.trigger()}
         >
-          Back up now
+          {t("Back up now")}
         </button>
       </div>
       {(take.error ?? load.error) && <p className="inline-error">{take.error ?? load.error}</p>}
       {backups?.length === 0 && (
-        <p className="muted">None yet. Every online box is backed up once a day and before each update.</p>
+        <p className="muted">
+          {t("None yet. Every online box is backed up once a day and before each update.")}
+        </p>
       )}
       <ol className="box-history-list">
         {(backups ?? []).map((backup) => (
           <li key={backup.id}>
-            <span className="box-history-when" title={new Date(backup.at).toLocaleString()}>
+            <span className="box-history-when" title={new Date(backup.at).toLocaleString(locale())}>
               {timeAgo(backup.at, now)}
             </span>
             <span className="box-history-name">{backup.reason}</span>
             <span className="box-history-data">
-              {[backup.firmware, backup.ssid && `Wi-Fi ${backup.ssid}`, backup.by]
+              {[backup.firmware, backup.ssid && t("Wi-Fi {ssid}", { ssid: backup.ssid }), backup.by]
                 .filter(Boolean)
                 .join(" · ")}{" "}
               <button
@@ -1063,7 +1100,7 @@ function BoxBackups({ deviceId }: { deviceId: string }) {
                 className="link-button"
                 onClick={() => setOpen(open === backup.id ? undefined : backup.id)}
               >
-                {open === backup.id ? "Hide" : "Show"}
+                {open === backup.id ? t("Hide") : t("Show")}
               </button>
               {open === backup.id && (
                 <code className="box-history-data">
@@ -1084,28 +1121,28 @@ export function DeviceDetail({ device }: { device: DeviceSummary }) {
     [
       "agent",
       device.agent.enabled && device.agent.state !== "listening" && device.agent.state !== "paused"
-        ? "Agent ●"
-        : "Agent",
+        ? `${t("Agent")} ●`
+        : t("Agent"),
     ],
-    ["overview", "Overview"],
-    ["history", "History"],
-    ["commands", "Commands"],
-    ...(board === "arm" ? [] : ([["display", "Display"]] as [Tab, string][])),
-    ["wifi", "Wi-Fi"],
+    ["overview", t("Overview")],
+    ["history", t("History")],
+    ["commands", t("Commands")],
+    ...(board === "arm" ? [] : ([["display", t("Display")]] as [Tab, string][])),
+    ["wifi", t("Wi-Fi")],
     ...(board === "arm"
       ? ([
-          ["camera", "Camera"],
-          ["arm", "Arm"],
+          ["camera", t("Camera")],
+          ["arm", t("Arm")],
         ] as [Tab, string][])
       : []),
-    ["firmware", device.job?.state === "running" ? "Firmware ●" : "Firmware"],
+    ["firmware", device.job?.state === "running" ? `${t("Firmware")} ●` : t("Firmware")],
   ];
   const [tab, setTab] = useState<Tab>(
     device.job?.state === "running" ? "firmware" : device.agent.enabled ? "agent" : "overview",
   );
   const current = tabs.some(([id]) => id === tab) ? tab : "overview";
   return (
-    <section className="esp-detail esp-wide" aria-label={`${device.label} in detail`}>
+    <section className="esp-detail esp-wide" aria-label={t("{name} in detail", { name: device.label })}>
       <div className="segmented esp-tabs" role="tablist">
         {tabs.map(([id, label]) => (
           <label key={id} className="segment">

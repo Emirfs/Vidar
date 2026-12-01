@@ -3,6 +3,7 @@
  * what went wrong and a way to try again, and every other pane, the sidebar and the tabs keep working.
  */
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { t } from "./i18n.tsx";
 
 export class PaneError extends Component<{ children: ReactNode }, { error?: Error }> {
   override state: { error?: Error } = {};
@@ -20,14 +21,14 @@ export class PaneError extends Component<{ children: ReactNode }, { error?: Erro
     if (!error) return this.props.children;
     return (
       <div className="pane-error" role="alert">
-        <strong>This view could not be shown.</strong>
+        <strong>{t("This view could not be shown.")}</strong>
         <p className="muted">{error.message}</p>
         <button
           type="button"
           className="button button-secondary"
           onClick={() => this.setState({ error: undefined })}
         >
-          Try again
+          {t("Try again")}
         </button>
       </div>
     );

@@ -10,6 +10,7 @@ import type { PaneView } from "@cockpit/protocol";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as tauri from "@tauri-apps/plugin-notification";
 import { useEffect, useRef } from "react";
+import { t } from "./i18n.tsx";
 import { type Notice, type NoticeEvent, noticesBetween, type Statuses, statusesOf } from "./notices.ts";
 import { IN_TAURI } from "./shortcuts.ts";
 import { useStore } from "./store.tsx";
@@ -182,7 +183,7 @@ async function deliver(notices: readonly Notice[], settings: NotifySettings): Pr
 export async function sendTestNotification(sound: boolean): Promise<NotifyPermission> {
   const permission = await requestNotifyPermission();
   if (permission !== "granted") return permission;
-  await show("cockpit", "Notifications work on this device.");
+  await show("cockpit", t("Notifications work on this device."));
   if (sound) chime();
   return permission;
 }

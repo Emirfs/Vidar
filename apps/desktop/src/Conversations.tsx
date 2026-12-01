@@ -1,5 +1,6 @@
 import type {
   ChatMessage,
+  ChatSearchHit,
   ChatSummary,
   EngineId,
   HelperView,
@@ -9,11 +10,14 @@ import type {
 } from "@cockpit/protocol";
 import { isBusy } from "@cockpit/protocol";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
+import { ChatAgents } from "./AgentFollow.tsx";
 import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
+import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
 import { FolderPicker, lastFolder, rememberFolder } from "./FolderInput.tsx";
+import { locale, msg, t } from "./i18n.tsx";
 import {
   AgentIcon,
   ChatIcon,
@@ -33,6 +37,7 @@ import { MarkdownText } from "./markdown.tsx";
 import { dragViewProps, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
 import { forgetStart, pendingStart, startLike } from "./newStart.ts";
+import { ChatPreview } from "./PreviewPane.tsx";
 import {
   AgentMessage,
   CARD_EVENTS,
@@ -70,20 +75,20 @@ const DAY_MS = 86_400_000;
 function groupLabel(iso: string, now: Date): string {
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const at = Date.parse(iso);
-  if (at >= startOfToday) return "Today";
-  if (at >= startOfToday - DAY_MS) return "Yesterday";
-  if (at >= startOfToday - 7 * DAY_MS) return "Previous 7 days";
-  if (at >= startOfToday - 30 * DAY_MS) return "Previous 30 days";
-  return new Date(at).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  if (at >= startOfToday) return t("Today");
+  if (at >= startOfToday - DAY_MS) return t("Yesterday");
+  if (at >= startOfToday - 7 * DAY_MS) return t("Previous 7 days");
+  if (at >= startOfToday - 30 * DAY_MS) return t("Previous 30 days");
+  return new Date(at).toLocaleDateString(locale(), { month: "long", year: "numeric" });
 }
 
 /** The ways to open a conversation, for its menu: each matches a click modifier or a drop zone. */
 function openEntries(view: PaneView, open: Nav["open"]): MenuEntry[] {
   return [
-    { label: "Open", icon: <ChatIcon />, run: () => open(view, "here") },
-    { label: "Open in new tab", icon: <NewTabIcon />, run: () => open(view, "tab") },
-    { label: "Open on the right", icon: <SplitRightIcon />, run: () => open(view, "right") },
-    { label: "Open below", icon: <SplitDownIcon />, run: () => open(view, "down") },
+    { label: t("Open"), icon: <ChatIcon />, run: () => open(view, "here") },
+    { label: t("Open in new tab"), icon: <NewTabIcon />, run: () => open(view, "tab") },
+    { label: t("Open on the right"), icon: <SplitRightIcon />, run: () => open(view, "right") },
+    { label: t("Open below"), icon: <SplitDownIcon />, run: () => open(view, "down") },
   ];
 }
 
@@ -93,10 +98,10 @@ function RowButtons({ view, entries }: { view: PaneView; entries: MenuEntry[] })
   const menu = useMenu();
   return (
     <div className="chat-item-actions">
-      <IconButton label="Open on the right" combo="shift+click" onClick={() => open(view, "right")}>
+      <IconButton label={t("Open on the right")} combo="shift+click" onClick={() => open(view, "right")}>
         <SplitRightIcon />
       </IconButton>
-      <IconButton label="More" onClick={(event) => menu.below(event, entries)}>
+      <IconButton label={t("More")} onClick={(event) => menu.below(event, entries)}>
         <MoreIcon />
       </IconButton>
     </div>
@@ -112,7 +117,7 @@ function forwardEntries(
   if (!gatewayPaired(workspace)) return [];
   return [
     {
-      label: session.item.forward ? "Stop sending to Telegram/WhatsApp" : FORWARD_LABEL,
+      label: session.item.forward ? t("Stop sending to Telegram/WhatsApp") : t(FORWARD_LABEL),
       icon: <SendIcon />,
       run: () => void request(toggleForward(session)),
     },
@@ -135,7 +140,7 @@ export function ForwardButton({ view }: { view: PaneView }) {
   if (!session || !gatewayPaired(workspace)) return null;
   return (
     <IconButton
-      label={FORWARD_LABEL}
+      label={t(FORWARD_LABEL)}
       pressed={session.item.forward}
       onClick={() => void request(toggleForward(session))}
     >
@@ -164,9 +169,9 @@ function ChatListItem({
   const entries: MenuEntry[] = [
     ...openEntries(target, open),
     null,
-    { label: "Rename", icon: <EditIcon />, run: () => renameChat(chat.id) },
+    { label: t("Rename"), icon: <EditIcon />, run: () => renameChat(chat.id) },
     ...forwardEntries({ kind: "chat", item: chat }, workspace, request),
-    { label: "Delete", icon: <TrashIcon />, danger: true, run: () => setConfirming(true) },
+    { label: t("Delete"), icon: <TrashIcon />, danger: true, run: () => setConfirming(true) },
   ];
   const [title, setTitle] = useState(chat.title);
   const [confirming, setConfirming] = useState(false);
@@ -195,7 +200,7 @@ function ChatListItem({
           // biome-ignore lint/a11y/noAutofocus: rename was just asked for; the field is the point.
           autoFocus
           value={title}
-          aria-label="Chat title"
+          aria-label={t("Chat title")}
           onChange={(event) => setTitle(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") onRenameDone();
@@ -218,7 +223,12 @@ function ChatListItem({
       >
         {chat.status !== "idle" && <StatusMark status={chat.status} />}
         <span className="chat-item-title">{chat.title}</span>
-        {unseen && <span className="unseen-dot" title="New since you last looked" />}
+        {chat.imported && (
+          <span className="chat-item-tag" title={t("Imported from Claude")}>
+            Claude
+          </span>
+        )}
+        {unseen && <span className="unseen-dot" title={t("New since you last looked")} />}
       </button>
       {confirming ? (
         <div className="chat-item-actions chat-item-confirm">
@@ -228,10 +238,10 @@ function ChatListItem({
             disabled={remove.busy}
             onClick={() => void remove.trigger()}
           >
-            Delete
+            {t("Delete")}
           </button>
           <button type="button" className="link-button" onClick={() => setConfirming(false)}>
-            Keep
+            {t("Keep")}
           </button>
         </div>
       ) : (
@@ -248,9 +258,9 @@ function ChatListItem({
 }
 
 const HELPER_STATUS = {
-  working: { mark: "working", label: "working" },
-  done: { mark: "idle", label: "done" },
-  failed: { mark: "failed", label: "failed" },
+  working: { mark: "working", label: msg("working") },
+  done: { mark: "idle", label: msg("done") },
+  failed: { mark: "failed", label: msg("failed") },
 } as const;
 
 /**
@@ -261,7 +271,7 @@ function HelperList({ helpers }: { helpers: readonly HelperView[] }) {
   if (helpers.length === 0) return null;
   const now = Date.now();
   return (
-    <ul className="helper-list" aria-label="Helper agents">
+    <ul className="helper-list" aria-label={t("Helper agents")}>
       {helpers.map((helper) => (
         <li
           key={`${helper.name}@${helper.startedAt}`}
@@ -275,7 +285,7 @@ function HelperList({ helpers }: { helpers: readonly HelperView[] }) {
         >
           <StatusMark status={HELPER_STATUS[helper.status].mark} />
           <span className="helper-name">{helper.name}</span>
-          <span className="helper-status">{HELPER_STATUS[helper.status].label}</span>
+          <span className="helper-status">{t(HELPER_STATUS[helper.status].label)}</span>
         </li>
       ))}
     </ul>
@@ -306,7 +316,7 @@ function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean
         <StatusMark status={run.status} />
         <span className="chat-item-title">{run.title}</span>
         <span className="chat-item-place">{runPlace(run, workspace)}</span>
-        {unseen && <span className="unseen-dot" title="New since you last looked" />}
+        {unseen && <span className="unseen-dot" title={t("New since you last looked")} />}
       </button>
       <RowButtons view={target} entries={entries} />
       <HelperList helpers={run.helpers} />
@@ -335,6 +345,8 @@ export function ConversationList({
   const { workspace } = useStore();
   const { seen, markSeen } = useSeen();
   const [query, setQuery] = useState("");
+  /** Messages of imported chats the filter found (ADR 0025): with some, the list is not "nothing". */
+  const [importedHits, setImportedHits] = useState(0);
   const [scope, setScope] = useScope("conversations");
   const me = workspace?.team.me.userId;
 
@@ -377,7 +389,7 @@ export function ConversationList({
     groups.set(label, [...(groups.get(label) ?? []), session]);
   }
   const sections: { label: string; items: Session[]; waiting?: true }[] = [
-    ...(waiting.length > 0 ? [{ label: "Waiting for you", items: waiting, waiting: true as const }] : []),
+    ...(waiting.length > 0 ? [{ label: t("Waiting for you"), items: waiting, waiting: true as const }] : []),
     ...[...groups].map(([label, items]) => ({ label, items })),
   ];
 
@@ -387,24 +399,27 @@ export function ConversationList({
         type="search"
         className="chat-search"
         value={query}
-        placeholder="Filter conversations"
-        aria-label="Search conversations"
+        placeholder={t("Filter conversations")}
+        aria-label={t("Search conversations")}
         onChange={(event) => setQuery(event.target.value)}
       />
       <ScopeFilter workspace={workspace} scope={scope} onChange={setScope} />
       <div className="chat-groups">
         {sessions.length === 0 && (
-          <p className="muted chat-list-empty">Your chats and agent runs will appear here.</p>
+          <p className="muted chat-list-empty">{t("Your chats and agent runs will appear here.")}</p>
         )}
-        {sessions.length > 0 && sections.length === 0 && (
-          <p className="muted chat-list-empty">Nothing matches.</p>
+        {sessions.length > 0 && sections.length === 0 && importedHits === 0 && (
+          <p className="muted chat-list-empty">{t("Nothing matches.")}</p>
         )}
         {sections.map(({ label, items, waiting: pinned }) => (
           <section key={label} className="chat-group" data-waiting={pinned}>
             <h2 className="nav-group-label">
               {label}
               {pinned && (
-                <span className="nav-badge" title={`${items.length} waiting for an approval or an answer`}>
+                <span
+                  className="nav-badge"
+                  title={t("{count} waiting for an approval or an answer", { count: items.length })}
+                >
                   {items.length}
                 </span>
               )}
@@ -430,8 +445,78 @@ export function ConversationList({
             )}
           </section>
         ))}
+        <ImportedHits query={needle} onFound={setImportedHits} />
       </div>
     </div>
+  );
+}
+
+/** How long typing must pause before the imported conversations are searched. */
+const HITS_DELAY_MS = 300;
+
+/**
+ * Messages of the user's imported conversations that match the filter (ADR 0025): the list filters titles
+ * only, and holds the newest chats, so a years-old Claude conversation is found here by what was said.
+ */
+function ImportedHits({ query, onFound }: { query: string; onFound: (count: number) => void }) {
+  const { request } = useStore();
+  const { open } = useNav();
+  const [hits, setHits] = useState<readonly ChatSearchHit[]>([]);
+  useEffect(() => onFound(hits.length), [hits, onFound]);
+  useEffect(() => {
+    if (query.length < 3) {
+      setHits([]);
+      return;
+    }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void request({ type: "chat_search", query }).then((ack) => {
+        if (live) setHits(ack.ok ? (ack.chatHits ?? []) : []);
+      });
+    }, HITS_DELAY_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, request]);
+  if (hits.length === 0) return null;
+  return (
+    <section className="chat-group imported-hits">
+      <h2 className="nav-group-label">{t("Said in imported conversations")}</h2>
+      {hits.map((hit) => (
+        <button
+          key={`${hit.chatId}:${hit.seq}`}
+          type="button"
+          className="imported-hit"
+          onClick={(event) => open({ page: "chat", chatId: hit.chatId }, event)}
+        >
+          <span className="imported-hit-title">{hit.title}</span>
+          <span className="imported-hit-excerpt">{hit.excerpt}</span>
+          <span className="imported-hit-meta">
+            {hit.role === "user" ? t("You") : "Claude"} ·{" "}
+            {new Date(hit.at).toLocaleDateString(locale(), {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })}
+          </span>
+        </button>
+      ))}
+    </section>
+  );
+}
+
+/** The line on top of an imported chat: where it came from, and that it goes on here. */
+function ImportedNote({ chat }: { chat: ChatSummary }) {
+  const day = (iso: string) =>
+    new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
+  return (
+    <li className="chat-imported" role="note">
+      {t(
+        "Imported from Claude on {date}. The earlier answers are Claude's; what you send now goes to {model}. Files you uploaded to Claude are not in its export.",
+        { date: day(chat.imported?.at ?? chat.createdAt), model: chat.model },
+      )}
+    </li>
   );
 }
 
@@ -513,95 +598,114 @@ function Conversation({ chat }: { chat: ChatSummary }) {
   useEffect(() => setFolder(folderLabel(chat.cwd, home)), [chat.cwd, home]);
 
   return (
-    <FlowLayout
-      panel={
-        shownArtifact && index.artifacts.has(shownArtifact.artifactId) ? (
-          <ArtifactPanel conversation={`chat:${chat.id}`} artifacts={index.artifacts} />
-        ) : (
-          flowOpen && <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />
-        )
-      }
-    >
-      <ThreadScroll
-        id={chat.id}
-        follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}
-        pin={messages?.filter((message) => message.role === "user").length}
-      >
-        {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
-        <ol className="chat-thread">
-          {messages === undefined && <li className="muted">Loading the chat…</li>}
-          {messages?.map((message, position) => {
-            // A device agent's wake card already shows what it was told: the message that delivered it
-            // (the same text, with the goal reminder) would only repeat it.
-            const before = messages[position - 1]?.event;
-            if (message.role === "user" && before?.kind === "wake" && message.text.startsWith(before.text))
-              return null;
-            return (
-              <MessageView key={message.seq} message={message} host={host} index={index} speaker={speaker} />
-            );
-          })}
-          {chat.status === "working" && (
-            <li className="chat-msg chat-msg-assistant" aria-live="polite">
-              {draft ? (
-                <MarkdownText text={draft} className="chat-draft" />
+    <ChatPreview conversation={`chat:${chat.id}`} events={events} loaded={messages !== undefined}>
+      <ChatDrawing conversation={`chat:${chat.id}`} events={events} loaded={messages !== undefined}>
+        <ChatAgents conversation={`chat:${chat.id}`} events={events} loaded={messages !== undefined}>
+          <FlowLayout
+            panel={
+              shownArtifact && index.artifacts.has(shownArtifact.artifactId) ? (
+                <ArtifactPanel conversation={`chat:${chat.id}`} artifacts={index.artifacts} />
               ) : (
-                <p className="working-line">
-                  <StatusMark status="working" />
-                  Working…
-                </p>
-              )}
-            </li>
-          )}
-          {speaker.error && (
-            <li className="timeline-error" role="alert">
-              {speaker.error}
-            </li>
-          )}
-        </ol>
-      </ThreadScroll>
-      <Composer
-        key={chat.id}
-        initialModel={chat.model}
-        initialAccountId={chat.accountId ?? ""}
-        // Waiting on an approval or a question counts too: the agent's turn is not over.
-        busy={chat.status !== "idle"}
-        stop={{ type: "chat_stop", chatId: chat.id }}
-        queue={{
-          items: chat.queued,
-          drop: (queuedId) => ({ type: "chat_unqueue", chatId: chat.id, queuedId }),
-        }}
-        leading={<FolderPicker value={folder} onChange={setFolder} />}
-        withControls
-        profileFolder={folder}
-        usage={chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }}
-        placeholder="Reply…"
-        onSend={(text, model, accountId, controls, mode) => {
-          const cwd = folder.trim() || "~";
-          return {
-            type: "chat_send",
-            chatId: chat.id,
-            text,
-            controls,
-            ...(mode === undefined ? {} : { mode }),
-            ...(model === chat.model ? {} : { model }),
-            ...(accountId === (chat.accountId ?? "") ? {} : { accountId }),
-            ...(cwd === folderLabel(chat.cwd, home) ? {} : { cwd }),
-          };
-        }}
-        // The click itself creates the call: browsers play audio only after a user gesture.
-        onCall={() => setCall(new CallClient(chat.id, request, onCallEvent))}
-        commands={{
-          compact: { type: "chat_compact", chatId: chat.id },
-          clear: { type: "chat_clear", chatId: chat.id },
-          // This chat stays in its tab; the new one starts beside it in the same folder with the same model.
-          onNew: () => {
-            startLike({ folder: folder.trim(), model: chat.model, mode: "chat" });
-            open({ page: "new" }, "tab");
-          },
-        }}
-      />
-      {call && <CallView chat={chat} call={call} onClose={() => setCall(undefined)} />}
-    </FlowLayout>
+                flowOpen && (
+                  <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />
+                )
+              )
+            }
+          >
+            <ThreadScroll
+              id={chat.id}
+              follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}
+              pin={messages?.filter((message) => message.role === "user").length}
+            >
+              {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
+              <ol className="chat-thread">
+                {messages === undefined && <li className="muted">{t("Loading the chat…")}</li>}
+                {chat.imported && <ImportedNote chat={chat} />}
+                {messages?.map((message, position) => {
+                  // A device agent's wake card already shows what it was told: the message that delivered it
+                  // (the same text, with the goal reminder) would only repeat it.
+                  const before = messages[position - 1]?.event;
+                  if (
+                    message.role === "user" &&
+                    before?.kind === "wake" &&
+                    message.text.startsWith(before.text)
+                  )
+                    return null;
+                  return (
+                    <MessageView
+                      key={message.seq}
+                      message={message}
+                      host={host}
+                      index={index}
+                      speaker={speaker}
+                    />
+                  );
+                })}
+                {chat.status === "working" && (
+                  <li className="chat-msg chat-msg-assistant" aria-live="polite">
+                    {draft ? (
+                      <MarkdownText text={draft} className="chat-draft" />
+                    ) : (
+                      <p className="working-line">
+                        <StatusMark status="working" />
+                        {t("Working…")}
+                      </p>
+                    )}
+                  </li>
+                )}
+                {speaker.error && (
+                  <li className="timeline-error" role="alert">
+                    {speaker.error}
+                  </li>
+                )}
+              </ol>
+            </ThreadScroll>
+            <Composer
+              key={chat.id}
+              initialModel={chat.model}
+              initialAccountId={chat.accountId ?? ""}
+              // Waiting on an approval or a question counts too: the agent's turn is not over.
+              busy={chat.status !== "idle"}
+              stop={{ type: "chat_stop", chatId: chat.id }}
+              queue={{
+                items: chat.queued,
+                drop: (queuedId) => ({ type: "chat_unqueue", chatId: chat.id, queuedId }),
+              }}
+              leading={<FolderPicker value={folder} onChange={setFolder} />}
+              withControls
+              profileFolder={folder}
+              usage={chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }}
+              placeholder={t("Reply…")}
+              onSend={(text, model, accountId, controls, mode) => {
+                const cwd = folder.trim() || "~";
+                return {
+                  type: "chat_send",
+                  chatId: chat.id,
+                  text,
+                  controls,
+                  ...(mode === undefined ? {} : { mode }),
+                  ...(model === chat.model ? {} : { model }),
+                  ...(accountId === (chat.accountId ?? "") ? {} : { accountId }),
+                  ...(cwd === folderLabel(chat.cwd, home) ? {} : { cwd }),
+                };
+              }}
+              // The click itself creates the call: browsers play audio only after a user gesture.
+              onCall={() => setCall(new CallClient(chat.id, request, onCallEvent))}
+              commands={{
+                compact: { type: "chat_compact", chatId: chat.id },
+                clear: { type: "chat_clear", chatId: chat.id },
+                // This chat stays in its tab; the new one starts beside it in the same folder with the same model.
+                onNew: () => {
+                  startLike({ folder: folder.trim(), model: chat.model, mode: "chat" });
+                  open({ page: "new" }, "tab");
+                },
+              }}
+            />
+            {call && <CallView chat={chat} call={call} onClose={() => setCall(undefined)} />}
+          </FlowLayout>
+        </ChatAgents>
+      </ChatDrawing>
+    </ChatPreview>
   );
 }
 
@@ -624,22 +728,24 @@ function ModeChips({ mode, onChange }: { mode: StartMode; onChange: (mode: Start
   const { workspace } = useStore();
   const name = useId();
   const choices = [
-    { id: "chat" as StartMode, label: "Chat", ok: true, reason: "Talk with cockpit's assistant" },
+    { id: "chat" as StartMode, label: t("Chat"), ok: true, reason: t("Talk with cockpit's assistant") },
     ...(workspace?.engines ?? []).map((e) => ({
       id: e.id,
-      label: e.id === "cockpit" ? "cockpit agent" : e.label,
+      label: e.id === "cockpit" ? t("cockpit agent") : e.label,
       ok: e.ok,
-      reason: e.ok ? `Start a ${e.id === "cockpit" ? "cockpit agent" : e.label} run` : e.reason,
+      reason: e.ok
+        ? t("Start a {name} run", { name: e.id === "cockpit" ? t("cockpit agent") : e.label })
+        : e.reason,
     })),
   ];
   return (
     <fieldset className="mode-chips">
-      <legend className="visually-hidden">Start a</legend>
+      <legend className="visually-hidden">{t("Start a")}</legend>
       {choices.map((choice) => (
         <label
           key={choice.id}
           className="chip chip-choice"
-          title={choice.ok ? choice.reason : (choice.reason ?? "Not available on this computer")}
+          title={choice.ok ? choice.reason : (choice.reason ?? t("Not available on this computer"))}
           data-disabled={!choice.ok || undefined}
         >
           <input
@@ -663,7 +769,13 @@ function ModeChips({ mode, onChange }: { mode: StartMode; onChange: (mode: Start
 function greeting(name: string | undefined, now = new Date()): string {
   const hour = now.getHours();
   const part =
-    hour < 5 ? "Working late" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+    hour < 5
+      ? t("Working late")
+      : hour < 12
+        ? t("Good morning")
+        : hour < 18
+          ? t("Good afternoon")
+          : t("Good evening");
   const first = name?.trim().split(/s+/)[0];
   return first && first.toLowerCase() !== "owner" ? `${part}, ${first}` : part;
 }
@@ -708,14 +820,15 @@ export function NewConversation() {
     <div className="chat-start">
       {usesModels && models.length === 0 ? (
         <div className="empty">
-          <strong>Add a model account to chat or to use cockpit's agent.</strong>
+          <strong>{t("Add a model account to chat or to use cockpit's agent.")}</strong>
           <span className="muted">
-            An API key, a subscription login or a local server (Ollama, LM Studio). Claude Code and omp use
-            their own sign-in.
+            {t(
+              "An API key, a subscription login or a local server (Ollama, LM Studio). Claude Code and omp use their own sign-in.",
+            )}
           </span>
           <div>
             <button type="button" className="button button-primary" onClick={addAccount}>
-              Add account
+              {t("Add account")}
             </button>
           </div>
         </div>
@@ -725,18 +838,20 @@ export function NewConversation() {
             <span className="greeting-mark" aria-hidden="true">
               <SparkIcon />
             </span>
-            {mode === "chat" ? greeting(workspace?.team.me.name) : "What should the agent do?"}
+            {mode === "chat" ? greeting(workspace?.team.me.name) : t("What should the agent do?")}
           </h1>
           <p className="muted">
             {mode === "chat"
-              ? "Ask a question, or choose a folder to work in. Without one, tools use your home folder."
-              : `${mode === "cockpit" ? "cockpit's agent" : ENGINE_LABEL[mode]} works in this folder, like a terminal opened there.`}
+              ? t("Ask a question, or choose a folder to work in. Without one, tools use your home folder.")
+              : t("{engine} works in this folder, like a terminal opened there.", {
+                  engine: mode === "cockpit" ? t("cockpit's agent") : t(ENGINE_LABEL[mode]),
+                })}
           </p>
         </div>
       )}
       {engine && !engine.ok && (
         <p className="inline-error" role="alert">
-          {engine.reason ?? "This engine is not available."}
+          {engine.reason ?? t("This engine is not available.")}
         </p>
       )}
       <Composer
@@ -747,7 +862,7 @@ export function NewConversation() {
         withControls={mode === "chat" || mode === "cockpit"}
         // cockpit's own engine only: Claude Code and omp have their own agent settings.
         profileFolder={mode === "chat" ? chatFolder : mode === "cockpit" ? runFolder : undefined}
-        placeholder={mode === "chat" ? "Ask anything…" : "Describe the task…"}
+        placeholder={mode === "chat" ? t("Ask anything…") : t("Describe the task…")}
         onSend={(text, model, accountId, controls): Request => {
           return mode === "chat"
             ? {
@@ -811,18 +926,23 @@ function useSeen() {
 
 /** A chat in a pane; a chat that is gone (deleted, or past the list's limit) says so. */
 export function ChatPane({ chatId }: { chatId: string }) {
-  const { workspace } = useStore();
+  const { workspace, openedChats, openChat } = useStore();
   const { go } = useNav();
-  const chat = workspace?.chats.find((c) => c.id === chatId);
+  const listed = workspace?.chats.find((c) => c.id === chatId);
+  // Older than the list keeps (an imported chat from years ago, say): the service sends it when opened.
+  const chat = listed ?? openedChats.get(chatId);
+  useEffect(() => {
+    if (workspace && !listed) openChat(chatId);
+  }, [workspace, listed, chatId, openChat]);
   if (chat) return <Conversation chat={chat} />;
   return (
     <div className="chat-start">
       <p className="chat-welcome muted">
-        {workspace ? "This chat was deleted or is older than the list keeps." : "Connecting…"}
+        {workspace ? t("This chat was deleted or is older than the list keeps.") : t("Connecting…")}
       </p>
       {workspace && (
         <button type="button" className="button button-secondary" onClick={() => go({ page: "new" })}>
-          New conversation
+          {t("New conversation")}
         </button>
       )}
     </div>

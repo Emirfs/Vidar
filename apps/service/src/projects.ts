@@ -60,6 +60,13 @@ export function resolveFolder(path: string): string {
   return realpathSync.native(given);
 }
 
+/** A file's canonical path, as `resolveFolder` gives a folder's; refused when there is no such file. */
+export function resolveFile(path: string): string {
+  const given = absolutePath(path);
+  if (!existsSync(given) || !statSync(given).isFile()) throw new RequestError(`No file at ${given}.`);
+  return realpathSync.native(given);
+}
+
 /** The project whose folder is `cwd` or holds it; the deepest one when projects are nested. */
 export function projectFor(cwd: string, projects: readonly Project[]): Project | undefined {
   const key = pathKey(cwd);

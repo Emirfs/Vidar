@@ -7,6 +7,7 @@
 import type { PaneView, RunEvent, RunStatus, TodoItem } from "@cockpit/protocol";
 import { type ReactNode, useMemo, useRef, useSyncExternalStore } from "react";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
+import { msg, t } from "./i18n.tsx";
 import { IconButton } from "./keys.tsx";
 import { type CardHost, toolInputLine } from "./RunView.tsx";
 import { formatCost, formatTokens, StatusMark, useNow } from "./ui.tsx";
@@ -99,7 +100,7 @@ export function FlowButton({ view }: { view: PaneView }) {
   if (key === undefined) return null;
   return (
     <IconButton
-      label={open ? "Hide the agent's flow" : "Show the agent's flow"}
+      label={open ? t("Hide the agent's flow") : t("Show the agent's flow")}
       pressed={open}
       onClick={() => setOpen(!open)}
     >
@@ -266,11 +267,11 @@ function callState(call: FlowCall, atRest: boolean, pendingIds: ReadonlySet<stri
 }
 
 const CALL_LABEL: Record<CallState, string> = {
-  running: "Running",
-  ok: "Done",
-  failed: "Failed",
-  approval: "Waiting for approval",
-  stopped: "No result",
+  running: msg("Running"),
+  ok: msg("Done"),
+  failed: msg("Failed"),
+  approval: msg("Waiting for approval"),
+  stopped: msg("No result"),
 };
 
 const CALL_MARK: Record<CallState, RunStatus> = {
@@ -284,10 +285,10 @@ const CALL_MARK: Record<CallState, RunStatus> = {
 /** "12 s", "3 min 4 s", "2 h 5 min": precise to the second while it is short. */
 function formatElapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 60) return t("{n} s", { n: seconds });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ${seconds % 60} s`;
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+  if (minutes < 60) return t("{m} min {s} s", { m: minutes, s: seconds % 60 });
+  return t("{h} h {m} min", { h: Math.floor(minutes / 60), m: minutes % 60 });
 }
 
 /** Time from `since` to now, ticking; only mounted while something runs. */
@@ -310,9 +311,9 @@ function Duration({ since, until, live }: { since: string; until: string | undef
 
 const PLAN_MARK: Record<TodoItem["status"], string> = { pending: "○", in_progress: "◐", done: "●" };
 const PLAN_LABEL: Record<TodoItem["status"], string> = {
-  pending: "Not started",
-  in_progress: "In progress",
-  done: "Done",
+  pending: msg("Not started"),
+  in_progress: msg("In progress"),
+  done: msg("Done"),
 };
 
 function CallRow({
@@ -333,16 +334,16 @@ function CallRow({
         type="button"
         className="flow-call"
         data-state={state}
-        title={`${CALL_LABEL[state]} · show it in the conversation`}
+        title={`${t(CALL_LABEL[state])} · ${t("show it in the conversation")}`}
         onClick={() => onJump(call.seq)}
       >
         <StatusMark status={CALL_MARK[state]} />
-        <span className="visually-hidden">{CALL_LABEL[state]}: </span>
+        <span className="visually-hidden">{t(CALL_LABEL[state])}: </span>
         {call.call.agent && <span className="agent-tag">{call.call.agent}</span>}
         <span className="flow-call-name">{call.call.name}</span>
         <code className="flow-call-input">{line}</code>
         {state === "approval" ? (
-          <span className="flow-call-wait">Needs you</span>
+          <span className="flow-call-wait">{t("Needs you")}</span>
         ) : (
           <Duration since={call.at} until={call.result?.at} live={live && state === "running"} />
         )}
@@ -396,26 +397,26 @@ export function WorkflowPanel({
   const now =
     status === "waiting" ? (
       <>
-        Waiting for you
+        {t("Waiting for you")}
         {waitingOn && (
           <span className="flow-now-detail">
-            {"tool" in waitingOn ? `approve ${waitingOn.tool}` : "answer a question"}
+            {"tool" in waitingOn ? t("approve {tool}", { tool: waitingOn.tool }) : t("answer a question")}
           </span>
         )}
       </>
     ) : status === "starting" ? (
-      "Starting"
+      t("Starting")
     ) : status === "working" ? (
       running ? (
         <>
-          Running <code>{running.call.name}</code>
+          {t("Running")} <code>{running.call.name}</code>
           <span className="flow-now-detail">
             <Ticking since={running.at} />
           </span>
         </>
       ) : (
         <>
-          Thinking
+          {t("Thinking")}
           {flow.lastAt && (
             <span className="flow-now-detail">
               <Ticking since={flow.lastAt} />
@@ -424,13 +425,13 @@ export function WorkflowPanel({
         </>
       )
     ) : status === "failed" ? (
-      "Failed"
+      t("Failed")
     ) : status === "cancelled" ? (
-      "Stopped"
+      t("Stopped")
     ) : status === "interrupted" ? (
-      "Paused"
+      t("Paused")
     ) : (
-      "Idle"
+      t("Idle")
     );
 
   const groups: Group[] = [];
@@ -440,8 +441,12 @@ export function WorkflowPanel({
     groups.push(group);
     stepGroups.set(item.text, group);
   }
-  const before: Group = { key: "before", label: flow.plan ? "Before the plan" : "Tool calls", calls: [] };
-  const other: Group = { key: "other", label: "Other", calls: [] };
+  const before: Group = {
+    key: "before",
+    label: flow.plan ? t("Before the plan") : t("Tool calls"),
+    calls: [],
+  };
+  const other: Group = { key: "other", label: t("Other"), calls: [] };
   const earlier = new Map<string, Group>();
   for (const call of flow.calls) {
     if (call.step !== undefined) {
@@ -483,13 +488,13 @@ export function WorkflowPanel({
     );
 
   return (
-    <aside ref={panel} className="flow-panel" aria-label="Agent flow">
+    <aside ref={panel} className="flow-panel" aria-label={t("Agent flow")}>
       <header className="flow-head">
         <p className="flow-now" aria-live="polite">
           <StatusMark status={status} />
           <strong>{now}</strong>
         </p>
-        <IconButton label="Hide the agent's flow" onClick={onClose}>
+        <IconButton label={t("Hide the agent's flow")} onClick={onClose}>
           <svg
             width="16"
             height="16"
@@ -505,7 +510,7 @@ export function WorkflowPanel({
         </IconButton>
         <p className="flow-meta">
           {model && <span className="flow-model">{model}</span>}
-          <span>{formatTokens(tokens)} tokens</span>
+          <span>{t("{count} tokens", { count: formatTokens(tokens) })}</span>
           <span>{formatCost(summary)}</span>
         </p>
       </header>
@@ -514,10 +519,8 @@ export function WorkflowPanel({
         {flow.plan && flow.plan.length > 0 ? (
           <section className="flow-group">
             <h3 className="flow-group-head">
-              Plan
-              <span className="muted">
-                {done} of {flow.plan.length} done
-              </span>
+              {t("Plan")}
+              <span className="muted">{t("{done} of {total} done", { done, total: flow.plan.length })}</span>
             </h3>
             <ol className="flow-steps">
               {groups.map((group) => {
@@ -533,7 +536,7 @@ export function WorkflowPanel({
                     aria-current={current ? "step" : undefined}
                   >
                     <div className="flow-step-head">
-                      <span className="flow-step-mark" role="img" aria-label={PLAN_LABEL[item.status]}>
+                      <span className="flow-step-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
                         {PLAN_MARK[item.status]}
                       </span>
                       <span className="flow-step-text">{item.text}</span>
@@ -554,7 +557,7 @@ export function WorkflowPanel({
         ) : (
           flow.calls.length === 0 && (
             <p className="flow-empty muted">
-              {live ? "No plan or tool calls yet in this turn." : "Nothing ran in the last turn."}
+              {live ? t("No plan or tool calls yet in this turn.") : t("Nothing ran in the last turn.")}
             </p>
           )
         )}
@@ -562,7 +565,7 @@ export function WorkflowPanel({
           <section className="flow-group" key={group.key}>
             <h3 className="flow-group-head">
               {group.label}
-              <span className="muted">no longer in the plan</span>
+              <span className="muted">{t("no longer in the plan")}</span>
             </h3>
             {renderCalls(group.calls)}
           </section>
@@ -570,7 +573,7 @@ export function WorkflowPanel({
         {looseGroup(other)}
         {(flow.batches.length > 0 || loose.length > 0) && (
           <section className="flow-group">
-            <h3 className="flow-group-head">Helpers</h3>
+            <h3 className="flow-group-head">{t("Helpers")}</h3>
             {flow.batches.map((batch) => (
               <HelperGraph
                 key={batch.batchId}

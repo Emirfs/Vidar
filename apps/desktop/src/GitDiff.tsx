@@ -1,5 +1,6 @@
 import type { GitDiff } from "@cockpit/protocol";
 import { useEffect, useRef, useState } from "react";
+import { t } from "./i18n.tsx";
 
 export interface HunkButton {
   label: string;
@@ -32,8 +33,8 @@ export function GitDiffView({
       ?.querySelector(`[data-hunk="${target}"]`)
       ?.scrollIntoView({ block: "start", behavior: "smooth" });
   };
-  if (!diff) return <p className="muted git-diff-note">Loading the diff…</p>;
-  if (diff.files.length === 0) return <p className="muted git-diff-note">No changes in this file.</p>;
+  if (!diff) return <p className="muted git-diff-note">{t("Loading the diff…")}</p>;
+  if (diff.files.length === 0) return <p className="muted git-diff-note">{t("No changes in this file.")}</p>;
   let hunkIndex = 0;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the focused diff takes n/p to move between hunks.
@@ -52,33 +53,31 @@ export function GitDiffView({
     >
       {hunkCount > 1 && (
         <div className="git-diff-nav">
-          <span className="muted">
-            Hunk {current + 1} of {hunkCount}
-          </span>
+          <span className="muted">{t("Hunk {n} of {total}", { n: current + 1, total: hunkCount })}</span>
           <button
             type="button"
             className="button button-secondary button-small"
             disabled={current === 0}
             onClick={() => go(current - 1)}
-            title="Previous hunk (p)"
+            title={t("Previous hunk (p)")}
           >
-            Previous
+            {t("Previous")}
           </button>
           <button
             type="button"
             className="button button-secondary button-small"
             disabled={current >= hunkCount - 1}
             onClick={() => go(current + 1)}
-            title="Next hunk (n)"
+            title={t("Next hunk (n)")}
           >
-            Next
+            {t("Next")}
           </button>
         </div>
       )}
       {diff.files.map((file) => (
         <section key={file.path} className="git-diff-file" aria-label={file.path}>
           {file.notes.length > 0 && <p className="muted git-diff-notes">{file.notes.join(" · ")}</p>}
-          {file.binary && <p className="muted">Binary file: no text diff.</p>}
+          {file.binary && <p className="muted">{t("Binary file: no text diff.")}</p>}
           {file.hunks.map((hunk, position) => {
             const index = hunkIndex++;
             return (

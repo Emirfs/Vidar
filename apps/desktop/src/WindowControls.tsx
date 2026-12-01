@@ -6,6 +6,7 @@
  */
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
+import { t } from "./i18n.tsx";
 import { IN_TAURI } from "./shortcuts.ts";
 
 export function WindowControls() {
@@ -37,8 +38,8 @@ export function WindowControls() {
       <button
         type="button"
         className="window-control"
-        aria-label="Minimize"
-        title="Minimize"
+        aria-label={t("Minimize")}
+        title={t("Minimize")}
         onClick={() => void win.minimize()}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
@@ -48,8 +49,8 @@ export function WindowControls() {
       <button
         type="button"
         className="window-control"
-        aria-label={maximized ? "Restore" : "Maximize"}
-        title={maximized ? "Restore" : "Maximize"}
+        aria-label={maximized ? t("Restore") : t("Maximize")}
+        title={maximized ? t("Restore") : t("Maximize")}
         onClick={() => void win.toggleMaximize()}
       >
         {maximized ? (
@@ -65,8 +66,8 @@ export function WindowControls() {
       <button
         type="button"
         className="window-control window-close"
-        aria-label="Close"
-        title="Close"
+        aria-label={t("Close")}
+        title={t("Close")}
         onClick={() => void win.close()}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">

@@ -1,0 +1,2396 @@
+diff --git a/dist/index.mjs b/dist/index.mjs
+index a93067126eb8ef900301021f9b9ab6b80db2ac63..41bcef83c0985651034c8209627a1cdcb25b7ee6 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -1,6 +1,6 @@
+ // src/units/index.ts
+ import { parseAndConvertSiUnit } from "format-si-unit";
+-import { z } from "zod";
++import { z } from "zod/v3";
+ import {
+   parseAndConvertSiUnit as parseAndConvertSiUnit2
+ } from "format-si-unit";
+@@ -62,7 +62,7 @@ var battery_capacity = z.number().or(z.string().endsWith("mAh")).transform((v) =
+ }).describe("Battery capacity in mAh");
+ 
+ // src/common/point.ts
+-import { z as z2 } from "zod";
++import { z as z2 } from "zod/v3";
+ 
+ // src/utils/expect-types-match.ts
+ var expectTypesMatch = (shouldBe) => {
+@@ -94,7 +94,7 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/common/point3.ts
+-import { z as z3 } from "zod";
++import { z as z3 } from "zod/v3";
+ var point3 = z3.object({
+   x: distance,
+   y: distance,
+@@ -104,7 +104,7 @@ var position3 = point3;
+ expectTypesMatch(true);
+ 
+ // src/common/size.ts
+-import { z as z4 } from "zod";
++import { z as z4 } from "zod/v3";
+ var size = z4.object({
+   width: z4.number(),
+   height: z4.number()
+@@ -112,7 +112,7 @@ var size = z4.object({
+ expectTypesMatch(true);
+ 
+ // src/common/shape.ts
+-import { z as z5 } from "zod";
++import { z as z5 } from "zod/v3";
+ var finite_distance = distance.pipe(z5.number().finite());
+ var positive_distance = distance.pipe(z5.number().finite().positive());
+ var circle_shape = z5.object({
+@@ -155,7 +155,7 @@ var standard_shape = z5.discriminatedUnion("shape", [
+ expectTypesMatch(true);
+ 
+ // src/common/getZodPrefixedIdWithDefault.ts
+-import { z as z6 } from "zod";
++import { z as z6 } from "zod/v3";
+ var randomId = (length4) => {
+   const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+   return Array.from(
+@@ -168,7 +168,7 @@ var getZodPrefixedIdWithDefault = (prefix) => {
+ };
+ 
+ // src/common/NinePointAnchor.ts
+-import { z as z7 } from "zod";
++import { z as z7 } from "zod/v3";
+ var ninePointAnchor = z7.enum([
+   "top_left",
+   "top_center",
+@@ -183,7 +183,7 @@ var ninePointAnchor = z7.enum([
+ expectTypesMatch(true);
+ 
+ // src/common/PcbRenderLayer.ts
+-import { z as z8 } from "zod";
++import { z as z8 } from "zod/v3";
+ var pcbRenderLayer = z8.enum([
+   "top_silkscreen",
+   "bottom_silkscreen",
+@@ -211,7 +211,7 @@ var pcbRenderLayer = z8.enum([
+ expectTypesMatch(true);
+ 
+ // src/common/asset.ts
+-import { z as z9 } from "zod";
++import { z as z9 } from "zod/v3";
+ var asset = z9.object({
+   project_relative_path: z9.string(),
+   url: z9.string(),
+@@ -220,7 +220,7 @@ var asset = z9.object({
+ expectTypesMatch(true);
+ 
+ // src/common/kicadFootprintMetadata.ts
+-import { z as z10 } from "zod";
++import { z as z10 } from "zod/v3";
+ var kicadAt = point.extend({
+   rotation: rotation.optional()
+ });
+@@ -296,7 +296,7 @@ var kicadFootprintMetadata = z10.object({
+ expectTypesMatch(true);
+ 
+ // src/common/kicadSymbolMetadata.ts
+-import { z as z11 } from "zod";
++import { z as z11 } from "zod/v3";
+ var kicadSymbolPinNumbers = z11.object({
+   hide: z11.boolean().optional()
+ });
+@@ -344,7 +344,7 @@ var kicadSymbolMetadata = z11.object({
+ expectTypesMatch(true);
+ 
+ // src/base_circuit_json_error.ts
+-import { z as z12 } from "zod";
++import { z as z12 } from "zod/v3";
+ var base_circuit_json_error = z12.object({
+   error_type: z12.string(),
+   message: z12.string(),
+@@ -353,10 +353,10 @@ var base_circuit_json_error = z12.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_capacitor.ts
+-import { z as z15 } from "zod";
++import { z as z15 } from "zod/v3";
+ 
+ // src/pcb/properties/supplier_name.ts
+-import { z as z13 } from "zod";
++import { z as z13 } from "zod/v3";
+ var supplier_name = z13.enum([
+   "jlcpcb",
+   "macrofab",
+@@ -368,7 +368,7 @@ var supplier_name = z13.enum([
+ expectTypesMatch(true);
+ 
+ // src/source/base/source_component_base.ts
+-import { z as z14 } from "zod";
++import { z as z14 } from "zod/v3";
+ var source_component_base = z14.object({
+   type: z14.literal("source_component"),
+   ftype: z14.string().optional(),
+@@ -396,7 +396,7 @@ var source_simple_capacitor = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_resistor.ts
+-import { z as z16 } from "zod";
++import { z as z16 } from "zod/v3";
+ var source_simple_resistor = source_component_base.extend({
+   ftype: z16.literal("simple_resistor"),
+   resistance,
+@@ -405,21 +405,21 @@ var source_simple_resistor = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_diode.ts
+-import { z as z17 } from "zod";
++import { z as z17 } from "zod/v3";
+ var source_simple_diode = source_component_base.extend({
+   ftype: z17.literal("simple_diode")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_fiducial.ts
+-import { z as z18 } from "zod";
++import { z as z18 } from "zod/v3";
+ var source_simple_fiducial = source_component_base.extend({
+   ftype: z18.literal("simple_fiducial")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_led.ts
+-import { z as z19 } from "zod";
++import { z as z19 } from "zod/v3";
+ var source_simple_led = source_simple_diode.extend({
+   ftype: z19.literal("simple_led"),
+   color: z19.string().optional(),
+@@ -428,21 +428,21 @@ var source_simple_led = source_simple_diode.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_ground.ts
+-import { z as z20 } from "zod";
++import { z as z20 } from "zod/v3";
+ var source_simple_ground = source_component_base.extend({
+   ftype: z20.literal("simple_ground")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_chip.ts
+-import { z as z21 } from "zod";
++import { z as z21 } from "zod/v3";
+ var source_simple_chip = source_component_base.extend({
+   ftype: z21.literal("simple_chip")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_printed_part.ts
+-import { z as z22 } from "zod";
++import { z as z22 } from "zod/v3";
+ var source_printed_part = source_component_base.extend({
+   ftype: z22.literal("printedpart"),
+   material: z22.enum(["pla", "petg", "nylon"]).optional(),
+@@ -451,28 +451,28 @@ var source_printed_part = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_sticker.ts
+-import { z as z23 } from "zod";
++import { z as z23 } from "zod/v3";
+ var source_sticker = source_component_base.extend({
+   ftype: z23.literal("sticker")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_subassembly.ts
+-import { z as z24 } from "zod";
++import { z as z24 } from "zod/v3";
+ var source_subassembly = source_component_base.extend({
+   ftype: z24.literal("subassembly")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_motor.ts
+-import { z as z25 } from "zod";
++import { z as z25 } from "zod/v3";
+ var source_motor = source_component_base.extend({
+   ftype: z25.literal("motor")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_power_source.ts
+-import { z as z26 } from "zod";
++import { z as z26 } from "zod/v3";
+ var source_simple_power_source = source_component_base.extend({
+   ftype: z26.literal("simple_power_source"),
+   voltage
+@@ -480,7 +480,7 @@ var source_simple_power_source = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_current_source.ts
+-import { z as z27 } from "zod";
++import { z as z27 } from "zod/v3";
+ var source_simple_current_source = source_component_base.extend({
+   ftype: z27.literal("simple_current_source"),
+   current,
+@@ -495,7 +495,7 @@ expectTypesMatch(
+ );
+ 
+ // src/source/source_simple_fuse.ts
+-import { z as z28 } from "zod";
++import { z as z28 } from "zod/v3";
+ var source_simple_fuse = source_component_base.extend({
+   ftype: z28.literal("simple_fuse"),
+   current_rating_amps: z28.number().describe("Nominal current in amps the fuse is rated for"),
+@@ -504,14 +504,14 @@ var source_simple_fuse = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_ammeter.ts
+-import { z as z29 } from "zod";
++import { z as z29 } from "zod/v3";
+ var source_simple_ammeter = source_component_base.extend({
+   ftype: z29.literal("simple_ammeter")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/properties/source_pin_attributes.ts
+-import { z as z30 } from "zod";
++import { z as z30 } from "zod/v3";
+ var pin_voltage = z30.union([
+   z30.number(),
+   z30.string().trim().regex(
+@@ -574,10 +574,10 @@ var source_pin_attributes = z30.object({
+ expectTypesMatch(true);
+ 
+ // src/source/any_source_component.ts
+-import { z as z61 } from "zod";
++import { z as z61 } from "zod/v3";
+ 
+ // src/source/source_simple_battery.ts
+-import { z as z31 } from "zod";
++import { z as z31 } from "zod/v3";
+ var source_simple_battery = source_component_base.extend({
+   ftype: z31.literal("simple_battery"),
+   capacity: battery_capacity
+@@ -585,7 +585,7 @@ var source_simple_battery = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_inductor.ts
+-import { z as z32 } from "zod";
++import { z as z32 } from "zod/v3";
+ var source_simple_inductor = source_component_base.extend({
+   ftype: z32.literal("simple_inductor"),
+   inductance,
+@@ -595,14 +595,14 @@ var source_simple_inductor = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_push_button.ts
+-import { z as z33 } from "zod";
++import { z as z33 } from "zod/v3";
+ var source_simple_push_button = source_component_base.extend({
+   ftype: z33.literal("simple_push_button")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_potentiometer.ts
+-import { z as z34 } from "zod";
++import { z as z34 } from "zod/v3";
+ var source_simple_potentiometer = source_component_base.extend({
+   ftype: z34.literal("simple_potentiometer"),
+   max_resistance: resistance,
+@@ -613,7 +613,7 @@ expectTypesMatch(
+ );
+ 
+ // src/source/source_simple_crystal.ts
+-import { z as z35 } from "zod";
++import { z as z35 } from "zod/v3";
+ var source_simple_crystal = source_component_base.extend({
+   ftype: z35.literal("simple_crystal"),
+   frequency: frequency.describe("Frequency in Hz"),
+@@ -625,7 +625,7 @@ var source_simple_crystal = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_pin_header.ts
+-import { z as z36 } from "zod";
++import { z as z36 } from "zod/v3";
+ var source_simple_pin_header = source_component_base.extend({
+   ftype: z36.literal("simple_pin_header"),
+   pin_count: z36.number(),
+@@ -634,7 +634,7 @@ var source_simple_pin_header = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_connector.ts
+-import { z as z37 } from "zod";
++import { z as z37 } from "zod/v3";
+ var source_simple_connector_standards = [
+   "usb_c",
+   "m2",
+@@ -653,14 +653,14 @@ var source_simple_connector = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_pinout.ts
+-import { z as z38 } from "zod";
++import { z as z38 } from "zod/v3";
+ var source_simple_pinout = source_component_base.extend({
+   ftype: z38.literal("simple_pinout")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_resonator.ts
+-import { z as z39 } from "zod";
++import { z as z39 } from "zod/v3";
+ var source_simple_resonator = source_component_base.extend({
+   ftype: z39.literal("simple_resonator"),
+   load_capacitance: capacitance,
+@@ -670,7 +670,7 @@ var source_simple_resonator = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_transistor.ts
+-import { z as z40 } from "zod";
++import { z as z40 } from "zod/v3";
+ var source_simple_transistor = source_component_base.extend({
+   ftype: z40.literal("simple_transistor"),
+   transistor_type: z40.enum(["npn", "pnp"])
+@@ -678,7 +678,7 @@ var source_simple_transistor = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_test_point.ts
+-import { z as z41 } from "zod";
++import { z as z41 } from "zod/v3";
+ var source_simple_test_point = source_component_base.extend({
+   ftype: z41.literal("simple_test_point"),
+   footprint_variant: z41.enum(["pad", "through_hole"]).optional(),
+@@ -691,7 +691,7 @@ var source_simple_test_point = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_mosfet.ts
+-import { z as z42 } from "zod";
++import { z as z42 } from "zod/v3";
+ var source_simple_mosfet = source_component_base.extend({
+   ftype: z42.literal("simple_mosfet"),
+   channel_type: z42.enum(["n", "p"]),
+@@ -700,21 +700,21 @@ var source_simple_mosfet = source_component_base.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_op_amp.ts
+-import { z as z43 } from "zod";
++import { z as z43 } from "zod/v3";
+ var source_simple_op_amp = source_component_base.extend({
+   ftype: z43.literal("simple_op_amp")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_switch.ts
+-import { z as z44 } from "zod";
++import { z as z44 } from "zod/v3";
+ var source_simple_switch = source_component_base.extend({
+   ftype: z44.literal("simple_switch")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_project_metadata.ts
+-import { z as z45 } from "zod";
++import { z as z45 } from "zod/v3";
+ var source_project_metadata = z45.object({
+   type: z45.literal("source_project_metadata"),
+   name: z45.string().optional(),
+@@ -726,7 +726,7 @@ var source_project_metadata = z45.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_missing_property_error.ts
+-import { z as z46 } from "zod";
++import { z as z46 } from "zod/v3";
+ var source_missing_property_error = base_circuit_json_error.extend({
+   type: z46.literal("source_missing_property_error"),
+   source_missing_property_error_id: getZodPrefixedIdWithDefault(
+@@ -740,7 +740,7 @@ var source_missing_property_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_failed_to_create_component_error.ts
+-import { z as z47 } from "zod";
++import { z as z47 } from "zod/v3";
+ var source_failed_to_create_component_error = base_circuit_json_error.extend({
+   type: z47.literal("source_failed_to_create_component_error"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -763,7 +763,7 @@ var source_failed_to_create_component_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_invalid_component_property_error.ts
+-import { z as z48 } from "zod";
++import { z as z48 } from "zod/v3";
+ var source_invalid_component_property_error = base_circuit_json_error.extend({
+   type: z48.literal("source_invalid_component_property_error"),
+   source_invalid_component_property_error_id: getZodPrefixedIdWithDefault(
+@@ -779,7 +779,7 @@ var source_invalid_component_property_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_trace_not_connected_error.ts
+-import { z as z49 } from "zod";
++import { z as z49 } from "zod/v3";
+ var source_trace_not_connected_error = base_circuit_json_error.extend({
+   type: z49.literal("source_trace_not_connected_error"),
+   source_trace_not_connected_error_id: getZodPrefixedIdWithDefault(
+@@ -795,7 +795,7 @@ var source_trace_not_connected_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_property_ignored_warning.ts
+-import { z as z50 } from "zod";
++import { z as z50 } from "zod/v3";
+ var source_property_ignored_warning = z50.object({
+   type: z50.literal("source_property_ignored_warning"),
+   source_property_ignored_warning_id: getZodPrefixedIdWithDefault(
+@@ -810,7 +810,7 @@ var source_property_ignored_warning = z50.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_pin_missing_trace_warning.ts
+-import { z as z51 } from "zod";
++import { z as z51 } from "zod/v3";
+ var source_pin_missing_trace_warning = z51.object({
+   type: z51.literal("source_pin_missing_trace_warning"),
+   source_pin_missing_trace_warning_id: getZodPrefixedIdWithDefault(
+@@ -827,7 +827,7 @@ var source_pin_missing_trace_warning = z51.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_missing_manufacturer_part_number_warning.ts
+-import { z as z52 } from "zod";
++import { z as z52 } from "zod/v3";
+ var source_missing_manufacturer_part_number_warning = z52.object({
+   type: z52.literal("source_missing_manufacturer_part_number_warning"),
+   source_missing_manufacturer_part_number_warning_id: getZodPrefixedIdWithDefault(
+@@ -844,7 +844,7 @@ var source_missing_manufacturer_part_number_warning = z52.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_refdes_convention_warning.ts
+-import { z as z53 } from "zod";
++import { z as z53 } from "zod/v3";
+ var source_refdes_convention_warning = z53.object({
+   type: z53.literal("source_refdes_convention_warning"),
+   source_refdes_convention_warning_id: getZodPrefixedIdWithDefault(
+@@ -864,7 +864,7 @@ var source_refdes_convention_warning = z53.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_component_availability_warning.ts
+-import { z as z54 } from "zod";
++import { z as z54 } from "zod/v3";
+ var source_component_availability_warning = z54.object({
+   type: z54.literal("source_component_availability_warning"),
+   source_component_availability_warning_id: getZodPrefixedIdWithDefault(
+@@ -882,7 +882,7 @@ var source_component_availability_warning = z54.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_voltage_probe.ts
+-import { z as z55 } from "zod";
++import { z as z55 } from "zod/v3";
+ var source_simple_voltage_probe = source_component_base.extend({
+   ftype: z55.literal("simple_voltage_probe")
+ });
+@@ -891,14 +891,14 @@ expectTypesMatch(
+ );
+ 
+ // src/source/source_interconnect.ts
+-import { z as z56 } from "zod";
++import { z as z56 } from "zod/v3";
+ var source_interconnect = source_component_base.extend({
+   ftype: z56.literal("interconnect")
+ });
+ expectTypesMatch(true);
+ 
+ // src/source/source_i2c_misconfigured_error.ts
+-import { z as z57 } from "zod";
++import { z as z57 } from "zod/v3";
+ var source_i2c_misconfigured_error = base_circuit_json_error.extend({
+   type: z57.literal("source_i2c_misconfigured_error"),
+   source_i2c_misconfigured_error_id: getZodPrefixedIdWithDefault(
+@@ -912,7 +912,7 @@ var source_i2c_misconfigured_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_component_misconfigured_error.ts
+-import { z as z58 } from "zod";
++import { z as z58 } from "zod/v3";
+ var source_component_misconfigured_error = base_circuit_json_error.extend({
+   type: z58.literal("source_component_misconfigured_error"),
+   source_component_misconfigured_error_id: getZodPrefixedIdWithDefault(
+@@ -927,7 +927,7 @@ var source_component_misconfigured_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_simple_voltage_source.ts
+-import { z as z59 } from "zod";
++import { z as z59 } from "zod/v3";
+ var source_simple_voltage_source = source_component_base.extend({
+   ftype: z59.literal("simple_voltage_source"),
+   voltage,
+@@ -947,7 +947,7 @@ expectTypesMatch(
+ );
+ 
+ // src/source/source_datasheet.ts
+-import { z as z60 } from "zod";
++import { z as z60 } from "zod/v3";
+ var source_datasheet = z60.object({
+   type: z60.literal("source_datasheet"),
+   source_datasheet_id: z60.string(),
+@@ -1008,7 +1008,7 @@ var any_source_component = z61.union([
+ expectTypesMatch(true);
+ 
+ // src/source/source_port.ts
+-import { z as z62 } from "zod";
++import { z as z62 } from "zod/v3";
+ var source_port = z62.object({
+   type: z62.literal("source_port"),
+   pin_number: z62.number().optional(),
+@@ -1024,7 +1024,7 @@ var source_port = z62.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_component_internal_connection.ts
+-import { z as z63 } from "zod";
++import { z as z63 } from "zod/v3";
+ var source_component_internal_connection = z63.object({
+   type: z63.literal("source_component_internal_connection"),
+   source_component_internal_connection_id: z63.string(),
+@@ -1035,7 +1035,7 @@ var source_component_internal_connection = z63.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_trace.ts
+-import { z as z64 } from "zod";
++import { z as z64 } from "zod/v3";
+ var source_trace = z64.object({
+   type: z64.literal("source_trace"),
+   source_trace_id: z64.string(),
+@@ -1052,7 +1052,7 @@ var source_trace = z64.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_group.ts
+-import { z as z65 } from "zod";
++import { z as z65 } from "zod/v3";
+ var source_group = z65.object({
+   type: z65.literal("source_group"),
+   source_group_id: z65.string(),
+@@ -1068,7 +1068,7 @@ var source_group = z65.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_net.ts
+-import { z as z66 } from "zod";
++import { z as z66 } from "zod/v3";
+ var source_net = z66.object({
+   type: z66.literal("source_net"),
+   source_net_id: z66.string(),
+@@ -1087,7 +1087,7 @@ var source_net = z66.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_board.ts
+-import { z as z67 } from "zod";
++import { z as z67 } from "zod/v3";
+ var source_board = z67.object({
+   type: z67.literal("source_board"),
+   source_board_id: z67.string(),
+@@ -1097,7 +1097,7 @@ var source_board = z67.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_ambiguous_port_reference.ts
+-import { z as z68 } from "zod";
++import { z as z68 } from "zod/v3";
+ var source_ambiguous_port_reference = base_circuit_json_error.extend({
+   type: z68.literal("source_ambiguous_port_reference"),
+   source_ambiguous_port_reference_id: getZodPrefixedIdWithDefault(
+@@ -1112,7 +1112,7 @@ var source_ambiguous_port_reference = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_pcb_ground_plane.ts
+-import { z as z69 } from "zod";
++import { z as z69 } from "zod/v3";
+ var source_pcb_ground_plane = z69.object({
+   type: z69.literal("source_pcb_ground_plane"),
+   source_pcb_ground_plane_id: z69.string(),
+@@ -1123,10 +1123,10 @@ var source_pcb_ground_plane = z69.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_manually_placed_via.ts
+-import { z as z71 } from "zod";
++import { z as z71 } from "zod/v3";
+ 
+ // src/pcb/properties/layer_ref.ts
+-import { z as z70 } from "zod";
++import { z as z70 } from "zod/v3";
+ var all_layers = [
+   "top",
+   "bottom",
+@@ -1165,7 +1165,7 @@ var source_manually_placed_via = z71.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_laser_engraving_text.ts
+-import { z as z72 } from "zod";
++import { z as z72 } from "zod/v3";
+ var source_laser_engraving_text = z72.object({
+   type: z72.literal("source_laser_engraving_text"),
+   source_laser_engraving_text_id: z72.string().min(1),
+@@ -1182,7 +1182,7 @@ var source_laser_engraving_text = z72.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_unnamed_trace_warning.ts
+-import { z as z73 } from "zod";
++import { z as z73 } from "zod/v3";
+ var source_unnamed_trace_warning = z73.object({
+   type: z73.literal("source_unnamed_trace_warning"),
+   source_unnamed_trace_warning_id: getZodPrefixedIdWithDefault(
+@@ -1198,7 +1198,7 @@ expectTypesMatch(
+ );
+ 
+ // src/source/source_no_power_pin_defined_warning.ts
+-import { z as z74 } from "zod";
++import { z as z74 } from "zod/v3";
+ var source_no_power_pin_defined_warning = z74.object({
+   type: z74.literal("source_no_power_pin_defined_warning"),
+   source_no_power_pin_defined_warning_id: getZodPrefixedIdWithDefault(
+@@ -1215,7 +1215,7 @@ var source_no_power_pin_defined_warning = z74.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_no_ground_pin_defined_warning.ts
+-import { z as z75 } from "zod";
++import { z as z75 } from "zod/v3";
+ var source_no_ground_pin_defined_warning = z75.object({
+   type: z75.literal("source_no_ground_pin_defined_warning"),
+   source_no_ground_pin_defined_warning_id: getZodPrefixedIdWithDefault(
+@@ -1232,7 +1232,7 @@ var source_no_ground_pin_defined_warning = z75.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_component_pins_underspecified_warning.ts
+-import { z as z76 } from "zod";
++import { z as z76 } from "zod/v3";
+ var source_component_pins_underspecified_warning = z76.object({
+   type: z76.literal("source_component_pins_underspecified_warning"),
+   source_component_pins_underspecified_warning_id: getZodPrefixedIdWithDefault(
+@@ -1249,7 +1249,7 @@ var source_component_pins_underspecified_warning = z76.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_pin_must_be_connected_error.ts
+-import { z as z77 } from "zod";
++import { z as z77 } from "zod/v3";
+ var source_pin_must_be_connected_error = base_circuit_json_error.extend({
+   type: z77.literal("source_pin_must_be_connected_error"),
+   source_pin_must_be_connected_error_id: getZodPrefixedIdWithDefault(
+@@ -1265,7 +1265,7 @@ var source_pin_must_be_connected_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/unknown_error_finding_part.ts
+-import { z as z78 } from "zod";
++import { z as z78 } from "zod/v3";
+ var unknown_error_finding_part = base_circuit_json_error.extend({
+   type: z78.literal("unknown_error_finding_part"),
+   unknown_error_finding_part_id: getZodPrefixedIdWithDefault(
+@@ -1280,7 +1280,7 @@ var unknown_error_finding_part = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/source/source_part_not_found_warning.ts
+-import { z as z79 } from "zod";
++import { z as z79 } from "zod/v3";
+ var source_part_not_found_warning = z79.object({
+   type: z79.literal("source_part_not_found_warning"),
+   source_part_not_found_warning_id: getZodPrefixedIdWithDefault(
+@@ -1300,7 +1300,7 @@ expectTypesMatch(
+ );
+ 
+ // src/source/source_confusing_net_name_warning.ts
+-import { z as z80 } from "zod";
++import { z as z80 } from "zod/v3";
+ var source_confusing_net_name_warning = z80.object({
+   type: z80.literal("source_confusing_net_name_warning"),
+   source_confusing_net_name_warning_id: getZodPrefixedIdWithDefault(
+@@ -1317,7 +1317,7 @@ var source_confusing_net_name_warning = z80.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_bus.ts
+-import { z as z81 } from "zod";
++import { z as z81 } from "zod/v3";
+ var route_length = z81.union([
+   z81.number().nonnegative().finite(),
+   z81.object({
+@@ -1360,7 +1360,7 @@ var source_bus = z81.object({
+ expectTypesMatch(true);
+ 
+ // src/source/source_runtime_error.ts
+-import { z as z82 } from "zod";
++import { z as z82 } from "zod/v3";
+ var source_runtime_error = base_circuit_json_error.pick({ message: true, error_type: true }).extend({
+   type: z82.literal("source_runtime_error"),
+   source_runtime_error_id: getZodPrefixedIdWithDefault(
+@@ -1374,7 +1374,7 @@ var source_runtime_error = base_circuit_json_error.pick({ message: true, error_t
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_box.ts
+-import { z as z83 } from "zod";
++import { z as z83 } from "zod/v3";
+ var schematic_box = z83.object({
+   type: z83.literal("schematic_box"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1391,7 +1391,7 @@ var schematic_box = z83.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_path.ts
+-import { z as z84 } from "zod";
++import { z as z84 } from "zod/v3";
+ var schematic_path = z84.object({
+   type: z84.literal("schematic_path"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1412,10 +1412,10 @@ var schematic_path = z84.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_component.ts
+-import { z as z86 } from "zod";
++import { z as z86 } from "zod/v3";
+ 
+ // src/schematic/schematic_symbol.ts
+-import { z as z85 } from "zod";
++import { z as z85 } from "zod/v3";
+ var schematicSymbolMetadata = z85.object({
+   kicad_symbol: kicadSymbolMetadata.optional()
+ }).catchall(z85.unknown());
+@@ -1499,7 +1499,7 @@ var schematic_component = z86.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_line.ts
+-import { z as z87 } from "zod";
++import { z as z87 } from "zod/v3";
+ var schematic_line = z87.object({
+   type: z87.literal("schematic_line"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1521,7 +1521,7 @@ var schematic_line = z87.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_rect.ts
+-import { z as z88 } from "zod";
++import { z as z88 } from "zod/v3";
+ var schematic_rect = z88.object({
+   type: z88.literal("schematic_rect"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1543,7 +1543,7 @@ var schematic_rect = z88.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_circle.ts
+-import { z as z89 } from "zod";
++import { z as z89 } from "zod/v3";
+ var schematic_circle = z89.object({
+   type: z89.literal("schematic_circle"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1563,7 +1563,7 @@ var schematic_circle = z89.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_arc.ts
+-import { z as z90 } from "zod";
++import { z as z90 } from "zod/v3";
+ var schematic_arc = z90.object({
+   type: z90.literal("schematic_arc"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1584,7 +1584,7 @@ var schematic_arc = z90.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_trace.ts
+-import { z as z91 } from "zod";
++import { z as z91 } from "zod/v3";
+ var schematic_trace = z91.object({
+   type: z91.literal("schematic_trace"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1619,10 +1619,10 @@ var schematic_trace = z91.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_text.ts
+-import { z as z94 } from "zod";
++import { z as z94 } from "zod/v3";
+ 
+ // src/common/FivePointAnchor.ts
+-import { z as z92 } from "zod";
++import { z as z92 } from "zod/v3";
+ var fivePointAnchor = z92.enum([
+   "center",
+   "left",
+@@ -1633,7 +1633,7 @@ var fivePointAnchor = z92.enum([
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_text_part.ts
+-import { z as z93 } from "zod";
++import { z as z93 } from "zod/v3";
+ var schematic_text_part = z93.object({
+   text: z93.string(),
+   is_overlined: z93.boolean().optional()
+@@ -1664,7 +1664,7 @@ var schematic_text = z94.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_port.ts
+-import { z as z95 } from "zod";
++import { z as z95 } from "zod/v3";
+ var schematic_port = z95.object({
+   type: z95.literal("schematic_port"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1694,7 +1694,7 @@ var schematic_port = z95.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_net_label.ts
+-import { z as z96 } from "zod";
++import { z as z96 } from "zod/v3";
+ var schematic_net_label = z96.object({
+   type: z96.literal("schematic_net_label"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1716,7 +1716,7 @@ var schematic_net_label = z96.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_error.ts
+-import { z as z97 } from "zod";
++import { z as z97 } from "zod/v3";
+ var schematic_error = base_circuit_json_error.extend({
+   type: z97.literal("schematic_error"),
+   schematic_error_id: z97.string(),
+@@ -1727,7 +1727,7 @@ var schematic_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_layout_error.ts
+-import { z as z98 } from "zod";
++import { z as z98 } from "zod/v3";
+ var schematic_layout_error = base_circuit_json_error.extend({
+   type: z98.literal("schematic_layout_error"),
+   schematic_layout_error_id: getZodPrefixedIdWithDefault(
+@@ -1741,7 +1741,7 @@ var schematic_layout_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_debug_object.ts
+-import { z as z99 } from "zod";
++import { z as z99 } from "zod/v3";
+ var schematic_debug_object_base = z99.object({
+   type: z99.literal("schematic_debug_object"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1770,7 +1770,7 @@ var schematic_debug_object = z99.discriminatedUnion("shape", [
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_voltage_probe.ts
+-import { z as z100 } from "zod";
++import { z as z100 } from "zod/v3";
+ var schematic_voltage_probe = z100.object({
+   type: z100.literal("schematic_voltage_probe"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1788,7 +1788,7 @@ var schematic_voltage_probe = z100.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_manual_edit_conflict_warning.ts
+-import { z as z101 } from "zod";
++import { z as z101 } from "zod/v3";
+ var schematic_manual_edit_conflict_warning = z101.object({
+   type: z101.literal("schematic_manual_edit_conflict_warning"),
+   schematic_manual_edit_conflict_warning_id: getZodPrefixedIdWithDefault(
+@@ -1806,7 +1806,7 @@ var schematic_manual_edit_conflict_warning = z101.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_component_overlap_warning.ts
+-import { z as z102 } from "zod";
++import { z as z102 } from "zod/v3";
+ var schematic_component_overlap_warning = z102.object({
+   type: z102.literal("schematic_component_overlap_warning"),
+   schematic_component_overlap_warning_id: getZodPrefixedIdWithDefault(
+@@ -1822,7 +1822,7 @@ var schematic_component_overlap_warning = z102.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_component_styling_warning.ts
+-import { z as z103 } from "zod";
++import { z as z103 } from "zod/v3";
+ var schematic_component_styling_warning = z103.object({
+   type: z103.literal("schematic_component_styling_warning"),
+   schematic_component_styling_warning_id: getZodPrefixedIdWithDefault(
+@@ -1842,7 +1842,7 @@ var schematic_component_styling_warning = z103.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_sheet_styling_warning.ts
+-import { z as z104 } from "zod";
++import { z as z104 } from "zod/v3";
+ var schematic_sheet_styling_warning = z104.object({
+   type: z104.literal("schematic_sheet_styling_warning"),
+   schematic_sheet_styling_warning_id: getZodPrefixedIdWithDefault(
+@@ -1859,7 +1859,7 @@ var schematic_sheet_styling_warning = z104.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_element_outside_sheet_warning.ts
+-import { z as z105 } from "zod";
++import { z as z105 } from "zod/v3";
+ var schematic_element_outside_sheet_warning = z105.object({
+   type: z105.literal("schematic_element_outside_sheet_warning"),
+   schematic_element_outside_sheet_warning_id: getZodPrefixedIdWithDefault(
+@@ -1880,7 +1880,7 @@ var schematic_element_outside_sheet_warning = z105.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_graphic.ts
+-import { z as z106 } from "zod";
++import { z as z106 } from "zod/v3";
+ var positiveFiniteDistance = distance.pipe(z106.number().positive().finite());
+ var schematic_graphic = z106.object({
+   type: z106.literal("schematic_graphic"),
+@@ -1904,7 +1904,7 @@ var schematic_graphic = z106.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_group.ts
+-import { z as z107 } from "zod";
++import { z as z107 } from "zod/v3";
+ var schematic_group = z107.object({
+   type: z107.literal("schematic_group"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1925,7 +1925,7 @@ var schematic_group = z107.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_table.ts
+-import { z as z108 } from "zod";
++import { z as z108 } from "zod/v3";
+ var schematic_table = z108.object({
+   type: z108.literal("schematic_table"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1943,7 +1943,7 @@ var schematic_table = z108.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_table_cell.ts
+-import { z as z109 } from "zod";
++import { z as z109 } from "zod/v3";
+ var schematic_table_cell = z109.object({
+   type: z109.literal("schematic_table_cell"),
+   schematic_length_unit: schematic_length_unit.optional(),
+@@ -1968,7 +1968,7 @@ var schematic_table_cell = z109.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_sheet.ts
+-import { z as z110 } from "zod";
++import { z as z110 } from "zod/v3";
+ var schematic_sheet_size = z110.enum(["a4", "ansi_b"]);
+ var schematic_sheet = z110.object({
+   type: z110.literal("schematic_sheet"),
+@@ -1988,7 +1988,7 @@ var schematic_sheet = z110.object({
+ expectTypesMatch(true);
+ 
+ // src/schematic/schematic_missing_sheet_warning.ts
+-import { z as z111 } from "zod";
++import { z as z111 } from "zod/v3";
+ var schematic_missing_sheet_warning = z111.object({
+   type: z111.literal("schematic_missing_sheet_warning"),
+   schematic_missing_sheet_warning_id: getZodPrefixedIdWithDefault(
+@@ -2002,7 +2002,7 @@ var schematic_missing_sheet_warning = z111.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_quote_estimate.ts
+-import { z as z112 } from "zod";
++import { z as z112 } from "zod/v3";
+ var cost = z112.number().finite().nonnegative();
+ var pcb_quote_estimate = z112.object({
+   type: z112.literal("pcb_quote_estimate"),
+@@ -2081,7 +2081,7 @@ var pcb_quote_estimate = z112.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/properties/brep.ts
+-import { z as z113 } from "zod";
++import { z as z113 } from "zod/v3";
+ var point_with_bulge = z113.object({
+   x: distance,
+   y: distance,
+@@ -2099,7 +2099,7 @@ var brep_shape = z113.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/properties/insertion_direction.ts
+-import { z as z114 } from "zod";
++import { z as z114 } from "zod/v3";
+ var insertionDirectionToCanonical = {
+   from_left: "from_left",
+   from_right: "from_right",
+@@ -2151,7 +2151,7 @@ expectTypesMatch(
+ );
+ 
+ // src/pcb/properties/pcb_pin1_location.ts
+-import { z as z115 } from "zod";
++import { z as z115 } from "zod/v3";
+ var pcb_pin1_location = z115.enum([
+   "leftside_top",
+   "leftside_bottom",
+@@ -2189,7 +2189,7 @@ var getRotationBetweenPcbPin1Locations = (from, to) => {
+ };
+ 
+ // src/pcb/properties/pcb_route_hints.ts
+-import { z as z116 } from "zod";
++import { z as z116 } from "zod/v3";
+ var pcb_route_hint = z116.object({
+   x: distance,
+   y: distance,
+@@ -2201,7 +2201,7 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/pcb/properties/route_hint_point.ts
+-import { z as z117 } from "zod";
++import { z as z117 } from "zod/v3";
+ var route_hint_point = z117.object({
+   x: distance,
+   y: distance,
+@@ -2212,7 +2212,7 @@ var route_hint_point = z117.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/properties/manufacturing_drc_properties.ts
+-import { z as z118 } from "zod";
++import { z as z118 } from "zod/v3";
+ var manufacturing_drc_properties = z118.object({
+   min_trace_width: length.optional(),
+   min_board_edge_clearance: length.optional(),
+@@ -2231,7 +2231,7 @@ var manufacturing_drc_properties = z118.object({
+ });
+ 
+ // src/pcb/pcb_component.ts
+-import { z as z119 } from "zod";
++import { z as z119 } from "zod/v3";
+ var pcb_component = z119.object({
+   type: z119.literal("pcb_component"),
+   pcb_component_id: getZodPrefixedIdWithDefault("pcb_component"),
+@@ -2280,7 +2280,7 @@ var pcb_component = z119.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_debug_object.ts
+-import { z as z120 } from "zod";
++import { z as z120 } from "zod/v3";
+ var pcb_debug_object_base = z120.object({
+   type: z120.literal("pcb_debug_object"),
+   pcb_debug_object_id: getZodPrefixedIdWithDefault("pcb_debug_object"),
+@@ -2309,7 +2309,7 @@ var pcb_debug_object = z120.discriminatedUnion("shape", [
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_hole.ts
+-import { z as z121 } from "zod";
++import { z as z121 } from "zod/v3";
+ var pcb_hole_circle = z121.object({
+   type: z121.literal("pcb_hole"),
+   pcb_hole_id: getZodPrefixedIdWithDefault("pcb_hole"),
+@@ -2420,7 +2420,7 @@ expectTypesMatch(true);
+ var pcb_hole = pcb_hole_circle_or_square.or(pcb_hole_oval).or(pcb_hole_pill).or(pcb_hole_rotated_pill).or(pcb_hole_circle).or(pcb_hole_rect);
+ 
+ // src/pcb/pcb_plated_hole.ts
+-import { z as z122 } from "zod";
++import { z as z122 } from "zod/v3";
+ var pcb_plated_hole_circle = z122.object({
+   type: z122.literal("pcb_plated_hole"),
+   shape: z122.literal("circle"),
+@@ -2578,7 +2578,7 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_port.ts
+-import { z as z123 } from "zod";
++import { z as z123 } from "zod/v3";
+ var pcb_port = z123.object({
+   type: z123.literal("pcb_port"),
+   pcb_port_id: getZodPrefixedIdWithDefault("pcb_port"),
+@@ -2594,7 +2594,7 @@ var pcb_port = z123.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_smtpad.ts
+-import { z as z124 } from "zod";
++import { z as z124 } from "zod/v3";
+ var pcb_smtpad_circle = z124.object({
+   type: z124.literal("pcb_smtpad"),
+   shape: z124.literal("circle"),
+@@ -2731,7 +2731,7 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_solder_paste.ts
+-import { z as z125 } from "zod";
++import { z as z125 } from "zod/v3";
+ var pcb_solder_paste_circle = z125.object({
+   type: z125.literal("pcb_solder_paste"),
+   shape: z125.literal("circle"),
+@@ -2851,7 +2851,7 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_soldermask_opening.ts
+-import { z as z126 } from "zod";
++import { z as z126 } from "zod/v3";
+ var opening_base = z126.object({
+   type: z126.literal("pcb_soldermask_opening"),
+   pcb_soldermask_opening_id: getZodPrefixedIdWithDefault(
+@@ -2875,7 +2875,7 @@ expectTypesMatch(
+ );
+ 
+ // src/pcb/pcb_text.ts
+-import { z as z127 } from "zod";
++import { z as z127 } from "zod/v3";
+ var pcb_text = z127.object({
+   type: z127.literal("pcb_text"),
+   pcb_text_id: getZodPrefixedIdWithDefault("pcb_text"),
+@@ -2893,7 +2893,7 @@ var pcb_text = z127.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_trace.ts
+-import { z as z128 } from "zod";
++import { z as z128 } from "zod/v3";
+ var positive_width = distance.pipe(z128.number().finite().positive());
+ var pcb_trace_route_point_wire = z128.object({
+   route_type: z128.literal("wire"),
+@@ -2999,7 +2999,7 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_trace_warning.ts
+-import { z as z129 } from "zod";
++import { z as z129 } from "zod/v3";
+ var pcb_trace_warning = z129.object({
+   type: z129.literal("pcb_trace_warning"),
+   pcb_trace_warning_id: getZodPrefixedIdWithDefault("pcb_trace_warning"),
+@@ -3015,7 +3015,7 @@ var pcb_trace_warning = z129.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_trace_style_warning.ts
+-import { z as z130 } from "zod";
++import { z as z130 } from "zod/v3";
+ var pcb_trace_style_warning = z130.object({
+   type: z130.literal("pcb_trace_style_warning"),
+   pcb_trace_style_warning_id: getZodPrefixedIdWithDefault(
+@@ -3045,7 +3045,7 @@ var pcb_trace_style_warning = z130.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_copper_pour_isolated_warning.ts
+-import { z as z131 } from "zod";
++import { z as z131 } from "zod/v3";
+ var pcb_copper_pour_isolated_warning = z131.object({
+   type: z131.literal("pcb_copper_pour_isolated_warning"),
+   pcb_copper_pour_isolated_warning_id: getZodPrefixedIdWithDefault(
+@@ -3064,7 +3064,7 @@ var pcb_copper_pour_isolated_warning = z131.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_trace_too_long_error.ts
+-import { z as z132 } from "zod";
++import { z as z132 } from "zod/v3";
+ var pcb_trace_too_long_error = z132.object({
+   type: z132.literal("pcb_trace_too_long_error"),
+   pcb_trace_too_long_error_id: getZodPrefixedIdWithDefault(
+@@ -3084,7 +3084,7 @@ var pcb_trace_too_long_error = z132.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_bus_length_skew_error.ts
+-import { z as z133 } from "zod";
++import { z as z133 } from "zod/v3";
+ var pcb_bus_length_skew_error = base_circuit_json_error.extend({
+   type: z133.literal("pcb_bus_length_skew_error"),
+   pcb_bus_length_skew_error_id: getZodPrefixedIdWithDefault(
+@@ -3101,7 +3101,7 @@ var pcb_bus_length_skew_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_differential_pair_phase_skew.ts
+-import { z as z134 } from "zod";
++import { z as z134 } from "zod/v3";
+ var pcb_differential_pair_phase_skew_segment = z134.object({
+   start: point,
+   end: point,
+@@ -3141,7 +3141,7 @@ var pcb_differential_pair_phase_skew = z134.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_trace_too_long_warning.ts
+-import { z as z135 } from "zod";
++import { z as z135 } from "zod/v3";
+ var pcb_trace_too_long_warning = z135.object({
+   type: z135.literal("pcb_trace_too_long_warning"),
+   pcb_trace_too_long_warning_id: getZodPrefixedIdWithDefault(
+@@ -3161,7 +3161,7 @@ var pcb_trace_too_long_warning = z135.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_trace_too_many_vias_warning.ts
+-import { z as z136 } from "zod";
++import { z as z136 } from "zod/v3";
+ var pcb_trace_too_many_vias_warning = z136.object({
+   type: z136.literal("pcb_trace_too_many_vias_warning"),
+   pcb_trace_too_many_vias_warning_id: getZodPrefixedIdWithDefault(
+@@ -3181,7 +3181,7 @@ var pcb_trace_too_many_vias_warning = z136.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_bus_routing_constraint_error.ts
+-import { z as z137 } from "zod";
++import { z as z137 } from "zod/v3";
+ var error_base = base_circuit_json_error.extend({
+   type: z137.literal("pcb_bus_routing_constraint_error"),
+   pcb_bus_routing_constraint_error_id: getZodPrefixedIdWithDefault(
+@@ -3255,7 +3255,7 @@ var pcb_bus_routing_constraint_error = z137.discriminatedUnion("routing_rule", [
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_bus_routing_constraint_warning.ts
+-import { z as z138 } from "zod";
++import { z as z138 } from "zod/v3";
+ var warning_base = z138.object({
+   type: z138.literal("pcb_bus_routing_constraint_warning"),
+   pcb_bus_routing_constraint_warning_id: getZodPrefixedIdWithDefault(
+@@ -3283,7 +3283,7 @@ var pcb_bus_routing_constraint_warning = z138.discriminatedUnion(
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_trace_error.ts
+-import { z as z139 } from "zod";
++import { z as z139 } from "zod/v3";
+ var pcb_trace_error = base_circuit_json_error.extend({
+   type: z139.literal("pcb_trace_error"),
+   pcb_trace_error_id: getZodPrefixedIdWithDefault("pcb_trace_error"),
+@@ -3298,7 +3298,7 @@ var pcb_trace_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_trace_missing_error.ts
+-import { z as z140 } from "zod";
++import { z as z140 } from "zod/v3";
+ var pcb_trace_missing_error = base_circuit_json_error.extend({
+   type: z140.literal("pcb_trace_missing_error"),
+   pcb_trace_missing_error_id: getZodPrefixedIdWithDefault(
+@@ -3316,7 +3316,7 @@ var pcb_trace_missing_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_port_not_matched_error.ts
+-import { z as z141 } from "zod";
++import { z as z141 } from "zod/v3";
+ var pcb_port_not_matched_error = base_circuit_json_error.extend({
+   type: z141.literal("pcb_port_not_matched_error"),
+   pcb_error_id: getZodPrefixedIdWithDefault("pcb_error"),
+@@ -3327,7 +3327,7 @@ var pcb_port_not_matched_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_port_not_connected_error.ts
+-import { z as z142 } from "zod";
++import { z as z142 } from "zod/v3";
+ var pcb_port_not_connected_error = base_circuit_json_error.extend({
+   type: z142.literal("pcb_port_not_connected_error"),
+   pcb_port_not_connected_error_id: getZodPrefixedIdWithDefault(
+@@ -3343,7 +3343,7 @@ expectTypesMatch(
+ );
+ 
+ // src/pcb/pcb_net.ts
+-import { z as z143 } from "zod";
++import { z as z143 } from "zod/v3";
+ var pcb_net = z143.object({
+   type: z143.literal("pcb_net"),
+   pcb_net_id: getZodPrefixedIdWithDefault("pcb_net"),
+@@ -3353,7 +3353,7 @@ var pcb_net = z143.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_via.ts
+-import { z as z144 } from "zod";
++import { z as z144 } from "zod/v3";
+ var pcb_via = z144.object({
+   type: z144.literal("pcb_via"),
+   pcb_via_id: getZodPrefixedIdWithDefault("pcb_via"),
+@@ -3394,7 +3394,7 @@ var pcb_via = z144.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_board.ts
+-import { z as z145 } from "zod";
++import { z as z145 } from "zod/v3";
+ var pcb_board = z145.object({
+   type: z145.literal("pcb_board"),
+   pcb_board_id: getZodPrefixedIdWithDefault("pcb_board"),
+@@ -3436,7 +3436,7 @@ var pcb_board = z145.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_stackup.ts
+-import { z as z146 } from "zod";
++import { z as z146 } from "zod/v3";
+ var positive_length = length.pipe(z146.number().finite().positive());
+ var nonnegative_length = length.pipe(z146.number().finite().nonnegative());
+ var positive_number = z146.number().finite().positive();
+@@ -3486,7 +3486,7 @@ var pcb_stackup = z146.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_bend.ts
+-import { z as z147 } from "zod";
++import { z as z147 } from "zod/v3";
+ var finite_point = point.extend({
+   x: length.pipe(z147.number().finite()),
+   y: length.pipe(z147.number().finite())
+@@ -3512,7 +3512,7 @@ var pcb_bend = z147.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_stiffener.ts
+-import { z as z148 } from "zod";
++import { z as z148 } from "zod/v3";
+ var positive_length2 = length.pipe(z148.number().finite().positive());
+ var finite_point2 = point.extend({
+   x: length.pipe(z148.number().finite()),
+@@ -3562,7 +3562,7 @@ var pcb_stiffener = z148.discriminatedUnion("shape", [pcb_stiffener_rect, pcb_st
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_panel.ts
+-import { z as z149 } from "zod";
++import { z as z149 } from "zod/v3";
+ var pcb_panel = z149.object({
+   type: z149.literal("pcb_panel"),
+   pcb_panel_id: getZodPrefixedIdWithDefault("pcb_panel"),
+@@ -3575,7 +3575,7 @@ var pcb_panel = z149.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_placement_error.ts
+-import { z as z150 } from "zod";
++import { z as z150 } from "zod/v3";
+ var pcb_placement_error = base_circuit_json_error.extend({
+   type: z150.literal("pcb_placement_error"),
+   pcb_placement_error_id: getZodPrefixedIdWithDefault("pcb_placement_error"),
+@@ -3585,7 +3585,7 @@ var pcb_placement_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_packing_error.ts
+-import { z as z151 } from "zod";
++import { z as z151 } from "zod/v3";
+ var pcb_packing_error = base_circuit_json_error.extend({
+   type: z151.literal("pcb_packing_error"),
+   pcb_packing_error_id: getZodPrefixedIdWithDefault("pcb_packing_error"),
+@@ -3596,7 +3596,7 @@ var pcb_packing_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_panelization_placement_error.ts
+-import { z as z152 } from "zod";
++import { z as z152 } from "zod/v3";
+ var pcb_panelization_placement_error = base_circuit_json_error.extend({
+   type: z152.literal("pcb_panelization_placement_error"),
+   pcb_panelization_placement_error_id: getZodPrefixedIdWithDefault(
+@@ -3610,7 +3610,7 @@ var pcb_panelization_placement_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_trace_hint.ts
+-import { z as z153 } from "zod";
++import { z as z153 } from "zod/v3";
+ var pcb_trace_hint = z153.object({
+   type: z153.literal("pcb_trace_hint"),
+   pcb_trace_hint_id: getZodPrefixedIdWithDefault("pcb_trace_hint"),
+@@ -3622,7 +3622,7 @@ var pcb_trace_hint = z153.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_silkscreen_line.ts
+-import { z as z154 } from "zod";
++import { z as z154 } from "zod/v3";
+ var pcb_silkscreen_line = z154.object({
+   type: z154.literal("pcb_silkscreen_line"),
+   pcb_silkscreen_line_id: getZodPrefixedIdWithDefault("pcb_silkscreen_line"),
+@@ -3639,7 +3639,7 @@ var pcb_silkscreen_line = z154.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_silkscreen_path.ts
+-import { z as z155 } from "zod";
++import { z as z155 } from "zod/v3";
+ var pcb_silkscreen_path = z155.object({
+   type: z155.literal("pcb_silkscreen_path"),
+   pcb_silkscreen_path_id: getZodPrefixedIdWithDefault("pcb_silkscreen_path"),
+@@ -3653,7 +3653,7 @@ var pcb_silkscreen_path = z155.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_silkscreen_text.ts
+-import { z as z156 } from "zod";
++import { z as z156 } from "zod/v3";
+ var pcb_silkscreen_text = z156.object({
+   type: z156.literal("pcb_silkscreen_text"),
+   pcb_silkscreen_text_id: getZodPrefixedIdWithDefault("pcb_silkscreen_text"),
+@@ -3684,7 +3684,7 @@ var pcb_silkscreen_text = z156.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_copper_text.ts
+-import { z as z157 } from "zod";
++import { z as z157 } from "zod/v3";
+ var pcb_copper_text = z157.object({
+   type: z157.literal("pcb_copper_text"),
+   pcb_copper_text_id: getZodPrefixedIdWithDefault("pcb_copper_text"),
+@@ -3715,7 +3715,7 @@ var pcb_copper_text = z157.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_silkscreen_rect.ts
+-import { z as z158 } from "zod";
++import { z as z158 } from "zod/v3";
+ var pcb_silkscreen_rect = z158.object({
+   type: z158.literal("pcb_silkscreen_rect"),
+   pcb_silkscreen_rect_id: getZodPrefixedIdWithDefault("pcb_silkscreen_rect"),
+@@ -3736,7 +3736,7 @@ var pcb_silkscreen_rect = z158.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_silkscreen_circle.ts
+-import { z as z159 } from "zod";
++import { z as z159 } from "zod/v3";
+ var pcb_silkscreen_circle = z159.object({
+   type: z159.literal("pcb_silkscreen_circle"),
+   pcb_silkscreen_circle_id: getZodPrefixedIdWithDefault(
+@@ -3754,7 +3754,7 @@ var pcb_silkscreen_circle = z159.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_silkscreen_oval.ts
+-import { z as z160 } from "zod";
++import { z as z160 } from "zod/v3";
+ var pcb_silkscreen_oval = z160.object({
+   type: z160.literal("pcb_silkscreen_oval"),
+   pcb_silkscreen_oval_id: getZodPrefixedIdWithDefault("pcb_silkscreen_oval"),
+@@ -3770,7 +3770,7 @@ var pcb_silkscreen_oval = z160.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_silkscreen_graphic.ts
+-import { z as z161 } from "zod";
++import { z as z161 } from "zod/v3";
+ var pcb_silkscreen_graphic_base = z161.object({
+   type: z161.literal("pcb_silkscreen_graphic"),
+   pcb_silkscreen_graphic_id: getZodPrefixedIdWithDefault(
+@@ -3793,7 +3793,7 @@ var pcb_silkscreen_graphic = z161.discriminatedUnion("shape", [pcb_silkscreen_gr
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_silkscreen_pill.ts
+-import { z as z162 } from "zod";
++import { z as z162 } from "zod/v3";
+ var pcb_silkscreen_pill = z162.object({
+   type: z162.literal("pcb_silkscreen_pill"),
+   pcb_silkscreen_pill_id: getZodPrefixedIdWithDefault("pcb_silkscreen_pill"),
+@@ -3809,7 +3809,7 @@ var pcb_silkscreen_pill = z162.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_fabrication_note_text.ts
+-import { z as z163 } from "zod";
++import { z as z163 } from "zod/v3";
+ var pcb_fabrication_note_text = z163.object({
+   type: z163.literal("pcb_fabrication_note_text"),
+   pcb_fabrication_note_text_id: getZodPrefixedIdWithDefault(
+@@ -3833,7 +3833,7 @@ var pcb_fabrication_note_text = z163.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_fabrication_note_path.ts
+-import { z as z164 } from "zod";
++import { z as z164 } from "zod/v3";
+ var pcb_fabrication_note_path = z164.object({
+   type: z164.literal("pcb_fabrication_note_path"),
+   pcb_fabrication_note_path_id: getZodPrefixedIdWithDefault(
+@@ -3854,7 +3854,7 @@ var pcb_fabrication_note_path = z164.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_fabrication_note_rect.ts
+-import { z as z165 } from "zod";
++import { z as z165 } from "zod/v3";
+ var pcb_fabrication_note_rect = z165.object({
+   type: z165.literal("pcb_fabrication_note_rect"),
+   pcb_fabrication_note_rect_id: getZodPrefixedIdWithDefault(
+@@ -3877,7 +3877,7 @@ var pcb_fabrication_note_rect = z165.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_fabrication_note_dimension.ts
+-import { z as z166 } from "zod";
++import { z as z166 } from "zod/v3";
+ var pcb_fabrication_note_dimension = z166.object({
+   type: z166.literal("pcb_fabrication_note_dimension"),
+   pcb_fabrication_note_dimension_id: getZodPrefixedIdWithDefault(
+@@ -3905,7 +3905,7 @@ var pcb_fabrication_note_dimension = z166.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_note_text.ts
+-import { z as z167 } from "zod";
++import { z as z167 } from "zod/v3";
+ var pcb_note_text = z167.object({
+   type: z167.literal("pcb_note_text"),
+   pcb_note_text_id: getZodPrefixedIdWithDefault("pcb_note_text"),
+@@ -3925,7 +3925,7 @@ var pcb_note_text = z167.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_note_rect.ts
+-import { z as z168 } from "zod";
++import { z as z168 } from "zod/v3";
+ var pcb_note_rect = z168.object({
+   type: z168.literal("pcb_note_rect"),
+   pcb_note_rect_id: getZodPrefixedIdWithDefault("pcb_note_rect"),
+@@ -3948,7 +3948,7 @@ var pcb_note_rect = z168.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_note_path.ts
+-import { z as z169 } from "zod";
++import { z as z169 } from "zod/v3";
+ var pcb_note_path = z169.object({
+   type: z169.literal("pcb_note_path"),
+   pcb_note_path_id: getZodPrefixedIdWithDefault("pcb_note_path"),
+@@ -3965,7 +3965,7 @@ var pcb_note_path = z169.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_note_line.ts
+-import { z as z170 } from "zod";
++import { z as z170 } from "zod/v3";
+ var pcb_note_line = z170.object({
+   type: z170.literal("pcb_note_line"),
+   pcb_note_line_id: getZodPrefixedIdWithDefault("pcb_note_line"),
+@@ -3986,7 +3986,7 @@ var pcb_note_line = z170.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_note_dimension.ts
+-import { z as z171 } from "zod";
++import { z as z171 } from "zod/v3";
+ var pcb_note_dimension = z171.object({
+   type: z171.literal("pcb_note_dimension"),
+   pcb_note_dimension_id: getZodPrefixedIdWithDefault("pcb_note_dimension"),
+@@ -4012,7 +4012,7 @@ var pcb_note_dimension = z171.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_footprint_overlap_error.ts
+-import { z as z172 } from "zod";
++import { z as z172 } from "zod/v3";
+ var pcb_footprint_overlap_error = base_circuit_json_error.extend({
+   type: z172.literal("pcb_footprint_overlap_error"),
+   pcb_error_id: getZodPrefixedIdWithDefault("pcb_error"),
+@@ -4027,7 +4027,7 @@ expectTypesMatch(
+ );
+ 
+ // src/pcb/pcb_courtyard_overlap_error.ts
+-import { z as z173 } from "zod";
++import { z as z173 } from "zod/v3";
+ var pcb_courtyard_overlap_error = base_circuit_json_error.extend({
+   type: z173.literal("pcb_courtyard_overlap_error"),
+   pcb_error_id: getZodPrefixedIdWithDefault("pcb_error"),
+@@ -4041,7 +4041,7 @@ expectTypesMatch(
+ );
+ 
+ // src/pcb/pcb_keepout.ts
+-import { z as z174 } from "zod";
++import { z as z174 } from "zod/v3";
+ var pcb_keepout_outline = z174.object({
+   type: z174.literal("pcb_keepout"),
+   shape: z174.literal("outline"),
+@@ -4100,7 +4100,7 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_keepout_overlap_warning.ts
+-import { z as z175 } from "zod";
++import { z as z175 } from "zod/v3";
+ var pcb_keepout_overlap_warning = z175.object({
+   type: z175.literal("pcb_keepout_overlap_warning"),
+   pcb_keepout_overlap_warning_id: getZodPrefixedIdWithDefault(
+@@ -4124,7 +4124,7 @@ expectTypesMatch(
+ );
+ 
+ // src/pcb/pcb_cutout.ts
+-import { z as z176 } from "zod";
++import { z as z176 } from "zod/v3";
+ var pcb_cutout_base = z176.object({
+   type: z176.literal("pcb_cutout"),
+   pcb_cutout_id: getZodPrefixedIdWithDefault("pcb_cutout"),
+@@ -4172,7 +4172,7 @@ var pcb_cutout = z176.discriminatedUnion("shape", [
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_missing_footprint_error.ts
+-import { z as z177 } from "zod";
++import { z as z177 } from "zod/v3";
+ var pcb_missing_footprint_error = base_circuit_json_error.extend({
+   type: z177.literal("pcb_missing_footprint_error"),
+   pcb_missing_footprint_error_id: getZodPrefixedIdWithDefault(
+@@ -4188,7 +4188,7 @@ expectTypesMatch(
+ );
+ 
+ // src/pcb/external_footprint_load_error.ts
+-import { z as z178 } from "zod";
++import { z as z178 } from "zod/v3";
+ var external_footprint_load_error = base_circuit_json_error.extend({
+   type: z178.literal("external_footprint_load_error"),
+   external_footprint_load_error_id: getZodPrefixedIdWithDefault(
+@@ -4204,7 +4204,7 @@ var external_footprint_load_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/circuit_json_footprint_load_error.ts
+-import { z as z179 } from "zod";
++import { z as z179 } from "zod/v3";
+ var circuit_json_footprint_load_error = base_circuit_json_error.extend({
+   type: z179.literal("circuit_json_footprint_load_error"),
+   circuit_json_footprint_load_error_id: getZodPrefixedIdWithDefault(
+@@ -4220,7 +4220,7 @@ var circuit_json_footprint_load_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_group.ts
+-import { z as z180 } from "zod";
++import { z as z180 } from "zod/v3";
+ var pcb_group = z180.object({
+   type: z180.literal("pcb_group"),
+   pcb_group_id: getZodPrefixedIdWithDefault("pcb_group"),
+@@ -4255,7 +4255,7 @@ var pcb_group = z180.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_autorouting_error.ts
+-import { z as z181 } from "zod";
++import { z as z181 } from "zod/v3";
+ var pcb_autorouting_error = base_circuit_json_error.extend({
+   type: z181.literal("pcb_autorouting_error"),
+   pcb_error_id: getZodPrefixedIdWithDefault("pcb_autorouting_error"),
+@@ -4265,7 +4265,7 @@ var pcb_autorouting_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_preflight_routing_error.ts
+-import { z as z182 } from "zod";
++import { z as z182 } from "zod/v3";
+ var pcb_preflight_routing_error = base_circuit_json_error.extend({
+   type: z182.literal("pcb_preflight_routing_error"),
+   pcb_preflight_routing_error_id: getZodPrefixedIdWithDefault(
+@@ -4286,7 +4286,7 @@ var pcb_preflight_routing_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_manual_edit_conflict_warning.ts
+-import { z as z183 } from "zod";
++import { z as z183 } from "zod/v3";
+ var pcb_manual_edit_conflict_warning = z183.object({
+   type: z183.literal("pcb_manual_edit_conflict_warning"),
+   pcb_manual_edit_conflict_warning_id: getZodPrefixedIdWithDefault(
+@@ -4304,7 +4304,7 @@ var pcb_manual_edit_conflict_warning = z183.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_connector_not_in_accessible_orientation_warning.ts
+-import { z as z184 } from "zod";
++import { z as z184 } from "zod/v3";
+ var connectorOrientationDirection = z184.enum(["x-", "x+", "y+", "y-"]);
+ var pcb_connector_not_in_accessible_orientation_warning = z184.object({
+   type: z184.literal("pcb_connector_not_in_accessible_orientation_warning"),
+@@ -4325,7 +4325,7 @@ var pcb_connector_not_in_accessible_orientation_warning = z184.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_component_missing_courtyard_warning.ts
+-import { z as z185 } from "zod";
++import { z as z185 } from "zod/v3";
+ var pcb_component_missing_courtyard_warning = z185.object({
+   type: z185.literal("pcb_component_missing_courtyard_warning"),
+   pcb_component_missing_courtyard_warning_id: getZodPrefixedIdWithDefault(
+@@ -4340,7 +4340,7 @@ var pcb_component_missing_courtyard_warning = z185.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/supplier_footprint_mismatch_warning.ts
+-import { z as z186 } from "zod";
++import { z as z186 } from "zod/v3";
+ var supplier_footprint_mismatch_warning = z186.object({
+   type: z186.literal("supplier_footprint_mismatch_warning"),
+   supplier_footprint_mismatch_warning_id: getZodPrefixedIdWithDefault(
+@@ -4362,7 +4362,7 @@ var supplier_footprint_mismatch_warning = z186.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_fabricator_extra_charge_warning.ts
+-import { z as z187 } from "zod";
++import { z as z187 } from "zod/v3";
+ var pcb_fabricator_extra_charge_warning = z187.object({
+   type: z187.literal("pcb_fabricator_extra_charge_warning"),
+   pcb_fabricator_extra_charge_warning_id: getZodPrefixedIdWithDefault(
+@@ -4380,7 +4380,7 @@ var pcb_fabricator_extra_charge_warning = z187.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_breakout_point.ts
+-import { z as z188 } from "zod";
++import { z as z188 } from "zod/v3";
+ var pcb_breakout_point = z188.object({
+   type: z188.literal("pcb_breakout_point"),
+   pcb_breakout_point_id: getZodPrefixedIdWithDefault("pcb_breakout_point"),
+@@ -4398,7 +4398,7 @@ var pcb_breakout_point = z188.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_ground_plane.ts
+-import { z as z189 } from "zod";
++import { z as z189 } from "zod/v3";
+ var pcb_ground_plane = z189.object({
+   type: z189.literal("pcb_ground_plane"),
+   pcb_ground_plane_id: getZodPrefixedIdWithDefault("pcb_ground_plane"),
+@@ -4410,7 +4410,7 @@ var pcb_ground_plane = z189.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_ground_plane_region.ts
+-import { z as z190 } from "zod";
++import { z as z190 } from "zod/v3";
+ var pcb_ground_plane_region = z190.object({
+   type: z190.literal("pcb_ground_plane_region"),
+   pcb_ground_plane_region_id: getZodPrefixedIdWithDefault(
+@@ -4425,7 +4425,7 @@ var pcb_ground_plane_region = z190.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_thermal_spoke.ts
+-import { z as z191 } from "zod";
++import { z as z191 } from "zod/v3";
+ var pcb_thermal_spoke = z191.object({
+   type: z191.literal("pcb_thermal_spoke"),
+   pcb_thermal_spoke_id: getZodPrefixedIdWithDefault("pcb_thermal_spoke"),
+@@ -4441,7 +4441,7 @@ var pcb_thermal_spoke = z191.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_copper_pour.ts
+-import { z as z192 } from "zod";
++import { z as z192 } from "zod/v3";
+ var pcb_copper_pour_base = z192.object({
+   type: z192.literal("pcb_copper_pour"),
+   pcb_copper_pour_id: getZodPrefixedIdWithDefault("pcb_copper_pour"),
+@@ -4477,7 +4477,7 @@ var pcb_copper_pour = z192.discriminatedUnion("shape", [
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_component_outside_board_error.ts
+-import { z as z193 } from "zod";
++import { z as z193 } from "zod/v3";
+ var pcb_component_outside_board_error = base_circuit_json_error.extend({
+   type: z193.literal("pcb_component_outside_board_error"),
+   pcb_component_outside_board_error_id: getZodPrefixedIdWithDefault(
+@@ -4501,7 +4501,7 @@ var pcb_component_outside_board_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_component_not_on_board_edge_error.ts
+-import { z as z194 } from "zod";
++import { z as z194 } from "zod/v3";
+ var pcb_component_not_on_board_edge_error = base_circuit_json_error.extend({
+   type: z194.literal("pcb_component_not_on_board_edge_error"),
+   pcb_component_not_on_board_edge_error_id: getZodPrefixedIdWithDefault(
+@@ -4520,7 +4520,7 @@ var pcb_component_not_on_board_edge_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_component_invalid_layer_error.ts
+-import { z as z195 } from "zod";
++import { z as z195 } from "zod/v3";
+ var pcb_component_invalid_layer_error = base_circuit_json_error.extend({
+   type: z195.literal("pcb_component_invalid_layer_error"),
+   pcb_component_invalid_layer_error_id: getZodPrefixedIdWithDefault(
+@@ -4537,7 +4537,7 @@ var pcb_component_invalid_layer_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_via_clearance_error.ts
+-import { z as z196 } from "zod";
++import { z as z196 } from "zod/v3";
+ var pcb_via_clearance_error = base_circuit_json_error.extend({
+   type: z196.literal("pcb_via_clearance_error"),
+   pcb_error_id: getZodPrefixedIdWithDefault("pcb_error"),
+@@ -4554,7 +4554,7 @@ var pcb_via_clearance_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_via_trace_clearance_error.ts
+-import { z as z197 } from "zod";
++import { z as z197 } from "zod/v3";
+ var pcb_via_trace_clearance_error = base_circuit_json_error.extend({
+   type: z197.literal("pcb_via_trace_clearance_error"),
+   pcb_via_trace_clearance_error_id: getZodPrefixedIdWithDefault(
+@@ -4578,7 +4578,7 @@ expectTypesMatch(
+ );
+ 
+ // src/pcb/pcb_pad_pad_clearance_error.ts
+-import { z as z198 } from "zod";
++import { z as z198 } from "zod/v3";
+ var pcb_pad_pad_clearance_error = base_circuit_json_error.extend({
+   type: z198.literal("pcb_pad_pad_clearance_error"),
+   pcb_pad_pad_clearance_error_id: getZodPrefixedIdWithDefault(
+@@ -4597,7 +4597,7 @@ var pcb_pad_pad_clearance_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_pad_trace_clearance_error.ts
+-import { z as z199 } from "zod";
++import { z as z199 } from "zod/v3";
+ var pcb_pad_trace_clearance_error = base_circuit_json_error.extend({
+   type: z199.literal("pcb_pad_trace_clearance_error"),
+   pcb_pad_trace_clearance_error_id: getZodPrefixedIdWithDefault(
+@@ -4621,7 +4621,7 @@ expectTypesMatch(
+ );
+ 
+ // src/pcb/pcb_courtyard_rect.ts
+-import { z as z200 } from "zod";
++import { z as z200 } from "zod/v3";
+ var pcb_courtyard_rect = z200.object({
+   type: z200.literal("pcb_courtyard_rect"),
+   pcb_courtyard_rect_id: getZodPrefixedIdWithDefault("pcb_courtyard_rect"),
+@@ -4638,7 +4638,7 @@ var pcb_courtyard_rect = z200.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_courtyard_outline.ts
+-import { z as z201 } from "zod";
++import { z as z201 } from "zod/v3";
+ var pcb_courtyard_outline = z201.object({
+   type: z201.literal("pcb_courtyard_outline"),
+   pcb_courtyard_outline_id: getZodPrefixedIdWithDefault(
+@@ -4653,7 +4653,7 @@ var pcb_courtyard_outline = z201.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_courtyard_polygon.ts
+-import { z as z202 } from "zod";
++import { z as z202 } from "zod/v3";
+ var pcb_courtyard_polygon = z202.object({
+   type: z202.literal("pcb_courtyard_polygon"),
+   pcb_courtyard_polygon_id: getZodPrefixedIdWithDefault(
+@@ -4669,7 +4669,7 @@ var pcb_courtyard_polygon = z202.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_courtyard_circle.ts
+-import { z as z203 } from "zod";
++import { z as z203 } from "zod/v3";
+ var pcb_courtyard_circle = z203.object({
+   type: z203.literal("pcb_courtyard_circle"),
+   pcb_courtyard_circle_id: getZodPrefixedIdWithDefault(
+@@ -4686,7 +4686,7 @@ var pcb_courtyard_circle = z203.object({
+ expectTypesMatch(true);
+ 
+ // src/pcb/pcb_courtyard_pill.ts
+-import { z as z204 } from "zod";
++import { z as z204 } from "zod/v3";
+ var pcb_courtyard_pill = z204.object({
+   type: z204.literal("pcb_courtyard_pill"),
+   pcb_courtyard_pill_id: getZodPrefixedIdWithDefault("pcb_courtyard_pill"),
+@@ -4703,7 +4703,7 @@ var pcb_courtyard_pill = z204.object({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_component.ts
+-import { z as z205 } from "zod";
++import { z as z205 } from "zod/v3";
+ 
+ // src/cad/cad_model_conventions.ts
+ var cad_model_formats = [
+@@ -4783,7 +4783,7 @@ var cad_component = z205.object({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_collision_error.ts
+-import { z as z206 } from "zod";
++import { z as z206 } from "zod/v3";
+ var cad_collision_error = base_circuit_json_error.extend({
+   type: z206.literal("cad_collision_error"),
+   cad_collision_error_id: getZodPrefixedIdWithDefault("cad_collision_error"),
+@@ -4799,7 +4799,7 @@ var cad_collision_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_explosion_collision_error.ts
+-import { z as z207 } from "zod";
++import { z as z207 } from "zod/v3";
+ var cad_explosion_collision_obstacle = z207.discriminatedUnion("type", [
+   z207.object({
+     type: z207.literal("cad_component"),
+@@ -4827,7 +4827,7 @@ var cad_explosion_collision_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_explosion_collision_check_warning.ts
+-import { z as z208 } from "zod";
++import { z as z208 } from "zod/v3";
+ var cad_explosion_collision_check_warning = base_circuit_json_error.extend({
+   type: z208.literal("cad_explosion_collision_check_warning"),
+   cad_explosion_collision_check_warning_id: getZodPrefixedIdWithDefault(
+@@ -4848,7 +4848,7 @@ var cad_explosion_collision_check_warning = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_cable.ts
+-import { z as z209 } from "zod";
++import { z as z209 } from "zod/v3";
+ var connectorPin1Position = point3.refine(
+   (point2) => [point2.x, point2.y, point2.z].every(Number.isFinite),
+   "Connector pin 1 positions must be finite"
+@@ -4900,7 +4900,7 @@ var cad_cable = z209.object({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_reference_surface.ts
+-import { z as z210 } from "zod";
++import { z as z210 } from "zod/v3";
+ var FRAME_TOLERANCE = 1e-6;
+ var unitDirection = z210.object({
+   x: z210.number().finite(),
+@@ -4962,7 +4962,7 @@ expectTypesMatch(
+ );
+ 
+ // src/cad/cad_sticker.ts
+-import { z as z211 } from "zod";
++import { z as z211 } from "zod/v3";
+ var FRAME_TOLERANCE2 = 1e-6;
+ var unitDirection2 = z211.object({
+   x: z211.number().finite(),
+@@ -5033,7 +5033,7 @@ var cad_sticker = z211.object({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_laser_engraving_text.ts
+-import { z as z212 } from "zod";
++import { z as z212 } from "zod/v3";
+ var FRAME_TOLERANCE3 = 1e-6;
+ var unitDirection3 = z212.object({
+   x: z212.number().finite(),
+@@ -5092,7 +5092,7 @@ var cad_laser_engraving_text = z212.object({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_explosion_stage.ts
+-import { z as z213 } from "zod";
++import { z as z213 } from "zod/v3";
+ var cad_explosion_stage = z213.object({
+   type: z213.literal("cad_explosion_stage"),
+   cad_explosion_stage_id: z213.string().min(1),
+@@ -5112,7 +5112,7 @@ var cad_explosion_stage = z213.object({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_explosion_move.ts
+-import { z as z214 } from "zod";
++import { z as z214 } from "zod/v3";
+ var cad_explosion_move = z214.object({
+   type: z214.literal("cad_explosion_move"),
+   cad_explosion_move_id: z214.string().min(1),
+@@ -5150,7 +5150,7 @@ var cad_explosion_move = z214.object({
+ expectTypesMatch(true);
+ 
+ // src/cad/cad_assembly_bom_item.ts
+-import { z as z215 } from "zod";
++import { z as z215 } from "zod/v3";
+ var cad_assembly_bom_item = z215.object({
+   type: z215.literal("cad_assembly_bom_item"),
+   cad_assembly_bom_item_id: z215.string().min(1),
+@@ -5173,7 +5173,7 @@ expectTypesMatch(
+ );
+ 
+ // src/cad/cad_cable_wire.ts
+-import { z as z216 } from "zod";
++import { z as z216 } from "zod/v3";
+ var pin_number = z216.number().int().positive().safe();
+ var cad_cable_wire = z216.object({
+   type: z216.literal("cad_cable_wire"),
+@@ -5190,7 +5190,7 @@ var cad_cable_wire = z216.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_voltage_source.ts
+-import { z as z217 } from "zod";
++import { z as z217 } from "zod/v3";
+ var wave_shape = z217.enum(["sinewave", "square", "triangle", "sawtooth"]);
+ var percentage = z217.union([z217.string(), z217.number()]).transform((val) => {
+   if (typeof val === "string") {
+@@ -5247,7 +5247,7 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_current_source.ts
+-import { z as z218 } from "zod";
++import { z as z218 } from "zod/v3";
+ var percentage2 = z218.union([z218.string(), z218.number()]).transform((val) => {
+   if (typeof val === "string") {
+     if (val.endsWith("%")) {
+@@ -5298,10 +5298,10 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_experiment.ts
+-import { z as z220 } from "zod";
++import { z as z220 } from "zod/v3";
+ 
+ // src/simulation/simulation_units.ts
+-import { z as z219 } from "zod";
++import { z as z219 } from "zod/v3";
+ var simulation_dc_sweep_unit = z219.custom(
+   (dcSweepUnit) => dcSweepUnit === "V" || dcSweepUnit === "A"
+ );
+@@ -5415,10 +5415,10 @@ var simulation_experiment = z220.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_transient_voltage_graph.ts
+-import { z as z222 } from "zod";
++import { z as z222 } from "zod/v3";
+ 
+ // src/simulation/simulation_parameter_sweep_coordinate.ts
+-import { z as z221 } from "zod";
++import { z as z221 } from "zod/v3";
+ var simulation_parameter_sweep_coordinate = z221.object({
+   simulation_parameter_sweep_id: z221.string(),
+   sweep_index: z221.number().int().nonnegative(),
+@@ -5449,7 +5449,7 @@ var simulation_transient_voltage_graph = z222.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_transient_current_graph.ts
+-import { z as z223 } from "zod";
++import { z as z223 } from "zod/v3";
+ var simulation_transient_current_graph = z223.object({
+   type: z223.literal("simulation_transient_current_graph"),
+   simulation_transient_current_graph_id: getZodPrefixedIdWithDefault(
+@@ -5470,7 +5470,7 @@ var simulation_transient_current_graph = z223.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_switch.ts
+-import { z as z224 } from "zod";
++import { z as z224 } from "zod/v3";
+ var simulation_switch = z224.object({
+   type: z224.literal("simulation_switch"),
+   simulation_switch_id: getZodPrefixedIdWithDefault("simulation_switch"),
+@@ -5483,7 +5483,7 @@ var simulation_switch = z224.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_voltage_probe.ts
+-import { z as z225 } from "zod";
++import { z as z225 } from "zod/v3";
+ var simulation_voltage_probe = z225.object({
+   type: z225.literal("simulation_voltage_probe"),
+   simulation_voltage_probe_id: getZodPrefixedIdWithDefault(
+@@ -5536,7 +5536,7 @@ var simulation_voltage_probe = z225.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_current_probe.ts
+-import { z as z226 } from "zod";
++import { z as z226 } from "zod/v3";
+ var simulation_current_probe = z226.object({
+   type: z226.literal("simulation_current_probe"),
+   simulation_current_probe_id: getZodPrefixedIdWithDefault(
+@@ -5592,7 +5592,7 @@ var simulation_current_probe = z226.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_unknown_experiment_error.ts
+-import { z as z227 } from "zod";
++import { z as z227 } from "zod/v3";
+ var simulation_unknown_experiment_error = base_circuit_json_error.extend({
+   type: z227.literal("simulation_unknown_experiment_error"),
+   simulation_unknown_experiment_error_id: getZodPrefixedIdWithDefault(
+@@ -5605,7 +5605,7 @@ var simulation_unknown_experiment_error = base_circuit_json_error.extend({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_parameter_sweep.ts
+-import { z as z228 } from "zod";
++import { z as z228 } from "zod/v3";
+ var simulation_parameter_type = z228.enum([
+   "resistance",
+   "capacitance",
+@@ -5650,7 +5650,7 @@ expectTypesMatch(
+ );
+ 
+ // src/simulation/simulation_dc_operating_point_voltage.ts
+-import { z as z229 } from "zod";
++import { z as z229 } from "zod/v3";
+ var simulation_dc_operating_point_voltage = z229.object({
+   type: z229.literal("simulation_dc_operating_point_voltage"),
+   simulation_dc_operating_point_voltage_id: getZodPrefixedIdWithDefault(
+@@ -5666,7 +5666,7 @@ var simulation_dc_operating_point_voltage = z229.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_dc_operating_point_current.ts
+-import { z as z230 } from "zod";
++import { z as z230 } from "zod/v3";
+ var simulation_dc_operating_point_current = z230.object({
+   type: z230.literal("simulation_dc_operating_point_current"),
+   simulation_dc_operating_point_current_id: getZodPrefixedIdWithDefault(
+@@ -5682,7 +5682,7 @@ var simulation_dc_operating_point_current = z230.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_dc_sweep_voltage_graph.ts
+-import { z as z231 } from "zod";
++import { z as z231 } from "zod/v3";
+ var simulation_dc_sweep_voltage_graph = z231.object({
+   type: z231.literal("simulation_dc_sweep_voltage_graph"),
+   simulation_dc_sweep_voltage_graph_id: getZodPrefixedIdWithDefault(
+@@ -5705,7 +5705,7 @@ var simulation_dc_sweep_voltage_graph = z231.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_dc_sweep_current_graph.ts
+-import { z as z232 } from "zod";
++import { z as z232 } from "zod/v3";
+ var simulation_dc_sweep_current_graph = z232.object({
+   type: z232.literal("simulation_dc_sweep_current_graph"),
+   simulation_dc_sweep_current_graph_id: getZodPrefixedIdWithDefault(
+@@ -5728,10 +5728,10 @@ var simulation_dc_sweep_current_graph = z232.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_ac_sweep_voltage_graph.ts
+-import { z as z234 } from "zod";
++import { z as z234 } from "zod/v3";
+ 
+ // src/simulation/simulation_complex_sample.ts
+-import { z as z233 } from "zod";
++import { z as z233 } from "zod/v3";
+ var simulation_complex_sample = z233.object({
+   re: z233.number(),
+   im: z233.number()
+@@ -5760,7 +5760,7 @@ var simulation_ac_sweep_voltage_graph = z234.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_ac_sweep_current_graph.ts
+-import { z as z235 } from "zod";
++import { z as z235 } from "zod/v3";
+ var simulation_ac_sweep_current_graph = z235.object({
+   type: z235.literal("simulation_ac_sweep_current_graph"),
+   simulation_ac_sweep_current_graph_id: getZodPrefixedIdWithDefault(
+@@ -5782,7 +5782,7 @@ var simulation_ac_sweep_current_graph = z235.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_op_amp.ts
+-import { z as z236 } from "zod";
++import { z as z236 } from "zod/v3";
+ var simulation_op_amp = z236.object({
+   type: z236.literal("simulation_op_amp"),
+   simulation_op_amp_id: getZodPrefixedIdWithDefault("simulation_op_amp"),
+@@ -5796,7 +5796,7 @@ var simulation_op_amp = z236.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_spice_subcircuit.ts
+-import { z as z237 } from "zod";
++import { z as z237 } from "zod/v3";
+ var simulation_spice_subcircuit = z237.object({
+   type: z237.literal("simulation_spice_subcircuit"),
+   simulation_spice_subcircuit_id: getZodPrefixedIdWithDefault(
+@@ -5811,7 +5811,7 @@ expectTypesMatch(
+ );
+ 
+ // src/simulation/simulation_oscilloscope_trace.ts
+-import { z as z238 } from "zod";
++import { z as z238 } from "zod/v3";
+ var hasValue = (value) => value !== void 0;
+ var simulation_oscilloscope_trace = z238.object({
+   type: z238.literal("simulation_oscilloscope_trace"),
+@@ -5861,7 +5861,7 @@ var simulation_oscilloscope_trace = z238.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_ibis_model.ts
+-import { z as z239 } from "zod";
++import { z as z239 } from "zod/v3";
+ var ibisAssetPath = z239.string().min(1).regex(/^(?!\s|[a-z][a-z\d+.-]*:|[/\\])[^\\\u0000-\u001f\u007f]+$/i);
+ var simulation_ibis_model = z239.object({
+   type: z239.literal("simulation_ibis_model"),
+@@ -5921,7 +5921,7 @@ var simulation_ibis_model = z239.object({
+ );
+ 
+ // src/simulation/simulation_eye_diagram.ts
+-import { z as z240 } from "zod";
++import { z as z240 } from "zod/v3";
+ var simulation_eye_diagram = z240.object({
+   type: z240.literal("simulation_eye_diagram"),
+   simulation_eye_diagram_id: getZodPrefixedIdWithDefault(
+@@ -5941,7 +5941,7 @@ expectTypesMatch(
+ );
+ 
+ // src/simulation/simulation_return_current_contact.ts
+-import { z as z241 } from "zod";
++import { z as z241 } from "zod/v3";
+ var contact_position = z241.object({
+   x: z241.number().finite(),
+   y: z241.number().finite(),
+@@ -5964,7 +5964,7 @@ var simulation_return_current_contact = z241.discriminatedUnion("contact_type",
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_terminal_port.ts
+-import { z as z242 } from "zod";
++import { z as z242 } from "zod/v3";
+ var simulation_terminal_port = z242.object({
+   signal_pcb_port_id: z242.string().min(1),
+   reference_pcb_port_id: z242.string().min(1).optional(),
+@@ -5976,7 +5976,7 @@ var simulation_terminal_port = z242.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_return_current_excitation.ts
+-import { z as z243 } from "zod";
++import { z as z243 } from "zod/v3";
+ var simulation_return_current_excitation = z243.object({
+   type: z243.literal("simulation_return_current_excitation"),
+   simulation_return_current_excitation_id: getZodPrefixedIdWithDefault(
+@@ -5996,7 +5996,7 @@ var simulation_return_current_excitation = z243.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_pcb_return_current_result.ts
+-import { z as z244 } from "zod";
++import { z as z244 } from "zod/v3";
+ var simulation_pcb_return_current_result = z244.object({
+   type: z244.literal("simulation_pcb_return_current_result"),
+   simulation_pcb_return_current_result_id: getZodPrefixedIdWithDefault(
+@@ -6015,7 +6015,7 @@ var simulation_pcb_return_current_result = z244.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_return_current_asset.ts
+-import { z as z245 } from "zod";
++import { z as z245 } from "zod/v3";
+ function createSimulationReturnCurrentAssetSchema(mimetypes) {
+   return asset.extend({
+     project_relative_path: z245.string().min(1),
+@@ -6047,7 +6047,7 @@ var simulation_return_current_field_asset = createSimulationReturnCurrentAssetSc
+ var simulation_return_current_image_asset = createSimulationReturnCurrentAssetSchema(["image/png", "image/webp"]);
+ 
+ // src/simulation/simulation_pcb_return_current_field.ts
+-import { z as z246 } from "zod";
++import { z as z246 } from "zod/v3";
+ var simulation_pcb_return_current_field = z246.object({
+   type: z246.literal("simulation_pcb_return_current_field"),
+   simulation_pcb_return_current_field_id: getZodPrefixedIdWithDefault(
+@@ -6080,7 +6080,7 @@ var simulation_pcb_return_current_field = z246.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_return_current_grid_json.ts
+-import { z as z247 } from "zod";
++import { z as z247 } from "zod/v3";
+ var channel = z247.array(z247.number().finite().nullable()).min(1);
+ var simulation_return_current_grid_json = z247.discriminatedUnion("field_type", [
+   z247.object({
+@@ -6147,7 +6147,7 @@ function getSimulationReturnCurrentGridJsonSchema(field) {
+ }
+ 
+ // src/simulation/simulation_pcb_return_current_heatmap.ts
+-import { z as z248 } from "zod";
++import { z as z248 } from "zod/v3";
+ var simulation_pcb_return_current_heatmap = z248.object({
+   type: z248.literal("simulation_pcb_return_current_heatmap"),
+   simulation_pcb_return_current_heatmap_id: getZodPrefixedIdWithDefault(
+@@ -6177,7 +6177,7 @@ var simulation_pcb_return_current_heatmap = z248.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_pcb_return_current_marker.ts
+-import { z as z249 } from "zod";
++import { z as z249 } from "zod/v3";
+ var marker_base = z249.object({
+   type: z249.literal("simulation_pcb_return_current_marker"),
+   simulation_pcb_return_current_marker_id: getZodPrefixedIdWithDefault(
+@@ -6229,7 +6229,7 @@ var simulation_pcb_return_current_marker = z249.discriminatedUnion("target_type"
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_pcb_transient_channel_simulation.ts
+-import { z as z250 } from "zod";
++import { z as z250 } from "zod/v3";
+ var simulation_pcb_transient_channel_simulation = z250.object({
+   type: z250.literal("simulation_pcb_transient_channel_simulation"),
+   simulation_pcb_transient_channel_simulation_id: getZodPrefixedIdWithDefault(
+@@ -6245,7 +6245,7 @@ var simulation_pcb_transient_channel_simulation = z250.object({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_pcb_driver_receiver_channel.ts
+-import { z as z251 } from "zod";
++import { z as z251 } from "zod/v3";
+ var signal_endpoint = z251.union([
+   z251.object({
+     source_port_id: z251.string().min(1),
+@@ -6296,7 +6296,7 @@ expectTypesMatch(true);
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_signal_waveform_result.ts
+-import { z as z252 } from "zod";
++import { z as z252 } from "zod/v3";
+ var samples = z252.object({
+   timestamps_ms: z252.array(z252.number().finite().nonnegative()).min(1),
+   voltage_levels: z252.array(z252.number().finite()).min(1)
+@@ -6336,7 +6336,7 @@ var simulation_signal_waveform_result = samples.extend({
+ expectTypesMatch(true);
+ 
+ // src/simulation/simulation_pcb_transient_channel_result.ts
+-import { z as z253 } from "zod";
++import { z as z253 } from "zod/v3";
+ var matrix = z253.array(z253.array(z253.number().finite()));
+ var simulation_pcb_transient_channel_result = z253.object({
+   type: z253.literal("simulation_pcb_transient_channel_result"),
+@@ -6439,13 +6439,13 @@ var simulation_pcb_transient_channel_result = z253.object({
+ expectTypesMatch(true);
+ 
+ // src/any_circuit_element.ts
+-import { z as z274 } from "zod";
++import { z as z274 } from "zod/v3";
+ 
+ // src/drawing/drawing_page.ts
+-import { z as z255 } from "zod";
++import { z as z255 } from "zod/v3";
+ 
+ // src/drawing/drawing_page_size.ts
+-import { z as z254 } from "zod";
++import { z as z254 } from "zod/v3";
+ var drawingPageSizes = {
+   iso_a0: [1189, 841],
+   iso_a1: [841, 594],
+@@ -6509,7 +6509,7 @@ var drawing_page = z255.object({
+ expectTypesMatch(true);
+ 
+ // src/drawing/drawing_part_view.ts
+-import { z as z256 } from "zod";
++import { z as z256 } from "zod/v3";
+ var drawing_part_view_direction = z256.enum([
+   "x_positive",
+   "x_negative",
+@@ -6558,7 +6558,7 @@ expectTypesMatch(
+ expectTypesMatch(true);
+ 
+ // src/drawing/drawing_page_title_block.ts
+-import { z as z257 } from "zod";
++import { z as z257 } from "zod/v3";
+ var drawing_page_title_block = z257.object({
+   type: z257.literal("drawing_page_title_block"),
+   drawing_page_title_block_id: z257.string().min(1),
+@@ -6582,7 +6582,7 @@ var drawing_page_title_block = z257.object({
+ expectTypesMatch(true);
+ 
+ // src/drawing/drawing_dimension_line.ts
+-import { z as z258 } from "zod";
++import { z as z258 } from "zod/v3";
+ var paper_point = z258.object({
+   x: z258.number().finite(),
+   y: z258.number().finite()
+@@ -6619,7 +6619,7 @@ expectTypesMatch(
+ );
+ 
+ // src/drawing/drawing_assembly_stage.ts
+-import { z as z259 } from "zod";
++import { z as z259 } from "zod/v3";
+ var ids = z259.array(z259.string().trim().min(1)).min(1);
+ var drawing_part_selection = z259.object({
+   source_component_ids: ids.optional(),
+@@ -6648,7 +6648,7 @@ expectTypesMatch(
+ );
+ 
+ // src/drawing/drawing_annotation_position.ts
+-import { z as z260 } from "zod";
++import { z as z260 } from "zod/v3";
+ var drawing_paper_position = z260.object({
+   x: z260.number().finite().optional(),
+   y: z260.number().finite().optional()
+@@ -6668,7 +6668,7 @@ function validate_drawing_annotation_position(position2, offsets, ctx) {
+ }
+ 
+ // src/drawing/drawing_part_label.ts
+-import { z as z261 } from "zod";
++import { z as z261 } from "zod/v3";
+ var drawing_part_label = drawing_part_selection.extend({
+   type: z261.literal("drawing_part_label"),
+   drawing_part_label_id: z261.string().trim().min(1),
+@@ -6694,7 +6694,7 @@ var drawing_part_label = drawing_part_selection.extend({
+ expectTypesMatch(true);
+ 
+ // src/drawing/drawing_page_note.ts
+-import { z as z262 } from "zod";
++import { z as z262 } from "zod/v3";
+ var drawing_page_note = z262.object({
+   type: z262.literal("drawing_page_note"),
+   drawing_page_note_id: z262.string().trim().min(1),
+@@ -6725,7 +6725,7 @@ var drawing_page_note = z262.object({
+ expectTypesMatch(true);
+ 
+ // src/drawing/drawing_explosion_view.ts
+-import { z as z263 } from "zod";
++import { z as z263 } from "zod/v3";
+ var drawing_explosion_move = drawing_part_selection.extend({
+   translation: z263.object({
+     x: z263.number().finite(),
+@@ -6756,7 +6756,7 @@ expectTypesMatch(
+ );
+ 
+ // src/drawing/drawing_wiring_harness_view.ts
+-import { z as z264 } from "zod";
++import { z as z264 } from "zod/v3";
+ var drawing_wiring_harness_view = z264.object({
+   type: z264.literal("drawing_wiring_harness_view"),
+   drawing_wiring_harness_view_id: z264.string().trim().min(1),
+@@ -6774,7 +6774,7 @@ var drawing_wiring_harness_view = z264.object({
+ expectTypesMatch(true);
+ 
+ // src/drawing/drawing_table.ts
+-import { z as z265 } from "zod";
++import { z as z265 } from "zod/v3";
+ var drawing_table = z265.object({
+   type: z265.literal("drawing_table"),
+   drawing_table_id: z265.string().trim().min(1),
+@@ -6793,7 +6793,7 @@ var drawing_table = z265.object({
+ expectTypesMatch(true);
+ 
+ // src/drawing/drawing_table_cell.ts
+-import { z as z266 } from "zod";
++import { z as z266 } from "zod/v3";
+ var cell_index = z266.number().int().nonnegative().safe();
+ var drawing_table_cell = z266.object({
+   type: z266.literal("drawing_table_cell"),
+@@ -6818,7 +6818,7 @@ var drawing_table_cell = z266.object({
+ expectTypesMatch(true);
+ 
+ // src/drawing/drawing_balloon.ts
+-import { z as z267 } from "zod";
++import { z as z267 } from "zod/v3";
+ var drawing_balloon_harness_target = z267.enum([
+   "from_connector",
+   "to_connector",
+@@ -6841,10 +6841,10 @@ var drawing_balloon = z267.object({
+ expectTypesMatch(true);
+ 
+ // src/system_block/system_block_page.ts
+-import { z as z269 } from "zod";
++import { z as z269 } from "zod/v3";
+ 
+ // src/system_block/geometry.ts
+-import { z as z268 } from "zod";
++import { z as z268 } from "zod/v3";
+ var system_block_point = z268.object({
+   x: z268.number().finite(),
+   y: z268.number().finite()
+@@ -6866,7 +6866,7 @@ var system_block_page = z269.object({
+ expectTypesMatch(true);
+ 
+ // src/system_block/system_block_group.ts
+-import { z as z270 } from "zod";
++import { z as z270 } from "zod/v3";
+ var system_block_group = z270.object({
+   type: z270.literal("system_block_group"),
+   system_block_group_id: system_block_id,
+@@ -6892,7 +6892,7 @@ var system_block_group = z270.object({
+ expectTypesMatch(true);
+ 
+ // src/system_block/system_block_component.ts
+-import { z as z271 } from "zod";
++import { z as z271 } from "zod/v3";
+ var system_block_component = z271.object({
+   type: z271.literal("system_block_component"),
+   system_block_component_id: system_block_id,
+@@ -6914,10 +6914,10 @@ expectTypesMatch(
+ );
+ 
+ // src/system_block/system_block_connection.ts
+-import { z as z273 } from "zod";
++import { z as z273 } from "zod/v3";
+ 
+ // src/system_block/system_block_route_point.ts
+-import { z as z272 } from "zod";
++import { z as z272 } from "zod/v3";
+ var system_block_route_point = system_block_point.extend({
+   cubic_bezier_control_points: z272.tuple([system_block_point, system_block_point]).optional()
+ });

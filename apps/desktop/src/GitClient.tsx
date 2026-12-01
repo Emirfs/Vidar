@@ -11,6 +11,7 @@ import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } fr
 import { GitChanges } from "./GitChanges.tsx";
 import { GitCommitView } from "./GitCommit.tsx";
 import { GitGraph, type RefBadge } from "./GitGraph.tsx";
+import { msg, t } from "./i18n.tsx";
 import { BranchIcon, FetchIcon, PullIcon, PushIcon, StashIcon, SyncIcon } from "./icons.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useStore } from "./store.tsx";
@@ -51,10 +52,10 @@ export interface GitApi {
 }
 
 const SEQUENCE_LABEL: Record<GitSequence, string> = {
-  merge: "A merge",
-  rebase: "A rebase",
-  "cherry-pick": "A cherry-pick",
-  revert: "A revert",
+  merge: msg("A merge"),
+  rebase: msg("A rebase"),
+  "cherry-pick": msg("A cherry-pick"),
+  revert: msg("A revert"),
 };
 
 function GitDialog({ ask, close }: { ask: Ask; close: () => void }) {
@@ -69,7 +70,13 @@ function GitDialog({ ask, close }: { ask: Ask; close: () => void }) {
   );
   return (
     <div className="palette-layer">
-      <button type="button" className="palette-backdrop" aria-label="Close" tabIndex={-1} onClick={close} />
+      <button
+        type="button"
+        className="palette-backdrop"
+        aria-label={t("Close")}
+        tabIndex={-1}
+        onClick={close}
+      />
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="git-dialog-title">
         <h2 id="git-dialog-title" className="dialog-title">
           {ask.title}
@@ -131,7 +138,7 @@ function GitDialog({ ask, close }: { ask: Ask; close: () => void }) {
           )}
           <div className="dialog-actions">
             <button type="button" className="button button-secondary" onClick={close}>
-              Cancel
+              {t("Cancel")}
             </button>
             <button
               type="submit"
@@ -176,7 +183,7 @@ export function GitClient({ projectId }: { projectId: string }) {
   const read = useCallback(
     async (query: GitQuery): Promise<GitReply> => {
       const ack = await request({ type: "git_read", projectId, query });
-      if (!ack.ok || !ack.git) throw new Error(ack.error ?? "Git could not read this repository.");
+      if (!ack.ok || !ack.git) throw new Error(ack.error ?? t("Git could not read this repository."));
       return ack.git;
     },
     [request, projectId],
@@ -245,7 +252,7 @@ export function GitClient({ projectId }: { projectId: string }) {
       setOutput({
         label,
         ok: ack.ok,
-        text: ack.ok ? (ack.git?.kind === "run" ? ack.git.output : "") : (ack.error ?? "Git failed."),
+        text: ack.ok ? (ack.git?.kind === "run" ? ack.git.output : "") : (ack.error ?? t("Git failed.")),
       });
       await refresh();
       setGeneration((count) => count + 1);
@@ -261,7 +268,7 @@ export function GitClient({ projectId }: { projectId: string }) {
       for (const next of changes) {
         const ack = await request({ type: "project_git", projectId, change: next });
         if (!ack.ok) {
-          failure = ack.error ?? "Git refused the change.";
+          failure = ack.error ?? t("Git refused the change.");
           break;
         }
       }
@@ -300,14 +307,14 @@ export function GitClient({ projectId }: { projectId: string }) {
   // ── Dialogs for actions that need a name, a choice or a confirmation ──
   const newBranch = (from: string, label: string) =>
     setDialog({
-      title: `New branch from ${label}`,
+      title: t("New branch from {from}", { from: label }),
       fields: [
-        { name: "name", label: "Branch name", kind: "text", value: "" },
-        { name: "checkout", label: "Check it out", kind: "check", value: true },
+        { name: "name", label: t("Branch name"), kind: "text", value: "" },
+        { name: "checkout", label: t("Check it out"), kind: "check", value: true },
       ],
-      confirm: "Create branch",
+      confirm: t("Create branch"),
       run: (values) =>
-        void act("New branch", {
+        void act(t("New branch"), {
           action: "branch_create",
           name: String(values.name).trim(),
           from,
@@ -316,21 +323,21 @@ export function GitClient({ projectId }: { projectId: string }) {
     });
   const newTag = (commit: string, label: string) =>
     setDialog({
-      title: `New tag at ${label}`,
+      title: t("New tag at {at}", { at: label }),
       fields: [
-        { name: "name", label: "Tag name", kind: "text", value: "" },
+        { name: "name", label: t("Tag name"), kind: "text", value: "" },
         {
           name: "message",
-          label: "Message (makes an annotated tag)",
+          label: t("Message (makes an annotated tag)"),
           kind: "textarea",
           value: "",
           optional: true,
         },
       ],
-      confirm: "Create tag",
+      confirm: t("Create tag"),
       run: (values) => {
         const message = String(values.message).trim();
-        void act("New tag", {
+        void act(t("New tag"), {
           action: "tag_create",
           name: String(values.name).trim(),
           commit,
@@ -345,22 +352,22 @@ export function GitClient({ projectId }: { projectId: string }) {
       : undefined;
     const remote = upstreamRemote ?? (remoteNames.includes("origin") ? "origin" : remoteNames[0]);
     if (!remote) {
-      setOutput({ label: "Push", ok: false, text: "This repository has no remote to push to." });
+      setOutput({ label: t("Push"), ok: false, text: t("This repository has no remote to push to.") });
       return;
     }
     setDialog({
-      title: `Push ${branch.name}`,
+      title: t("Push {name}", { name: branch.name }),
       fields: [
-        { name: "remote", label: "Remote", kind: "select", value: remote, options: remoteNames },
-        { name: "setUpstream", label: "Track it as upstream", kind: "check", value: !branch.upstream },
+        { name: "remote", label: t("Remote"), kind: "select", value: remote, options: remoteNames },
+        { name: "setUpstream", label: t("Track it as upstream"), kind: "check", value: !branch.upstream },
         {
           name: "force",
-          label: "Force with lease (overwrite the remote branch)",
+          label: t("Force with lease (overwrite the remote branch)"),
           kind: "check",
           value: false,
         },
       ],
-      confirm: "Push",
+      confirm: t("Push"),
       run: (values) => {
         const action: GitAction = {
           action: "push",
@@ -370,15 +377,18 @@ export function GitClient({ projectId }: { projectId: string }) {
           forceWithLease: values.force === true,
         };
         if (!action.forceWithLease) {
-          void act("Push", action);
+          void act(t("Push"), action);
           return;
         }
         setDialog({
-          title: `Force push ${branch.name}?`,
-          text: `The branch on ${action.remote} is replaced by yours; commits only it has are lost there. Git refuses if it changed since your last fetch.`,
-          confirm: "Force push",
+          title: t("Force push {name}?", { name: branch.name }),
+          text: t(
+            "The branch on {remote} is replaced by yours; commits only it has are lost there. Git refuses if it changed since your last fetch.",
+            { remote: action.remote },
+          ),
+          confirm: t("Force push"),
           danger: true,
-          run: () => void act("Force push", action),
+          run: () => void act(t("Force push"), action),
         });
       },
     });
@@ -387,11 +397,13 @@ export function GitClient({ projectId }: { projectId: string }) {
     setDialog({ title, text, confirm: label, danger: true, run: () => void act(label, action) });
   const resetTo = (commit: string, mode: "soft" | "mixed" | "hard") => {
     const action: GitAction = { action: "reset", commit, mode };
-    if (mode !== "hard") return void act(`Reset (${mode})`, action);
+    if (mode !== "hard") return void act(t("Reset ({mode})", { mode }), action);
     confirm(
-      `Hard reset ${target} to ${commit.slice(0, 8)}?`,
-      "Every uncommitted change is thrown away and the branch moves to this commit. This cannot be undone.",
-      "Hard reset",
+      t("Hard reset {target} to {commit}?", { target, commit: commit.slice(0, 8) }),
+      t(
+        "Every uncommitted change is thrown away and the branch moves to this commit. This cannot be undone.",
+      ),
+      t("Hard reset"),
       action,
     );
   };
@@ -400,31 +412,38 @@ export function GitClient({ projectId }: { projectId: string }) {
     const short = commit.id.slice(0, 8);
     return [
       {
-        label: "Check out this commit (detached)",
-        run: () => void act("Checkout", { action: "checkout_commit", commit: commit.id }),
+        label: t("Check out this commit (detached)"),
+        run: () => void act(t("Checkout"), { action: "checkout_commit", commit: commit.id }),
       },
-      { label: "New branch here…", run: () => newBranch(commit.id, short) },
-      { label: "New tag here…", run: () => newTag(commit.id, short) },
+      { label: t("New branch here…"), run: () => newBranch(commit.id, short) },
+      { label: t("New tag here…"), run: () => newTag(commit.id, short) },
       null,
       {
-        label: `Merge into ${target}`,
-        run: () => void act("Merge", { action: "merge", from: commit.id, noFastForward: false }),
+        label: t("Merge into {target}", { target }),
+        run: () => void act(t("Merge"), { action: "merge", from: commit.id, noFastForward: false }),
       },
       {
-        label: `Rebase ${target} onto here`,
-        run: () => void act("Rebase", { action: "rebase", onto: commit.id }),
+        label: t("Rebase {target} onto here", { target }),
+        run: () => void act(t("Rebase"), { action: "rebase", onto: commit.id }),
       },
       {
-        label: `Cherry-pick into ${target}`,
-        run: () => void act("Cherry-pick", { action: "cherry_pick", commit: commit.id }),
+        label: t("Cherry-pick into {target}", { target }),
+        run: () => void act(t("Cherry-pick"), { action: "cherry_pick", commit: commit.id }),
       },
-      { label: "Revert this commit", run: () => void act("Revert", { action: "revert", commit: commit.id }) },
+      {
+        label: t("Revert this commit"),
+        run: () => void act(t("Revert"), { action: "revert", commit: commit.id }),
+      },
       null,
-      { label: `Reset ${target} here (soft)`, run: () => void resetTo(commit.id, "soft") },
-      { label: `Reset ${target} here (mixed)`, run: () => void resetTo(commit.id, "mixed") },
-      { label: `Reset ${target} here (hard)…`, danger: true, run: () => void resetTo(commit.id, "hard") },
+      { label: t("Reset {target} here (soft)", { target }), run: () => void resetTo(commit.id, "soft") },
+      { label: t("Reset {target} here (mixed)", { target }), run: () => void resetTo(commit.id, "mixed") },
+      {
+        label: t("Reset {target} here (hard)…", { target }),
+        danger: true,
+        run: () => void resetTo(commit.id, "hard"),
+      },
       null,
-      { label: "Copy commit id", run: () => void navigator.clipboard.writeText(commit.id) },
+      { label: t("Copy commit id"), run: () => void navigator.clipboard.writeText(commit.id) },
     ];
   };
 
@@ -438,33 +457,33 @@ export function GitClient({ projectId }: { projectId: string }) {
       ? []
       : [
           {
-            label: "Check out",
-            run: () => void act("Checkout", { action: "checkout", branch: branch.name }),
+            label: t("Check out"),
+            run: () => void act(t("Checkout"), { action: "checkout", branch: branch.name }),
           },
           {
-            label: `Merge into ${target}`,
-            run: () => void act("Merge", { action: "merge", from: branch.name, noFastForward: false }),
+            label: t("Merge into {target}", { target }),
+            run: () => void act(t("Merge"), { action: "merge", from: branch.name, noFastForward: false }),
           },
           {
-            label: `Rebase ${target} onto ${branch.name}`,
-            run: () => void act("Rebase", { action: "rebase", onto: branch.name }),
+            label: t("Rebase {target} onto {name}", { target, name: branch.name }),
+            run: () => void act(t("Rebase"), { action: "rebase", onto: branch.name }),
           },
           null,
         ]),
-    { label: "Push…", run: () => push(branch) },
-    { label: "New branch from here…", run: () => newBranch(branch.name, branch.name) },
-    { label: "New tag here…", run: () => newTag(branch.commit, branch.name) },
-    { label: "Show in graph", run: () => show(branch.commit) },
+    { label: t("Push…"), run: () => push(branch) },
+    { label: t("New branch from here…"), run: () => newBranch(branch.name, branch.name) },
+    { label: t("New tag here…"), run: () => newTag(branch.commit, branch.name) },
+    { label: t("Show in graph"), run: () => show(branch.commit) },
     null,
     {
-      label: "Rename…",
+      label: t("Rename…"),
       run: () =>
         setDialog({
-          title: `Rename ${branch.name}`,
-          fields: [{ name: "name", label: "New name", kind: "text", value: branch.name }],
-          confirm: "Rename",
+          title: t("Rename {name}", { name: branch.name }),
+          fields: [{ name: "name", label: t("New name"), kind: "text", value: branch.name }],
+          confirm: t("Rename"),
           run: (values) =>
-            void act("Rename branch", {
+            void act(t("Rename branch"), {
               action: "branch_rename",
               from: branch.name,
               to: String(values.name).trim(),
@@ -475,19 +494,26 @@ export function GitClient({ projectId }: { projectId: string }) {
       ? []
       : [
           {
-            label: "Delete…",
+            label: t("Delete…"),
             danger: true,
             run: () =>
               setDialog({
-                title: `Delete branch ${branch.name}?`,
-                text: "Git refuses to delete a branch whose commits are not merged anywhere unless you force it.",
+                title: t("Delete branch {name}?", { name: branch.name }),
+                text: t(
+                  "Git refuses to delete a branch whose commits are not merged anywhere unless you force it.",
+                ),
                 fields: [
-                  { name: "force", label: "Force (delete even if not merged)", kind: "check", value: false },
+                  {
+                    name: "force",
+                    label: t("Force (delete even if not merged)"),
+                    kind: "check",
+                    value: false,
+                  },
                 ],
-                confirm: "Delete branch",
+                confirm: t("Delete branch"),
                 danger: true,
                 run: (values) =>
-                  void act("Delete branch", {
+                  void act(t("Delete branch"), {
                     action: "branch_delete",
                     name: branch.name,
                     force: values.force === true,
@@ -503,18 +529,18 @@ export function GitClient({ projectId }: { projectId: string }) {
     return [
       tracking
         ? {
-            label: `Check out ${tracking.name}`,
-            run: () => void act("Checkout", { action: "checkout", branch: tracking.name }),
+            label: t("Check out {name}", { name: tracking.name }),
+            run: () => void act(t("Checkout"), { action: "checkout", branch: tracking.name }),
           }
         : {
-            label: "Check out as a tracking branch…",
+            label: t("Check out as a tracking branch…"),
             run: () =>
               setDialog({
-                title: `Check out ${branch.name}`,
-                fields: [{ name: "name", label: "Local branch name", kind: "text", value: local }],
-                confirm: "Check out",
+                title: t("Check out {name}", { name: branch.name }),
+                fields: [{ name: "name", label: t("Local branch name"), kind: "text", value: local }],
+                confirm: t("Check out"),
                 run: (values) =>
-                  void act("Checkout", {
+                  void act(t("Checkout"), {
                     action: "checkout_remote",
                     remoteBranch: branch.name,
                     name: String(values.name).trim(),
@@ -522,24 +548,26 @@ export function GitClient({ projectId }: { projectId: string }) {
               }),
           },
       {
-        label: `Merge into ${target}`,
-        run: () => void act("Merge", { action: "merge", from: branch.name, noFastForward: false }),
+        label: t("Merge into {target}", { target }),
+        run: () => void act(t("Merge"), { action: "merge", from: branch.name, noFastForward: false }),
       },
       {
-        label: `Rebase ${target} onto ${branch.name}`,
-        run: () => void act("Rebase", { action: "rebase", onto: branch.name }),
+        label: t("Rebase {target} onto {name}", { target, name: branch.name }),
+        run: () => void act(t("Rebase"), { action: "rebase", onto: branch.name }),
       },
-      { label: "New branch from here…", run: () => newBranch(branch.name, branch.name) },
-      { label: "Show in graph", run: () => show(branch.commit) },
+      { label: t("New branch from here…"), run: () => newBranch(branch.name, branch.name) },
+      { label: t("Show in graph"), run: () => show(branch.commit) },
       null,
       {
-        label: `Delete from ${remote}…`,
+        label: t("Delete from {remote}…", { remote }),
         danger: true,
         run: () =>
           confirm(
-            `Delete ${local} on ${remote}?`,
-            `The branch is deleted on the remote ${remote} for everyone. Your local branches stay.`,
-            "Delete remote branch",
+            t("Delete {name} on {remote}?", { name: local, remote }),
+            t("The branch is deleted on the remote {remote} for everyone. Your local branches stay.", {
+              remote,
+            }),
+            t("Delete remote branch"),
             { action: "remote_branch_delete", remote, branch: local },
           ),
       },
@@ -548,23 +576,23 @@ export function GitClient({ projectId }: { projectId: string }) {
 
   const tagMenu = (tag: { name: string; commit: string }): MenuEntry[] => [
     {
-      label: "Check out (detached)",
-      run: () => void act("Checkout", { action: "checkout_commit", commit: tag.commit }),
+      label: t("Check out (detached)"),
+      run: () => void act(t("Checkout"), { action: "checkout_commit", commit: tag.commit }),
     },
-    { label: "Show in graph", run: () => show(tag.commit) },
+    { label: t("Show in graph"), run: () => show(tag.commit) },
     ...remoteNames.map((remote) => ({
-      label: `Push to ${remote}`,
-      run: () => void act("Push tag", { action: "push_tag", remote, tag: tag.name }),
+      label: t("Push to {remote}", { remote }),
+      run: () => void act(t("Push tag"), { action: "push_tag", remote, tag: tag.name }),
     })),
     null,
     {
-      label: "Delete…",
+      label: t("Delete…"),
       danger: true,
       run: () =>
         confirm(
-          `Delete tag ${tag.name}?`,
-          "The tag is deleted here; a pushed copy stays on the remote.",
-          "Delete tag",
+          t("Delete tag {name}?", { name: tag.name }),
+          t("The tag is deleted here; a pushed copy stays on the remote."),
+          t("Delete tag"),
           {
             action: "tag_delete",
             name: tag.name,
@@ -574,21 +602,24 @@ export function GitClient({ projectId }: { projectId: string }) {
   ];
 
   const stashMenu = (stash: GitOverview["stashes"][number]): MenuEntry[] => [
-    { label: "Apply", run: () => void act("Apply stash", { action: "stash_apply", index: stash.index }) },
     {
-      label: "Pop (apply and drop)",
-      run: () => void act("Pop stash", { action: "stash_pop", index: stash.index }),
+      label: t("Apply"),
+      run: () => void act(t("Apply stash"), { action: "stash_apply", index: stash.index }),
     },
-    { label: "Show changes", run: () => show(stash.commit) },
+    {
+      label: t("Pop (apply and drop)"),
+      run: () => void act(t("Pop stash"), { action: "stash_pop", index: stash.index }),
+    },
+    { label: t("Show changes"), run: () => show(stash.commit) },
     null,
     {
-      label: "Drop…",
+      label: t("Drop…"),
       danger: true,
       run: () =>
         confirm(
-          `Drop stash@{${stash.index}}?`,
-          `“${stash.message}” is deleted. This cannot be undone.`,
-          "Drop stash",
+          t("Drop {stash}?", { stash: `stash@{${stash.index}}` }),
+          t("“{message}” is deleted. This cannot be undone.", { message: stash.message }),
+          t("Drop stash"),
           {
             action: "stash_drop",
             index: stash.index,
@@ -599,15 +630,15 @@ export function GitClient({ projectId }: { projectId: string }) {
 
   const stash = () =>
     setDialog({
-      title: "Stash changes",
+      title: t("Stash changes"),
       fields: [
-        { name: "message", label: "Message", kind: "text", value: "", optional: true },
-        { name: "untracked", label: "Include untracked files", kind: "check", value: true },
+        { name: "message", label: t("Message"), kind: "text", value: "", optional: true },
+        { name: "untracked", label: t("Include untracked files"), kind: "check", value: true },
       ],
-      confirm: "Stash",
+      confirm: t("Stash"),
       run: (values) => {
         const message = String(values.message).trim();
-        void act("Stash", {
+        void act(t("Stash"), {
           action: "stash_save",
           includeUntracked: values.untracked === true,
           ...(message ? { message } : {}),
@@ -634,7 +665,7 @@ export function GitClient({ projectId }: { projectId: string }) {
       <button
         type="button"
         className="git-ref-more"
-        aria-label="Actions"
+        aria-label={t("Actions")}
         onClick={(event: MouseEvent<HTMLElement>) => menu.below(event, entries)}
       >
         …
@@ -643,8 +674,9 @@ export function GitClient({ projectId }: { projectId: string }) {
   );
 
   const changesCount = overview?.changes.length ?? 0;
+  const sequence = overview?.sequence;
 
-  if (!project) return <p className="muted git-detail-note">This project no longer exists.</p>;
+  if (!project) return <p className="muted git-detail-note">{t("This project no longer exists.")}</p>;
   return (
     <div className="git-pane">
       <div className="git-client">
@@ -655,9 +687,9 @@ export function GitClient({ projectId }: { projectId: string }) {
           <strong className="git-title">{project.name}</strong>
           <span className="git-head muted">
             {overview?.head.branch
-              ? `on ${overview.head.branch}`
+              ? t("on {branch}", { branch: overview.head.branch })
               : overview?.head.commit
-                ? `detached at ${overview.head.commit.slice(0, 8)}`
+                ? t("detached at {commit}", { commit: overview.head.commit.slice(0, 8) })
                 : ""}
             {current &&
               (current.ahead > 0 || current.behind > 0) &&
@@ -668,29 +700,39 @@ export function GitClient({ projectId }: { projectId: string }) {
               type="button"
               className="git-tool"
               disabled={busy}
-              onClick={() => void act("Fetch", { action: "fetch" })}
+              onClick={() => void act(t("Fetch"), { action: "fetch" })}
             >
               <FetchIcon />
-              <span>Fetch</span>
+              <span>{t("Fetch")}</span>
             </button>
             <button
               type="button"
               className="git-tool"
               disabled={busy || !current?.upstream}
-              title={current?.upstream ? `Pull from ${current.upstream}` : "This branch has no upstream"}
+              title={
+                current?.upstream
+                  ? t("Pull from {upstream}", { upstream: current.upstream })
+                  : t("This branch has no upstream")
+              }
               onClick={(event) =>
                 menu.below(event, [
-                  { label: "Pull (merge)", run: () => void act("Pull", { action: "pull", rebase: false }) },
-                  { label: "Pull (rebase)", run: () => void act("Pull", { action: "pull", rebase: true }) },
+                  {
+                    label: t("Pull (merge)"),
+                    run: () => void act(t("Pull"), { action: "pull", rebase: false }),
+                  },
+                  {
+                    label: t("Pull (rebase)"),
+                    run: () => void act(t("Pull"), { action: "pull", rebase: true }),
+                  },
                 ])
               }
             >
               <PullIcon />
-              <span>Pull</span>
+              <span>{t("Pull")}</span>
             </button>
             <button type="button" className="git-tool" disabled={busy || !current} onClick={() => push()}>
               <PushIcon />
-              <span>Push</span>
+              <span>{t("Push")}</span>
             </button>
             <button
               type="button"
@@ -699,11 +741,11 @@ export function GitClient({ projectId }: { projectId: string }) {
               onClick={() => overview?.head.commit && newBranch(overview.head.commit, target)}
             >
               <BranchIcon />
-              <span>Branch</span>
+              <span>{t("Branch")}</span>
             </button>
             <button type="button" className="git-tool" disabled={busy || changesCount === 0} onClick={stash}>
               <StashIcon />
-              <span>Stash</span>
+              <span>{t("Stash")}</span>
             </button>
             <button
               type="button"
@@ -714,47 +756,48 @@ export function GitClient({ projectId }: { projectId: string }) {
               }}
             >
               <SyncIcon />
-              <span>Refresh</span>
+              <span>{t("Refresh")}</span>
             </button>
           </span>
         </header>
 
         {running && (
           <div className="git-running" role="status">
-            <span>Running: {running.label}…</span>
+            <span>{t("Running: {label}…", { label: running.label })}</span>
             {running.opId && (
               <button
                 type="button"
                 className="button button-secondary button-small"
                 onClick={() => void request({ type: "git_cancel", opId: running.opId })}
               >
-                Cancel
+                {t("Cancel")}
               </button>
             )}
           </div>
         )}
-        {overview?.sequence && (
+        {sequence && (
           <div className="git-sequence" role="status">
             <span>
-              {SEQUENCE_LABEL[overview.sequence]} is in progress. Resolve conflicts in Local changes, then
-              continue.
+              {t("{operation} is in progress. Resolve conflicts in Local changes, then continue.", {
+                operation: t(SEQUENCE_LABEL[sequence]),
+              })}
             </span>
             <button
               type="button"
               className="button button-primary button-small"
               disabled={busy}
-              onClick={() => void act("Continue", { action: "sequence", step: "continue" })}
+              onClick={() => void act(t("Continue"), { action: "sequence", step: "continue" })}
             >
-              Continue
+              {t("Continue")}
             </button>
-            {overview.sequence !== "merge" && (
+            {sequence !== "merge" && (
               <button
                 type="button"
                 className="button button-secondary button-small"
                 disabled={busy}
-                onClick={() => void act("Skip", { action: "sequence", step: "skip" })}
+                onClick={() => void act(t("Skip"), { action: "sequence", step: "skip" })}
               >
-                Skip
+                {t("Skip")}
               </button>
             )}
             <button
@@ -763,14 +806,16 @@ export function GitClient({ projectId }: { projectId: string }) {
               disabled={busy}
               onClick={() =>
                 confirm(
-                  `Abort the ${overview.sequence}?`,
-                  "The repository goes back to how it was before it started; conflict resolutions so far are lost.",
-                  "Abort",
+                  t("Abort the {operation}?", { operation: t(SEQUENCE_LABEL[sequence]) }),
+                  t(
+                    "The repository goes back to how it was before it started; conflict resolutions so far are lost.",
+                  ),
+                  t("Abort"),
                   { action: "sequence", step: "abort" },
                 )
               }
             >
-              Abort
+              {t("Abort")}
             </button>
           </div>
         )}
@@ -778,14 +823,16 @@ export function GitClient({ projectId }: { projectId: string }) {
           <div className="git-output" data-ok={output.ok} role={output.ok ? "status" : "alert"}>
             <div className="git-output-head">
               <strong>
-                {output.label}: {output.ok ? "done" : "failed"}
+                {output.ok
+                  ? t("{label}: done", { label: output.label })
+                  : t("{label}: failed", { label: output.label })}
               </strong>
               <button
                 type="button"
                 className="button button-secondary button-small"
                 onClick={() => setOutput(undefined)}
               >
-                Dismiss
+                {t("Dismiss")}
               </button>
             </div>
             {output.text && <pre>{output.text}</pre>}
@@ -797,21 +844,21 @@ export function GitClient({ projectId }: { projectId: string }) {
           </p>
         )}
 
-        <nav className="git-sidebar" aria-label="Repository">
+        <nav className="git-sidebar" aria-label={t("Repository")}>
           <ul className="git-refs">
             <li className="git-ref" aria-current={mode.kind === "changes" || undefined}>
               <button type="button" className="git-ref-open" onClick={() => setMode({ kind: "changes" })}>
-                Local changes {changesCount > 0 && <span className="pill">{changesCount}</span>}
+                {t("Local changes")} {changesCount > 0 && <span className="pill">{changesCount}</span>}
               </button>
             </li>
             <li className="git-ref" aria-current={(mode.kind === "graph" && !mode.path) || undefined}>
               <button type="button" className="git-ref-open" onClick={() => setMode({ kind: "graph" })}>
-                All commits
+                {t("All commits")}
               </button>
             </li>
           </ul>
           <details open>
-            <summary>Branches ({overview?.branches.length ?? 0})</summary>
+            <summary>{t("Branches ({count})", { count: overview?.branches.length ?? 0 })}</summary>
             <ul className="git-refs">
               {overview?.branches.map((branch) =>
                 row(
@@ -827,7 +874,7 @@ export function GitClient({ projectId }: { projectId: string }) {
                     </span>
                     {(branch.ahead > 0 || branch.behind > 0 || branch.gone) && (
                       <small className="git-track">
-                        {branch.gone ? "upstream gone" : `↑${branch.ahead} ↓${branch.behind}`}
+                        {branch.gone ? t("upstream gone") : `↑${branch.ahead} ↓${branch.behind}`}
                       </small>
                     )}
                   </>,
@@ -839,15 +886,15 @@ export function GitClient({ projectId }: { projectId: string }) {
             </ul>
           </details>
           <details open>
-            <summary>Remotes ({overview?.remotes.length ?? 0})</summary>
+            <summary>{t("Remotes ({count})", { count: overview?.remotes.length ?? 0 })}</summary>
             {overview?.remotes.map((remote) => (
               <details key={remote.name} className="git-remote">
                 {/* biome-ignore lint/a11y/noStaticElementInteractions: right-click is a shortcut; the toolbar's Fetch fetches every remote. */}
                 <summary
                   onContextMenu={menu.onContextMenu([
                     {
-                      label: `Fetch ${remote.name}`,
-                      run: () => void act("Fetch", { action: "fetch", remote: remote.name }),
+                      label: t("Fetch {name}", { name: remote.name }),
+                      run: () => void act(t("Fetch"), { action: "fetch", remote: remote.name }),
                     },
                   ])}
                 >
@@ -867,7 +914,7 @@ export function GitClient({ projectId }: { projectId: string }) {
             ))}
           </details>
           <details>
-            <summary>Tags ({overview?.tags.length ?? 0})</summary>
+            <summary>{t("Tags ({count})", { count: overview?.tags.length ?? 0 })}</summary>
             <ul className="git-refs">
               {overview?.tags.map((tag) =>
                 row(`t:${tag.name}`, <span className="git-ref-name">{tag.name}</span>, tagMenu(tag), () =>
@@ -877,7 +924,7 @@ export function GitClient({ projectId }: { projectId: string }) {
             </ul>
           </details>
           <details open={(overview?.stashes.length ?? 0) > 0}>
-            <summary>Stashes ({overview?.stashes.length ?? 0})</summary>
+            <summary>{t("Stashes ({count})", { count: overview?.stashes.length ?? 0 })}</summary>
             <ul className="git-refs">
               {overview?.stashes.map((entry) =>
                 row(
@@ -892,7 +939,7 @@ export function GitClient({ projectId }: { projectId: string }) {
             </ul>
           </details>
           <details>
-            <summary>Worktrees ({overview?.worktrees.length ?? 0})</summary>
+            <summary>{t("Worktrees ({count})", { count: overview?.worktrees.length ?? 0 })}</summary>
             <ul className="git-refs">
               {overview?.worktrees.map((worktree) => (
                 <li
@@ -902,7 +949,9 @@ export function GitClient({ projectId }: { projectId: string }) {
                 >
                   <span className="git-ref-name" title={worktree.path}>
                     {worktree.branch ??
-                      (worktree.commit ? `detached ${worktree.commit.slice(0, 8)}` : "bare")}
+                      (worktree.commit
+                        ? t("detached {commit}", { commit: worktree.commit.slice(0, 8) })
+                        : t("bare"))}
                   </span>
                   <small className="muted mono">{worktree.path}</small>
                 </li>
@@ -919,14 +968,14 @@ export function GitClient({ projectId }: { projectId: string }) {
               {mode.path && (
                 <div className="git-history-bar">
                   <span>
-                    History of <span className="mono">{mode.path}</span>
+                    {t("History of")} <span className="mono">{mode.path}</span>
                   </span>
                   <button
                     type="button"
                     className="button button-secondary button-small"
                     onClick={() => setMode({ kind: "graph" })}
                   >
-                    All commits
+                    {t("All commits")}
                   </button>
                 </div>
               )}
@@ -942,7 +991,7 @@ export function GitClient({ projectId }: { projectId: string }) {
                 select={(commit) => setSelected(commit.id)}
                 menu={(commit, event) => menu.at({ x: event.clientX, y: event.clientY }, commitMenu(commit))}
               />
-              <section className="git-detail" aria-label="Selected commit">
+              <section className="git-detail" aria-label={t("Selected commit")}>
                 {selected ? (
                   <GitCommitView
                     api={api}
@@ -952,7 +1001,7 @@ export function GitClient({ projectId }: { projectId: string }) {
                   />
                 ) : (
                   <p className="muted git-detail-note">
-                    Select a commit to see its changes. Right-click it for actions.
+                    {t("Select a commit to see its changes. Right-click it for actions.")}
                   </p>
                 )}
               </section>

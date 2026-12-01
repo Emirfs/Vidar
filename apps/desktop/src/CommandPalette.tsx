@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { insertIntoComposer } from "./Composer.tsx";
+import { plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo } from "./ui.tsx";
@@ -24,34 +25,34 @@ function useWorkspaceCommands(query: string): Command[] {
     // No message box on screen: the text waits for the one a new conversation opens.
     if (!insertIntoComposer(text, send)) open({ page: "new" }, "here");
   };
-  const tabs = (count: number) => `${count} ${count === 1 ? "tab" : "tabs"}`;
+  const tabs = (count: number) => plural(count, "{count} tab", "{count} tabs");
   const list: Command[] = [];
   const me = workspace?.team.me.userId;
   for (const action of workspace?.quickActions ?? []) {
     list.push({
       id: `qa-insert-${action.id}`,
-      title: `Insert quick action: ${action.title}`,
+      title: t("Insert quick action: {title}", { title: action.title }),
       run: () => put(action.text, false),
     });
     // Someone else can change a shared action's text: it is only inserted, never sent unseen.
     if (action.ownerUserId === me)
       list.push({
         id: `qa-send-${action.id}`,
-        title: `Send quick action: ${action.title}`,
+        title: t("Send quick action: {title}", { title: action.title }),
         run: () => put(action.text, true),
       });
   }
   for (const template of workspace?.layoutTemplates ?? [])
     list.push({
       id: `layout-apply-${template.id}`,
-      title: `Apply layout: ${template.name}`,
+      title: t("Apply layout: {name}", { name: template.name }),
       hint: tabs(template.tabs),
       run: () => void request({ type: "layout_template_apply", templateId: template.id }),
     });
   for (const snapshot of workspace?.layoutSnapshots ?? [])
     list.push({
       id: `layout-restore-${snapshot.id}`,
-      title: `Restore layout snapshot: ${timeAgo(snapshot.at)}`,
+      title: t("Restore layout snapshot: {when}", { when: timeAgo(snapshot.at) }),
       hint: tabs(snapshot.tabs),
       run: () => void request({ type: "layout_snapshot_restore", snapshotId: snapshot.id }),
     });
@@ -60,13 +61,13 @@ function useWorkspaceCommands(query: string): Command[] {
     name
       ? {
           id: SAVE_LAYOUT_ID,
-          title: `Save this layout as “${name}”`,
+          title: t("Save this layout as “{name}”", { name }),
           run: () => void request({ type: "layout_template_save", name }),
         }
       : {
           id: SAVE_LAYOUT_ID,
-          title: "Save this layout as a template…",
-          hint: "Type its name",
+          title: t("Save this layout as a template…"),
+          hint: t("Type its name"),
           run: () => open({ page: "workspace" }, "here"),
         },
   );
@@ -105,15 +106,15 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
       <button
         type="button"
         className="palette-backdrop"
-        aria-label="Close command palette"
+        aria-label={t("Close command palette")}
         tabIndex={-1}
         onClick={onClose}
       />
-      <div className="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div className="palette" role="dialog" aria-modal="true" aria-label={t("Command palette")}>
         <input
           ref={input}
           value={query}
-          placeholder="Type a command"
+          placeholder={t("Type a command")}
           role="combobox"
           aria-expanded="true"
           aria-controls={listId}
@@ -134,7 +135,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
           }}
         />
         {matches.length === 0 ? (
-          <p className="palette-empty">No command matches “{query}”.</p>
+          <p className="palette-empty">{t("No command matches “{query}”.", { query })}</p>
         ) : (
           <div id={listId} role="listbox" className="palette-list">
             {matches.map((command) => (

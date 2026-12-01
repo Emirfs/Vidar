@@ -6,6 +6,7 @@
 
 export type { AgentAccess, AgentListing } from "./agents.ts";
 export type { BotAccess, BotCard } from "./bots.ts";
+export type { CadAccess, CadCallInput, CadDesignInfo } from "./cad.ts";
 export { type ChatStart, startChat } from "./chat.ts";
 export type { PeerAccess, PeerListing } from "./consult.ts";
 export { answerConsultation, type ConsultStart } from "./consultation.ts";
@@ -21,8 +22,10 @@ export {
   type RunExtras,
 } from "./engine.ts";
 export type { FieldAccess } from "./field.ts";
+export { type Archive, openArchive } from "./files/archive.ts";
 export type { JiraAccess, JiraIssueForAgent } from "./jira.ts";
 export { memoryTool } from "./memory.ts";
+export type { BoardAccess, BoardExportFormat, BoardInfo, BoardPictureView, BoardState } from "./pcb.ts";
 export {
   findProfile,
   formatProfile,
@@ -43,3 +46,4 @@ export type {
   MemoryItem,
   TurnControls,
 } from "./turn.ts";
+export { pageText, type UiAccess } from "./ui.ts";

@@ -13,6 +13,7 @@ import type {
   TaskStatus,
 } from "@cockpit/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { locale, t } from "./i18n.tsx";
 import { ChevronIcon } from "./icons.tsx";
 import { pointBelow, useJiraMove, useTransitionEntries } from "./jira.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -55,17 +56,17 @@ export function JiraTaskActions({
   const localEntries = (at: { x: number; y: number }): MenuEntry[] => [
     ...LOCAL_COLUMNS.filter((c) => c !== column).map(
       (c): MenuEntry => ({
-        label: `${TASK_STATUS_LABEL[c]} (cockpit only)`,
+        label: t("{column} (cockpit only)", { column: t(TASK_STATUS_LABEL[c]) }),
         run: () =>
           void request({ type: "task_move", taskId, status: c }).then((ack) => {
-            if (!ack.ok) onError(ack.error ?? "The card could not move.");
+            if (!ack.ok) onError(ack.error ?? t("The card could not move."));
           }),
       }),
     ),
     ...(local
       ? [
           {
-            label: `Back to ${TASK_STATUS_LABEL[jiraColumn]} (as in Jira)`,
+            label: t("Back to {column} (as in Jira)", { column: t(TASK_STATUS_LABEL[jiraColumn]) }),
             run: () => void jiraMove(taskId, jiraColumn, at, onError),
           },
         ]
@@ -78,12 +79,12 @@ export function JiraTaskActions({
     setBusy("transitions");
     const ack = await request({ type: "jira_transitions", taskId });
     setBusy(undefined);
-    if (!ack.ok) onError(ack.error ?? "Jira's transitions could not be read.");
+    if (!ack.ok) onError(ack.error ?? t("Jira's transitions could not be read."));
     const jiraEntries = ack.ok ? entries(taskId, ack.transitions ?? [], onError) : [];
     // Jira's transitions first, then a separator and the columns cockpit keeps.
     menu.at(at, [
       ...(ack.ok && jiraEntries.length === 0
-        ? [{ label: "Jira allows no transition now", run: () => {} }]
+        ? [{ label: t("Jira allows no transition now"), run: () => {} }]
         : jiraEntries),
       null,
       ...localEntries(at),
@@ -101,7 +102,7 @@ export function JiraTaskActions({
     setBusy("draft");
     const ack = await request({ type: "jira_draft_comment", taskId });
     setBusy(undefined);
-    if (!ack.ok) onError(ack.error ?? "The comment draft could not start.");
+    if (!ack.ok) onError(ack.error ?? t("The comment draft could not start."));
     else if (ack.createdId) open({ page: "run", runId: ack.createdId }, "right");
   };
 
@@ -111,11 +112,11 @@ export function JiraTaskActions({
         type="button"
         className="button button-secondary jira-status-button"
         aria-haspopup="menu"
-        title="Move the card: Jira's transitions, or a column cockpit keeps for itself"
+        title={t("Move the card: Jira's transitions, or a column cockpit keeps for itself")}
         disabled={busy === "transitions"}
         onClick={(event) => void status(event)}
       >
-        {local ? `${TASK_STATUS_LABEL[column]} · ${jira.status}` : jira.status}
+        {local ? `${t(TASK_STATUS_LABEL[column])} · ${jira.status}` : jira.status}
         <ChevronIcon />
       </button>
       {jira.statusCategory !== "done" && (
@@ -125,7 +126,7 @@ export function JiraTaskActions({
           disabled={busy === "done"}
           onClick={(event) => void markDone(event)}
         >
-          Mark done
+          {t("Mark done")}
         </button>
       )}
       <button
@@ -133,16 +134,18 @@ export function JiraTaskActions({
         className="button button-secondary"
         onClick={() => void request({ type: "open_external", url: jira.url })}
       >
-        Open in Jira
+        {t("Open in Jira")}
       </button>
       <button
         type="button"
         className="button button-secondary"
         disabled={busy === "draft"}
-        title="An agent reads the issue and the folder, then drafts a progress comment for you to approve"
+        title={t(
+          "An agent reads the issue and the folder, then drafts a progress comment for you to approve",
+        )}
         onClick={() => void draft()}
       >
-        {busy === "draft" ? "Starting…" : "Draft a comment with AI"}
+        {busy === "draft" ? t("Starting…") : t("Draft a comment with AI")}
       </button>
     </>
   );
@@ -203,7 +206,7 @@ export function JiraIssuePanel({
     if (ack.ok && ack.jiraIssue) {
       setIssue(ack.jiraIssue);
       setError(undefined);
-    } else setError(ack.error ?? "The issue could not be read from Jira.");
+    } else setError(ack.error ?? t("The issue could not be read from Jira."));
   }, [request, taskId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `jira.updated` re-reads the issue when a sync saw it change.
@@ -234,46 +237,46 @@ export function JiraIssuePanel({
       <section className="panel" aria-labelledby="jira-description-title">
         <div className="panel-head">
           <h2 className="panel-title" id="jira-description-title">
-            Description
+            {t("Description")}
           </h2>
-          {loading && <span className="muted">Reading Jira…</span>}
+          {loading && <span className="muted">{t("Reading Jira…")}</span>}
         </div>
         {error && (
           <p className="inline-error" role="alert">
             {error}{" "}
             <button type="button" className="link-button" onClick={() => void load()}>
-              Try again
+              {t("Try again")}
             </button>
           </p>
         )}
         {description ? (
           <MarkdownText text={description} />
         ) : (
-          <p className="muted empty-line">No description.</p>
+          <p className="muted empty-line">{t("No description.")}</p>
         )}
       </section>
 
       <section className="panel" aria-labelledby="jira-comments-title">
         <div className="panel-head">
           <h2 className="panel-title" id="jira-comments-title">
-            Comments
+            {t("Comments")}
           </h2>
           {issue && <span className="num muted">{issue.comments.length}</span>}
         </div>
         {!issue ? (
           <p className="muted empty-line">
-            {loading ? "Reading the comments…" : "The comments could not be read."}
+            {loading ? t("Reading the comments…") : t("The comments could not be read.")}
           </p>
         ) : issue.comments.length === 0 ? (
-          <p className="muted empty-line">No comments yet.</p>
+          <p className="muted empty-line">{t("No comments yet.")}</p>
         ) : (
           <ul className="jira-comments">
             {issue.comments.map((comment) => (
               <li key={comment.id} className="jira-comment">
                 <p className="jira-comment-head">
                   <strong>{comment.author}</strong>
-                  {comment.mine && <span className="task-label">you</span>}
-                  <span className="muted" title={new Date(comment.created).toLocaleString()}>
+                  {comment.mine && <span className="task-label">{t("you")}</span>}
+                  <span className="muted" title={new Date(comment.created).toLocaleString(locale())}>
                     {timeAgo(comment.created)}
                   </span>
                 </p>
@@ -292,8 +295,8 @@ export function JiraIssuePanel({
           <textarea
             value={text}
             rows={3}
-            aria-label={`Comment on ${jira.key}`}
-            placeholder={`Comment on ${jira.key} (Markdown)`}
+            aria-label={t("Comment on {key}", { key: jira.key })}
+            placeholder={t("Comment on {key} (Markdown)", { key: jira.key })}
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
@@ -304,7 +307,7 @@ export function JiraIssuePanel({
           />
           <div className="row-actions">
             <button type="submit" className="button button-primary" disabled={!text.trim() || post.busy}>
-              {post.busy ? "Posting…" : "Post"}
+              {post.busy ? t("Posting…") : t("Post")}
             </button>
             {post.error && (
               <span className="inline-error" role="alert">

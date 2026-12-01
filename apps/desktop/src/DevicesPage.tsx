@@ -10,6 +10,7 @@ import type { DeviceEvent, DeviceSummary, TestHost } from "@cockpit/protocol";
 import { useEffect, useState } from "react";
 import { AgentStateBadge } from "./DeviceAgentPanel.tsx";
 import { DeviceDetail } from "./DeviceDetail.tsx";
+import { msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
@@ -20,11 +21,11 @@ const KEY_HEX = /^[0-9a-fA-F]{64}$/;
 const LIVENESS = new Set(["online", "offline", "heartbeat"]);
 const EVENTS_SHOWN = 8;
 const BOARD_NAMES: Record<string, string> = {
-  lg: "LG wired",
-  mhi: "MHI VRF",
-  toshiba: "Toshiba VRF",
-  rf: "RF board",
-  arm: "arm and camera",
+  lg: msg("LG wired"),
+  mhi: msg("MHI VRF"),
+  toshiba: msg("Toshiba VRF"),
+  rf: msg("RF board"),
+  arm: msg("arm and camera"),
 };
 
 function ErrorLine({ error }: { error: string | undefined }) {
@@ -37,11 +38,14 @@ function ErrorLine({ error }: { error: string | undefined }) {
 
 function eventText(event: DeviceEvent): string {
   if (event.name === "usb_host")
-    return event.data.connected === true ? "A computer was plugged into its USB port" : "USB unplugged";
-  if (event.name === "firmware")
-    return `${String(event.data.kind ?? "firmware")} ${String(event.data.version ?? "")} ${
-      event.data.ok === true ? "installed" : `failed: ${String(event.data.error ?? "")}`
-    }`;
+    return event.data.connected === true ? t("A computer was plugged into its USB port") : t("USB unplugged");
+  if (event.name === "firmware") {
+    const kind = String(event.data.kind ?? t("firmware"));
+    const version = String(event.data.version ?? "");
+    return event.data.ok === true
+      ? t("{kind} {version} installed", { kind, version })
+      : t("{kind} {version} failed: {error}", { kind, version, error: String(event.data.error ?? "") });
+  }
   return event.name.replaceAll("_", " ");
 }
 
@@ -114,7 +118,7 @@ function AddForm({ onDone }: { onDone: () => void }) {
     >
       <div className="esp-fields">
         <label className="field">
-          <span className="field-label">Device id</span>
+          <span className="field-label">{t("Device id")}</span>
           <input
             value={form.deviceId}
             placeholder="fa-0123abcd"
@@ -123,16 +127,16 @@ function AddForm({ onDone }: { onDone: () => void }) {
           />
         </label>
         <label className="field">
-          <span className="field-label">Name</span>
+          <span className="field-label">{t("Name")}</span>
           <input
             value={form.label}
-            placeholder="Office air conditioner"
+            placeholder={t("Office air conditioner")}
             onChange={(event) => setForm((now) => ({ ...now, label: event.target.value }))}
           />
         </label>
       </div>
       <label className="field">
-        <span className="field-label">Key (64 hex characters)</span>
+        <span className="field-label">{t("Key (64 hex characters)")}</span>
         <input
           type="password"
           autoComplete="off"
@@ -141,16 +145,17 @@ function AddForm({ onDone }: { onDone: () => void }) {
           onChange={(event) => setForm((now) => ({ ...now, keyHex: event.target.value }))}
         />
         <span className="field-hint">
-          The key the board was provisioned with. It goes to this computer's credential store and is never
-          shown again.
+          {t(
+            "The key the board was provisioned with. It goes to this computer's credential store and is never shown again.",
+          )}
         </span>
       </label>
       <div className="row-actions">
         <button type="submit" className="button button-primary" disabled={!valid || add.busy}>
-          {add.busy ? "Adding…" : "Add device"}
+          {add.busy ? t("Adding…") : t("Add device")}
         </button>
         <button type="button" className="button button-secondary" onClick={onDone}>
-          Cancel
+          {t("Cancel")}
         </button>
         <ErrorLine error={add.error} />
       </div>
@@ -175,7 +180,7 @@ function ImportForm({ onDone }: { onDone: () => void }) {
       }}
     >
       <label className="field">
-        <span className="field-label">Path of a field-device devices.json on this computer</span>
+        <span className="field-label">{t("Path of a field-device devices.json on this computer")}</span>
         <input
           value={path}
           placeholder="~/devices/devices.json"
@@ -185,21 +190,21 @@ function ImportForm({ onDone }: { onDone: () => void }) {
         />
         <span className="field-hint">
           {servedRemotely
-            ? "Files are imported only from the app on the computer cockpit runs on."
-            : "Every device in it is added or updated; its keys go straight to the credential store."}
+            ? t("Files are imported only from the app on the computer cockpit runs on.")
+            : t("Every device in it is added or updated; its keys go straight to the credential store.")}
         </span>
       </label>
-      {added && <p className="field-hint">Imported {added.join(", ")}.</p>}
+      {added && <p className="field-hint">{t("Imported {ids}.", { ids: added.join(", ") })}</p>}
       <div className="row-actions">
         <button
           type="submit"
           className="button button-primary"
           disabled={!path.trim() || run.busy || servedRemotely}
         >
-          {run.busy ? "Importing…" : "Import"}
+          {run.busy ? t("Importing…") : t("Import")}
         </button>
         <button type="button" className="button button-secondary" onClick={onDone}>
-          {added ? "Done" : "Cancel"}
+          {added ? t("Done") : t("Cancel")}
         </button>
         <ErrorLine error={run.error} />
       </div>
@@ -222,13 +227,14 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
     return (
       <div className="esp-form">
         <p className="esp-warning" role="alert">
-          Flash this key into the board now. cockpit keeps it only in the credential store and will not show
-          it again.
+          {t(
+            "Flash this key into the board now. cockpit keeps it only in the credential store and will not show it again.",
+          )}
         </p>
         <dl className="details">
-          <dt>Device id</dt>
+          <dt>{t("Device id")}</dt>
           <dd className="mono">{made.id}</dd>
-          <dt>Key</dt>
+          <dt>{t("Key")}</dt>
           <dd className="mono esp-key">{made.key}</dd>
         </dl>
         <div className="row-actions">
@@ -237,10 +243,10 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
             className="button button-secondary"
             onClick={() => void navigator.clipboard.writeText(made.key).then(() => setCopied(true))}
           >
-            {copied ? "Copied" : "Copy key"}
+            {copied ? t("Copied") : t("Copy key")}
           </button>
           <button type="button" className="button button-primary" onClick={onDone}>
-            I have saved it
+            {t("I have saved it")}
           </button>
         </div>
       </div>
@@ -254,18 +260,18 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
       }}
     >
       <label className="field">
-        <span className="field-label">Name of the new board</span>
+        <span className="field-label">{t("Name of the new board")}</span>
         <input value={label} onChange={(event) => setLabel(event.target.value)} />
         <span className="field-hint">
-          cockpit makes a new id and a random key for a board you are about to provision.
+          {t("cockpit makes a new id and a random key for a board you are about to provision.")}
         </span>
       </label>
       <div className="row-actions">
         <button type="submit" className="button button-primary" disabled={!label.trim() || run.busy}>
-          {run.busy ? "Generating…" : "Generate"}
+          {run.busy ? t("Generating…") : t("Generate")}
         </button>
         <button type="button" className="button button-secondary" onClick={onDone}>
-          Cancel
+          {t("Cancel")}
         </button>
         <ErrorLine error={run.error} />
       </div>
@@ -322,12 +328,17 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
   const error = rename.error ?? remove.error ?? chat.error ?? notice;
   const job = device.job;
   const facts = [
-    device.info?.board && BOARD_NAMES[device.info.board],
-    device.info?.firmware && `firmware ${device.info.firmware}`,
-    device.info?.ssid && `Wi-Fi ${device.info.ssid}`,
+    device.info?.board && BOARD_NAMES[device.info.board] && t(BOARD_NAMES[device.info.board] as string),
+    device.info?.firmware && t("firmware {version}", { version: device.info.firmware }),
+    device.info?.ssid && t("Wi-Fi {ssid}", { ssid: device.info.ssid }),
     device.info?.rssi !== undefined && `${device.info.rssi} dBm`,
-    device.telegramTopic ? "Telegram topic" : "no Telegram topic",
-    job?.state === "running" && `updating ${job.target} ${job.version} (${job.stage})`,
+    device.telegramTopic ? t("Telegram topic") : t("no Telegram topic"),
+    job?.state === "running" &&
+      t("updating {target} {version} ({stage})", {
+        target: job.target,
+        version: job.version,
+        stage: job.stage,
+      }),
   ].filter(Boolean);
 
   return (
@@ -337,7 +348,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
           className="esp-dot"
           data-online={device.online || undefined}
           role="img"
-          aria-label={device.online ? "Online" : "Offline"}
+          aria-label={device.online ? t("Online") : t("Offline")}
         />
         <div className="esp-text">
           {renaming ? (
@@ -349,26 +360,26 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
               }}
             >
               <input
-                aria-label="Name"
+                aria-label={t("Name")}
                 value={names.label}
                 onChange={(event) => setNames((now) => ({ ...now, label: event.target.value }))}
               />
               <input
-                aria-label="Other names, separated by commas"
-                placeholder="Other names, comma separated"
+                aria-label={t("Other names, separated by commas")}
+                placeholder={t("Other names, comma separated")}
                 value={names.aliases}
                 onChange={(event) => setNames((now) => ({ ...now, aliases: event.target.value }))}
               />
               <div className="row-actions">
                 <button type="submit" className="button button-primary button-small" disabled={rename.busy}>
-                  Save
+                  {t("Save")}
                 </button>
                 <button
                   type="button"
                   className="button button-secondary button-small"
                   onClick={() => setRenaming(false)}
                 >
-                  Cancel
+                  {t("Cancel")}
                 </button>
               </div>
             </form>
@@ -377,20 +388,22 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
               <strong className="esp-label">{device.label}</strong>
               <span className="muted esp-meta">
                 <span className="mono">{device.id}</span>
-                {device.aliases.length > 0 && ` · also ${device.aliases.join(", ")}`}
+                {device.aliases.length > 0 && ` · ${t("also {names}", { names: device.aliases.join(", ") })}`}
               </span>
             </>
           )}
           <span className="muted esp-meta">
-            {device.online ? "Online" : "Offline"} ·{" "}
-            {device.lastSeen ? `last seen ${timeAgo(device.lastSeen, now)}` : "never seen"} ·{" "}
-            {facts.join(" · ")}
+            {device.online ? t("Online") : t("Offline")} ·{" "}
+            {device.lastSeen
+              ? t("last seen {time}", { time: timeAgo(device.lastSeen, now) })
+              : t("never seen")}{" "}
+            · {facts.join(" · ")}
           </span>
           {device.agent.enabled && (
             <span className="esp-agent">
               <AgentStateBadge device={device} />
               {device.agent.goal && device.agent.goalState === "active" && (
-                <span className="muted esp-agent-goal">Goal: {device.agent.goal}</span>
+                <span className="muted esp-agent-goal">{t("Goal: {goal}", { goal: device.agent.goal })}</span>
               )}
             </span>
           )}
@@ -407,7 +420,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
               void chat.trigger();
             }}
           >
-            Open device chat
+            {t("Open device chat")}
           </button>
           <button
             type="button"
@@ -415,7 +428,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
             aria-expanded={expanded}
             onClick={() => setExpanded((now) => !now)}
           >
-            {expanded ? "Hide details" : "Details"}
+            {expanded ? t("Hide details") : t("Details")}
           </button>
           <button
             type="button"
@@ -425,7 +438,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
               setRenaming(true);
             }}
           >
-            Rename
+            {t("Rename")}
           </button>
           {confirming ? (
             <>
@@ -435,14 +448,14 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
                 disabled={remove.busy}
                 onClick={() => void remove.trigger()}
               >
-                Remove {device.label}
+                {t("Remove {device}", { device: device.label })}
               </button>
               <button
                 type="button"
                 className="button button-secondary button-small"
                 onClick={() => setConfirming(false)}
               >
-                Keep
+                {t("Keep")}
               </button>
             </>
           ) : (
@@ -451,14 +464,14 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
               className="button button-secondary button-small"
               onClick={() => setConfirming(true)}
             >
-              Remove
+              {t("Remove")}
             </button>
           )}
         </div>
       )}
       {confirming && (
         <p className="field-hint esp-wide">
-          Removing deletes its key from the credential store. Its Telegram topic and chat stay.
+          {t("Removing deletes its key from the credential store. Its Telegram topic and chat stay.")}
         </p>
       )}
       {error && (
@@ -468,7 +481,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
       )}
       {expanded && <DeviceDetail device={device} />}
       {events.length > 0 && (
-        <ul className="esp-events esp-wide" aria-label={`Recent events of ${device.label}`}>
+        <ul className="esp-events esp-wide" aria-label={t("Recent events of {name}", { name: device.label })}>
           {events
             .slice(-EVENTS_SHOWN)
             .reverse()
@@ -506,30 +519,35 @@ export function DevicesPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Devices</h1>
+          <h1>{t("Devices")}</h1>
           <p className="title-line">
             {devices.length === 0
-              ? "ESP boards that cockpit's agent can read and control from anywhere."
-              : `${online} of ${devices.length} online · ${connected} of ${brokers.length} brokers connected.`}
+              ? t("ESP boards that cockpit's agent can read and control from anywhere.")
+              : t("{online} of {total} online · {connected} of {brokers} brokers connected.", {
+                  online,
+                  total: devices.length,
+                  connected,
+                  brokers: brokers.length,
+                })}
           </p>
         </div>
         {devices.length > 0 && (
           <div className="title-actions">
             <button type="button" className="button button-primary" onClick={() => pick("add")}>
-              Add
+              {t("Add")}
             </button>
             <button type="button" className="button button-secondary" onClick={() => pick("import")}>
-              Import devices.json
+              {t("Import devices.json")}
             </button>
             <button type="button" className="button button-secondary" onClick={() => pick("generate")}>
-              Generate a key
+              {t("Generate a key")}
             </button>
           </div>
         )}
       </div>
 
       {form && (
-        <section className="panel" aria-label="Add devices">
+        <section className="panel" aria-label={t("Add devices")}>
           {form === "add" ? (
             <AddForm onDone={done} />
           ) : form === "import" ? (
@@ -542,29 +560,27 @@ export function DevicesPage() {
 
       {devices.length === 0 ? (
         !form && (
-          <section className="panel" aria-label="No devices">
+          <section className="panel" aria-label={t("No devices")}>
             <div className="empty">
-              <strong>No device yet.</strong>
+              <strong>{t("No device yet.")}</strong>
               <span className="muted">
-                An ESP device is a small board (an ESP32, like a field-device) at a site anywhere. It connects
-                out to a public MQTT broker over the internet, and every message to and from it is encrypted
-                with its own key, so no port or tunnel is needed. These are the same boards Hermes talks to;
-                they need no new firmware. Add one with its id and key, or import the devices.json you already
-                have.
+                {t(
+                  "An ESP device is a small board (an ESP32, like a field-device) at a site anywhere. It connects out to a public MQTT broker over the internet, and every message to and from it is encrypted with its own key, so no port or tunnel is needed. These are the same boards Hermes talks to; they need no new firmware. Add one with its id and key, or import the devices.json you already have.",
+                )}
               </span>
               <div className="row-actions esp-empty-actions">
                 <button type="button" className="button button-primary" onClick={() => setForm("add")}>
-                  Add a device
+                  {t("Add a device")}
                 </button>
                 <button type="button" className="button button-secondary" onClick={() => setForm("import")}>
-                  Import devices.json
+                  {t("Import devices.json")}
                 </button>
               </div>
             </div>
           </section>
         )
       ) : (
-        <section className="panel" aria-label="Devices">
+        <section className="panel" aria-label={t("Devices")}>
           <ul className="esp-list">
             {devices.map((device) => (
               <DeviceRow key={device.id} device={device} now={now} />
@@ -578,10 +594,10 @@ export function DevicesPage() {
 }
 
 const HOST_LABEL: Record<TestHost["kind"], string> = {
-  "android-device": "Android phone",
-  "android-emulator": "Android emulator",
-  "ios-simulator": "iOS simulator",
-  "desktop-isolated": "Isolated Windows desktop",
+  "android-device": msg("Android phone"),
+  "android-emulator": msg("Android emulator"),
+  "ios-simulator": msg("iOS simulator"),
+  "desktop-isolated": msg("Isolated Windows desktop"),
 };
 
 /** What this computer has for agent-run app tests; a missing host says exactly what is missing. */
@@ -597,7 +613,7 @@ function TestHostsPanel() {
     <section className="panel" aria-labelledby="test-hosts-title">
       <div className="panel-head">
         <h2 className="panel-title" id="test-hosts-title">
-          App test hosts
+          {t("App test hosts")}
         </h2>
         <button
           type="button"
@@ -605,23 +621,24 @@ function TestHostsPanel() {
           disabled={check.busy}
           onClick={() => void check.trigger()}
         >
-          {hosts ? "Check again" : "Check this computer"}
+          {hosts ? t("Check again") : t("Check this computer")}
         </button>
       </div>
       <p className="field-hint">
-        Where an agent could test a mobile or desktop app on this computer. A missing host is reported as
-        missing; no test runs on your own desktop or is counted as passed without one.
+        {t(
+          "Where an agent could test a mobile or desktop app on this computer. A missing host is reported as missing; no test runs on your own desktop or is counted as passed without one.",
+        )}
       </p>
       {hosts && (
         <ul className="device-list">
           {hosts.map((host) => (
             <li key={host.kind} className="device-row">
               <div className="device-text">
-                <strong>{HOST_LABEL[host.kind]}</strong>
+                <strong>{t(HOST_LABEL[host.kind])}</strong>
                 <span className="muted">{host.detail}</span>
               </div>
               <span className="account-status" data-tone={host.state === "ready" ? undefined : "negative"}>
-                {host.state === "ready" ? "Ready" : "Missing"}
+                {host.state === "ready" ? t("Ready") : t("Missing")}
               </span>
             </li>
           ))}

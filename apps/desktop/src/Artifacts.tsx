@@ -6,10 +6,12 @@
  */
 import type { ArtifactSummary, ArtifactType, RunEvent } from "@cockpit/protocol";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArtifactIcon, CheckIcon, CloseIcon, CodeIcon, DocIcon } from "./icons.tsx";
+import { locale, msg, plural, t } from "./i18n.tsx";
+import { ArtifactIcon, CheckIcon, CloseIcon, CodeIcon, DocIcon, PickIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
+import { showArtifactInPreview } from "./PreviewPane.tsx";
 import { SERVICE_URL } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 
@@ -82,11 +84,11 @@ export function useArtifactAutoOpen(
 // --- Helpers -----------------------------------------------------------------------------------------
 
 const TYPE_LABEL: Record<ArtifactType, string> = {
-  html: "Page",
-  svg: "Image",
-  markdown: "Document",
-  mermaid: "Diagram",
-  code: "Code",
+  html: msg("Page"),
+  svg: msg("Image"),
+  markdown: msg("Document"),
+  mermaid: msg("Diagram"),
+  code: msg("Code"),
 };
 
 const EXTENSIONS: Record<string, string> = {
@@ -131,13 +133,13 @@ function TypeIcon({ type }: { type: ArtifactType }) {
 }
 
 /** The service's HTTP address, where previews live: the WebSocket's origin. */
-function serviceHttp(): string {
+export function serviceHttp(): string {
   const url = new URL(SERVICE_URL);
   return `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}`;
 }
 
 /** An image becomes a page, so one sandboxed document type shows both. */
-function previewPage(artifact: ArtifactEvent): string {
+export function previewPage(artifact: ArtifactEvent): string {
   if (artifact.type === "html") return artifact.content;
   return `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%}body{display:grid;place-items:center;background:#fff}svg{max-width:100%;max-height:100vh}</style>${artifact.content}`;
 }
@@ -156,14 +158,14 @@ function FramePreview({ artifact }: { artifact: ArtifactEvent }) {
     void request({ type: "artifact_preview", html: page }).then((ack) => {
       if (!live) return;
       if (ack.ok && ack.createdId) setSrc(`${serviceHttp()}/artifacts/${ack.createdId}`);
-      else setError(ack.error ?? "The preview could not be prepared.");
+      else setError(ack.error ?? t("The preview could not be prepared."));
     });
     return () => {
       live = false;
     };
   }, [page, request]);
   if (error) return <p className="inline-error artifact-message">{error}</p>;
-  if (!src) return <p className="muted artifact-message">Preparing the preview…</p>;
+  if (!src) return <p className="muted artifact-message">{t("Preparing the preview…")}</p>;
   return (
     <iframe
       className="artifact-frame"
@@ -211,6 +213,7 @@ export function ArtifactPanel({
   conversation: string;
   artifacts: Map<string, ArtifactEvent[]>;
 }) {
+  const { request, workspace } = useStore();
   const current = useShownArtifact(conversation);
   const versions = current ? (artifacts.get(current.artifactId) ?? []) : [];
   const index = Math.min(current?.version ?? versions.length - 1, versions.length - 1);
@@ -224,22 +227,25 @@ export function ArtifactPanel({
   const close = () => showArtifact(conversation, undefined);
   const others = [...artifacts.keys()].filter((id) => id !== current.artifactId);
   return (
-    <aside className="flow-panel artifact-panel" aria-label={`Artifact: ${artifact.title}`}>
+    <aside
+      className="flow-panel artifact-panel"
+      aria-label={t("Artifact: {title}", { title: artifact.title })}
+    >
       <header className="artifact-head">
-        <span className="artifact-type" title={TYPE_LABEL[artifact.type]}>
+        <span className="artifact-type" title={t(TYPE_LABEL[artifact.type])}>
           <TypeIcon type={artifact.type} />
         </span>
         <div className="artifact-heading">
           <strong title={artifact.title}>{artifact.title}</strong>
           <span className="muted">
-            {TYPE_LABEL[artifact.type]}
+            {t(TYPE_LABEL[artifact.type])}
             {artifact.language ? ` · ${artifact.language}` : ""}
           </span>
         </div>
         {versions.length > 1 && (
           <select
             className="artifact-version"
-            aria-label="Version"
+            aria-label={t("Version")}
             value={index}
             onChange={(event) =>
               showArtifact(conversation, {
@@ -251,15 +257,16 @@ export function ArtifactPanel({
             {versions.map((_, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: versions are numbered by their position.
               <option key={i} value={i}>
-                Version {i + 1}
-                {i === versions.length - 1 ? " (latest)" : ""}
+                {i === versions.length - 1
+                  ? t("Version {n} (latest)", { n: i + 1 })
+                  : t("Version {n}", { n: i + 1 })}
               </option>
             ))}
           </select>
         )}
         {artifact.type !== "code" && (
           <fieldset className="segmented artifact-views">
-            <legend className="visually-hidden">Show</legend>
+            <legend className="visually-hidden">{t("Show")}</legend>
             {(["preview", "code"] as const).map((choice) => (
               <label key={choice} className="segment">
                 <input
@@ -269,13 +276,21 @@ export function ArtifactPanel({
                   checked={view === choice}
                   onChange={() => setView(choice)}
                 />
-                {choice === "preview" ? "Preview" : "Code"}
+                {choice === "preview" ? t("Preview") : t("Code")}
               </label>
             ))}
           </fieldset>
         )}
+        {(artifact.type === "html" || artifact.type === "svg") && workspace?.team.me.role === "owner" && (
+          <IconButton
+            label={t("Pin changes: show it in the UI preview")}
+            onClick={() => void showArtifactInPreview(request, conversation, artifact)}
+          >
+            <PickIcon />
+          </IconButton>
+        )}
         <IconButton
-          label={copied ? "Copied" : "Copy"}
+          label={copied ? t("Copied") : t("Copy")}
           onClick={() => {
             void navigator.clipboard.writeText(artifact.content).then(() => {
               setCopied(true);
@@ -286,7 +301,7 @@ export function ArtifactPanel({
           {copied ? <CheckIcon /> : <CopyGlyph />}
         </IconButton>
         <IconButton
-          label={`Download ${fileName(artifact)}`}
+          label={t("Download {name}", { name: fileName(artifact) })}
           onClick={() => {
             const url = URL.createObjectURL(
               new Blob([artifact.content], { type: "text/plain;charset=utf-8" }),
@@ -300,7 +315,7 @@ export function ArtifactPanel({
         >
           <DownloadGlyph />
         </IconButton>
-        <IconButton label="Close" onClick={close}>
+        <IconButton label={t("Close")} onClick={close}>
           <CloseIcon />
         </IconButton>
       </header>
@@ -393,10 +408,10 @@ export function ArtifactCard({
       <span className="artifact-card-text">
         <strong>{artifact.title}</strong>
         <span className="muted">
-          {TYPE_LABEL[artifact.type]}
-          {versions.length > 1 ? ` · Version ${version + 1}` : ""}
+          {t(TYPE_LABEL[artifact.type])}
+          {versions.length > 1 ? ` · ${t("Version {n}", { n: version + 1 })}` : ""}
           {" · "}
-          {open ? "Shown beside the chat" : "Click to open"}
+          {open ? t("Shown beside the chat") : t("Click to open")}
         </span>
       </span>
     </button>
@@ -406,7 +421,7 @@ export function ArtifactCard({
 // --- The Artifacts page ------------------------------------------------------------------------------
 
 const updated = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, {
+  new Date(iso).toLocaleDateString(locale(), {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -426,7 +441,7 @@ export function ArtifactsPage() {
     void request({ type: "artifact_list" }).then((ack) => {
       if (!live) return;
       if (ack.ok) setList(ack.artifacts ?? []);
-      else setError(ack.error ?? "Could not list the artifacts.");
+      else setError(ack.error ?? t("Could not list the artifacts."));
     });
     return () => {
       live = false;
@@ -441,41 +456,43 @@ export function ArtifactsPage() {
     );
   }, [list, query, type]);
   return (
-    <section className="artifacts-page" aria-label="Artifacts">
+    <section className="artifacts-page" aria-label={t("Artifacts")}>
       <header className="page-hero">
-        <h1>Artifacts</h1>
-        <p className="muted">Pages, images, documents and files the agent made in your conversations.</p>
+        <h1>{t("Artifacts")}</h1>
+        <p className="muted">
+          {t("Pages, images, documents and files the agent made in your conversations.")}
+        </p>
       </header>
       <div className="artifacts-tools">
         <input
           type="search"
-          placeholder="Search artifacts"
-          aria-label="Search artifacts"
+          placeholder={t("Search artifacts")}
+          aria-label={t("Search artifacts")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
         <select
-          aria-label="Type"
+          aria-label={t("Type")}
           value={type}
           onChange={(event) => setType(event.target.value as typeof type)}
         >
-          <option value="all">All types</option>
+          <option value="all">{t("All types")}</option>
           {(Object.keys(TYPE_LABEL) as ArtifactType[]).map((key) => (
             <option key={key} value={key}>
-              {TYPE_LABEL[key]}
+              {t(TYPE_LABEL[key])}
             </option>
           ))}
         </select>
       </div>
       {error && <p className="inline-error">{error}</p>}
-      {!list && !error && <p className="muted">Loading…</p>}
+      {!list && !error && <p className="muted">{t("Loading…")}</p>}
       {list && shownList.length === 0 && (
         <div className="empty">
-          <strong>{list.length === 0 ? "No artifacts yet" : "Nothing matches"}</strong>
+          <strong>{list.length === 0 ? t("No artifacts yet") : t("Nothing matches")}</strong>
           <span className="muted">
             {list.length === 0
-              ? "Ask the agent for a page, a chart, a diagram or a document, and it shows up here."
-              : "Try another word or type."}
+              ? t("Ask the agent for a page, a chart, a diagram or a document, and it shows up here.")
+              : t("Try another word or type.")}
           </span>
         </div>
       )}
@@ -507,8 +524,11 @@ export function ArtifactsPage() {
                   <span className="artifact-card-text">
                     <strong>{item.title}</strong>
                     <span className="muted">
-                      {TYPE_LABEL[item.type]}
-                      {item.versions > 1 ? ` · ${item.versions} versions` : ""} · {updated(item.updatedAt)}
+                      {t(TYPE_LABEL[item.type])}
+                      {item.versions > 1
+                        ? ` · ${plural(item.versions, "{count} version", "{count} versions")}`
+                        : ""}{" "}
+                      · {updated(item.updatedAt)}
                     </span>
                     <span className="muted artifact-tile-from">{item.conversation.title}</span>
                   </span>

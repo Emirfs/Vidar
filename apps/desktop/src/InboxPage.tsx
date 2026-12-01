@@ -5,16 +5,17 @@
  */
 import type { InboxItem, PaneView } from "@cockpit/protocol";
 import { useState } from "react";
+import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { ProjectMessages } from "./ProjectMessages.tsx";
 import { useStore } from "./store.tsx";
 import { formatCost, timeAgo, useAction, useNow } from "./ui.tsx";
 
 const TONE_LABEL: Record<InboxItem["tone"], string> = {
-  ok: "Done",
-  failed: "Failed",
-  waiting: "Waiting for you",
-  warning: "Alert",
+  ok: msg("Done"),
+  failed: msg("Failed"),
+  waiting: msg("Waiting for you"),
+  warning: msg("Alert"),
 };
 
 /** Where an item leads: its task, else its run or chat, else the page it is about. */
@@ -56,11 +57,15 @@ function InboxRow({ item, now }: { item: InboxItem; now: number }) {
         <span className="inbox-text">
           <span className="inbox-title">{item.title}</span>
           {item.detail && <span className="inbox-detail">{item.detail}</span>}
-          {item.files && <span className="inbox-files mono">Changed: {item.files.join(", ")}</span>}
+          {item.files && (
+            <span className="inbox-files mono">
+              {t("Changed: {files}", { files: item.files.join(", ") })}
+            </span>
+          )}
         </span>
         <span className="inbox-side">
-          <span className="inbox-tone">{TONE_LABEL[item.tone]}</span>
-          <span className="muted" title={new Date(item.at).toLocaleString()}>
+          <span className="inbox-tone">{t(TONE_LABEL[item.tone])}</span>
+          <span className="muted" title={new Date(item.at).toLocaleString(locale())}>
             {timeAgo(item.at, now)}
           </span>
           {item.costUsd !== undefined && (
@@ -78,7 +83,7 @@ function InboxRow({ item, now }: { item: InboxItem; now: number }) {
             disabled={read.busy}
             onClick={() => void read.trigger(!item.readAt)}
           >
-            {item.readAt ? "Mark unread" : "Mark read"}
+            {item.readAt ? t("Mark unread") : t("Mark read")}
           </button>
         )}
         <button
@@ -87,7 +92,7 @@ function InboxRow({ item, now }: { item: InboxItem; now: number }) {
           disabled={archive.busy}
           onClick={() => void archive.trigger(!item.archivedAt)}
         >
-          {item.archivedAt ? "Back to inbox" : "Archive"}
+          {item.archivedAt ? t("Back to inbox") : t("Archive")}
         </button>
       </div>
       {error && (
@@ -114,22 +119,22 @@ export function InboxPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Inbox</h1>
+          <h1>{t("Inbox")}</h1>
           <p className="title-line">
             {unread > 0
-              ? `${unread} unread.`
-              : "Task results, schedule results, approvals waiting and budget alerts land here."}
+              ? t("{count} unread.", { count: unread })
+              : t("Task results, schedule results, approvals waiting and budget alerts land here.")}
           </p>
         </div>
         <div className="title-actions">
           <div className="segmented">
             <label className="segment">
               <input type="radio" name="inbox-view" checked={!archived} onChange={() => setArchived(false)} />
-              Inbox
+              {t("Inbox")}
             </label>
             <label className="segment">
               <input type="radio" name="inbox-view" checked={archived} onChange={() => setArchived(true)} />
-              Archived
+              {t("Archived")}
             </label>
           </div>
           {!archived && (
@@ -140,7 +145,7 @@ export function InboxPage() {
                 disabled={unreadIds.length === 0 || markAll.busy}
                 onClick={() => void markAll.trigger()}
               >
-                Mark all read
+                {t("Mark all read")}
               </button>
               <button
                 type="button"
@@ -148,7 +153,7 @@ export function InboxPage() {
                 disabled={readIds.length === 0 || archiveRead.busy}
                 onClick={() => void archiveRead.trigger()}
               >
-                Archive read
+                {t("Archive read")}
               </button>
             </>
           )}
@@ -161,14 +166,14 @@ export function InboxPage() {
         </p>
       )}
 
-      <section className="panel" aria-label={archived ? "Archived items" : "Inbox items"}>
+      <section className="panel" aria-label={archived ? t("Archived items") : t("Inbox items")}>
         {items.length === 0 ? (
           <div className="empty">
-            <strong>{archived ? "Nothing archived yet." : "Nothing waits for you."}</strong>
+            <strong>{archived ? t("Nothing archived yet.") : t("Nothing waits for you.")}</strong>
             <span className="muted">
               {archived
-                ? "Archived items and answered approvals are kept here for a while."
-                : "Start a task from the board: when its run's turn ends, the result shows up here."}
+                ? t("Archived items and answered approvals are kept here for a while.")
+                : t("Start a task from the board: when its run's turn ends, the result shows up here.")}
             </span>
           </div>
         ) : (

@@ -14,6 +14,16 @@ import {
   MemoryView,
 } from "./agents.ts";
 import { ARTIFACT_CHARS, ArtifactSummary } from "./artifacts.ts";
+import {
+  BOARD_REQUESTS,
+  BoardIssue,
+  BoardView,
+  LibraryPart,
+  PART_REQUESTS,
+  PartHit,
+  PartSources,
+  SimulationResult,
+} from "./boards.ts";
 import { Bot, BotDraft, BotView } from "./bots.ts";
 import { AgentGraph, AgentStreamMessage } from "./canvas.ts";
 import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
@@ -33,6 +43,14 @@ import {
   StatusWidgetSet,
   StatusWidgetView,
 } from "./conveniences.ts";
+import {
+  CadCallMessage,
+  CadView,
+  DESIGN_REQUESTS,
+  DesignComment,
+  DesignDetail,
+  DesignSummary,
+} from "./designs.ts";
 import {
   DeviceAdd,
   DeviceAgentSet,
@@ -82,6 +100,7 @@ import {
   WhisperModel,
 } from "./gateways.ts";
 import { GitCancel, GitId, GitPath, GitRead, GitReply, GitRun } from "./git.ts";
+import { ChatSearchHit, ClaudeImportReport, IMPORT_REQUESTS } from "./imports.ts";
 import { InfraSettings } from "./infra.ts";
 import {
   JiraCommentAdd,
@@ -108,6 +127,16 @@ import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryRoute } from "./memory.t
 import { Note, NoteSave, NoteSummary } from "./notes.ts";
 import { PoolPage } from "./pool.ts";
 import { Preferences } from "./preferences.ts";
+import {
+  DevScripts,
+  DevServerView,
+  LivePage,
+  PREVIEW_REQUESTS,
+  UiCallMessage,
+  UiElement,
+  UiPin,
+  UiPinsMessage,
+} from "./previews.ts";
 import { ReachSettings, ReachView, ReportKind } from "./reach.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
@@ -129,10 +158,12 @@ import { TestHost } from "./test-hosts.ts";
 
 export * from "./agents.ts";
 export * from "./artifacts.ts";
+export * from "./boards.ts";
 export * from "./bots.ts";
 export * from "./canvas.ts";
 export * from "./chats.ts";
 export * from "./conveniences.ts";
+export * from "./designs.ts";
 export * from "./devices.ts";
 export * from "./engineering.ts";
 export * from "./failures.ts";
@@ -140,6 +171,7 @@ export * from "./field.ts";
 export * from "./field-ops.ts";
 export * from "./gateways.ts";
 export * from "./git.ts";
+export * from "./imports.ts";
 export * from "./infra.ts";
 export * from "./jira.ts";
 export * from "./layout.ts";
@@ -149,6 +181,7 @@ export * from "./memory.ts";
 export * from "./notes.ts";
 export * from "./pool.ts";
 export * from "./preferences.ts";
+export * from "./previews.ts";
 export * from "./quota-pacing.ts";
 export * from "./reach.ts";
 export * from "./remote.ts";
@@ -160,7 +193,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 46;
+export const PROTOCOL_VERSION = 56;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -783,6 +816,43 @@ export const ClientMessage = z.discriminatedUnion("type", [
   GitRead,
   GitRun,
   GitCancel,
+  request("design_create", DESIGN_REQUESTS.design_create),
+  request("design_read", DESIGN_REQUESTS.design_read),
+  request("design_save", DESIGN_REQUESTS.design_save),
+  request("design_set", DESIGN_REQUESTS.design_set),
+  request("design_delete", DESIGN_REQUESTS.design_delete),
+  request("design_restore", DESIGN_REQUESTS.design_restore),
+  request("cad_prepare", DESIGN_REQUESTS.cad_prepare),
+  request("cad_attach", DESIGN_REQUESTS.cad_attach),
+  request("cad_detach", DESIGN_REQUESTS.cad_detach),
+  request("cad_result", DESIGN_REQUESTS.cad_result),
+  request("design_comments_list", DESIGN_REQUESTS.design_comments_list),
+  request("design_comment_add", DESIGN_REQUESTS.design_comment_add),
+  request("design_comment_reply", DESIGN_REQUESTS.design_comment_reply),
+  request("design_comment_resolve", DESIGN_REQUESTS.design_comment_resolve),
+  request("design_comment_delete", DESIGN_REQUESTS.design_comment_delete),
+  request("design_fix", DESIGN_REQUESTS.design_fix),
+  request("design_export", DESIGN_REQUESTS.design_export),
+  request("design_import", DESIGN_REQUESTS.design_import),
+  request("board_view", BOARD_REQUESTS.board_view),
+  request("board_edit", BOARD_REQUESTS.board_edit),
+  request("board_model", BOARD_REQUESTS.board_model),
+  request("board_simulate", BOARD_REQUESTS.board_simulate),
+  request("board_export", BOARD_REQUESTS.board_export),
+  request("board_kicad_check", BOARD_REQUESTS.board_kicad_check),
+  request("board_import", BOARD_REQUESTS.board_import),
+  request("part_list", PART_REQUESTS.part_list),
+  request("part_search", PART_REQUESTS.part_search),
+  request("part_import", PART_REQUESTS.part_import),
+  request("part_save", PART_REQUESTS.part_save),
+  request("part_delete", PART_REQUESTS.part_delete),
+  request("part_image", PART_REQUESTS.part_image),
+  request("part_sources", PART_REQUESTS.part_sources),
+  request("part_keys", PART_REQUESTS.part_keys),
+  request("part_model", PART_REQUESTS.part_model),
+  request("import_upload", IMPORT_REQUESTS.import_upload),
+  request("claude_import", IMPORT_REQUESTS.claude_import),
+  request("chat_search", IMPORT_REQUESTS.chat_search),
   request("note_list", {}),
   request("note_read", { noteId: z.string().min(1) }),
   request("note_save", NoteSave.shape),
@@ -797,6 +867,23 @@ export const ClientMessage = z.discriminatedUnion("type", [
   }),
   /** The latest version of every artifact in the caller's conversations, newest first. */
   request("artifact_list", {}),
+  request("preview_open", PREVIEW_REQUESTS.preview_open),
+  request("ui_attach", PREVIEW_REQUESTS.ui_attach),
+  request("ui_detach", PREVIEW_REQUESTS.ui_detach),
+  request("ui_result", PREVIEW_REQUESTS.ui_result),
+  request("ui_pin_list", PREVIEW_REQUESTS.ui_pin_list),
+  request("ui_pin_add", PREVIEW_REQUESTS.ui_pin_add),
+  request("ui_pin_set", PREVIEW_REQUESTS.ui_pin_set),
+  request("ui_pin_delete", PREVIEW_REQUESTS.ui_pin_delete),
+  request("ui_pin_send", PREVIEW_REQUESTS.ui_pin_send),
+  request("ui_pin_clear", PREVIEW_REQUESTS.ui_pin_clear),
+  request("preview_live", PREVIEW_REQUESTS.preview_live),
+  request("preview_input", PREVIEW_REQUESTS.preview_input),
+  request("preview_describe", PREVIEW_REQUESTS.preview_describe),
+  request("dev_server_scripts", PREVIEW_REQUESTS.dev_server_scripts),
+  request("dev_server_start", PREVIEW_REQUESTS.dev_server_start),
+  request("dev_server_stop", PREVIEW_REQUESTS.dev_server_stop),
+  request("dev_server_logs", PREVIEW_REQUESTS.dev_server_logs),
   request("memory_list", { query: z.string().max(200), projectId: z.string().optional() }),
   request("memory_save", { draft: MemoryDraft }),
   request("memory_forget", { memoryId: z.uuid(), revision: z.number().int().positive() }),
@@ -1044,8 +1131,40 @@ export const AckMessage = z.object({
   /** Set by `note_read` and `note_save` (the saved note, or with `noteConflict` the newer one). */
   note: Note.optional(),
   noteConflict: z.literal(true).optional(),
+  /** Set by `design_read`, `design_save` and `design_restore` (with `designConflict`, the newer design). */
+  design: DesignDetail.optional(),
+  designConflict: z.literal(true).optional(),
+  /** Set by `board_view` and `board_edit`: a board revision compiled (ADR 0027). */
+  boardView: BoardView.optional(),
+  /** Set by `board_model`: the board in 3D, binary glTF in base64. */
+  boardModel: z.string().optional(),
+  /** Set by `board_simulate`. */
+  boardSimulation: SimulationResult.optional(),
+  /** Set by `board_kicad_check`: KiCad's DRC and ERC findings. */
+  kicadIssues: z.array(BoardIssue).optional(),
+  /** Set by `part_list`, `part_search`, `part_image` and `part_sources` (ADR 0027, phase 5). */
+  parts: z.array(LibraryPart).optional(),
+  partHits: z.array(PartHit).optional(),
+  partImage: z.string().optional(),
+  partSources: PartSources.optional(),
+  /** Set by `design_comments_list`. */
+  designComments: z.array(DesignComment).optional(),
+  /** Set by `ui_pin_list`. */
+  uiPins: z.array(UiPin).optional(),
+  /** Set by `preview_live` and `preview_input`. */
+  livePage: LivePage.optional(),
+  /** Set by `preview_describe`: the element at the point, or none. */
+  liveElement: UiElement.nullable().optional(),
+  /** Set by `dev_server_scripts`. */
+  devScripts: DevScripts.optional(),
+  /** Set by `dev_server_logs`. */
+  devLogs: z.array(z.string()).optional(),
   /** Set by `artifact_list`. */
   artifacts: z.array(ArtifactSummary).optional(),
+  /** Set by `claude_import`: what the export holds (dry run) or what was brought in. */
+  claudeImport: ClaudeImportReport.optional(),
+  /** Set by `chat_search`. */
+  chatHits: z.array(ChatSearchHit).optional(),
   memories: z.array(MemoryEntry).max(30).optional(),
   memoryRoute: MemoryRoute.nullable().optional(),
   memoryDigest: z.array(MemoryExcerpt).max(3).optional(),
@@ -1263,6 +1382,12 @@ export const WorkspaceState = z.object({
   field: FieldView,
   /** Reports, quiet hours and escalations (phase 7); the owner's only. */
   reach: ReachView,
+  /** The designs the caller may open (their own and those shared with the team), newest change first. */
+  designs: z.array(DesignSummary),
+  /** The SolidCraft editor the CAD pane shows: downloaded yet or not. */
+  cad: CadView,
+  /** Dev servers started from cockpit (ADR 0026, phase 4); the owner's only. */
+  devServers: z.array(DevServerView).optional(),
 });
 export type WorkspaceState = z.infer<typeof WorkspaceState>;
 
@@ -1291,12 +1416,16 @@ export const RunRawMessage = z.object({ type: z.literal("run_raw"), runId: z.str
 /** Models the cockpit engine can use; sent after `welcome` and whenever accounts change. Kept out of `state` for size. */
 export const ModelsMessage = z.object({ type: z.literal("models"), models: z.array(ModelView) });
 
-/** Answer to `chat_open`. `draft` is the answer being written right now, if the chat is working. */
+/**
+ * Answer to `chat_open`. `draft` is the answer being written right now, if the chat is working; `chat` is
+ * the chat itself, so a pane can show one older than `state.chats` lists (an imported one, say).
+ */
 export const ChatHistoryMessage = z.object({
   type: z.literal("chat_history"),
   chatId: z.string(),
   messages: z.array(ChatMessage),
   draft: z.string().optional(),
+  chat: ChatSummary.optional(),
 });
 
 /** A stored chat message, broadcast to every client as it is saved. */
@@ -1383,6 +1512,9 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   LayoutTemplateMessage,
   AgentProfilesMessage,
   AgentStreamMessage,
+  CadCallMessage,
+  UiCallMessage,
+  UiPinsMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

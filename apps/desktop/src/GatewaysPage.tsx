@@ -18,32 +18,33 @@ import {
 } from "@cockpit/protocol";
 import { useState } from "react";
 import { formatClock } from "./format.ts";
+import { msg, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 import { playAudio } from "./voice.ts";
 
 const NOTIFY_LABEL: Record<keyof GatewayNotify, string> = {
-  approvals: "Approvals and questions, with choices to answer (from every conversation)",
-  finished: "Agent answers when a turn ends or fails (for conversations set to forward)",
-  budgets: "Daily budgets at 80% and 100%",
-  schedules: "Schedule results",
-  tasks: "Task results: ready for review or failed",
-  incidents: "Field incidents: opened, handed to you, resolved",
-  reports: "The morning and weekly reports",
+  approvals: msg("Approvals and questions, with choices to answer (from every conversation)"),
+  finished: msg("Agent answers when a turn ends or fails (for conversations set to forward)"),
+  budgets: msg("Daily budgets at 80% and 100%"),
+  schedules: msg("Schedule results"),
+  tasks: msg("Task results: ready for review or failed"),
+  incidents: msg("Field incidents: opened, handed to you, resolved"),
+  reports: msg("The morning and weekly reports"),
 };
 const NOTIFY_KEYS = Object.keys(NOTIFY_LABEL) as (keyof GatewayNotify)[];
 
 const MODEL_LABEL: Record<WhisperModel, string> = {
-  tiny: "Tiny · 75 MB, fastest",
-  base: "Base · 142 MB",
-  small: "Small · 466 MB, better",
-  medium: "Medium · 1.5 GB, best, slow",
+  tiny: msg("Tiny · 75 MB, fastest"),
+  base: msg("Base · 142 MB"),
+  small: msg("Small · 466 MB, better"),
+  medium: msg("Medium · 1.5 GB, best, slow"),
 };
 
 const STEP_LABEL: Record<string, string> = {
-  ffmpeg: "ffmpeg (audio converter)",
+  ffmpeg: msg("ffmpeg (audio converter)"),
   whisper: "whisper.cpp",
-  model: "the speech model",
+  model: msg("the speech model"),
 };
 
 type Status = { text: string; tone?: "warning" | "negative" };
@@ -52,16 +53,16 @@ function telegramStatus(view: TelegramView | undefined): Status {
   switch (view?.state) {
     case undefined:
     case "not_configured":
-      return { text: "Not set up" };
+      return { text: t("Not set up") };
     case "connecting":
-      return { text: "Connecting…", tone: "warning" };
+      return { text: t("Connecting…"), tone: "warning" };
     case "connected":
       return {
-        text: view.owner ? "Connected" : "Connected, not paired",
+        text: view.owner ? t("Connected") : t("Connected, not paired"),
         tone: view.owner ? undefined : "warning",
       };
     case "error":
-      return { text: "Error", tone: "negative" };
+      return { text: t("Error"), tone: "negative" };
   }
 }
 
@@ -69,18 +70,18 @@ function whatsappStatus(view: WhatsAppView | undefined): Status {
   switch (view?.state) {
     case undefined:
     case "not_configured":
-      return { text: "Not set up" };
+      return { text: t("Not set up") };
     case "connecting":
-      return { text: "Connecting…", tone: "warning" };
+      return { text: t("Connecting…"), tone: "warning" };
     case "scan_qr":
-      return { text: "Waiting for the QR code to be scanned", tone: "warning" };
+      return { text: t("Waiting for the QR code to be scanned"), tone: "warning" };
     case "connected":
       return {
-        text: view.owner || view.selfChat ? "Connected" : "Connected, not paired",
+        text: view.owner || view.selfChat ? t("Connected") : t("Connected, not paired"),
         tone: view.owner || view.selfChat ? undefined : "warning",
       };
     case "error":
-      return { text: "Error", tone: "negative" };
+      return { text: t("Error"), tone: "negative" };
   }
 }
 
@@ -108,7 +109,7 @@ function TokenForm({ replacing }: { replacing: boolean }) {
       }}
     >
       <label className="field">
-        <span className="field-label">{replacing ? "New bot token" : "Bot token"}</span>
+        <span className="field-label">{replacing ? t("New bot token") : t("Bot token")}</span>
         <input
           type="password"
           value={token}
@@ -119,7 +120,7 @@ function TokenForm({ replacing }: { replacing: boolean }) {
         />
       </label>
       <button type="submit" className="button button-primary" disabled={!token.trim() || save.busy}>
-        {save.busy ? "Checking…" : replacing ? "Replace" : "Connect"}
+        {save.busy ? t("Checking…") : replacing ? t("Replace") : t("Connect")}
       </button>
       <ErrorLine error={save.error} />
     </form>
@@ -147,28 +148,39 @@ function Pairing({
   const test = useAction(() => request({ type: "gateway_test", gateway }));
   const name = gateway === "telegram" ? "Telegram" : "WhatsApp";
   const hasOwner = Boolean(view.owner) || selfChat;
+  const until = view.pairingExpiresAt ? formatClock(view.pairingExpiresAt) : t("soon");
 
   return (
     <div className="pairing">
       {view.owner ? (
         <p>
-          Paired with <strong>{view.owner}</strong>. Only this chat can command cockpit; messages from anyone
-          else are ignored.
+          {t("Paired chat:")} <strong>{view.owner}</strong>.{" "}
+          {t("Only this chat can command cockpit; messages from anyone else are ignored.")}
         </p>
       ) : selfChat ? (
         <p>
-          cockpit talks to you in your own <strong>Message yourself</strong> chat. Messages there do not ring
-          your phone; to get notifications, pair another number (for example your main one, when cockpit is
-          linked to a second number).
+          {t(
+            "cockpit talks to you in your own “Message yourself” chat. Messages there do not ring your phone; to get notifications, pair another number (for example your main one, when cockpit is linked to a second number).",
+          )}
         </p>
       ) : (
-        <p>No chat is paired yet. Pairing makes one {name} chat, yours, the only one cockpit listens to.</p>
+        <p>
+          {t(
+            "No chat is paired yet. Pairing makes one {name} chat, yours, the only one cockpit listens to.",
+            {
+              name,
+            },
+          )}
+        </p>
       )}
       {view.pairingCode && (
         <div className="pairing-code">
           <span className="field-label">
-            Send this to {gateway === "telegram" ? "the bot" : "cockpit's WhatsApp number"} within 10 minutes
-            (valid until {view.pairingExpiresAt ? formatClock(view.pairingExpiresAt) : "soon"}):
+            {gateway === "telegram"
+              ? t("Send this to the bot within 10 minutes (valid until {time}):", { time: until })
+              : t("Send this to cockpit's WhatsApp number within 10 minutes (valid until {time}):", {
+                  time: until,
+                })}
           </span>
           <code className="mono pairing-command">/start {view.pairingCode}</code>
           {link && (
@@ -177,7 +189,7 @@ function Pairing({
               className="button button-secondary button-small"
               onClick={() => void request({ type: "open_external", url: link })}
             >
-              Open in {name}
+              {t("Open in {name}", { name })}
             </button>
           )}
         </div>
@@ -189,7 +201,11 @@ function Pairing({
           disabled={pair.busy || !connected}
           onClick={() => void pair.trigger()}
         >
-          {view.owner || selfChat ? "Pair another chat" : view.pairingCode ? "New code" : "Pair a chat"}
+          {view.owner || selfChat
+            ? t("Pair another chat")
+            : view.pairingCode
+              ? t("New code")
+              : t("Pair a chat")}
         </button>
         {hasOwner && (
           <button
@@ -198,7 +214,7 @@ function Pairing({
             disabled={test.busy || !connected}
             onClick={() => void test.trigger()}
           >
-            {test.busy ? "Sending…" : "Send test message"}
+            {test.busy ? t("Sending…") : t("Send test message")}
           </button>
         )}
         {view.owner && (
@@ -208,7 +224,7 @@ function Pairing({
             disabled={unpair.busy}
             onClick={() => void unpair.trigger()}
           >
-            Unpair
+            {t("Unpair")}
           </button>
         )}
       </div>
@@ -224,7 +240,7 @@ function Notifications({ gateway, view }: { gateway: GatewayId; view: TelegramVi
   return (
     <>
       <fieldset className="field notify-list">
-        <legend className="field-label">Tell me about</legend>
+        <legend className="field-label">{t("Tell me about")}</legend>
         {NOTIFY_KEYS.map((key) => (
           <label key={key} className="check">
             <input
@@ -233,13 +249,13 @@ function Notifications({ gateway, view }: { gateway: GatewayId; view: TelegramVi
               disabled={set.busy}
               onChange={(event) => void set.trigger({ ...view.notify, [key]: event.target.checked })}
             />
-            {NOTIFY_LABEL[key]}
+            {t(NOTIFY_LABEL[key])}
           </label>
         ))}
         <ErrorLine error={set.error} />
       </fieldset>
       <fieldset className="field notify-list">
-        <legend className="field-label">Voice</legend>
+        <legend className="field-label">{t("Voice")}</legend>
         <label className="check">
           <input
             type="checkbox"
@@ -247,10 +263,12 @@ function Notifications({ gateway, view }: { gateway: GatewayId; view: TelegramVi
             disabled={voice.busy}
             onChange={(event) => void voice.trigger(event.target.checked)}
           />
-          Answer my messages with a voice note too (Windows' voice)
+          {t("Answer my messages with a voice note too (Windows' voice)")}
         </label>
         <span className="field-hint">
-          Voice notes you send are always turned into text on this computer and answered like a message.
+          {t(
+            "Voice notes you send are always turned into text on this computer and answered like a message.",
+          )}
         </span>
         <ErrorLine error={voice.error} />
       </fieldset>
@@ -266,7 +284,7 @@ function ForwardingSection() {
     <section className="panel" aria-labelledby="forwarding-title">
       <div className="panel-head">
         <h2 className="panel-title" id="forwarding-title">
-          Conversations
+          {t("Conversations")}
         </h2>
       </div>
       <fieldset className="field notify-list">
@@ -277,13 +295,12 @@ function ForwardingSection() {
             disabled={set.busy || !workspace}
             onChange={(event) => void set.trigger(event.target.checked)}
           />
-          Forward new conversations by default
+          {t("Forward new conversations by default")}
         </label>
         <span className="field-hint">
-          A forwarded chat or run sends its answers and its finish to the paired Telegram and WhatsApp chats.
-          Change one with the paper plane in its header, its menu in the list, or Ctrl+K. Approvals and
-          questions come from every conversation; the chat you write to from Telegram or WhatsApp always
-          answers there.
+          {t(
+            "A forwarded chat or run sends its answers and its finish to the paired Telegram and WhatsApp chats. Change one with the paper plane in its header, its menu in the list, or Ctrl+K. Approvals and questions come from every conversation; the chat you write to from Telegram or WhatsApp always answers there.",
+          )}
         </span>
         <ErrorLine error={set.error} />
       </fieldset>
@@ -327,12 +344,9 @@ function TelegramSection() {
       {!configured ? (
         <>
           <ol className="steps">
-            <li>
-              In Telegram, open a chat with <strong>@BotFather</strong>, send <code>/newbot</code> and follow
-              its questions.
-            </li>
-            <li>Copy the token it gives you and paste it here.</li>
-            <li>Pair your chat with the code cockpit shows next.</li>
+            <li>{t("In Telegram, open a chat with @BotFather, send /newbot and follow its questions.")}</li>
+            <li>{t("Copy the token it gives you and paste it here.")}</li>
+            <li>{t("Pair your chat with the code cockpit shows next.")}</li>
           </ol>
           <TokenForm replacing={false} />
         </>
@@ -347,7 +361,7 @@ function TelegramSection() {
             />
             <Notifications gateway="telegram" view={view} />
             <details className="token-details">
-              <summary>Bot token</summary>
+              <summary>{t("Bot token")}</summary>
               <TokenForm replacing />
               <button
                 type="button"
@@ -355,7 +369,7 @@ function TelegramSection() {
                 disabled={remove.busy}
                 onClick={() => void remove.trigger()}
               >
-                Remove Telegram
+                {t("Remove Telegram")}
               </button>
               <ErrorLine error={remove.error} />
             </details>
@@ -363,10 +377,9 @@ function TelegramSection() {
         )
       )}
       <p className="field-hint">
-        The token is kept in the system's credential store, not in cockpit's database. cockpit asks Telegram
-        for new messages itself (long polling), so nothing has to reach this computer from the internet. From
-        the paired chat: /status, /runs, /stop &lt;id&gt;, /new, any message or a voice note to talk to
-        cockpit's agent.
+        {t(
+          "The token is kept in the system's credential store, not in cockpit's database. cockpit asks Telegram for new messages itself (long polling), so nothing has to reach this computer from the internet. From the paired chat: /status, /runs, /stop <id>, /new, any message or a voice note to talk to cockpit's agent.",
+        )}
       </p>
     </section>
   );
@@ -415,22 +428,22 @@ function CloudForm({ replacing }: { replacing: boolean }) {
     >
       {field(
         "token",
-        "Access token",
+        t("Access token"),
         true,
-        "A system user's permanent token with whatsapp_business_messaging.",
+        t("A system user's permanent token with whatsapp_business_messaging."),
       )}
       {field(
         "phoneNumberId",
-        "Phone number id",
+        t("Phone number id"),
         false,
-        "WhatsApp Manager › API setup; not the phone number itself.",
+        t("WhatsApp Manager › API setup; not the phone number itself."),
       )}
-      {field("appSecret", "App secret", true, "App settings › Basic. It signs every webhook call.")}
-      {field("verifyToken", "Verify token", false, "Paste the same text into Meta's webhook settings.")}
-      {field("webhookPath", "Webhook path on this service")}
+      {field("appSecret", t("App secret"), true, t("App settings › Basic. It signs every webhook call."))}
+      {field("verifyToken", t("Verify token"), false, t("Paste the same text into Meta's webhook settings."))}
+      {field("webhookPath", t("Webhook path on this service"))}
       <div className="row-actions">
         <button type="submit" className="button button-primary" disabled={!ready || save.busy}>
-          {save.busy ? "Checking with Meta…" : replacing ? "Replace" : "Connect"}
+          {save.busy ? t("Checking with Meta…") : replacing ? t("Replace") : t("Connect")}
         </button>
         <ErrorLine error={save.error} />
       </div>
@@ -445,12 +458,12 @@ function WhatsAppSetup() {
   return (
     <>
       <fieldset className="field">
-        <legend className="field-label">Connect through</legend>
+        <legend className="field-label">{t("Connect through")}</legend>
         <div className="segmented">
           {(
             [
-              ["baileys", "Your own number (QR code)"],
-              ["cloud", "Meta Cloud API (official)"],
+              ["baileys", msg("Your own number (QR code)")],
+              ["cloud", msg("Meta Cloud API (official)")],
             ] as const
           ).map(([value, text]) => (
             <label key={value} className="segment">
@@ -460,7 +473,7 @@ function WhatsAppSetup() {
                 checked={adapter === value}
                 onChange={() => setAdapter(value)}
               />
-              {text}
+              {t(text)}
             </label>
           ))}
         </div>
@@ -468,16 +481,15 @@ function WhatsAppSetup() {
       {adapter === "baileys" ? (
         <>
           <p className="warning-note" role="note">
-            <strong>Unofficial.</strong> This links cockpit like WhatsApp Web, through the Baileys library.
-            WhatsApp does not allow it and may ban numbers that use it. A secondary number is the safe choice.
+            <strong>{t("Unofficial.")}</strong>{" "}
+            {t(
+              "This links cockpit like WhatsApp Web, through the Baileys library. WhatsApp does not allow it and may ban numbers that use it. A secondary number is the safe choice.",
+            )}
           </p>
           <ol className="steps">
-            <li>Press the button; a QR code appears here.</li>
-            <li>
-              On the phone: WhatsApp › Settings › <strong>Linked devices</strong> › Link a device, and scan
-              it.
-            </li>
-            <li>Write to yourself (Message yourself) to talk to cockpit, or pair another number.</li>
+            <li>{t("Press the button; a QR code appears here.")}</li>
+            <li>{t("On the phone: WhatsApp › Settings › Linked devices › Link a device, and scan it.")}</li>
+            <li>{t("Write to yourself (Message yourself) to talk to cockpit, or pair another number.")}</li>
           </ol>
           <div className="row-actions">
             <button
@@ -486,7 +498,7 @@ function WhatsAppSetup() {
               disabled={link.busy}
               onClick={() => void link.trigger()}
             >
-              Link with a QR code
+              {t("Link with a QR code")}
             </button>
             <ErrorLine error={link.error} />
           </div>
@@ -495,12 +507,15 @@ function WhatsAppSetup() {
         <>
           <ol className="steps">
             <li>
-              In Meta for Developers, create an app with the WhatsApp product and a business phone number.
+              {t(
+                "In Meta for Developers, create an app with the WhatsApp product and a business phone number.",
+              )}
             </li>
-            <li>Paste the details below; cockpit checks them with Meta before it keeps them.</li>
+            <li>{t("Paste the details below; cockpit checks them with Meta before it keeps them.")}</li>
             <li>
-              Point the app's webhook at this service (see below), subscribe to <code>messages</code>, then
-              pair your number with the code cockpit shows.
+              {t(
+                "Point the app's webhook at this service (see below), subscribe to messages, then pair your number with the code cockpit shows.",
+              )}
             </li>
           </ol>
           <CloudForm replacing={false} />
@@ -548,12 +563,13 @@ function WhatsAppSection() {
             <div className="qr-box">
               <img
                 className="qr-image"
-                alt="QR code to link cockpit in WhatsApp"
+                alt={t("QR code to link cockpit in WhatsApp")}
                 src={`data:image/svg+xml;utf8,${encodeURIComponent(view.qrSvg)}`}
               />
               <p>
-                On the phone: WhatsApp › Settings › <strong>Linked devices</strong> › Link a device, then scan
-                this. The code renews every 20 seconds.
+                {t(
+                  "On the phone: WhatsApp › Settings › Linked devices › Link a device, then scan this. The code renews every 20 seconds.",
+                )}
               </p>
             </div>
           )}
@@ -565,7 +581,7 @@ function WhatsAppSection() {
                 disabled={relink.busy}
                 onClick={() => void relink.trigger()}
               >
-                Show a new QR code
+                {t("Show a new QR code")}
               </button>
               <ErrorLine error={relink.error} />
             </div>
@@ -582,21 +598,26 @@ function WhatsAppSection() {
             <div className="pairing-code">
               <span className="field-label">
                 {tunnel
-                  ? "Webhook: enter this address and the verify token in Meta's webhook settings. It is served by remote access through Cloudflare's tunnel; it needs no device token, because Meta signs every delivery."
-                  : "Webhook: Meta must reach this over public HTTPS. Turn on Remote access and start its Cloudflare tunnel, then enter the address shown here and the verify token in Meta's webhook settings. Sending works without it."}
+                  ? t(
+                      "Webhook: enter this address and the verify token in Meta's webhook settings. It is served by remote access through Cloudflare's tunnel; it needs no device token, because Meta signs every delivery.",
+                    )
+                  : t(
+                      "Webhook: Meta must reach this over public HTTPS. Turn on Remote access and start its Cloudflare tunnel, then enter the address shown here and the verify token in Meta's webhook settings. Sending works without it.",
+                    )}
               </span>
               <code className="mono pairing-command">{webhookUrl}</code>
             </div>
           )}
           <Notifications gateway="whatsapp" view={view} />
           <details className="token-details">
-            <summary>{view.adapter === "cloud" ? "Cloud API details" : "Linked device"}</summary>
+            <summary>{view.adapter === "cloud" ? t("Cloud API details") : t("Linked device")}</summary>
             {view.adapter === "cloud" ? (
               <CloudForm replacing />
             ) : (
               <p className="field-hint">
-                The session is kept in cockpit's data folder, so a restart reconnects without a new scan.
-                Removing WhatsApp unlinks cockpit from the phone.
+                {t(
+                  "The session is kept in cockpit's data folder, so a restart reconnects without a new scan. Removing WhatsApp unlinks cockpit from the phone.",
+                )}
               </p>
             )}
             <button
@@ -605,16 +626,16 @@ function WhatsAppSection() {
               disabled={remove.busy}
               onClick={() => void remove.trigger()}
             >
-              Remove WhatsApp
+              {t("Remove WhatsApp")}
             </button>
             <ErrorLine error={remove.error} />
           </details>
         </>
       )}
       <p className="field-hint">
-        WhatsApp has no buttons: approvals and questions come numbered ("1 = Allow, 2 = Deny"); reply with the
-        number. The Cloud API's token and secrets are kept in the system's credential store. With the Cloud
-        API, Meta lets a business write freely only within 24 hours of your last message.
+        {t(
+          "WhatsApp has no buttons: approvals and questions come numbered (\"1 = Allow, 2 = Deny\"); reply with the number. The Cloud API's token and secrets are kept in the system's credential store. With the Cloud API, Meta lets a business write freely only within 24 hours of your last message.",
+        )}
       </p>
     </section>
   );
@@ -633,31 +654,33 @@ function SpeechToText({ voice }: { voice: VoiceView }) {
   return (
     <div className="voice-block">
       <fieldset className="field">
-        <legend className="field-label">Speech to text (whisper.cpp on this computer)</legend>
+        <legend className="field-label">{t("Speech to text (whisper.cpp on this computer)")}</legend>
         <select
           value={voice.model}
           disabled={setModel.busy || stt.state === "downloading"}
-          aria-label="Speech model"
+          aria-label={t("Speech model")}
           onChange={(event) => void setModel.trigger(WhisperModel.parse(event.target.value))}
         >
           {(Object.keys(MODEL_LABEL) as WhisperModel[]).map((model) => (
             <option key={model} value={model}>
-              {MODEL_LABEL[model]}
+              {t(MODEL_LABEL[model])}
             </option>
           ))}
         </select>
       </fieldset>
       {stt.state === "downloading" ? (
         <div className="download-line">
-          <span>Downloading {STEP_LABEL[stt.step ?? ""] ?? stt.step}…</span>
+          <span>{t("Downloading {step}…", { step: t(STEP_LABEL[stt.step ?? ""] ?? stt.step ?? "") })}</span>
           <progress max={1} {...(stt.progress === undefined ? {} : { value: stt.progress })} />
           {stt.progress !== undefined && <span className="muted">{Math.round(stt.progress * 100)}%</span>}
         </div>
       ) : (
         <p className="field-hint">
           {stt.state === "ready"
-            ? "Ready. Voice notes and the mic button are turned into text here; nothing leaves this computer."
-            : "Not downloaded yet. The first voice note downloads it, or download it now."}
+            ? t(
+                "Ready. Voice notes and the mic button are turned into text here; nothing leaves this computer.",
+              )
+            : t("Not downloaded yet. The first voice note downloads it, or download it now.")}
         </p>
       )}
       <ErrorLine error={stt.error ?? setModel.error ?? prepare.error} />
@@ -669,7 +692,7 @@ function SpeechToText({ voice }: { voice: VoiceView }) {
             disabled={prepare.busy || stt.state === "downloading"}
             onClick={() => void prepare.trigger()}
           >
-            Download
+            {t("Download")}
           </button>
         )}
         <button
@@ -678,12 +701,12 @@ function SpeechToText({ voice }: { voice: VoiceView }) {
           disabled={test.busy || stt.state === "downloading" || !voice.textToSpeech.available}
           onClick={() => void test.trigger()}
         >
-          {test.busy ? "Speaking and listening…" : "Test: speak, then transcribe"}
+          {test.busy ? t("Speaking and listening…") : t("Test: speak, then transcribe")}
         </button>
       </div>
       {heard !== undefined && (
         <p className="field-hint">
-          Heard: <strong>{heard || "(nothing)"}</strong>
+          {t("Heard:")} <strong>{heard || t("(nothing)")}</strong>
         </p>
       )}
       <ErrorLine error={test.error} />
@@ -702,18 +725,20 @@ function TextToSpeech({ voice }: { voice: VoiceView }) {
     },
   );
   if (!tts.available)
-    return <p className="field-hint">Reading aloud uses Windows' own voices and is not available here.</p>;
+    return (
+      <p className="field-hint">{t("Reading aloud uses Windows' own voices and is not available here.")}</p>
+    );
   return (
     <div className="voice-block">
       <fieldset className="field">
-        <legend className="field-label">Text to speech (Windows' voices)</legend>
+        <legend className="field-label">{t("Text to speech (Windows' voices)")}</legend>
         <select
           value={tts.voice ?? ""}
           disabled={setVoice.busy}
-          aria-label="Voice"
+          aria-label={t("Voice")}
           onChange={(event) => void setVoice.trigger(event.target.value)}
         >
-          <option value="">The system's default voice</option>
+          <option value="">{t("The system's default voice")}</option>
           {tts.voices.map((v) => (
             <option key={v.name} value={v.name}>
               {v.name} ({v.culture})
@@ -721,8 +746,9 @@ function TextToSpeech({ voice }: { voice: VoiceView }) {
           ))}
         </select>
         <span className="field-hint">
-          More voices: Windows Settings › Time &amp; language › Speech. cockpit lists the desktop (SAPI)
-          voices.
+          {t(
+            "More voices: Windows Settings › Time & language › Speech. cockpit lists the desktop (SAPI) voices.",
+          )}
         </span>
       </fieldset>
       <ErrorLine error={tts.error ?? setVoice.error ?? sample.error} />
@@ -733,7 +759,7 @@ function TextToSpeech({ voice }: { voice: VoiceView }) {
           disabled={sample.busy}
           onClick={() => void sample.trigger()}
         >
-          {sample.busy ? "Speaking…" : "Play a sample"}
+          {sample.busy ? t("Speaking…") : t("Play a sample")}
         </button>
       </div>
     </div>
@@ -747,7 +773,7 @@ function VoiceSection() {
     <section className="panel" aria-labelledby="voice-title">
       <div className="panel-head">
         <h2 className="panel-title" id="voice-title">
-          Voice
+          {t("Voice")}
         </h2>
       </div>
       {voice && (
@@ -757,8 +783,9 @@ function VoiceSection() {
         </>
       )}
       <p className="field-hint">
-        Both run on this computer for free: whisper.cpp hears, Windows speaks, ffmpeg converts between
-        formats. Whatever is missing is downloaded into cockpit's data folder the first time it is needed.
+        {t(
+          "Both run on this computer for free: whisper.cpp hears, Windows speaks, ffmpeg converts between formats. Whatever is missing is downloaded into cockpit's data folder the first time it is needed.",
+        )}
       </p>
     </section>
   );
@@ -769,9 +796,9 @@ export function GatewaysPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Telegram &amp; WhatsApp</h1>
+          <h1>{t("Telegram & WhatsApp")}</h1>
           <p className="title-line">
-            Reach cockpit from your phone and by voice: approvals, results and questions.
+            {t("Reach cockpit from your phone and by voice: approvals, results and questions.")}
           </p>
         </div>
       </div>

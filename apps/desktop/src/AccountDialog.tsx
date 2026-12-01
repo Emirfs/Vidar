@@ -1,5 +1,6 @@
 import type { LoginEvent, ProviderView } from "@cockpit/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { msg, t } from "./i18n.tsx";
 import { matchesQuery, Picker } from "./Picker.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
@@ -7,9 +8,9 @@ import { useAction } from "./ui.tsx";
 type Method = ProviderView["methods"][number];
 
 const METHOD_LABEL: Record<Method, string> = {
-  api_key: "API key",
-  oauth: "Log in with subscription",
-  local: "Local server",
+  api_key: msg("API key"),
+  oauth: msg("Log in with subscription"),
+  local: msg("Local server"),
 };
 
 /** Providers people reach for first; the rest follow alphabetically. */
@@ -73,15 +74,15 @@ function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void 
     return (
       <div className="login-flow">
         {login.done.ok ? (
-          <p className="login-result">Logged in. The account is ready to use.</p>
+          <p className="login-result">{t("Logged in. The account is ready to use.")}</p>
         ) : (
           <p className="inline-error" role="alert">
-            {login.done.error ?? "The login did not finish."}
+            {login.done.error ?? t("The login did not finish.")}
           </p>
         )}
         <div className="dialog-actions">
           <button type="button" className="button button-primary" onClick={onClose}>
-            Done
+            {t("Done")}
           </button>
         </div>
       </div>
@@ -92,25 +93,25 @@ function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void 
     <div className="login-flow">
       {authUrl?.kind === "auth_url" && (
         <div className="login-step">
-          <strong>1. Open the login page</strong>
+          <strong>{t("1. Open the login page")}</strong>
           {authUrl.instructions && <span className="muted">{authUrl.instructions}</span>}
           <div className="row-actions">
             <button type="button" className="button button-primary" onClick={() => open(authUrl.url)}>
-              Open login page
+              {t("Open login page")}
             </button>
             <button
               type="button"
               className="button button-secondary"
               onClick={() => void navigator.clipboard.writeText(authUrl.url)}
             >
-              Copy link
+              {t("Copy link")}
             </button>
           </div>
         </div>
       )}
       {device?.kind === "device_code" && (
         <div className="login-step">
-          <strong>Enter this code on the provider's page</strong>
+          <strong>{t("Enter this code on the provider's page")}</strong>
           <code className="device-code">{device.userCode}</code>
           <div className="row-actions">
             <button
@@ -118,14 +119,14 @@ function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void 
               className="button button-primary"
               onClick={() => open(device.verificationUri)}
             >
-              Open {new URL(device.verificationUri).host}
+              {t("Open {host}", { host: new URL(device.verificationUri).host })}
             </button>
             <button
               type="button"
               className="button button-secondary"
               onClick={() => void navigator.clipboard.writeText(device.userCode)}
             >
-              Copy code
+              {t("Copy code")}
             </button>
           </div>
         </div>
@@ -139,7 +140,7 @@ function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void 
           }}
         >
           <strong>
-            {prompt.input === "manual_code" ? "2. Paste the code from the page" : prompt.message}
+            {prompt.input === "manual_code" ? t("2. Paste the code from the page") : prompt.message}
           </strong>
           {prompt.input === "manual_code" && <span className="muted">{prompt.message}</span>}
           {prompt.input === "select" ? (
@@ -148,7 +149,7 @@ function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void 
               onChange={(event) => setAnswer(event.target.value)}
               aria-label={prompt.message}
             >
-              <option value="">Choose…</option>
+              <option value="">{t("Choose…")}</option>
               {prompt.options?.map((o) => (
                 <option key={o.id} value={o.id}>
                   {o.label}
@@ -166,7 +167,7 @@ function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void 
           )}
           <div className="row-actions">
             <button type="submit" className="button button-primary" disabled={!answer || send.busy}>
-              Continue
+              {t("Continue")}
             </button>
             {send.error && <span className="inline-error">{send.error}</span>}
           </div>
@@ -180,7 +181,7 @@ function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void 
           ))}
         </ul>
       )}
-      {!authUrl && !device && !prompt && <p className="muted">Starting the login…</p>}
+      {!authUrl && !device && !prompt && <p className="muted">{t("Starting the login…")}</p>}
       <div className="dialog-actions">
         <button
           type="button"
@@ -188,7 +189,7 @@ function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void 
           disabled={cancel.busy}
           onClick={() => cancel.trigger()}
         >
-          Cancel login
+          {t("Cancel login")}
         </button>
       </div>
     </div>
@@ -216,7 +217,7 @@ export function AccountDialog({
     : preferredMethod && provider?.methods.includes(preferredMethod)
       ? preferredMethod
       : provider?.methods[0];
-  const [label, setLabel] = useState(relogin?.label ?? "Personal");
+  const [label, setLabel] = useState(relogin?.label ?? t("Personal"));
   const [key, setKey] = useState("");
   const [baseUrl, setBaseUrl] = useState(LOCAL_PRESETS[0]?.url ?? "");
   const [loginId, setLoginId] = useState<string>();
@@ -243,20 +244,24 @@ export function AccountDialog({
   let catalogNotice: string | undefined;
   switch (connection.state) {
     case "incompatible":
-      catalogNotice = `${connection.reason} Update cockpit, then reconnect.`;
+      catalogNotice = t("{reason} Update cockpit, then reconnect.", { reason: connection.reason });
       break;
     case "retrying":
-      catalogNotice = "Cannot reach the cockpit service. Start the service on your computer, then reconnect.";
+      catalogNotice = t(
+        "Cannot reach the cockpit service. Start the service on your computer, then reconnect.",
+      );
       break;
     case "connecting":
-      catalogNotice = "Connecting to the cockpit service…";
+      catalogNotice = t("Connecting to the cockpit service…");
       break;
     case "connected":
-      if (!workspace) catalogNotice = "Loading providers from the service…";
+      if (!workspace) catalogNotice = t("Loading providers from the service…");
       else if (!providers.length)
-        catalogNotice = "The service listed no providers. Reconnect to refresh the list.";
+        catalogNotice = t("The service listed no providers. Reconnect to refresh the list.");
       else if (relogin && !method)
-        catalogNotice = "Subscription login is unavailable for this provider. Reconnect to refresh the list.";
+        catalogNotice = t(
+          "Subscription login is unavailable for this provider. Reconnect to refresh the list.",
+        );
       break;
   }
   const ready =
@@ -269,17 +274,17 @@ export function AccountDialog({
       <button
         type="button"
         className="palette-backdrop"
-        aria-label="Close"
+        aria-label={t("Close")}
         tabIndex={-1}
         onClick={loginId ? undefined : onClose}
       />
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="account-dialog-title">
         <h2 id="account-dialog-title" className="dialog-title">
           {relogin
-            ? `Log in again: ${relogin.label}`
+            ? t("Log in again: {label}", { label: relogin.label })
             : loginId
-              ? `Log in to ${provider?.name}`
-              : "Add account"}
+              ? t("Log in to {provider}", { provider: provider?.name ?? "" })
+              : t("Add account")}
         </h2>
 
         {loginId ? (
@@ -302,25 +307,25 @@ export function AccountDialog({
               </p>
             ) : (
               <fieldset className="field" disabled={save.busy}>
-                <legend className="field-label">Provider</legend>
+                <legend className="field-label">{t("Provider")}</legend>
                 {relogin ? (
                   <span>{provider?.name}</span>
                 ) : (
                   <Picker
-                    label="Provider"
-                    chip={provider?.name ?? "Choose a provider"}
-                    placeholder="Search providers…"
+                    label={t("Provider")}
+                    chip={provider?.name ?? t("Choose a provider")}
+                    placeholder={t("Search providers…")}
                     current={provider?.id}
                     options={(query) =>
                       providers.flatMap((p) => {
-                        const hint = p.methods.map((m) => METHOD_LABEL[m]).join(" · ");
+                        const hint = p.methods.map((m) => t(METHOD_LABEL[m])).join(" · ");
                         const product = PROVIDER_PRODUCTS[p.id];
                         if (!matchesQuery(`${p.id} ${p.name} ${product ?? ""} ${hint}`, query)) return [];
                         return [
                           {
                             id: p.id,
                             label: p.name,
-                            group: "Providers",
+                            group: t("Providers"),
                             hint: product ?? hint,
                             disabled: !p.methods.length,
                           },
@@ -339,7 +344,7 @@ export function AccountDialog({
 
             {!catalogNotice && !relogin && provider && provider.methods.length > 1 && (
               <fieldset className="field" disabled={save.busy}>
-                <legend className="field-label">How to connect</legend>
+                <legend className="field-label">{t("How to connect")}</legend>
                 <div className="segmented">
                   {provider.methods.map((m) => (
                     <label key={m} className="segment">
@@ -350,7 +355,7 @@ export function AccountDialog({
                         checked={method === m}
                         onChange={() => setPreferredMethod(m)}
                       />
-                      {METHOD_LABEL[m]}
+                      {t(METHOD_LABEL[m])}
                     </label>
                   ))}
                 </div>
@@ -359,10 +364,10 @@ export function AccountDialog({
 
             {!catalogNotice && !relogin && method && (
               <label className="field">
-                <span className="field-label">Name</span>
+                <span className="field-label">{t("Name")}</span>
                 <input
                   value={label}
-                  placeholder="e.g. Personal, Work"
+                  placeholder={t("e.g. Personal, Work")}
                   onChange={(event) => setLabel(event.target.value)}
                 />
               </label>
@@ -370,7 +375,7 @@ export function AccountDialog({
 
             {!catalogNotice && method === "api_key" && (
               <label className="field">
-                <span className="field-label">API key</span>
+                <span className="field-label">{t("API key")}</span>
                 <input
                   type="password"
                   autoComplete="off"
@@ -378,14 +383,14 @@ export function AccountDialog({
                   onChange={(event) => setKey(event.target.value)}
                 />
                 <span className="field-hint">
-                  Stored in Windows Credential Manager, never in cockpit's database.
+                  {t("Stored in Windows Credential Manager, never in cockpit's database.")}
                 </span>
               </label>
             )}
 
             {!catalogNotice && method === "local" && (
               <label className="field">
-                <span className="field-label">Server address</span>
+                <span className="field-label">{t("Server address")}</span>
                 <input value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
                 <span className="row-actions">
                   {LOCAL_PRESETS.map((preset) => (
@@ -404,8 +409,9 @@ export function AccountDialog({
 
             {!catalogNotice && method === "oauth" && (
               <p className="field-hint">
-                Your browser opens the provider's login page. Using a subscription outside the provider's own
-                apps may be against its terms; an API key has no such risk.
+                {t(
+                  "Your browser opens the provider's login page. Using a subscription outside the provider's own apps may be against its terms; an API key has no such risk.",
+                )}
               </p>
             )}
 
@@ -416,23 +422,23 @@ export function AccountDialog({
                 </span>
               )}
               <button type="button" className="button button-secondary" onClick={onClose}>
-                Cancel
+                {t("Cancel")}
               </button>
               {catalogNotice ? (
                 connection.state !== "connecting" && (
                   <button type="button" className="button button-primary" onClick={reconnect}>
-                    Reconnect now
+                    {t("Reconnect now")}
                   </button>
                 )
               ) : (
                 <button type="submit" className="button button-primary" disabled={!ready || save.busy}>
                   {save.busy
-                    ? "Working…"
+                    ? t("Working…")
                     : method === "oauth"
-                      ? "Log in"
+                      ? t("Log in")
                       : method === "local"
-                        ? "Connect"
-                        : "Save"}
+                        ? t("Connect")
+                        : t("Save")}
                 </button>
               )}
             </div>

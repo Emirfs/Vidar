@@ -15,6 +15,7 @@ import {
   LiveThinking,
   useTimeline,
 } from "./DeviceAgentPanel.tsx";
+import { msg, t } from "./i18n.tsx";
 import { AgentIcon, BotIcon, ChatIcon, ChipIcon, CloseIcon, RunsIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
@@ -110,6 +111,29 @@ const KIND_ICON = {
   helper: <AgentIcon />,
 } as const;
 
+/** What a card's status says; a status the service adds later shows as it came. */
+const STATE_LABEL: Record<string, string> = {
+  listening: msg("listening"),
+  thinking: msg("thinking"),
+  acting: msg("acting"),
+  working: msg("working"),
+  waiting: msg("waiting"),
+  starting: msg("starting"),
+  idle: msg("idle"),
+  done: msg("done"),
+  failed: msg("failed"),
+  paused: msg("paused"),
+  slowed: msg("slowed"),
+  off: msg("off"),
+};
+
+const EDGE_LABEL: Record<AgentEdge["kind"], string> = {
+  message: msg("message"),
+  device: msg("device"),
+  helper: msg("helper"),
+  team: msg("team"),
+};
+
 const BUSY = new Set(["thinking", "acting", "working", "starting", "waiting"]);
 
 function Card({
@@ -141,7 +165,7 @@ function Card({
         {node.kind !== "helper" && (
           <span className="agent-card-detail">
             <span className="agent-card-dot" aria-hidden="true" />
-            {node.status}
+            {t(STATE_LABEL[node.status] ?? node.status)}
             {node.detail ? ` · ${node.detail}` : ""}
           </span>
         )}
@@ -203,7 +227,7 @@ function Edges({
               d={d}
               markerEnd="url(#agent-arrow)"
             >
-              <title>{`${edge.text ?? edge.kind} · ${timeAgo(edge.at, now)}`}</title>
+              <title>{`${edge.text ?? t(EDGE_LABEL[edge.kind])} · ${timeAgo(edge.at, now)}`}</title>
             </path>
             {fresh && (
               <circle className="agent-pulse" r="4">
@@ -225,10 +249,10 @@ function Activity({ graph, now, names }: { graph: AgentGraph; now: number; names
     .reverse();
   if (recent.length === 0) return null;
   const line = (edge: AgentEdge) =>
-    `${names.get(edge.from) ?? edge.from} ${edge.kind === "device" ? "→ board" : "→"} ${names.get(edge.to) ?? edge.to}`;
+    `${names.get(edge.from) ?? edge.from} ${edge.kind === "device" ? t("→ board") : "→"} ${names.get(edge.to) ?? edge.to}`;
   return (
-    <section className="agent-activity" aria-label="Recent activity">
-      <span className="agent-section-label">Recent activity</span>
+    <section className="agent-activity" aria-label={t("Recent activity")}>
+      <span className="agent-section-label">{t("Recent activity")}</span>
       <ol>
         {recent.map((edge) => (
           <li key={edge.id} data-kind={edge.kind}>
@@ -253,16 +277,18 @@ function ConversationInspector({ node, parent }: { node: AgentNode; parent?: Age
     <>
       {node.kind === "helper" && (
         <p className="muted">
-          A helper of {parent?.title ?? "its conversation"}: it works on one task and reports back. Its work
-          shows in that conversation.
+          {t(
+            "A helper of {title}: it works on one task and reports back. Its work shows in that conversation.",
+            { title: parent?.title ?? t("its conversation") },
+          )}
         </p>
       )}
       <div className="segmented agent-tabs" role="tablist">
         {(
           [
-            ["live", "Live"],
-            ["log", "Decision log"],
-            ["plan", "Plan"],
+            ["live", msg("Live")],
+            ["log", msg("Decision log")],
+            ["plan", msg("Plan")],
           ] as const
         ).map(([id, label]) => (
           <label key={id} className="segment">
@@ -272,7 +298,7 @@ function ConversationInspector({ node, parent }: { node: AgentNode; parent?: Age
               checked={tab === id}
               onChange={() => setTab(id)}
             />
-            {label}
+            {t(label)}
           </label>
         ))}
       </div>
@@ -293,7 +319,7 @@ function ConversationInspector({ node, parent }: { node: AgentNode; parent?: Age
             )
           }
         >
-          Open the conversation
+          {t("Open the conversation")}
         </button>
       )}
     </>
@@ -318,20 +344,21 @@ export function AgentCanvas() {
       <div className="agent-canvas-main">
         <header className="agent-canvas-head">
           <div>
-            <h1>Agents</h1>
+            <h1>{t("Agents")}</h1>
             <p className="muted">
-              Every agent at work and what passes between them. Device agents work on their own; turn one on
-              from its card.
+              {t(
+                "Every agent at work and what passes between them. Device agents work on their own; turn one on from its card.",
+              )}
             </p>
           </div>
           <div className="agent-canvas-zoom">
-            <IconButton label="Zoom out" onClick={() => setZoom((z) => Math.max(0.5, z - 0.1))}>
+            <IconButton label={t("Zoom out")} onClick={() => setZoom((z) => Math.max(0.5, z - 0.1))}>
               −
             </IconButton>
             <button type="button" className="link-button" onClick={() => setZoom(1)}>
               {Math.round(zoom * 100)}%
             </button>
-            <IconButton label="Zoom in" onClick={() => setZoom((z) => Math.min(1.6, z + 0.1))}>
+            <IconButton label={t("Zoom in")} onClick={() => setZoom((z) => Math.min(1.6, z + 0.1))}>
               +
             </IconButton>
           </div>
@@ -340,8 +367,9 @@ export function AgentCanvas() {
           <div className="agent-canvas-empty">
             <AgentIcon />
             <p>
-              No agent is at work. Add an ESP device and turn its agent on, or ask a chat to work with another
-              agent (agent_send): they appear here as they work.
+              {t(
+                "No agent is at work. Add an ESP device and turn its agent on, or ask a chat to work with another agent (agent_send): they appear here as they work.",
+              )}
             </p>
           </div>
         ) : (
@@ -371,11 +399,11 @@ export function AgentCanvas() {
         <Activity graph={graph} now={now} names={names} />
       </div>
       {node && (
-        <aside className="agent-inspector" aria-label={`${node.title} in detail`}>
+        <aside className="agent-inspector" aria-label={t("{title} in detail", { title: node.title })}>
           <header className="agent-inspector-head">
             <span className="agent-card-icon">{KIND_ICON[node.kind]}</span>
             <strong>{node.title}</strong>
-            <IconButton label="Close" onClick={() => setSelected(undefined)}>
+            <IconButton label={t("Close")} onClick={() => setSelected(undefined)}>
               <CloseIcon />
             </IconButton>
           </header>

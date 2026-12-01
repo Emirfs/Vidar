@@ -1,11 +1,23 @@
-import { hostname } from "node:os";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import type { Engine, RunStart } from "@cockpit/engines";
 import type { WhatsAppLink, WhatsAppLinkEvents } from "@cockpit/gateways";
-import type { ProtocolCardInput, RunExtras } from "@cockpit/harness";
+import type {
+  BoardAccess,
+  BoardState,
+  CadAccess,
+  CadDesignInfo,
+  MemoryAccess,
+  ProtocolCardInput,
+  RunExtras,
+  UiAccess,
+} from "@cockpit/harness";
 import type { Llm, SecretStore } from "@cockpit/llm";
 import {
   type Ack,
+  type BoardIssue,
+  type BoardView,
   ClientMessage,
   type ClientRequest,
   DEFAULT_ENGINEERING_SETTINGS,
@@ -13,6 +25,8 @@ import {
   DEFAULT_INFRA_SETTINGS,
   DEFAULT_PREFERENCES,
   DEFAULT_REACH_SETTINGS,
+  type DesignSummary,
+  type DevServerView,
   type EngineInfo,
   type GatewayId,
   JIRA_DEFAULT_INTERVAL_MINUTES,
@@ -23,18 +37,30 @@ import {
   parseFrame,
   type ServiceMessage,
   type ServiceStatus,
+  type UiCall,
+  type UiElement,
+  type UiPin,
   type WorkspaceState,
 } from "@cockpit/protocol";
 import type { ToolboxOptions } from "@cockpit/voice";
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { LoginRelay, openExternal, providerViews } from "./accounts.ts";
 import { AgentDirectory } from "./agents.ts";
-import { ArtifactPreviews, summarizeArtifacts } from "./artifacts.ts";
+import { ARTIFACT_PATH, ArtifactPreviews, summarizeArtifacts } from "./artifacts.ts";
+import { type BoardFileFormat, boardFromKicad, fileStem, findKicadCli, kicadIssues } from "./board-files.ts";
+import { describeResult } from "./board-sim.ts";
+import { netsOf } from "./board-worker.ts";
+import { Boards, WorkerCompiler } from "./boards.ts";
 import { BotManager } from "./bots.ts";
+import { EXPORT_FORMATS, fileNameOf, HeadlessCad } from "./cad-headless.ts";
+import { CadRelay } from "./cad-relay.ts";
 import { CallManager } from "./calls.ts";
+import { ChatImports } from "./chat-imports.ts";
 import { ChatManager } from "./chats.ts";
 import { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
+import { Designs, fixMessage } from "./designs.ts";
+import { DevServers, devScripts } from "./dev-servers.ts";
 import { DeviceAgents } from "./device-agents.ts";
 import { Devices } from "./devices.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
@@ -54,8 +80,9 @@ import { Machines, type MachinesOptions } from "./machines.ts";
 import { Memories } from "./memory.ts";
 import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
+import { Parts } from "./parts.ts";
 import { deleteProfile, listProfiles, RunControls, saveProfile } from "./profiles.ts";
-import { findRepositories, newProject, pathKey, projectFor, resolveFolder } from "./projects.ts";
+import { findRepositories, newProject, pathKey, projectFor, resolveFile, resolveFolder } from "./projects.ts";
 import { QuickActions } from "./quick-actions.ts";
 import { Reach } from "./reach.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
@@ -63,11 +90,16 @@ import { changeRepository, inspectRepository } from "./repository.ts";
 import { RolloutManager } from "./rollouts.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
+import { CAD_PATH, SolidCraft } from "./solidcraft.ts";
 import { StatusWidget } from "./status-widget.ts";
 import { TaskManager } from "./tasks.ts";
 import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
 import { detectTestHosts } from "./test-hosts.ts";
+import { HeadlessPreviews } from "./ui-headless.ts";
+import { pinsText, UiPins, fixMessage as uiFixMessage } from "./ui-pins.ts";
+import { UiPreviews } from "./ui-preview.ts";
+import { UiRelay } from "./ui-relay.ts";
 import { VoiceService } from "./voice.ts";
 import { WhatsAppChannel } from "./whatsapp.ts";
 import { MAIN_PEER, WorkerLink } from "./worker.ts";
@@ -138,6 +170,17 @@ export interface Connection {
 
 /** How many recent run folders the state offers to the folder picker. */
 const RECENT_FOLDERS = 12;
+/**
+ * With a window open but no pane on the design, how long the agent waits for one before it works without
+ * a window (a pane opens beside the conversation only while that conversation is on screen).
+ */
+const CAD_PANE_WAIT_MS = 15_000;
+/** How long the agent waits for a window to open the preview pane it asked for (ADR 0026). */
+const UI_PANE_WAIT_MS = 15_000;
+/** At most this many designs come back from one recall. */
+const RECALLED_DESIGNS = 3;
+/** Imported conversation messages one recall brings at most (ADR 0025). */
+const RECALLED_IMPORTS = 3;
 /** Topic every greeted loopback client subscribes to: the computer's own app sees everything. */
 const CLIENTS_TOPIC = "clients";
 /** Close code for a client that speaks another protocol version (4000-4999 is reserved for applications). */
@@ -190,7 +233,10 @@ export function startService({
     poolRevision++;
     publishState();
   };
-  /** `/recall` reads the asker's own memories first, then the approved team pool items they may see. */
+  /**
+   * `/recall` reads the asker's own memories first, then the approved team pool items they may see, then the
+   * designs they may open (ADR 0023): a design is found by what it is and what it measures.
+   */
   const recallSearch = (userId: string, query: string, projectId: string | undefined) => [
     ...db.listMemory(userId, query, projectId),
     ...db.pool.search(userId, query, projectId).map((item) => ({
@@ -198,7 +244,47 @@ export function startService({
       text: item.text,
       source: `Team pool, by ${item.authorName}, approved: ${item.source}`,
     })),
+    ...designs.search({ userId }, query, RECALLED_DESIGNS).map(({ design, card }) => ({
+      title: `Design: ${design.name}`,
+      text: card,
+      source: `Design ${design.id}, revision ${design.revision}, by ${design.ownerName}`,
+    })),
+    ...chatImports.search(userId, query, RECALLED_IMPORTS).map((hit) => ({
+      title: `Imported chat: ${hit.title}`,
+      text: hit.excerpt,
+      source: `Chat ${hit.chatId}, message ${hit.seq} (${hit.role}, ${hit.at.slice(0, 10)}), imported from Claude`,
+    })),
   ];
+  /**
+   * The agent's memory with the designs its owner may open: `recall` finds them too, as `design:<id>` items
+   * (forgetting one forgets nothing; designs are deleted in the app).
+   */
+  const withDesigns = (memory: MemoryAccess, ownerOf: () => string | undefined): MemoryAccess => ({
+    ...memory,
+    recall: async (query, limit) => {
+      const remembered = await memory.recall(query, limit);
+      const userId = ownerOf();
+      if (userId === undefined || query.trim() === "") return remembered;
+      const found = designs.search({ userId }, query, Math.min(RECALLED_DESIGNS, limit));
+      // What the user talked about in Claude before cockpit (ADR 0025), as `chat:<id>#<seq>` items.
+      const said = chatImports.search(userId, query, Math.min(RECALLED_IMPORTS, limit));
+      return [
+        ...remembered,
+        ...found.map(({ design, card }) => ({
+          id: `design:${design.id}`,
+          text: card,
+          tags: ["design"],
+          updatedAt: design.updatedAt,
+        })),
+        ...said.map((hit) => ({
+          id: `chat:${hit.chatId}#${hit.seq}`,
+          text: `${hit.title} (${hit.role === "user" ? "the user" : "Claude"}, ${hit.at.slice(0, 10)}): ${hit.excerpt}`,
+          tags: ["imported-chat"],
+          updatedAt: hit.at,
+        })),
+      ];
+    },
+  });
   let greetedClients = 0;
   const sockets = new Set<ServerWebSocket<Connection>>();
   /** Every open WebSocket, greeted or not, so revoking a device closes all of its connections. */
@@ -302,6 +388,9 @@ export function startService({
       memories: memories.views(actor.userId),
       agentGraph: owner ? agents.graph() : { nodes: [], edges: [] },
       bots: owner ? bots.list() : [],
+      designs: designs.visibleTo(actor),
+      cad: solidcraft.view(),
+      devServers: owner ? devServers.list() : [],
       reach: owner
         ? reports.view()
         : { settings: DEFAULT_REACH_SETTINGS, reports: [], escalations: [], held: 0, quietNow: false },
@@ -410,8 +499,448 @@ export function startService({
   };
 
   const team = new Team(db, publishState);
+  /** Designs made in the CAD pane (ADR 0023) and the SolidCraft editor that shows them. */
+  const designs = new Designs(db.designs, (userId) => team.name(userId), publishState);
+  /** Circuit boards (ADR 0027): designs of kind `board`, compiled with tscircuit in a worker. */
+  /** The parts library boards use (phase 5): photos and models under `<data>/pcb/parts`. */
+  const parts = new Parts({ store: db.parts, dir: join(dataDir, "pcb", "parts"), secrets });
+  const boards = new Boards(designs, new WorkerCompiler(), (source) => parts.expand(source));
+  const chatImports = new ChatImports(db, db.imports, publishState);
+  const solidcraft = new SolidCraft({ dir: join(dataDir, "solidcraft"), changed: publishState });
+  /** Designs no window holds, and files in and out (phase 5): SolidCraft's command-line program. */
+  const headless = new HeadlessCad({
+    dir: join(dataDir, "solidcraft", "sessions"),
+    designs,
+    cli: () => solidcraft.prepareCli(),
+  });
+  /** Where a design is exported when no folder is named: `Designs` in the home folder. */
+  const exportPath = (name: string, format: keyof typeof EXPORT_FORMATS, folder?: string) =>
+    join(
+      folder ? resolveFolder(folder) : join(homeDir, "Designs"),
+      `${fileNameOf(name)}.${EXPORT_FORMATS[format]}`,
+    );
+  /** A window of this user is open (on this computer or a paired device). */
+  const hasWindow = (userId: string) => [...sockets].some((ws) => actorOf(ws)?.userId === userId);
+  /** The agent's calls into the CAD pane that holds a design (phase 2). */
+  const cadRelay = new CadRelay<ServerWebSocket<Connection>>((ws, message) =>
+    send(ws, { type: "cad_call", ...message }),
+  );
+  /**
+   * The cad_* tools of a conversation: the designs its owner may open, made in (and bound to) a chat. A call
+   * waits for a window's CAD pane to hold the design: the tools ask the app to open one with a `design`
+   * event, and the first design ever opened downloads SolidCraft first.
+   */
+  const cadAccessFor = (
+    ownerOf: () => string | undefined,
+    conversation: { kind: "chat" | "run"; id: string },
+  ): CadAccess => {
+    const actor = (): Actor => {
+      const userId = ownerOf() ?? OWNER_USER_ID;
+      return team.actor(userId) ?? { userId, role: "viewer", local: false };
+    };
+    const info = (d: DesignSummary): CadDesignInfo => ({
+      id: d.id,
+      name: d.name,
+      description: d.description,
+      revision: d.revision,
+      ownerName: d.ownerName,
+      sharing: d.sharing,
+      updatedAt: d.updatedAt,
+      here: d.chatId !== undefined && d.chatId === conversation.id,
+    });
+    return {
+      list: async (query) =>
+        query?.trim()
+          ? designs.search(actor(), query, 20).map(({ design }) => info(design))
+          : designs
+              .visibleTo(actor())
+              .map(info)
+              .sort((a, b) => Number(b.here) - Number(a.here)),
+      details: async (designId) => designs.details(actor(), designId),
+      create: async ({ name, description }) => {
+        const id = designs.create(actor(), {
+          name,
+          ...(conversation.kind === "chat" ? { chatId: conversation.id } : {}),
+        });
+        if (description) designs.set(actor(), { designId: id, description });
+        return info(designs.summary(actor(), id));
+      },
+      get: async (designId) => info(designs.summary(actor(), designId)),
+      describe: async (designId, description) => designs.set(actor(), { designId, description }),
+      comments: async (designId) => designs.comments(actor(), designId),
+      reply: async (commentId, text) => designs.reply(actor(), commentId, text, true),
+      resolve: async (commentId, note) => designs.resolve(actor(), commentId, true, note, true),
+      holds: (designId) => cadRelay.held(designId),
+      call: async (designId, call, signal) => {
+        const who = actor();
+        const record = designs.record(who, designId);
+        if (record.kind === "board")
+          throw new RequestError("This design is a circuit board: work on it with the pcb_* tools.");
+        if (!Designs.canEdit(who, record))
+          throw new RequestError("This design may be looked at but not changed.");
+        if (cadRelay.held(designId)) return cadRelay.call(designId, call);
+        // Already worked on without a window: go on there until a pane takes the design.
+        if (headless.active(designId)) return headless.call(who, designId, call);
+        if (hasWindow(who.userId)) {
+          if (!solidcraft.ready) await solidcraft.prepare();
+          const opened = await cadRelay.waitForHolder(designId, CAD_PANE_WAIT_MS, signal).then(
+            () => true,
+            () => false,
+          );
+          if (opened) return cadRelay.call(designId, call);
+        }
+        return headless.call(who, designId, call);
+      },
+      exportTo: async (designId, format, path) => {
+        const design = designs.summary(actor(), designId);
+        return headless.exportTo(
+          actor(),
+          designId,
+          format,
+          path ?? exportPath(design.name, format, design.folder),
+        );
+      },
+      importFile: async (path, name) =>
+        info(
+          designs.summary(
+            actor(),
+            await headless.importFile(actor(), path, {
+              ...(name ? { name } : {}),
+              ...(conversation.kind === "chat" ? { chatId: conversation.id } : {}),
+            }),
+          ),
+        ),
+      boards: boardAccess(actor, info, conversation),
+    };
+  };
+  /**
+   * The pcb_* tools of a conversation (ADR 0027): the boards its owner may open. The service holds every
+   * board, so the agent's steps need no window; the pane shows each one as it lands.
+   */
+  const boardAccess = (
+    actor: () => Actor,
+    info: (d: DesignSummary) => CadDesignInfo,
+    conversation: { kind: "chat" | "run"; id: string },
+  ): BoardAccess => {
+    const board = (designId: string): CadDesignInfo => {
+      const summary = designs.summary(actor(), designId);
+      if (summary.kind !== "board")
+        throw new RequestError("This design is a CAD part: work on it with the cad_* tools.");
+      return info(summary);
+    };
+    const state = (view: BoardView): BoardState => ({
+      revision: view.revision,
+      source: view.source,
+      nets: netsOf(view.circuit),
+      problems: view.issues.map((i) => ({
+        level: i.level,
+        ...(i.category ? { category: i.category } : {}),
+        message: i.message,
+      })),
+      ms: view.ms,
+    });
+    return {
+      list: async (query) =>
+        (query?.trim()
+          ? designs.search(actor(), query, 40).map(({ design }) => design)
+          : designs.visibleTo(actor())
+        )
+          .filter((d) => d.kind === "board")
+          .map(info)
+          .sort((a, b) => Number(b.here) - Number(a.here)),
+      details: async (designId) => {
+        board(designId);
+        return designs.details(actor(), designId);
+      },
+      create: async ({ name, description }) => {
+        const id = designs.create(actor(), {
+          name,
+          kind: "board",
+          ...(conversation.kind === "chat" ? { chatId: conversation.id } : {}),
+        });
+        if (description) designs.set(actor(), { designId: id, description });
+        return board(id);
+      },
+      get: async (designId) => board(designId),
+      describe: async (designId, description) => {
+        board(designId);
+        designs.set(actor(), { designId, description });
+      },
+      read: async (designId) => state(await boards.view(actor(), designId)),
+      edit: async (designId, ops, step) => {
+        const who = actor();
+        if (!Designs.canEdit(who, designs.record(who, designId)))
+          throw new RequestError("This board may be looked at but not changed.");
+        return state((await boards.edit(who, { designId, ops, summary: step }, "agent")).view);
+      },
+      picture: async (designId, view) => boards.picture(actor(), designId, view),
+      simulate: async (designId, setup) => {
+        board(designId);
+        const { simulation, picture } = await boards.simulate(actor(), designId, setup, { plot: true });
+        return { text: describeResult(simulation), ...(picture ? { picture } : {}) };
+      },
+      comments: async (designId) => {
+        board(designId);
+        return designs.comments(actor(), designId);
+      },
+      reply: async (commentId, text) => designs.reply(actor(), commentId, text, true),
+      resolve: async (commentId, note) => designs.resolve(actor(), commentId, true, note, true),
+      files: {
+        export: (designId, format, folder) => exportBoard(actor(), board(designId).id, format, folder),
+        kicadCheck: async (designId) =>
+          (await kicadCheck(actor(), board(designId).id)).map((i) => ({
+            level: i.level,
+            ...(i.category ? { category: i.category } : {}),
+            message: i.message,
+          })),
+        importKicad: async (path, name) =>
+          board(
+            await importBoard(
+              actor(),
+              path,
+              name,
+              conversation.kind === "chat" ? conversation.id : undefined,
+            ),
+          ),
+      },
+      parts: {
+        search: (query, source) => parts.search(query, source),
+        import: async (source, sourceId) => parts.get(await parts.import(source, sourceId)),
+        list: async () => parts.list(),
+        get: async (partId) => parts.get(partId),
+        makeModel: async (partId) => {
+          const part = parts.get(partId);
+          const name = `${part.name} 3D model`;
+          const designId = designs.create(actor(), {
+            name,
+            ...(conversation.kind === "chat" ? { chatId: conversation.id } : {}),
+          });
+          designs.set(actor(), {
+            designId,
+            description: `3D model of the part ${part.name}${part.package ? ` (${part.package})` : ""} for circuit boards: origin at the part's centre on the board's surface, z up, millimetres.`,
+          });
+          return { designId, name };
+        },
+        linkModel: (partId, designId) => linkPartModel(actor(), partId, designId),
+      },
+    };
+  };
+  /** Writes a board's files to a folder (default `Boards/<name>` in the home folder); the folder. */
+  const exportBoard = async (
+    who: Actor,
+    designId: string,
+    format: BoardFileFormat,
+    folder?: string,
+  ): Promise<string> => {
+    const design = designs.summary(who, designId);
+    const target = folder ? resolveFolder(folder) : join(homeDir, "Boards", fileStem(design.name));
+    const files = await boards.files(who, designId, format);
+    mkdirSync(target, { recursive: true });
+    for (const [file, body] of Object.entries(files)) await Bun.write(join(target, file), body);
+    return target;
+  };
+  /** KiCad's own DRC and ERC on the board's exported KiCad project, when KiCad is installed. */
+  const kicadCheck = async (who: Actor, designId: string): Promise<BoardIssue[]> => {
+    const cli = findKicadCli();
+    if (!cli)
+      throw new RequestError(
+        "KiCad is not installed on this computer, so its checks cannot run; cockpit's own DRC and ERC still do.",
+      );
+    const folder = mkdtempSync(join(tmpdir(), "cockpit-kicad-"));
+    try {
+      const files = await boards.files(who, designId, "kicad");
+      for (const [file, body] of Object.entries(files)) await Bun.write(join(folder, file), body);
+      const pcb = Object.keys(files).find((f) => f.endsWith(".kicad_pcb"));
+      const sch = Object.keys(files).find((f) => f.endsWith(".kicad_sch"));
+      const run = async (args: string[], report: string, check: "drc" | "erc") => {
+        const child = Bun.spawn([cli, ...args], { cwd: folder, stdout: "pipe", stderr: "pipe" });
+        await child.exited;
+        const file = Bun.file(join(folder, report));
+        return (await file.exists()) ? kicadIssues(await file.json(), check) : [];
+      };
+      return [
+        ...(pcb
+          ? await run(["pcb", "drc", "--format", "json", "--output", "drc.json", pcb], "drc.json", "drc")
+          : []),
+        ...(sch
+          ? await run(["sch", "erc", "--format", "json", "--output", "erc.json", sch], "erc.json", "erc")
+          : []),
+      ];
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  };
+  /** A KiCad board file (and its schematic beside it) brought in as a new circuit board. */
+  const importBoard = async (who: Actor, path: string, name?: string, chatId?: string): Promise<string> => {
+    const file = resolveFile(path);
+    if (!/\.kicad_pcb$/i.test(file)) throw new RequestError("Bring in a KiCad board: a .kicad_pcb file.");
+    const files: Record<string, string> = { [basename(file)]: await Bun.file(file).text() };
+    const schematic = file.replace(/\.kicad_pcb$/i, ".kicad_sch");
+    if (await Bun.file(schematic).exists()) files[basename(schematic)] = await Bun.file(schematic).text();
+    const { source } = await boardFromKicad(files);
+    return boards.create(who, {
+      name: name ?? basename(file).replace(/\.kicad_pcb$/i, ""),
+      source,
+      ...(chatId ? { chatId } : {}),
+    });
+  };
+  /** Exports a CAD design as GLB with SolidCraft's command-line program and keeps it as a part's model. */
+  const linkPartModel = async (who: Actor, partId: string, designId: string): Promise<void> => {
+    parts.get(partId);
+    if (designs.record(who, designId).kind !== "cad")
+      throw new RequestError("A part's model is a CAD design.");
+    const file = join(dataDir, "pcb", "parts", `${partId}-export.glb`);
+    const written = await headless.exportTo(who, designId, "glb", file);
+    parts.setModel(partId, new Uint8Array(await Bun.file(written).arrayBuffer()), "glb", designId);
+    await Bun.file(written)
+      .delete()
+      .catch(() => undefined);
+  };
+
   /** Pages of artifacts, kept in memory for the app's preview iframes (`/artifacts/<token>`). */
   const artifactPreviews = new ArtifactPreviews();
+  /** Web interfaces shown in the preview pane, each origin through a loopback proxy with the bridge (ADR 0026). */
+  const uiPreviews = new UiPreviews(
+    [...LOCAL_ORIGINS],
+    // The service's own artifact pages are shown as they are, sandboxed, with the bridge inline.
+    (url) =>
+      (url.hostname === "127.0.0.1" || url.hostname === "localhost") &&
+      Number(url.port) === server.port &&
+      url.pathname.startsWith(ARTIFACT_PATH),
+  );
+  /** The agent's calls into the preview pane that holds a conversation's preview (phase 2). */
+  const uiRelay = new UiRelay<ServerWebSocket<Connection>>((ws, message) =>
+    send(ws, { type: "ui_call", ...message }),
+  );
+  /** UI pins: the owner's, as the preview pane is (`ui_pins` frames go to owner windows). */
+  const uiPins = new UiPins(db.uiPins, (conversation, pins) =>
+    publish({ type: "ui_pins", conversation, pins }, (actor) => actor.role === "owner"),
+  );
+  /** Dev servers started from cockpit (phase 4), kept while the service runs. */
+  const devServers = new DevServers(publishState);
+  /** How long starting a dev server waits for it to print its address. */
+  const DEV_SERVER_WAIT_MS = 60_000;
+  const devInfo = (view: DevServerView) => ({
+    id: view.id,
+    script: view.script,
+    command: view.command,
+    status: view.status,
+    ...(view.url ? { url: view.url } : {}),
+    ...(view.lastLine ? { lastLine: view.lastLine } : {}),
+  });
+  /** Pages no window holds, and screenshots a window cannot take (phase 3): a headless Edge or Chrome. */
+  const headlessUi = new HeadlessPreviews({
+    dir: join(dataDir, "preview-browser"),
+    toProxy: (url) => uiPreviews.open(url),
+    toUpstream: (url) => uiPreviews.upstreamOf(url) ?? url,
+  });
+  /** A call in the pane; a screenshot the app could not take is taken beside it, at the same address. */
+  const inPane = async (conversation: string, call: UiCall): Promise<unknown> => {
+    const result = await uiRelay.call(conversation, call);
+    const answer = (result ?? {}) as { fallback?: unknown; url?: unknown; width?: unknown; height?: unknown };
+    if (call.op !== "screenshot" || answer.fallback !== true || typeof answer.url !== "string") return result;
+    const size = {
+      width: typeof answer.width === "number" ? answer.width : 1280,
+      height: typeof answer.height === "number" ? answer.height : 800,
+    };
+    return headlessUi.mirror(answer.url, size, call.maxWidth);
+  };
+  /**
+   * The ui_* tools of a conversation (the owner's only): the preview pane that holds its page, as the CAD
+   * pane is a design's live session; with no pane, the headless browser. A conversation already worked on
+   * headless goes on there until a pane takes it over.
+   */
+  const uiAccessFor = (conversation: string): UiAccess => ({
+    holds: () => uiRelay.held(conversation),
+    call: async (call, signal) => {
+      if (uiRelay.held(conversation)) return inPane(conversation, call);
+      if (headlessUi.active(conversation)) return headlessUi.call(conversation, call);
+      if (hasWindow(OWNER_USER_ID)) {
+        // The tool asked the app to open the pane (a `preview` event): wait a moment for it to attach.
+        const opened = await uiRelay.waitForHolder(conversation, UI_PANE_WAIT_MS, signal).then(
+          () => true,
+          () => false,
+        );
+        if (signal?.aborted) throw new RequestError("Stopped.");
+        if (opened) return inPane(conversation, call);
+      }
+      return headlessUi.call(conversation, call);
+    },
+    pins: async () => pinsText(uiPins.list(conversation)),
+    resolve: async (numbers, note) => {
+      const resolved = uiPins.resolve(conversation, numbers, note);
+      // The resolved elements as they look now, beside how they looked when pinned; never in the way.
+      void pictureResolved(conversation, resolved);
+      return resolved.map((pin) => pin.n);
+    },
+    devServer: {
+      scripts: async (folder) => devScripts(folder),
+      list: async (folder) =>
+        devServers
+          .list()
+          .filter((view) => view.folder === folder)
+          .map(devInfo),
+      start: async (folder, script) => {
+        const started = devServers.start(folder, script);
+        return devInfo(await devServers.ready(started.id, DEV_SERVER_WAIT_MS));
+      },
+      stop: async (id) => devServers.stop(id),
+      logs: async (id) => devServers.logs(id),
+    },
+  });
+  /**
+   * Pictures each resolved pin's element where the page is open now (the pane, or the headless tab), once the
+   * dev server has had a moment to reload; a pin on another page, or one whose element is gone, gets none.
+   */
+  const pictureResolved = async (conversation: string, pins: readonly UiPin[]) => {
+    if (pins.length === 0 || (!uiRelay.held(conversation) && !headlessUi.active(conversation))) return;
+    await Bun.sleep(1_000);
+    for (const pin of pins) {
+      try {
+        const call: UiCall = { op: "screenshot", selector: pin.element.selector, maxWidth: 480 };
+        const shot = (
+          uiRelay.held(conversation)
+            ? await uiRelay.call(conversation, call, 15_000)
+            : await headlessUi.call(conversation, call)
+        ) as { image?: unknown; url?: unknown } | undefined;
+        if (typeof shot?.image !== "string" || typeof shot.url !== "string") continue;
+        const at = new URL(shot.url);
+        const page = at.pathname.startsWith("/artifacts/")
+          ? `artifact:${at.searchParams.get("artifact")}`
+          : at.origin + at.pathname;
+        if (page === pin.page) uiPins.setAfter(pin.id, shot.image);
+      } catch {
+        // No picture this time; the pin is resolved all the same.
+      }
+    }
+  };
+  /** The folder a conversation works in. */
+  const conversationFolder = (conversation: string): string => {
+    const [kind, id = ""] = conversation.split(/:(.*)/s);
+    const folder = kind === "chat" ? db.getChat(id)?.cwd : db.getRun(id)?.cwd;
+    if (!folder) throw new RequestError("This conversation no longer exists.");
+    return resolveFolder(folder);
+  };
+  /** A conversation the caller may see, as `chat:<id>` or `run:<id>`; refused when it does not exist. */
+  const previewConversation = (actor: Actor, conversation: string): string => {
+    const [kind, id = ""] = conversation.split(/:(.*)/s);
+    if (kind === "chat") {
+      const chat = db.getChat(id);
+      if (chat && team.canSeeChat(actor, chat.ownerUserId)) return conversation;
+    } else if (kind === "run") {
+      const owner = runs.ownerOf(id);
+      if (owner !== undefined && team.canSeeRun(actor, { id, ownerUserId: owner })) return conversation;
+    }
+    throw new RequestError("This conversation no longer exists.");
+  };
+  const canSeePreview = (actor: Actor, conversation: string): boolean => {
+    try {
+      previewConversation(actor, conversation);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const consultations = new Consultations(llm);
   const quickActions = new QuickActions(db, publishState);
   const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
@@ -555,8 +1084,13 @@ export function startService({
     // Everyone's agent gets the memory of whoever owns the chat at each call (a hand-over moves it).
     // Devices, other computers and Jira are the owner's: only the owner's chats get their tools, once set up.
     (row) => {
-      const memory = memories.accessFor(() => chats.ownerOf(row.id));
-      if (row.ownerUserId !== OWNER_USER_ID) return { memory };
+      const memory = withDesigns(
+        memories.accessFor(() => chats.ownerOf(row.id)),
+        () => chats.ownerOf(row.id),
+      );
+      const cad = cadAccessFor(() => chats.ownerOf(row.id), { kind: "chat", id: row.id });
+      if (row.ownerUserId !== OWNER_USER_ID) return { memory, cad };
+      const ui = uiAccessFor(`chat:${row.id}`);
       const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
       const linked = machines.peers().length > 0 || worker.peers().length > 0;
       // A bot's chat is that bot (ADR 0022): its tools, its job in the prompt, and it writes in its own name.
@@ -564,6 +1098,8 @@ export function startService({
       if (bot)
         return {
           memory,
+          cad,
+          ui,
           devices: deviceAccess(),
           agents: agents.accessFor({ kind: "bot", id: bot.id }),
           bot: bots.access(bot.id),
@@ -573,6 +1109,8 @@ export function startService({
         };
       return {
         memory,
+        cad,
+        ui,
         // Always offered to the owner: with no device yet the agent can still add them (`device_add`).
         devices: deviceAccess(device?.id),
         field: field.access(device ? `${device.label}'s agent` : "your agent"),
@@ -598,6 +1136,7 @@ export function startService({
       };
     },
   );
+  chats.importedOf = (chatId) => chatImports.imported(chatId);
 
   /** The plan quota a chat spends: its pinned account's, else its provider's freshest snapshot. */
   const quotaOf = (chatId: string) => {
@@ -1076,6 +1615,232 @@ export function startService({
         return undefined;
       case "artifact_preview":
         return { createdId: artifactPreviews.add(request.html) };
+      case "preview_open":
+        // The proxy listens on loopback and reads anything this computer reaches: this computer's app only.
+        if (!actor.local)
+          throw new RequestError("The preview pane works in the app on this computer only, for now.");
+        try {
+          return { createdId: uiPreviews.open(request.url) };
+        } catch (error) {
+          throw new RequestError(error instanceof Error ? error.message : String(error));
+        }
+      case "design_create":
+        return designs.create(actor, request);
+      case "design_read":
+        return { design: designs.read(actor, request.designId, request.revision) };
+      case "board_view":
+        return { boardView: await boards.view(actor, request.designId, request.revision) };
+      case "board_edit": {
+        const edited = await boards.edit(actor, request, "user");
+        return edited.conflict
+          ? { design: edited.design, boardView: edited.view, designConflict: true }
+          : { design: edited.design, boardView: edited.view };
+      }
+      case "board_model":
+        return { boardModel: await boards.model(actor, request.designId, request.revision) };
+      case "part_list":
+        return { parts: parts.list() };
+      case "part_search":
+        return { partHits: await parts.search(request.query, request.source) };
+      case "part_import":
+        return parts.import(request.source, request.sourceId);
+      case "part_save":
+        return parts.save(request);
+      case "part_delete":
+        parts.delete(request.partId);
+        return undefined;
+      case "part_image":
+        return { partImage: parts.image(request.partId) };
+      case "part_sources":
+        return { partSources: await parts.sources() };
+      case "part_keys":
+        await parts.setKeys(request.source, request.key, request.secret);
+        return undefined;
+      case "part_model":
+        // The design is drawn in the CAD workspace; SolidCraft's command-line program turns it into GLB.
+        await linkPartModel(actor, request.partId, request.designId);
+        return undefined;
+      case "board_export":
+        return exportBoard(actor, request.designId, request.format, request.folder);
+      case "board_kicad_check":
+        return { kicadIssues: await kicadCheck(actor, request.designId) };
+      case "board_import":
+        return importBoard(actor, request.path, request.name);
+      case "board_simulate": {
+        const { simulation } = await boards.simulate(actor, request.designId, request.setup, {
+          ...(request.revision ? { revision: request.revision } : {}),
+        });
+        return { boardSimulation: simulation };
+      }
+      case "design_save": {
+        if (designs.record(actor, request.designId).kind === "board")
+          throw new RequestError("A board changes through board_edit.");
+        const saved = designs.save(actor, request);
+        return saved.conflict ? { design: saved.design, designConflict: true } : { design: saved.design };
+      }
+      case "design_set":
+        designs.set(actor, request);
+        return undefined;
+      case "design_delete":
+        designs.delete(actor, request.designId);
+        return undefined;
+      case "design_restore":
+        return { design: designs.restore(actor, request.designId, request.revision) };
+      case "cad_attach":
+        if (!Designs.canEdit(actor, designs.record(actor, request.designId)))
+          throw new RequestError("You may look at this design but not change it.");
+        cadRelay.attach(ws, request.designId);
+        // The pane has loaded the latest revision: the design is driven from there now.
+        void headless
+          .close(request.designId)
+          .catch((error: unknown) => console.error("Closing a headless CAD session failed:", error));
+        return undefined;
+      case "cad_detach":
+        cadRelay.detach(ws, request.designId);
+        return undefined;
+      case "cad_result":
+        cadRelay.result(ws, request);
+        return undefined;
+      case "design_comments_list":
+        return { designComments: designs.comments(actor, request.designId) };
+      case "design_comment_add":
+        return designs.addComment(actor, request);
+      case "design_comment_reply":
+        designs.reply(actor, request.commentId, request.text);
+        return undefined;
+      case "design_comment_resolve":
+        designs.resolve(actor, request.commentId, request.resolved, request.note);
+        return undefined;
+      case "design_comment_delete":
+        designs.deleteComment(actor, request.commentId);
+        return undefined;
+      case "design_fix": {
+        const design = designs.summary(actor, request.designId);
+        const comments = designs.toFix(actor, request.designId, request.commentIds);
+        if (comments.length === 0) throw new RequestError("There is no open comment to fix.");
+        const text = fixMessage(design, comments);
+        const bound = design.chatId ? db.getChat(design.chatId) : undefined;
+        if (bound && team.canSeeChat(actor, bound.ownerUserId)) {
+          await chats.send({
+            chatId: bound.id,
+            text,
+            ...(request.controls ? { controls: request.controls } : {}),
+          });
+          return bound.id;
+        }
+        // No chat yet (a design made by hand): one is made for it, and fix requests go there from now on.
+        const model = request.model ?? db.listChats(1, actor.userId)[0]?.model;
+        if (!model) throw new RequestError("Choose a model in a chat first: no chat has used one yet.");
+        const chatId = chats.create({
+          model,
+          text,
+          title: `Design: ${design.name}`,
+          ownerUserId: actor.userId,
+          controls: await chats.controlsFor(request.controls, undefined),
+        });
+        designs.bindChat(design.id, chatId);
+        return chatId;
+      }
+      case "design_export": {
+        const design = designs.summary(actor, request.designId);
+        if (design.kind === "board") throw new RequestError("Boards are exported from the board pane.");
+        return headless.exportTo(
+          actor,
+          request.designId,
+          request.format,
+          exportPath(design.name, request.format, request.folder ?? design.folder),
+        );
+      }
+      case "design_import":
+        return headless.importFile(
+          actor,
+          resolveFile(request.path),
+          request.name ? { name: request.name } : {},
+        );
+      case "cad_prepare":
+        // The download takes a while; `state.cad` follows it and says how it ended.
+        solidcraft.prepare().catch((error: unknown) => console.error("Preparing SolidCraft failed:", error));
+        return undefined;
+      case "ui_attach": {
+        const conversation = previewConversation(actor, request.conversation);
+        uiRelay.attach(ws, conversation);
+        // The pane is the page's live session now.
+        headlessUi.close(conversation);
+        return undefined;
+      }
+      case "ui_detach":
+        uiRelay.detach(ws, request.conversation);
+        return undefined;
+      case "ui_result":
+        uiRelay.result(ws, request);
+        return undefined;
+      case "ui_pin_list":
+        return { uiPins: uiPins.list(previewConversation(actor, request.conversation)) };
+      case "ui_pin_add": {
+        const conversation = previewConversation(actor, request.conversation);
+        return uiPins.add(conversation, {
+          note: request.note,
+          page: request.page,
+          element: request.element,
+          ...(request.tweaks ? { tweaks: request.tweaks } : {}),
+          ...(request.before ? { before: request.before } : {}),
+        });
+      }
+      case "ui_pin_set":
+        uiPins.setNote(request.pinId, request.note, (c) => canSeePreview(actor, c));
+        return undefined;
+      case "ui_pin_delete":
+        uiPins.delete(request.pinId, (c) => canSeePreview(actor, c));
+        return undefined;
+      case "ui_pin_send": {
+        const conversation = previewConversation(actor, request.conversation);
+        const open = uiPins.open(conversation);
+        if (open.length === 0) throw new RequestError("There is no open pin to send.");
+        const text = uiFixMessage(open);
+        const [kind, id = ""] = conversation.split(/:(.*)/s);
+        if (kind === "chat") await chats.send({ chatId: id, text });
+        else runs.send(id, text);
+        uiPins.markSent(open);
+        return undefined;
+      }
+      case "ui_pin_clear":
+        uiPins.clear(previewConversation(actor, request.conversation), request.sent === true);
+        return undefined;
+      case "preview_live": {
+        const conversation = previewConversation(actor, request.conversation);
+        return {
+          livePage: await headlessUi.live(
+            conversation,
+            { width: request.width, height: request.height },
+            request.url,
+          ),
+        };
+      }
+      case "preview_input": {
+        const { conversation: asked, type: _type, ...input } = request;
+        return { livePage: await headlessUi.input(previewConversation(actor, asked), input) };
+      }
+      case "preview_describe": {
+        const element = await headlessUi.describeAt(
+          previewConversation(actor, request.conversation),
+          request.x,
+          request.y,
+        );
+        return { liveElement: (element ?? null) as UiElement | null };
+      }
+      case "dev_server_scripts": {
+        const folder = conversationFolder(previewConversation(actor, request.conversation));
+        return { devScripts: { folder, ...devScripts(folder) } };
+      }
+      case "dev_server_start": {
+        const folder = conversationFolder(previewConversation(actor, request.conversation));
+        return devServers.start(folder, request.script).id;
+      }
+      case "dev_server_stop":
+        devServers.stop(request.serverId);
+        return undefined;
+      case "dev_server_logs":
+        return { devLogs: devServers.logs(request.serverId) };
       case "artifact_list":
         return {
           artifacts: summarizeArtifacts(
@@ -1302,9 +2067,30 @@ export function startService({
       case "chat_stop":
         await chats.stop(request.chatId);
         return undefined;
-      case "chat_open":
-        send(ws, { type: "chat_history", chatId: request.chatId, ...chats.open(request.chatId) });
+      case "chat_open": {
+        const chat = chats.summary(request.chatId);
+        send(ws, {
+          type: "chat_history",
+          chatId: request.chatId,
+          ...chats.open(request.chatId),
+          ...(chat ? { chat } : {}),
+        });
         return undefined;
+      }
+      case "import_upload":
+        chatImports.upload(actor.userId, request.uploadId, request.offset, request.data);
+        return undefined;
+      case "claude_import":
+        return {
+          claudeImport: chatImports.claude(actor.userId, {
+            uploadId: request.uploadId,
+            dryRun: request.dryRun,
+            model: request.model,
+            ...(request.projects === undefined ? {} : { projects: request.projects }),
+          }),
+        };
+      case "chat_search":
+        return { chatHits: chatImports.search(actor.userId, request.query, 30) };
       case "chat_rename":
         chats.rename(request.chatId, request.title);
         return undefined;
@@ -1838,6 +2624,8 @@ export function startService({
     close(ws) {
       connected.delete(ws);
       calls.closed(ws);
+      cadRelay.closed(ws);
+      uiRelay.closed(ws);
       if (!ws.data.greeted) return;
       for (const loginId of ws.data.logins) logins.cancel(loginId);
       greetedClients--;
@@ -1875,10 +2663,17 @@ export function startService({
       // Meta's webhook for the WhatsApp Cloud API; it reaches this loopback address through a tunnel.
       if (pathname === whatsapp.webhookPath()) return whatsapp.handleWebhook(request);
       // An artifact preview in the app's iframe: a page load carries no Origin, and the token is the key.
-      const preview = artifactPreviews.serve(pathname, [...LOCAL_ORIGINS].join(" "));
+      const preview = artifactPreviews.serve(
+        pathname,
+        [...LOCAL_ORIGINS].join(" "),
+        new URL(request.url).searchParams.has("bridge") ? uiPreviews.bridge : undefined,
+      );
       if (preview) return preview;
+      // The CAD pane's host page and SolidCraft's files: static, read-only, framed by the app (ADR 0023).
+      if (pathname.startsWith(CAD_PATH)) return solidcraft.serve(pathname, [...LOCAL_ORIGINS]);
       const origin = request.headers.get("origin");
-      if (origin !== null && !LOCAL_ORIGINS.has(origin))
+      // cockpit's own dev UI shown in a preview pane (phase 4) is the app too: its proxy may connect.
+      if (origin !== null && !LOCAL_ORIGINS.has(origin) && !uiPreviews.originsOf(LOCAL_ORIGINS).has(origin))
         return new Response("This page may not connect to cockpit.", { status: 403 });
       if (server.upgrade(request, { data: { greeted: false, rawRuns: new Set(), logins: new Set() } }))
         return undefined;
@@ -1912,7 +2707,15 @@ export function startService({
       const owner = runs.ownerOf(run.runId);
       const controls = runControls.controls(run.runId);
       return {
-        ...(owner === undefined ? {} : { memory: memories.accessFor(() => runs.ownerOf(run.runId)) }),
+        ...(owner === undefined
+          ? {}
+          : {
+              memory: withDesigns(
+                memories.accessFor(() => runs.ownerOf(run.runId)),
+                () => runs.ownerOf(run.runId),
+              ),
+              cad: cadAccessFor(() => runs.ownerOf(run.runId), { kind: "run", id: run.runId }),
+            }),
         ...(jira.connected && owner === OWNER_USER_ID
           ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
           : {}),
@@ -1921,6 +2724,7 @@ export function startService({
           ? {
               devices: deviceAccess(),
               agents: agents.accessFor({ kind: "run", id: run.runId }),
+              ui: uiAccessFor(`run:${run.runId}`),
               field: field.access("your agent"),
             }
           : {}),
@@ -1930,6 +2734,13 @@ export function startService({
     stop: async () => {
       memorySelector.stop();
       consultations.stop();
+      cadRelay.stop();
+      boards.stop();
+      uiPreviews.stop();
+      uiRelay.stop();
+      await headlessUi.stop();
+      await devServers.stopAll();
+      await headless.stop();
       logins.cancelAll();
       gitOperations.cancelAll();
       calls.stopAll();

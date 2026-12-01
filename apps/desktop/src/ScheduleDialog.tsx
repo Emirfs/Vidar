@@ -6,6 +6,7 @@
 import type { EngineId, Schedule, ScheduleTarget } from "@cockpit/protocol";
 import { useEffect, useId, useRef, useState } from "react";
 import { FolderInput } from "./FolderInput.tsx";
+import { t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
@@ -102,7 +103,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
       <button
         type="button"
         className="palette-backdrop"
-        aria-label="Close schedule"
+        aria-label={t("Close schedule")}
         tabIndex={-1}
         onClick={onClose}
       />
@@ -124,21 +125,21 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
         }}
       >
         <h2 id="schedule-title" className="dialog-title">
-          {schedule ? "Edit schedule" : "New schedule"}
+          {schedule ? t("Edit schedule") : t("New schedule")}
         </h2>
 
         <div className="field-row">
           <label className="field">
-            <span className="field-label">Name</span>
+            <span className="field-label">{t("Name")}</span>
             <input
               ref={nameRef}
               value={name}
-              placeholder="e.g. Morning report"
+              placeholder={t("e.g. Morning report")}
               onChange={(event) => setName(event.target.value)}
             />
           </label>
           <label className="field">
-            <span className="field-label">When</span>
+            <span className="field-label">{t("When")}</span>
             <input
               value={spec}
               spellCheck={false}
@@ -148,23 +149,24 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
           </label>
         </div>
         <p className="field-hint schedule-examples">
-          Work slots use their named time zone; other schedules use the service computer's time. Try{" "}
+          {t("Work slots use their named time zone; other schedules use the service computer's time. Try")}{" "}
           {EXAMPLES.map((example) => (
             <button key={example} type="button" className="chip" onClick={() => setSpec(example)}>
               {example}
             </button>
           ))}{" "}
-          or any five-field cron line.
+          {t("or any five-field cron line.")}
         </p>
         {spec.trim().toLowerCase().startsWith("workdays ") && (
           <p className="field-hint">
-            Runs the work below every five hours from opening on weekdays, never at closing. Missed slots are
-            skipped. This does not open or extend a provider's quota window.
+            {t(
+              "Runs the work below every five hours from opening on weekdays, never at closing. Missed slots are skipped. This does not open or extend a provider's quota window.",
+            )}
           </p>
         )}
 
         <fieldset className="field">
-          <legend className="field-label">Does</legend>
+          <legend className="field-label">{t("Does")}</legend>
           <div className="segmented">
             <label className="segment">
               <input
@@ -173,7 +175,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
                 checked={kind === "run"}
                 onChange={() => setKind("run")}
               />
-              Start a run
+              {t("Start a run")}
             </label>
             <label className="segment">
               <input
@@ -182,7 +184,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
                 checked={kind === "chat"}
                 onChange={() => setKind("chat")}
               />
-              Write to a chat
+              {t("Write to a chat")}
             </label>
             <label className="segment">
               <input
@@ -191,7 +193,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
                 checked={kind === "task"}
                 onChange={() => setKind("task")}
               />
-              Create a task
+              {t("Create a task")}
             </label>
           </div>
         </fieldset>
@@ -199,7 +201,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
         {startsAgent ? (
           <>
             <fieldset className="field">
-              <legend className="field-label">Engine</legend>
+              <legend className="field-label">{t("Engine")}</legend>
               <div className="segmented">
                 {engines.map((e) => (
                   <label key={e.id} className="segment" data-disabled={!e.ok || undefined} title={e.reason}>
@@ -220,16 +222,16 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
             </fieldset>
             <div className="field">
               <span className="field-label" aria-hidden="true">
-                Folder
+                {t("Folder")}
               </span>
               <FolderInput value={folder} onChange={setFolder} />
             </div>
           </>
         ) : (
           <label className="field">
-            <span className="field-label">Chat</span>
+            <span className="field-label">{t("Chat")}</span>
             <select value={chatId} onChange={(event) => setChatId(event.target.value)}>
-              <option value="">A new chat each time</option>
+              <option value="">{t("A new chat each time")}</option>
               {chats.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.title}
@@ -242,7 +244,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
         {kind === "chat" && chatId === "" && (
           <div className="field">
             <span className="field-label" aria-hidden="true">
-              Folder
+              {t("Folder")}
             </span>
             <FolderInput value={folder} onChange={setFolder} />
           </div>
@@ -250,11 +252,13 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
 
         {(needsModel || (startsAgent && engine !== "cockpit")) && (
           <label className="field">
-            <span className="field-label">Model</span>
+            <span className="field-label">{t("Model")}</span>
             <input
               value={model}
               list={needsModel ? modelListId : undefined}
-              placeholder={needsModel ? "Type to search, e.g. anthropic/claude" : "The engine's default"}
+              placeholder={
+                needsModel ? t("Type to search, e.g. anthropic/claude") : t("The engine's default")
+              }
               onChange={(event) => setModel(event.target.value)}
             />
             {needsModel && (
@@ -267,17 +271,17 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
               </datalist>
             )}
             {needsModel && model.trim() && !modelOk && (
-              <span className="inline-error">Pick a model from the list.</span>
+              <span className="inline-error">{t("Pick a model from the list.")}</span>
             )}
           </label>
         )}
         {subscription && (
           <fieldset className="field">
-            <legend className="field-label">Quota pacing (optional)</legend>
+            <legend className="field-label">{t("Quota pacing (optional)")}</legend>
             <label>
-              Account
+              {t("Account")}
               <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                <option value="">Default account selection</option>
+                <option value="">{t("Default account selection")}</option>
                 {(workspace?.accounts ?? [])
                   .filter((a) => a.provider === chosenRef?.split("/")[0])
                   .map((a) => (
@@ -288,34 +292,36 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
               </select>
             </label>
             <label>
-              Weekly reserve (%)
+              {t("Weekly reserve (%)")}
               <input
                 type="number"
                 min="1"
                 max="99"
                 value={reserve}
-                placeholder="Off"
+                placeholder={t("Off")}
                 onChange={(e) => setReserve(e.target.value)}
               />
             </label>
             {reserve && !eligible.some((a) => a.id === accountId) && (
-              <p className="inline-error">Choose a matching subscription account to use quota pacing.</p>
+              <p className="inline-error">
+                {t("Choose a matching subscription account to use quota pacing.")}
+              </p>
             )}
             <p className="field-hint">
-              A paced job is held if usage is stale, unknown or projects exceeding the reserve. It never sends
-              a paid probe or switches to an unselected account. For an existing chat, select the account that
-              chat already uses.
+              {t(
+                "A paced job is held if usage is stale, unknown or projects exceeding the reserve. It never sends a paid probe or switches to an unselected account. For an existing chat, select the account that chat already uses.",
+              )}
             </p>
           </fieldset>
         )}
 
         {kind === "task" && (
           <label className="field">
-            <span className="field-label">Task title</span>
+            <span className="field-label">{t("Task title")}</span>
             <input
               value={taskTitle}
               maxLength={200}
-              placeholder="e.g. Check for outdated dependencies"
+              placeholder={t("e.g. Check for outdated dependencies")}
               onChange={(event) => setTaskTitle(event.target.value)}
             />
           </label>
@@ -323,15 +329,17 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
 
         <label className="field">
           <span className="field-label">
-            {kind === "run" ? "Prompt" : kind === "task" ? "Description" : "Message"}
+            {kind === "run" ? t("Prompt") : kind === "task" ? t("Description") : t("Message")}
           </span>
           <textarea
             value={prompt}
             rows={4}
             placeholder={
               kind === "task"
-                ? "What the agent should do each time. The task lands on the board, its result in the inbox."
-                : "What should the agent do each time?"
+                ? t(
+                    "What the agent should do each time. The task lands on the board, its result in the inbox.",
+                  )
+                : t("What should the agent do each time?")
             }
             onChange={(event) => setPrompt(event.target.value)}
           />
@@ -339,7 +347,7 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
 
         <label className="check">
           <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-          On: fire at its times
+          {t("On: fire at its times")}
         </label>
 
         <div className="dialog-actions">
@@ -349,10 +357,10 @@ export function ScheduleDialog({ schedule, onClose }: { schedule?: Schedule; onC
             </span>
           )}
           <button type="button" className="button button-secondary" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button type="submit" className="button button-primary" disabled={!valid || save.busy}>
-            {save.busy ? "Saving…" : "Save"}
+            {save.busy ? t("Saving…") : t("Save")}
             <kbd className="kbd-on-primary">Ctrl ↵</kbd>
           </button>
         </div>

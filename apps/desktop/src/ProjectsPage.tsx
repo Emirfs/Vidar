@@ -1,5 +1,6 @@
 import { isBusy, type Project } from "@cockpit/protocol";
 import { useState } from "react";
+import { t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { RepositoryInspector } from "./RepositoryInspector.tsx";
 import { useStore } from "./store.tsx";
@@ -18,20 +19,20 @@ function ProjectRow({ project, inspect }: { project: Project; inspect: () => voi
         <span className="project-name">{project.name}</span>
         <span className="mono muted project-path">{project.path}</span>
       </div>
-      <span className="muted">{working > 0 ? `${working} working` : ""}</span>
+      <span className="muted">{working > 0 ? t("{count} working", { count: working }) : ""}</span>
       <div className="row-actions">
         {workspace?.team.me.role === "owner" && (
           <>
             <button
               type="button"
               className="button button-secondary button-small"
-              title="Open the Git client (Ctrl+click: new tab, Shift+click: beside)"
+              title={t("Open the Git client (Ctrl+click: new tab, Shift+click: beside)")}
               onClick={(event) => open({ page: "git", projectId: project.id }, event)}
             >
               Git
             </button>
             <button type="button" className="button button-secondary button-small" onClick={inspect}>
-              Inspect
+              {t("Inspect")}
             </button>
           </>
         )}
@@ -40,7 +41,7 @@ function ProjectRow({ project, inspect }: { project: Project; inspect: () => voi
           className="button button-primary button-small"
           onClick={() => newRun(project.path)}
         >
-          New run
+          {t("New run")}
         </button>
         <button
           type="button"
@@ -48,7 +49,7 @@ function ProjectRow({ project, inspect }: { project: Project; inspect: () => voi
           disabled={remove.busy}
           onClick={() => remove.trigger()}
         >
-          Remove
+          {t("Remove")}
         </button>
       </div>
       {remove.error && (
@@ -77,7 +78,7 @@ function Suggestion({ path }: { path: string }) {
           disabled={add.busy}
           onClick={() => add.trigger()}
         >
-          Add
+          {t("Add")}
         </button>
       </div>
       {add.error && (
@@ -105,21 +106,21 @@ export function ProjectsPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Projects</h1>
-          <p className="title-line">Folders runs can work in. Each run works inside one project.</p>
+          <h1>{t("Projects")}</h1>
+          <p className="title-line">{t("Folders runs can work in. Each run works inside one project.")}</p>
         </div>
       </div>
 
       <section className="panel" aria-labelledby="projects-title">
         <div className="panel-head">
           <h2 className="panel-title" id="projects-title">
-            Your projects
+            {t("Your projects")}
           </h2>
           <span className="pill">{projects.length}</span>
         </div>
         {projects.length === 0 ? (
           <p className="muted empty-line">
-            No projects yet. Add a folder below or pick one of the suggestions.
+            {t("No projects yet. Add a folder below or pick one of the suggestions.")}
           </p>
         ) : (
           <ul className="project-list">
@@ -138,14 +139,14 @@ export function ProjectsPage() {
           <input
             value={path}
             placeholder="C:\\path\\to\\folder"
-            aria-label="Folder path"
+            aria-label={t("Folder path")}
             onChange={(event) => {
               setPath(event.target.value);
               add.clear();
             }}
           />
           <button type="submit" className="button button-primary" disabled={!path.trim() || add.busy}>
-            Add folder
+            {t("Add folder")}
           </button>
         </form>
         {add.error && (
@@ -162,7 +163,7 @@ export function ProjectsPage() {
         <section className="panel" aria-labelledby="suggestions-title">
           <div className="panel-head">
             <h2 className="panel-title" id="suggestions-title">
-              Git repositories found
+              {t("Git repositories found")}
             </h2>
             <span className="pill">{suggestions.length}</span>
           </div>

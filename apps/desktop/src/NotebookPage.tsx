@@ -7,6 +7,7 @@
  */
 import type { Note, NoteSummary } from "@cockpit/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { locale, t } from "./i18n.tsx";
 import { NotebookIcon, PlusIcon, SearchIcon, TrashIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -34,8 +35,8 @@ function when(iso: string): string {
   const date = new Date(iso);
   const today = new Date();
   return date.toDateString() === today.toDateString()
-    ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    ? date.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleDateString(locale(), { month: "short", day: "numeric" });
 }
 
 function words(text: string): number {
@@ -44,7 +45,7 @@ function words(text: string): number {
 
 export function NotebookPage() {
   const { workspace } = useStore();
-  if (!workspace) return <p role="status">Waiting for the service…</p>;
+  if (!workspace) return <p role="status">{t("Waiting for the service…")}</p>;
   const { userId, role } = workspace.team.me;
   const scope = JSON.stringify(["cockpit.notes", new URL(SERVICE_URL).origin, userId]);
   return <Notes key={scope} scope={scope} readOnly={role === "viewer"} />;
@@ -96,7 +97,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
     if (ack.ok) {
       setList(ack.notes ?? []);
       setListError(undefined);
-    } else setListError(ack.error ?? "Could not load your notes.");
+    } else setListError(ack.error ?? t("Could not load your notes."));
   }, [request]);
 
   useEffect(() => {
@@ -136,7 +137,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
       if (draft && !readOnly && (draft.title !== note.title || draft.text !== note.text)) {
         setTitle(draft.title);
         setText(draft.text);
-        setNotice("Recovered unsaved changes from this tab.");
+        setNotice(t("Recovered unsaved changes from this tab."));
         if (draft.revision !== note.revision) {
           setConflict(note);
           setState("conflict");
@@ -163,7 +164,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
     const ack = await request({ type: "note_save", noteId: base.id, revision: base.revision, ...sent });
     if (!ack.ok || !ack.note) {
       setState("error");
-      setNotice(ack.error ?? "Saving failed. Your text is still here.");
+      setNotice(ack.error ?? t("Saving failed. Your text is still here."));
       return false;
     }
     if (ack.noteConflict) {
@@ -199,7 +200,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
     try {
       sessionStorage.setItem(draftKey(base.id), JSON.stringify(draft));
     } catch {
-      setNotice("This tab cannot keep a draft; the note still saves itself.");
+      setNotice(t("This tab cannot keep a draft; the note still saves itself."));
     }
   }
 
@@ -216,9 +217,9 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
   async function create() {
     if (readOnly) return;
     if (dirty && !conflict) await save();
-    const ack = await request({ type: "note_save", revision: 0, title: "Untitled", text: "" });
+    const ack = await request({ type: "note_save", revision: 0, title: t("Untitled"), text: "" });
     if (!ack.ok || !ack.note) {
-      setListError(ack.error ?? "Could not create a note.");
+      setListError(ack.error ?? t("Could not create a note."));
       return;
     }
     await loadList();
@@ -232,7 +233,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
     if (!base) return;
     const ack = await request({ type: "note_delete", noteId: base.id });
     if (!ack.ok) {
-      setNotice(ack.error ?? "Could not delete the note.");
+      setNotice(ack.error ?? t("Could not delete the note."));
       return;
     }
     try {
@@ -271,27 +272,27 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
 
   const status =
     state === "saving"
-      ? "Saving…"
+      ? t("Saving…")
       : state === "conflict"
-        ? "Saved elsewhere too"
+        ? t("Saved elsewhere too")
         : state === "error"
-          ? "Not saved"
+          ? t("Not saved")
           : dirty || state === "unsaved"
-            ? "Editing"
+            ? t("Editing")
             : base
-              ? `Saved ${when(base.updatedAt)}`
+              ? t("Saved {time}", { time: when(base.updatedAt) })
               : "";
 
   return (
     <div className="notes" data-view={narrowView}>
-      <aside className="notes-list" aria-label="Notes">
+      <aside className="notes-list" aria-label={t("Notes")}>
         <div className="notes-list-head">
           <h1>
             <NotebookIcon />
-            Notebook
+            {t("Notebook")}
           </h1>
           {!readOnly && (
-            <IconButton label="New note" onClick={() => void create()}>
+            <IconButton label={t("New note")} onClick={() => void create()}>
               <PlusIcon />
             </IconButton>
           )}
@@ -300,17 +301,19 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
           <SearchIcon />
           <input
             type="search"
-            placeholder="Search notes"
-            aria-label="Search notes"
+            placeholder={t("Search notes")}
+            aria-label={t("Search notes")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
         {listError && <p className="inline-error">{listError}</p>}
-        {!list && !listError && <p className="muted notes-empty">Loading…</p>}
+        {!list && !listError && <p className="muted notes-empty">{t("Loading…")}</p>}
         {list && filtered.length === 0 && (
           <p className="muted notes-empty">
-            {list.length === 0 ? "No notes yet. Only you can read what you write here." : "No note matches."}
+            {list.length === 0
+              ? t("No notes yet. Only you can read what you write here.")
+              : t("No note matches.")}
           </p>
         )}
         <ul>
@@ -324,31 +327,35 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
               >
                 <span className="note-item-title">
                   {note.pinned && (
-                    <span className="note-pin" title="Pinned">
+                    <span className="note-pin" title={t("Pinned")}>
                       <PinGlyph />
                     </span>
                   )}
-                  {note.title || "Untitled"}
+                  {note.title || t("Untitled")}
                 </span>
                 <span className="note-item-meta">
                   <span className="note-item-date">{when(note.updatedAt)}</span>
-                  <span className="note-item-excerpt">{note.excerpt || "No text"}</span>
+                  <span className="note-item-excerpt">{note.excerpt || t("No text")}</span>
                 </span>
               </button>
             </li>
           ))}
         </ul>
-        <p className="notes-private muted">Private to you. Never sent to agents or the team.</p>
+        <p className="notes-private muted">{t("Private to you. Never sent to agents or the team.")}</p>
       </aside>
 
-      <section className="note-editor" aria-label="Note">
+      <section className="note-editor" aria-label={t("Note")}>
         {!base ? (
           <div className="note-blank">
             <NotebookIcon />
-            <p>{list && list.length > 0 ? "Choose a note, or start a new one." : "Write your first note."}</p>
+            <p>
+              {list && list.length > 0
+                ? t("Choose a note, or start a new one.")
+                : t("Write your first note.")}
+            </p>
             {!readOnly && (
               <button type="button" className="button button-primary" onClick={() => void create()}>
-                New note
+                {t("New note")}
               </button>
             )}
           </div>
@@ -356,10 +363,10 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
           <>
             <div className="note-toolbar">
               <button type="button" className="link-button note-back" onClick={() => setNarrowView("list")}>
-                ‹ Notes
+                ‹ {t("Notes")}
               </button>
               <fieldset className="segmented note-modes">
-                <legend className="visually-hidden">View</legend>
+                <legend className="visually-hidden">{t("View")}</legend>
                 {(["edit", "split", "preview"] as const).map((choice) => (
                   <label key={choice} className="segment">
                     <input
@@ -369,7 +376,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
                       checked={mode === choice}
                       onChange={() => setMode(choice)}
                     />
-                    {choice === "edit" ? "Write" : choice === "split" ? "Split" : "Read"}
+                    {choice === "edit" ? t("Write") : choice === "split" ? t("Split") : t("Read")}
                   </label>
                 ))}
               </fieldset>
@@ -377,7 +384,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
                 {status}
               </span>
               <IconButton
-                label={list?.find((n) => n.id === base.id)?.pinned ? "Unpin" : "Pin to the top"}
+                label={list?.find((n) => n.id === base.id)?.pinned ? t("Unpin") : t("Pin to the top")}
                 pressed={list?.find((n) => n.id === base.id)?.pinned ?? false}
                 disabled={readOnly}
                 onClick={() => {
@@ -387,22 +394,22 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
               >
                 <PinGlyph />
               </IconButton>
-              <IconButton label="Export as Markdown" onClick={download}>
+              <IconButton label={t("Export as Markdown")} onClick={download}>
                 <DownloadGlyph />
               </IconButton>
               {!readOnly &&
                 (confirmDelete ? (
                   <span className="note-confirm">
-                    Delete this note?
+                    {t("Delete this note?")}
                     <button type="button" className="link-button link-danger" onClick={() => void remove()}>
-                      Delete
+                      {t("Delete")}
                     </button>
                     <button type="button" className="link-button" onClick={() => setConfirmDelete(false)}>
-                      Keep
+                      {t("Keep")}
                     </button>
                   </span>
                 ) : (
-                  <IconButton label="Delete note" onClick={() => setConfirmDelete(true)}>
+                  <IconButton label={t("Delete note")} onClick={() => setConfirmDelete(true)}>
                     <TrashIcon />
                   </IconButton>
                 ))}
@@ -410,8 +417,8 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
             {conflict && (
               <div className="note-conflict" role="alert">
                 <p>
-                  <strong>This note was saved in another window.</strong> Your text is still here; choose
-                  which to keep.
+                  <strong>{t("This note was saved in another window.")}</strong>{" "}
+                  {t("Your text is still here; choose which to keep.")}
                 </p>
                 <div>
                   <button
@@ -424,7 +431,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
                       setState("unsaved");
                     }}
                   >
-                    Keep mine
+                    {t("Keep mine")}
                   </button>
                   <button
                     type="button"
@@ -442,7 +449,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
                       }
                     }}
                   >
-                    Use the saved one
+                    {t("Use the saved one")}
                   </button>
                 </div>
               </div>
@@ -454,8 +461,8 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
                   <input
                     ref={titleRef}
                     className="note-title"
-                    aria-label="Title"
-                    placeholder="Title"
+                    aria-label={t("Title")}
+                    placeholder={t("Title")}
                     maxLength={200}
                     readOnly={readOnly}
                     value={title}
@@ -463,8 +470,10 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
                   />
                   <textarea
                     className="note-text"
-                    aria-label="Note text"
-                    placeholder="Start writing. Markdown works: # headings, - lists, **bold**, ```code```."
+                    aria-label={t("Note text")}
+                    placeholder={t(
+                      "Start writing. Markdown works: # headings, - lists, **bold**, ```code```.",
+                    )}
                     readOnly={readOnly}
                     maxLength={200_000}
                     value={text}
@@ -480,13 +489,21 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
               )}
               {mode !== "edit" && (
                 <article className="note-read">
-                  {mode === "preview" && <h1 className="note-read-title">{title || "Untitled"}</h1>}
-                  {text.trim() ? <MarkdownText text={text} /> : <p className="muted">Nothing written yet.</p>}
+                  {mode === "preview" && <h1 className="note-read-title">{title || t("Untitled")}</h1>}
+                  {text.trim() ? (
+                    <MarkdownText text={text} />
+                  ) : (
+                    <p className="muted">{t("Nothing written yet.")}</p>
+                  )}
                 </article>
               )}
             </div>
             <footer className="note-foot muted">
-              {words(text)} words · {text.length} characters · created {when(base.createdAt)}
+              {t("{words} words · {chars} characters · created {date}", {
+                words: words(text),
+                chars: text.length,
+                date: when(base.createdAt),
+              })}
             </footer>
           </>
         )}

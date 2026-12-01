@@ -13,16 +13,21 @@ import {
 } from "@cockpit/protocol";
 import { useState } from "react";
 import { formatClock } from "./format.ts";
+import { locale, msg, plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 import { ENGINE_LABEL, timeAgo, useAction, useNow } from "./ui.tsx";
 
-export const ROLE_LABEL: Record<Role, string> = { owner: "Owner", member: "Member", viewer: "Viewer" };
+export const ROLE_LABEL: Record<Role, string> = {
+  owner: msg("Owner"),
+  member: msg("Member"),
+  viewer: msg("Viewer"),
+};
 
 const ROLE_HINT: Record<InvitedRole, string> = {
-  member: "their own chats, runs and tasks, the shared board, and approvals of their own runs",
-  viewer: "looks at what a member sees, changes nothing",
+  member: msg("their own chats, runs and tasks, the shared board, and approvals of their own runs"),
+  viewer: msg("looks at what a member sees, changes nothing"),
 };
 
 function ErrorLine({ error }: { error: string | undefined }) {
@@ -42,16 +47,19 @@ function PairingBox({ workspace, user }: { workspace: WorkspaceState; user: User
       {pairing.qrSvg && (
         <img
           className="qr-image"
-          alt={`QR code that pairs a device of ${user.name}`}
+          alt={t("QR code that pairs a device of {name}", { name: user.name })}
           src={`data:image/svg+xml;utf8,${encodeURIComponent(pairing.qrSvg)}`}
         />
       )}
       <p>
-        For one device of {user.name}, until {formatClock(pairing.expiresAt)}.
+        {t("For one device of {name}, until {time}.", {
+          name: user.name,
+          time: formatClock(pairing.expiresAt),
+        })}
         <br />
         <code className="mono pairing-command">{pairing.url}</code>
         <br />
-        Code: <code className="mono">{pairing.code}</code>
+        {t("Code:")} <code className="mono">{pairing.code}</code>
       </p>
     </div>
   );
@@ -73,10 +81,13 @@ function PeopleSection({ workspace }: { workspace: WorkspaceState }) {
     <section className="panel" aria-labelledby="people-title">
       <div className="panel-head">
         <h2 className="panel-title" id="people-title">
-          People
+          {t("People")}
         </h2>
         <span className="account-status">
-          You are {team.me.name}, {ROLE_LABEL[team.me.role].toLowerCase()}
+          {t("You are {name}, {role}", {
+            name: team.me.name,
+            role: t(ROLE_LABEL[team.me.role]).toLocaleLowerCase(locale()),
+          })}
         </span>
       </div>
       <ul className="device-list">
@@ -89,22 +100,22 @@ function PeopleSection({ workspace }: { workspace: WorkspaceState }) {
                 <div className="device-text">
                   <strong>{user.name}</strong>
                   <span className="muted">
-                    {ROLE_LABEL[user.role]}
+                    {t(ROLE_LABEL[user.role])}
                     {invited
-                      ? ` · ${ROLE_HINT[user.role === "viewer" ? "viewer" : "member"]}`
-                      : " · everything"}
+                      ? ` · ${t(ROLE_HINT[user.role === "viewer" ? "viewer" : "member"])}`
+                      : ` · ${t("everything")}`}
                   </span>
                 </div>
                 {manage && invited && (
                   <>
                     <select
-                      aria-label={`Role of ${user.name}`}
+                      aria-label={t("Role of {name}", { name: user.name })}
                       value={user.role}
                       disabled={setRole.busy}
                       onChange={(event) => void setRole.trigger(user.id, event.target.value as InvitedRole)}
                     >
-                      <option value="member">Member</option>
-                      <option value="viewer">Viewer</option>
+                      <option value="member">{t("Member")}</option>
+                      <option value="viewer">{t("Viewer")}</option>
                     </select>
                     <button
                       type="button"
@@ -112,7 +123,7 @@ function PeopleSection({ workspace }: { workspace: WorkspaceState }) {
                       disabled={remove.busy}
                       onClick={() => void remove.trigger(user.id)}
                     >
-                      Remove
+                      {t("Remove")}
                     </button>
                   </>
                 )}
@@ -123,7 +134,7 @@ function PeopleSection({ workspace }: { workspace: WorkspaceState }) {
                     disabled={pair.busy || remote.listening === undefined}
                     onClick={() => void pair.trigger(user.id)}
                   >
-                    Pair a device
+                    {t("Pair a device")}
                   </button>
                 )}
               </div>
@@ -135,10 +146,10 @@ function PeopleSection({ workspace }: { workspace: WorkspaceState }) {
                       <div className="device-text">
                         <span>{device.name}</span>
                         <span className="muted">
-                          Paired {timeAgo(device.pairedAt, now)} ·{" "}
+                          {t("Paired {time}", { time: timeAgo(device.pairedAt, now) })} ·{" "}
                           {device.lastSeenAt
-                            ? `last seen ${timeAgo(device.lastSeenAt, now)}`
-                            : "not seen since"}
+                            ? t("last seen {time}", { time: timeAgo(device.lastSeenAt, now) })
+                            : t("not seen since")}
                         </span>
                       </div>
                       {manage && (
@@ -148,7 +159,7 @@ function PeopleSection({ workspace }: { workspace: WorkspaceState }) {
                           disabled={revoke.busy}
                           onClick={() => void revoke.trigger(device.id)}
                         >
-                          Revoke
+                          {t("Revoke")}
                         </button>
                       )}
                     </li>
@@ -162,7 +173,7 @@ function PeopleSection({ workspace }: { workspace: WorkspaceState }) {
       <ErrorLine error={pair.error ?? revoke.error ?? setRole.error ?? remove.error} />
       {manage && (
         <p className="field-hint">
-          Removing someone revokes their devices at once; their chats, runs and tasks pass to you.
+          {t("Removing someone revokes their devices at once; their chats, runs and tasks pass to you.")}
         </p>
       )}
     </section>
@@ -183,19 +194,19 @@ function InviteSection({ workspace }: { workspace: WorkspaceState }) {
     <section className="panel" aria-labelledby="invite-title">
       <div className="panel-head">
         <h2 className="panel-title" id="invite-title">
-          Invite someone
+          {t("Invite someone")}
         </h2>
       </div>
       <p className="field-hint">
-        Each person gets a one-time pairing code with a QR code, like a phone of yours. Their devices reach
-        cockpit through remote access and act with the role you give them; the service checks it on every
-        request.
+        {t(
+          "Each person gets a one-time pairing code with a QR code, like a phone of yours. Their devices reach cockpit through remote access and act with the role you give them; the service checks it on every request.",
+        )}
       </p>
       {!listening && (
         <p className="pairing-code">
-          Turn remote access on first.{" "}
+          {t("Turn remote access on first.")}{" "}
           <button type="button" className="link-button" onClick={() => nav.go({ page: "remote" })}>
-            Remote access
+            {t("Remote access")}
           </button>
         </p>
       )}
@@ -208,19 +219,19 @@ function InviteSection({ workspace }: { workspace: WorkspaceState }) {
       >
         <div className="field-row">
           <label className="field">
-            <span className="field-label">Name</span>
+            <span className="field-label">{t("Name")}</span>
             <input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
           </label>
           <label className="field">
-            <span className="field-label">Role</span>
+            <span className="field-label">{t("Role")}</span>
             <select value={role} onChange={(event) => setRole(event.target.value as InvitedRole)}>
-              <option value="member">Member</option>
-              <option value="viewer">Viewer</option>
+              <option value="member">{t("Member")}</option>
+              <option value="viewer">{t("Viewer")}</option>
             </select>
           </label>
         </div>
         <span className="field-hint">
-          {ROLE_LABEL[role]}: {ROLE_HINT[role]}.
+          {t("{role}: {hint}.", { role: t(ROLE_LABEL[role]), hint: t(ROLE_HINT[role]) })}
         </span>
         <div className="row-actions">
           <button
@@ -228,7 +239,7 @@ function InviteSection({ workspace }: { workspace: WorkspaceState }) {
             className="button button-primary"
             disabled={!listening || !name.trim() || invite.busy}
           >
-            {invite.busy ? "Inviting…" : "Invite"}
+            {invite.busy ? t("Inviting…") : t("Invite")}
           </button>
           <ErrorLine error={invite.error} />
         </div>
@@ -248,16 +259,19 @@ function SharingSection({ workspace }: { workspace: WorkspaceState }) {
     <section className="panel" aria-labelledby="sharing-title">
       <div className="panel-head">
         <h2 className="panel-title" id="sharing-title">
-          Shared with members
+          {t("Shared with members")}
         </h2>
       </div>
       <p className="field-hint">
-        Claude Code and omp use this computer's own logins. Members may start them only when you share them
-        here. cockpit's own engine uses accounts: share each one on the{" "}
+        {t(
+          "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. cockpit's own engine uses accounts: share each one on the",
+        )}{" "}
         <button type="button" className="link-button" onClick={() => nav.go({ page: "accounts" })}>
-          Accounts
+          {t("Accounts")}
         </button>{" "}
-        page. Members' spend shows by person on the Spend page, where each person can have a daily budget.
+        {t(
+          "page. Members' spend shows by person on the Spend page, where each person can have a daily budget.",
+        )}
       </p>
       {(["claude", "omp"] as const).map((engine) => (
         <label key={engine} className="check">
@@ -293,22 +307,24 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
     <section className="panel" aria-labelledby="machines-title">
       <div className="panel-head">
         <h2 className="panel-title" id="machines-title">
-          Machines
+          {t("Machines")}
         </h2>
         <span className="account-status">
-          {machines.list.filter((m) => m.online).length} of {machines.list.length} online
+          {t("{online} of {total} online", {
+            online: machines.list.filter((m) => m.online).length,
+            total: machines.list.length,
+          })}
         </span>
       </div>
       <p className="field-hint">
-        A second PC with cockpit can run work for this one. It connects out to remote access (through the
-        tunnel too, no open port on it), tells which engines and folders it has, and runs the runs and tasks
-        you start on it; their events and approvals show here. When it goes offline, its live runs are marked
-        interrupted.
+        {t(
+          "A second PC with cockpit can run work for this one. It connects out to remote access (through the tunnel too, no open port on it), tells which engines and folders it has, and runs the runs and tasks you start on it; their events and approvals show here. When it goes offline, its live runs are marked interrupted.",
+        )}
       </p>
       <p className="field-hint">
-        Agents in your chats can ask a joined computer one question at a time about one of its projects, after
-        you approve the exact question. The answering agent only reads and searches that folder. A second PC
-        may consult this computer only in the projects you tick for it below.
+        {t(
+          "Agents in your chats can ask a joined computer one question at a time about one of its projects, after you approve the exact question. The answering agent only reads and searches that folder. A second PC may consult this computer only in the projects you tick for it below.",
+        )}
       </p>
       {machines.list.length > 0 && (
         <ul className="device-list">
@@ -318,24 +334,26 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
                 <strong>{machine.name}</strong>
                 <span className="muted">
                   {machine.online
-                    ? "Online"
+                    ? t("Online")
                     : machine.lastSeenAt
-                      ? `Offline · last seen ${timeAgo(machine.lastSeenAt, now)}`
-                      : "Not connected yet"}
+                      ? t("Offline · last seen {time}", { time: timeAgo(machine.lastSeenAt, now) })
+                      : t("Not connected yet")}
                   {machine.info
                     ? ` · ${
                         machine.info.engines
                           .filter((e) => e.ok)
                           .map((e) => ENGINE_LABEL[e.id])
-                          .join(", ") || "no engine"
-                      } · ${machine.info.projects.length} projects`
+                          .join(", ") || t("no engine")
+                      } · ${plural(machine.info.projects.length, "{count} project", "{count} projects")}`
                     : ""}
                 </span>
                 {workspace.projects.length > 0 && (
                   <details>
                     <summary>
-                      Projects it may consult here ({machine.consultProjectIds.length} of{" "}
-                      {workspace.projects.length})
+                      {t("Projects it may consult here ({count} of {total})", {
+                        count: machine.consultProjectIds.length,
+                        total: workspace.projects.length,
+                      })}
                     </summary>
                     {workspace.projects.map((project) => (
                       <label key={project.id} className="check">
@@ -364,7 +382,7 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
                 disabled={remove.busy || servedRemotely}
                 onClick={() => void remove.trigger(machine.id)}
               >
-                Remove
+                {t("Remove")}
               </button>
             </li>
           ))}
@@ -372,10 +390,11 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
       )}
       {machines.pairing && (
         <div className="pairing-code">
-          On the second PC, with its cockpit service running, run once (valid until{" "}
-          {formatClock(machines.pairing.expiresAt)}):
+          {t("On the second PC, with its cockpit service running, run once (valid until {time}):", {
+            time: formatClock(machines.pairing.expiresAt),
+          })}
           <code className="mono pairing-command">{machines.pairing.command}</code>
-          or enter this address and code on its Team page.
+          {t("or enter this address and code on its Team page.")}
         </div>
       )}
       <div className="row-actions">
@@ -385,9 +404,9 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
           disabled={!listening || pair.busy || servedRemotely}
           onClick={() => void pair.trigger()}
         >
-          {machines.pairing ? "New code" : "Add a second PC"}
+          {machines.pairing ? t("New code") : t("Add a second PC")}
         </button>
-        {!listening && <span className="muted">Turn remote access on first.</span>}
+        {!listening && <span className="muted">{t("Turn remote access on first.")}</span>}
         <ErrorLine error={pair.error ?? remove.error ?? consult.error} />
       </div>
     </section>
@@ -411,16 +430,16 @@ function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
   const leave = useAction(() => request({ type: "worker_leave" }));
   const view = workspace.worker;
   const STATE_TEXT = {
-    off: "Not a worker",
-    connecting: "Connecting…",
-    online: "Online",
-    error: "Not connected",
+    off: t("Not a worker"),
+    connecting: t("Connecting…"),
+    online: t("Online"),
+    error: t("Not connected"),
   };
   return (
     <section className="panel" aria-labelledby="worker-title">
       <div className="panel-head">
         <h2 className="panel-title" id="worker-title">
-          This computer as a second PC
+          {t("This computer as a second PC")}
         </h2>
         <span className="account-status" data-tone={view.state === "error" ? "negative" : undefined}>
           {STATE_TEXT[view.state]}
@@ -435,12 +454,13 @@ function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
           }}
         >
           <p className="field-hint">
-            Let another cockpit (the main computer) run work here: open "Add a second PC" on its Team page and
-            enter the address and code it shows.
+            {t(
+              "Let another cockpit (the main computer) run work here: open “Add a second PC” on its Team page and enter the address and code it shows.",
+            )}
           </p>
           <div className="field-row">
             <label className="field">
-              <span className="field-label">Main computer's address</span>
+              <span className="field-label">{t("Main computer's address")}</span>
               <input
                 value={form.url}
                 placeholder="https://main-pc.example.ts.net"
@@ -448,18 +468,18 @@ function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
               />
             </label>
             <label className="field">
-              <span className="field-label">Code</span>
+              <span className="field-label">{t("Code")}</span>
               <input
                 value={form.code}
                 onChange={(event) => setForm((now) => ({ ...now, code: event.target.value }))}
               />
             </label>
             <label className="field">
-              <span className="field-label">This computer's name</span>
+              <span className="field-label">{t("This computer's name")}</span>
               <input
                 value={form.name}
                 maxLength={60}
-                placeholder="Its host name"
+                placeholder={t("Its host name")}
                 onChange={(event) => setForm((now) => ({ ...now, name: event.target.value }))}
               />
             </label>
@@ -470,7 +490,7 @@ function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
               className="button button-primary"
               disabled={!form.url.trim() || !form.code.trim() || join.busy || servedRemotely}
             >
-              {join.busy ? "Joining…" : "Join"}
+              {join.busy ? t("Joining…") : t("Join")}
             </button>
             <ErrorLine error={join.error} />
           </div>
@@ -478,14 +498,18 @@ function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
       ) : (
         <>
           <p>
-            Works for <code className="mono">{view.url}</code> as <strong>{view.name}</strong>. Runs it sends
-            show in this computer's run list too.
+            {t("Works for {url} as {name}. Runs it sends show in this computer's run list too.", {
+              url: view.url ?? "",
+              name: view.name ?? "",
+            })}
           </p>
           {view.state === "online" && (
             <p className="field-hint">
               {view.consultable?.length
-                ? `Agents in your chats here may consult the main computer about: ${view.consultable.map((f) => f.name).join(", ")}.`
-                : "The main computer has not opened any project for consultation from here."}
+                ? t("Agents in your chats here may consult the main computer about: {names}.", {
+                    names: view.consultable.map((f) => f.name).join(", "),
+                  })
+                : t("The main computer has not opened any project for consultation from here.")}
             </p>
           )}
           {view.error && (
@@ -500,7 +524,7 @@ function WorkerSection({ workspace }: { workspace: WorkspaceState }) {
               disabled={leave.busy || servedRemotely}
               onClick={() => void leave.trigger()}
             >
-              Stop being a second PC
+              {t("Stop being a second PC")}
             </button>
             <ErrorLine error={leave.error} />
           </div>
@@ -517,14 +541,17 @@ export function TeamPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Team</h1>
-          <p className="title-line">Who uses this cockpit, what each may do, and the PCs that work for it.</p>
+          <h1>{t("Team")}</h1>
+          <p className="title-line">
+            {t("Who uses this cockpit, what each may do, and the PCs that work for it.")}
+          </p>
         </div>
       </div>
       {owner && servedRemotely && (
         <p className="pairing-code">
-          You are on a paired device. The team and second PCs are changed only on the computer cockpit runs
-          on.
+          {t(
+            "You are on a paired device. The team and second PCs are changed only on the computer cockpit runs on.",
+          )}
         </p>
       )}
       {workspace && (

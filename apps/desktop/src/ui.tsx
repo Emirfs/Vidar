@@ -8,6 +8,7 @@ import type {
   WorkspaceState,
 } from "@cockpit/protocol";
 import { useCallback, useEffect, useId, useState } from "react";
+import { locale, msg, t } from "./i18n.tsx";
 import type { Ack, Request } from "./store.tsx";
 
 export const ENGINE_LABEL: Record<EngineId, string> = {
@@ -21,30 +22,30 @@ export const ENGINE_LABEL: Record<EngineId, string> = {
  * finished. `done` only comes from runs of before that and means the same as `idle`.
  */
 export const STATUS_LABEL: Record<RunStatus, string> = {
-  starting: "Starting",
-  working: "Working",
-  waiting: "Needs you",
-  idle: "Ready",
-  done: "Ready",
-  failed: "Failed",
-  cancelled: "Stopped",
-  interrupted: "Paused",
+  starting: msg("Starting"),
+  working: msg("Working"),
+  waiting: msg("Needs you"),
+  idle: msg("Ready"),
+  done: msg("Ready"),
+  failed: msg("Failed"),
+  cancelled: msg("Stopped"),
+  interrupted: msg("Paused"),
 };
 
 /** The board's columns, left to right. */
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
-  backlog: "Backlog",
-  todo: "Todo",
-  in_progress: "In progress",
-  review: "Review",
-  done: "Done",
+  backlog: msg("Backlog"),
+  todo: msg("Todo"),
+  in_progress: msg("In progress"),
+  review: msg("Review"),
+  done: msg("Done"),
 };
 
 export const PRIORITY_LABEL: Record<TaskPriority, string> = {
-  urgent: "Urgent",
-  high: "High",
-  normal: "Normal",
-  low: "Low",
+  urgent: msg("Urgent"),
+  high: msg("High"),
+  normal: msg("Normal"),
+  low: msg("Low"),
 };
 
 /**
@@ -61,19 +62,19 @@ export function StatusPill({ status }: { status: RunStatus }) {
   return (
     <span className="pill status-pill" data-status={status}>
       <StatusMark status={status} />
-      {STATUS_LABEL[status]}
+      {t(STATUS_LABEL[status])}
     </span>
   );
 }
 
 export function timeAgo(iso: string, now = Date.now()): string {
   const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (seconds < 45) return "just now";
+  if (seconds < 45) return t("just now");
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return t("{minutes} min ago", { minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  if (hours < 24) return t("{hours} h ago", { hours });
+  return new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" });
 }
 
 export function formatTokens(count: number): string {
@@ -114,14 +115,14 @@ export function runPlace(run: RunSummary, workspace: WorkspaceState | undefined)
 
 /** A joined worker's name; runs and tasks without a machine are on this computer. */
 export function machineName(machineId: string | undefined, workspace: WorkspaceState | undefined): string {
-  if (machineId === undefined) return "This computer";
-  return workspace?.machines.list.find((m) => m.id === machineId)?.name ?? "Second PC";
+  if (machineId === undefined) return t("This computer");
+  return workspace?.machines.list.find((m) => m.id === machineId)?.name ?? t("Second PC");
 }
 
 export function userName(userId: string | undefined, workspace: WorkspaceState | undefined): string {
-  if (userId === undefined) return "Nobody";
-  if (userId === workspace?.team.me.userId) return "You";
-  return workspace?.team.users.find((u) => u.id === userId)?.name ?? "Removed person";
+  if (userId === undefined) return t("Nobody");
+  if (userId === workspace?.team.me.userId) return t("You");
+  return workspace?.team.users.find((u) => u.id === userId)?.name ?? t("Removed person");
 }
 
 /** More than one person uses this cockpit: owners and assignees are worth showing. */
@@ -131,7 +132,7 @@ export const isTeam = (workspace: WorkspaceState | undefined) => (workspace?.tea
 export type Session = { kind: "chat"; item: ChatSummary } | { kind: "run"; item: RunSummary };
 
 /** The forward toggle's name, in its tooltip: the same words in the header, menus and Ctrl+K. */
-export const FORWARD_LABEL = "Send to Telegram/WhatsApp";
+export const FORWARD_LABEL = msg("Send to Telegram/WhatsApp");
 
 /**
  * A Telegram or WhatsApp chat is paired, so forwarding a conversation changes something. Gateway owners
@@ -164,13 +165,13 @@ export function MachinePicker({
   if (workspace?.team.me.role !== "owner" || machines.length === 0) return null;
   return (
     <label className="field">
-      <span className="field-label">Machine</span>
+      <span className="field-label">{t("Machine")}</span>
       <select value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">This computer</option>
+        <option value="">{t("This computer")}</option>
         {machines.map((m) => (
           <option key={m.id} value={m.id} disabled={!m.online}>
             {m.name}
-            {m.online ? "" : " (offline)"}
+            {m.online ? "" : t(" (offline)")}
           </option>
         ))}
       </select>
@@ -209,17 +210,17 @@ export function ScopeFilter({
   const name = useId();
   if (!isTeam(workspace)) return null;
   return (
-    <div className="segmented scope-filter" role="radiogroup" aria-label="Whose">
+    <div className="segmented scope-filter" role="radiogroup" aria-label={t("Whose")}>
       {(
         [
-          ["mine", "Mine"],
-          ["all", "Everyone"],
+          ["mine", msg("Mine")],
+          ["all", msg("Everyone")],
         ] as const
       ).map(([value, text]) => (
         <label key={value} className="segment">
           {/* One name per filter: a radio group takes one Tab stop and moves with the arrow keys. */}
           <input type="radio" name={name} checked={scope === value} onChange={() => onChange(value)} />
-          {text}
+          {t(text)}
         </label>
       ))}
     </div>
@@ -243,7 +244,7 @@ export function useAction<Args extends unknown[]>(
       const ack = await run(...args);
       setBusy(false);
       if (ack.ok) onOk?.(ack);
-      else setError(ack.error ?? "The request failed.");
+      else setError(ack.error ?? t("The request failed."));
     },
     [run, onOk],
   );

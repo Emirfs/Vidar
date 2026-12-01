@@ -4,6 +4,7 @@
  * and Remove.
  */
 import type { ScheduleFire, ScheduleView, WorkspaceState } from "@cockpit/protocol";
+import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { ENGINE_LABEL, folderLabel, timeAgo, useAction, useNow } from "./ui.tsx";
@@ -11,13 +12,13 @@ import { ENGINE_LABEL, folderLabel, timeAgo, useAction, useNow } from "./ui.tsx"
 /** "Today 09:00", "Tomorrow 09:00", "Fri 09:00", "12 Dec 09:00". */
 export function fireTime(iso: string, now = Date.now()): string {
   const at = new Date(iso);
-  const time = at.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const time = at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(at) - day(new Date(now))) / 86_400_000);
-  if (days === 0) return `Today ${time}`;
-  if (days === 1) return `Tomorrow ${time}`;
-  if (days > 1 && days < 7) return `${at.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
-  return `${at.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;
+  if (days === 0) return t("Today {time}", { time });
+  if (days === 1) return t("Tomorrow {time}", { time });
+  if (days > 1 && days < 7) return `${at.toLocaleDateString(locale(), { weekday: "short" })} ${time}`;
+  return `${at.toLocaleDateString(locale(), { day: "numeric", month: "short" })} ${time}`;
 }
 
 function targetLine(view: ScheduleView, workspace: WorkspaceState | undefined): string {
@@ -25,23 +26,23 @@ function targetLine(view: ScheduleView, workspace: WorkspaceState | undefined): 
   const home = workspace?.homeDir;
   if (target.kind === "run") {
     const model = target.model ? ` · ${target.model}` : "";
-    return `Run · ${ENGINE_LABEL[target.engine]} · ${folderLabel(target.cwd ?? home ?? "~", home)}${model}`;
+    return `${t("Run")} · ${t(ENGINE_LABEL[target.engine])} · ${folderLabel(target.cwd ?? home ?? "~", home)}${model}`;
   }
   if (target.kind === "task") {
     const model = target.model ? ` · ${target.model}` : "";
-    return `Task · ${ENGINE_LABEL[target.engine]} · ${folderLabel(target.cwd ?? home ?? "~", home)}${model}`;
+    return `${t("Task")} · ${t(ENGINE_LABEL[target.engine])} · ${folderLabel(target.cwd ?? home ?? "~", home)}${model}`;
   }
   if (target.chatId) {
     const chat = workspace?.chats.find((c) => c.id === target.chatId);
-    return `Chat · ${chat?.title ?? "deleted chat"}`;
+    return t("Chat · {title}", { title: chat?.title ?? t("deleted chat") });
   }
-  return `New chat each time · ${target.model ?? ""}`;
+  return `${t("New chat each time")} · ${target.model ?? ""}`;
 }
 
 const TRIGGER_LABEL: Record<ScheduleFire["trigger"], string> = {
-  timer: "On time",
-  missed: "Late (service was off)",
-  manual: "Run now",
+  timer: msg("On time"),
+  missed: msg("Late (service was off)"),
+  manual: msg("Run now"),
 };
 
 function FireRow({ fire }: { fire: ScheduleFire }) {
@@ -55,25 +56,25 @@ function FireRow({ fire }: { fire: ScheduleFire }) {
         : undefined;
   return (
     <li className="fire-row" data-status={fire.status}>
-      <span className="fire-when" title={new Date(fire.at).toLocaleString()}>
+      <span className="fire-when" title={new Date(fire.at).toLocaleString(locale())}>
         {timeAgo(fire.at)}
       </span>
-      <span className="muted">{TRIGGER_LABEL[fire.trigger]}</span>
+      <span className="muted">{t(TRIGGER_LABEL[fire.trigger])}</span>
       <span className="fire-status">
         {fire.status === "started"
-          ? "Working"
+          ? t("Working")
           : fire.status === "ok"
-            ? "Done"
+            ? t("Done")
             : fire.status === "held"
-              ? "Held"
-              : "Failed"}
+              ? t("Held")
+              : t("Failed")}
       </span>
       <span className="fire-detail" title={fire.detail}>
         {fire.detail ?? ""}
       </span>
       {target && (
         <button type="button" className="link-button" onClick={(event) => open(target, event)}>
-          Open
+          {t("Open")}
         </button>
       )}
     </li>
@@ -100,12 +101,12 @@ function ScheduleRow({ view, now }: { view: ScheduleView; now: number }) {
   const error = toggle.error ?? runNow.error ?? remove.error;
   return (
     <li className="schedule-row" data-enabled={schedule.enabled}>
-      <label className="switch" title={schedule.enabled ? "Turn off" : "Turn on"}>
+      <label className="switch" title={schedule.enabled ? t("Turn off") : t("Turn on")}>
         <input
           type="checkbox"
           checked={schedule.enabled}
           disabled={toggle.busy}
-          aria-label={`${schedule.name} on`}
+          aria-label={t("{name} on", { name: schedule.name })}
           onChange={() => void toggle.trigger()}
         />
       </label>
@@ -119,7 +120,7 @@ function ScheduleRow({ view, now }: { view: ScheduleView; now: number }) {
         </span>
       </div>
       <span className="schedule-next num">
-        {schedule.enabled && view.nextFireAt ? fireTime(view.nextFireAt, now) : "Off"}
+        {schedule.enabled && view.nextFireAt ? fireTime(view.nextFireAt, now) : t("Off")}
       </span>
       <div className="row-actions">
         <button
@@ -128,14 +129,14 @@ function ScheduleRow({ view, now }: { view: ScheduleView; now: number }) {
           disabled={runNow.busy}
           onClick={() => void runNow.trigger()}
         >
-          Run now
+          {t("Run now")}
         </button>
         <button
           type="button"
           className="button button-secondary button-small"
           onClick={() => editSchedule(schedule)}
         >
-          Edit
+          {t("Edit")}
         </button>
         <button
           type="button"
@@ -143,7 +144,7 @@ function ScheduleRow({ view, now }: { view: ScheduleView; now: number }) {
           disabled={remove.busy}
           onClick={() => void remove.trigger()}
         >
-          Remove
+          {t("Remove")}
         </button>
       </div>
       {error && (
@@ -152,7 +153,7 @@ function ScheduleRow({ view, now }: { view: ScheduleView; now: number }) {
         </span>
       )}
       {view.fires.length > 0 && (
-        <ul className="fire-list" aria-label={`Last fires of ${schedule.name}`}>
+        <ul className="fire-list" aria-label={t("Last fires of {name}", { name: schedule.name })}>
           {view.fires.map((fire) => (
             <FireRow key={fire.id} fire={fire} />
           ))}
@@ -176,55 +177,63 @@ export function SchedulesPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Schedules</h1>
+          <h1>{t("Schedules")}</h1>
           <p className="title-line">
             {schedules.length === 0
-              ? "Start runs, write to chats or start tasks (autopilots) at set times, even while you are away."
+              ? t(
+                  "Start runs, write to chats or start tasks (autopilots) at set times, even while you are away.",
+                )
               : next?.nextFireAt
-                ? `Next: ${next.schedule.name}, ${fireTime(next.nextFireAt, now).toLowerCase()}.`
-                : "Every schedule is off."}
+                ? t("Next: {name}, {when}.", {
+                    name: next.schedule.name,
+                    when: fireTime(next.nextFireAt, now).toLocaleLowerCase(locale()),
+                  })
+                : t("Every schedule is off.")}
           </p>
         </div>
         <button type="button" className="button button-primary" onClick={() => editSchedule()}>
-          New schedule
+          {t("New schedule")}
         </button>
       </div>
 
       {schedules.length === 0 ? (
         <section className="panel">
           <div className="empty">
-            <strong>No schedules yet.</strong>
+            <strong>{t("No schedules yet.")}</strong>
             <span className="muted">
-              A schedule fires at its times: every few minutes or hours, daily, on weekdays, or by a cron
-              line. It starts a run in a folder, writes to a chat, or creates a task and starts it (an
-              autopilot), and keeps what came back.
+              {t(
+                "A schedule fires at its times: every few minutes or hours, daily, on weekdays, or by a cron line. It starts a run in a folder, writes to a chat, or creates a task and starts it (an autopilot), and keeps what came back.",
+              )}
             </span>
             <div>
               <button type="button" className="button button-primary" onClick={() => editSchedule()}>
-                New schedule
+                {t("New schedule")}
               </button>
             </div>
           </div>
         </section>
       ) : (
-        <section className="panel" aria-label="Schedules">
+        <section className="panel" aria-label={t("Schedules")}>
           <ul className="schedule-list">
             {schedules.map((view) => (
               <ScheduleRow key={view.schedule.id} view={view} now={now} />
             ))}
           </ul>
           <p className="field-hint">
-            Missed work slots are skipped. Other schedules catch up once after restart. A scheduled run ends
-            after its turn; open it from its fire to read it. Results also land in the inbox
-            {telegram?.owner ? " and go to Telegram." : "."}
+            {t(
+              "Missed work slots are skipped. Other schedules catch up once after restart. A scheduled run ends after its turn; open it from its fire to read it.",
+            )}{" "}
+            {telegram?.owner
+              ? t("Results also land in the inbox and go to Telegram.")
+              : t("Results also land in the inbox.")}
           </p>
         </section>
       )}
       {!telegram?.owner && schedules.length > 0 && (
         <p className="field-hint">
-          Get results on your phone:{" "}
+          {t("Get results on your phone:")}{" "}
           <button type="button" className="link-button inline-link" onClick={() => go({ page: "gateways" })}>
-            set up Telegram
+            {t("set up Telegram")}
           </button>
           .
         </p>

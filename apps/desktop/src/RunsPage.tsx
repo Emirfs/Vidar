@@ -1,4 +1,5 @@
 import { isBusy, type RunSummary } from "@cockpit/protocol";
+import { plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { type Request, useStore } from "./store.tsx";
 import {
@@ -29,7 +30,7 @@ export function ApprovalButtons({ answer }: { answer: (allow: boolean) => Reques
         disabled={send.busy}
         onClick={() => send.trigger(true)}
       >
-        Allow
+        {t("Allow")}
       </button>
       <button
         type="button"
@@ -37,7 +38,7 @@ export function ApprovalButtons({ answer }: { answer: (allow: boolean) => Reques
         disabled={send.busy}
         onClick={() => send.trigger(false)}
       >
-        Deny
+        {t("Deny")}
       </button>
       {send.error && (
         <span className="inline-error" role="alert">
@@ -66,14 +67,15 @@ export function RunRow({ run }: { run: RunSummary }) {
           <span className="run-title">{run.title}</span>
           <span className="run-meta">
             <span title={run.cwd}>{runPlace(run, workspace)}</span> · {ENGINE_LABEL[run.engine]}
-            {run.model ? ` · ${run.model}` : ""} · {formatTokens(run.inputTokens + run.outputTokens)} tokens ·{" "}
+            {run.model ? ` · ${run.model}` : ""} ·{" "}
+            {t("{count} tokens", { count: formatTokens(run.inputTokens + run.outputTokens) })} ·{" "}
             {formatCost(run)}
             {isTeam(workspace) ? ` · ${userName(run.ownerUserId, workspace)}` : ""}
           </span>
         </span>
         <span className="run-row-side">
           <span className="run-status-text" data-status={run.status}>
-            {STATUS_LABEL[run.status]}
+            {t(STATUS_LABEL[run.status])}
           </span>
           <span className="muted">{timeAgo(run.updatedAt)}</span>
         </span>
@@ -135,28 +137,33 @@ export function RunsPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>Runs</h1>
+          <h1>{t("Runs")}</h1>
           <p className="title-line">
             {waiting.length > 0
-              ? `${waiting.length} run${waiting.length === 1 ? "" : "s"} waiting for you, ${working.length} working.`
+              ? plural(
+                  waiting.length,
+                  "{count} run waiting for you, {working} working.",
+                  "{count} runs waiting for you, {working} working.",
+                  { working: working.length },
+                )
               : working.length > 0
-                ? `${working.length} working, nothing waiting for you.`
-                : "No agent is working."}
+                ? t("{count} working, nothing waiting for you.", { count: working.length })
+                : t("No agent is working.")}
           </p>
         </div>
         <div className="title-actions">
           <ScopeFilter workspace={workspace} scope={scope} onChange={setScope} />
           {workspace?.team.me.role !== "viewer" && (
             <button type="button" className="button button-primary" onClick={() => newRun()}>
-              New run
+              {t("New run")}
               <kbd className="kbd-on-primary">Ctrl N</kbd>
             </button>
           )}
         </div>
       </div>
-      <Group title="Waiting for you" runs={waiting} empty="No run is waiting for you." />
-      <Group title="Working" runs={working} />
-      <Group title="Recent" runs={recent} />
+      <Group title={t("Waiting for you")} runs={waiting} empty={t("No run is waiting for you.")} />
+      <Group title={t("Working")} runs={working} />
+      <Group title={t("Recent")} runs={recent} />
     </div>
   );
 }

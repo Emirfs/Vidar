@@ -1,7 +1,16 @@
 import type { RunEvent } from "@cockpit/protocol";
+import { locale, msg, plural, t } from "./i18n.tsx";
 
 type Batch = Extract<RunEvent, { kind: "helper_batch" }>;
 type State = Extract<RunEvent, { kind: "helper_state" }>["state"];
+const STATE_LABEL: Record<string, string> = {
+  queued: msg("queued"),
+  working: msg("working"),
+  done: msg("done"),
+  failed: msg("failed"),
+  blocked: msg("blocked"),
+};
+
 export interface HelperActivity {
   state?: State;
   tokens?: number;
@@ -18,14 +27,17 @@ export function HelperGraph({
   atRest: boolean;
 }) {
   const indices = new Map(batch.assignments.map((a, i) => [a.name, i + 1]));
-  const nodes = [{ name: "Main agent", dependsOn: [] }, ...batch.assignments];
+  const nodes = [{ name: t("Main agent"), dependsOn: [] }, ...batch.assignments];
   const step = 52;
   const width = 24 + 5 * nodes.length;
   const y = (i: number) => (i + 0.5) * step;
   return (
     <details className="helper-graph" open>
       <summary>
-        Agent work <span className="helper-graph-count">{batch.assignments.length} helpers</span>
+        {t("Agent work")}{" "}
+        <span className="helper-graph-count">
+          {plural(batch.assignments.length, "{count} helper", "{count} helpers")}
+        </span>
       </summary>
       <div className="helper-graph-body">
         <svg aria-hidden="true" width={width} height={step * nodes.length}>
@@ -53,23 +65,26 @@ export function HelperGraph({
             />
           ))}
         </svg>
-        <ol className="helper-graph-nodes" aria-label="Helper assignments">
+        <ol className="helper-graph-nodes" aria-label={t("Helper assignments")}>
           {nodes.map((node, i) => {
             const item = i ? activity?.get(node.name) : undefined;
             const state = item?.state ?? "queued";
-            const label = atRest && (state === "working" || state === "queued") ? "No final status" : state;
+            const label =
+              atRest && (state === "working" || state === "queued")
+                ? t("No final status")
+                : t(STATE_LABEL[state] ?? state);
+            const parents = node.dependsOn.join(", ") || t("Main agent");
             return (
               <li key={i === 0 ? "root" : `helper-${node.name}`}>
                 <strong className="helper-graph-name" title={node.name}>
                   {node.name}
                 </strong>
                 {i > 0 && (
-                  <small title={`Depends on: ${node.dependsOn.join(", ") || "Main agent"}`}>
-                    <span className="visually-hidden">
-                      Depends on: {node.dependsOn.join(", ") || "Main agent"}.{" "}
-                    </span>
+                  <small title={t("Depends on: {names}", { names: parents })}>
+                    <span className="visually-hidden">{t("Depends on: {names}", { names: parents })}. </span>
                     <span data-state={state}>{label}</span>
-                    {item?.tokens !== undefined && ` · ${item.tokens.toLocaleString()} tokens`}
+                    {item?.tokens !== undefined &&
+                      ` · ${t("{count} tokens", { count: item.tokens.toLocaleString(locale()) })}`}
                   </small>
                 )}
               </li>

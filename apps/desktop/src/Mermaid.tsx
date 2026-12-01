@@ -5,6 +5,7 @@
  */
 import type { Mermaid } from "mermaid";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { t } from "./i18n.tsx";
 
 export type DiagramTheme = "light" | "dark";
 
@@ -66,7 +67,7 @@ export function MermaidDiagram({ source, fallback }: { source: string; fallback:
           const message = error instanceof Error ? error.message : String(error);
           // Mermaid's first line names the place ("Parse error on line 3:"); the rest is a caret picture.
           const first = message.split("\n", 1)[0]?.replace(/:\s*$/, "");
-          if (live) setDrawn({ error: first || "Not a diagram Mermaid can read" });
+          if (live) setDrawn({ error: first || t("Not a diagram Mermaid can read") });
         },
       );
     }, SETTLE_MS);
@@ -80,7 +81,7 @@ export function MermaidDiagram({ source, fallback }: { source: string; fallback:
     return (
       <>
         {fallback}
-        <p className="mermaid-error">Diagram not drawn: {drawn.error}</p>
+        <p className="mermaid-error">{t("Diagram not drawn: {error}", { error: drawn.error })}</p>
       </>
     );
   return (
@@ -89,7 +90,7 @@ export function MermaidDiagram({ source, fallback }: { source: string; fallback:
       // The print copy draws the diagram again from here, in the light theme (`printMarkdown`).
       data-mermaid={source}
       role="img"
-      aria-label="Mermaid diagram"
+      aria-label={t("Mermaid diagram")}
       // Mermaid's own SVG, sanitised by its `strict` security level.
       // biome-ignore lint/security/noDangerouslySetInnerHtml: the SVG comes from Mermaid's strict renderer.
       dangerouslySetInnerHTML={{ __html: drawn?.svg ?? "" }}

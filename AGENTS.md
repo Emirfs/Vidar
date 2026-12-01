@@ -1,7 +1,7 @@
 # AGENTS.md
 
 - Read `CONTEXT.md` first. Product rules live in `docs/product.md`, the current phase and its tasks in `docs/roadmap.md`, decisions in `docs/adr/`, domain language in `GLOSSARY.md`.
-- English only in the repo: code, identifiers, comments, docs, commits, issues, PRs.
+- English only in the repo: code, identifiers, comments, docs, commits, issues, PRs. The one exception is the app's translation catalogs in `apps/desktop/src/i18n/` (ADR 0024): product text users read, never code or docs.
 - No secrets, tokens, phone numbers, chat IDs or personal data in the repo. Credentials live in the service's local config, outside git.
 - Phase gate: work only on the current phase in `docs/roadmap.md`. A phase closes when its exit criterion has been demonstrated, not when its code exists.
 - `packages/protocol` is the single source of truth for messages between the service and its clients. A protocol change updates the service and every client in the same commit.

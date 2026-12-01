@@ -1,6 +1,7 @@
 import {
   type Ack,
   type ChatMessage,
+  type ChatSummary,
   type ClientRequest,
   type DeviceEvent,
   type LedgerReport,
@@ -15,6 +16,7 @@ import {
   type WorkspaceState,
 } from "@cockpit/protocol";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { t } from "./i18n.tsx";
 import { pairAgainIfUnpaired, SERVICE_URL } from "./pwa.ts";
 
 export type { Ack };
@@ -33,6 +35,10 @@ export type Request = WithoutId<ClientRequest>;
 
 /** A call's event, delivered only to the window that started the call. */
 export type CallEventMessage = Extract<ServiceMessage, { type: "call_event" }>;
+/** One of the agent's calls into a CAD pane this window holds (ADR 0023). */
+export type CadCallMessage = Extract<ServiceMessage, { type: "cad_call" }>;
+/** The agent's calls into this window's preview panes, and pins that changed (ADR 0026). */
+export type UiMessage = Extract<ServiceMessage, { type: "ui_call" | "ui_pins" }>;
 /** The agent profiles of one folder (`agent_profiles`), the folder canonical. */
 export type AgentProfiles = Omit<Extract<ServiceMessage, { type: "agent_profiles" }>, "type">;
 
@@ -45,6 +51,8 @@ export interface ServiceStore {
   chatMessages: ReadonlyMap<string, readonly ChatMessage[]>;
   /** The answer each opened chat is writing right now. */
   drafts: ReadonlyMap<string, string>;
+  /** Opened chats as `chat_open` answered: one older than `workspace.chats` lists still shows (ADR 0025). */
+  openedChats: ReadonlyMap<string, ChatSummary>;
   raw: ReadonlyMap<string, readonly string[]>;
   /** Models the cockpit engine can use, from the accounts that are set up. */
   models: readonly ModelView[];
@@ -74,6 +82,10 @@ export interface ServiceStore {
   reconnect(): void;
   /** Hears this window's call events (audio, transcripts) as they arrive; they are not kept. Returns the unsubscribe. */
   onCallEvent(listener: (message: CallEventMessage) => void): () => void;
+  /** Hears the agent's calls into this window's CAD panes; each pane answers those for its design. */
+  onCadCall(listener: (message: CadCallMessage) => void): () => void;
+  /** Hears the agent's calls into this window's preview panes and changed UI pins; each pane takes its own. */
+  onUi(listener: (message: UiMessage) => void): () => void;
 }
 
 /** An agent's live text in its current model call. */
@@ -145,6 +157,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<ReadonlyMap<string, readonly StoredRunEvent[]>>(new Map());
   const [chatMessages, setChatMessages] = useState<ReadonlyMap<string, readonly ChatMessage[]>>(new Map());
   const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+  const [openedChatSummaries, setOpenedChats] = useState<ReadonlyMap<string, ChatSummary>>(new Map());
   const [raw, setRaw] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   const [models, setModels] = useState<readonly ModelView[]>([]);
   const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
@@ -165,6 +178,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const openedChats = useRef(new Set<string>());
   const nextId = useRef(0);
   const callListeners = useRef(new Set<(message: CallEventMessage) => void>());
+  const cadListeners = useRef(new Set<(message: CadCallMessage) => void>());
+  const uiListeners = useRef(new Set<(message: UiMessage) => void>());
 
   const sendFrame = useCallback((frame: object) => {
     const ws = socket.current;
@@ -263,7 +278,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             });
             break;
           case "chat_history": {
-            const { chatId, draft } = message;
+            const { chatId, draft, chat } = message;
+            if (chat) setOpenedChats((map) => new Map(map).set(chatId, chat));
             setChatMessages((map) => new Map(map).set(chatId, mergeBySeq(map.get(chatId), message.messages)));
             setDrafts((map) => {
               const next = new Map(map);
@@ -298,6 +314,12 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             break;
           case "chat_deleted":
             openedChats.current.delete(message.chatId);
+            setOpenedChats((map) => {
+              if (!map.has(message.chatId)) return map;
+              const next = new Map(map);
+              next.delete(message.chatId);
+              return next;
+            });
             setChatMessages((map) => {
               const next = new Map(map);
               next.delete(message.chatId);
@@ -311,6 +333,13 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
             break;
           case "call_event":
             for (const listener of callListeners.current) listener(message);
+            break;
+          case "cad_call":
+            for (const listener of cadListeners.current) listener(message);
+            break;
+          case "ui_call":
+          case "ui_pins":
+            for (const listener of uiListeners.current) listener(message);
             break;
           case "agent_stream": {
             const streamKey = `${message.target.kind}:${message.target.id}`;
@@ -348,7 +377,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         }
       };
       ws.onclose = () => {
-        failPending("Lost the connection to the service.");
+        failPending(t("Lost the connection to the service."));
         if (stopped) return;
         setConnection({ state: "retrying", retryAt: Date.now() + delay, lastStatus: lastStatus.current });
         timer = window.setTimeout(open, delay);
@@ -377,7 +406,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
       const id = `r${++nextId.current}`;
       const { promise, resolve } = Promise.withResolvers<Ack>();
       if (!sendFrame({ ...body, id })) {
-        resolve({ type: "ack", id, ok: false, error: "Not connected to the service." });
+        resolve({ type: "ack", id, ok: false, error: t("Not connected to the service.") });
         return promise;
       }
       pending.current.set(id, resolve);
@@ -409,7 +438,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
       const ack = await request({ type: "agent_profiles_list", ...(cwd ? { cwd } : {}) });
       const answered = lastProfiles.current;
       if (!ack.ok || answered === undefined)
-        return { error: ack.error ?? "The profiles could not be listed." };
+        return { error: ack.error ?? t("The profiles could not be listed.") };
       return { cwd: answered };
     },
     [request],
@@ -424,6 +453,20 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const onCadCall = useCallback((listener: (message: CadCallMessage) => void) => {
+    cadListeners.current.add(listener);
+    return () => {
+      cadListeners.current.delete(listener);
+    };
+  }, []);
+
+  const onUi = useCallback((listener: (message: UiMessage) => void) => {
+    uiListeners.current.add(listener);
+    return () => {
+      uiListeners.current.delete(listener);
+    };
+  }, []);
+
   return (
     <Context.Provider
       value={{
@@ -432,6 +475,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         events,
         chatMessages,
         drafts,
+        openedChats: openedChatSummaries,
         raw,
         models,
         logins,
@@ -445,6 +489,8 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         openChat,
         reconnect,
         onCallEvent,
+        onCadCall,
+        onUi,
       }}
     >
       {children}

@@ -1,6 +1,6 @@
 /**
- * How one user wants the app to look and respond: theme, text size, density, reading width, accent,
- * typefaces and shortcut overrides. The service keeps them per user, so every window and device of that
+ * How one user wants the app to look and respond: language, theme, text size, density, reading width,
+ * accent, typefaces and shortcut overrides. The service keeps them per user, so every window and device of that
  * user gets the same; they are plain choices from fixed lists, never CSS or scripts.
  */
 import { z } from "zod";
@@ -9,6 +9,9 @@ import { z } from "zod";
 export const ACCENTS = ["auto", "blue", "green", "violet", "orange", "rose", "graphite"] as const;
 /** The colours of every surface: neutral graphite, blue slate, true black, warm sand. */
 export const PALETTES = ["graphite", "slate", "black", "sand"] as const;
+/** The languages the app's own text comes in. */
+export const LANGUAGES = ["en", "tr"] as const;
+export type Language = (typeof LANGUAGES)[number];
 export const TEXT_SCALE_MIN = 0.85;
 export const TEXT_SCALE_MAX = 1.5;
 
@@ -23,6 +26,8 @@ export const KeyCombo = z
 
 export const Preferences = z.object({
   version: z.literal(1),
+  /** The app's own text; preferences saved before languages existed read as English. */
+  language: z.enum(LANGUAGES).default("en"),
   theme: z.enum(["system", "light", "dark"]),
   textScale: z.number().min(TEXT_SCALE_MIN).max(TEXT_SCALE_MAX),
   density: z.enum(["comfortable", "compact"]),
@@ -42,6 +47,7 @@ export type Preferences = z.infer<typeof Preferences>;
 
 export const DEFAULT_PREFERENCES: Preferences = {
   version: 1,
+  language: "en",
   theme: "system",
   textScale: 1,
   density: "comfortable",

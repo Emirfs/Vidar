@@ -6,10 +6,11 @@
  */
 import { Layout, type LayoutSnapshotView, type LayoutTemplateView } from "@cockpit/protocol";
 import { useRef, useState } from "react";
+import { locale, plural, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction } from "./ui.tsx";
 
-const tabCount = (tabs: number) => `${tabs} ${tabs === 1 ? "tab" : "tabs"}`;
+const tabCount = (tabs: number) => plural(tabs, "{count} tab", "{count} tabs");
 
 /** Reads an exported template (`{ name, layout }`) or a bare layout; the file's name names a bare one. */
 async function readTemplateFile(file: File): Promise<{ name: string; layout: Layout }> {
@@ -17,14 +18,14 @@ async function readTemplateFile(file: File): Promise<{ name: string; layout: Lay
   try {
     data = JSON.parse(await file.text());
   } catch {
-    throw new Error("This file is not JSON.");
+    throw new Error(t("This file is not JSON."));
   }
   const wrapped = data as { name?: unknown; layout?: unknown } | null;
   const layout = Layout.safeParse(wrapped && "layout" in wrapped ? wrapped.layout : data);
-  if (!layout.success) throw new Error("This file holds no cockpit layout.");
+  if (!layout.success) throw new Error(t("This file holds no cockpit layout."));
   const fromFile = file.name.replace(/(\.cockpit-layout)?\.json$/i, "");
   const name = typeof wrapped?.name === "string" && wrapped.name.trim() ? wrapped.name : fromFile;
-  return { name: name.trim().slice(0, 80) || "Imported layout", layout: layout.data };
+  return { name: name.trim().slice(0, 80) || t("Imported layout"), layout: layout.data };
 }
 
 function TemplateRow({ template }: { template: LayoutTemplateView }) {
@@ -38,7 +39,7 @@ function TemplateRow({ template }: { template: LayoutTemplateView }) {
       <div className="project-text">
         <span className="project-name">{template.name}</span>
         <span className="muted">
-          {tabCount(template.tabs)} · saved {timeAgo(template.savedAt)}
+          {t("{tabs} · saved {time}", { tabs: tabCount(template.tabs), time: timeAgo(template.savedAt) })}
         </span>
       </div>
       <span />
@@ -49,16 +50,16 @@ function TemplateRow({ template }: { template: LayoutTemplateView }) {
           disabled={apply.busy}
           onClick={() => void apply.trigger()}
         >
-          Apply
+          {t("Apply")}
         </button>
         <button
           type="button"
           className="button button-secondary button-small"
           disabled={exportFile.busy}
-          title="Download as a JSON file"
+          title={t("Download as a JSON file")}
           onClick={() => void exportFile.trigger()}
         >
-          Export
+          {t("Export")}
         </button>
         <button
           type="button"
@@ -66,7 +67,7 @@ function TemplateRow({ template }: { template: LayoutTemplateView }) {
           disabled={remove.busy}
           onClick={() => void remove.trigger()}
         >
-          Delete
+          {t("Delete")}
         </button>
       </div>
       {error && (
@@ -86,7 +87,7 @@ function SnapshotRow({ snapshot }: { snapshot: LayoutSnapshotView }) {
       <div className="project-text">
         <span className="project-name">{timeAgo(snapshot.at)}</span>
         <span className="muted">
-          {tabCount(snapshot.tabs)} · {new Date(snapshot.at).toLocaleString()}
+          {tabCount(snapshot.tabs)} · {new Date(snapshot.at).toLocaleString(locale())}
         </span>
       </div>
       <span />
@@ -97,7 +98,7 @@ function SnapshotRow({ snapshot }: { snapshot: LayoutSnapshotView }) {
           disabled={restore.busy}
           onClick={() => void restore.trigger()}
         >
-          Restore
+          {t("Restore")}
         </button>
       </div>
       {restore.error && (
@@ -129,13 +130,15 @@ export function LayoutSettings() {
       <section className="panel" aria-labelledby="layout-templates-title">
         <div className="panel-head">
           <h2 className="panel-title" id="layout-templates-title">
-            Saved layouts
+            {t("Saved layouts")}
           </h2>
           <span className="pill">{templates.length}</span>
         </div>
         {templates.length === 0 ? (
           <p className="muted empty-line">
-            No saved layouts yet. Save the tabs and panes you have now under a name to come back to them.
+            {t(
+              "No saved layouts yet. Save the tabs and panes you have now under a name to come back to them.",
+            )}
           </p>
         ) : (
           <ul className="project-list">
@@ -154,15 +157,15 @@ export function LayoutSettings() {
           <input
             value={name}
             maxLength={80}
-            placeholder="Name, e.g. Review"
-            aria-label="Layout name"
+            placeholder={t("Name, e.g. Review")}
+            aria-label={t("Layout name")}
             onChange={(event) => {
               setName(event.target.value);
               save.clear();
             }}
           />
           <button type="submit" className="button button-primary" disabled={!name.trim() || save.busy}>
-            Save current layout
+            {t("Save current layout")}
           </button>
           <button
             type="button"
@@ -170,7 +173,7 @@ export function LayoutSettings() {
             disabled={importTemplate.busy}
             onClick={() => fileInput.current?.click()}
           >
-            Import…
+            {t("Import…")}
           </button>
           <input
             ref={fileInput}
@@ -194,22 +197,23 @@ export function LayoutSettings() {
             {save.error ?? importTemplate.error ?? importError}
           </p>
         )}
-        <p className="field-hint">A saved layout with the same name is replaced.</p>
+        <p className="field-hint">{t("A saved layout with the same name is replaced.")}</p>
       </section>
 
       <section className="panel" aria-labelledby="layout-snapshots-title">
         <div className="panel-head">
           <h2 className="panel-title" id="layout-snapshots-title">
-            Recent layouts
+            {t("Recent layouts")}
           </h2>
           <span className="pill">{snapshots.length}</span>
         </div>
         <p className="field-hint">
-          cockpit keeps your last ten layouts: one every few minutes while you change it, and the one a saved
-          layout or a restore replaced. Restoring one keeps the current layout here too.
+          {t(
+            "cockpit keeps your last ten layouts: one every few minutes while you change it, and the one a saved layout or a restore replaced. Restoring one keeps the current layout here too.",
+          )}
         </p>
         {snapshots.length === 0 ? (
-          <p className="muted empty-line">Nothing kept yet.</p>
+          <p className="muted empty-line">{t("Nothing kept yet.")}</p>
         ) : (
           <ul className="project-list">
             {snapshots.map((snapshot) => (

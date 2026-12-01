@@ -27,6 +27,8 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("team") }),
   /** The asker's own theme, text, reading width, fonts and shortcuts. */
   z.object({ page: z.literal("appearance") }),
+  /** Settings › Import: the asker's conversations from Claude brought in (ADR 0025). */
+  z.object({ page: z.literal("import") }),
   /** ESP devices (ADR 0017); the owner's. */
   z.object({ page: z.literal("devices") }),
   /** The Agents canvas: every agent at work and what passes between them. */
@@ -50,6 +52,12 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("doc"), path: z.string().min(1) }),
   /** The Git client of a saved project (owner only). */
   z.object({ page: z.literal("git"), projectId: z.string().min(1) }),
+  /** Every design the user may open (ADR 0023). */
+  z.object({ page: z.literal("designs") }),
+  /** The parts library circuit boards take real parts from (ADR 0027, phase 5). */
+  z.object({ page: z.literal("parts") }),
+  /** The CAD pane: one design in SolidCraft's editor. */
+  z.object({ page: z.literal("design"), designId: z.string().min(1) }),
 ]);
 export type PaneView = z.infer<typeof PaneView>;
 
