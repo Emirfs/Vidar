@@ -112,17 +112,34 @@ export function compactedMessages(
   older: readonly Message[],
   kept: readonly Message[],
   plan: string | undefined,
+  notes?: string,
+  /** What keeps the compaction lossless (ADR 0028): the archive id of `older`, terms the summary missed, the user's own words. */
+  lossless: { archiveId?: string; terms?: readonly string[]; userWords?: readonly string[] } = {},
 ): Message[] {
   const lines = [
-    "[The earlier part of this session was summarised to save context. Summary:]",
+    lossless.archiveId === undefined
+      ? "[The earlier part of this session was summarised to save context. Summary:]"
+      : `[The earlier part of this session was summarised to save context; it is archived word for word as ctx:${lossless.archiveId} (context_get). Summary:]`,
     "",
     summary.trim(),
   ];
+  if (lossless.terms && lossless.terms.length > 0)
+    lines.push("", "Also named in the archived part:", lossless.terms.join(", "));
+  const words = lossless.userWords ?? [];
+  if (words.length > 0)
+    lines.push(
+      "",
+      "The user's messages in that part, word for word:",
+      ...words.map((text) => `> ${text.replaceAll("\n", "\n> ")}`),
+    );
   if (plan !== undefined) lines.push("", "Your plan (todo) as it is now:", plan);
+  if (notes !== undefined) lines.push("", "Your notes as they are now:", "<notes>", notes, "</notes>");
   if (!kept.some((message) => message.role === "user")) {
     // The user's request of this turn was summarised away; the agent needs it word for word.
     const request = older.findLast((message): message is UserMessage => message.role === "user");
-    if (request !== undefined) lines.push("", "The user's latest message, word for word:", userText(request));
+    const latest = request === undefined ? undefined : userText(request);
+    if (latest !== undefined && !words.includes(latest.trim()))
+      lines.push("", "The user's latest message, word for word:", latest);
   }
   const text = lines.join("\n");
   const [first, ...rest] = kept;

@@ -26,6 +26,7 @@ const TOOL_RULES = [
   "- Keep changes minimal: change only what the task needs, keep the existing style.",
   "- Tools that change files or run commands wait for the user's approval. A denied call comes back with the user's reason: adapt to it, do not repeat the same call.",
   "- A tool error explains what went wrong; fix the call instead of retrying it unchanged.",
+  "- Calls that do not depend on each other go in one message: they run together, one round trip instead of many. Read only the part of a file or page you need.",
 ];
 
 function contextSections({ rules, skills }: PromptContext): string[] {
@@ -61,9 +62,13 @@ const FEATURE_RULES: Record<string, string> = {
   artifact:
     "- When you make something self-contained the user will look at, run or reuse (a page or small app, a chart, an SVG, a long document, a diagram), show it with the artifact tool instead of pasting it into your answer.",
   notes:
-    "- Keep what you must not lose in this session (the user's goal and preferences, decisions, key paths) in your notes with the notes tool. They are shown to you on every call and survive summaries; keep them short and current.",
+    "- Keep what you must not lose in this session (the user's goal and preferences, decisions, key paths) in your notes with the notes tool. They survive summaries and rewinds; keep them short and current.",
   rewind:
     "- After a long exploration (many searches or file reads), call rewind alone with a report of what you found: the exploration is replaced by the report, which frees context. Put everything you still need in the report.",
+  context_get:
+    "- A part of the conversation named ctx:<id> was archived to save context, word for word; context_get brings it back when you need its details.",
+  handover:
+    "- When cockpit says the context is getting full, finish the current step, save notes and memory, and call handover: a new conversation goes on with the work, linked to this one.",
   memory:
     "- The memory tool keeps facts across sessions: recall when earlier sessions may know something useful, retain lasting facts (the user's preferences, project conventions) they should not have to repeat, forget what turned out wrong.",
 };
@@ -161,6 +166,7 @@ export function helperPrompt(
       ? "- You may change files when the task asks for it; every change waits for the user's approval."
       : "- You can only read and search; you cannot change files or run commands.",
     "- Work on your task only, then end with one answer for the main agent: your findings with file paths and line numbers, or what you changed. That answer is all the main agent sees.",
+    "- Keep that answer short (well under 8000 characters): findings, not logs or whole files. Read outlines and ranges, not whole files, and stop once you can answer.",
     ...contextSections(context),
   ].join("\n");
 }

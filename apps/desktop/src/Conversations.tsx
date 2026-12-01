@@ -619,6 +619,18 @@ function Conversation({ chat }: { chat: ChatSummary }) {
             >
               {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
               <ol className="chat-thread">
+                {chat.continuedFrom && (
+                  <li className="timeline-note chat-handover-link">
+                    {t("Continues an earlier chat whose context was full.")}{" "}
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={(event) => open({ page: "chat", chatId: chat.continuedFrom as string }, event)}
+                    >
+                      {t("Open it")}
+                    </button>
+                  </li>
+                )}
                 {messages === undefined && <li className="muted">{t("Loading the chat…")}</li>}
                 {chat.imported && <ImportedNote chat={chat} />}
                 {messages?.map((message, position) => {
@@ -658,6 +670,18 @@ function Conversation({ chat }: { chat: ChatSummary }) {
                     {speaker.error}
                   </li>
                 )}
+                {chat.continuedIn && (
+                  <li className="timeline-note chat-handover-link">
+                    {t("The work went on in a new chat.")}{" "}
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={(event) => open({ page: "chat", chatId: chat.continuedIn as string }, event)}
+                    >
+                      {t("Open it")}
+                    </button>
+                  </li>
+                )}
               </ol>
             </ThreadScroll>
             <Composer
@@ -674,7 +698,10 @@ function Conversation({ chat }: { chat: ChatSummary }) {
               leading={<FolderPicker value={folder} onChange={setFolder} />}
               withControls
               profileFolder={folder}
-              usage={chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }}
+              usage={{
+                ...(chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }),
+                ...(chat.contextBreakdown === undefined ? {} : { contextBreakdown: chat.contextBreakdown }),
+              }}
               placeholder={t("Reply…")}
               onSend={(text, model, accountId, controls, mode) => {
                 const cwd = folder.trim() || "~";

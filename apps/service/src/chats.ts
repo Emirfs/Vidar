@@ -15,6 +15,7 @@ import {
   type ChatMessage,
   type ChatStatus,
   type ChatSummary,
+  type ContextBreakdown,
   OWNER_USER_ID,
   type PendingApproval,
   type PendingQuestion,
@@ -23,6 +24,7 @@ import {
   type RunEvent,
   type RunStatus,
 } from "@cockpit/protocol";
+import { databaseArchive } from "./archive.ts";
 import type { ChatMessageRow, ChatRow, ServiceDatabase } from "./db.ts";
 import { HelperTracker } from "./helpers.ts";
 import { chatTurnControls } from "./profiles.ts";
@@ -51,8 +53,27 @@ export interface ChatListener {
  */
 export type ChatExtras = Pick<
   ChatStart,
-  "devices" | "peers" | "jira" | "context" | "memory" | "agents" | "bot" | "field" | "cad" | "ui"
->;
+  | "devices"
+  | "peers"
+  | "jira"
+  | "context"
+  | "memory"
+  | "agents"
+  | "bot"
+  | "field"
+  | "cad"
+  | "ui"
+  | "toolGroups"
+> & {
+  /** A chat that is a bot's or a device's own stays that one chat: its agent cannot hand over (ADR 0028). */
+  noHandover?: boolean;
+};
+
+/** Handover links between chats (ADR 0028): the chat each went on in, and the chat each came from. */
+interface ChatLinks {
+  continuedIn: Map<string, string>;
+  continuedFrom: Map<string, string>;
+}
 
 /**
  * A chat whose agent is alive in this service: from its first message after the service started until
@@ -110,6 +131,7 @@ export class ChatManager {
   readonly #contextTokens = new Map<string, number>();
   /** Where a chat was imported from (ADR 0025); set by the service once its imports exist. */
   importedOf: (chatId: string) => ChatImported | undefined = () => undefined;
+  readonly #contextBreakdown = new Map<string, ContextBreakdown>();
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -284,6 +306,7 @@ export class ChatManager {
     if (outcome === "compacted") {
       // The context is smaller now; its size is known again after the next model call.
       this.#contextTokens.delete(chatId);
+      this.#contextBreakdown.delete(chatId);
       this.listener.changed();
     }
   }
@@ -300,6 +323,7 @@ export class ChatManager {
       throw new RequestError(error instanceof Error ? error.message : String(error));
     }
     this.#contextTokens.delete(chatId);
+    this.#contextBreakdown.delete(chatId);
     this.listener.changed();
   }
 
@@ -441,24 +465,40 @@ export class ChatManager {
 
   /** The chat list; with `userId`, only that user's chats. */
   summaries(userId?: string): ChatSummary[] {
-    return this.db.listChats(LISTED_CHATS, userId).map((stored) => this.#summary(stored));
+    const links = this.#links();
+    return this.db.listChats(LISTED_CHATS, userId).map((stored) => this.#summary(stored, links));
   }
 
   /** One chat as the list shows it, also one older than the list keeps (an imported one, say). */
   summary(chatId: string): ChatSummary | undefined {
     const stored = this.#sessions.get(chatId)?.row ?? this.db.getChat(chatId);
-    return stored ? this.#summary(stored) : undefined;
+    return stored ? this.#summary(stored, this.#links()) : undefined;
   }
 
-  #summary(stored: ChatRow): ChatSummary {
+  /** Which chat each chat handed its work over to, and the other way round (ADR 0028). */
+  #links(): ChatLinks {
+    const links = this.db.chatLinks();
+    return {
+      continuedIn: new Map(links.map(({ from, to }) => [from, to])),
+      continuedFrom: new Map(links.map(({ from, to }) => [to, from])),
+    };
+  }
+
+  #summary(stored: ChatRow, { continuedIn, continuedFrom }: ChatLinks): ChatSummary {
     const session = this.#sessions.get(stored.id);
     const row = session?.row ?? stored;
     const contextTokens = this.#contextTokens.get(stored.id);
+    const contextBreakdown = this.#contextBreakdown.get(stored.id);
     const imported = this.importedOf(stored.id);
+    const after = continuedIn.get(stored.id);
+    const before = continuedFrom.get(stored.id);
     return {
       ...row,
       ...(contextTokens === undefined ? {} : { contextTokens }),
+      ...(contextBreakdown === undefined ? {} : { contextBreakdown }),
       ...(imported ? { imported } : {}),
+      ...(after === undefined ? {} : { continuedIn: after }),
+      ...(before === undefined ? {} : { continuedFrom: before }),
       cwd: row.cwd ?? this.homeDir,
       status: chatStatus(session?.status),
       pendingApprovals: session ? [...session.pending.values()] : [],
@@ -467,6 +507,32 @@ export class ChatManager {
       helpers: session ? session.helpers.list() : [],
       queued: session ? [...session.queue] : [],
     };
+  }
+
+  /**
+   * Self handover (ADR 0028): the chat's agent, its context full, hands its work to a new chat of the same
+   * owner, folder, model and account, which starts at once from the handover. Both chats say where the
+   * other is. Returns the new chat's id.
+   */
+  handover(chatId: string, text: string): string {
+    const row = this.#row(chatId);
+    const title = row.title.replace(/ \(cont\.( \d+)?\)$/, "");
+    // How many chats the work went through already: "(cont.)", then "(cont. 2)", …
+    const from = new Map(this.db.chatLinks().map((link) => [link.to, link.from]));
+    let count = 1;
+    for (let at = from.get(chatId); at !== undefined && count < 1000; at = from.get(at)) count++;
+    const next = this.create({
+      model: row.model,
+      ...(row.accountId ? { accountId: row.accountId } : {}),
+      ...(row.cwd ? { cwd: row.cwd } : {}),
+      ownerUserId: row.ownerUserId,
+      forward: row.forward,
+      title: count === 1 ? `${title} (cont.)` : `${title} (cont. ${count})`,
+      text: `[Continued from the chat "${row.title}" (${chatId}), whose context was full. The handover its agent wrote:]\n\n${text}\n\nGo on with the work from the next step.`,
+      linked: (id) => this.db.linkChats(chatId, id, new Date().toISOString()),
+    });
+    this.note(chatId, `Context full: the work goes on in a new chat (${next}).`);
+    return next;
   }
 
   /** Whether the chat is still there (not deleted). */
@@ -548,6 +614,10 @@ export class ChatManager {
         ...(extras.field ? { field: extras.field } : {}),
         ...(extras.cad ? { cad: extras.cad } : {}),
         ...(extras.ui ? { ui: extras.ui } : {}),
+        ...(extras.toolGroups ? { toolGroups: extras.toolGroups } : {}),
+        // Shortened parts of the conversation, word for word, in the database (ADR 0028).
+        archive: databaseArchive(this.db),
+        ...(extras.noHandover ? {} : { handover: async (text: string) => this.handover(row.id, text) }),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {
@@ -634,8 +704,11 @@ export class ChatManager {
         row.costUsd += event.costUsd ?? 0;
         row.costIsEstimate ||= event.costIsEstimate;
         // How full the agent's context is: what its latest call read. A helper's calls fill its own.
-        if (!event.helper)
+        if (!event.helper) {
           this.#contextTokens.set(row.id, event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens);
+          if (event.breakdown) this.#contextBreakdown.set(row.id, event.breakdown);
+          else this.#contextBreakdown.delete(row.id);
+        }
         this.db.updateChat(row);
         if (event.helper) this.#append(session, "event", "", { event });
         this.listener.changed();
@@ -679,7 +752,11 @@ export class ChatManager {
   #keep(session: ChatSession, change: ConversationChange): void {
     if (change.kind === "message" && change.message.role === "user") {
       const { lastUser } = session;
-      if (lastUser !== undefined && change.message.content !== lastUser.text) {
+      if (lastUser === undefined) return;
+      // Only the first user message after the user's own is theirs as the model got it; a later one in the
+      // same turn is the loop's (the handover nudge, ADR 0028) and must not replace the user's words.
+      session.lastUser = undefined;
+      if (change.message.content !== lastUser.text) {
         this.db.setChatMessagePayload(session.row.id, lastUser.seq, change.message);
       }
       return;

@@ -24,24 +24,56 @@ export interface TurnControls {
   profile?: AgentProfile;
 }
 
-/** One remembered fact. */
+/** The kinds of memory card (ADR 0028); the protocol's `MemoryKind` lists the same. */
+export const MEMORY_KINDS = ["fact", "decision", "preference", "lesson", "project", "task", "log"] as const;
+export type MemoryCardKind = (typeof MEMORY_KINDS)[number];
+
+/** One remembered card. */
 export interface MemoryItem {
   id: string;
   text: string;
   tags: string[];
   updatedAt: string;
+  /** Card fields (ADR 0028). */
+  title?: string;
+  kind?: MemoryCardKind;
+  pinned?: boolean;
+  /** The session that wrote it, e.g. `chat:<id>`; a person's note says who. */
+  source?: string;
+  uses?: number;
+}
+
+/** What a new card says besides its text. */
+export interface MemoryCard {
+  kind?: MemoryCardKind;
+  title?: string;
+  pinned?: boolean;
+  /** The card it replaces; that one stays for the timeline, out of recall. */
+  replaces?: string;
+}
+
+/** Narrows recall (ADR 0028, M1). */
+export interface MemoryFilter {
+  kind?: MemoryCardKind;
+  tag?: string;
+  /** Changed at or after this ISO time. */
+  since?: string;
 }
 
 /** The user's persistent memory, given to the agent through the `memory` tool (`memory.ts`). */
 export interface MemoryAccess {
   /** The best matches for `query`, most relevant first. */
-  recall(query: string, limit: number): Promise<MemoryItem[]>;
-  /** Stores a fact; a near-identical one is updated instead of duplicated. */
-  retain(text: string, tags: string[]): Promise<MemoryItem>;
+  recall(query: string, limit: number, filter?: MemoryFilter): Promise<MemoryItem[]>;
+  /** Stores a card; a near-identical one is updated instead of duplicated. */
+  retain(text: string, tags: string[], card?: MemoryCard): Promise<MemoryItem>;
   /** Unknown ids are ignored. */
   forget(id: string): Promise<void>;
   /** Everything remembered, newest change first, for consolidating (`reflect`). */
   all(): Promise<MemoryItem[]>;
+  /** Whole cards by id (the second step of a search); counts as a use. */
+  get?(ids: readonly string[]): Promise<MemoryItem[]>;
+  /** The fixed block every new session starts with: pinned cards and preferences, within a budget. */
+  pinned?(): Promise<MemoryItem[]>;
 }
 
 export type AdviceLevel = "nit" | "concern" | "blocker";

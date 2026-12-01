@@ -231,7 +231,9 @@ test("a part comes into the library with its photo, once, and a board uses it by
     footprint: "sot223",
     manufacturerPartNumber: "LD1117S33TR",
   });
-  expect(String((expanded?.props.cadModel as { glbUrl?: string } | undefined)?.glbUrl)).toMatch(/^file:\/\/.*model\.glb$/);
+  expect(String((expanded?.props.cadModel as { glbUrl?: string } | undefined)?.glbUrl)).toMatch(
+    /^file:\/\/.*model\.glb$/,
+  );
   expect(parts.get(id).model).toEqual({ format: "glb", designId: "design-1" });
 
   parts.delete(id);

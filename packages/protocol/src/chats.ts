@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { HelperView } from "./conveniences.ts";
 import { ChatImported } from "./imports.ts";
-import { PendingApproval, PendingQuestion, QueuedMessage, RunEvent } from "./runs.ts";
+import { ContextBreakdown, PendingApproval, PendingQuestion, QueuedMessage, RunEvent } from "./runs.ts";
 
 /**
  * working: the agent is answering · waiting: an approval or a question needs the user · idle: the chat
@@ -55,6 +55,12 @@ export const ChatSummary = z.object({
   costIsEstimate: z.boolean(),
   /** Prompt tokens of the agent's latest model call: how full its context is. Omitted until one since start. */
   contextTokens: z.number().int().nonnegative().optional(),
+  /** Where the latest call's prompt tokens went (ADR 0028); omitted like `contextTokens`. */
+  contextBreakdown: ContextBreakdown.optional(),
+  /** The chat this one's agent handed its work over to when its context was full (ADR 0028). */
+  continuedIn: z.string().optional(),
+  /** The chat whose agent handed its work over to this one. */
+  continuedFrom: z.string().optional(),
   pendingApprovals: z.array(PendingApproval),
   pendingQuestions: z.array(PendingQuestion),
   /**

@@ -9,6 +9,7 @@ import {
   type AgentProfileView,
   ApprovalMode,
   type ChatControls,
+  type ContextBreakdown,
   type QueuedMessage,
   type QueueMode,
   type QuickAction,
@@ -467,7 +468,7 @@ export function Composer({
    * Shows the conversation's usage under the box: context fill and the plan's 5-hour and weekly windows.
    * `model` is the engine's own model where there is no picker.
    */
-  usage?: { contextTokens?: number; model?: string; provider?: string };
+  usage?: { contextTokens?: number; contextBreakdown?: ContextBreakdown; model?: string; provider?: string };
   /**
    * The conversation's commands as buttons (chats and cockpit's runs): compact its context, clear it,
    * start a new conversation like it.
@@ -804,6 +805,7 @@ export function Composer({
               {...(usage.provider === undefined ? {} : { provider: usage.provider })}
               {...(withModel && accountId ? { accountId } : {})}
               {...(usage.contextTokens === undefined ? {} : { contextTokens: usage.contextTokens })}
+              {...(usage.contextBreakdown === undefined ? {} : { contextBreakdown: usage.contextBreakdown })}
             />
           )}
           {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}

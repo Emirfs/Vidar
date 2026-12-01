@@ -23,9 +23,9 @@ import {
 /** One read shows at most this many lines or characters; the rest is a range away. */
 const READ_LINES = 2000;
 const READ_CHARS = 60_000;
-/** Files above either size get a summary unless a range was asked for. */
-const SUMMARY_ABOVE_LINES = 1000;
-const SUMMARY_ABOVE_CHARS = 60_000;
+/** Files above either size get a summary unless a range was asked for: the skeleton first (ADR 0028). */
+const SUMMARY_ABOVE_LINES = 400;
+const SUMMARY_ABOVE_CHARS = 24_000;
 const SUMMARY_HEAD_LINES = 60;
 const OUTLINE_ENTRIES = 150;
 const OUTLINE_LINE_CHARS = 200;

@@ -345,7 +345,7 @@ function profile(fields: Partial<AgentProfile>): AgentProfile {
 const userText = (message: Message | undefined) =>
   message?.role === "user" && typeof message.content === "string" ? message.content : "";
 
-test("a note written before a compaction stays in the system prompt and survives a restart", async () => {
+test("a note survives a compaction and a restart, outside the cached system prompt", async () => {
   const first = openChat([
     scriptedAnswer(toolCallBlock("notes", { action: "write", text: "Goal: ship F10." }, { id: "n1" })),
     // A prompt this large fills the default window past the threshold: the next call compacts first.
@@ -362,15 +362,17 @@ test("a note written before a compaction stays in the system prompt and survives
   expect(summary?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
   expect(first.store.events.some((event) => event.kind === "compacted")).toBe(true);
   expect(userText(after?.context.messages[0])).toContain("summarised");
-  expect(after?.context.systemPrompt).toContain("Your notes");
-  expect(after?.context.systemPrompt).toContain("Goal: ship F10.");
+  expect(after?.context.systemPrompt).not.toContain("Goal: ship F10.");
+  expect(userText(after?.context.messages[0])).toContain("Your notes as they are now:");
+  expect(userText(after?.context.messages[0])).toContain("Goal: ship F10.");
   await first.handle.stop();
 
   expect(notesFrom(first.store.history)).toBe("Goal: ship F10.");
   const second = openChat([scriptedAnswer("Yes.")], first.store.history);
   second.handle.send("Still the goal?");
   await second.store.idle(2);
-  expect(second.requests[0]?.context.systemPrompt).toContain("Goal: ship F10.");
+  expect(second.requests[0]?.context.systemPrompt).not.toContain("Goal: ship F10.");
+  expect(userText(second.requests[0]?.context.messages.at(-1))).toContain("Goal: ship F10.");
 });
 
 test("compact on request summarises everything before the latest message, and replay starts from it", async () => {
@@ -448,13 +450,25 @@ test("rewind replaces the turn's exploration with the report, for the model and 
 
   const messages = requests[2]?.context.messages ?? [];
   expect(messages).toHaveLength(1);
-  expect(userText(messages[0])).toBe(
-    "What is in note.txt?\n\n[You rewound your exploration of this turn. Your report:]\nnote.txt starts with alpha.",
+  const text = userText(messages[0]);
+  expect(text).toStartWith(
+    "What is in note.txt?\n\n[You rewound your exploration of this turn. Your report:]\nnote.txt starts with alpha.\n(The exploration is archived as ctx:",
   );
+  // The archived exploration comes back word for word.
+  const ref = /ctx:[0-9a-f]+/.exec(text)?.[0] ?? "";
+  expect(ref).not.toBe("");
   expect(store.events.find((event) => event.kind === "compacted")).toMatchObject({ messages: 4 });
   const replayed = toModelMessages(store.history);
   expect(replayed.map((message) => message.role)).toEqual(["user", "assistant"]);
   expect(replayed[0]).toEqual(messages[0] as Message);
+  const again = openChat([
+    scriptedAnswer(toolCallBlock("context_get", { ref }, { id: "g1" })),
+    scriptedAnswer("ok"),
+  ]);
+  again.handle.send("get it");
+  await again.store.idle(2);
+  // Another session's in-memory archive does not hold it: the archive belongs to its session.
+  expect(again.requests[1]?.context.messages.at(-1)).toMatchObject({ role: "toolResult", isError: true });
 });
 
 test("rewind next to other calls is refused and folds nothing; the other calls run", async () => {
@@ -655,4 +669,37 @@ test("a profile sets the turn's tools, instructions and model for that turn only
   expect(second?.model).toBe("faux/faux-1");
   expect(second?.context.tools?.map((tool) => tool.name)).toContain("notes");
   expect(second?.context.systemPrompt).not.toContain("Agent profile");
+});
+
+test("tool groups wait for load_tools, which adds their schemas and rules for the rest of the chat", async () => {
+  const jira: JiraAccess = {
+    linkedKey: () => undefined,
+    inScope: () => true,
+    issue: async () => {
+      throw new Error("not used");
+    },
+    comment: async () => "",
+  };
+  const first = openChat(
+    [scriptedAnswer(toolCallBlock("load_tools", { group: "jira" }, { id: "l1" })), scriptedAnswer("Loaded.")],
+    [],
+    { jira, toolGroups: [] },
+  );
+  first.handle.send("Look at my issues");
+  await first.store.idle(2);
+  const [before, after] = first.requests;
+  const names = (request: typeof before) => request?.context.tools?.map((tool) => tool.name) ?? [];
+  expect(names(before)).toContain("load_tools");
+  expect(names(before)).not.toContain("jira_issue");
+  expect(before?.context.tools?.find((tool) => tool.name === "load_tools")?.description).toContain(
+    "jira_issue",
+  );
+  expect(names(after)).toContain("jira_issue");
+  await first.handle.stop();
+
+  // A restored chat that used the group has it from its first call.
+  const second = openChat([scriptedAnswer("Still here.")], first.store.history, { jira, toolGroups: [] });
+  second.handle.send("Again");
+  await second.store.idle(2);
+  expect(names(second.requests[0])).toContain("jira_comment");
 });

@@ -21,8 +21,17 @@ import type {
 import type { ApprovalDecision, RunEvent, RunStatus } from "@cockpit/protocol";
 import { advise } from "./advisor.ts";
 import { AGENT_RULES, type AgentAccess, agentTools } from "./agents.ts";
+import {
+  type ContextArchive,
+  contextGetTool,
+  memoryArchive,
+  missingTerms,
+  pruneToolResults,
+  userWords,
+} from "./archive.ts";
 import { artifactTool } from "./artifacts.ts";
 import { BOT_RULES, type BotAccess, botTools } from "./bots.ts";
+import { contextBreakdown } from "./breakdown.ts";
 import { CAD_RULES, type CadAccess, cadTools } from "./cad.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import {
@@ -50,8 +59,9 @@ import {
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
+import { HANDOVER_AT, HANDOVER_NUDGE, type Handover, handoverTool } from "./handover.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
-import { memoryTool } from "./memory.ts";
+import { memoryTool, pinnedBlock } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
 import { ToolError } from "./paths.ts";
 import { PCB_RULES, pcbTools } from "./pcb.ts";
@@ -64,9 +74,11 @@ import {
   systemPrompt,
 } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
+import { RereadGuard } from "./reread.ts";
 import { rewindTool, rewoundMessages } from "./rewind.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
 import { createTodo, renderTodo } from "./todo.ts";
+import { groupsUsed, LOAD_TOOLS, loadToolsTool, type ToolGroup, type ToolGroupName } from "./tool-groups.ts";
 import { type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
@@ -87,6 +99,8 @@ const SEQUENTIAL_READS: Record<string, true> = {
   cd: true,
   task: true,
   memory: true,
+  load_tools: true,
+  handover: true,
 };
 /** The result of a call the model planned before the user steered: it is not run. */
 export const SKIPPED_BY_STEER = "Skipped: the user sent a message.";
@@ -94,6 +108,19 @@ const EVENT_OUTPUT_CHARS = 4096;
 /** How much of one call's thinking a `thinking` event keeps. */
 const THINKING_CHARS = 16_000;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
+/** Archiving old tool results is enough when it brings the prompt under this share of the threshold. */
+const PRUNED_ENOUGH = 0.7;
+/** What of a helper's answer the main agent reads; the rest is archived (ADR 0028). */
+const HELPER_ANSWER_CHARS = 8_000;
+
+function group(
+  name: ToolGroupName,
+  summary: string,
+  tools: readonly HarnessTool[],
+  rules: readonly string[],
+): ToolGroup {
+  return { name, summary, tools, rules };
+}
 
 /** How a session of the loop starts: as a run of the `cockpit` engine, or as a chat. */
 export interface AgentStart {
@@ -136,8 +163,17 @@ export interface AgentStart {
   memory?: MemoryAccess;
   /** Controls for every turn whose message brings none (a run's profile and approval mode). */
   controls?: TurnControls;
-  /** The agent's context notes as last stored (`notesFrom`): shown again in its system prompt. */
+  /** The agent's context notes as last stored (`notesFrom`): shown again with its next message. */
   notes?: string;
+  /**
+   * Tool groups loaded from the start (ADR 0028); the session's other groups wait for `load_tools`.
+   * Undefined loads every group, as before.
+   */
+  toolGroups?: readonly ToolGroupName[];
+  /** Where shortened parts of the conversation are kept word for word (ADR 0028); in memory when not given. */
+  archive?: ContextArchive;
+  /** Opens a new conversation that goes on from a handover (ADR 0028); without it there is no handover tool. */
+  handover?: Handover;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
   turns?: number;
 }
@@ -201,6 +237,8 @@ interface Agent {
   tools: readonly HarnessTool[];
   /** Prompt tokens of the last call when they passed the compaction threshold; the next call compacts first. */
   compactFrom?: number;
+  /** What its reads returned while still in its context (`RereadGuard`). */
+  reads: RereadGuard;
 }
 
 /** A user message waiting for the loop; `id` goes to `sink.delivered` when it reaches the model. */
@@ -273,12 +311,21 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   /** The turn's profile has handed over to its prewalk model already (or had no reason to). */
   let prewalked = false;
   let lastModel: string | undefined;
-  /** The main agent's context notes (`notes` tool), shown at the end of its system prompt. */
+  /**
+   * The main agent's context notes (`notes` tool). They stay out of the system prompt, which would lose its
+   * prompt cache on every write (ADR 0028): a write's own call carries them, and they are put back where
+   * the conversation loses that call (a restored session's first message, a compaction, a rewind).
+   */
   let notebookText = session.notes ?? "";
-  /** The main agent's system prompt for this turn, without its notes. */
-  let mainSystem = "";
+  if (notebookText !== "") notices.push(notesSection(notebookText).join("\n").trim());
   /** A report from the `rewind` tool, applied once the model message's calls are done. */
   let rewindReport: string | undefined;
+  const archive = session.archive ?? memoryArchive();
+  /** The handover nudge was sent; the agent handed over (ADR 0028). */
+  let handoverAsked = false;
+  let handedOver = false;
+  /** Loads the group a called tool belongs to when it is not loaded yet; set once the groups exist. */
+  let loadGroupOf: (toolName: string) => void = () => {};
   /** The advisor's failure was reported this turn already. */
   let advisorFailed = false;
   const startedAt = new Date();
@@ -443,12 +490,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ok: outcome.ok,
       output: truncate(outcome.output, EVENT_OUTPUT_CHARS),
     });
+    // The same read returning the same text again points at the earlier result (ADR 0028).
+    const repeated = outcome.ok
+      ? agent.reads.check(call.name, call.arguments, cwd, outcome.output, call.id)
+      : undefined;
     return {
       role: "toolResult",
       toolCallId: call.id,
       toolName: call.name,
       content: [
-        { type: "text", text: outcome.output },
+        { type: "text", text: repeated ?? outcome.output },
         ...(outcome.images ?? []).map((image) => ({ type: "image" as const, ...image })),
       ],
       isError: !outcome.ok,
@@ -584,6 +635,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         cacheWriteTokens: usage.cacheWrite,
         costUsd: usage.cost.total,
         costIsEstimate: answering?.kind === "oauth",
+        breakdown: contextBreakdown(context),
       });
     }
     if (message.stopReason === "error") {
@@ -625,6 +677,18 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           ? fits
           : undefined;
     if (cut === undefined || cut < 1) return "nothing";
+    // Large old tool results go to the archive first; when that frees enough, nothing is summarised.
+    if (!requested) {
+      const pruned = pruneToolResults(agent.messages, cut, archive, session.sessionId);
+      if (pruned !== undefined && tokens - pruned.removedChars / 4 < COMPACT_AT * window * PRUNED_ENOUGH) {
+        agent.messages = pruned.messages;
+        agent.reads.reset();
+        if (agent.name === undefined)
+          sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
+        emit({ kind: "compacted", messages: pruned.count, tokens, ...tagOf(agent) });
+        return "compacted";
+      }
+    }
     const older = agent.messages.slice(0, cut);
     const answer = await callModel(agent, {
       systemPrompt: SUMMARY_SYSTEM_PROMPT,
@@ -640,7 +704,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       return "failed";
     }
     const plan = agent.name === undefined && todo.items().length > 0 ? renderTodo(todo.items()) : undefined;
-    agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan);
+    const notes = agent.name === undefined && notebookText !== "" ? notebookText : undefined;
+    // The summarised part stays word for word in the archive; the terms it forgot and the user's words stay too.
+    const archiveId = archive.put(session.sessionId, older);
+    agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan, notes, {
+      archiveId,
+      terms: missingTerms(older, summary),
+      userWords: userWords(older),
+    });
+    agent.reads.reset();
     if (agent.name === undefined) sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
     emit({
       kind: "compacted",
@@ -774,6 +846,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         if (steerable && deliverSteering(agent)) continue;
         return text;
       }
+      // A call to a tool of a group not loaded yet loads that group first, as load_tools would.
+      if (agent.name === undefined)
+        for (const call of toolCalls)
+          if (!agent.tools.some((tool) => tool.definition.name === call.name)) loadGroupOf(call.name);
       const blockers = await consultAdvisor(agent, toolCalls);
       if (halted()) return undefined;
       for (let index = 0; index < toolCalls.length; ) {
@@ -811,15 +887,37 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // Only the main agent has the rewind tool; a helper's turn must not take its pending report.
       const folded = agent.name === undefined ? rewindReport : undefined;
       if (agent.name === undefined) rewindReport = undefined;
-      const rewound = folded === undefined ? undefined : rewoundMessages(agent.messages, folded);
+      // The folded exploration stays word for word in the archive, and the report names it.
+      const turnStart = agent.messages.findLastIndex((message) => message.role === "user");
+      const explored = folded === undefined ? [] : agent.messages.slice(turnStart + 1);
+      const archived = explored.length > 0 ? archive.put(session.sessionId, explored) : undefined;
+      const kept =
+        folded === undefined
+          ? undefined
+          : [
+              folded,
+              ...(archived === undefined
+                ? []
+                : [`(The exploration is archived as ctx:${archived}; context_get brings it back.)`]),
+              ...notesSection(notebookText),
+            ].join("\n");
+      const rewound = kept === undefined ? undefined : rewoundMessages(agent.messages, kept);
       if (rewound !== undefined) {
         agent.messages = rewound.messages;
+        agent.reads.reset();
         // The exploration that filled the context is gone; a compaction it called for is not needed.
         agent.compactFrom = undefined;
         sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
         emit({ kind: "compacted", messages: rewound.removed, tokens });
       }
       if (steerable) deliverSteering(agent);
+      // Once per session, a context getting full asks the agent to hand over (ADR 0028).
+      if (steerable && session.handover && !handoverAsked && !handedOver && rewound === undefined) {
+        if (tokens > HANDOVER_AT * (await contextWindow())) {
+          handoverAsked = true;
+          keep(agent, { role: "user", content: HANDOVER_NUDGE, timestamp: Date.now() });
+        }
+      }
     }
   };
 
@@ -843,7 +941,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const allowed = (tools: readonly HarnessTool[]): readonly HarnessTool[] => {
     const names = controls?.profile?.tools;
     if (names === undefined) return tools;
-    return tools.filter((tool) => tool.definition.name === "ask" || names.includes(tool.definition.name));
+    const always = (name: string): boolean => name === "ask" || name === LOAD_TOOLS;
+    return tools.filter((tool) => always(tool.definition.name) || names.includes(tool.definition.name));
   };
 
   const runHelper = async (task: HelperTask, write: boolean, batchId: string): Promise<string> => {
@@ -856,6 +955,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       );
     const context = await prepare();
     const helper: Agent = {
+      reads: new RereadGuard(),
       name: task.name,
       batchId,
       system: helperPrompt(
@@ -874,39 +974,116 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const answer = await runTurn(helper);
     if (halted()) throw new Error(stoppedOutput());
     if (!answer) throw new Error("The helper stopped without an answer (see the run's errors).");
-    return answer;
+    if (answer.length <= HELPER_ANSWER_CHARS) return answer;
+    // A long answer costs the main agent its context: the whole of it goes to the archive (ADR 0028).
+    const id = archive.put(session.sessionId, [{ role: "user", content: answer, timestamp: Date.now() }]);
+    return `${answer.slice(0, HELPER_ANSWER_CHARS)}\n… [The answer goes on for ${answer.length - HELPER_ANSWER_CHARS} more characters, archived word for word as ctx:${id}; context_get brings it back.]`;
   };
 
-  /** The notes go last in the system prompt, so the stable part before them stays in prompt caches. */
-  const showNotes = (): void => {
-    main.system = [mainSystem, ...notesSection(notebookText)].join("\n");
-  };
   const notebook: Notebook = {
     read: () => notebookText,
     write(text) {
       notebookText = text;
-      showNotes();
       sink.conversation?.({ kind: "notes", text });
     },
   };
 
   const todo = createTodo((items) => emit({ kind: "todo", items: [...items] }));
   const consulting = session.mode === "consult";
-  /** Every tool of the main agent; a turn's profile may narrow them (`allowed`). */
-  const mainTools: readonly HarnessTool[] = consulting
+  /** Tool groups the session may use besides its core tools (ADR 0028), in a fixed order. */
+  const groups: readonly ToolGroup[] = consulting
+    ? []
+    : [
+        ...(session.devices
+          ? [
+              group(
+                "devices",
+                "the user's ESP field boxes: status, commands, Wi-Fi, arm, camera, firmware, notebooks",
+                deviceTools(session.devices),
+                DEVICE_RULES,
+              ),
+            ]
+          : []),
+        ...(session.peers
+          ? [
+              group(
+                "peers",
+                "ask the agents of the user's other joined computers",
+                peerTools(session.peers),
+                [],
+              ),
+            ]
+          : []),
+        ...(session.jira
+          ? [group("jira", "the user's Jira issues", jiraTools(session.jira), JIRA_RULES)]
+          : []),
+        ...(session.agents
+          ? [
+              group(
+                "agents",
+                "the user's other agents, device agents and bots",
+                agentTools(session.agents),
+                AGENT_RULES,
+              ),
+            ]
+          : []),
+        ...(session.bot
+          ? [group("bot", "this bot's cards, lessons, recipes and goal", botTools(session.bot), BOT_RULES)]
+          : []),
+        ...(session.field
+          ? [
+              group(
+                "field",
+                "sites, boxes, incidents, maintenance, work orders, stock, reports",
+                fieldTools(session.field),
+                FIELD_RULES,
+              ),
+            ]
+          : []),
+        ...(session.cad
+          ? [
+              group(
+                "cad",
+                "3D parts in the CAD pane: designs, edits, pictures, comments, exports",
+                cadTools(session.cad, emit),
+                CAD_RULES,
+              ),
+            ]
+          : []),
+        ...(session.cad?.boards
+          ? [
+              group(
+                "pcb",
+                "circuit boards: schematic, layout, parts, checks, simulation, manufacturing files",
+                pcbTools(session.cad.boards, emit),
+                PCB_RULES,
+              ),
+            ]
+          : []),
+        ...(session.ui
+          ? [
+              group(
+                "ui",
+                "web pages in the preview pane: open, look, click, type, pins, widths, recorded flows, dev servers",
+                uiTools(session.ui, emit),
+                UI_RULES,
+              ),
+            ]
+          : []),
+      ];
+  /** The groups loaded: all without `toolGroups`; else those it names, those the history used, and loaded ones. */
+  const loaded = new Set<ToolGroupName>(
+    session.toolGroups === undefined
+      ? groups.map(({ name }) => name)
+      : [...session.toolGroups, ...groupsUsed(session.history ?? [], groups)],
+  );
+  const onDemand = groups.some(({ name }) => !loaded.has(name));
+  /** Every core tool of the main agent; loaded groups join them (`mainTools`), a profile may narrow them. */
+  const coreTools: readonly HarnessTool[] = consulting
     ? // An answering session gets read/search tools only: never a consult tool, so it cannot ask in turn.
       TOOLS.filter((tool) => CONSULT_TOOLS.includes(tool.definition.name))
     : [
         ...TOOLS,
-        ...(session.devices ? deviceTools(session.devices) : []),
-        ...(session.peers ? peerTools(session.peers) : []),
-        ...(session.jira ? jiraTools(session.jira) : []),
-        ...(session.agents ? agentTools(session.agents) : []),
-        ...(session.bot ? botTools(session.bot) : []),
-        ...(session.field ? fieldTools(session.field) : []),
-        ...(session.cad ? cadTools(session.cad, emit) : []),
-        ...(session.cad?.boards ? pcbTools(session.cad.boards, emit) : []),
-        ...(session.ui ? uiTools(session.ui, emit) : []),
         todo.tool,
         artifactTool(emit),
         cdTool({
@@ -922,15 +1099,61 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         taskTool(runHelper, emit),
         loadSkill,
         notesTool(notebook),
+        contextGetTool(archive),
+        ...(session.handover
+          ? [
+              handoverTool(
+                session.handover,
+                () => notebookText,
+                () => {
+                  handedOver = true;
+                },
+              ),
+            ]
+          : []),
         rewindTool((report) => {
           rewindReport = report;
         }),
         ...(session.memory ? [memoryTool(session.memory)] : []),
+        ...(onDemand ? [loadToolsTool(groups, (name) => loadGroup(name))] : []),
       ];
+  /** Adds a group for the rest of the session; false when it was loaded already. */
+  function loadGroup(name: ToolGroupName): boolean {
+    if (loaded.has(name)) return false;
+    loaded.add(name);
+    if (lastTurn !== undefined) applyTools(...lastTurn);
+    return true;
+  }
+  loadGroupOf = (toolName) => {
+    const owner = groups.find((entry) => entry.tools.some((tool) => tool.definition.name === toolName));
+    if (owner !== undefined) loadGroup(owner.name);
+  };
+  const mainTools = (): readonly HarnessTool[] => [
+    ...coreTools,
+    ...groups.flatMap((entry) => (loaded.has(entry.name) ? entry.tools : [])),
+  ];
   const main: Agent = {
+    reads: new RereadGuard(),
     system: "",
     messages: [...(session.history ?? [])],
-    tools: mainTools,
+    tools: mainTools(),
+  };
+  /** The turn's prompt context and profile, so a group loaded mid-turn rebuilds tools and prompt alike. */
+  let lastTurn: [PromptContext, AgentProfile | undefined] | undefined;
+
+  /** The main agent's tools and system prompt for its loaded groups and the turn's profile. */
+  const applyTools = (context: PromptContext, profile: AgentProfile | undefined): void => {
+    lastTurn = [context, profile];
+    main.tools = allowed(mainTools());
+    const tools = main.tools.map((tool) => tool.definition.name);
+    main.system = [
+      consulting
+        ? consultPrompt(cwd, startedAt, context)
+        : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
+      ...groups.flatMap((entry) => (loaded.has(entry.name) ? entry.rules : [])),
+      ...(session.context ? ["", session.context] : []),
+      ...profileSection(profile),
+    ].join("\n");
   };
 
   /** Applies the turn's controls: its profile's model, tools and instructions. */
@@ -940,24 +1163,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     prewalked = false;
     advisorFailed = false;
     rewindReport = undefined;
-    main.tools = allowed(mainTools);
-    const tools = main.tools.map((tool) => tool.definition.name);
-    mainSystem = [
-      consulting
-        ? consultPrompt(cwd, startedAt, context)
-        : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
-      ...(session.devices ? DEVICE_RULES : []),
-      ...(session.jira ? JIRA_RULES : []),
-      ...(session.agents ? AGENT_RULES : []),
-      ...(session.bot ? BOT_RULES : []),
-      ...(session.field ? FIELD_RULES : []),
-      ...(session.cad ? CAD_RULES : []),
-      ...(session.cad?.boards ? PCB_RULES : []),
-      ...(session.ui ? UI_RULES : []),
-      ...(session.context ? ["", session.context] : []),
-      ...profileSection(profile),
-    ].join("\n");
-    showNotes();
+    applyTools(context, profile);
   };
 
   /** Ends a turn: when it changed files, its checkpoint goes out so the user can undo them. */
@@ -973,12 +1179,22 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   let driving: Promise<void> = Promise.resolve();
+  /** The fixed memory block was considered for this session (ADR 0028). */
+  let pinnedShown = false;
 
   const drive = async (): Promise<void> => {
     try {
       // A message sent right after an undo must see the restored files.
       await undoing;
       const context = await prepare();
+      // A new conversation starts with the fixed memory block, once, in its first message (ADR 0028).
+      if (!pinnedShown) {
+        pinnedShown = true;
+        if (main.messages.length === 0 && session.memory?.pinned) {
+          const block = pinnedBlock(await session.memory.pinned().catch(() => []));
+          if (block !== undefined) notices.push(block);
+        }
+      }
       for (let next = inbox.shift(); next !== undefined && !halted(); next = inbox.shift()) {
         turn++;
         controls = next.controls ?? session.controls;
@@ -1133,6 +1349,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const removed = main.messages.length;
       const tokens = lastPromptTokens ?? estimateConversationTokens(main.messages);
       main.messages = [];
+      main.reads.reset();
       main.compactFrom = undefined;
       lastPromptTokens = undefined;
       notices.length = 0;
@@ -1174,7 +1391,7 @@ function resumedItems(resume: RunResume | undefined): ChatHistoryItem[] {
 /** What a run of the cockpit engine gets beyond its folder and model, decided by the service per run. */
 export type RunExtras = Pick<
   AgentStart,
-  "jira" | "memory" | "controls" | "devices" | "agents" | "field" | "cad" | "ui"
+  "jira" | "memory" | "controls" | "devices" | "agents" | "field" | "cad" | "ui" | "toolGroups" | "archive"
 >;
 
 /**
@@ -1192,7 +1409,8 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
       const notes = notesFrom(items);
       // A resumed run goes on in the folder its agent last moved to, while that folder still exists.
       const moved = directoryFrom(items);
-      const { jira, memory, controls, devices, agents, field, cad, ui } = extras?.(run) ?? {};
+      const { jira, memory, controls, devices, agents, field, cad, ui, toolGroups, archive } =
+        extras?.(run) ?? {};
       return startAgent(
         llm,
         {
@@ -1213,6 +1431,8 @@ export function createCockpitEngine(llm: Llm, extras?: (run: RunStart) => RunExt
           ...(field === undefined ? {} : { field }),
           ...(cad === undefined ? {} : { cad }),
           ...(ui === undefined ? {} : { ui }),
+          ...(toolGroups === undefined ? {} : { toolGroups }),
+          ...(archive === undefined ? {} : { archive }),
         },
         {
           emit: (event) => sink.emit(event),

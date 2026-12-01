@@ -601,8 +601,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "remembered {time}": "hatırlandı {time}",
   "Delete memory: {text}": "Hafızayı sil: {text}",
   "Agent memory": "Ajan hafızası",
-  "Facts the agent chose to keep about you, your projects and your preferences. It recalls them in later chats and runs, and is told never to store secrets. Delete anything wrong or out of date.":
-    "Ajanın sizin, projeleriniz ve tercihleriniz hakkında sakladığı bilgiler. Sonraki sohbetlerde ve çalıştırmalarda bunları hatırlar ve asla gizli bilgi saklamaması söylenmiştir. Yanlış veya eski olanı silin.",
   "The agent remembers nothing yet.": "Ajan henüz hiçbir şey hatırlamıyor.",
   "Forget all {count}": "Tümünü unut ({count})",
   "Clear all…": "Tümünü temizle…",
@@ -614,4 +612,23 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   Orange: "Turuncu",
   Rose: "Gül",
   Graphite: "Grafit",
+  // Memory cards and their timeline (ADR 0028).
+  pinned: "sabit",
+  distilled: "damıtıldı",
+  replaced: "yerine geçildi",
+  "Distilled from {source}": "{source} kaynağından damıtıldı",
+  Remembered: "Hatırlandı",
+  Updated: "Güncellendi",
+  Replaced: "Değiştirildi",
+  Deleted: "Silindi",
+  "by the agent": "ajan tarafından",
+  "from {source}": "{source} kaynağından",
+  undone: "geri alındı",
+  Undo: "Geri al",
+  "Undo: {text}": "Geri al: {text}",
+  "Hide recent changes": "Son değişiklikleri gizle",
+  "Recent changes ({count})": "Son değişiklikler ({count})",
+  "Recent memory changes": "Hafızadaki son değişiklikler",
+  "Cards the agent keeps about you, your projects and your preferences: what it chose to remember, and what it distilled when a chat went quiet. It recalls them in later chats and runs, pinned cards and preferences at the start of each one, and is told never to store secrets. Undo or delete anything wrong.":
+    "Ajanın sizin, projeleriniz ve tercihleriniz hakkında tuttuğu kartlar: hatırlamayı seçtikleri ve bir sohbet sessizleştiğinde damıttıkları. Bunları sonraki sohbet ve çalıştırmalarda hatırlar; sabit kartlar ve tercihler her birinin başında gelir. Ajana asla gizli bilgi saklamaması söylenir. Yanlış olanı geri alın ya da silin.",
 };

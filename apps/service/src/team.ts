@@ -182,6 +182,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // The agent's memory is per user: the service keys these by the caller, so nobody reaches another's.
   memory_delete: "member",
   memory_clear: "member",
+  memory_undo: "member",
 
   project_add: "owner",
   project_remove: "owner",

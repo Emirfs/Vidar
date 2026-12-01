@@ -527,6 +527,17 @@ export const MIGRATIONS: readonly string[] = [
   DESIGN_KIND_MIGRATION,
   // 39: the parts library circuit boards use (ADR 0027, phase 5).
   PARTS_MIGRATION,
+  // 40: the context archive (ADR 0028): parts of a chat's or run's conversation that were shortened, word for
+  // word, as JSON messages; `ctx:<id>` in the conversation names them.
+  `CREATE TABLE context_archive (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL, messages TEXT NOT NULL) WITHOUT ROWID;
+   CREATE INDEX context_archive_by_session ON context_archive (session_id);`,
+  // 41: self handover (ADR 0028): the chat a full chat's agent handed its work over to.
+  `CREATE TABLE chat_links (from_id TEXT PRIMARY KEY, to_id TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID;
+   CREATE INDEX chat_links_to ON chat_links (to_id);`,
+  // 42: the memory timeline (ADR 0028, M3): each change to a user's memory cards with the card before and
+  // after it (JSON, NULL when it did not exist), so any change can be undone.
+  `CREATE TABLE memory_changes (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, at TEXT NOT NULL, action TEXT NOT NULL, memory_id TEXT NOT NULL, before TEXT, after TEXT, undone INTEGER NOT NULL DEFAULT 0);
+   CREATE INDEX memory_changes_by_user ON memory_changes (user_id, at);`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -707,6 +718,18 @@ export interface ChatRow {
   forward: boolean;
 }
 
+/** One change to a user's memory cards (ADR 0028, M3), with the card as JSON before and after it. */
+export interface StoredMemoryChange {
+  id: string;
+  userId: string;
+  at: string;
+  action: "created" | "updated" | "replaced" | "deleted";
+  memoryId: string;
+  before?: string;
+  after?: string;
+  undone?: boolean;
+}
+
 /**
  * A stored chat row: what clients see plus what only the service needs to replay the conversation to the
  * model. `payload` holds the model's own message; `context` rows (tool results, compactions) hold only a
@@ -787,7 +810,12 @@ export interface ServiceDatabase {
     event: RunEvent;
   }[];
   listMemory(userId: string, query: string, projectId?: string): MemoryEntry[];
-  saveMemory(userId: string, draft: MemoryDraft): boolean;
+  /** Every unexpired entry of the user, newest change first: the agent's cards and the page's entries (ADR 0028). */
+  allMemory(userId: string): MemoryEntry[];
+  /** Every entry of the user, any project, for forgetting a user or clearing their memory. */
+  clearMemory(userId: string): void;
+  /** Saves at `draft.revision + 1` when the stored revision is `draft.revision`; `at` is its change time (now). */
+  saveMemory(userId: string, draft: MemoryDraft, at?: string): boolean;
   forgetMemory(userId: string, id: string, revision: number): boolean;
   memoryRoute(userId: string): MemoryRoute | null;
   setMemoryRoute(userId: string, route: MemoryRoute | null): void;
@@ -824,6 +852,20 @@ export interface ServiceDatabase {
   listChats(limit: number, userId?: string): ChatRow[];
   /** Deletes the chat and its messages. */
   deleteChat(id: string): void;
+  /** Keeps a shortened part of a conversation (ADR 0028); `messages` is JSON. */
+  putArchive(id: string, sessionId: string, at: string, messages: string): void;
+  /** The archived part's JSON messages. */
+  getArchive(id: string): string | undefined;
+  /** Records that chat `from` handed its work over to chat `to` (ADR 0028). */
+  linkChats(from: string, to: string, at: string): void;
+  /** Every handover link, oldest first. */
+  chatLinks(): { from: string; to: string }[];
+  /** Logs one memory change (ADR 0028, M3); `before`/`after` are the card as JSON. */
+  addMemoryChange(change: StoredMemoryChange): void;
+  /** The user's latest changes, newest first. */
+  listMemoryChanges(userId: string, limit: number): StoredMemoryChange[];
+  markMemoryChangeUndone(userId: string, id: string): void;
+  clearMemoryChanges(userId: string): void;
   appendChatMessage(chatId: string, message: ChatMessageRow): void;
   /** Replaces a stored message's payload, e.g. the user's message as the model got it. */
   setChatMessagePayload(chatId: string, seq: number, payload: unknown): void;
@@ -1220,6 +1262,37 @@ export function openDatabase(path: string): ServiceDatabase {
     "SELECT * FROM chats WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT ?",
   );
   const deleteChat = db.query("DELETE FROM chats WHERE id = $id");
+  const deleteArchives = db.query("DELETE FROM context_archive WHERE session_id = $id");
+  const putArchive = db.query(
+    "INSERT INTO context_archive (id, session_id, created_at, messages) VALUES ($id, $sessionId, $at, $messages)",
+  );
+  const getArchive = db.query<{ messages: string }, [string]>(
+    "SELECT messages FROM context_archive WHERE id = ?",
+  );
+  const linkChats = db.query(
+    "INSERT OR REPLACE INTO chat_links (from_id, to_id, created_at) VALUES ($from, $to, $at)",
+  );
+  const chatLinks = db.query<{ from: string; to: string }, []>(
+    'SELECT from_id AS "from", to_id AS "to" FROM chat_links ORDER BY created_at',
+  );
+  const addMemoryChange = db.query(
+    "INSERT INTO memory_changes (id, user_id, at, action, memory_id, before, after) VALUES ($id, $userId, $at, $action, $memoryId, $before, $after)",
+  );
+  const listMemoryChanges = db.query<
+    {
+      id: string;
+      user_id: string;
+      at: string;
+      action: string;
+      memory_id: string;
+      before: string | null;
+      after: string | null;
+      undone: number;
+    },
+    [string, number]
+  >("SELECT * FROM memory_changes WHERE user_id = ? ORDER BY at DESC, rowid DESC LIMIT ?");
+  const undoMemoryChange = db.query("UPDATE memory_changes SET undone = 1 WHERE user_id = ? AND id = ?");
+  const clearMemoryChanges = db.query("DELETE FROM memory_changes WHERE user_id = ?");
   const appendChatMessage = db.query(
     `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload, event)
      VALUES ($chatId, $seq, $at, $role, $text, $model, $payload, $event)`,
@@ -1889,6 +1962,10 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const memoryDelete = db.query("DELETE FROM memory_items WHERE user_id=?1 AND id=?2 AND revision=?3");
   const memoryExpire = db.query("DELETE FROM memory_items WHERE expires_at <= ?1");
+  const memoryAll = db.query<{ record: string }, [string, string]>(
+    "SELECT record FROM memory_items WHERE user_id = ?1 AND (expires_at IS NULL OR expires_at > ?2) ORDER BY updated_at DESC, id",
+  );
+  const memoryClear = db.query("DELETE FROM memory_items WHERE user_id = ?1");
   const readRoute = db.query<{ memory_route: string | null }, [string]>(
     "SELECT memory_route FROM users WHERE id=?",
   );
@@ -1918,14 +1995,18 @@ export function openDatabase(path: string): ServiceDatabase {
         : query.trim()
           ? []
           : memoryList.all(userId, projectId ?? null, now);
-      return rows.map((row) => MemoryEntry.parse(JSON.parse(row.record)));
+      // One record that no longer parses must not take the user's whole memory with it.
+      return rows.flatMap((row) => {
+        const parsed = MemoryEntry.safeParse(JSON.parse(row.record));
+        return parsed.success ? [parsed.data] : [];
+      });
     },
-    saveMemory: (userId, draft) => {
+    saveMemory: (userId, draft, at) => {
       const next: MemoryEntry = {
         ...draft,
         ...(draft.expiresAt ? { expiresAt: new Date(draft.expiresAt).toISOString() } : {}),
         revision: draft.revision + 1,
-        updatedAt: new Date().toISOString(),
+        updatedAt: at ?? new Date().toISOString(),
       };
       const args = [
         draft.id,
@@ -1942,6 +2023,14 @@ export function openDatabase(path: string): ServiceDatabase {
       );
     },
     forgetMemory: (userId, id, revision) => memoryDelete.run(userId, id, revision).changes > 0,
+    allMemory: (userId) =>
+      memoryAll.all(userId, new Date().toISOString()).flatMap((row) => {
+        const parsed = MemoryEntry.safeParse(JSON.parse(row.record));
+        return parsed.success ? [parsed.data] : [];
+      }),
+    clearMemory: (userId) => {
+      memoryClear.run(userId);
+    },
     listNotes: (userId) =>
       listNotes.all(userId).map((row) => {
         const { text, ...note } = noteOf(row);
@@ -2042,7 +2131,41 @@ export function openDatabase(path: string): ServiceDatabase {
     },
     listChats: (limit, userId) =>
       (userId === undefined ? listChats.all(limit) : listChatsOf.all(userId, limit)).map(toChatRow),
-    deleteChat: (id) => deleteChat.run({ id }),
+    deleteChat: (id) => {
+      deleteChat.run({ id });
+      deleteArchives.run({ id });
+    },
+    putArchive: (id, sessionId, at, messages) => putArchive.run({ id, sessionId, at, messages }),
+    getArchive: (id) => getArchive.get(id)?.messages,
+    linkChats: (from, to, at) => linkChats.run({ from, to, at }),
+    chatLinks: () => chatLinks.all(),
+    addMemoryChange: (change) =>
+      addMemoryChange.run({
+        id: change.id,
+        userId: change.userId,
+        at: change.at,
+        action: change.action,
+        memoryId: change.memoryId,
+        before: change.before ?? null,
+        after: change.after ?? null,
+      }),
+    listMemoryChanges: (userId, limit) =>
+      listMemoryChanges.all(userId, limit).map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        at: row.at,
+        action: row.action as StoredMemoryChange["action"],
+        memoryId: row.memory_id,
+        ...(row.before === null ? {} : { before: row.before }),
+        ...(row.after === null ? {} : { after: row.after }),
+        undone: row.undone === 1,
+      })),
+    markMemoryChangeUndone: (userId, id) => {
+      undoMemoryChange.run(userId, id);
+    },
+    clearMemoryChanges: (userId) => {
+      clearMemoryChanges.run(userId);
+    },
     appendChatMessage: (chatId, { payload, ...message }) =>
       appendChatMessage.run({
         chatId,

@@ -400,4 +400,16 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
     "Paneli gizleyin; sohbetteki ajanlar düğmesi geri getirir",
   "{count} agent": "{count} ajan",
   "{count} agents": "{count} ajan",
+  // Self handover and the context breakdown (ADR 0028).
+  "Continues an earlier chat whose context was full.": "Bağlamı dolan önceki bir sohbetin devamı.",
+  "The work went on in a new chat.": "İş yeni bir sohbette sürdü.",
+  "Open it": "Aç",
+  Instructions: "Talimatlar",
+  Notes: "Notlar",
+  "Tool schemas ({count})": "Araç şemaları ({count})",
+  "Your messages": "Mesajlarınız",
+  Answers: "Yanıtlar",
+  "Tool results · {tools}": "Araç sonuçları · {tools}",
+  "Tool results": "Araç sonuçları",
+  "Where the context goes": "Bağlamın nereye gittiği",
 };

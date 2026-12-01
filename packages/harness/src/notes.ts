@@ -1,7 +1,8 @@
 /**
- * Context notes (F10): a small notebook the main agent keeps with the `notes` tool. The loop shows it in
- * the system prompt on every model call, so a compaction that summarises the conversation never drops it,
- * and reports each change as a `notes` conversation change, so storage brings it back after a restart.
+ * Context notes (F10): a small notebook the main agent keeps with the `notes` tool. They are not part of the
+ * system prompt (that would cost its prompt cache on every write, ADR 0028): the write call itself carries
+ * them, and the loop puts them back where the conversation loses that call (a restored session, a
+ * compaction, a rewind). Each change is reported as a `notes` conversation change for storage.
  */
 import { type HarnessTool, optionalString, stringArg } from "./tools.ts";
 
@@ -11,7 +12,7 @@ export interface Notebook {
   write(text: string): void;
 }
 
-/** The notebook as the system prompt shows it; nothing while it is empty. */
+/** The notebook as the loop shows it again; nothing while it is empty. */
 export function notesSection(text: string): string[] {
   if (text.trim() === "") return [];
   return ["", "Your notes (kept with the notes tool; they survive summaries):", "<notes>", text, "</notes>"];
@@ -22,9 +23,9 @@ export function notesTool(notebook: Notebook): HarnessTool {
     definition: {
       name: "notes",
       description:
-        "Your notebook for this session: facts, decisions and paths you will need later. It is shown to you " +
-        "on every call and survives when older messages are summarised. read returns it; write replaces the " +
-        "whole notebook with text, so include what you keep.",
+        "Your notebook for this session: facts, decisions and paths you will need later. It survives when " +
+        "older messages are summarised or rewound. read returns it; write replaces the whole notebook with " +
+        "text, so include what you keep.",
       parameters: {
         type: "object",
         properties: {

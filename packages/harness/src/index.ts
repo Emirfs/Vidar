@@ -5,6 +5,7 @@
  */
 
 export type { AgentAccess, AgentListing } from "./agents.ts";
+export { type ContextArchive, newArchiveId } from "./archive.ts";
 export type { BotAccess, BotCard } from "./bots.ts";
 export type { CadAccess, CadCallInput, CadDesignInfo } from "./cad.ts";
 export { type ChatStart, startChat } from "./chat.ts";
@@ -38,11 +39,15 @@ export {
   TOOL_NAMES,
 } from "./profiles.ts";
 export { runShell, type ShellResult } from "./shell.ts";
+export type { ToolGroupName } from "./tool-groups.ts";
 export type {
   Advice,
   AdviceLevel,
   AgentProfile,
   MemoryAccess,
+  MemoryCard,
+  MemoryCardKind,
+  MemoryFilter,
   MemoryItem,
   TurnControls,
 } from "./turn.ts";

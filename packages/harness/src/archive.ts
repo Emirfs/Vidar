@@ -1,0 +1,195 @@
+/**
+ * Lossless cleanup (ADR 0028, M0c): before any part of a conversation is shortened, its messages go into an
+ * archive under an id, and what replaces them names that id (`ctx:<id>`, or `ctx:<id>#<n>` for one archived
+ * tool result). `context_get` brings any part back word for word. The service keeps the archive in its
+ * database; without one, a session keeps it in memory.
+ */
+import { randomBytes } from "node:crypto";
+import type { Message, UserMessage } from "@cockpit/llm";
+import { ToolError } from "./paths.ts";
+import { type HarnessTool, optionalString, stringArg } from "./tools.ts";
+
+export interface ContextArchive {
+  /** Stores the messages; returns the new id. */
+  put(sessionId: string, messages: readonly Message[]): string;
+  get(id: string): readonly Message[] | undefined;
+}
+
+export const newArchiveId = (): string => randomBytes(5).toString("hex");
+
+/** An archive for one process: what a session without the service's archive uses. */
+export function memoryArchive(): ContextArchive {
+  const parts = new Map<string, readonly Message[]>();
+  return {
+    put(_sessionId, messages) {
+      const id = newArchiveId();
+      parts.set(id, [...messages]);
+      return id;
+    },
+    get: (id) => parts.get(id),
+  };
+}
+
+/** Tool results above this size are archived first when the context fills, before anything is summarised. */
+export const PRUNE_ABOVE_CHARS = 1_500;
+/** What `context_get` shows at most in one call. */
+const GET_CHARS = 30_000;
+
+const textOf = (message: Message): string => {
+  if (typeof message.content === "string") return message.content;
+  return message.content
+    .map((block) => {
+      if (block.type === "text") return block.text;
+      if (block.type === "toolCall") return `[calls ${block.name} ${JSON.stringify(block.arguments)}]`;
+      if (block.type === "thinking") return "";
+      return "[image]";
+    })
+    .filter((text) => text !== "")
+    .join("\n");
+};
+
+const heading = (message: Message): string =>
+  message.role === "toolResult"
+    ? `### Result of ${message.toolName}${message.isError ? " (error)" : ""}`
+    : message.role === "user"
+      ? "### User"
+      : "### Assistant";
+
+/** Archived messages as a full transcript: nothing clipped. */
+export function archivedText(messages: readonly Message[]): string {
+  return messages.map((message, index) => `${heading(message)} [#${index}]\n${textOf(message)}`).join("\n\n");
+}
+
+/**
+ * Archives large tool results before `before` (the part a compaction would summarise) and puts a one-line
+ * stub in their place. Undefined when there was nothing large enough.
+ */
+export function pruneToolResults(
+  messages: readonly Message[],
+  before: number,
+  archive: ContextArchive,
+  sessionId: string,
+): { messages: Message[]; removedChars: number; id: string; count: number } | undefined {
+  const picked: number[] = [];
+  for (let index = 0; index < before; index++) {
+    const message = messages[index];
+    if (message?.role === "toolResult" && textOf(message).length > PRUNE_ABOVE_CHARS) picked.push(index);
+  }
+  if (picked.length === 0) return undefined;
+  const id = archive.put(
+    sessionId,
+    picked.map((index) => messages[index] as Message),
+  );
+  let removedChars = 0;
+  const next = [...messages];
+  picked.forEach((index, n) => {
+    const message = messages[index];
+    if (message?.role !== "toolResult") return;
+    const text = textOf(message);
+    const first = text.split("\n", 1)[0]?.slice(0, 160) ?? "";
+    const stub = `[Archived as ctx:${id}#${n} (${message.toolName} result, ${text.length} characters; context_get returns it whole). It began: ${first}]`;
+    removedChars += text.length - stub.length;
+    next[index] = { ...message, content: [{ type: "text", text: stub }] };
+  });
+  return { messages: next, removedChars, id, count: picked.length };
+}
+
+const TERM_PATTERNS: readonly RegExp[] = [
+  // Paths with an extension, optionally with a line number.
+  /(?:[A-Za-z]:)?(?:[\w.@~-]+[\\/])+[\w.@-]+\.\w{1,8}(?::\d+(?:-\d+)?)?/g,
+  /\b[\w-]+\.(?:ts|tsx|js|jsx|mjs|json|md|rs|py|c|h|cpp|hpp|go|css|html|yml|yaml|toml|sql|ini|cfg|bin)\b(?::\d+)?/g,
+  // Commit hashes and similar ids.
+  /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g,
+  // Issue keys, device ids, archive references.
+  /\b[A-Z][A-Z0-9]+-\d+\b/g,
+  /\bfa-[0-9a-f]{8}\b/g,
+  /\bctx:[0-9a-f]+(?:#\d+)?/g,
+];
+const MAX_TERMS = 80;
+
+/**
+ * The paths, ids and references the user and the agent wrote in `older` (not tool output) that `summary`
+ * does not mention: a compaction appends them so a summary that forgot one loses nothing findable.
+ */
+export function missingTerms(older: readonly Message[], summary: string): string[] {
+  const found = new Set<string>();
+  for (const message of older) {
+    if (message.role === "toolResult") continue;
+    const text = textOf(message);
+    for (const pattern of TERM_PATTERNS) for (const match of text.matchAll(pattern)) found.add(match[0]);
+  }
+  const terms = [...found];
+  // A file name found inside a full path is the same term.
+  return terms
+    .filter((term) => !terms.some((other) => other !== term && other.includes(term)))
+    .filter((term) => !summary.includes(term))
+    .slice(0, MAX_TERMS);
+}
+
+/** Budget for the user's earlier messages a compaction keeps word for word. */
+const USER_WORDS_CHARS = 6_000;
+
+/** The user's own messages in `older`, newest last, word for word within a budget; summaries left out. */
+export function userWords(older: readonly Message[]): string[] {
+  const kept: string[] = [];
+  let used = 0;
+  for (let index = older.length - 1; index >= 0; index--) {
+    const message = older[index];
+    if (message?.role !== "user") continue;
+    const text = textOf(message as UserMessage).trim();
+    if (text === "" || text.startsWith("[The earlier part of this session")) continue;
+    if (used + text.length > USER_WORDS_CHARS) break;
+    used += text.length;
+    kept.unshift(text);
+  }
+  return kept;
+}
+
+const REF = /^ctx:([0-9a-f]+)(?:#(\d+))?$/;
+
+export function contextGetTool(archive: ContextArchive): HarnessTool {
+  return {
+    definition: {
+      name: "context_get",
+      description:
+        "Bring back an archived part of this conversation word for word: ref is ctx:<id> (a summarised or rewound part) or ctx:<id>#<n> (one archived tool result), as the conversation names it. With query, only the messages that contain it.",
+      parameters: {
+        type: "object",
+        properties: {
+          ref: { type: "string", description: "ctx:<id> or ctx:<id>#<n>." },
+          query: { type: "string", description: "Only messages containing this text (case-insensitive)." },
+        },
+        required: ["ref"],
+        additionalProperties: false,
+      },
+    },
+    tier: "read",
+    async prepare(args) {
+      const ref = stringArg(args, "ref").trim();
+      const query = optionalString(args, "query")?.trim().toLowerCase();
+      const match = REF.exec(ref);
+      if (!match) throw new ToolError("ref must look like ctx:<id> or ctx:<id>#<n>.");
+      return {
+        summary: `bring back ${ref}`,
+        async run() {
+          const part = archive.get(match[1] as string);
+          if (part === undefined) return { ok: false, output: `Nothing is archived as ${ref}.` };
+          const index = match[2] === undefined ? undefined : Number(match[2]);
+          let messages = index === undefined ? part : part.slice(index, index + 1);
+          if (index !== undefined && messages.length === 0)
+            return { ok: false, output: `${ref}: no such part.` };
+          if (query) messages = messages.filter((message) => textOf(message).toLowerCase().includes(query));
+          if (messages.length === 0) return { ok: true, output: `Nothing in ${ref} contains "${query}".` };
+          const text = index === undefined ? archivedText(messages) : textOf(messages[0] as Message);
+          return {
+            ok: true,
+            output:
+              text.length <= GET_CHARS
+                ? text
+                : `${text.slice(0, GET_CHARS)}\n… [${text.length - GET_CHARS} more characters: narrow it with query, or ask for one part with #<n>]`,
+          };
+        },
+      };
+    },
+  };
+}

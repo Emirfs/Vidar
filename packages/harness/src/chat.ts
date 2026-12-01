@@ -5,6 +5,7 @@
  */
 import type { Llm } from "@cockpit/llm";
 import type { AgentAccess } from "./agents.ts";
+import type { ContextArchive } from "./archive.ts";
 import type { BotAccess } from "./bots.ts";
 import type { CadAccess } from "./cad.ts";
 import type { PeerAccess } from "./consult.ts";
@@ -12,7 +13,9 @@ import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation
 import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
 import type { FieldAccess } from "./field.ts";
+import type { Handover } from "./handover.ts";
 import type { JiraAccess } from "./jira.ts";
+import type { ToolGroupName } from "./tool-groups.ts";
 import type { MemoryAccess } from "./turn.ts";
 import type { UiAccess } from "./ui.ts";
 
@@ -47,6 +50,12 @@ export interface ChatStart {
   cad?: CadAccess;
   /** Web pages in the preview pane beside the chat (ADR 0026), for the ui_* tools; owner only. */
   ui?: UiAccess;
+  /** Tool groups loaded from the start; the others wait for `load_tools` (ADR 0028). All when not given. */
+  toolGroups?: readonly ToolGroupName[];
+  /** Where shortened parts of the conversation are kept word for word (ADR 0028); in memory when not given. */
+  archive?: ContextArchive;
+  /** Opens the chat that goes on from a handover (ADR 0028); without it the agent cannot hand over. */
+  handover?: Handover;
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
@@ -71,6 +80,9 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.field ? { field: chat.field } : {}),
       ...(chat.cad ? { cad: chat.cad } : {}),
       ...(chat.ui ? { ui: chat.ui } : {}),
+      ...(chat.toolGroups ? { toolGroups: chat.toolGroups } : {}),
+      ...(chat.archive ? { archive: chat.archive } : {}),
+      ...(chat.handover ? { handover: chat.handover } : {}),
       ...(notes === undefined ? {} : { notes }),
     },
     sink,

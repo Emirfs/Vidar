@@ -176,8 +176,8 @@ export class RunManager {
   readonly #controls: (runId: string) => unknown;
   /** Each run's last failure; null once known to have none (`#failureOf` reads older runs' back once). */
   readonly #failures = new Map<string, RunFailure | null>();
-  /** Prompt tokens of each run's latest main-agent call; null when it reported none (`#contextOf`). */
-  readonly #contextTokens = new Map<string, number | null>();
+  /** Each run's latest main-agent usage; null when it reported none (`#contextOf`). */
+  readonly #contextTokens = new Map<string, Extract<RunEvent, { kind: "usage" }> | null>();
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -475,7 +475,8 @@ export class RunManager {
       // Projects are folders on this computer; a worker's folders are its own.
       const projectId = row.machineId === undefined ? projectFor(row.cwd, projects)?.id : undefined;
       const failure = this.#failureOf(row.id, row.status);
-      const contextTokens = this.#contextOf(row.id);
+      const usage = this.#contextOf(row.id);
+      const contextTokens = usage === undefined ? undefined : promptTokensOf(usage);
       // A cockpit run's model can change between messages, so clients see which one it is set to.
       const switchable = row.engine === "cockpit" && row.machineId === undefined;
       return {
@@ -483,6 +484,7 @@ export class RunManager {
         ...(switchable && requestedModel !== undefined ? { modelRef: requestedModel } : {}),
         ...(switchable && accountId !== undefined ? { accountId } : {}),
         ...(contextTokens === undefined ? {} : { contextTokens }),
+        ...(usage?.breakdown === undefined ? {} : { contextBreakdown: usage.breakdown }),
         ...(projectId === undefined ? {} : { projectId }),
         pendingApprovals: loaded ? [...loaded.pending.values()] : [],
         pendingQuestions: loaded ? [...loaded.questions.values()] : [],
@@ -505,17 +507,17 @@ export class RunManager {
     return failure ?? undefined;
   }
 
-  /** How full the run's context is; a run that has not called the model since this start reads it back once. */
-  #contextOf(runId: string): number | undefined {
-    let tokens = this.#contextTokens.get(runId);
-    if (tokens === undefined) {
-      const usage = this.db
+  /** The run's latest main-agent usage; a run that has not called the model since this start reads it back once. */
+  #contextOf(runId: string): Extract<RunEvent, { kind: "usage" }> | undefined {
+    let usage = this.#contextTokens.get(runId);
+    if (usage === undefined) {
+      const found = this.db
         .listEvents(runId)
         .findLast(({ event }) => event.kind === "usage" && event.helper === undefined)?.event;
-      tokens = usage?.kind === "usage" ? promptTokensOf(usage) : null;
-      this.#contextTokens.set(runId, tokens);
+      usage = found?.kind === "usage" ? found : null;
+      this.#contextTokens.set(runId, usage);
     }
-    return tokens ?? undefined;
+    return usage ?? undefined;
   }
 
   /**
@@ -864,7 +866,7 @@ export class RunManager {
       case "usage":
         row.inputTokens += event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens;
         // A helper's calls fill its own context, not the agent's.
-        if (event.helper === undefined) this.#contextTokens.set(row.id, promptTokensOf(event));
+        if (event.helper === undefined) this.#contextTokens.set(row.id, event);
         row.outputTokens += event.outputTokens;
         row.costUsd += event.costUsd ?? 0;
         row.costIsEstimate ||= event.costIsEstimate;
