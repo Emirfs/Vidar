@@ -302,7 +302,6 @@ export const SHELL: Readonly<Record<string, string>> = {
   "Expand sidebar": "Kenar çubuğunu genişlet",
   "New chat": "Yeni sohbet",
   "Search and commands": "Ara ve komutlar",
-  Recents: "Son sohbetler",
   Settings: "Ayarlar",
   Appearance: "Görünüm",
   "Light theme": "Açık tema",

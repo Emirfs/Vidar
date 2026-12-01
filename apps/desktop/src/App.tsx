@@ -40,7 +40,7 @@ import {
   SidebarIcon,
   SunMoonIcon,
 } from "./icons.tsx";
-import { IconButton, Keys, keyLabel, matchesCombo } from "./keys.tsx";
+import { IconButton, keyLabel, matchesCombo } from "./keys.tsx";
 import {
   addTab,
   closePane,
@@ -1160,75 +1160,113 @@ function Shell() {
         </header>
 
         <nav className="sidebar" data-open={menuOpen} aria-label={t("Main")}>
-          {/* Part of the window's title bar: its empty space drags the window. */}
-          <div className="sidebar-head" data-tauri-drag-region>
+          {/* The rail: every page as an icon, always there. Part of the title bar: its empty space drags the window. */}
+          <div className="sidebar-rail" data-tauri-drag-region>
             <IconButton
               label={sidebarOpen ? t("Collapse sidebar") : t("Expand sidebar")}
               combo={combosFor("sidebar", preferences.shortcuts)[0]}
               onClick={toggleSidebar}
-              className="sidebar-hide"
+              className="rail-toggle"
               tipSide="right"
             >
               <SidebarIcon />
             </IconButton>
-            <span className="product-name sidebar-label">cockpit</span>
-          </div>
-          <button
-            type="button"
-            className="new-button"
-            title={t("New chat")}
-            onClick={(event) => startNewChat(event)}
-          >
-            <span className="new-plus">
+            <IconButton
+              label={t("New chat")}
+              onClick={(event) => startNewChat(event)}
+              className="rail-new"
+              tipSide="right"
+            >
               <PlusIcon />
-            </span>
-            <span className="sidebar-label">{t("New chat")}</span>
-          </button>
-          <button
-            type="button"
-            className="nav-item"
-            title={t("Search and commands")}
-            onClick={() => setPaletteOpen(true)}
-          >
-            <SearchIcon />
-            <span className="sidebar-label">{t("Search")}</span>
-            <Keys combo={combosFor("palette", preferences.shortcuts)[0] ?? ""} />
-          </button>
-          <div className="sidebar-pages">
-            {navItems.filter((item) => item.group === "top").map(navButton)}
-            {NAV_GROUPS.map((group) => {
-              const items = navItems.filter((item) => item.group === group.id);
-              if (items.length === 0) return null;
-              // A folded group still shows while one of its pages is open, and in the icon-only sidebar.
-              const folded =
-                group.foldable &&
-                foldedGroups.includes(group.id) &&
-                sidebarOpen &&
-                !items.some((item) => item.current(focused.view));
-              return (
-                <div key={group.id} className="nav-group">
-                  {group.foldable ? (
-                    <button
-                      type="button"
-                      className="nav-group-label nav-group-toggle sidebar-label"
-                      aria-expanded={!folded}
-                      onClick={() => toggleGroup(group.id)}
-                    >
-                      {t(group.label)}
-                      <span className="nav-group-chevron" data-folded={folded}>
-                        <ChevronIcon />
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="nav-group-label sidebar-label">{t(group.label)}</div>
-                  )}
-                  {!folded && items.map(navButton)}
-                </div>
-              );
-            })}
+            </IconButton>
+            <IconButton
+              label={t("Search and commands")}
+              combo={combosFor("palette", preferences.shortcuts)[0]}
+              onClick={() => setPaletteOpen(true)}
+              className="rail-search"
+              tipSide="right"
+            >
+              <SearchIcon />
+            </IconButton>
+            <div className="sidebar-pages">
+              {navItems.filter((item) => item.group === "top").map(navButton)}
+              {NAV_GROUPS.map((group) => {
+                const items = navItems.filter((item) => item.group === group.id);
+                if (items.length === 0) return null;
+                // A folded group still shows while one of its pages is open.
+                const folded =
+                  group.foldable &&
+                  foldedGroups.includes(group.id) &&
+                  !items.some((item) => item.current(focused.view));
+                return (
+                  <div key={group.id} className="nav-group">
+                    {group.foldable ? (
+                      <button
+                        type="button"
+                        className="rail-rule rail-rule-toggle"
+                        title={t(group.label)}
+                        aria-label={t(group.label)}
+                        aria-expanded={!folded}
+                        onClick={() => toggleGroup(group.id)}
+                      >
+                        <span className="nav-group-chevron" data-folded={folded}>
+                          <ChevronIcon />
+                        </span>
+                      </button>
+                    ) : (
+                      <hr className="rail-rule" aria-label={t(group.label)} />
+                    )}
+                    {!folded && items.map(navButton)}
+                  </div>
+                );
+              })}
+            </div>
+            <ProfileButton
+              name={workspace?.team.me.name ?? t("You")}
+              role={workspace?.team.me.role ?? "owner"}
+              settingsCurrent={isSettingsPage(focused.view.page)}
+              entries={[
+                {
+                  label: t("Settings"),
+                  icon: <SettingsIcon />,
+                  run: () => openView(settingsView(owner), here),
+                },
+                {
+                  label: t("Appearance"),
+                  icon: <AppearanceIcon />,
+                  run: () => openView({ page: "appearance" }, here),
+                },
+                {
+                  label: theme === "dark" ? t("Light theme") : t("Dark theme"),
+                  icon: <SunMoonIcon />,
+                  run: () => setTheme(theme === "dark" ? "light" : "dark"),
+                },
+                null,
+                {
+                  label: t("Keyboard shortcuts and commands"),
+                  icon: <SearchIcon />,
+                  combo: combosFor("palette", preferences.shortcuts)[0],
+                  run: () => setPaletteOpen(true),
+                },
+              ]}
+            />
           </div>
-          <div className="sidebar-recents">
-            <div className="nav-group-label">{t("Recents")}</div>
+          {/* The panel: the conversations, and nothing else. */}
+          <div className="sidebar-panel">
+            <div className="sidebar-panel-head" data-tauri-drag-region>
+              <span className="product-name">cockpit</span>
+            </div>
+            <button
+              type="button"
+              className="new-button"
+              title={t("New chat")}
+              onClick={(event) => startNewChat(event)}
+            >
+              <span className="new-plus">
+                <PlusIcon />
+              </span>
+              <span className="sidebar-label">{t("New chat")}</span>
+            </button>
             <ConversationList
               visibleIds={visibleIds}
               focusedId={focusedConversation}
@@ -1236,35 +1274,6 @@ function Shell() {
               onRenameDone={() => setRenamingChat(undefined)}
             />
           </div>
-          <ProfileButton
-            name={workspace?.team.me.name ?? t("You")}
-            role={workspace?.team.me.role ?? "owner"}
-            settingsCurrent={isSettingsPage(focused.view.page)}
-            entries={[
-              {
-                label: t("Settings"),
-                icon: <SettingsIcon />,
-                run: () => openView(settingsView(owner), here),
-              },
-              {
-                label: t("Appearance"),
-                icon: <AppearanceIcon />,
-                run: () => openView({ page: "appearance" }, here),
-              },
-              {
-                label: theme === "dark" ? t("Light theme") : t("Dark theme"),
-                icon: <SunMoonIcon />,
-                run: () => setTheme(theme === "dark" ? "light" : "dark"),
-              },
-              null,
-              {
-                label: t("Keyboard shortcuts and commands"),
-                icon: <SearchIcon />,
-                combo: combosFor("palette", preferences.shortcuts)[0],
-                run: () => setPaletteOpen(true),
-              },
-            ]}
-          />
         </nav>
 
         <main className="workspace">

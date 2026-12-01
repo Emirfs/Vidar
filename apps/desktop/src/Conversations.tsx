@@ -151,12 +151,18 @@ export function ForwardButton({ view }: { view: PaneView }) {
 
 function ChatListItem({
   chat,
+  meta,
+  live,
   active,
   unseen,
   renaming,
   onRenameDone,
 }: {
   chat: ChatSummary;
+  /** The second line: where it works and when it last moved. */
+  meta: string;
+  /** A Claude Code session being written right now. */
+  live: boolean;
   active: boolean;
   unseen: boolean;
   renaming: boolean;
@@ -221,20 +227,11 @@ function ChatListItem({
         onContextMenu={menu.onContextMenu(entries)}
         {...dragViewProps(target)}
       >
-        {chat.status !== "idle" && <StatusMark status={chat.status} />}
-        <span className="chat-item-title">{chat.title}</span>
-        {chat.imported && (
-          <span
-            className="chat-item-tag"
-            title={
-              chat.imported.source === "claude-code"
-                ? t("Imported from Claude Code")
-                : t("Imported from Claude")
-            }
-          >
-            {chat.imported.source === "claude-code" ? "Claude Code" : "Claude"}
-          </span>
-        )}
+        {chat.status !== "idle" ? <StatusMark status={chat.status} /> : live && <span className="live-dot" />}
+        <span className="chat-item-text">
+          <span className="chat-item-title">{chat.title}</span>
+          <span className="chat-item-meta">{meta}</span>
+        </span>
         {unseen && <span className="unseen-dot" title={t("New since you last looked")} />}
       </button>
       {confirming ? (
@@ -300,7 +297,17 @@ function HelperList({ helpers }: { helpers: readonly HelperView[] }) {
 }
 
 /** An agent run in the list: its status, title and where it works. */
-function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean; unseen: boolean }) {
+function RunListItem({
+  run,
+  meta,
+  active,
+  unseen,
+}: {
+  run: RunSummary;
+  meta: string;
+  active: boolean;
+  unseen: boolean;
+}) {
   const { workspace, request } = useStore();
   const { open } = useNav();
   const menu = useMenu();
@@ -321,8 +328,10 @@ function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean
         {...dragViewProps(target)}
       >
         <StatusMark status={run.status} />
-        <span className="chat-item-title">{run.title}</span>
-        <span className="chat-item-place">{runPlace(run, workspace)}</span>
+        <span className="chat-item-text">
+          <span className="chat-item-title">{run.title}</span>
+          <span className="chat-item-meta">{meta}</span>
+        </span>
         {unseen && <span className="unseen-dot" title={t("New since you last looked")} />}
       </button>
       <RowButtons view={target} entries={entries} />
@@ -331,10 +340,56 @@ function RunListItem({ run, active, unseen }: { run: RunSummary; active: boolean
   );
 }
 
+/** Which conversations the list shows: those started here, or those imported from one source. */
+type ListTab = "here" | NonNullable<ChatSummary["imported"]>["source"];
+const LIST_TABS: readonly ListTab[] = ["here", "claude-code", "claude"];
+const LIST_TAB_KEY = "cockpit.recents.tab";
+/** A Claude Code session written to this recently counts as going on now. */
+const LIVE_MS = 2 * 60_000;
+
+function tabOf(session: Session): ListTab {
+  return session.kind === "chat" && session.item.imported ? session.item.imported.source : "here";
+}
+
+/** A tab's name: cockpit's own, or the product a chat was imported from. Product names stay as they are. */
+function tabLabel(tab: ListTab): string {
+  return tab === "here" ? "cockpit" : tab === "claude-code" ? "Claude Code" : "Claude";
+}
+
+/** Whether a Claude Code session is being written right now (followed live, ADR 0029 §4). */
+function isLive(session: Session, now: number): boolean {
+  return (
+    session.kind === "chat" &&
+    session.item.imported?.source === "claude-code" &&
+    now - Date.parse(session.item.updatedAt) < LIVE_MS
+  );
+}
+
+/** When a row last moved: the time today, the day before that. */
+function rowTime(iso: string, now: Date): string {
+  const at = new Date(iso);
+  const today = at.toDateString() === now.toDateString();
+  return today
+    ? at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })
+    : at.toLocaleDateString(locale(), {
+        day: "numeric",
+        month: "short",
+        ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+      });
+}
+
+/** The last part of a folder, for a row's second line: `~/GitHub/cockpit` reads as `cockpit`. */
+function folderName(path: string, home: string | undefined): string {
+  const label = folderLabel(path, home);
+  if (label === "~") return "~";
+  return label.split(/[\\/]/).filter(Boolean).at(-1) ?? label;
+}
+
 /**
- * Every conversation in one list, newest activity first: chats and agent runs side by side, the way
- * herdr lists its agents. A run waiting for an answer keeps its amber mark; anything that moved while
- * it was not on screen gets a dot until it is looked at (herdr's "done" before "idle").
+ * The conversations, newest activity first, in tabs: those started here (chats and agent runs side by side,
+ * the way herdr lists its agents) and those imported from Claude Code or Claude, so dozens of imported
+ * sessions never bury the work of the day. A run waiting for an answer is pinned on top with its amber mark;
+ * anything that moved while it was not on screen gets a dot until it is looked at.
  */
 export function ConversationList({
   visibleIds,
@@ -355,7 +410,24 @@ export function ConversationList({
   /** Messages of imported chats the filter found (ADR 0025): with some, the list is not "nothing". */
   const [importedHits, setImportedHits] = useState(0);
   const [scope, setScope] = useScope("conversations");
+  const [chosenTab, setChosenTab] = useState<ListTab>(() => {
+    try {
+      const saved = localStorage.getItem(LIST_TAB_KEY);
+      return LIST_TABS.find((tab) => tab === saved) ?? "here";
+    } catch {
+      return "here";
+    }
+  });
+  const chooseTab = (tab: ListTab) => {
+    setChosenTab(tab);
+    try {
+      localStorage.setItem(LIST_TAB_KEY, tab);
+    } catch {
+      // Not kept; the tab stays chosen until the window closes.
+    }
+  };
   const me = workspace?.team.me.userId;
+  const home = workspace?.homeDir;
 
   const sessions = useMemo(
     () =>
@@ -381,13 +453,26 @@ export function ConversationList({
 
   const now = new Date();
   const needle = query.trim().toLocaleLowerCase();
+  const placeOf = (session: Session) =>
+    session.kind === "run" ? runPlace(session.item, workspace) : folderName(session.item.cwd, home);
+  const found = needle
+    ? sessions.filter((session) =>
+        `${session.item.title} ${placeOf(session)}`.toLocaleLowerCase().includes(needle),
+      )
+    : sessions;
+  // A tab shows while it holds something; cockpit's own is always there.
+  const tabs = LIST_TABS.filter((tab) => tab === "here" || sessions.some((s) => tabOf(s) === tab));
+  const tab = tabs.includes(chosenTab) ? chosenTab : "here";
+  const counts = new Map(tabs.map((each) => [each, found.filter((s) => tabOf(s) === each).length]));
+  const waitingCount = sessions.filter((s) => s.kind === "run" && needsYou(s.item)).length;
+  const liveTabs = new Set(sessions.filter((s) => isLive(s, now.getTime())).map(tabOf));
+
   // Runs waiting on an approval or an answer are pinned on top, with their count: what used to be the
   // badge on Runs. The rest is grouped by day.
   const waiting: Session[] = [];
   const groups = new Map<string, Session[]>();
-  for (const session of sessions) {
-    const place = session.kind === "run" ? runPlace(session.item, workspace) : "";
-    if (needle && !`${session.item.title} ${place}`.toLocaleLowerCase().includes(needle)) continue;
+  for (const session of found) {
+    if (tabOf(session) !== tab) continue;
     if (session.kind === "run" && needsYou(session.item)) {
       waiting.push(session);
       continue;
@@ -399,6 +484,7 @@ export function ConversationList({
     ...(waiting.length > 0 ? [{ label: t("Waiting for you"), items: waiting, waiting: true as const }] : []),
     ...[...groups].map(([label, items]) => ({ label, items })),
   ];
+  const inTab = sessions.some((s) => tabOf(s) === tab);
 
   return (
     <div className="conversation-list">
@@ -410,12 +496,46 @@ export function ConversationList({
         aria-label={t("Search conversations")}
         onChange={(event) => setQuery(event.target.value)}
       />
+      {tabs.length > 1 && (
+        <div className="list-tabs" role="tablist" aria-label={t("Conversations")}>
+          {tabs.map((each) => (
+            <button
+              key={each}
+              type="button"
+              role="tab"
+              className="list-tab"
+              aria-selected={each === tab}
+              title={
+                each === "claude-code"
+                  ? t("Imported from Claude Code")
+                  : each === "claude"
+                    ? t("Imported from Claude")
+                    : undefined
+              }
+              onClick={() => chooseTab(each)}
+            >
+              {liveTabs.has(each) && <span className="live-dot" title={t("Live")} />}
+              <span className="list-tab-name">{tabLabel(each)}</span>
+              {each === "here" && waitingCount > 0 ? (
+                <span
+                  className="nav-badge"
+                  title={t("{count} waiting for an approval or an answer", { count: waitingCount })}
+                >
+                  {waitingCount}
+                </span>
+              ) : (
+                <span className="list-tab-count">{counts.get(each) ?? 0}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
       <ScopeFilter workspace={workspace} scope={scope} onChange={setScope} />
-      <div className="chat-groups">
-        {sessions.length === 0 && (
+      <div className="chat-groups" role={tabs.length > 1 ? "tabpanel" : undefined}>
+        {!inTab && (
           <p className="muted chat-list-empty">{t("Your chats and agent runs will appear here.")}</p>
         )}
-        {sessions.length > 0 && sections.length === 0 && importedHits === 0 && (
+        {inTab && sections.length === 0 && importedHits === 0 && (
           <p className="muted chat-list-empty">{t("Nothing matches.")}</p>
         )}
         {sections.map(({ label, items, waiting: pinned }) => (
@@ -431,11 +551,18 @@ export function ConversationList({
                 </span>
               )}
             </h2>
-            {items.map((session) =>
-              session.kind === "chat" ? (
+            {items.map((session) => {
+              const live = isLive(session, now.getTime());
+              // The home folder says nothing a row needs: then only the time.
+              const place = placeOf(session);
+              const when = live ? t("Live") : rowTime(session.item.updatedAt, now);
+              const meta = place === "~" ? when : `${place} · ${when}`;
+              return session.kind === "chat" ? (
                 <ChatListItem
                   key={session.item.id}
                   chat={session.item}
+                  meta={meta}
+                  live={live}
                   active={session.item.id === activeId}
                   unseen={isUnseen(session)}
                   renaming={session.item.id === renamingId}
@@ -445,11 +572,12 @@ export function ConversationList({
                 <RunListItem
                   key={session.item.id}
                   run={session.item}
+                  meta={meta}
                   active={session.item.id === activeId}
                   unseen={isUnseen(session)}
                 />
-              ),
-            )}
+              );
+            })}
           </section>
         ))}
         <ImportedHits query={needle} onFound={setImportedHits} />

@@ -1710,17 +1710,6 @@ h1 {
   white-space: nowrap;
 }
 
-/* Where a run works, after its title; the title gives way first. */
-.chat-item-place {
-  flex: none;
-  max-width: 40%;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--fs-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Activity you have not looked at yet (herdr's "done"); the signal hue, like other live data. */
 .unseen-dot {
   flex: none;
@@ -11477,17 +11466,6 @@ select option {
 
 /* --- Conversations imported from Claude (ADR 0025) -------------------------------------------------- */
 
-/* The small "Claude" tag after an imported chat's title in the list. */
-.chat-item-tag {
-  flex: none;
-  padding: 0 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  color: var(--muted);
-  font-size: calc(10.5px * var(--text-scale));
-  line-height: 1.5;
-}
-
 /* The line on top of an imported chat. */
 .chat-imported {
   margin-bottom: 16px;
@@ -12262,4 +12240,288 @@ select option {
 .preview-pins-foot .button svg {
   margin-right: 4px;
   vertical-align: -3px;
+}
+
+/* --- Sidebar: an icon rail for the pages, a panel for the conversations ------------------------------ */
+
+.shell {
+  --sidebar-panel-width: 272px;
+}
+
+/* Rail and panel side by side. Tooltips of the rail may reach over the panel and the workspace. */
+.shell[data-sidebar] .sidebar,
+.shell[data-sidebar] .sidebar[data-open="true"] {
+  position: relative;
+  z-index: 5;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+@media (min-width: 861px) {
+  .shell[data-sidebar="open"] {
+    grid-template-columns: calc(var(--rail-width) + var(--sidebar-panel-width)) minmax(0, 1fr);
+  }
+
+  /* Collapsed: the rail alone, with New chat on it since the panel's button is gone. */
+  .shell[data-sidebar="closed"] .sidebar-panel {
+    display: none;
+  }
+}
+
+.shell[data-sidebar="open"] .rail-new {
+  display: none;
+}
+
+.sidebar-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: var(--rail-width);
+  min-height: 0;
+  padding: 10px 0 8px;
+}
+
+.sidebar-rail > .icon-button,
+.sidebar-rail .nav-item {
+  position: relative;
+  flex: none;
+  justify-content: center;
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
+}
+
+.sidebar-rail > .rail-toggle {
+  margin-bottom: 4px;
+}
+
+/* The pages scroll on their own when the window is short; the profile stays at the bottom. */
+.sidebar-rail .sidebar-pages {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 0;
+  padding: 6px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.sidebar-rail .nav-group {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+}
+
+.sidebar-rail .sidebar-label {
+  display: none;
+}
+
+/* A page's count on the rail is a dot; the tooltip says the rest. */
+.sidebar-rail .nav-badge {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  min-width: 8px;
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--clay);
+  font-size: 0;
+}
+
+.rail-rule {
+  display: block;
+  flex: none;
+  width: 22px;
+  height: 1px;
+  margin: 7px 0;
+  border: 0;
+  background: var(--border);
+}
+
+/* Automation's fold: a short line with a chevron, the line's tooltip naming the group. */
+.rail-rule-toggle {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 18px;
+  margin: 4px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.rail-rule-toggle:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.sidebar-rail .profile-button {
+  flex: none;
+  margin-top: 6px;
+  padding: 5px;
+}
+
+.sidebar-rail .profile-text,
+.sidebar-rail .profile-button > svg {
+  display: none;
+}
+
+.sidebar-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 8px 8px 2px;
+}
+
+.sidebar-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 8px;
+}
+
+.sidebar-panel .new-button {
+  flex: none;
+}
+
+.sidebar-panel .conversation-list {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* The list's tabs: cockpit's own conversations, and each source they were imported from. */
+.list-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.list-tab {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.list-tab:hover {
+  color: var(--text);
+}
+
+.list-tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+}
+
+.list-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-tab-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+.list-tab .nav-badge {
+  margin: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: calc(11px * var(--text-scale));
+  line-height: 18px;
+}
+
+/* A Claude Code session being written right now. */
+.live-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--signal);
+  animation: live-pulse 1.8s ease-out infinite;
+}
+
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--signal) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+  }
+}
+
+/* Two lines a row: the title, then where it works and when it last moved. */
+.chat-item-main {
+  height: auto;
+  min-height: var(--nav-row);
+  padding: 6px 8px;
+}
+
+.chat-item-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.chat-item-title {
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.chat-item-meta {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(11.5px * var(--text-scale));
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
