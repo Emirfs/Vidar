@@ -23,6 +23,7 @@ import { advise } from "./advisor.ts";
 import { AGENT_RULES, type AgentAccess, agentTools } from "./agents.ts";
 import { artifactTool } from "./artifacts.ts";
 import { BOT_RULES, type BotAccess, botTools } from "./bots.ts";
+import { contextBreakdown } from "./breakdown.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import {
   COMPACT_AT,
@@ -574,6 +575,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         cacheWriteTokens: usage.cacheWrite,
         costUsd: usage.cost.total,
         costIsEstimate: answering?.kind === "oauth",
+        // Only the main agent's system prompt carries the notes (`showNotes`).
+        breakdown: contextBreakdown(
+          context,
+          agent === main && notebookText !== "" ? notesSection(notebookText).join("\n").length + 1 : 0,
+        ),
       });
     }
     if (message.stopReason === "error") {
