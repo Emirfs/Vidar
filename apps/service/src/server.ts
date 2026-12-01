@@ -21,6 +21,7 @@ import {
   PROTOCOL_VERSION,
   type Preferences,
   parseFrame,
+  type RunEvent,
   type ServiceMessage,
   type ServiceStatus,
   type WorkspaceState,
@@ -38,6 +39,7 @@ import { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
 import { DeviceAgents } from "./device-agents.ts";
 import { Devices } from "./devices.ts";
+import { Distiller } from "./distill.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
 import { EngineeringManager } from "./engineering.ts";
 import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp-devices.ts";
@@ -243,6 +245,8 @@ export function startService({
    * follows every change. Not the sourced memory entries of `memory_items` (memory_list, recall).
    */
   const memories = new Memories(db, () => publishState());
+  /** Set once chats, runs and bots exist; status changes before that need no distillation. */
+  let distiller: Distiller | undefined;
 
   /**
    * The workspace as `actor` may see it (ADR 0015). The owner sees everything; members and viewers see
@@ -431,7 +435,10 @@ export function startService({
         tasks.runEvent(runId, stored.event);
         inbox.runEvent(runId, stored.event);
         agents.event("run", runId, stored.event);
-        if (stored.event.kind === "status") agents.status("run", runId, stored.event.status);
+        if (stored.event.kind === "status") {
+          agents.status("run", runId, stored.event.status);
+          distiller?.status(`run:${runId}`, stored.event.status);
+        }
         // A run the main service forwarded to this computer reports back to it.
         worker.runEvent(runId, stored.event);
       },
@@ -548,6 +555,7 @@ export function startService({
         deviceAgents.chatStatus(chatId, chatStatus);
         bots.chatStatus(chatId, chatStatus);
         agents.status("chat", chatId, chatStatus);
+        distiller?.status(`chat:${chatId}`, chatStatus);
       },
       changed: publishState,
     },
@@ -708,6 +716,58 @@ export function startService({
     fieldOps.cardSaved(task, before);
     bots.cardChanged(task, before);
   };
+
+  /** Session-end distillation (ADR 0028, M2): quiet chats and runs become memory cards. */
+  const runText = (event: RunEvent): string | undefined =>
+    event.kind === "message"
+      ? `### ${event.role === "user" ? "User" : "Assistant"}\n${event.text}`
+      : undefined;
+  distiller = new Distiller(db, llm, memories, (ref) => {
+    const [kind, id = ""] = ref.split(":", 2) as [string, string];
+    if (kind === "chat") {
+      const row = db.getChat(id);
+      // A bot's or a device's chat keeps its own notebook and lessons; it does not fill the user's memory.
+      if (!row || bots.botOfChat(id) || (espDevices.count > 0 && espDevices.deviceOfChat(id)))
+        return undefined;
+      return {
+        ref,
+        ownerUserId: row.ownerUserId,
+        model: row.model,
+        ...(row.accountId ? { accountId: row.accountId } : {}),
+        read: (afterSeq) => {
+          const messages = db.listChatMessages(id).filter((m) => m.seq > afterSeq);
+          return {
+            lines: messages.flatMap((m) =>
+              m.role === "user" || m.role === "assistant"
+                ? [`### ${m.role === "user" ? "User" : "Assistant"}\n${m.text}`]
+                : [],
+            ),
+            lastSeq: messages.at(-1)?.seq ?? afterSeq,
+          };
+        },
+      };
+    }
+    if (kind === "run") {
+      const row = db.getRun(id);
+      const owner = runs.ownerOf(id);
+      if (!row || owner === undefined || row.engine !== "cockpit" || row.machineId !== undefined)
+        return undefined;
+      return {
+        ref,
+        ownerUserId: owner,
+        model: row.requestedModel ?? row.model ?? "",
+        ...(row.accountId ? { accountId: row.accountId } : {}),
+        read: (afterSeq) => {
+          const events = db.listEvents(id).filter((stored) => stored.seq > afterSeq);
+          return {
+            lines: events.flatMap((stored) => runText(stored.event) ?? []),
+            lastSeq: events.at(-1)?.seq ?? afterSeq,
+          };
+        },
+      };
+    }
+    return undefined;
+  });
 
   /** The field (ADR 0022, phase 2): box history, sites, identity cards, maintenance and incidents. */
   const field: FieldManager = new FieldManager({
@@ -1941,6 +2001,7 @@ export function startService({
     },
     stop: async () => {
       memorySelector.stop();
+      distiller?.stop();
       consultations.stop();
       logins.cancelAll();
       gitOperations.cancelAll();
