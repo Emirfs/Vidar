@@ -66,6 +66,7 @@ import { askTool, type Question } from "./questions.ts";
 import { rewindTool, rewoundMessages } from "./rewind.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
 import { createTodo, renderTodo } from "./todo.ts";
+import { groupsUsed, LOAD_TOOLS, loadToolsTool, type ToolGroup, type ToolGroupName } from "./tool-groups.ts";
 import { type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
@@ -85,6 +86,7 @@ const SEQUENTIAL_READS: Record<string, true> = {
   cd: true,
   task: true,
   memory: true,
+  load_tools: true,
 };
 /** The result of a call the model planned before the user steered: it is not run. */
 export const SKIPPED_BY_STEER = "Skipped: the user sent a message.";
@@ -92,6 +94,15 @@ const EVENT_OUTPUT_CHARS = 4096;
 /** How much of one call's thinking a `thinking` event keeps. */
 const THINKING_CHARS = 16_000;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
+
+function group(
+  name: ToolGroupName,
+  summary: string,
+  tools: readonly HarnessTool[],
+  rules: readonly string[],
+): ToolGroup {
+  return { name, summary, tools, rules };
+}
 
 /** How a session of the loop starts: as a run of the `cockpit` engine, or as a chat. */
 export interface AgentStart {
@@ -132,6 +143,11 @@ export interface AgentStart {
   controls?: TurnControls;
   /** The agent's context notes as last stored (`notesFrom`): shown again with its next message. */
   notes?: string;
+  /**
+   * Tool groups loaded from the start (ADR 0028); the session's other groups wait for `load_tools`.
+   * Undefined loads every group, as before.
+   */
+  toolGroups?: readonly ToolGroupName[];
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
   turns?: number;
 }
@@ -276,6 +292,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   if (notebookText !== "") notices.push(notesSection(notebookText).join("\n").trim());
   /** A report from the `rewind` tool, applied once the model message's calls are done. */
   let rewindReport: string | undefined;
+  /** Loads the group a called tool belongs to when it is not loaded yet; set once the groups exist. */
+  let loadGroupOf: (toolName: string) => void = () => {};
   /** The advisor's failure was reported this turn already. */
   let advisorFailed = false;
   const startedAt = new Date();
@@ -770,6 +788,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         if (steerable && deliverSteering(agent)) continue;
         return text;
       }
+      // A call to a tool of a group not loaded yet loads that group first, as load_tools would.
+      if (agent.name === undefined)
+        for (const call of toolCalls)
+          if (!agent.tools.some((tool) => tool.definition.name === call.name)) loadGroupOf(call.name);
       const blockers = await consultAdvisor(agent, toolCalls);
       if (halted()) return undefined;
       for (let index = 0; index < toolCalls.length; ) {
@@ -840,7 +862,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const allowed = (tools: readonly HarnessTool[]): readonly HarnessTool[] => {
     const names = controls?.profile?.tools;
     if (names === undefined) return tools;
-    return tools.filter((tool) => tool.definition.name === "ask" || names.includes(tool.definition.name));
+    const always = (name: string): boolean => name === "ask" || name === LOAD_TOOLS;
+    return tools.filter((tool) => always(tool.definition.name) || names.includes(tool.definition.name));
   };
 
   const runHelper = async (task: HelperTask, write: boolean, batchId: string): Promise<string> => {
@@ -884,18 +907,70 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 
   const todo = createTodo((items) => emit({ kind: "todo", items: [...items] }));
   const consulting = session.mode === "consult";
-  /** Every tool of the main agent; a turn's profile may narrow them (`allowed`). */
-  const mainTools: readonly HarnessTool[] = consulting
+  /** Tool groups the session may use besides its core tools (ADR 0028), in a fixed order. */
+  const groups: readonly ToolGroup[] = consulting
+    ? []
+    : [
+        ...(session.devices
+          ? [
+              group(
+                "devices",
+                "the user's ESP field boxes: status, commands, Wi-Fi, arm, camera, firmware, notebooks",
+                deviceTools(session.devices),
+                DEVICE_RULES,
+              ),
+            ]
+          : []),
+        ...(session.peers
+          ? [
+              group(
+                "peers",
+                "ask the agents of the user's other joined computers",
+                peerTools(session.peers),
+                [],
+              ),
+            ]
+          : []),
+        ...(session.jira
+          ? [group("jira", "the user's Jira issues", jiraTools(session.jira), JIRA_RULES)]
+          : []),
+        ...(session.agents
+          ? [
+              group(
+                "agents",
+                "the user's other agents, device agents and bots",
+                agentTools(session.agents),
+                AGENT_RULES,
+              ),
+            ]
+          : []),
+        ...(session.bot
+          ? [group("bot", "this bot's cards, lessons, recipes and goal", botTools(session.bot), BOT_RULES)]
+          : []),
+        ...(session.field
+          ? [
+              group(
+                "field",
+                "sites, boxes, incidents, maintenance, work orders, stock, reports",
+                fieldTools(session.field),
+                FIELD_RULES,
+              ),
+            ]
+          : []),
+      ];
+  /** The groups loaded: all without `toolGroups`; else those it names, those the history used, and loaded ones. */
+  const loaded = new Set<ToolGroupName>(
+    session.toolGroups === undefined
+      ? groups.map(({ name }) => name)
+      : [...session.toolGroups, ...groupsUsed(session.history ?? [], groups)],
+  );
+  const onDemand = groups.some(({ name }) => !loaded.has(name));
+  /** Every core tool of the main agent; loaded groups join them (`mainTools`), a profile may narrow them. */
+  const coreTools: readonly HarnessTool[] = consulting
     ? // An answering session gets read/search tools only: never a consult tool, so it cannot ask in turn.
       TOOLS.filter((tool) => CONSULT_TOOLS.includes(tool.definition.name))
     : [
         ...TOOLS,
-        ...(session.devices ? deviceTools(session.devices) : []),
-        ...(session.peers ? peerTools(session.peers) : []),
-        ...(session.jira ? jiraTools(session.jira) : []),
-        ...(session.agents ? agentTools(session.agents) : []),
-        ...(session.bot ? botTools(session.bot) : []),
-        ...(session.field ? fieldTools(session.field) : []),
         todo.tool,
         artifactTool(emit),
         cdTool({
@@ -915,11 +990,44 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           rewindReport = report;
         }),
         ...(session.memory ? [memoryTool(session.memory)] : []),
+        ...(onDemand ? [loadToolsTool(groups, (name) => loadGroup(name))] : []),
       ];
+  /** Adds a group for the rest of the session; false when it was loaded already. */
+  function loadGroup(name: ToolGroupName): boolean {
+    if (loaded.has(name)) return false;
+    loaded.add(name);
+    if (lastTurn !== undefined) applyTools(...lastTurn);
+    return true;
+  }
+  loadGroupOf = (toolName) => {
+    const owner = groups.find((entry) => entry.tools.some((tool) => tool.definition.name === toolName));
+    if (owner !== undefined) loadGroup(owner.name);
+  };
+  const mainTools = (): readonly HarnessTool[] => [
+    ...coreTools,
+    ...groups.flatMap((entry) => (loaded.has(entry.name) ? entry.tools : [])),
+  ];
   const main: Agent = {
     system: "",
     messages: [...(session.history ?? [])],
-    tools: mainTools,
+    tools: mainTools(),
+  };
+  /** The turn's prompt context and profile, so a group loaded mid-turn rebuilds tools and prompt alike. */
+  let lastTurn: [PromptContext, AgentProfile | undefined] | undefined;
+
+  /** The main agent's tools and system prompt for its loaded groups and the turn's profile. */
+  const applyTools = (context: PromptContext, profile: AgentProfile | undefined): void => {
+    lastTurn = [context, profile];
+    main.tools = allowed(mainTools());
+    const tools = main.tools.map((tool) => tool.definition.name);
+    main.system = [
+      consulting
+        ? consultPrompt(cwd, startedAt, context)
+        : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
+      ...groups.flatMap((entry) => (loaded.has(entry.name) ? entry.rules : [])),
+      ...(session.context ? ["", session.context] : []),
+      ...profileSection(profile),
+    ].join("\n");
   };
 
   /** Applies the turn's controls: its profile's model, tools and instructions. */
@@ -929,20 +1037,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     prewalked = false;
     advisorFailed = false;
     rewindReport = undefined;
-    main.tools = allowed(mainTools);
-    const tools = main.tools.map((tool) => tool.definition.name);
-    main.system = [
-      consulting
-        ? consultPrompt(cwd, startedAt, context)
-        : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
-      ...(session.devices ? DEVICE_RULES : []),
-      ...(session.jira ? JIRA_RULES : []),
-      ...(session.agents ? AGENT_RULES : []),
-      ...(session.bot ? BOT_RULES : []),
-      ...(session.field ? FIELD_RULES : []),
-      ...(session.context ? ["", session.context] : []),
-      ...profileSection(profile),
-    ].join("\n");
+    applyTools(context, profile);
   };
 
   /** Ends a turn: when it changed files, its checkpoint goes out so the user can undo them. */

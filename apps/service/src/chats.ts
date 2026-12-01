@@ -51,7 +51,7 @@ export interface ChatListener {
  */
 export type ChatExtras = Pick<
   ChatStart,
-  "devices" | "peers" | "jira" | "context" | "memory" | "agents" | "bot" | "field"
+  "devices" | "peers" | "jira" | "context" | "memory" | "agents" | "bot" | "field" | "toolGroups"
 >;
 
 /**
@@ -540,6 +540,7 @@ export class ChatManager {
         ...(extras.agents ? { agents: extras.agents } : {}),
         ...(extras.bot ? { bot: extras.bot } : {}),
         ...(extras.field ? { field: extras.field } : {}),
+        ...(extras.toolGroups ? { toolGroups: extras.toolGroups } : {}),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {

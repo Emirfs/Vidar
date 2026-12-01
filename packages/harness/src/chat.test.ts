@@ -658,3 +658,36 @@ test("a profile sets the turn's tools, instructions and model for that turn only
   expect(second?.context.tools?.map((tool) => tool.name)).toContain("notes");
   expect(second?.context.systemPrompt).not.toContain("Agent profile");
 });
+
+test("tool groups wait for load_tools, which adds their schemas and rules for the rest of the chat", async () => {
+  const jira: JiraAccess = {
+    linkedKey: () => undefined,
+    inScope: () => true,
+    issue: async () => {
+      throw new Error("not used");
+    },
+    comment: async () => "",
+  };
+  const first = openChat(
+    [scriptedAnswer(toolCallBlock("load_tools", { group: "jira" }, { id: "l1" })), scriptedAnswer("Loaded.")],
+    [],
+    { jira, toolGroups: [] },
+  );
+  first.handle.send("Look at my issues");
+  await first.store.idle(2);
+  const [before, after] = first.requests;
+  const names = (request: typeof before) => request?.context.tools?.map((tool) => tool.name) ?? [];
+  expect(names(before)).toContain("load_tools");
+  expect(names(before)).not.toContain("jira_issue");
+  expect(before?.context.tools?.find((tool) => tool.name === "load_tools")?.description).toContain(
+    "jira_issue",
+  );
+  expect(names(after)).toContain("jira_issue");
+  await first.handle.stop();
+
+  // A restored chat that used the group has it from its first call.
+  const second = openChat([scriptedAnswer("Still here.")], first.store.history, { jira, toolGroups: [] });
+  second.handle.send("Again");
+  await second.store.idle(2);
+  expect(names(second.requests[0])).toContain("jira_comment");
+});

@@ -12,6 +12,7 @@ import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
 import type { FieldAccess } from "./field.ts";
 import type { JiraAccess } from "./jira.ts";
+import type { ToolGroupName } from "./tool-groups.ts";
 import type { MemoryAccess } from "./turn.ts";
 
 export interface ChatStart {
@@ -41,6 +42,8 @@ export interface ChatStart {
   bot?: BotAccess;
   /** Sites, boxes, their history, incidents and maintenance, for the field tools; owner only. */
   field?: FieldAccess;
+  /** Tool groups loaded from the start; the others wait for `load_tools` (ADR 0028). All when not given. */
+  toolGroups?: readonly ToolGroupName[];
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
@@ -63,6 +66,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.agents ? { agents: chat.agents } : {}),
       ...(chat.bot ? { bot: chat.bot } : {}),
       ...(chat.field ? { field: chat.field } : {}),
+      ...(chat.toolGroups ? { toolGroups: chat.toolGroups } : {}),
       ...(notes === undefined ? {} : { notes }),
     },
     sink,
