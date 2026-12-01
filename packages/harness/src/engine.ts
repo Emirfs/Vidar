@@ -63,6 +63,7 @@ import {
   systemPrompt,
 } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
+import { RereadGuard } from "./reread.ts";
 import { rewindTool, rewoundMessages } from "./rewind.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
 import { createTodo, renderTodo } from "./todo.ts";
@@ -211,6 +212,8 @@ interface Agent {
   tools: readonly HarnessTool[];
   /** Prompt tokens of the last call when they passed the compaction threshold; the next call compacts first. */
   compactFrom?: number;
+  /** What its reads returned while still in its context (`RereadGuard`). */
+  reads: RereadGuard;
 }
 
 /** A user message waiting for the loop; `id` goes to `sink.delivered` when it reaches the model. */
@@ -458,11 +461,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ok: outcome.ok,
       output: truncate(outcome.output, EVENT_OUTPUT_CHARS),
     });
+    // The same read returning the same text again points at the earlier result (ADR 0028).
+    const repeated = outcome.ok
+      ? agent.reads.check(call.name, call.arguments, cwd, outcome.output, call.id)
+      : undefined;
     return {
       role: "toolResult",
       toolCallId: call.id,
       toolName: call.name,
-      content: [{ type: "text", text: outcome.output }],
+      content: [{ type: "text", text: repeated ?? outcome.output }],
       isError: !outcome.ok,
       timestamp: Date.now(),
     };
@@ -655,6 +662,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const plan = agent.name === undefined && todo.items().length > 0 ? renderTodo(todo.items()) : undefined;
     const notes = agent.name === undefined && notebookText !== "" ? notebookText : undefined;
     agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan, notes);
+    agent.reads.reset();
     if (agent.name === undefined) sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
     emit({
       kind: "compacted",
@@ -833,6 +841,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const rewound = kept === undefined ? undefined : rewoundMessages(agent.messages, kept);
       if (rewound !== undefined) {
         agent.messages = rewound.messages;
+        agent.reads.reset();
         // The exploration that filled the context is gone; a compaction it called for is not needed.
         agent.compactFrom = undefined;
         sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
@@ -876,6 +885,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       );
     const context = await prepare();
     const helper: Agent = {
+      reads: new RereadGuard(),
       name: task.name,
       batchId,
       system: helperPrompt(
@@ -1008,6 +1018,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     ...groups.flatMap((entry) => (loaded.has(entry.name) ? entry.tools : [])),
   ];
   const main: Agent = {
+    reads: new RereadGuard(),
     system: "",
     messages: [...(session.history ?? [])],
     tools: mainTools(),
@@ -1213,6 +1224,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const removed = main.messages.length;
       const tokens = lastPromptTokens ?? estimateConversationTokens(main.messages);
       main.messages = [];
+      main.reads.reset();
       main.compactFrom = undefined;
       lastPromptTokens = undefined;
       notices.length = 0;
