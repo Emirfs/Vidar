@@ -442,6 +442,12 @@ export class SerialHub {
         } catch {
           continue;
         }
+        // What the board prints while it boots belongs to the device found: kept and added once it is known.
+        const decoder = new TextDecoder();
+        let printed = "";
+        link.onData((bytes) => {
+          printed = `${printed}${decoder.decode(bytes, { stream: true })}`.slice(-20_000);
+        });
         const deviceId = await new Promise<string | undefined>((resolve) => {
           const timer = setTimeout(() => resolve(undefined), this.deps.identifyWaitMs ?? IDENTIFY_WAIT_MS);
           this.#onlineWaiter = (id) => {
@@ -457,6 +463,13 @@ export class SerialHub {
         if (deviceId && this.deps.homes.pathOf(deviceId)) {
           this.deps.homes.setUsbPort(deviceId, candidate.port);
           this.#note(deviceId, `Found on ${candidate.port}: it came online after that port reset it.`);
+          const at = this.#iso();
+          const lines = printed
+            .split("\n")
+            .map(clean)
+            .filter(Boolean)
+            .map((text) => ({ at, text, kind: "rx" as const }));
+          if (lines.length > 0) this.#add(deviceId, lines);
           found.push({ deviceId, port: candidate.port });
         }
       }

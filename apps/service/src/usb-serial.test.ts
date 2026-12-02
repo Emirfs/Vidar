@@ -244,3 +244,21 @@ test("flashing closes the monitor, runs esptool, keeps a copy and reopens", asyn
   expect(hub.portOf("fa-1").open).toBe(true);
   expect(existsSync(image)).toBe(true);
 });
+
+test("what a board prints while identify boots it is kept for the device found", async () => {
+  onReset = (port) => {
+    const link = links.find((l) => l.port === port) as FakeLink;
+    link.print("ESP-ROM:esp32s3-20210327\r\nrst:0x15 (USB_UART_CHIP_RESET)\r\n");
+    setTimeout(
+      () =>
+        hub.deviceEvent(port === "COM8" ? "fa-1" : "fa-2", {
+          name: "online",
+          at: new Date().toISOString(),
+          data: {},
+        }),
+      10,
+    );
+  };
+  await hub.identify();
+  expect(hub.read("fa-1").map((l) => l.text)).toContain("rst:0x15 (USB_UART_CHIP_RESET)");
+});
