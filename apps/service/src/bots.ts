@@ -447,6 +447,7 @@ export class BotManager {
     paused?: boolean;
     leadId?: string | null;
     intervalMinutes?: number | null;
+    mailAccounts?: string[];
     goal?: string | null;
   }): void {
     const row = this.#require(params.botId);
@@ -473,6 +474,10 @@ export class BotManager {
     }
     if (params.intervalMinutes === null) delete bot.intervalMinutes;
     else if (params.intervalMinutes !== undefined) bot.intervalMinutes = params.intervalMinutes;
+    if (params.mailAccounts !== undefined) {
+      if (params.mailAccounts.length > 0) bot.mailAccounts = [...new Set(params.mailAccounts)];
+      else delete bot.mailAccounts;
+    }
     const newGoal = typeof params.goal === "string" && params.goal !== bot.goal;
     if (params.goal === null) {
       delete bot.goal;

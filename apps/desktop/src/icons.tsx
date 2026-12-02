@@ -368,6 +368,14 @@ export const JiraIcon = () => (
   </Icon>
 );
 
+/** An envelope: mail accounts. */
+export const MailIcon = () => (
+  <Icon>
+    <rect x="1.75" y="3.5" width="12.5" height="9" rx="1.5" />
+    <path d="M2.25 4.5L8 8.75l5.75-4.25" />
+  </Icon>
+);
+
 /** Vidar's own agent: a dial's needle in a circle, the mark without its frame. */
 /** A bot: a rounded head with an antenna and two eyes. */
 export const BotIcon = () => (

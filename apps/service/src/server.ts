@@ -82,6 +82,7 @@ import { JiraManager, type JiraManagerOptions } from "./jira.ts";
 import { Layouts } from "./layouts.ts";
 import type { Ledger } from "./ledger.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
+import { MailManager } from "./mail.ts";
 import { Memories } from "./memory.ts";
 import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
@@ -419,6 +420,7 @@ export function startService({
       jira: owner
         ? jira.view()
         : { state: "off", intervalMinutes: JIRA_DEFAULT_INTERVAL_MINUTES, projectFolders: {}, projects: [] },
+      mail: owner ? mail.view() : { accounts: [], google: {} },
       quickActions: quickActions.visibleTo(actor.userId),
       layoutTemplates: layouts.templates(actor.userId),
       layoutSnapshots: layouts.snapshots(actor.userId),
@@ -1201,10 +1203,20 @@ export function startService({
                 deviceAgents.context(bot.deviceId),
               ].join("\n")
             : bots.context(bot.id),
-          // Its job is the field: those groups from the start, the rest on demand (ADR 0028).
-          toolGroups: ["bot", "field", "devices", "agents"],
+          // Its job is the field: those groups from the start, the rest on demand (ADR 0028); a bot with mail
+          // accounts starts with the mail tools too (ADR 0033).
+          toolGroups: [
+            "bot",
+            "field",
+            "devices",
+            "agents",
+            ...(bot.mailAccounts?.length ? ["mail" as const] : []),
+          ],
           noHandover: true,
           ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
+          ...(bot.mailAccounts?.length
+            ? { mail: mail.access(() => bots.botOfChat(row.id)?.mailAccounts ?? []) }
+            : {}),
         };
       return {
         memory,
@@ -1220,6 +1232,7 @@ export function startService({
           ? { context: [espDevices.chatContext(device.id), deviceAgents.context(device.id)].join("\n") }
           : {}),
         ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
+        ...(mail.any("all") ? { mail: mail.access(() => "all") } : {}),
         // Core tools and the app itself (ADR 0031), plus a device chat's own groups; the agent loads others
         // when needed (ADR 0028).
         toolGroups: device ? ["devices", "field", "agents"] : ["vidar"],
@@ -1526,6 +1539,9 @@ export function startService({
     changed: publishState,
     ...(jiraOptions ? { options: jiraOptions } : {}),
   });
+
+  /** Mail accounts (ADR 0033): the owner's mailboxes, for the mail tools. */
+  const mail = new MailManager({ db, secrets, onChange: publishState });
 
   const scheduler = new Scheduler(
     db,
@@ -2691,6 +2707,11 @@ export function startService({
       case "bot_set": {
         const { type: _type, id: _id, ...params } = request;
         bots.set(params);
+        // Its tools are fixed while its agent lives: a changed set of mail accounts starts a new one at rest.
+        if (params.mailAccounts !== undefined) {
+          const chatId = bots.view(params.botId).chatId;
+          if (chatId) await chats.refreshTools(chatId);
+        }
         return undefined;
       }
       case "bot_remove":
@@ -2765,6 +2786,39 @@ export function startService({
         return undefined;
       case "jira_draft_comment":
         return jira.draftComment(request.taskId);
+      case "mail_client_set":
+        await mail.setGoogleClient(request.clientId, request.clientSecret);
+        return undefined;
+      case "mail_login": {
+        // A Gmail sign-in goes on like a model account's: events to this window only (ADR 0033).
+        const loginId = logins.start(
+          {
+            provider: "gmail",
+            label: request.label,
+            ...(request.accountId ? { accountId: request.accountId } : {}),
+          },
+          (id, event) => send(ws, { type: "login_event", loginId: id, event }),
+          (id, result) => {
+            ws.data.logins.delete(id);
+            send(ws, { type: "login_done", loginId: id, ...result });
+          },
+          (interaction) => mail.login(request.label, request.accountId, interaction),
+        );
+        ws.data.logins.add(loginId);
+        return loginId;
+      }
+      case "mail_imap_add": {
+        const { type: _type, id: _id, ...input } = request;
+        return mail.addImap(input);
+      }
+      case "mail_account_rename":
+        mail.rename(request.accountId, request.label);
+        return undefined;
+      case "mail_account_remove":
+        await mail.remove(request.accountId);
+        return undefined;
+      case "mail_account_test":
+        return { text: await mail.test(request.accountId) };
     }
   };
 
@@ -2948,6 +3002,7 @@ export function startService({
   engineering.start();
   reports.start();
   void jira.start();
+  void mail.start();
   statusWidget.start();
 
   return {
@@ -2968,6 +3023,7 @@ export function startService({
         ...(jira.connected && owner === OWNER_USER_ID
           ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
           : {}),
+        ...(owner === OWNER_USER_ID && mail.any("all") ? { mail: mail.access(() => "all") } : {}),
         // The owner's devices, as in the owner's chats: a run can add and work on boards too.
         ...(owner === OWNER_USER_ID
           ? {

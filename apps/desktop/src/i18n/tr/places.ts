@@ -98,6 +98,10 @@ export const PLACES: Readonly<Record<string, string>> = {
   "Jira issues as tasks": "Jira kayıtları görev olarak",
   "Connect Jira so its issues show on the Board as tasks, and moving a card moves the issue too.":
     "Jira'yı bağlayın; kayıtları Görev panosunda görev olarak görünsün, bir kartı taşıyınca kayıt da taşınsın.",
+  "Mail accounts": "Posta hesapları",
+  "Mailboxes your agents may use": "Ajanlarınızın kullanabileceği posta kutuları",
+  "Connect Gmail or any IMAP mailbox so agents can read, sort and draft replies. Each bot uses only the accounts you give it, and sending always asks you first.":
+    "Gmail'i ya da herhangi bir IMAP posta kutusunu bağlayın; ajanlar postaları okusun, sınıflandırsın ve yanıt taslağı yazsın. Her bot yalnızca ona verdiğiniz hesapları kullanır ve gönderme her zaman önce size sorar.",
   Projects: "Projeler",
   "Folders agents work in": "Ajanların çalıştığı klasörler",
   "The folders agents work in. Each project keeps its own settings, profiles and Git view.":

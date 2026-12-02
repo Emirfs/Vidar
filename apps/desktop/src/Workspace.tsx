@@ -42,6 +42,7 @@ import {
   InboxIcon,
   JiraIcon,
   KeyIcon,
+  MailIcon,
   NewTabIcon,
   NotebookIcon,
   OperationsIcon,
@@ -61,6 +62,7 @@ import {
 import { JiraPage } from "./JiraPage.tsx";
 import { IconButton, Keys } from "./keys.tsx";
 import { type DropEdge, leaves, type SplitPath } from "./layout.ts";
+import { MailPage } from "./MailPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { NotebookPage } from "./NotebookPage.tsx";
@@ -154,6 +156,8 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
       return { title: "Telegram & WhatsApp", icon: <GatewayIcon /> };
     case "jira":
       return { title: "Jira", icon: <JiraIcon /> };
+    case "mail":
+      return { title: "Mail accounts", icon: <MailIcon /> };
     case "board":
       return { title: "Board", icon: <BoardIcon /> };
     case "inbox":
@@ -288,6 +292,8 @@ function SettingsBody({ page }: { page: SettingsPage }) {
       <GatewaysPage />
     ) : page === "jira" ? (
       <JiraPage />
+    ) : page === "mail" ? (
+      <MailPage />
     ) : page === "schedules" ? (
       <SchedulesPage />
     ) : page === "projects" ? (
@@ -328,6 +334,7 @@ function PaneBody({
     case "accounts":
     case "gateways":
     case "jira":
+    case "mail":
     case "schedules":
     case "projects":
     case "spend":

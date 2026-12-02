@@ -56,6 +56,7 @@ export type ChatExtras = Pick<
   | "devices"
   | "peers"
   | "jira"
+  | "mail"
   | "context"
   | "memory"
   | "agents"
@@ -476,6 +477,17 @@ export class ChatManager {
     this.listener.changed();
   }
 
+  /**
+   * Lets an idle chat's agent go, so its next message starts one with the tools it gets now (a bot's mail
+   * accounts changed); the conversation is rebuilt from what is stored. A busy chat keeps its agent.
+   */
+  async refreshTools(chatId: string): Promise<void> {
+    const session = this.#sessions.get(chatId);
+    if (session === undefined || session.status !== "idle") return;
+    this.#sessions.delete(chatId);
+    await session.handle.stop();
+  }
+
   /** The chat list; with `userId`, only that user's chats. */
   summaries(userId?: string): ChatSummary[] {
     const links = this.#links();
@@ -621,6 +633,7 @@ export class ChatManager {
         ...(extras.devices ? { devices: extras.devices } : {}),
         ...(extras.peers ? { peers: extras.peers } : {}),
         ...(extras.jira ? { jira: extras.jira } : {}),
+        ...(extras.mail ? { mail: extras.mail } : {}),
         ...(extras.memory ? { memory: extras.memory } : {}),
         ...(extras.agents ? { agents: extras.agents } : {}),
         ...(extras.vidar ? { vidar: extras.vidar } : {}),

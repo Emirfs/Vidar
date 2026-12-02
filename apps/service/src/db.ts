@@ -25,6 +25,7 @@ import {
   type LedgerRow,
   type LedgerSource,
   MachineInfo,
+  MailAccountView,
   Maintenance,
   type MemoryDraft,
   MemoryEntry,
@@ -614,6 +615,13 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
       keep_warm_minutes: "INTEGER NOT NULL DEFAULT 0",
     })(db);
   },
+  // 48: mail accounts (ADR 0033): each mailbox's name, provider, address and servers as JSON; its token or
+  // password lives in the credential store under `mail:<id>`.
+  `CREATE TABLE IF NOT EXISTS mail_accounts (
+     id TEXT PRIMARY KEY,
+     account TEXT NOT NULL,
+     position INTEGER NOT NULL
+   ) WITHOUT ROWID;`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -1143,6 +1151,11 @@ export interface ServiceDatabase {
   /** False when the bot had no such lesson. */
   removeBotLesson(botId: string, lessonId: string): boolean;
   listBotSkillStats(botId: string): BotSkillStats[];
+  /** Mail accounts (ADR 0033) in the owner's order. */
+  listMailAccounts(): MailAccountView[];
+  /** Adds the account at the end, or replaces the one with its id where it is. */
+  saveMailAccount(account: MailAccountView): void;
+  removeMailAccount(id: string): boolean;
   /** Counts one use of a recipe, and one success when it worked. */
   countBotSkill(botId: string, name: string, worked: boolean): void;
   /** Every device agent's settings (ADR 0021). */
@@ -1818,6 +1831,15 @@ export function openDatabase(path: string): ServiceDatabase {
      ON CONFLICT(id) DO UPDATE SET bot = $bot, chat_id = $chatId, updated_at = $updatedAt`,
   );
   const removeBot = db.query("DELETE FROM bots WHERE id = ?");
+  const listMailAccounts = db.query<{ account: string }, []>(
+    "SELECT account FROM mail_accounts ORDER BY position, id",
+  );
+  const saveMailAccount = db.query(
+    `INSERT INTO mail_accounts (id, account, position)
+     VALUES ($id, $account, (SELECT COALESCE(MAX(position), -1) + 1 FROM mail_accounts))
+     ON CONFLICT(id) DO UPDATE SET account = $account`,
+  );
+  const removeMailAccount = db.query("DELETE FROM mail_accounts WHERE id = ?");
   const removeBotLessons = db.query("DELETE FROM bot_lessons WHERE bot_id = ?");
   const removeBotSkills = db.query("DELETE FROM bot_skills WHERE bot_id = ?");
   const listBotLessons = db.query<{ id: string; text: string; at: string }, [string]>(
@@ -2739,6 +2761,13 @@ export function openDatabase(path: string): ServiceDatabase {
     removeBotLesson: (botId, lessonId) => removeBotLesson.run(botId, lessonId).changes > 0,
     listBotSkillStats: (botId) => listBotSkills.all(botId),
     countBotSkill: (botId, name, worked) => countBotSkill.run({ botId, name, worked: worked ? 1 : 0 }),
+    listMailAccounts: () =>
+      listMailAccounts.all().flatMap(({ account }) => {
+        const parsed = MailAccountView.safeParse(JSON.parse(account));
+        return parsed.success ? [parsed.data] : [];
+      }),
+    saveMailAccount: (account) => saveMailAccount.run({ id: account.id, account: JSON.stringify(account) }),
+    removeMailAccount: (id) => removeMailAccount.run(id).changes > 0,
     listDeviceAgents: () =>
       listDeviceAgents.all().map(
         (r): DeviceAgentRow => ({

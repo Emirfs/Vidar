@@ -45,6 +45,8 @@ export const PaneView = z.discriminatedUnion("page", [
   }),
   /** Settings › Jira (ADR 0019); the owner's. */
   z.object({ page: z.literal("jira") }),
+  /** Settings › Mail accounts (ADR 0033); the owner's. */
+  z.object({ page: z.literal("mail") }),
   /** Settings › Workspace: quick actions, layouts, notifications, the status bar command. */
   z.object({ page: z.literal("workspace") }),
   z.object({ page: z.literal("task"), taskId: z.string() }),

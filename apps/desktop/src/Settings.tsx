@@ -14,6 +14,7 @@ import {
   GatewayIcon,
   JiraIcon,
   KeyIcon,
+  MailIcon,
   PullIcon,
   RemoteIcon,
   SpendIcon,
@@ -26,6 +27,7 @@ export type SettingsPage =
   | "accounts"
   | "gateways"
   | "jira"
+  | "mail"
   | "schedules"
   | "projects"
   | "spend"
@@ -115,6 +117,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: msg("Jira"),
     description: msg("Issues assigned to you, as tasks on the board"),
     icon: <JiraIcon />,
+    ownerOnly: true,
+  },
+  {
+    page: "mail",
+    group: "connections",
+    label: msg("Mail accounts"),
+    description: msg("Gmail and other mailboxes your agents may read and organise"),
+    icon: <MailIcon />,
     ownerOnly: true,
   },
   {

@@ -131,6 +131,7 @@ import {
 import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
+import { MAIL_REQUESTS, MailView } from "./mail.ts";
 import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryRoute } from "./memory.ts";
 import { Note, NoteSave, NoteSummary } from "./notes.ts";
 import { PoolPage } from "./pool.ts";
@@ -188,6 +189,7 @@ export * from "./jira.ts";
 export * from "./layout.ts";
 export * from "./ledger.ts";
 export * from "./machines.ts";
+export * from "./mail.ts";
 export * from "./memory.ts";
 export * from "./notes.ts";
 export * from "./pool.ts";
@@ -204,7 +206,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 66;
+export const PROTOCOL_VERSION = 67;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -545,6 +547,8 @@ export const BotSet = request("bot_set", {
   paused: z.boolean().optional(),
   leadId: z.string().nullable().optional(),
   intervalMinutes: z.number().int().min(1).max(1_440).nullable().optional(),
+  /** The mail accounts it may use (ADR 0033); an empty list takes the mail tools away. */
+  mailAccounts: z.array(z.string()).max(50).optional(),
   goal: z.string().trim().min(1).max(4_000).nullable().optional(),
 });
 /** Removes a bot; its chat, lessons and recipes stay readable in its folder, its cards lose it. */
@@ -878,6 +882,12 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("claude_code_import", IMPORT_REQUESTS.claude_code_import),
   request("claude_code_sync", IMPORT_REQUESTS.claude_code_sync),
   request("chat_search", IMPORT_REQUESTS.chat_search),
+  request("mail_client_set", MAIL_REQUESTS.mail_client_set),
+  request("mail_login", MAIL_REQUESTS.mail_login),
+  request("mail_imap_add", MAIL_REQUESTS.mail_imap_add),
+  request("mail_account_rename", MAIL_REQUESTS.mail_account_rename),
+  request("mail_account_remove", MAIL_REQUESTS.mail_account_remove),
+  request("mail_account_test", MAIL_REQUESTS.mail_account_test),
   request("note_list", {}),
   request("note_read", { noteId: z.string().min(1) }),
   request("note_save", NoteSave.shape),
@@ -1402,6 +1412,8 @@ export const WorkspaceState = z.object({
   devices: DevicesView,
   /** The Jira connection; the owner's only (others get `off`). */
   jira: JiraView,
+  /** Mail accounts (ADR 0033); the owner's only (others get none). */
+  mail: MailView,
   /** The caller's quick actions and those others shared. */
   quickActions: z.array(QuickAction),
   /** The caller's saved layouts and the service's snapshots of its last ones, newest first. */

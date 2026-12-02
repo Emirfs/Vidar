@@ -43,7 +43,7 @@ function sortProviders(providers: readonly ProviderView[]) {
 }
 
 /** Shows one login flow: the page to open, a code to enter, questions to answer, then the result. */
-function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void }) {
+export function LoginFlow({ loginId, onClose }: { loginId: string; onClose: () => void }) {
   const { logins, request } = useStore();
   const login = logins.get(loginId);
   const events = login?.events ?? [];

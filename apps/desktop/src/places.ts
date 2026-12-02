@@ -160,6 +160,13 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
       "Connect Jira so its issues show on the Board as tasks, and moving a card moves the issue too.",
     ),
   },
+  mail: {
+    label: msg("Mail accounts"),
+    hint: msg("Mailboxes your agents may use"),
+    about: msg(
+      "Connect Gmail or any IMAP mailbox so agents can read, sort and draft replies. Each bot uses only the accounts you give it, and sending always asks you first.",
+    ),
+  },
   projects: {
     label: msg("Projects"),
     hint: msg("Folders agents work in"),

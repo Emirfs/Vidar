@@ -22,6 +22,7 @@ export class LoginRelay {
    * Starts a login and returns its id; the flow continues in the background and ends with `done`.
    * Callbacks get the login id because the flow may emit before this method returns.
    * `emitTo` must reach only the starting client; if it disconnects, its logins are cancelled.
+   * `run` signs in something other than a model account (a mail account, ADR 0033) and resolves to its id.
    */
   start(
     params: { provider: string; label: string; accountId?: string },
@@ -30,6 +31,7 @@ export class LoginRelay {
       loginId: string,
       result: { ok: true; accountId: string } | { ok: false; error: string },
     ) => void,
+    run?: (interaction: LoginInteraction) => Promise<string>,
   ): string {
     const loginId = crypto.randomUUID();
     const emit = (event: LoginEvent) => emitTo(loginId, event);
@@ -82,9 +84,8 @@ export class LoginRelay {
       },
     };
 
-    this.llm
-      .login(params, interaction)
-      .then((account) => done({ ok: true, accountId: account.id }))
+    (run ? run(interaction) : this.llm.login(params, interaction).then((account) => account.id))
+      .then((accountId) => done({ ok: true, accountId }))
       .catch((error: unknown) =>
         done({
           ok: false,

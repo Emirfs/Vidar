@@ -313,6 +313,13 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   jira_move: "owner",
   jira_transition: "owner",
   jira_draft_comment: "owner",
+  // Mail accounts are the owner's mailboxes: their tokens and passwords (ADR 0033).
+  mail_client_set: "owner",
+  mail_login: "owner",
+  mail_imap_add: "owner",
+  mail_account_rename: "owner",
+  mail_account_remove: "owner",
+  mail_account_test: "owner",
   // It runs a command on this computer every interval.
   status_widget_set: "owner",
   // They write and remove files on this computer, in any folder.

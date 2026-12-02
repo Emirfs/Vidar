@@ -52,6 +52,8 @@ export const Bot = z.object({
   goal: z.string().optional(),
   goalState: z.enum(["active", "done"]).optional(),
   goalSummary: z.string().optional(),
+  /** The mail accounts it may use (ADR 0033); none when omitted. */
+  mailAccounts: z.array(z.string()).optional(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
