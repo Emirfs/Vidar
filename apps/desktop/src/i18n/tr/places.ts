@@ -62,14 +62,14 @@ export const PLACES: Readonly<Record<string, string>> = {
   "ESP boards: status and controls": "ESP kartları: durum ve kontroller",
   "Your ESP boards on the internet. See which are online and what they report; open Details for commands, the screen, Wi-Fi, the camera, the arm and firmware updates.":
     "İnternetteki ESP kartlarınız. Hangilerinin çevrimiçi olduğunu ve ne bildirdiklerini görün; komutlar, ekran, Wi-Fi, kamera, kol ve yazılım güncellemeleri için Ayrıntılar'ı açın.",
-  Operations: "Operasyon özeti",
+  "Field overview": "Saha özeti",
   "The field at a glance, and reports": "Sahaya genel bakış ve raporlar",
-  "The field at a glance: sites and boxes, open incidents, maintenance and what each bot is doing, live. The daily and weekly reports and their settings are here too.":
-    "Sahaya tek bakışta: noktalar ve kutular, açık arızalar, bakımlar ve her botun o an ne yaptığı, canlı. Günlük ve haftalık raporlar ile ayarları da burada.",
+  "The field at a glance: sites and devices, open incidents, maintenance and what each bot is doing, live. The daily and weekly reports and their settings are here too.":
+    "Sahaya tek bakışta: noktalar ve cihazlar, açık arızalar, bakımlar ve her botun o an ne yaptığı, canlı. Günlük ve haftalık raporlar ile ayarları da burada.",
   "Field records": "Saha kayıtları",
   "Incidents, sites and maintenance": "Arızalar, noktalar ve bakımlar",
-  "The field's records: incidents being followed until they are fixed, sites with the boxes in them, and maintenance windows. Bots work on the same records; you see and steer them here.":
-    "Sahanın kayıtları: çözülene kadar takip edilen arızalar, içindeki kutularla birlikte noktalar ve bakım zamanları. Botlar aynı kayıtlar üzerinde çalışır; siz burada görür ve yönlendirirsiniz.",
+  "The field's records: incidents being followed until they are fixed, sites with the devices in them, and maintenance windows. Bots work on the same records; you see and steer them here.":
+    "Sahanın kayıtları: çözülene kadar takip edilen arızalar, içindeki cihazlarla birlikte noktalar ve bakım zamanları. Botlar aynı kayıtlar üzerinde çalışır; siz burada görür ve yönlendirirsiniz.",
   Overview: "Genel bakış",
   "Today at a glance": "Bugün tek bakışta",
   "A summary of what is going on now: conversations at work, what waits for you and today's spend.":

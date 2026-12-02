@@ -102,17 +102,17 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
     ),
   },
   operations: {
-    label: msg("Operations"),
+    label: msg("Field overview"),
     hint: msg("The field at a glance, and reports"),
     about: msg(
-      "The field at a glance: sites and boxes, open incidents, maintenance and what each bot is doing, live. The daily and weekly reports and their settings are here too.",
+      "The field at a glance: sites and devices, open incidents, maintenance and what each bot is doing, live. The daily and weekly reports and their settings are here too.",
     ),
   },
   field: {
     label: msg("Field records"),
     hint: msg("Incidents, sites and maintenance"),
     about: msg(
-      "The field's records: incidents being followed until they are fixed, sites with the boxes in them, and maintenance windows. Bots work on the same records; you see and steer them here.",
+      "The field's records: incidents being followed until they are fixed, sites with the devices in them, and maintenance windows. Bots work on the same records; you see and steer them here.",
     ),
   },
   overview: {

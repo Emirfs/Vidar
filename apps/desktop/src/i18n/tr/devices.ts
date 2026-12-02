@@ -239,13 +239,13 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Remove key": "Anahtarı kaldır",
   "Show telemetry samples": "Telemetri örneklerini göster",
   Refresh: "Yenile",
-  "Nothing yet. Events are kept from now on, the newest 2000 per box.":
-    "Henüz bir şey yok. Olaylar bundan sonra tutulur, kutu başına en yeni 2000.",
+  "Nothing yet. Events are kept from now on, the newest 2000 per device.":
+    "Henüz bir şey yok. Olaylar bundan sonra tutulur, cihaz başına en yeni 2000.",
   sample: "örnek",
   Backups: "Yedekler",
   "Back up now": "Şimdi yedekle",
-  "None yet. Every online box is backed up once a day and before each update.":
-    "Henüz yok. Çevrimiçi her kutu günde bir kez ve her güncellemeden önce yedeklenir.",
+  "None yet. Every online device is backed up once a day and before each update.":
+    "Henüz yok. Çevrimiçi her cihaz günde bir kez ve her güncellemeden önce yedeklenir.",
   Hide: "Gizle",
   Agent: "Ajan",
   History: "Geçmiş",

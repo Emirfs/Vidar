@@ -343,5 +343,5 @@ export const SHELL: Readonly<Record<string, string>> = {
   Firmware: "Yazılım",
   Offline: "Çevrimdışı",
   Details: "Ayrıntılar",
-  "Operations board": "Operasyon panosu",
+  Now: "Şimdi",
 };

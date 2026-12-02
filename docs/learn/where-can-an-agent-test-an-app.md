@@ -1,6 +1,6 @@
 # Where can an agent test an app?
 
-Only on a host that exists and is isolated from the person using the computer. **Devices → App test hosts** runs `detectTestHosts` (`apps/service/src/test-hosts.ts`) on the service computer and lists four hosts:
+Only on a host that exists and is isolated from the person using the computer. **Settings › Projects → App test hosts** (`TestHostsPanel.tsx`) runs `detectTestHosts` (`apps/service/src/test-hosts.ts`) on the service computer and lists four hosts:
 
 | Host | Counted as ready when |
 | --- | --- |

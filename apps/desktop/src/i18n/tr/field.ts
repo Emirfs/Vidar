@@ -21,9 +21,9 @@ export const FIELD: Readonly<Record<string, string>> = {
   Log: "Kayıt",
   "What is wrong": "Sorun ne",
   Severity: "Önem",
-  Box: "Kutu",
+  Device: "Cihaz",
   Site: "Nokta",
-  "The box's, or none": "Kutunun noktası ya da yok",
+  "The device's, or none": "Cihazın noktası ya da yok",
   "Hand to": "Devret",
   "Nobody yet": "Henüz kimse",
   "Open incident": "Arıza aç",
@@ -38,32 +38,31 @@ export const FIELD: Readonly<Record<string, string>> = {
   Notes: "Notlar",
   "Add site": "Nokta ekle",
   "Remove site": "Noktayı kaldır",
-  "{box}'s site": "{box} kutusunun noktası",
+  "{box}'s site": "{box} cihazının noktası",
   "No site": "Nokta yok",
   "e.g. MHI VRF outdoor unit 2": "örn. MHI VRF dış ünite 2",
   "What {box} drives": "{box} neyi sürüyor",
   "When {box} was installed": "{box} ne zaman kuruldu",
   "Notes on {box}": "{box} için notlar",
   "Add a site": "Nokta ekle",
-  Boxes: "Kutular",
-  "No boxes yet: add them on the Devices page.": "Henüz kutu yok: Cihazlar sayfasından ekleyin.",
+  "No devices yet: add them on the Devices page.": "Henüz cihaz yok: Cihazlar sayfasından ekleyin.",
   Drives: "Sürdüğü",
   Installed: "Kurulum",
-  "Site or box": "Nokta ya da kutu",
+  "Site or device": "Nokta ya da cihaz",
   "Choose…": "Seçin…",
   "Site: {name}": "Nokta: {name}",
-  "Box: {name}": "Kutu: {name}",
+  "Device: {name}": "Cihaz: {name}",
   Hours: "Saat",
   Why: "Neden",
   "e.g. filter change": "örn. filtre değişimi",
   "Start maintenance": "Bakımı başlat",
-  "While it lasts, nothing is raised for the site or box, its device agent is not woken by its events, and the bots leave it alone. From the phone: /maintenance <site or box> <hours> [reason].":
-    "Bakım sürerken nokta ya da kutu için hiçbir şey bildirilmez, cihaz ajanı olaylarıyla uyandırılmaz ve botlar ona dokunmaz. Telefondan: /maintenance <nokta ya da kutu> <saat> [neden].",
+  "While it lasts, nothing is raised for the site or device, its device agent is not woken by its events, and the bots leave it alone. From the phone: /maintenance <site or device> <hours> [reason].":
+    "Bakım sürerken nokta ya da cihaz için hiçbir şey bildirilmez, cihaz ajanı olaylarıyla uyandırılmaz ve botlar ona dokunmaz. Telefondan: /maintenance <nokta ya da cihaz> <saat> [neden].",
   "Nothing is in maintenance.": "Bakımda hiçbir şey yok.",
   "until {time} · started {ago} by {name}": "{time} saatine kadar · {ago} {name} başlattı",
   "End now": "Şimdi bitir",
   Photos: "Fotoğraflar",
-  "Evidence from the box's camera": "Kutunun kamerasından kanıt",
+  "Evidence from the device's camera": "Cihazın kamerasından kanıt",
 
   // Health checks.
   "Check every (minutes)": "Kontrol aralığı (dakika)",
@@ -72,17 +71,17 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Drops in an hour that count as flapping": "Saatte kaç kopma dalgalanma sayılır",
   "Weak signal below (dBm)": "Zayıf sinyal sınırı (dBm)",
   "Run the health checks": "Sağlık kontrollerini çalıştır",
-  "Warn before a box fails (signal getting weaker, restarts getting frequent)":
-    "Kutu bozulmadan önce uyar (sinyal zayıflıyor, yeniden başlatmalar sıklaşıyor)",
+  "Warn before a device fails (signal getting weaker, restarts getting frequent)":
+    "Cihaz bozulmadan önce uyar (sinyal zayıflıyor, yeniden başlatmalar sıklaşıyor)",
   "Hand new incidents to the field technician bot (firmware suspicions to the engineer)":
     "Yeni arızaları saha teknisyeni botuna ver (yazılım şüphelerini mühendise)",
-  "Back up every online box once a day": "Çevrimiçi her kutuyu günde bir kez yedekle",
-  "The health checks are off. Once on, every problem they find opens an incident at once, reaches your Inbox and, with Field incidents switched on, your phone; boxes that are down now count too.":
-    "Sağlık kontrolleri kapalı. Açıldığında buldukları her sorun hemen bir arıza açar, Gelen kutunuza ve (Saha arızaları açıksa) telefonunuza ulaşır; şu an kapalı olan kutular da sayılır.",
+  "Back up every online device once a day": "Çevrimiçi her cihazı günde bir kez yedekle",
+  "The health checks are off. Once on, every problem they find opens an incident at once, reaches your Inbox and, with Field incidents switched on, your phone; devices that are down now count too.":
+    "Sağlık kontrolleri kapalı. Açıldığında buldukları her sorun hemen bir arıza açar, Gelen kutunuza ve (Saha arızaları açıksa) telefonunuza ulaşır; şu an kapalı olan cihazlar da sayılır.",
   "Last check {ago}.": "Son kontrol {ago}.",
   "Not checked yet since the service started.": "Servis başladığından beri henüz kontrol edilmedi.",
-  "Each problem opens an incident; it is resolved by itself when the problem is gone. Boxes and sites in maintenance are left out.":
-    "Her sorun bir arıza açar; sorun ortadan kalkınca arıza kendiliğinden çözülür. Bakımdaki kutular ve noktalar dışarıda bırakılır.",
+  "Each problem opens an incident; it is resolved by itself when the problem is gone. Devices and sites in maintenance are left out.":
+    "Her sorun bir arıza açar; sorun ortadan kalkınca arıza kendiliğinden çözülür. Bakımdaki cihazlar ve noktalar dışarıda bırakılır.",
   "Check now": "Şimdi kontrol et",
 
   // Rollouts.
@@ -96,18 +95,18 @@ export const FIELD: Readonly<Record<string, string>> = {
   "back on its old version": "eski sürüme döndü",
   stopped: "durduruldu",
   "started {ago} by {name} · {batch} at a time after the canary · each watched {minutes} min":
-    "{ago} {name} başlattı · öncü kutudan sonra {batch} kutu birden · her biri {minutes} dk izlenir",
+    "{ago} {name} başlattı · öncü cihazdan sonra {batch} cihaz birden · her biri {minutes} dk izlenir",
   canary: "öncü",
   "was {version}": "önceki: {version}",
   "Version (from the releases folder)": "Sürüm (sürümler klasöründen)",
   "e.g. 1.4.2": "örn. 1.4.2",
-  "Boxes at a time after the canary": "Öncü kutudan sonra aynı anda kutu sayısı",
-  "Watch each box (minutes)": "Her kutuyu izle (dakika)",
-  "Boxes, in order (none chosen: every box that takes it; the first is the canary)":
-    "Kutular, sırayla (hiçbiri seçilmezse: alabilen her kutu; ilki öncü kutudur)",
+  "Devices at a time after the canary": "Öncü cihazdan sonra aynı anda cihaz sayısı",
+  "Watch each device (minutes)": "Her cihazı izle (dakika)",
+  "Devices, in order (none chosen: every device that takes it; the first is the canary)":
+    "Cihazlar, sırayla (hiçbiri seçilmezse: alabilen her cihaz; ilki öncü cihazdır)",
   "Start rollout": "Dağıtımı başlat",
-  "Each box is backed up first and watched after its update; an unhealthy box stops the rollout, gets its old image back when it is in the releases folder, and the field technician gets an incident.":
-    "Her kutu önce yedeklenir, güncellemeden sonra izlenir; sağlıksız bir kutu dağıtımı durdurur, eski imajı sürümler klasöründeyse geri yüklenir ve saha teknisyenine bir arıza açılır.",
+  "Each device is backed up first and watched after its update; an unhealthy device stops the rollout, gets its old image back when it is in the releases folder, and the field technician gets an incident.":
+    "Her cihaz önce yedeklenir, güncellemeden sonra izlenir; sağlıksız bir cihaz dağıtımı durdurur, eski imajı sürümler klasöründeyse geri yüklenir ve saha teknisyenine bir arıza açılır.",
   "No rollouts yet.": "Henüz dağıtım yok.",
 
   // Infrastructure.
@@ -159,8 +158,8 @@ export const FIELD: Readonly<Record<string, string>> = {
   "found from the working copy": "çalışma kopyasından bulunur",
   "Branch whose CI is watched (empty: the default)": "CI'ı izlenen dal (boşsa: varsayılan)",
   "Look every (minutes)": "Bakma aralığı (dakika)",
-  "Open a GitHub issue for an incident that lasts {hours} h or comes back 3 times, and close it when the incident is resolved (title, box and evidence only; keep the repository private)":
-    "{hours} saat süren ya da 3 kez geri gelen arıza için GitHub konusu aç ve arıza çözülünce kapat (yalnızca başlık, kutu ve kanıt; depoyu özel tutun)",
+  "Open a GitHub issue for an incident that lasts {hours} h or comes back 3 times, and close it when the incident is resolved (title, device and evidence only; keep the repository private)":
+    "{hours} saat süren ya da 3 kez geri gelen arıza için GitHub konusu aç ve arıza çözülünce kapat (yalnızca başlık, cihaz ve kanıt; depoyu özel tutun)",
   "Hand Jira cards that come onto the board to the engineer bot":
     "Panoya gelen Jira kartlarını mühendis botuna ver",
   "Looking…": "Bakılıyor…",
@@ -174,11 +173,11 @@ export const FIELD: Readonly<Record<string, string>> = {
   Planned: "Planlandı",
   Cancelled: "İptal edildi",
   Title: "Başlık",
-  "e.g. Replace the box at the North site": "örn. Kuzey noktasındaki kutuyu değiştir",
+  "e.g. Replace the device at the North site": "örn. Kuzey noktasındaki cihazı değiştir",
   Kind: "Tür",
   "Visit (fix something)": "Ziyaret (bir şeyi onar)",
   Installation: "Kurulum",
-  "The box's site": "Kutunun noktası",
+  "The device's site": "Cihazın noktası",
   Technician: "Teknisyen",
   "Planned for": "Planlanan zaman",
   Incident: "Arıza",
@@ -234,8 +233,8 @@ export const FIELD: Readonly<Record<string, string>> = {
   "below minimum": "asgarinin altında",
   "{name} minimum": "{name} asgari miktarı",
   "{name} place": "{name} yeri",
-  "e.g. Spare field box": "örn. Yedek saha kutusu",
-  "Spare box": "Yedek kutu",
+  "e.g. Spare field device": "örn. Yedek saha cihazı",
+  "Spare device": "Yedek cihaz",
   Quantity: "Miktar",
   Minimum: "Asgari",
   "Where it is kept": "Nerede tutuluyor",
@@ -254,7 +253,7 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Customer notices": "Müşteri bildirimleri",
   "Stock ({count} low)": "Stok ({count} az)",
   Stock: "Stok",
-  "Sites and boxes": "Noktalar ve kutular",
+  "Sites and devices": "Noktalar ve cihazlar",
   "Maintenance ({count})": "Bakım ({count})",
   Maintenance: "Bakım",
   "Health checks": "Sağlık kontrolleri",
@@ -266,8 +265,8 @@ export const FIELD: Readonly<Record<string, string>> = {
   Rollouts: "Dağıtımlar",
   "{sites}, {boxes}, {incidents}.": "{sites}, {boxes}, {incidents}.",
   "Connect to the Vidar service to see the field.": "Sahayı görmek için Vidar servisine bağlanın.",
-  "{count} box": "{count} kutu",
-  "{count} boxes": "{count} kutu",
+  "{count} device": "{count} cihaz",
+  "{count} devices": "{count} cihaz",
   "{count} site": "{count} nokta",
   "{count} sites": "{count} nokta",
 
@@ -279,7 +278,7 @@ export const FIELD: Readonly<Record<string, string>> = {
   "In maintenance": "Bakımda",
   "Critical incident": "Kritik arıza",
   "Open incidents": "Açık arızalar",
-  "Boxes offline": "Çevrimdışı kutular",
+  "Devices offline": "Çevrimdışı cihazlar",
   "Work orders open": "Açık iş emirleri",
   "Notices waiting": "Bekleyen bildirimler",
   "Quiet hours: only critical incidents reach your phone now":
@@ -291,20 +290,20 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Under way": "Sürenler",
   "Maintenance: {title}": "Bakım: {title}",
   "Rollout {version} ({status})": "Dağıtım {version} ({status})",
-  "{done} of {total} boxes done": "{total} kutudan {done} tanesi bitti",
+  "{done} of {total} devices done": "{total} cihazdan {done} tanesi bitti",
   "The team now": "Ekip şimdi",
   "No bots yet: set up the field operations team on the Bots page.":
     "Henüz bot yok: saha operasyon ekibini Botlar sayfasından kurun.",
   "woke {ago}": "{ago} uyandı",
-  "Uptime per box, last 7 days": "Kutu başına çalışma süresi, son 7 gün",
-  "Uptime per box, last day": "Kutu başına çalışma süresi, son gün",
+  "Uptime per device, last 7 days": "Cihaz başına çalışma süresi, son 7 gün",
+  "Uptime per device, last day": "Cihaz başına çalışma süresi, son gün",
   "{label}: {percent}% online": "{label}: %{percent} çevrimiçi",
   "Morning report": "Sabah raporu",
   "Weekly reliability report": "Haftalık güvenilirlik raporu",
   "by {name}": "yazan: {name}",
   "@lead is writing it (the counted facts go out by themselves)":
     "@lead yazıyor (sayılan veriler kendiliğinden gider)",
-  "Box or site": "Kutu ya da nokta",
+  "Device or site": "Cihaz ya da nokta",
   Restarts: "Yeniden başlatma",
   "{opened} opened · {resolved} resolved": "{opened} açıldı · {resolved} çözüldü",
   "mean repair {minutes} min": "ortalama onarım {minutes} dk",
@@ -326,8 +325,8 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Morning report: the last day, what is open and who it waits on":
     "Sabah raporu: son gün, nelerin açık olduğu ve kimi beklediği",
   "Report time": "Rapor saati",
-  "Weekly reliability report: uptime per box and site, repairs, forecasts, the team's work":
-    "Haftalık güvenilirlik raporu: kutu ve nokta başına çalışma süresi, onarımlar, tahminler, ekibin işleri",
+  "Weekly reliability report: uptime per device and site, repairs, forecasts, the team's work":
+    "Haftalık güvenilirlik raporu: cihaz ve nokta başına çalışma süresi, onarımlar, tahminler, ekibin işleri",
   "Weekly on": "Haftalık gün",
   "Quiet hours: only critical incidents reach the phone; the rest come as one message after":
     "Sessiz saatler: telefona yalnızca kritik arızalar ulaşır; geri kalanı sonra tek mesaj olarak gelir",

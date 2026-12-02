@@ -4,6 +4,7 @@ import { t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { RepositoryInspector } from "./RepositoryInspector.tsx";
 import { useStore } from "./store.tsx";
+import { TestHostsPanel } from "./TestHostsPanel.tsx";
 import { useAction } from "./ui.tsx";
 
 function ProjectRow({ project, inspect }: { project: Project; inspect: () => void }) {
@@ -174,6 +175,7 @@ export function ProjectsPage() {
           </ul>
         </section>
       )}
+      <TestHostsPanel />
     </div>
   );
 }

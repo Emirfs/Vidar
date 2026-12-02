@@ -268,7 +268,7 @@ function OpenIncident({ onOpened }: { onOpened: (id: string) => void }) {
         </select>
       </label>
       <label className="field">
-        <span className="field-label">{t("Box")}</span>
+        <span className="field-label">{t("Device")}</span>
         <select value={draft.deviceId} onChange={(e) => setDraft({ ...draft, deviceId: e.target.value })}>
           <option value="">{t("None")}</option>
           {devices.map((d) => (
@@ -281,7 +281,7 @@ function OpenIncident({ onOpened }: { onOpened: (id: string) => void }) {
       <label className="field">
         <span className="field-label">{t("Site")}</span>
         <select value={draft.siteId} onChange={(e) => setDraft({ ...draft, siteId: e.target.value })}>
-          <option value="">{t("The box's, or none")}</option>
+          <option value="">{t("The device's, or none")}</option>
           {field.sites.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -585,7 +585,7 @@ function Sites() {
                   {site.name}
                 </button>
                 <span className="muted">
-                  {[site.customer, site.address, plural(boxes.length, "{count} box", "{count} boxes")]
+                  {[site.customer, site.address, plural(boxes.length, "{count} device", "{count} devices")]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
@@ -595,15 +595,15 @@ function Sites() {
         </ul>
       )}
       <section className="panel">
-        <h2 className="panel-title">{t("Boxes")}</h2>
+        <h2 className="panel-title">{t("Devices")}</h2>
         {devices.length === 0 ? (
-          <p className="muted">{t("No boxes yet: add them on the Devices page.")}</p>
+          <p className="muted">{t("No devices yet: add them on the Devices page.")}</p>
         ) : (
           <div className="table-scroll">
             <table className="field-boxes">
               <thead>
                 <tr>
-                  <th scope="col">{t("Box")}</th>
+                  <th scope="col">{t("Device")}</th>
                   <th scope="col">{t("Site")}</th>
                   <th scope="col">{t("Drives")}</th>
                   <th scope="col">{t("Installed")}</th>
@@ -658,7 +658,7 @@ function MaintenanceTab() {
         }}
       >
         <label className="field">
-          <span className="field-label">{t("Site or box")}</span>
+          <span className="field-label">{t("Site or device")}</span>
           <select value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">{t("Choose…")}</option>
             {field.sites.map((s) => (
@@ -668,7 +668,7 @@ function MaintenanceTab() {
             ))}
             {devices.map((d) => (
               <option key={d.id} value={`device:${d.id}`}>
-                {t("Box: {name}", { name: d.label })}
+                {t("Device: {name}", { name: d.label })}
               </option>
             ))}
           </select>
@@ -703,7 +703,7 @@ function MaintenanceTab() {
         </div>
         <p className="field-hint bots-form-wide">
           {t(
-            "While it lasts, nothing is raised for the site or box, its device agent is not woken by its events, and the bots leave it alone. From the phone: /maintenance <site or box> <hours> [reason].",
+            "While it lasts, nothing is raised for the site or device, its device agent is not woken by its events, and the bots leave it alone. From the phone: /maintenance <site or device> <hours> [reason].",
           )}
         </p>
       </form>
@@ -767,7 +767,7 @@ function IncidentPhotos({ incident }: { incident: Incident }) {
       </div>
       {load.error && <p className="inline-error">{load.error}</p>}
       {shown && (
-        <img className="incident-photo" src={shown.dataUrl} alt={t("Evidence from the box's camera")} />
+        <img className="incident-photo" src={shown.dataUrl} alt={t("Evidence from the device's camera")} />
       )}
     </div>
   );
@@ -784,9 +784,9 @@ const NUMBER_SETTINGS: [keyof FieldSettings, string, number, number][] = [
 ];
 const SWITCH_SETTINGS: [keyof FieldSettings, string][] = [
   ["enabled", msg("Run the health checks")],
-  ["forecast", msg("Warn before a box fails (signal getting weaker, restarts getting frequent)")],
+  ["forecast", msg("Warn before a device fails (signal getting weaker, restarts getting frequent)")],
   ["autoAssign", msg("Hand new incidents to the field technician bot (firmware suspicions to the engineer)")],
-  ["dailyBackup", msg("Back up every online box once a day")],
+  ["dailyBackup", msg("Back up every online device once a day")],
 ];
 
 function HealthTab() {
@@ -805,7 +805,7 @@ function HealthTab() {
       {!settings.enabled && (
         <p className="field-hint bots-form-wide health-off">
           {t(
-            "The health checks are off. Once on, every problem they find opens an incident at once, reaches your Inbox and, with Field incidents switched on, your phone; boxes that are down now count too.",
+            "The health checks are off. Once on, every problem they find opens an incident at once, reaches your Inbox and, with Field incidents switched on, your phone; devices that are down now count too.",
           )}
         </p>
       )}
@@ -814,7 +814,7 @@ function HealthTab() {
           ? t("Last check {ago}.", { ago: timeAgo(field.lastScanAt, now) })
           : t("Not checked yet since the service started.")}{" "}
         {t(
-          "Each problem opens an incident; it is resolved by itself when the problem is gone. Boxes and sites in maintenance are left out.",
+          "Each problem opens an incident; it is resolved by itself when the problem is gone. Devices and sites in maintenance are left out.",
         )}
       </p>
       {SWITCH_SETTINGS.map(([key, label]) => (
@@ -1006,7 +1006,7 @@ function RolloutsTab() {
             />
           </label>
           <label className="field">
-            <span className="field-label">{t("Boxes at a time after the canary")}</span>
+            <span className="field-label">{t("Devices at a time after the canary")}</span>
             <input
               type="number"
               min={1}
@@ -1016,7 +1016,7 @@ function RolloutsTab() {
             />
           </label>
           <label className="field">
-            <span className="field-label">{t("Watch each box (minutes)")}</span>
+            <span className="field-label">{t("Watch each device (minutes)")}</span>
             <input
               type="number"
               min={1}
@@ -1027,7 +1027,7 @@ function RolloutsTab() {
           </label>
           <fieldset className="bots-form-wide rollout-boxes">
             <legend className="field-label">
-              {t("Boxes, in order (none chosen: every box that takes it; the first is the canary)")}
+              {t("Devices, in order (none chosen: every device that takes it; the first is the canary)")}
             </legend>
             {devices.map((d) => (
               <label key={d.id} className="check">
@@ -1055,7 +1055,7 @@ function RolloutsTab() {
           </div>
           <p className="field-hint bots-form-wide">
             {t(
-              "Each box is backed up first and watched after its update; an unhealthy box stops the rollout, gets its old image back when it is in the releases folder, and the field technician gets an incident.",
+              "Each device is backed up first and watched after its update; an unhealthy device stops the rollout, gets its old image back when it is in the releases folder, and the field technician gets an incident.",
             )}
           </p>
         </form>
@@ -1403,7 +1403,7 @@ function EngineeringTab() {
             onChange={(event) => void save.trigger({ issues: event.target.checked })}
           />
           {t(
-            "Open a GitHub issue for an incident that lasts {hours} h or comes back 3 times, and close it when the incident is resolved (title, box and evidence only; keep the repository private)",
+            "Open a GitHub issue for an incident that lasts {hours} h or comes back 3 times, and close it when the incident is resolved (title, device and evidence only; keep the repository private)",
             { hours: settings.issueAfterHours },
           )}
         </label>
@@ -1559,7 +1559,7 @@ function WorkOrderEditor({ order, onDone }: { order: WorkOrder | undefined; onDo
         <span className="field-label">{t("Title")}</span>
         <input
           value={form.title}
-          placeholder={t("e.g. Replace the box at the North site")}
+          placeholder={t("e.g. Replace the device at the North site")}
           onChange={set("title")}
         />
       </label>
@@ -1573,7 +1573,7 @@ function WorkOrderEditor({ order, onDone }: { order: WorkOrder | undefined; onDo
       <label className="field">
         <span className="field-label">{t("Site")}</span>
         <select value={form.siteId} onChange={set("siteId")}>
-          <option value="">{t("The box's site")}</option>
+          <option value="">{t("The device's site")}</option>
           {field.sites.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -1582,7 +1582,7 @@ function WorkOrderEditor({ order, onDone }: { order: WorkOrder | undefined; onDo
         </select>
       </label>
       <label className="field">
-        <span className="field-label">{t("Box")}</span>
+        <span className="field-label">{t("Device")}</span>
         <select value={form.deviceId} onChange={set("deviceId")}>
           <option value="">{t("None")}</option>
           {devices.map((d) => (
@@ -2015,7 +2015,7 @@ function StockRow({ item }: { item: StockItem }) {
         {item.name}
         {item.notes ? <span className="muted"> · {item.notes}</span> : null}
       </th>
-      <td>{item.kind === "box" ? t("Box") : t("Part")}</td>
+      <td>{item.kind === "box" ? t("Device") : t("Part")}</td>
       <td>
         <input
           type="number"
@@ -2098,12 +2098,12 @@ function StockTab() {
       >
         <label className="field">
           <span className="field-label">{t("Name")}</span>
-          <input value={form.name} placeholder={t("e.g. Spare field box")} onChange={set("name")} />
+          <input value={form.name} placeholder={t("e.g. Spare field device")} onChange={set("name")} />
         </label>
         <label className="field">
           <span className="field-label">{t("Kind")}</span>
           <select value={form.kind} onChange={set("kind")}>
-            <option value="box">{t("Spare box")}</option>
+            <option value="box">{t("Spare device")}</option>
             <option value="part">{t("Part")}</option>
           </select>
         </label>
@@ -2194,7 +2194,7 @@ export function FieldPage({
     ["work_orders", liveOrders > 0 ? t("Work orders ({count})", { count: liveOrders }) : t("Work orders")],
     ["notices", drafts > 0 ? t("Customer notices ({count})", { count: drafts }) : t("Customer notices")],
     ["stock", lowStock > 0 ? t("Stock ({count} low)", { count: lowStock }) : t("Stock")],
-    ["sites", t("Sites and boxes")],
+    ["sites", t("Sites and devices")],
     [
       "maintenance",
       field.maintenance.length > 0
@@ -2210,12 +2210,12 @@ export function FieldPage({
     <div className="canvas-inner bots-page field-page">
       <div className="title-row">
         <div>
-          <h1>{t("Field")}</h1>
+          <h1>{t("Field records")}</h1>
           <p className="title-line">
             {workspace
               ? t("{sites}, {boxes}, {incidents}.", {
                   sites: plural(field.sites.length, "{count} site", "{count} sites"),
-                  boxes: plural(workspace.devices.list.length, "{count} box", "{count} boxes"),
+                  boxes: plural(workspace.devices.list.length, "{count} device", "{count} devices"),
                   incidents: plural(open, "{count} open incident", "{count} open incidents"),
                 })
               : t("Connect to the Vidar service to see the field.")}

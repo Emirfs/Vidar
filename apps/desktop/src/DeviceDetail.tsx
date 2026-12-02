@@ -1022,7 +1022,7 @@ function BoxHistory({ deviceId }: { deviceId: string }) {
       </div>
       {load.error && <p className="inline-error">{load.error}</p>}
       {records !== undefined && shown.length === 0 && (
-        <p className="muted">{t("Nothing yet. Events are kept from now on, the newest 2000 per box.")}</p>
+        <p className="muted">{t("Nothing yet. Events are kept from now on, the newest 2000 per device.")}</p>
       )}
       <ol className="box-history-list">
         {shown.map((record) => (
@@ -1081,7 +1081,7 @@ function BoxBackups({ deviceId }: { deviceId: string }) {
       {(take.error ?? load.error) && <p className="inline-error">{take.error ?? load.error}</p>}
       {backups?.length === 0 && (
         <p className="muted">
-          {t("None yet. Every online box is backed up once a day and before each update.")}
+          {t("None yet. Every online device is backed up once a day and before each update.")}
         </p>
       )}
       <ol className="box-history-list">

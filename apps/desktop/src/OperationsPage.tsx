@@ -99,7 +99,7 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
   const counters: [string, number, boolean][] = [
     [msg("Open incidents"), open.length, false],
     [msg("Critical"), open.filter((i) => i.severity === "critical").length, true],
-    [msg("Boxes offline"), devices.filter((d) => !d.online).length, true],
+    [msg("Devices offline"), devices.filter((d) => !d.online).length, true],
     [msg("In maintenance"), field.maintenance.length, false],
     [
       msg("Work orders open"),
@@ -129,9 +129,9 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
       )}
       <div className="ops-grid">
         <section className="panel ops-sites">
-          <h2 className="panel-title">{t("Sites and boxes")}</h2>
+          <h2 className="panel-title">{t("Sites and devices")}</h2>
           {groups.length === 0 ? (
-            <p className="muted">{t("No boxes yet: add them on the Devices page.")}</p>
+            <p className="muted">{t("No devices yet: add them on the Devices page.")}</p>
           ) : (
             groups.map((group) => (
               <div key={group.id || "none"} className="ops-site">
@@ -225,7 +225,7 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
                       })}
                     </span>
                     <span className="muted">
-                      {t("{done} of {total} boxes done", {
+                      {t("{done} of {total} devices done", {
                         done: r.steps.filter((s) => s.state === "healthy").length,
                         total: r.steps.length,
                       })}
@@ -290,7 +290,7 @@ function UptimeChart({ report }: { report: Report }) {
   return (
     <figure className="ops-chart">
       <figcaption>
-        {report.kind === "weekly" ? t("Uptime per box, last 7 days") : t("Uptime per box, last day")}
+        {report.kind === "weekly" ? t("Uptime per device, last 7 days") : t("Uptime per device, last day")}
       </figcaption>
       <ul className="ops-bars">
         {boxes.map((b) => (
@@ -332,7 +332,7 @@ function ReportDetail({ report }: { report: Report }) {
           <table className="field-boxes">
             <thead>
               <tr>
-                <th scope="col">{t("Box or site")}</th>
+                <th scope="col">{t("Device or site")}</th>
                 <th scope="col">{t("Uptime")}</th>
                 <th scope="col">{t("Incidents")}</th>
                 <th scope="col">{t("Restarts")}</th>
@@ -491,7 +491,7 @@ function ReachSettingsForm({ settings }: { settings: ReachSettings }) {
       {time("morningAt", t("Report time"))}
       {check(
         "weeklyReport",
-        t("Weekly reliability report: uptime per box and site, repairs, forecasts, the team's work"),
+        t("Weekly reliability report: uptime per device and site, repairs, forecasts, the team's work"),
       )}
       <label className="field">
         <span className="field-label">{t("Weekly on")}</span>
@@ -563,7 +563,7 @@ export function OperationsPage({ reportId }: { reportId: string | undefined }) {
     if (reportId) setTab("reports");
   }, [reportId]);
   const tabs: [OpsTab, string][] = [
-    ["board", t("Operations board")],
+    ["board", t("Now")],
     [
       "reports",
       reach.reports.length > 0 ? t("Reports ({count})", { count: reach.reports.length }) : t("Reports"),
@@ -574,7 +574,7 @@ export function OperationsPage({ reportId }: { reportId: string | undefined }) {
     <div className="canvas-inner bots-page field-page ops-page">
       <div className="title-row">
         <div>
-          <h1>{t("Operations")}</h1>
+          <h1>{t("Field overview")}</h1>
           <p className="title-line">{t("The field, the team and the reports, live.")}</p>
         </div>
       </div>

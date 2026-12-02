@@ -175,7 +175,7 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
     case "devices":
       return { title: "Devices", icon: <ChipIcon /> };
     case "agents":
-      return { title: "Agents", icon: <AgentIcon /> };
+      return { title: "Agent map", icon: <AgentIcon /> };
     case "bots": {
       const bot = view.botId ? workspace?.bots.find((b) => b.id === view.botId) : undefined;
       return bot
@@ -185,7 +185,7 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
     case "operations": {
       const ringing = workspace?.reach.escalations.filter((e) => e.step !== "notified").length ?? 0;
       return {
-        title: "Operations",
+        title: "Field overview",
         icon: <OperationsIcon />,
         ...(ringing > 0 ? { meta: t("{count} escalating", { count: ringing }) } : {}),
       };
@@ -193,7 +193,7 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
     case "field": {
       const open = workspace?.field.incidents.filter((i) => i.status !== "resolved").length ?? 0;
       return {
-        title: "Field",
+        title: "Field records",
         icon: <FieldIcon />,
         ...(open > 0 ? { meta: plural(open, "{count} open incident", "{count} open incidents") } : {}),
       };
