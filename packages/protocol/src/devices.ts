@@ -109,6 +109,8 @@ export const DeviceSummary = z.object({
   /** How many protocol cards the device's agent keeps, and their revision for re-reading. */
   protocolCards: z.number().int().nonnegative(),
   cardsRevision: z.number().int().nonnegative(),
+  /** Its home folder on the service computer (ADR 0035): its memory, journal, events and protocol reports. */
+  home: z.string().optional(),
 });
 export type DeviceSummary = z.infer<typeof DeviceSummary>;
 
@@ -391,6 +393,9 @@ export type DevicePhoto = z.infer<typeof DevicePhoto>;
  * model of the latest chat. The ack's `createdId` is the chat.
  */
 export const DeviceChat = request("device_chat", { deviceId: z.string() });
+
+/** Opens the device's home folder (ADR 0035) in the file manager of the service computer. Owner only, local only. */
+export const DeviceHomeOpen = request("device_home_open", { deviceId: z.string() });
 
 /** A device event, sent to the owner's clients as it happens. */
 export const DeviceEventMessage = z.object({

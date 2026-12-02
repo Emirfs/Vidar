@@ -8,6 +8,7 @@ import type {
   BoardState,
   CadAccess,
   CadDesignInfo,
+  DeviceSheet,
   MemoryAccess,
   MemoryItem,
   ProtocolCardInput,
@@ -66,6 +67,7 @@ import type { ServiceDatabase } from "./db.ts";
 import { Designs, fixMessage } from "./designs.ts";
 import { DevServers, devScripts } from "./dev-servers.ts";
 import { DeviceAgents } from "./device-agents.ts";
+import { DeviceHomes, openFolder } from "./device-homes.ts";
 import { Devices } from "./devices.ts";
 import { Distiller } from "./distill.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
@@ -132,6 +134,8 @@ export interface ServiceOptions {
   dataDir: string;
   /** Downloads shared by every service on the computer (SolidCraft); inside `dataDir` when not given (tests). */
   cacheDir?: string;
+  /** Where each ESP device's home folder goes (ADR 0035); inside `dataDir` when not given (tests). */
+  deviceHomes?: string;
   /** Telegram Bot API address and long-poll timeout; tests point them at a local fake. */
   telegram?: { apiBase?: string; pollSeconds?: number };
   /** A fake Baileys link and a fake Graph API address, for tests. */
@@ -224,6 +228,7 @@ export function startService({
   secrets,
   dataDir,
   cacheDir = join(dataDir, "cache"),
+  deviceHomes: deviceHomesRoot = join(dataDir, "device-homes"),
   telegram: telegramOptions,
   whatsapp: whatsappOptions,
   voice: voiceOptions,
@@ -1055,6 +1060,18 @@ export function startService({
     { ...runsOptions, controls: (runId) => runControls.controls(runId) },
   );
 
+  /**
+   * Each ESP device's home folder (ADR 0035): its events, journal, memory, notebook and protocol reports as
+   * files. Writing there never stops what a device or chat does: a failure is logged and dropped.
+   */
+  const deviceHomes = new DeviceHomes({ root: deviceHomesRoot });
+  const inHome = (what: string, write: () => void) => {
+    try {
+      write();
+    } catch (error) {
+      console.error(`Writing a device home (${what}) failed:`, error);
+    }
+  };
   /** ESP devices (ADR 0017): owner-only, told to the owner's clients, the device's chat and its topic. */
   const espDevices = new DeviceManager({
     db,
@@ -1065,6 +1082,11 @@ export function startService({
       changed: publishState,
       event: (deviceId, event) => {
         publish({ type: "device_event", deviceId, event }, (actor) => actor.role === "owner");
+        inHome("event", () => {
+          deviceHomes.event(deviceId, event);
+          const row = event.name === "online" ? espDevices.get(deviceId) : undefined;
+          if (row) deviceHomes.describe(row);
+        });
         field.record(deviceId, event);
         scanner.event(deviceId, event);
         rollouts.event(deviceId, event);
@@ -1080,6 +1102,7 @@ export function startService({
       },
       added: (deviceId) => {
         void telegram.syncTopics();
+        inHome("added", () => deviceAgents.home(deviceId));
         // Every device gets its own bot (ADR 0032), off until the owner turns it on.
         void deviceAgents.adopt(deviceId).catch((error: unknown) => {
           console.error(`The agent of device ${deviceId} could not be made:`, error);
@@ -1089,6 +1112,7 @@ export function startService({
         void telegram.renameTopic(deviceId);
         const device = espDevices.get(deviceId);
         if (device) bots.deviceRenamed(deviceId, device.label);
+        if (device) inHome("renamed", () => deviceHomes.describe(device));
       },
       removed: (deviceId) => telegram.forgetDevice(deviceId),
     },
@@ -1131,6 +1155,9 @@ export function startService({
     {
       message: (chatId, message) => {
         publish({ type: "chat_message", chatId, message }, chatVisible(chatId));
+        // A device's chat is journaled in its home: every wake, tool call and answer (ADR 0035).
+        const homeDevice = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(chatId);
+        if (homeDevice) inHome("journal", () => deviceHomes.journal(homeDevice.id, message));
         if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatMessage(chatId, message);
         scheduler.chatMessage(chatId, message);
         inbox.chatMessage(chatId, message);
@@ -1301,6 +1328,7 @@ export function startService({
   const deviceAgents: DeviceAgents = new DeviceAgents({
     db,
     devices: espDevices,
+    homes: deviceHomes,
     get bots() {
       return bots;
     },
@@ -1317,6 +1345,7 @@ export function startService({
     changed: publishState,
   });
   espDevices.agentFields = (deviceId) => deviceAgents.summary(deviceId);
+  espDevices.cameraFolder = (deviceId) => deviceHomes.cameraFolder(deviceId);
   /** What the owner's agents get for the devices: the boards, and each one's notebook, cards and goal. */
   const deviceAccess = (home?: string) => ({
     ...espDevices.access(),
@@ -1324,6 +1353,11 @@ export function startService({
     writeNotes: (deviceId: string, text: string) => deviceAgents.writeNotes(deviceId, text),
     cards: (deviceId: string) => deviceAgents.cards(deviceId),
     saveCard: (deviceId: string, card: ProtocolCardInput) => deviceAgents.saveCard(deviceId, card),
+    writeSheet: (deviceId: string, path: string, sheets: DeviceSheet[]) => {
+      if (!espDevices.get(deviceId)) throw new RequestError("This device was removed from Vidar.");
+      deviceAgents.home(deviceId);
+      return deviceHomes.writeSheet(deviceId, path, sheets);
+    },
     finishGoal: (deviceId: string, summary: string) => deviceAgents.finishGoal(deviceId, summary),
     waitGoal: (deviceId: string, minutes: number, reason: string) =>
       deviceAgents.waitGoal(deviceId, minutes, reason),
@@ -2761,6 +2795,12 @@ export function startService({
         return undefined;
       case "device_chat":
         return startDeviceChat(request.deviceId);
+      case "device_home_open": {
+        const home = deviceAgents.home(request.deviceId);
+        if (!home) throw new RequestError("This device has no home folder.");
+        openFolder(home);
+        return undefined;
+      }
       case "device_command":
         return { reply: await espDevices.command(request.deviceId, request.cmd) };
       case "device_refresh":

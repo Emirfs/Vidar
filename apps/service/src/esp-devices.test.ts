@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { publicPem, signManifest } from "@vidar/devices";
 import { FakeBroker, FakeDevice, FakeFieldBox } from "@vidar/devices/testing";
 import { FakeTelegram } from "@vidar/gateways/testing";
@@ -416,7 +416,10 @@ test("a field box shows its board and status, answers requests and takes a photo
   expect(photo.photo).toMatchObject({ width: 640, height: 480, size: arm.frame.length });
   expect(photo.photo?.dataUrl.startsWith("data:image/jpeg;base64,")).toBe(true);
   expect(readFileSync(photo.photo?.path as string).equals(arm.frame)).toBe(true);
-  expect(photo.photo?.path.startsWith(join(dir, "data", "devices", ARM, "camera"))).toBe(true);
+  // Photos go to the device's home folder (ADR 0035).
+  const photoPath = photo.photo?.path as string;
+  expect(photoPath.startsWith(join(dir, "data", "device-homes"))).toBe(true);
+  expect(basename(dirname(photoPath))).toBe("camera");
   client.close();
 });
 

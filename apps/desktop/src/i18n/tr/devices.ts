@@ -49,6 +49,7 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "never seen": "hiç görülmedi",
   "Goal: {goal}": "Hedef: {goal}",
   "Open device chat": "Cihaz sohbetini aç",
+  "Open folder": "Klasörü aç",
   "Hide details": "Ayrıntıları gizle",
   "Removing deletes its key from the credential store. Its Telegram topic and chat stay.":
     "Kaldırmak, anahtarını kimlik bilgisi deposundan siler. Telegram konusu ve sohbeti kalır.",

@@ -13,7 +13,7 @@ export type { PeerAccess, PeerListing } from "./consult.ts";
 export { answerConsultation, type ConsultStart } from "./consultation.ts";
 export { frontMatter } from "./context.ts";
 export { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
-export type { DeviceAccess, DeviceListing, ProtocolCardInput } from "./devices.ts";
+export type { DeviceAccess, DeviceListing, DeviceSheet, ProtocolCardInput } from "./devices.ts";
 export {
   type AgentHandle,
   type AgentSink,

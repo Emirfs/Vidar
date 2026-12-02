@@ -8,6 +8,9 @@
  * It also keeps each device's notebook and protocol cards, which every agent of the owner reaches through
  * the device tools.
  */
+
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { ProtocolCardInput } from "@vidar/harness";
 import {
   DEVICE_NOTES_CHARS,
@@ -19,6 +22,7 @@ import {
 } from "@vidar/protocol";
 import type { BotManager } from "./bots.ts";
 import type { EspDeviceRow, ServiceDatabase } from "./db.ts";
+import type { DeviceHomes } from "./device-homes.ts";
 import { RequestError } from "./runs.ts";
 
 export { GOAL_STEP_MS, SLOW_AT_PERCENT } from "./agent-waker.ts";
@@ -30,6 +34,8 @@ export interface DeviceAgentDeps {
     list(): EspDeviceRow[];
   };
   bots: BotManager;
+  /** Each device's home folder (ADR 0035): the notebook, cards, memory and the bot's folder live there. */
+  homes?: DeviceHomes;
   /** The model (and account) a new device bot uses: its device chat's, else the latest chat's, else any. */
   modelFor(deviceId: string): Promise<{ model: string; accountId?: string } | undefined>;
   changed(): void;
@@ -51,6 +57,11 @@ export class DeviceAgents {
   async start(): Promise<void> {
     for (const device of this.deps.devices.list()) {
       try {
+        this.#moveIn(device);
+      } catch (error) {
+        console.error(`The home folder of device ${device.id} could not be made:`, error);
+      }
+      try {
         await this.adopt(device.id);
       } catch (error) {
         console.error(`The agent of device ${device.id} could not be made:`, error);
@@ -59,6 +70,33 @@ export class DeviceAgents {
   }
 
   stop(): void {}
+
+  /**
+   * The device's home (ADR 0035), made when it has none. A device from before homes writes its notebook
+   * and cards there once, and its bot's old folder is copied in and the bot works there from now on.
+   */
+  #moveIn(device: EspDeviceRow): string | undefined {
+    const homes = this.deps.homes;
+    if (!homes) return undefined;
+    const home = homes.ensure(device);
+    const notes = this.deps.db.getDeviceNotes(device.id);
+    if (notes?.text && homes.notes(device.id) === undefined) homes.writeNotes(device.id, notes.text);
+    const cards = this.deps.db.listProtocolCards(device.id);
+    if (cards.length > 0 && !existsSync(join(home, "protocols", "protocols.xlsx")))
+      homes.writeProtocols(device.id, device.label, cards);
+    const bot = this.deps.bots.botOfDevice(device.id);
+    if (bot && bot.workspace !== home) {
+      homes.adopt(device.id, bot.workspace);
+      this.deps.bots.set({ botId: bot.id, workspace: home });
+    }
+    return home;
+  }
+
+  /** The device's home, made now when it has none (a device just added); undefined without homes. */
+  home(deviceId: string): string | undefined {
+    const device = this.deps.devices.get(deviceId);
+    return device ? this.#moveIn(device) : undefined;
+  }
 
   /** The device's bot, made now when it has none; undefined while there is no model to give it. */
   async adopt(deviceId: string): Promise<string | undefined> {
@@ -69,10 +107,12 @@ export class DeviceAgents {
     const source = await this.deps.modelFor(deviceId);
     if (!source) return undefined;
     const old = this.deps.db.listDeviceAgents().find((row) => row.deviceId === deviceId);
+    const workspace = this.deps.homes?.ensure(device);
     return this.deps.bots.createDeviceBot({
       deviceId,
       label: device.label,
       model: source.model,
+      ...(workspace ? { workspace } : {}),
       ...(source.accountId ? { accountId: source.accountId } : {}),
       ...(old
         ? {
@@ -179,12 +219,14 @@ export class DeviceAgents {
     };
   }
 
-  /** The device summary's agent, notebook and card fields. */
+  /** The device summary's agent, notebook, card and home fields. */
   summary(
     deviceId: string,
-  ): Pick<DeviceSummary, "agent" | "notesRevision" | "protocolCards" | "cardsRevision"> {
+  ): Pick<DeviceSummary, "agent" | "notesRevision" | "protocolCards" | "cardsRevision" | "home"> {
     const cards = this.deps.db.listProtocolCards(deviceId).length;
+    const home = this.deps.homes?.pathOf(deviceId);
     return {
+      ...(home ? { home } : {}),
       agent: this.view(deviceId),
       notesRevision: this.deps.db.getDeviceNotes(deviceId)?.revision ?? 0,
       protocolCards: cards,
@@ -192,12 +234,14 @@ export class DeviceAgents {
     };
   }
 
-  /** Added to a device chat's system prompt: its notebook and cards. */
+  /** Added to a device chat's system prompt: its home folder with its memory (ADR 0035), notebook and cards. */
   context(deviceId: string): string {
-    const notes = this.deps.db.getDeviceNotes(deviceId);
+    const notes = this.notes(deviceId);
     const cards = this.deps.db.listProtocolCards(deviceId);
+    const home = this.deps.homes?.pathOf(deviceId) ? this.deps.homes.context(deviceId) : "";
     return [
-      notes
+      ...(home ? [home, ""] : []),
+      notes.text
         ? `Your notebook (device_notes) has ${notes.text.length} characters, revision ${notes.revision}; read it before you work.`
         : "Your notebook (device_notes) is empty: start it as you learn.",
       cards.length > 0
@@ -208,9 +252,11 @@ export class DeviceAgents {
 
   // Notebook and cards.
 
+  /** The notebook: `NOTES.md` in the device's home (the bot may edit it as a file too), else the last version kept. */
   notes(deviceId: string): { text: string; revision: number } {
     const notes = this.deps.db.getDeviceNotes(deviceId);
-    return { text: notes?.text ?? "", revision: notes?.revision ?? 0 };
+    const file = this.deps.homes?.notes(deviceId);
+    return { text: file ?? notes?.text ?? "", revision: notes?.revision ?? 0 };
   }
 
   writeNotes(deviceId: string, text: string): number {
@@ -219,6 +265,7 @@ export class DeviceAgents {
       throw new RequestError(
         `The notebook is longer than ${DEVICE_NOTES_CHARS} characters; keep it shorter.`,
       );
+    if (this.deps.homes?.pathOf(deviceId)) this.deps.homes.writeNotes(deviceId, text);
     const current = this.deps.db.getDeviceNotes(deviceId);
     if (current?.text === text) return current.revision;
     const revision = this.deps.db.addDeviceNotes(deviceId, text, new Date(this.#now()).toISOString());
@@ -229,9 +276,10 @@ export class DeviceAgents {
   readNotes(deviceId: string, revision?: number) {
     const notes = this.deps.db.getDeviceNotes(deviceId, revision);
     if (revision !== undefined && !notes) throw new RequestError("That notebook version is no longer kept.");
+    const file = revision === undefined ? this.deps.homes?.notes(deviceId) : undefined;
     return {
       deviceId,
-      text: notes?.text ?? "",
+      text: file ?? notes?.text ?? "",
       revision: notes?.revision ?? 0,
       ...(notes ? { updatedAt: notes.at } : {}),
       versions: this.deps.db.listDeviceNoteVersions(deviceId),
@@ -254,6 +302,10 @@ export class DeviceAgents {
       updatedAt: new Date(this.#now()).toISOString(),
     };
     this.deps.db.saveProtocolCard(card);
+    // Its report and sheet in the device's home, and the index of them all (ADR 0035).
+    const device = this.deps.devices.get(deviceId);
+    if (device && this.deps.homes?.pathOf(deviceId))
+      this.deps.homes.writeProtocols(deviceId, device.label, this.cards(deviceId));
     this.#cardsRevision.set(deviceId, (this.#cardsRevision.get(deviceId) ?? this.cards(deviceId).length) + 1);
     this.deps.changed();
     return card;

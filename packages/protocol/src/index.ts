@@ -64,6 +64,7 @@ import {
   DeviceFirmwareCancel,
   DeviceFirmwareSettings,
   DeviceGenerate,
+  DeviceHomeOpen,
   DeviceImport,
   DeviceNotes,
   DeviceNotesRead,
@@ -208,7 +209,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 68;
+export const PROTOCOL_VERSION = 69;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1087,6 +1088,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceRename,
   DeviceCommand,
   DeviceChat,
+  DeviceHomeOpen,
   DeviceRefresh,
   DeviceRequest,
   DeviceCamera,

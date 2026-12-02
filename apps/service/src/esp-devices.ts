@@ -326,13 +326,16 @@ export class DeviceManager {
     return this.#rows.size;
   }
 
+  /** Where a device's photos go: its home's `camera` (ADR 0035, set in server.ts), else the data folder. */
+  cameraFolder: (deviceId: string) => string | undefined = () => undefined;
+
   /**
-   * The agent, notebook and card fields of a device summary; the device agents fill them in (server.ts).
-   * Until then each device's agent is off with nothing written.
+   * The agent, notebook, card and home fields of a device summary; the device agents fill them in
+   * (server.ts). Until then each device's agent is off with nothing written.
    */
   agentFields: (
     deviceId: string,
-  ) => Pick<DeviceSummary, "agent" | "notesRevision" | "protocolCards" | "cardsRevision"> = () => ({
+  ) => Pick<DeviceSummary, "agent" | "notesRevision" | "protocolCards" | "cardsRevision" | "home"> = () => ({
     agent: { enabled: false, paused: false, state: "off", pending: 0 },
     notesRevision: 0,
     protocolCards: 0,
@@ -547,7 +550,7 @@ export class DeviceManager {
       throw new RequestError(errorText(error));
     }
     const at = new Date();
-    const folder = join(this.#dataDir, "devices", deviceId, "camera");
+    const folder = this.cameraFolder(deviceId) ?? join(this.#dataDir, "devices", deviceId, "camera");
     mkdirSync(folder, { recursive: true });
     const path = join(folder, `${stamp(at)}.jpg`);
     writeFileSync(path, photo.jpeg);

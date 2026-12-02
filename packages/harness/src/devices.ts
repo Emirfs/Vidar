@@ -85,12 +85,23 @@ export interface DeviceAccess {
   cards?(deviceId: string): ProtocolCard[];
   /** Adds a card, or updates the one with `id`; returns it as stored. */
   saveCard?(deviceId: string, card: ProtocolCardInput): ProtocolCard;
+  /**
+   * Writes an Excel workbook into the device's home folder (ADR 0035), `reports/` unless the path says
+   * where; resolves with where it went.
+   */
+  writeSheet?(deviceId: string, path: string, sheets: DeviceSheet[]): string;
   /** Marks the device agent's goal done with its summary; false when it has no goal in progress. */
   finishGoal?(deviceId: string, summary: string): boolean;
   /** Holds the goal's next step for `minutes` (the agent waits for something); false without a goal. */
   waitGoal?(deviceId: string, minutes: number, reason: string): boolean;
   /** The device whose own agent this session is: the device tools mean it when they name none. */
   home?: string;
+}
+
+/** One sheet of a workbook `device_sheet` writes: its name and rows (the first row is the bold header). */
+export interface DeviceSheet {
+  name: string;
+  rows: (string | number | boolean | null)[][];
 }
 
 /** What an agent writes into a protocol card; the service adds the device, the time and a new id. */
@@ -570,7 +581,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
           summary: `${named(device)} notebook`,
           run: async () => {
             const { text, revision } = read(device.id);
-            return { ok: true, output: revision === 0 ? "The notebook is empty." : text };
+            return { ok: true, output: text.trim() ? text : `The notebook is empty (revision ${revision}).` };
           },
         };
       }
@@ -736,7 +747,70 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     },
   };
 
-  return [list, add, status, command, display, wifi, arm, camera, firmware, notes, card, goal];
+  const sheet: HarnessTool = {
+    definition: {
+      name: "device_sheet",
+      description:
+        "Writes an Excel workbook (.xlsx) into the device's home folder: decoded frames byte by byte, measurements, test results, a comparison. Each sheet is a name and rows; the first row is the header (bold, frozen). path is relative to the home (a bare name goes to reports/); an existing file is replaced. Protocol cards get their own sheets by themselves (protocol_card).",
+      parameters: {
+        type: "object",
+        properties: {
+          device: deviceParameter,
+          path: { type: "string", description: "e.g. rf-frames.xlsx or protocols/mhi-timing.xlsx" },
+          sheets: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                rows: {
+                  type: "array",
+                  items: { type: "array", items: { type: ["string", "number", "boolean", "null"] } },
+                },
+              },
+              required: ["name", "rows"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["path", "sheets"],
+        additionalProperties: false,
+      },
+    },
+    tier: "read",
+    async prepare(args) {
+      const device = resolve(access, args);
+      if (!access.writeSheet) throw new ToolError("This session has no device home folders.");
+      const path = stringArg(args, "path").trim();
+      const raw = args.sheets;
+      if (!Array.isArray(raw) || raw.length === 0) throw new ToolError("sheets needs at least one sheet.");
+      const sheets: DeviceSheet[] = raw.map((item, index) => {
+        const entry = item as { name?: unknown; rows?: unknown };
+        if (!Array.isArray(entry.rows) || !entry.rows.every((row) => Array.isArray(row)))
+          throw new ToolError(`Sheet ${index + 1}: rows is a list of rows, each a list of cells.`);
+        return {
+          name: typeof entry.name === "string" ? entry.name : `Sheet${index + 1}`,
+          rows: entry.rows as DeviceSheet["rows"],
+        };
+      });
+      const write = access.writeSheet;
+      const cells = sheets.reduce((sum, s) => sum + s.rows.reduce((n, row) => n + row.length, 0), 0);
+      return {
+        summary: `${named(device)}: write ${path} (${sheets.length} sheet${sheets.length === 1 ? "" : "s"}, ${cells} cells)`,
+        // Only the device's own home folder changes, like its notebook.
+        tier: "read",
+        run: async () => {
+          try {
+            return { ok: true, output: `Written to ${write(device.id, path, sheets)}.` };
+          } catch (error) {
+            throw new ToolError(error instanceof Error ? error.message : String(error));
+          }
+        },
+      };
+    },
+  };
+
+  return [list, add, status, command, display, wifi, arm, camera, firmware, notes, card, sheet, goal];
 }
 
 /** What the system prompt says once devices are offered. */

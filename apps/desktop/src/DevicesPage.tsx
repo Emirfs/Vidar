@@ -326,8 +326,10 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
       if (ack.createdId) open({ page: "chat", chatId: ack.createdId });
     },
   );
+  // The device's home folder (ADR 0035) opens on the service computer, so only from there.
+  const openHome = useAction(() => request({ type: "device_home_open", deviceId: device.id }));
   const events = (deviceEvents.get(device.id) ?? []).filter((event) => !LIVENESS.has(event.name));
-  const error = rename.error ?? remove.error ?? chat.error ?? notice;
+  const error = rename.error ?? remove.error ?? chat.error ?? openHome.error ?? notice;
   const job = device.job;
   const facts = [
     device.info?.board && BOARD_NAMES[device.info.board] && t(BOARD_NAMES[device.info.board] as string),
@@ -402,6 +404,11 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
             · {facts.join(" · ")}
           </span>
           <DevicePlaceLine deviceId={device.id} />
+          {device.home && (
+            <span className="muted esp-meta">
+              {t("Folder")} <span className="mono">{device.home}</span>
+            </span>
+          )}
           {device.agent.enabled && (
             <span className="esp-agent">
               <AgentStateBadge device={device} />
@@ -427,6 +434,17 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
           >
             {t("Open device chat")}
           </button>
+          {device.home && !servedRemotely && (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              disabled={openHome.busy}
+              title={device.home}
+              onClick={() => void openHome.trigger()}
+            >
+              {t("Open folder")}
+            </button>
+          )}
           <button
             type="button"
             className="button button-secondary button-small"

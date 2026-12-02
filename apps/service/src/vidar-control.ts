@@ -102,6 +102,7 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "preview_describe",
     "artifact_preview",
     "open_external",
+    "device_home_open",
   ].map(
     (type) =>
       [

@@ -292,6 +292,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   device_rename: "owner",
   device_command: "owner",
   device_chat: "owner",
+  device_home_open: "owner",
   device_refresh: "owner",
   device_request: "owner",
   device_camera: "owner",
@@ -353,6 +354,8 @@ const LOCAL_ONLY: Partial<Record<ClientRequest["type"], string>> = {
   // They read a firmware image or the signing key file of this computer by its path.
   device_firmware: "Firmware is flashed only from the computer Vidar runs on.",
   device_firmware_settings: "Firmware settings are changed only on the computer Vidar runs on.",
+  // It opens a folder on the service computer's screen.
+  device_home_open: "A device's folder opens only on the computer Vidar runs on.",
   // It reads the token file of this computer.
   jira_import_token_file: "The Jira token file is imported only from the computer Vidar runs on.",
   status_widget_set: "The status bar command is set only from the computer Vidar runs on.",

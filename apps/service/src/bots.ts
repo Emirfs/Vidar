@@ -322,6 +322,8 @@ export class BotManager {
     label: string;
     model: string;
     accountId?: string;
+    /** Its folder: the device's home (ADR 0035). */
+    workspace?: string;
     /** The device agent's settings from before device bots, carried over once. */
     carried?: {
       enabled: boolean;
@@ -344,6 +346,7 @@ export class BotManager {
         job: deviceJob(params.label, params.deviceId),
         instructions: "",
         model: params.model,
+        ...(params.workspace ? { workspace: params.workspace } : {}),
         ...(params.accountId ? { accountId: params.accountId } : {}),
         ...(technician ? { leadId: technician.id } : {}),
         ...(carried?.intervalMinutes ? { intervalMinutes: carried.intervalMinutes } : {}),

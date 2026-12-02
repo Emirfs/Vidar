@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AccountView, RunEvent, RunStatus } from "@vidar/protocol";
 import { BotManager } from "./bots.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { DeviceAgents } from "./device-agents.ts";
+import { DeviceHomes } from "./device-homes.ts";
 
 type Quota = NonNullable<AccountView["quota"]>;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
@@ -14,7 +15,9 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
  * A device agent over fakes: one device with a chat, a chat whose status the test drives. The agent is the
  * device's bot (ADR 0032), so this is a `BotManager` behind `DeviceAgents`, as in the service.
  */
-async function setup(options: { quota?: Quota; before?: (db: ServiceDatabase) => void } = {}) {
+async function setup(
+  options: { quota?: Quota; before?: (db: ServiceDatabase) => void; homes?: DeviceHomes } = {},
+) {
   const db = openDatabase(":memory:");
   options.before?.(db);
   const device = {
@@ -60,6 +63,7 @@ async function setup(options: { quota?: Quota; before?: (db: ServiceDatabase) =>
       list: () => [device],
     },
     bots,
+    ...(options.homes ? { homes: options.homes } : {}),
     modelFor: async () => ({ model: "fake/one" }),
     changed: () => {},
   });
@@ -296,4 +300,33 @@ test("a device agent from before device bots carries its settings over once", as
     intervalMinutes: 30,
   });
   expect(agents.view("fa-1")).toMatchObject({ enabled: true, state: "paused", intervalMinutes: 30 });
+});
+
+test("a device's notebook, cards, memory and bot live in its home folder (ADR 0035)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "vidar-agent-homes-"));
+  const homes = new DeviceHomes({ root });
+  // Written before homes: carried into the folder once at start.
+  const { agents, bots, db } = await setup({
+    homes,
+    before: (db) => db.addDeviceNotes("fa-1", "# Old notes", "2026-11-27T00:00:00.000Z"),
+  });
+  const home = join(root, "klima");
+  expect(readFileSync(join(home, "NOTES.md"), "utf8")).toBe("# Old notes");
+  expect(bots.botOfDevice("fa-1")?.workspace).toBe(home);
+  expect(agents.summary("fa-1").home).toBe(home);
+
+  agents.writeNotes("fa-1", "# New notes");
+  expect(readFileSync(join(home, "NOTES.md"), "utf8")).toBe("# New notes");
+  expect(db.getDeviceNotes("fa-1")?.text).toBe("# New notes");
+  // The bot may edit the file itself: what it wrote is the notebook.
+  homes.writeNotes("fa-1", "# Edited as a file");
+  expect(agents.notes("fa-1").text).toBe("# Edited as a file");
+  expect(agents.readNotes("fa-1").text).toBe("# Edited as a file");
+
+  agents.saveCard("fa-1", { title: "RF remote", examples: ["AA55"], confidence: "guess" });
+  expect(existsSync(join(home, "protocols", "protocols.xlsx"))).toBe(true);
+
+  const context = agents.context("fa-1");
+  expect(context).toContain(`Your home folder is ${home}.`);
+  expect(context).toContain("MEMORY.md now:");
 });

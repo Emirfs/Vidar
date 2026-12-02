@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { ENGINES } from "@vidar/engines";
 import { createVidarEngine } from "@vidar/harness";
 import { createLlm, osSecretStore } from "@vidar/llm";
@@ -34,6 +35,8 @@ const service = startService({
   homeDir: homedir(),
   dataDir,
   cacheDir: cacheDir(),
+  // Each ESP device's home folder (ADR 0035), outside the app's data so the owner can open it.
+  deviceHomes: setting("DEVICE_HOMES") ?? join(homedir(), "Documents", "Vidar", "Devices"),
   ledger,
   secrets,
 });
