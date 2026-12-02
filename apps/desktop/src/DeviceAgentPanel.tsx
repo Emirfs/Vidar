@@ -565,15 +565,26 @@ export function DeviceAgentPanel({ device, compact = false }: { device: DeviceSu
       {tab === "log" && <DecisionLog items={items} />}
       {tab === "notebook" && <DeviceNotebook device={device} />}
       {tab === "protocols" && <ProtocolCards device={device} />}
-      {device.chatId && (
-        <button
-          type="button"
-          className="link-button agent-open-chat"
-          onClick={(event) => open({ page: "chat", chatId: device.chatId as string }, event)}
-        >
-          {t("Open its conversation")}
-        </button>
-      )}
+      <div className="row-actions">
+        {device.chatId && (
+          <button
+            type="button"
+            className="link-button agent-open-chat"
+            onClick={(event) => open({ page: "chat", chatId: device.chatId as string }, event)}
+          >
+            {t("Open its conversation")}
+          </button>
+        )}
+        {device.agent.botId && (
+          <button
+            type="button"
+            className="link-button agent-open-chat"
+            onClick={(event) => open({ page: "bots", botId: device.agent.botId as string }, event)}
+          >
+            {t("Its job, lessons and recipes on the Bots page")}
+          </button>
+        )}
+      </div>
     </section>
   );
 }

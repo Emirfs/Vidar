@@ -113,7 +113,8 @@ export class AgentDirectory {
         status: device.agent.state,
         ...(device.agent.goal && device.agent.goalState === "active" ? { detail: device.agent.goal } : {}),
       });
-    for (const bot of this.deps.bots.list())
+    // A device bot is listed as its device (ADR 0032), not a second time as a bot.
+    for (const bot of this.deps.bots.list().filter((b) => !b.deviceId))
       out.push({
         id: `bot:${bot.id}`,
         kind: "bot",
@@ -144,7 +145,8 @@ export class AgentDirectory {
       const handle = id.slice(1).toLowerCase();
       const bot = this.deps.bots.list().find((b) => b.handle === handle);
       if (!bot) throw new RequestError(`No bot is called @${handle}; agent_list shows who there is.`);
-      return { kind: "bot", id: bot.id };
+      // A device bot is its device's agent: written to as the device, so the canvas draws one card.
+      return bot.deviceId ? { kind: "device", id: bot.deviceId } : { kind: "bot", id: bot.id };
     }
     const [kind, ...rest] = id.split(":");
     const value = rest.join(":");
@@ -373,8 +375,8 @@ export class AgentDirectory {
     const devices = this.deps.devices.view().list;
     const bots = this.deps.bots.list();
     const ownChats = new Map([
+      ...bots.flatMap((b) => (b.chatId && !b.deviceId ? [[b.chatId, `bot:${b.id}`] as const] : [])),
       ...devices.flatMap((d) => (d.chatId ? [[d.chatId, `device:${d.id}`] as const] : [])),
-      ...bots.flatMap((b) => (b.chatId ? [[b.chatId, `bot:${b.id}`] as const] : [])),
     ]);
     const linked = new Set(this.#edges.flatMap((edge) => [edge.from, edge.to]));
     const nodes: AgentNode[] = [];
@@ -390,7 +392,8 @@ export class AgentDirectory {
         ...(device.agent.goal && device.agent.goalState === "active" ? { detail: device.agent.goal } : {}),
         ...(device.agent.lastWakeAt ? { updatedAt: device.agent.lastWakeAt } : {}),
       });
-    for (const bot of bots)
+    // Device bots are their devices' cards (ADR 0032).
+    for (const bot of bots.filter((b) => !b.deviceId))
       nodes.push({
         id: `bot:${bot.id}`,
         kind: "bot",

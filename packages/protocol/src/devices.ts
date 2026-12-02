@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { request } from "./request.ts";
+import { WakeTrigger } from "./runs.ts";
 
 /**
  * The board behind a field box (field-device's `host/the board tool`): an STM32 app for LG, MHI or Toshiba
@@ -130,7 +131,10 @@ export const DeviceAgentState = z.enum([
 ]);
 export type DeviceAgentState = z.infer<typeof DeviceAgentState>;
 
+/** The device's agent: its device bot (ADR 0032) as the Devices page shows it. */
 export const DeviceAgentView = z.object({
+  /** The device bot behind it; absent until one could be made (no model yet). */
+  botId: z.string().optional(),
   enabled: z.boolean(),
   paused: z.boolean(),
   state: DeviceAgentState,
@@ -146,7 +150,7 @@ export const DeviceAgentView = z.object({
   waitUntil: z.iso.datetime().optional(),
   lastWakeAt: z.iso.datetime().optional(),
   /** Why it woke last. */
-  lastTrigger: z.enum(["event", "goal", "interval", "agent"]).optional(),
+  lastTrigger: WakeTrigger.optional(),
   /** Triggers that arrived while it worked; they reach it together once its turn ends. */
   pending: z.number().int().nonnegative(),
 });

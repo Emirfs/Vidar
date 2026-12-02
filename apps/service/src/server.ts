@@ -1074,8 +1074,18 @@ export function startService({
           chats.note(device.chatId, text);
         void telegram.deviceNews(deviceId, device.label, text);
       },
-      added: () => void telegram.syncTopics(),
-      renamed: (deviceId) => void telegram.renameTopic(deviceId),
+      added: (deviceId) => {
+        void telegram.syncTopics();
+        // Every device gets its own bot (ADR 0032), off until the owner turns it on.
+        void deviceAgents.adopt(deviceId).catch((error: unknown) => {
+          console.error(`The agent of device ${deviceId} could not be made:`, error);
+        });
+      },
+      renamed: (deviceId) => {
+        void telegram.renameTopic(deviceId);
+        const device = espDevices.get(deviceId);
+        if (device) bots.deviceRenamed(deviceId, device.label);
+      },
       removed: (deviceId) => telegram.forgetDevice(deviceId),
     },
   });
@@ -1088,6 +1098,9 @@ export function startService({
     const device = espDevices.get(deviceId);
     if (!device) throw new RequestError("This device was removed from Vidar.");
     if (text === undefined && device.chatId && db.getChat(device.chatId)) return device.chatId;
+    // Its bot's chat is the device's chat (ADR 0032): the bot makes it with its own model and folder.
+    const bot = text === undefined ? bots.botOfDevice(deviceId) : undefined;
+    if (bot) return bots.chatOf(bot.id);
     const latest = db.listChats(1, OWNER_USER_ID)[0];
     const source = latest
       ? { model: latest.model, accountId: latest.accountId }
@@ -1120,7 +1133,6 @@ export function startService({
         calls.chatMessage(chatId, message);
         if (message.role === "event" && message.event) {
           agents.event("chat", chatId, message.event);
-          deviceAgents.chatEvent(chatId, message.event);
           bots.chatEvent(chatId, message.event);
         }
       },
@@ -1144,7 +1156,6 @@ export function startService({
         if (ownersChat(chatId)) for (const gateway of gateways()) gateway.chatStatus(chatId, chatStatus);
         scheduler.chatStatus(chatId, chatStatus);
         calls.chatStatus(chatId, chatStatus);
-        deviceAgents.chatStatus(chatId, chatStatus);
         bots.chatStatus(chatId, chatStatus);
         agents.status("chat", chatId, chatStatus);
         distiller?.status(`chat:${chatId}`, chatStatus);
@@ -1168,6 +1179,8 @@ export function startService({
       const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
       const linked = machines.peers().length > 0 || worker.peers().length > 0;
       // A bot's chat is that bot (ADR 0022): its tools, its job in the prompt, and it writes in its own name.
+      // A device bot (ADR 0032) is its device's agent too: the device is its tools' home, it writes in the
+      // device's name, and its prompt has the device and its notebook.
       const bot = bots.botOfChat(row.id);
       if (bot)
         return {
@@ -1175,11 +1188,19 @@ export function startService({
           cad,
           ui,
           vidar,
-          devices: deviceAccess(),
-          agents: agents.accessFor({ kind: "bot", id: bot.id }),
+          devices: deviceAccess(bot.deviceId),
+          agents: agents.accessFor(
+            bot.deviceId ? { kind: "device", id: bot.deviceId } : { kind: "bot", id: bot.id },
+          ),
           bot: bots.access(bot.id),
           field: field.access(`@${bot.handle}`, bot.id),
-          context: bots.context(bot.id),
+          context: bot.deviceId
+            ? [
+                bots.context(bot.id),
+                espDevices.chatContext(bot.deviceId),
+                deviceAgents.context(bot.deviceId),
+              ].join("\n")
+            : bots.context(bot.id),
           // Its job is the field: those groups from the start, the rest on demand (ADR 0028).
           toolGroups: ["bot", "field", "devices", "agents"],
           noHandover: true,
@@ -1238,13 +1259,26 @@ export function startService({
       ?.quota;
   };
 
-  /** Device agents (ADR 0021): each device's chat, woken by events, its goal, checks and other agents. */
+  /**
+   * Device agents (ADR 0021), now device bots (ADR 0032): each device's own bot, made with the device and
+   * reached here by the Devices page, the device tools and other agents. `bots` is made further down.
+   */
   const deviceAgents: DeviceAgents = new DeviceAgents({
     db,
     devices: espDevices,
-    chats,
-    chatOf: (deviceId) => startDeviceChat(deviceId),
-    quotaOf,
+    get bots() {
+      return bots;
+    },
+    // A new device bot takes its device chat's model, else the latest chat's, else the first one offered.
+    modelFor: async (deviceId) => {
+      const device = espDevices.get(deviceId);
+      const own = device?.chatId ? db.getChat(device.chatId) : undefined;
+      const source = own ?? db.listChats(1, OWNER_USER_ID)[0];
+      if (source)
+        return { model: source.model, ...(source.accountId ? { accountId: source.accountId } : {}) };
+      const model = (await llm.models())[0]?.ref;
+      return model ? { model } : undefined;
+    },
     changed: publishState,
   });
   espDevices.agentFields = (deviceId) => deviceAgents.summary(deviceId);
@@ -1319,6 +1353,10 @@ export function startService({
       isJira: (taskId) => db.getJiraLink(taskId) !== undefined,
     },
     inbox,
+    devices: {
+      get: (deviceId) => espDevices.get(deviceId),
+      setChat: (deviceId, chatId) => espDevices.setChat(deviceId, chatId),
+    },
     quotaOf,
     changed: publishState,
   });
@@ -2644,7 +2682,7 @@ export function startService({
       case "incident_photo":
         return { photo: field.readPhoto(request.incidentId, request.index) };
       case "device_agent_set":
-        deviceAgents.set(request);
+        await deviceAgents.set(request);
         return undefined;
       case "bot_create":
         return bots.create(request.bot);
@@ -2902,8 +2940,8 @@ export function startService({
   void whatsapp.start();
   void worker.start();
   void espDevices.start();
-  deviceAgents.start();
   bots.start();
+  void deviceAgents.start();
   scanner.start();
   rollouts.start();
   infra.start();
@@ -2965,7 +3003,6 @@ export function startService({
       voice.stop();
       machines.stop();
       espDevices.stop();
-      deviceAgents.stop();
       bots.stop();
       scanner.stop();
       rollouts.stop();

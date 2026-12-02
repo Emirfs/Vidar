@@ -12,9 +12,12 @@ import {
   AgentTodo,
   type ConversationRef,
   DecisionLog,
+  DeviceNotebook,
   LiveThinking,
+  ProtocolCards,
   useTimeline,
 } from "./DeviceAgentPanel.tsx";
+import { requestOpenDevice } from "./DevicesPage.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { BotIcon } from "./icons.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -28,6 +31,7 @@ const ROLE_LABEL: Record<BotRole, string> = {
   infra: msg("Infrastructure"),
   engineer: msg("Firmware engineer"),
   field_ops: msg("Field operations"),
+  device: msg("Device agent"),
   custom: msg("Custom"),
 };
 
@@ -39,6 +43,7 @@ export const STATE_LABEL: Record<BotState, string> = {
   waiting: msg("Waiting for you"),
   paused: msg("Paused"),
   slowed: msg("Slowed down"),
+  offline: msg("Waiting for the board to come online"),
 };
 
 export const TRIGGER_LABEL: Record<NonNullable<BotView["lastTrigger"]>, string> = {
@@ -193,11 +198,14 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
               value={draft.role}
               onChange={(e) => setDraft({ ...draft, role: e.target.value as BotRole })}
             >
-              {(Object.keys(ROLE_LABEL) as BotRole[]).map((role) => (
-                <option key={role} value={role}>
-                  {t(ROLE_LABEL[role])}
-                </option>
-              ))}
+              {(Object.keys(ROLE_LABEL) as BotRole[])
+                // A device bot is made with its device, on the Devices page.
+                .filter((role) => role !== "device")
+                .map((role) => (
+                  <option key={role} value={role}>
+                    {t(ROLE_LABEL[role])}
+                  </option>
+                ))}
             </select>
           </label>
           <label className="field">
@@ -279,7 +287,16 @@ function BotList({ bots, selected }: { bots: readonly BotView[]; selected: strin
   );
 }
 
-type BotTab = "live" | "log" | "job" | "cards" | "taught" | "recipes" | "repository";
+type BotTab =
+  | "live"
+  | "log"
+  | "job"
+  | "cards"
+  | "taught"
+  | "recipes"
+  | "repository"
+  | "notebook"
+  | "protocols";
 
 function BotControls({ bot }: { bot: BotView }) {
   const { request } = useStore();
@@ -581,8 +598,10 @@ function BotRecipes({ bot }: { bot: BotView }) {
 }
 
 function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
-  const { request } = useStore();
+  const { request, workspace } = useStore();
   const { open, go } = useNav();
+  // A device bot (ADR 0032) is its device's agent: its notebook and protocol cards are the device's.
+  const device = bot.deviceId ? workspace?.devices.list.find((d) => d.id === bot.deviceId) : undefined;
   const target = useMemo<ConversationRef | undefined>(
     () => (bot.chatId ? { kind: "chat", id: bot.chatId } : undefined),
     [bot.chatId],
@@ -603,6 +622,17 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
     ["taught", bot.lessons.length > 0 ? t("Taught ({count})", { count: bot.lessons.length }) : t("Taught")],
     ["recipes", bot.skills.length > 0 ? t("Recipes ({count})", { count: bot.skills.length }) : t("Recipes")],
     ...(bot.role === "engineer" ? ([["repository", t("Repository")]] as [BotTab, string][]) : []),
+    ...(device
+      ? ([
+          ["notebook", device.notesRevision > 0 ? `${t("Notebook")} ●` : t("Notebook")],
+          [
+            "protocols",
+            device.protocolCards > 0
+              ? t("Protocols ({count})", { count: device.protocolCards })
+              : t("Protocols"),
+          ],
+        ] as [BotTab, string][])
+      : []),
   ];
   return (
     <section className="panel bot-detail" aria-label={bot.name}>
@@ -618,6 +648,18 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
           </p>
         </div>
         <div className="row-actions">
+          {device && (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={(event) => {
+                requestOpenDevice(device.id);
+                open({ page: "devices" }, event);
+              }}
+            >
+              {t("Open the device")}
+            </button>
+          )}
           {bot.chatId && (
             <button
               type="button"
@@ -627,7 +669,7 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
               {t("Open its conversation")}
             </button>
           )}
-          {confirming ? (
+          {bot.deviceId ? null : confirming ? (
             <>
               <button
                 type="button"
@@ -679,6 +721,8 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       {tab === "taught" && <BotLessons bot={bot} />}
       {tab === "recipes" && <BotRecipes bot={bot} />}
       {tab === "repository" && <BotRepository bot={bot} />}
+      {tab === "notebook" && device && <DeviceNotebook device={device} />}
+      {tab === "protocols" && device && <ProtocolCards device={device} />}
     </section>
   );
 }

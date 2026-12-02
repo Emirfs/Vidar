@@ -20,8 +20,10 @@ import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
-/** The roles `bot_team_create` sets up: every one but a custom bot. */
-const TEAM_ROLES: readonly BotRole[] = BotRole.options.filter((role) => role !== "custom");
+/** The roles `bot_team_create` sets up: every one but a custom bot and a device's own bot. */
+const TEAM_ROLES: readonly BotRole[] = BotRole.options.filter(
+  (role) => role !== "custom" && role !== "device",
+);
 
 interface SetupStep {
   id: string;

@@ -72,7 +72,8 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
   const nav = useNav();
   const now = useNow(30_000);
   const devices = workspace?.devices.list ?? [];
-  const bots = workspace?.bots ?? [];
+  // The team: device bots show with their devices above, not here a second time.
+  const bots = (workspace?.bots ?? []).filter((bot) => !bot.deviceId);
   const open = field.incidents
     .filter((i) => i.status !== "resolved")
     .sort(

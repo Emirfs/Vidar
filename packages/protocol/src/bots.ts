@@ -10,10 +10,11 @@ import { WakeTrigger } from "./runs.ts";
 /**
  * lead: takes any work, hands it on, follows up, reports · technician: field boxes and the systems they
  * drive · infra: the broker, the service, the network and the server · engineer: the firmware and software
- * repository, CI, Jira and releases · field_ops: sites, customers, technicians and stock · custom: the
- * user's own.
+ * repository, CI, Jira and releases · field_ops: sites, customers, technicians and stock · device: one ESP
+ * device's own agent (ADR 0032), made with the device and woken by its board events too · custom: the user's
+ * own.
  */
-export const BotRole = z.enum(["lead", "technician", "infra", "engineer", "field_ops", "custom"]);
+export const BotRole = z.enum(["lead", "technician", "infra", "engineer", "field_ops", "device", "custom"]);
 export type BotRole = z.infer<typeof BotRole>;
 
 /** Name a bot is reached by: `@handle` from the phone, `agent_send` from other agents. */
@@ -41,8 +42,13 @@ export const Bot = z.object({
   paused: z.boolean(),
   /** Its lead in a team: the bot it reports to. */
   leadId: z.string().optional(),
+  /**
+   * A device bot's device (ADR 0032): its home for the device tools, its board events wake it, its chat is the
+   * device's chat (the one its Telegram topic talks to), and it goes when the device is removed.
+   */
+  deviceId: z.string().optional(),
   /** Its periodic check, in minutes; none when omitted. */
-  intervalMinutes: z.number().int().min(1).max(1_440).optional(),
+  intervalMinutes: z.number().int().min(1).max(10_080).optional(),
   goal: z.string().optional(),
   goalState: z.enum(["active", "done"]).optional(),
   goalSummary: z.string().optional(),
@@ -51,8 +57,17 @@ export const Bot = z.object({
 });
 export type Bot = z.infer<typeof Bot>;
 
-/** What a bot does now. */
-export const BotState = z.enum(["off", "listening", "thinking", "acting", "waiting", "paused", "slowed"]);
+/** What a bot does now; `offline` only for a device bot whose board is silent. */
+export const BotState = z.enum([
+  "off",
+  "listening",
+  "thinking",
+  "acting",
+  "waiting",
+  "paused",
+  "slowed",
+  "offline",
+]);
 export type BotState = z.infer<typeof BotState>;
 
 /** Something the user taught a bot ("this is not important", "don't do it like that"); shown in its prompt. */

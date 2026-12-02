@@ -1,14 +1,22 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AccountView, RunEvent, RunStatus } from "@vidar/protocol";
-import { openDatabase } from "./db.ts";
+import { BotManager } from "./bots.ts";
+import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { DeviceAgents } from "./device-agents.ts";
 
 type Quota = NonNullable<AccountView["quota"]>;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
 
-/** A device agent over fakes: one device with a chat, a chat whose status the test drives. */
-function setup(options: { quota?: Quota } = {}) {
+/**
+ * A device agent over fakes: one device with a chat, a chat whose status the test drives. The agent is the
+ * device's bot (ADR 0032), so this is a `BotManager` behind `DeviceAgents`, as in the service.
+ */
+async function setup(options: { quota?: Quota; before?: (db: ServiceDatabase) => void } = {}) {
   const db = openDatabase(":memory:");
+  options.before?.(db);
   const device = {
     id: "fa-1",
     label: "Klima",
@@ -22,34 +30,49 @@ function setup(options: { quota?: Quota } = {}) {
   const recorded: RunEvent[] = [];
   let status: RunStatus = "idle";
   let quota = options.quota;
-  const agents = new DeviceAgents({
+  const bots = new BotManager({
     db,
-    devices: {
-      get: (id) => (id === device.id ? device : undefined),
-      list: () => [device],
-      deviceOfChat: (chatId) => (chatId === "c1" ? device : undefined),
-    },
+    dataDir: mkdtempSync(join(tmpdir(), "vidar-device-agents-")),
     chats: {
+      create: () => "c-new",
       send: async ({ text, controls }) => {
         sent.push({ text, ...(controls ? { approvals: controls.approvals } : {}) });
       },
       record: (_chatId, event) => recorded.push(event),
       statusOf: () => status,
+      exists: (chatId) => chatId === "c1",
     },
-    chatOf: async () => "c1",
+    tasks: { views: () => [], set: () => {}, move: () => {}, isJira: () => false },
+    inbox: { add: () => {} },
+    devices: {
+      get: (id) => (id === device.id ? device : undefined),
+      setChat: () => {},
+    },
     quotaOf: () => quota,
     changed: () => {},
     goalStepMs: 5,
   });
-  agents.start();
+  bots.start();
+  const agents = new DeviceAgents({
+    db,
+    devices: {
+      get: (id) => (id === device.id ? device : undefined),
+      list: () => [device],
+    },
+    bots,
+    modelFor: async () => ({ model: "fake/one" }),
+    changed: () => {},
+  });
+  await agents.start();
   const turn = async (next: RunStatus) => {
     status = next;
-    agents.chatStatus("c1", next);
+    bots.chatStatus("c1", next);
     await tick();
   };
   return {
     device,
     db,
+    bots,
     agents,
     sent,
     recorded,
@@ -67,12 +90,12 @@ const event = (name: string, data: Record<string, unknown> = {}) => ({
 });
 
 test("a board event wakes an agent that is on, in YOLO, and says why; heartbeats and an agent that is off wake nobody", async () => {
-  const { agents, sent, recorded } = setup();
+  const { agents, sent, recorded } = await setup();
   agents.event("fa-1", event("usb_host", { connected: true }));
   await tick();
   expect(sent).toEqual([]);
 
-  agents.set({ deviceId: "fa-1", enabled: true });
+  await agents.set({ deviceId: "fa-1", enabled: true });
   agents.event("fa-1", event("heartbeat"));
   agents.event("fa-1", event("usb_host", { connected: true }));
   await tick();
@@ -84,8 +107,8 @@ test("a board event wakes an agent that is on, in YOLO, and says why; heartbeats
 });
 
 test("triggers that arrive while the agent works reach it together once its turn ends", async () => {
-  const { agents, sent, turn } = setup();
-  agents.set({ deviceId: "fa-1", enabled: true });
+  const { agents, sent, turn } = await setup();
+  await agents.set({ deviceId: "fa-1", enabled: true });
   await turn("working");
   agents.event("fa-1", event("offline"));
   await agents.message("fa-1", "[Message from chat] What is the RSSI?");
@@ -101,13 +124,13 @@ test("triggers that arrive while the agent works reach it together once its turn
 });
 
 test("a goal goes on turn after turn until the agent says it is done", async () => {
-  const { agents, sent, turn } = setup();
-  agents.set({ deviceId: "fa-1", goal: "Decode the air conditioner's RF frames" });
+  const { agents, sent, turn } = await setup();
+  await agents.set({ deviceId: "fa-1", goal: "Decode the air conditioner's RF frames" });
   await tick();
   // A goal turns the agent on and starts at once.
   expect(agents.view("fa-1")).toMatchObject({ enabled: true, goalState: "active" });
   expect(sent[0]?.text).toContain("[Goal] New goal: Decode the air conditioner's RF frames");
-  expect(sent[0]?.text).toContain("call device_goal");
+  expect(sent[0]?.text).toContain("call bot_goal");
 
   await turn("working");
   await turn("idle");
@@ -127,7 +150,7 @@ test("a goal goes on turn after turn until the agent says it is done", async () 
 
 test("past 80 % of the 5-hour window goal steps wait for the reset, while board events still wake it", async () => {
   const resetAt = new Date(Date.now() + 60 * 60_000).toISOString();
-  const { agents, sent } = setup({
+  const { agents, sent } = await setup({
     quota: {
       observedAt: new Date().toISOString(),
       windows: [
@@ -136,7 +159,7 @@ test("past 80 % of the 5-hour window goal steps wait for the reset, while board 
       ],
     },
   });
-  agents.set({ deviceId: "fa-1", goal: "Watch the bus" });
+  await agents.set({ deviceId: "fa-1", goal: "Watch the bus" });
   await tick();
   expect(sent).toEqual([]);
   expect(agents.view("fa-1")).toMatchObject({ state: "slowed", slowedUntil: resetAt });
@@ -148,19 +171,19 @@ test("past 80 % of the 5-hour window goal steps wait for the reset, while board 
 });
 
 test("a paused agent keeps what arrives and gets it once it is unpaused", async () => {
-  const { agents, sent } = setup();
-  agents.set({ deviceId: "fa-1", enabled: true, paused: true });
+  const { agents, sent } = await setup();
+  await agents.set({ deviceId: "fa-1", enabled: true, paused: true });
   await agents.message("fa-1", "Read the OLED");
   await tick();
   expect(sent).toEqual([]);
   expect(agents.view("fa-1")).toMatchObject({ state: "paused", pending: 1 });
-  agents.set({ deviceId: "fa-1", paused: false });
+  await agents.set({ deviceId: "fa-1", paused: false });
   await tick();
   expect(sent).toHaveLength(1);
 });
 
-test("the notebook keeps revisions and cards are added and updated; removing the device forgets them", () => {
-  const { agents, db } = setup();
+test("the notebook keeps revisions and cards are added and updated; removing the device forgets them", async () => {
+  const { agents, db } = await setup();
   expect(agents.notes("fa-1")).toEqual({ text: "", revision: 0 });
   expect(agents.writeNotes("fa-1", "# Klima\nMHI frames are 38 bits.")).toBe(1);
   expect(agents.writeNotes("fa-1", "# Klima\nMHI frames are 38 bits.")).toBe(1);
@@ -189,9 +212,9 @@ test("the notebook keeps revisions and cards are added and updated; removing the
 });
 
 test("while the board is offline goal steps wait, and its online event brings the goal back", async () => {
-  const { agents, sent, turn, device } = setup();
+  const { agents, sent, turn, device } = await setup();
   device.online = false;
-  agents.set({ deviceId: "fa-1", goal: "Decode the frames" });
+  await agents.set({ deviceId: "fa-1", goal: "Decode the frames" });
   await tick();
   // A new goal waits too: the board cannot answer.
   expect(sent).toEqual([]);
@@ -210,8 +233,8 @@ test("while the board is offline goal steps wait, and its online event brings th
 });
 
 test("an agent that waits gets its next goal step only after the wait", async () => {
-  const { agents, sent, turn } = setup();
-  agents.set({ deviceId: "fa-1", goal: "Watch the bus" });
+  const { agents, sent, turn } = await setup();
+  await agents.set({ deviceId: "fa-1", goal: "Watch the bus" });
   await tick();
   await turn("working");
   expect(agents.waitGoal("fa-1", 5, "a full cycle of the unit")).toBe(true);
@@ -222,4 +245,55 @@ test("an agent that waits gets its next goal step only after the wait", async ()
   agents.event("fa-1", event("usb_host", { connected: true }));
   await tick();
   expect(sent).toHaveLength(2);
+});
+
+test("the device's agent is a bot: listed with the bots, under the technician, gone only with its device", async () => {
+  const { agents, bots } = await setup();
+  const bot = bots.botOfDevice("fa-1");
+  expect(bot).toMatchObject({
+    role: "device",
+    handle: "klima",
+    name: "Klima",
+    deviceId: "fa-1",
+    enabled: false,
+  });
+  expect(agents.view("fa-1").botId).toBe(bot?.id);
+  expect(bots.chatOf(bot?.id ?? "")).toBe("c1");
+  expect(() => bots.remove(bot?.id ?? "")).toThrow("goes with its device");
+  expect(() =>
+    bots.create({ name: "X", handle: "x", role: "device", job: "x", instructions: "", model: "fake/one" }),
+  ).toThrow("made with its device");
+
+  // A team set up afterwards takes the device bot under its technician.
+  bots.createTeam("fake/one");
+  const technician = bots.list().find((b) => b.role === "technician");
+  expect(bots.botOfDevice("fa-1")?.leadId).toBe(technician?.id);
+
+  bots.deviceRenamed("fa-1", "Klima North");
+  expect(bots.botOfDevice("fa-1")).toMatchObject({ name: "Klima North", handle: "klima" });
+  agents.forget("fa-1");
+  expect(bots.botOfDevice("fa-1")).toBeUndefined();
+});
+
+test("a device agent from before device bots carries its settings over once", async () => {
+  const { agents, bots } = await setup({
+    before: (db) =>
+      db.saveDeviceAgent({
+        deviceId: "fa-1",
+        enabled: true,
+        paused: true,
+        goal: "Decode the frames",
+        goalState: "active",
+        intervalMinutes: 30,
+        updatedAt: "2026-11-27T00:00:00.000Z",
+      }),
+  });
+  expect(bots.botOfDevice("fa-1")).toMatchObject({
+    enabled: true,
+    paused: true,
+    goal: "Decode the frames",
+    goalState: "active",
+    intervalMinutes: 30,
+  });
+  expect(agents.view("fa-1")).toMatchObject({ enabled: true, state: "paused", intervalMinutes: 30 });
 });

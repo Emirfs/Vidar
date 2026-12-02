@@ -518,4 +518,8 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "in maintenance until {time}": "{time} saatine kadar bakımda",
   "Identity card of {name}": "{name} kimlik kartı",
   "Sites are added under Field records › Sites.": "Noktalar Saha kayıtları › Noktalar altında eklenir.",
+  // A device's agent is its device bot (ADR 0032).
+  "Device agent": "Cihaz ajanı",
+  "Open the device": "Cihazı aç",
+  "Its job, lessons and recipes on the Bots page": "Görevi, dersleri ve tarifleri Botlar sayfasında",
 };
