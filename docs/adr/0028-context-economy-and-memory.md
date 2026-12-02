@@ -137,9 +137,38 @@ same part was read again at every quiet spell. A cut-off answer now moves the ma
   `memory_undo` puts the card back as it was before a change. Settings › Workspace › Agent memory shows the
   cards with kind, pinned, distilled and replaced marks, and a "Recent changes" list with Undo.
 
+## 8. Keeping the cache and the context in check (revised after use)
+
+Measured against omp, the first version saved bytes per call but paid for it in cache writes. These close
+that gap (`warm.ts`, `engine.ts`):
+
+- **Keep-warm, per chat** (`chat_keep_warm`, protocol 63, schema v47): off, 30 minutes, 1, 2 or 4 hours,
+  picked in the usage panel under the message box. Shortly before the cache entry of the latest request
+  expires (at 90 % of its lifetime, at least ten seconds early), the agent sends that request again, byte for
+  byte, on the account and model that wrote it, with `max_tokens: 0` (`Context.cacheWarm`; Anthropic answers
+  at once with no output). That reads the cache and restarts its lifetime at the price of a cache read.
+  Warming stops when the window since the turn ended runs out, when a refresh fails or finds nothing cached
+  (as in omp), or once the refreshes would cost more than writing the conversation into the cache again (the
+  ratio of the write and read prices the last call's usage showed). Refreshes are usage events with
+  `cacheWarm`, so their cost is counted. Other protocols than Anthropic's Messages API are not warmed.
+- **Idle compaction** (omp's): a conversation of 200k tokens or more that waits is compacted at the moment
+  its cache would otherwise be lost: right before the entry expires, or when keep-warm stops; never within
+  two minutes of a turn. It keeps the newest ~50k tokens and summarises the rest, so the next message starts
+  small instead of writing 200k tokens into the cache. Its `compacted` event says `idle`.
+- **The summary reads the cache.** The compaction summary is asked as the conversation's next message, with
+  the same system prompt, tools, model and thinking as the agent's calls, naming the message from which
+  everything stays word for word. The provider reads the whole conversation from its cache instead of a
+  transcript at full price. When that answer has no text, the transcript on a fresh prompt is the fallback.
+- **Ceilings for large windows.** Compaction fires at 75 % of the window but never past 690k tokens (omp's
+  ceiling); the kept tail and the handover threshold follow it (a third of the threshold, and 80 % of it), so
+  a 1M-token model no longer carries 600–750k tokens per call before anything happens.
+- **Honest counts.** Chats and runs keep the tokens read back from the cache apart (`cacheReadTokens`). The
+  usage panel shows new tokens, cache reads and cost; the runs list counts only new tokens.
+
 ## Settings
 
-The budgets are constants with efficient defaults: compaction at 75 %, handover at 60 %, prune above 1 500
+The budgets are constants with efficient defaults: compaction at 75 % (at most 690k tokens), handover at 80 %
+of that, idle compaction from 200k tokens, prune above 1 500
 characters, helper answers 8 000, fixed block 2 000, distillation after 10 minutes. **Not done yet:** making
 them editable in Settings. The distillation model is per user through the existing memory route.
 
@@ -162,20 +191,17 @@ to one mechanism is checked against this list before it lands:
 | Notes | No: the write call carries them | — |
 | Re-read guard | No: replaces only the new result | — |
 | Archiving old tool results | Yes, from the first stub: hence the 20k minimum and the protect window | — |
-| Compaction summary | Yes, from the start of the messages | One summary call on a fresh prompt |
+| Compaction summary | Yes, from the start of the messages | One summary call that reads the cached conversation |
+| Idle compaction | Yes, while the cache is still readable, once per wait | The summary call |
+| Keep-warm refresh | No: the same request again | One cache read per refresh, only while on |
 | Rewind | Only the current turn's tail | — |
 | Handover | Starts a new prefix in a new chat | The agent's handover answer |
-| Cache entry lifetime | A message after it expires rewrites everything | — |
+| Cache entry lifetime | A message after it expires rewrites everything (keep-warm, the 1-hour entry and idle compaction answer it) | — |
 | Distillation | No (its own prompt) | One per quiet spell with new text |
 
 ## Open questions
 
-- Compaction's summary call sends the transcript as a fresh prompt at full input price; omp's side request
-  reuses the conversation's cached prefix instead. Worth doing next.
-- The token counts under the composer add cache reads at their full count; cost is the measure to watch.
-- Percent thresholds put compaction at 750k tokens on 1M-token models; omp caps it at 690k and compacts
-  an idle conversation above 200k tokens before its cache expires.
-
+- Keep-warm for runs (a run has no setting yet), and for providers whose caches can be refreshed another way.
 - Budgets in Settings (above), and a session cost budget that asks to continue, hand over or stop.
 - Handover for runs, and for bots and device agents (they would need their chat to move with them).
 - How long `context_archive` and `memory_changes` rows are kept.

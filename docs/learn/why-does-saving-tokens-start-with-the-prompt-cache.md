@@ -30,6 +30,16 @@ hundreds of calls before it pays back once.
   (`pruneToolResults` in `archive.ts`).
 - **The cache entry must still be there.** A 5-minute entry has usually expired by the time a person
   answers in a chat. A Claude subscription login therefore asks for the one-hour entry, as Claude Code does.
+- **Keep-warm** (the usage panel under the message box, per chat). Shortly before the entry expires, the
+  agent sends its latest request again with `max_tokens: 0`: no answer is written, the cache is read, and
+  its lifetime starts again. `packages/harness/src/warm.ts` decides when (90 % of the lifetime) and when to
+  stop: the chosen window ran out, a refresh found nothing cached, or the refreshes would already have cost
+  more than writing the conversation once more.
+- **A big conversation that waits is compacted before its cache is lost.** From 200k tokens, right before
+  the entry expires, the summary is written while it can still be read cheaply, so the next message starts
+  small.
+- **The summary itself reads the cache.** It is asked as the conversation's next message, with the same
+  system prompt and tools, instead of as a transcript on a new prompt that costs the full price.
 
 ## 3. Extra calls are the other cost
 A call that does not reuse the conversation pays for everything it sends at the full price: the
@@ -40,4 +50,6 @@ again at every quiet spell. Now a cut-off answer moves past that part.
 ## 4. Checking a change
 ADR 0028 keeps a table of what changes the cached prefix and what adds calls. In the provider's usage, a
 healthy conversation shows `cacheRead` growing call by call and `cacheWrite` staying small. A
-`cacheWrite` the size of the whole conversation means something in front changed.
+`cacheWrite` the size of the whole conversation means something in front changed. The usage panel and the
+runs list count cache reads apart from new tokens (`cacheReadTokens`), so a cheap cache read never looks
+like a new token.
