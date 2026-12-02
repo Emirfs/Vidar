@@ -2,58 +2,55 @@
 
 A chat or a run starts with an empty conversation: the model knows nothing about you except what the
 system prompt and your message say. To carry facts from one session to the next ("the user's projects use
-Bun", "commit messages are in English"), Vidar's agent has a **memory**: a short list of facts it chose
-to keep, stored by the service, one list per user.
+Bun", "commit messages are in English"), Vidar keeps a **memory**: one set of **cards** per user, stored by
+the service in `memory_items` and shared by every chat and run of that user (ADR 0028).
 
-## 1. The agent's side: one `memory` tool
+## 1. How cards get written
 
-`memoryTool` (`packages/harness/src/memory.ts`) gives the model one tool with four actions:
+Three writers, one store (`Memories`, `apps/service/src/memory.ts`):
 
-| Action | What it does | Tier |
-| --- | --- | --- |
-| `recall` | finds the facts that match a query (or the newest when the query is empty) | read |
-| `retain` | stores one fact with a few tags | write |
-| `forget` | deletes one fact by its id | write |
-| `reflect` | lists everything, with ids, and asks the model to merge duplicates | read |
+- **The agent**, with its `memory` tool's `retain` (`packages/harness/src/memory.ts`). A card has a title,
+  one or two sentences, a kind (fact, decision, preference, lesson, project, task, log), tags, and may be
+  `pinned` or `replaces` an older card.
+- **Distillation** (`apps/service/src/distill.ts`). Ten minutes after a chat or a Vidar run goes quiet, one
+  model call reads what was said since the last distillation (user and assistant text, in parts of
+  40 000 characters, oldest first) and the 60 newest cards, and writes at most eight cards, one of them a
+  short log of the session. A mark remembers where it stopped, so nothing is read twice.
+- **You**, on the memory page, or by importing Claude Code's memory files.
 
-The tier is set per call (`PreparedCall.tier`), so the approval mode treats it like any other tool: in
-"Always ask" the agent may look things up freely but asks before it stores or deletes a fact. The tool
-refuses a doomed call before anyone is asked: an empty text or an id that does not exist. Its description tells the model what belongs in memory:
-durable facts about you, your projects, preferences and decisions, not the state of the current task, and
-never passwords, tokens or other secrets.
+Every writer goes through the same rules: a card nearly the same as one already kept (90 % of its words)
+updates that one instead of adding a copy; a card that looks like a password, token or key is refused
+(`looksSecret`); every change is logged (`memory_changes`), so it can be undone.
 
-The tool talks to a `MemoryAccess` (`packages/harness/src/turn.ts`), not to a database. The harness does
-not know where memories live; the service decides that and hands each agent its owner's access.
+## 2. How cards are found
 
-## 2. The service's side: a list per user
+The agent searches in steps, each cheaper than reading everything:
 
-`Memories` (`apps/service/src/memory.ts`) keeps each user's list in the `ui_state` table under
-`memories:<userId>`, newest change first, and in memory after the first read. Two rules keep it useful:
+1. `recall` lists matching cards by title (optionally only a kind, a tag, or cards changed since a date).
+   Words are compared folded: lowercase, accents dropped, Turkish ı and İ like i (`fold`), so "IŞIK" finds
+   "ışık". A word's first four letters also find its longer forms ("proje" finds "projeyi"). A card scores
+   one point per query word in its title and text and two per word in its tags; ties go to the card used
+   most, then the newest. Designs and imported Claude chats join an unfiltered recall.
+2. `get` reads the chosen cards whole with their source, and counts a use.
+3. The source (`chat:<id>`, `run:<id>`) can be read with the agent's other tools.
 
-- **No duplicates.** A fact is compared to the ones kept by its words: lowercased, split on anything that
-  is not a letter or digit, with a light plural fold ("projects" = "project"). If at least 90% of the words
-  of both facts are shared (Jaccard similarity), the new text replaces the old one, the tags are merged,
-  and the fact keeps its id. Rewording a fact therefore updates it instead of adding a second copy.
-- **Ranked recall.** For a query, every fact scores one point per query word in its text and two per
-  query word that is one of its tags. Facts with no points are left out; equal scores go newest first.
+The memory page and `/recall` search the same way (`Memories.search`).
 
-Every change saves the list and publishes the workspace state, which carries all of the caller's
-memories (`WorkspaceState.memories`).
+## 3. What every new conversation knows at once
 
-## 3. Who gets which memory
+The **fixed block**: pinned cards first, then preferences, within 2 000 characters (cards past that are
+named by title). It goes into the first message of a new conversation, again after **Clear context**, and
+again inside a compaction's summary message, so it is never summarised away.
 
-`server.ts` gives each agent its owner's memory through the same extras that give the owner's agent the
-Jira and device tools: `extras(row)` for chats, `runExtras` for Vidar runs. Ana's chats get Ana's
-memory; the owner's runs get the owner's. Memory is personal: nobody's agent reads anyone else's list.
+## 4. Who gets which memory
 
-The access does not hold a user id. `Memories.accessFor` takes a function that asks for the session's
-owner on every call (`chats.ownerOf(chatId)`, `runs.ownerOf(runId)`). When Ana leaves the team, her live
-chats and runs are handed over to the owner and her list is deleted; an agent still running in one of
-them then remembers into the owner's list instead of writing Ana's deleted one back.
+`server.ts` gives each agent its owner's memory: `extras(row)` for chats, `runExtras` for Vidar runs.
+Helpers and consultations have none. Memory is personal; the team sees a card only after it is offered to
+the team pool and approved. The access asks for the session's owner on every call, so a chat handed to the
+owner when its member leaves writes into the owner's memory.
 
-## 4. Your side: Settings › Workspace › Agent memory
+## 5. Your side: Settings › Workspace › Agent memory
 
-`MemorySettings.tsx` lists your memories with their tags and when they were stored or last updated. You
-can delete one (`memory_delete`) or clear them all after a confirm (`memory_clear`). Both requests act on
-the caller's own list only, so a member cannot touch another user's facts even with their id; a viewer can
-read the list but not change it (`team.ts`). Removing someone from the team deletes their memories.
+Every card with its kind, pinned, distilled and replaced marks, and a timeline of recent changes with
+**Undo**. Deleting or undoing a card that had replaced another brings the older one back. Clearing deletes
+every card, the memory page's ones too, since it is one store.

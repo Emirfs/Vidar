@@ -165,6 +165,42 @@ that gap (`warm.ts`, `engine.ts`):
 - **Honest counts.** Chats and runs keep the tokens read back from the cache apart (`cacheReadTokens`). The
   usage panel shows new tokens, cache reads and cost; the runs list counts only new tokens.
 
+## 9. Summaries that do not invent, memory that works (revised after review)
+
+**Compaction.** A summary must not lose what matters or add what was never said:
+
+- The summary is written on the cached conversation, then **checked once more** against it: the model
+  removes what the conversation does not support and adds what is missing (instructions, decisions, exact
+  paths, commands, numbers, errors, the next step). Both calls read the same cache.
+- Its rules ask for exact copies of paths, commands, numbers and errors, and "unclear" instead of a guess.
+- **Invented specifics are flagged mechanically**: paths, ids and references the summary names that appear
+  nowhere in the replaced conversation (`unsupportedTerms`) are listed as possibly wrong, next to the ones it
+  forgot (`missingTerms`).
+- The message tells the agent to search the archive with `context_get` for exact wording instead of
+  trusting the summary, says how many of the user's messages are only in the archive, and carries the fixed
+  memory block again.
+
+**Memory.** A review of every path found these, all fixed:
+
+- `recall`'s kind, tag and since filters never reached the store (the wrapper that adds designs and
+  imported chats dropped them); `get` could not read the design and chat items recall listed.
+- Matching lowercased with English rules: "İstanbul" split in two, "IŞIK" did not find "ışık", and Turkish
+  suffixes never matched. Words are now folded the same for every language and a word's first four
+  letters find its longer forms. The memory page and `/recall` use the same search (`Memories.search`)
+  instead of FTS, which had the same faults.
+- Only the distiller refused secrets; now every writer does (agent, imports, memory page).
+- The memory page's writes skipped the timeline and could not forget or share agent cards (`m-…` ids were
+  refused as non-UUIDs; protocol 64).
+- Deleting or undoing a card that had replaced another left the older one hidden for good.
+- The fixed block was not shown again after a clear and could be summarised away; pinned cards past its
+  budget were dropped without a word (now named by title).
+- The distiller read only the newest 40 000 characters of a long stretch and moved past the rest; it now
+  reads in parts, oldest first. A member's distillation was billed to the owner.
+
+Known limits that stay: matching is by words, not meaning (no embeddings); "Clear all" also clears the
+memory page's cards (one store); a conversation that goes quiet within ten minutes of a service restart is
+distilled only after its next turn.
+
 ## Settings
 
 The budgets are constants with efficient defaults: compaction at 75 % (at most 690k tokens), handover at 80 %

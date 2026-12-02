@@ -159,12 +159,16 @@ The agent folding the exploration of the current turn into a short report it kee
 _Avoid_: undo (undo puts files back), compaction (compaction summarises older turns)
 
 **Memory**:
-Facts the agent keeps for one user across all chats and runs through its `memory` tool; the user can see and delete them in Settings › Workspace.
-_Avoid_: notes (notes belong to one conversation), memory entry (a sourced record the user saves and recalls), knowledge base
+One user's cards that last across all chats and runs (ADR 0028), in `memory_items`: what the agent keeps with its `memory` tool, what the distillation writes after a conversation goes quiet, and what the user writes on the memory page. One store and one search for all of them; every change is logged and can be undone in Settings › Workspace › Agent memory.
+_Avoid_: notes (notes belong to one conversation), knowledge base
 
-**Memory entry**:
-A sourced record (title, text, source, optionally a project and an expiry) a user saves in the app and recalls into a message; kept with full-text search in `memory_items`, offered to the team only through the team pool. Not what the agent's `memory` tool keeps.
-_Avoid_: memory (the agent's own facts), note
+**Memory card**:
+One entry of a user's memory: a title, one or two sentences, a kind (fact, decision, preference, lesson, project, task, log), tags and its source. A card can be pinned (shown to every new conversation) or replaced by a newer one (kept, out of recall). Agent cards have `m-…` ids, the memory page's entries UUIDs.
+_Avoid_: memory entry (the older name for the memory page's cards), note
+
+**Distillation**:
+The one model call that turns a conversation which has been quiet for ten minutes into at most eight memory cards, reading what was said since the last distillation, oldest part first. Cards that look like secrets are refused.
+_Avoid_: summary (a summary replaces part of a conversation; distillation keeps facts for later ones)
 
 **Notebook**:
 One user's private Markdown notes in the app, each with a title, pinnable, saved by itself a moment after typing stops; a save from a stale revision is refused, never written over the newer one.
