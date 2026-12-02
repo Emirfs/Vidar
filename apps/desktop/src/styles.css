@@ -12843,3 +12843,66 @@ select option {
   --glass-a: rgb(120 80 110 / 0.1);
   --glass-c: rgb(190 120 70 / 0.16);
 }
+
+/* ==========================================================================================================
+ * A calmer scale: type one step smaller (13px body, which a desktop workspace reads at arm's length), and
+ * one step smaller again in a split pane. Appearance › Text size still multiplies every size. Layered last.
+ * ======================================================================================================== */
+:root {
+  --fs-title: calc(20px * var(--text-scale));
+  --fs-section: calc(14px * var(--text-scale));
+  --fs-body: calc(13px * var(--text-scale));
+  --fs-small: calc(11.5px * var(--text-scale));
+  --read-size: calc(13px * var(--text-scale));
+  --thread-gap: 26px;
+}
+
+.pane-title,
+.tab-title {
+  font-size: calc(12.5px * var(--text-scale));
+}
+
+.chat-thread {
+  gap: var(--thread-gap);
+}
+
+.chat-thread .markdown,
+.chat-msg-user .chat-bubble {
+  font-size: var(--read-size);
+}
+
+.chat-thread .markdown h1 {
+  font-size: calc(16px * var(--text-scale));
+}
+
+.chat-thread .markdown h2 {
+  font-size: calc(14.5px * var(--text-scale));
+}
+
+.chat-thread .markdown h3,
+.chat-thread .markdown h4 {
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+.chat-thread .markdown pre {
+  font-size: calc(12px * var(--text-scale));
+}
+
+.chat-thread .markdown table {
+  font-size: calc(12.5px * var(--text-scale));
+}
+
+.chat-composer textarea {
+  font-size: calc(13.5px * var(--text-scale));
+}
+
+.chat-start .chat-composer textarea {
+  font-size: calc(14px * var(--text-scale));
+}
+
+@container thread (max-width: 560px) {
+  .chat-thread {
+    --thread-gap: 20px;
+    --read-size: calc(12.5px * var(--text-scale));
+  }
+}
