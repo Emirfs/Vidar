@@ -581,3 +581,35 @@ describe("limit classification", () => {
     expect(classifyFailure(scriptedAnswer("fine"), now)).toBeUndefined();
   });
 });
+
+describe("locks kept across a restart", () => {
+  const account = (id: string, usedPercent: number[], limited: boolean): Account => ({
+    id,
+    provider: "faux",
+    label: id,
+    kind: "oauth",
+    order: 0,
+    createdAt: new Date().toISOString(),
+    ...(limited ? { limitedUntil: new Date(Date.now() + 3 * 3600_000).toISOString() } : {}),
+    ...(usedPercent.length
+      ? {
+          quota: {
+            observedAt: new Date().toISOString(),
+            windows: usedPercent.map((used, i) => ({ minutes: i ? 10080 : 300, usedPercent: used })),
+          },
+        }
+      : {}),
+  });
+
+  test("starting lifts a lock the last plan report contradicts and keeps a spent plan's", () => {
+    const meta = memoryMeta();
+    meta.upsert(account("room", [20, 40], true));
+    meta.upsert(account("spent", [100, 40], true));
+    meta.upsert(account("unknown", [], true));
+    const llm = createLlm({ meta, secrets: memorySecretStore(), providers: [] });
+    const until = (id: string) => llm.accounts().find((a) => a.id === id)?.limitedUntil;
+    expect(until("room")).toBeUndefined();
+    expect(until("spent")).toBeDefined();
+    expect(until("unknown")).toBeDefined();
+  });
+});

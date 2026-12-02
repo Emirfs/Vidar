@@ -9,3 +9,5 @@ The timestamp is the last observation, not the time the panel was opened. Values
 ## Why a 429 does not always mean the plan is spent
 
 Anthropic sends `anthropic-ratelimit-unified-reset` on every subscription response, not only when the plan refuses a call. `wire/http.ts` therefore treats it as a wait only when `anthropic-ratelimit-unified-status` is `rejected`, and then names the spent window in the error (`[plan limit reached: seven_day]`). A 429 while the plan still says `allowed` is a short-term request limit, typical when several bots call on one login at once: the account is set aside for `BURST_WAIT_MS` (30 seconds), and a call with no other account to switch to sits the wait out instead of failing.
+
+A lock is stored with the account, so it survives a restart. When the service starts, `liftContradictedLocks` (`packages/llm/src/llm.ts`) lifts any lock whose account's last plan report shows room in every window: such a lock came from a short-term 429, not a spent plan. Signing in to the account again lifts its lock too.

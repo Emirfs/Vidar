@@ -55,6 +55,19 @@ function isLimited(account: Account, now: number): boolean {
   return account.limitedUntil !== undefined && Date.parse(account.limitedUntil) > now;
 }
 
+/**
+ * Locks outlive a restart because a spent plan stays spent. One whose account's last plan report shows room in
+ * every window cannot be a spent plan: a short-term 429 set it (before `wire/http.ts` told them apart, such a
+ * lock ran until the plan window reset). Starting lifts those; a real limit comes back with the next call.
+ */
+export function liftContradictedLocks(meta: AccountMetaStore, now: number): void {
+  for (const account of meta.list()) {
+    const windows = account.quota?.windows ?? [];
+    if (!isLimited(account, now) || windows.length === 0) continue;
+    if (windows.every((w) => w.usedPercent < 100)) meta.upsert({ ...account, limitedUntil: undefined });
+  }
+}
+
 function freesIn(until: string, now: number): string {
   const minutes = Math.max(1, Math.ceil((Date.parse(until) - now) / 60_000));
   return `free in ~${minutes} min (${until})`;
@@ -96,6 +109,7 @@ export function createLlm(deps: LlmDeps): Llm {
   const locals = new Map<string, Provider>();
   const loginRevision = new Map<string, number>();
   const spreadNext = new Map<string, number>();
+  liftContradictedLocks(meta, Date.now());
 
   const accounts = () =>
     [...meta.list()].sort((a, b) => a.provider.localeCompare(b.provider) || a.order - b.order);
@@ -504,7 +518,13 @@ export function createLlm(deps: LlmDeps): Llm {
         meta.recordQuota?.(id, null);
       }
       const saved: Account = existing
-        ? { ...(find(existing.id) ?? existing), kind, needsLogin: undefined, quota: undefined }
+        ? {
+            ...(find(existing.id) ?? existing),
+            kind,
+            needsLogin: undefined,
+            limitedUntil: undefined,
+            quota: undefined,
+          }
         : {
             id,
             provider,
