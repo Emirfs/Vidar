@@ -12906,3 +12906,96 @@ select option {
     --read-size: calc(12.5px * var(--text-scale));
   }
 }
+
+/* ==========================================================================================================
+ * Depth. Side by side, panes read as separate sheets of glass: the focused one lifted, lighter and lit along
+ * its top edge, the others sunk a step into the field, each with its head as a band of its own and the field
+ * showing in the gap between them. Layered last.
+ * ======================================================================================================== */
+:root {
+  --sheet-front: var(--glass-strong);
+  --sheet-back: color-mix(in srgb, var(--paper) 40%, transparent);
+  --sheet-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.55), transparent 150px);
+  --sheet-head: color-mix(in srgb, var(--text) 2.5%, transparent);
+  --sheet-edge: color-mix(in srgb, var(--text) 10%, transparent);
+  --sheet-edge-top: rgb(255 255 255 / 0.95);
+  --sheet-shadow: 0 1px 2px rgb(15 15 20 / 0.05), 0 8px 22px rgb(15 15 20 / 0.07);
+  --sheet-shadow-front:
+    0 1px 2px rgb(15 15 20 / 0.06), 0 10px 24px rgb(15 15 20 / 0.1), 0 30px 64px rgb(15 15 20 / 0.12);
+}
+
+:root[data-theme="dark"] {
+  --sheet-front: color-mix(in srgb, var(--paper-raised) 74%, transparent);
+  --sheet-back: color-mix(in srgb, var(--paper) 36%, transparent);
+  --sheet-sheen: linear-gradient(180deg, rgb(255 255 255 / 0.045), transparent 170px);
+  --sheet-head: rgb(255 255 255 / 0.025);
+  --sheet-edge: rgb(255 255 255 / 0.07);
+  --sheet-edge-top: rgb(255 255 255 / 0.16);
+  --sheet-shadow: 0 0 0 1px rgb(0 0 0 / 0.35), 0 10px 28px rgb(0 0 0 / 0.5);
+  --sheet-shadow-front:
+    0 0 0 1px rgb(0 0 0 / 0.4), 0 14px 32px rgb(0 0 0 / 0.55), 0 36px 80px rgb(0 0 0 / 0.6);
+}
+
+/* Panes: room between them, so the field shows in the gap. */
+.divider {
+  width: 14px;
+}
+
+.divider[data-dir="column"] {
+  height: 14px;
+}
+
+.pane,
+:root[data-theme="dark"] .pane {
+  border-color: var(--sheet-edge);
+  background-color: var(--sheet-front);
+  background-image: var(--sheet-sheen);
+  box-shadow:
+    inset 0 1px 0 var(--sheet-edge-top),
+    var(--sheet-shadow);
+}
+
+.pane-head {
+  border-bottom: 1px solid var(--glass-line);
+  background: var(--sheet-head);
+}
+
+/* Several panes: the focused one in front, with a lit top edge in the signal hue … */
+.pane[data-focused],
+:root[data-theme="dark"] .pane[data-focused] {
+  border-color: color-mix(in srgb, var(--signal) 38%, var(--sheet-edge));
+  background-color: var(--sheet-front);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--signal) 55%, var(--sheet-edge-top)),
+    var(--sheet-shadow-front);
+}
+
+/* … the others a step back: clearer glass, no sheen, a shallower shadow, their words a little dimmer. */
+.split .pane:not([data-focused]),
+:root[data-theme="dark"] .split .pane:not([data-focused]) {
+  background-color: var(--sheet-back);
+  background-image: none;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--sheet-edge-top) 50%, transparent),
+    var(--sheet-shadow);
+}
+
+.split .pane:not([data-focused]) .pane-head {
+  background: transparent;
+  opacity: 0.6;
+}
+
+.split .pane:not([data-focused]) .pane-body {
+  opacity: 0.86;
+  transition: opacity 160ms var(--ease);
+}
+
+.split .pane:not([data-focused]):hover .pane-body {
+  opacity: 1;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .split .pane:not([data-focused]) {
+    background: var(--surface);
+  }
+}
