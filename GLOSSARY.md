@@ -450,6 +450,10 @@ _Avoid_: device key (that one encrypts messages)
 Putting a new ESP firmware, STM app or STM bootloader on an ESP device over the broker, step for step like field-device's host tools. It runs in the service as the device's job, one at a time per device, with its stage and progress in `state`.
 _Avoid_: flash (only the bootloader copy is a flash in the narrow sense), OTA (that is the ESP part only)
 
+**Device home**:
+An ESP device's own folder (ADR 0035), `Documents/Vidar/Devices/<name>` by default: its README, its bot's memory (`MEMORY.md`) and notebook (`NOTES.md`), a daily journal of every wake and tool call, every board event, a report and Excel sheet per protocol card, photos and the bot's own reports. The files are the device's memory; its bot works there.
+_Avoid_: device folder (in code), workspace (that is any bot's folder), data folder (that is Vidar's own)
+
 **Device agent**:
 A device's own agent: since ADR 0032 a bot with the role `device` (its device bot), made with the device and removed with it. Its chat is the device's chat; besides what wakes any bot, its board's events wake it, and its goal steps and checks wait while the board is offline. It reports to the field technician. Runs in YOLO with full control of its board; slows down past 80 % of the plan's 5-hour window.
 _Avoid_: autopilot (that is the schedule timer); a second, separate kind of agent for devices (there is one: the bot)

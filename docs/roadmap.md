@@ -913,9 +913,10 @@ Every ESP device gets a folder of its own that holds its logs, its work, its mem
 bot decoded (reports and Excel sheets), so a bot can lose its chat and still know where it stopped. Built in
 five phases, each shown to the owner before the next:
 
-1. Device homes: `Documents/Vidar/Devices/<name>` per device with `README.md`, `MEMORY.md`, `NOTES.md`,
+1. ✓ Device homes (protocol 69): `Documents/Vidar/Devices/<name>` per device with `README.md`, `MEMORY.md`, `NOTES.md`,
    `journal/`, `events/`, `protocols/` (`.md` and `.xlsx` per card, an index sheet), `reports/`, `camera/`;
    the device bot works there; the notebook and cards are written as files; `device_sheet` writes `.xlsx`.
+   Learn note "Where does a device keep what it knows?".
 2. Wakes from memory: a device bot's wake starts from its home's files instead of the chat's history;
    events close together wake it once; its prompt's lessons, recipes and incidents are capped.
 3. USB: boards on USB tied to their devices, what they print in `serial/` and in the app, `device_serial`

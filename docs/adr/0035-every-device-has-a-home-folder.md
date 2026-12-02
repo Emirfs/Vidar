@@ -16,8 +16,8 @@ and did on it. The files are the memory; the chat is only the record of a conver
 - **Where.** Under a root folder, `Documents/Vidar/Devices` in the owner's home by default (outside the
   app's data, so it is easy to open, back up or put in git; `VIDAR_DEVICE_HOMES` overrides it). Each device
   gets a folder named after its label when it is added (`klima-mhi`, with the id's end when that name is
-  taken); a rename keeps the folder. The device's folder name is kept in the `devices` row of `gateways`
-  with the other device settings, so there is no schema change. Removing a device leaves its home on disk.
+  taken); a rename keeps the folder. A home is found by the id in its `.vidar/device.json`, so nothing
+  about homes is in SQLite and there is no schema change. Removing a device leaves its home on disk.
 - **What is in it.**
 
   | Path                         | Written by | What                                                                           |
