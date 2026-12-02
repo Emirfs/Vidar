@@ -50,6 +50,9 @@ Everything the keys do can be done with the mouse:
   (in the desktop window the tab bar is the title bar, so there a double click maximizes the window).
 - Pane headers carry split, zoom and close buttons; tabs close with their × or a middle click and are
   reordered by dragging.
+- **Drag a tab** out of the window for a window of its own, onto another window's tab bar to move it there,
+  or onto a pane to put it beside that pane. Right-click a tab to pin it. See
+  [How do tabs move between windows?](how-do-tabs-move-between-windows.md).
 
 A conversation is never open in two panes. A plain click on one that is already open jumps to it; asking
 for a place (a menu entry, a drop) moves it there.
@@ -67,5 +70,6 @@ for a place (a menu entry, a drop) moves it there.
 | Ctrl+B | same | Show or hide the sidebar |
 | Ctrl+K | same | Every command, by name |
 
-In the conversation list, a click opens a conversation in the focused pane (or jumps to the pane already
-showing it), Ctrl+click opens it in a new tab, and Shift+click opens it in a pane to the right.
+In the sidebar, a click opens a place or a conversation in a new tab (or jumps to the tab already showing
+it, in any window; a tab still on the start screen gives way to it), and Shift+click opens it in a pane to
+the right. On the phone a click shows it in the one pane there is.

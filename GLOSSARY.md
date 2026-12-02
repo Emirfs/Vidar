@@ -90,6 +90,14 @@ _Avoid_: session, thread
 One page of the workspace, holding one or more panes. The tab bar names a tab after its focused pane.
 _Avoid_: window, workspace
 
+**Pinned tab**:
+A tab kept at the left of the tab bar, shown as its icon only. The pin is part of the layout, so it comes back after a restart; "Close other tabs" leaves it open.
+_Avoid_: favourite, sticky tab
+
+**Window**:
+One window of the app on this computer: the main window, or one a tab was torn off into. Every window shows its own share of the layout's tabs; which tab a window shows is kept on this computer, not by the service, and a tab no open window claims is the main window's.
+_Avoid_: workspace, frame
+
 **Pane**:
 One region of a tab showing one view: a conversation, the start screen, or a page. Panes split right or down.
 _Avoid_: panel (a panel is a card inside a page), split, frame
