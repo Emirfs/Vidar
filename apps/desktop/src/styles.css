@@ -13511,3 +13511,93 @@ select option {
   color: var(--text);
   font-weight: 500;
 }
+
+/* ==========================================================================================================
+ * Narrow panes. Beside another pane a page reads like a side panel: its intro shrinks to two lines, its
+ * title, gutters, cards and controls step down, and nothing it holds may push past the pane's edge (long
+ * words and paths wrap, fields and selects shrink with the pane). `sheet` is the whole pane body, so the
+ * intro and the place tabs above the page follow it too. Layered last.
+ * ======================================================================================================== */
+.pane-body {
+  container: sheet / inline-size;
+}
+
+.pane-page :is(h1, h2, h3, h4, p, li, dd, dt, label, summary) {
+  overflow-wrap: anywhere;
+}
+
+.pane-page :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@container sheet (max-width: 720px) {
+  .page-intro {
+    gap: 8px;
+    margin: 8px 10px 0;
+    padding: 7px 10px;
+    font-size: var(--fs-small);
+  }
+
+  .page-intro > svg {
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+  }
+
+  .page-intro p {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .page-intro .button {
+    height: 24px;
+    padding: 0 8px;
+    font-size: var(--fs-small);
+  }
+
+  .place-tabs {
+    padding: 4px 10px 0;
+  }
+
+  .place-tab {
+    padding: 5px 8px 6px;
+  }
+}
+
+@container pane (max-width: 720px) {
+  .pane-page {
+    padding: 14px 16px 28px;
+  }
+
+  .pane-page h1,
+  :root[data-palette="bone"] .pane-page .page-hero h1 {
+    font-size: calc(16px * var(--text-scale));
+  }
+
+  .pane-page h2 {
+    font-size: calc(13.5px * var(--text-scale));
+  }
+
+  .title-line {
+    font-size: var(--fs-small);
+  }
+
+  .pane-page .panel,
+  .pane .pane-page .panel {
+    padding: 12px 14px;
+    border-radius: 12px;
+  }
+
+  .pane-page .button {
+    height: 28px;
+    padding: 0 10px;
+  }
+
+  .pane-page input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]) {
+    min-height: 30px;
+  }
+}
