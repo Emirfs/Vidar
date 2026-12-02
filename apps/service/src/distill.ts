@@ -18,6 +18,8 @@ const MIN_CHARS = 1_500;
 /** What one distillation reads at most: the newest part when there is more. */
 const MAX_CHARS = 40_000;
 const MAX_CARDS = 8;
+/** Room for eight short cards plus the model's (low-effort) thinking. */
+const DISTILL_OUTPUT_TOKENS = 8_000;
 /** Text that looks like a secret never becomes a memory, whatever the model wrote. */
 const SECRET =
   /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})|(?:password|passwd|parola|şifre|token|secret|api[_ -]?key)\s*[:=]\s*\S+/i;
@@ -146,7 +148,10 @@ export class Distiller {
         signal: AbortSignal.timeout(180_000),
         context: {
           systemPrompt: DISTILL_PROMPT,
-          outputTokenLimit: 2_000,
+          // Thinking counts against the output limit, and some models always think: a small limit cut every
+          // answer off, so the same part was read again at every quiet spell and never became cards.
+          outputTokenLimit: DISTILL_OUTPUT_TOKENS,
+          thinking: "low",
           messages: [
             {
               role: "user",
@@ -157,7 +162,12 @@ export class Distiller {
         },
       });
       const answer = await call.result();
-      if (answer.stopReason !== "stop") return 0;
+      if (answer.stopReason !== "stop") {
+        // A cut-off answer would be cut off again on the same part: move past it instead of paying for it
+        // at every quiet spell. A failed call (network, limits) is tried again next time.
+        if (answer.stopReason === "length") this.db.setUiValue(markKey(ref), lastSeq);
+        return 0;
+      }
       const cards = parseCards(
         answer.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join(""),
       );

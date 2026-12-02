@@ -78,3 +78,32 @@ test("parseCards takes the JSON array out of a chatty answer and refuses anythin
   expect(parseCards("no cards")).toEqual([]);
   expect(parseCards('[{"kind":"lesson","title":"t"}]')).toEqual([]);
 });
+
+test("a cut-off answer is not paid for again: the distiller moves past that part", async () => {
+  const db = openDatabase(":memory:");
+  cleanups.push(() => db.close());
+  const memories = new Memories(db, () => {});
+  const requests: CallRequest[] = [];
+  const llm = {
+    call: (request: CallRequest) => {
+      requests.push(request);
+      return { result: async () => ({ ...scriptedAnswer("[{"), stopReason: "length" }) };
+    },
+  } as unknown as Llm;
+  const source: DistillSource = {
+    ref: "chat:c1",
+    ownerUserId: OWNER_USER_ID,
+    model: "fake/echo-1",
+    read: (afterSeq) => ({
+      lines: afterSeq >= 2 ? [] : [`### User\n${"Plan the board. ".repeat(200)}`],
+      lastSeq: 2,
+    }),
+  };
+  const distiller = new Distiller(db, llm, memories, () => source, 5);
+  expect(await distiller.distill("chat:c1")).toBe(0);
+  expect(await distiller.distill("chat:c1")).toBe(0);
+  expect(requests).toHaveLength(1);
+  // Room for the answer and the model's thinking, at low effort.
+  expect(requests[0]?.context.outputTokenLimit).toBe(8_000);
+  expect(requests[0]?.context.thinking).toBe("low");
+});
