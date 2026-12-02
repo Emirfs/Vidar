@@ -920,8 +920,8 @@ five phases, each shown to the owner before the next:
 2. ✓ Wakes from memory: a device bot's wake starts from its home's files instead of the chat's history;
    events close together wake it once; its prompt's lessons, recipes and incidents are capped. Learn note
    "Why does a device bot's wake cost the same every day?".
-3. USB: boards on USB tied to their devices, what they print in `serial/` and in the app, `device_serial`
-   and `device_flash` over esptool.
+3. ✓ USB (protocol 70): boards on USB tied to their devices, what they print in `serial/` and in the app, `device_serial`
+   and `device_flash` over esptool. Learn note "How does Vidar read a board on USB?".
 4. Device panes: one pane per device, side by side or in a grid, with live numbers and charts, the wire,
    the bot's steps, its memory and journal, and its files.
 5. Cameras: camera tiles and panes for the robot arm's cameras, snapshots in its home.
