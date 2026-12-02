@@ -167,6 +167,13 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
       "Connect Gmail or any IMAP mailbox so agents can read, sort and draft replies. Each bot uses only the accounts you give it, and sending always asks you first.",
     ),
   },
+  github: {
+    label: msg("GitHub"),
+    hint: msg("Vidar's own identity on GitHub"),
+    about: msg(
+      "Make Vidar's GitHub App and install it on your repositories, so bots review pull requests, triage issues and contribute as the app, never in your name. Each bot works only on the repositories you give it.",
+    ),
+  },
   projects: {
     label: msg("Projects"),
     hint: msg("Folders agents work in"),

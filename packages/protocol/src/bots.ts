@@ -5,6 +5,7 @@
  * team has a lead that takes work, hands it to the others and reports to the user.
  */
 import { z } from "zod";
+import { BotGithub } from "./github.ts";
 import { WakeTrigger } from "./runs.ts";
 
 /**
@@ -54,6 +55,8 @@ export const Bot = z.object({
   goalSummary: z.string().optional(),
   /** The mail accounts it may use (ADR 0033); none when omitted. */
   mailAccounts: z.array(z.string()).optional(),
+  /** Its GitHub work as Vidar's app (ADR 0034); none when omitted. */
+  github: BotGithub.optional(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

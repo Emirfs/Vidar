@@ -320,6 +320,12 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   mail_account_rename: "owner",
   mail_account_remove: "owner",
   mail_account_test: "owner",
+  // Vidar's GitHub App: its private key and where it acts in public (ADR 0034).
+  github_app_create: "owner",
+  github_app_set: "owner",
+  github_app_remove: "owner",
+  github_refresh: "owner",
+  github_settings_set: "owner",
   // It runs a command on this computer every interval.
   status_widget_set: "owner",
   // They write and remove files on this computer, in any folder.

@@ -4,7 +4,7 @@
  * settings, the cards handed to it, what the user taught it and the recipes it saved; the engineer also has its
  * repository (`BotRepository.tsx`).
  */
-import type { BotRole, BotState, BotView, ModelView } from "@vidar/protocol";
+import type { BotRole, BotState, BotView, GithubPost, GithubWake, ModelView } from "@vidar/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { BotRepository } from "./BotRepository.tsx";
 import { LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
@@ -57,6 +57,13 @@ export const TRIGGER_LABEL: Record<NonNullable<BotView["lastTrigger"]>, string> 
   schedule: msg("a routine"),
   github: "GitHub",
 };
+
+/** What can wake a bot on GitHub (ADR 0034), in the order the page lists them. */
+const GITHUB_WAKES: readonly { wake: GithubWake; label: string }[] = [
+  { wake: "mention", label: msg("A mention of {mention} from the repository's people") },
+  { wake: "pull_request", label: msg("A new pull request, or one marked ready for review") },
+  { wake: "issue", label: msg("A new issue") },
+];
 
 export function BotStateBadge({ bot }: { bot: BotView }) {
   const until = bot.slowedUntil
@@ -125,6 +132,10 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
     () => request({ type: "bot_team_create", team: "field_ops", model: chosen }),
     (ack) => ack.createdId && onCreated(ack.createdId),
   );
+  const githubTeam = useAction(
+    () => request({ type: "bot_team_create", team: "github", model: chosen }),
+    (ack) => ack.createdId && onCreated(ack.createdId),
+  );
   const create = useAction(
     () =>
       request({
@@ -147,6 +158,9 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
   );
   const bots = workspace?.bots ?? [];
   const hasTeam = bots.some((b) => b.handle === "lead");
+  const hasGithubTeam = bots.some(
+    (b) => b.handle === "reviewer" || b.handle === "triage" || b.handle === "contrib",
+  );
   return (
     <section className="panel bots-add">
       <ModelSelect value={chosen} onChange={setModel} label={t("Model for new bots")} />
@@ -161,6 +175,16 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
             {t("Set up the field operations team")}
           </button>
         )}
+        {!hasGithubTeam && (
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={githubTeam.busy || !chosen}
+            onClick={() => void githubTeam.trigger()}
+          >
+            {t("Set up the GitHub team")}
+          </button>
+        )}
         <button type="button" className="button button-secondary" onClick={() => setAdding((on) => !on)}>
           {adding ? t("Cancel") : t("Add a bot")}
         </button>
@@ -169,6 +193,13 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
         <p className="field-hint">
           {t(
             "A lead (@lead) and four specialists: field technician (@tech), infrastructure (@infra), firmware engineer (@engineer) and field operations (@fieldops). They start off; turn each on when its job reads right.",
+          )}
+        </p>
+      )}
+      {!hasGithubTeam && (
+        <p className="field-hint">
+          {t(
+            "The GitHub team works as Vidar's own app: a pull request reviewer (@reviewer), an issue triager (@triage) and a contributor (@contrib). They start off and ask before posting; give each its repositories on its page.",
           )}
         </p>
       )}
@@ -241,9 +272,9 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
           </div>
         </form>
       )}
-      {(team.error || create.error) && (
+      {(team.error || githubTeam.error || create.error) && (
         <p className="inline-error" role="alert">
-          {team.error ?? create.error}
+          {team.error ?? githubTeam.error ?? create.error}
         </p>
       )}
     </section>
@@ -395,6 +426,9 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       interval: bot.intervalMinutes ? String(bot.intervalMinutes) : "",
       workspace: bot.workspace,
       mail: [...(bot.mailAccounts ?? [])].sort(),
+      githubRepos: [...(bot.github?.repositories ?? [])].sort(),
+      githubWakes: [...(bot.github?.wakes ?? [])].sort(),
+      githubPost: bot.github?.post ?? ("ask" as GithubPost),
     }),
     [bot],
   );
@@ -403,6 +437,19 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
   const provider = models.find((m) => m.ref === form.model)?.provider ?? form.model.split("/")[0];
   const accounts = workspace?.accounts.filter((a) => a.provider === provider) ?? [];
   const mailAccounts = workspace?.mail.accounts ?? [];
+  const githubApp = workspace?.github.app;
+  const githubRepos = [
+    ...new Set([
+      ...(workspace?.github.installations ?? []).flatMap((i) => i.repositories),
+      ...form.githubRepos,
+    ]),
+  ].sort();
+  const githubBefore = JSON.stringify([
+    [...(bot.github?.repositories ?? [])].sort(),
+    [...(bot.github?.wakes ?? [])].sort(),
+    bot.github?.post ?? "ask",
+  ]);
+  const githubNow = JSON.stringify([form.githubRepos, form.githubWakes, form.githubPost]);
   const { open } = useNav();
   const save = useAction(() => {
     const minutes = Number.parseInt(form.interval, 10);
@@ -419,6 +466,15 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       ...(form.workspace.trim() !== bot.workspace ? { workspace: form.workspace.trim() } : {}),
       ...(JSON.stringify(form.mail) !== JSON.stringify([...(bot.mailAccounts ?? [])].sort())
         ? { mailAccounts: form.mail }
+        : {}),
+      // No repository and nothing that wakes it: the bot leaves GitHub (ADR 0034).
+      ...(githubNow !== githubBefore
+        ? {
+            github:
+              form.githubRepos.length === 0 && form.githubWakes.length === 0
+                ? null
+                : { repositories: form.githubRepos, wakes: form.githubWakes, post: form.githubPost },
+          }
         : {}),
       intervalMinutes: Number.isFinite(minutes) && minutes > 0 ? minutes : null,
     });
@@ -527,6 +583,88 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
             "It reads, sorts and drafts in these mailboxes on its own; sending, and trash other than clear spam, wait for your approval.",
           )}
         </span>
+      </fieldset>
+      <fieldset className="field bots-form-wide">
+        <legend className="field-label">{t("GitHub repositories it works on")}</legend>
+        {!githubApp ? (
+          <span className="field-hint">
+            {t("Vidar's GitHub App is not set up yet. Set it up in Settings › GitHub.")}{" "}
+            <button
+              type="button"
+              className="link-button"
+              onClick={(event) => open({ page: "github" }, event)}
+            >
+              {t("Open")}
+            </button>
+          </span>
+        ) : githubRepos.length === 0 ? (
+          <span className="field-hint">
+            {t("The app is not installed on any repository yet. Install it from Settings › GitHub.")}{" "}
+            <button
+              type="button"
+              className="link-button"
+              onClick={(event) => open({ page: "github" }, event)}
+            >
+              {t("Open")}
+            </button>
+          </span>
+        ) : (
+          githubRepos.map((repo) => (
+            <label key={repo} className="check">
+              <input
+                type="checkbox"
+                checked={form.githubRepos.includes(repo)}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    githubRepos: (e.target.checked
+                      ? [...form.githubRepos, repo]
+                      : form.githubRepos.filter((r) => r !== repo)
+                    ).sort(),
+                  })
+                }
+              />
+              {repo}
+            </label>
+          ))
+        )}
+        {githubApp && (
+          <>
+            <span className="field-label">{t("What wakes it on GitHub")}</span>
+            {GITHUB_WAKES.map(({ wake, label }) => (
+              <label key={wake} className="check">
+                <input
+                  type="checkbox"
+                  checked={form.githubWakes.includes(wake)}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      githubWakes: (e.target.checked
+                        ? [...form.githubWakes, wake]
+                        : form.githubWakes.filter((w) => w !== wake)
+                      ).sort(),
+                    })
+                  }
+                />
+                {t(label, { mention: `@${githubApp.slug}` })}
+              </label>
+            ))}
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={form.githubPost === "ask"}
+                onChange={(e) => setForm({ ...form, githubPost: e.target.checked ? "ask" : "own" })}
+              />
+              {t("Ask me before it posts (comments, reviews, labels, issues, pushes, pull requests)")}
+            </label>
+            <span className="field-hint">
+              {t(
+                "It acts as {login}, never as you. It never merges, and approving a pull request always waits for you.",
+                { login: githubApp.botLogin },
+              )}
+            </span>
+          </>
+        )}
       </fieldset>
       <div className="row-actions bots-form-wide">
         <button type="submit" className="button button-primary" disabled={save.busy || !changed}>

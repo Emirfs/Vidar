@@ -102,6 +102,7 @@ import {
   WhisperModel,
 } from "./gateways.ts";
 import { GitCancel, GitId, GitPath, GitRead, GitReply, GitRun } from "./git.ts";
+import { BotGithub, GITHUB_REQUESTS, GithubView } from "./github.ts";
 import {
   ChatSearchHit,
   ClaudeCodeImportReport,
@@ -183,6 +184,7 @@ export * from "./field.ts";
 export * from "./field-ops.ts";
 export * from "./gateways.ts";
 export * from "./git.ts";
+export * from "./github.ts";
 export * from "./imports.ts";
 export * from "./infra.ts";
 export * from "./jira.ts";
@@ -206,7 +208,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 67;
+export const PROTOCOL_VERSION = 68;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -526,7 +528,8 @@ export const BotCreate = request("bot_create", { bot: BotDraft });
  * `createdId` is the lead's id.
  */
 export const BotTeamCreate = request("bot_team_create", {
-  team: z.literal("field_ops"),
+  /** field_ops: the field operations team · github: the GitHub reviewer, triager and contributor (ADR 0034). */
+  team: z.enum(["field_ops", "github"]),
   model: z.string().min(1),
   accountId: z.string().optional(),
 });
@@ -549,6 +552,8 @@ export const BotSet = request("bot_set", {
   intervalMinutes: z.number().int().min(1).max(1_440).nullable().optional(),
   /** The mail accounts it may use (ADR 0033); an empty list takes the mail tools away. */
   mailAccounts: z.array(z.string()).max(50).optional(),
+  /** Its GitHub work (ADR 0034); null takes the GitHub tools away. */
+  github: BotGithub.nullable().optional(),
   goal: z.string().trim().min(1).max(4_000).nullable().optional(),
 });
 /** Removes a bot; its chat, lessons and recipes stay readable in its folder, its cards lose it. */
@@ -888,6 +893,11 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("mail_account_rename", MAIL_REQUESTS.mail_account_rename),
   request("mail_account_remove", MAIL_REQUESTS.mail_account_remove),
   request("mail_account_test", MAIL_REQUESTS.mail_account_test),
+  request("github_app_create", GITHUB_REQUESTS.github_app_create),
+  request("github_app_set", GITHUB_REQUESTS.github_app_set),
+  request("github_app_remove", GITHUB_REQUESTS.github_app_remove),
+  request("github_refresh", GITHUB_REQUESTS.github_refresh),
+  request("github_settings_set", GITHUB_REQUESTS.github_settings_set),
   request("note_list", {}),
   request("note_read", { noteId: z.string().min(1) }),
   request("note_save", NoteSave.shape),
@@ -1414,6 +1424,8 @@ export const WorkspaceState = z.object({
   jira: JiraView,
   /** Mail accounts (ADR 0033); the owner's only (others get none). */
   mail: MailView,
+  /** Vidar's GitHub App (ADR 0034); the owner's only (others get none). */
+  github: GithubView,
   /** The caller's quick actions and those others shared. */
   quickActions: z.array(QuickAction),
   /** The caller's saved layouts and the service's snapshots of its last ones, newest first. */

@@ -17,6 +17,7 @@ import {
   type AccountView,
   type Bot,
   type BotDraft,
+  type BotGithub,
   type BotLesson,
   type BotRole,
   type BotSkill,
@@ -32,7 +33,7 @@ import {
   type WakeTrigger,
 } from "@vidar/protocol";
 import { AgentWaker } from "./agent-waker.ts";
-import { FIELD_OPS_TEAM } from "./bot-teams.ts";
+import { FIELD_OPS_TEAM, GITHUB_TEAM } from "./bot-teams.ts";
 import type { BotRow, ServiceDatabase } from "./db.ts";
 import type { NewInboxItem } from "./inbox.ts";
 import { RequestError } from "./runs.ts";
@@ -402,6 +403,32 @@ export class BotManager {
     void this.#waker.wake(bot.id, "event", `${name}: ${JSON.stringify(data)}`);
   }
 
+  /**
+   * `bot_team_create` for the GitHub team (ADR 0034): a reviewer, a triager and a contributor, all off and
+   * asking before posting, with no repository yet. Returns the reviewer's id.
+   */
+  createGithubTeam(model: string, accountId?: string): string {
+    const taken = GITHUB_TEAM.filter((member) => this.byHandle(member.handle));
+    if (taken.length > 0)
+      throw new RequestError(
+        `Bots called ${taken.map((m) => `@${m.handle}`).join(", ")} exist already; remove or rename them first.`,
+      );
+    const ids = GITHUB_TEAM.map((member) => {
+      const id = this.create({
+        name: member.name,
+        handle: member.handle,
+        role: member.role,
+        job: member.job,
+        instructions: "",
+        model,
+        ...(accountId ? { accountId } : {}),
+      });
+      this.set({ botId: id, github: { repositories: [], wakes: member.wakes, post: "ask" } });
+      return id;
+    });
+    return ids[0] as string;
+  }
+
   /** `bot_team_create`: the field operations team, all off. Returns the lead's id. */
   createTeam(model: string, accountId?: string): string {
     const taken = FIELD_OPS_TEAM.filter((member) => this.byHandle(member.handle));
@@ -448,6 +475,7 @@ export class BotManager {
     leadId?: string | null;
     intervalMinutes?: number | null;
     mailAccounts?: string[];
+    github?: BotGithub | null;
     goal?: string | null;
   }): void {
     const row = this.#require(params.botId);
@@ -478,6 +506,13 @@ export class BotManager {
       if (params.mailAccounts.length > 0) bot.mailAccounts = [...new Set(params.mailAccounts)];
       else delete bot.mailAccounts;
     }
+    if (params.github === null) delete bot.github;
+    else if (params.github !== undefined)
+      bot.github = {
+        repositories: [...new Set(params.github.repositories)],
+        wakes: [...new Set(params.github.wakes)],
+        post: params.github.post,
+      };
     const newGoal = typeof params.goal === "string" && params.goal !== bot.goal;
     if (params.goal === null) {
       delete bot.goal;
@@ -791,6 +826,12 @@ export class BotManager {
       "Your job:",
       bot.job,
       ...(bot.instructions.trim() ? ["", "Also:", bot.instructions.trim()] : []),
+      ...(bot.github
+        ? [
+            "",
+            `On GitHub you work as Vidar's own app (the github tools), never as the user, on: ${bot.github.repositories.join(", ") || "no repository yet (the user adds them on your page)"}. ${bot.github.post === "ask" ? "Comments, reviews, labels, issues, pushes and pull requests wait for the user's approval." : "You post there on your own; approving a pull request still waits for the user."}`,
+          ]
+        : []),
       ...(lead
         ? [
             "",

@@ -34,11 +34,13 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "mail_client_set",
     "mail_login",
     "mail_imap_add",
+    "github_app_create",
+    "github_app_set",
   ].map(
     (type) =>
       [
         type,
-        "Keys, passwords and sign-ins are the user's to enter in the app (Settings › Accounts, Settings › Mail accounts, the device or the connection's page); never through an agent.",
+        "Keys, passwords and sign-ins are the user's to enter in the app (Settings › Accounts, Settings › Mail accounts, Settings › GitHub, the device or the connection's page); never through an agent.",
       ] as const,
   ),
   ...[
@@ -204,6 +206,8 @@ export function vidarControl({ self, state, handle }: VidarControlOptions): Vida
     if (OUTWARD.has(type) || DESTRUCTIVE.test(type)) return { kind: "ask" };
     // Which mailboxes a bot may open is the user's call: an agent that read a message never widens it unasked.
     if (type === "bot_set" && request.mailAccounts !== undefined) return { kind: "ask" };
+    // Where a bot may act on GitHub in Vidar's name, and whether it asks first, is the user's call (ADR 0034).
+    if (type === "bot_set" && request.github !== undefined) return { kind: "ask" };
     return { kind: "change" };
   };
 

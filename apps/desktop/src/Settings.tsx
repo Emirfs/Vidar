@@ -10,6 +10,7 @@ import { msg, t } from "./i18n.tsx";
 import {
   AppearanceIcon,
   AutopilotIcon,
+  BranchIcon,
   FolderIcon,
   GatewayIcon,
   JiraIcon,
@@ -28,6 +29,7 @@ export type SettingsPage =
   | "gateways"
   | "jira"
   | "mail"
+  | "github"
   | "schedules"
   | "projects"
   | "spend"
@@ -125,6 +127,14 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: msg("Mail accounts"),
     description: msg("Gmail and other mailboxes your agents may read and organise"),
     icon: <MailIcon />,
+    ownerOnly: true,
+  },
+  {
+    page: "github",
+    group: "connections",
+    label: msg("GitHub"),
+    description: msg("Vidar's own app: reviews, triage and pull requests, never in your name"),
+    icon: <BranchIcon />,
     ownerOnly: true,
   },
   {

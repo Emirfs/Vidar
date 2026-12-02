@@ -90,7 +90,8 @@ const agent = z.string().optional();
  * Why an agent that works on its own woke up. event: a board event · goal: the next step of its goal ·
  * interval: its periodic check · agent: another agent wrote · card: a board card was handed to it · phone:
  * the owner wrote to it from Telegram or WhatsApp · finding: a health rule found something · schedule: one
- * of its routines (the morning report) came due · github: one of its pull requests was merged or closed.
+ * of its routines (the morning report) came due · github: one of its pull requests was merged or closed, or
+ * something on GitHub it watches (a mention, a new pull request or issue) happened (ADR 0034).
  */
 export const WakeTrigger = z.enum([
   "event",

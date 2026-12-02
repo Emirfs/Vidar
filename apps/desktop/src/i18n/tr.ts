@@ -8,6 +8,7 @@ import { CAD } from "./tr/cad.ts";
 import { CONVERSATION } from "./tr/conversation.ts";
 import { DEVICES } from "./tr/devices.ts";
 import { FIELD } from "./tr/field.ts";
+import { GITHUB } from "./tr/github.ts";
 import { IMPORTS } from "./tr/imports.ts";
 import { MAIL } from "./tr/mail.ts";
 import { PCB } from "./tr/pcb.ts";
@@ -26,6 +27,7 @@ export const TR: Readonly<Record<string, string>> = {
   ...DEVICES,
   ...IMPORTS,
   ...MAIL,
+  ...GITHUB,
   ...CAD,
   ...PCB,
   ...PREVIEW,

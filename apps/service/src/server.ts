@@ -76,6 +76,7 @@ import { FieldOps } from "./field-ops.ts";
 import { FieldScanner } from "./field-scan.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { GitOperations, readGit } from "./git.ts";
+import { GithubManager } from "./github.ts";
 import { Inbox } from "./inbox.ts";
 import { InfraScanner } from "./infra-health.ts";
 import { JiraManager, type JiraManagerOptions } from "./jira.ts";
@@ -421,6 +422,7 @@ export function startService({
         ? jira.view()
         : { state: "off", intervalMinutes: JIRA_DEFAULT_INTERVAL_MINUTES, projectFolders: {}, projects: [] },
       mail: owner ? mail.view() : { accounts: [], google: {} },
+      github: owner ? github.view() : { installations: [], settings: github.settings() },
       quickActions: quickActions.visibleTo(actor.userId),
       layoutTemplates: layouts.templates(actor.userId),
       layoutSnapshots: layouts.snapshots(actor.userId),
@@ -1211,11 +1213,22 @@ export function startService({
             "devices",
             "agents",
             ...(bot.mailAccounts?.length ? ["mail" as const] : []),
+            ...(bot.github && github.connected ? ["github" as const] : []),
           ],
           noHandover: true,
           ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
           ...(bot.mailAccounts?.length
             ? { mail: mail.access(() => bots.botOfChat(row.id)?.mailAccounts ?? []) }
+            : {}),
+          // Vidar's own GitHub App (ADR 0034): only its repositories, asking before posting unless told not to.
+          ...(bot.github && github.connected
+            ? {
+                github: github.access(
+                  () => bots.botOfChat(row.id)?.github?.repositories ?? [],
+                  () => bots.botOfChat(row.id)?.github?.post ?? "ask",
+                  bot.handle,
+                ),
+              }
             : {}),
         };
       return {
@@ -1233,6 +1246,15 @@ export function startService({
           : {}),
         ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
         ...(mail.any("all") ? { mail: mail.access(() => "all") } : {}),
+        ...(github.connected
+          ? {
+              github: github.access(
+                () => "all",
+                () => "mode",
+                "owner",
+              ),
+            }
+          : {}),
         // Core tools and the app itself (ADR 0031), plus a device chat's own groups; the agent loads others
         // when needed (ADR 0028).
         toolGroups: device ? ["devices", "field", "agents"] : ["vidar"],
@@ -1542,6 +1564,14 @@ export function startService({
 
   /** Mail accounts (ADR 0033): the owner's mailboxes, for the mail tools. */
   const mail = new MailManager({ db, secrets, onChange: publishState });
+
+  /** Vidar's own GitHub App (ADR 0034): reviews, triage and contributions as `<slug>[bot]`. */
+  const github = new GithubManager({
+    db,
+    secrets,
+    bots: { list: () => bots.list(), notify: (botId, text) => bots.notify(botId, text) },
+    onChange: publishState,
+  });
 
   const scheduler = new Scheduler(
     db,
@@ -2703,12 +2733,14 @@ export function startService({
       case "bot_create":
         return bots.create(request.bot);
       case "bot_team_create":
-        return bots.createTeam(request.model, request.accountId);
+        return request.team === "github"
+          ? bots.createGithubTeam(request.model, request.accountId)
+          : bots.createTeam(request.model, request.accountId);
       case "bot_set": {
         const { type: _type, id: _id, ...params } = request;
         bots.set(params);
-        // Its tools are fixed while its agent lives: a changed set of mail accounts starts a new one at rest.
-        if (params.mailAccounts !== undefined) {
+        // Its tools are fixed while its agent lives: changed mail accounts or GitHub work start a new one at rest.
+        if (params.mailAccounts !== undefined || params.github !== undefined) {
           const chatId = bots.view(params.botId).chatId;
           if (chatId) await chats.refreshTools(chatId);
         }
@@ -2784,6 +2816,39 @@ export function startService({
       case "jira_transition":
         await jira.transition(request.taskId, request.transitionId);
         return undefined;
+      case "github_app_create": {
+        // Made through GitHub's manifest flow in the browser, with events to this window only (ADR 0034).
+        const loginId = logins.start(
+          { provider: "github-app", label: request.name },
+          (id, event) => send(ws, { type: "login_event", loginId: id, event }),
+          (id, result) => {
+            ws.data.logins.delete(id);
+            send(ws, { type: "login_done", loginId: id, ...result });
+          },
+          (interaction) =>
+            github.create(
+              { name: request.name, ...(request.organization ? { organization: request.organization } : {}) },
+              interaction,
+            ),
+        );
+        ws.data.logins.add(loginId);
+        return loginId;
+      }
+      case "github_app_set":
+        await github.set(request.appId, request.privateKey);
+        return undefined;
+      case "github_app_remove":
+        await github.remove();
+        return undefined;
+      case "github_refresh":
+        await github.refresh();
+        await github.poll();
+        return undefined;
+      case "github_settings_set": {
+        const { type: _type, id: _id, ...change } = request;
+        github.setSettings(change);
+        return undefined;
+      }
       case "jira_draft_comment":
         return jira.draftComment(request.taskId);
       case "mail_client_set":
@@ -3003,6 +3068,7 @@ export function startService({
   reports.start();
   void jira.start();
   void mail.start();
+  void github.start();
   statusWidget.start();
 
   return {
@@ -3024,6 +3090,15 @@ export function startService({
           ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
           : {}),
         ...(owner === OWNER_USER_ID && mail.any("all") ? { mail: mail.access(() => "all") } : {}),
+        ...(owner === OWNER_USER_ID && github.connected
+          ? {
+              github: github.access(
+                () => "all",
+                () => "mode",
+                "owner",
+              ),
+            }
+          : {}),
         // The owner's devices, as in the owner's chats: a run can add and work on boards too.
         ...(owner === OWNER_USER_ID
           ? {
@@ -3066,6 +3141,7 @@ export function startService({
       engineering.stop();
       reports.stop();
       jira.stop();
+      github.stop();
       statusWidget.stop();
       await Promise.all([telegram.stop(), whatsapp.stop(), worker.stop()]);
       await Promise.all([runs.stopAll(), chats.stopAll(), ledger.stop()]);

@@ -21,6 +21,7 @@ import { docFolder, docName } from "./docPath.ts";
 import { FieldPage } from "./FieldPage.tsx";
 import { GatewaysPage } from "./GatewaysPage.tsx";
 import { GitClient } from "./GitClient.tsx";
+import { GithubPage } from "./GithubPage.tsx";
 import { InboxPage } from "./InboxPage.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import {
@@ -30,6 +31,7 @@ import {
   AutopilotIcon,
   BoardIcon,
   BotIcon,
+  BranchIcon,
   ChatIcon,
   ChipIcon,
   CloseIcon,
@@ -158,6 +160,8 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
       return { title: "Jira", icon: <JiraIcon /> };
     case "mail":
       return { title: "Mail accounts", icon: <MailIcon /> };
+    case "github":
+      return { title: "GitHub", icon: <BranchIcon /> };
     case "board":
       return { title: "Board", icon: <BoardIcon /> };
     case "inbox":
@@ -294,6 +298,8 @@ function SettingsBody({ page }: { page: SettingsPage }) {
       <JiraPage />
     ) : page === "mail" ? (
       <MailPage />
+    ) : page === "github" ? (
+      <GithubPage />
     ) : page === "schedules" ? (
       <SchedulesPage />
     ) : page === "projects" ? (
@@ -335,6 +341,7 @@ function PaneBody({
     case "gateways":
     case "jira":
     case "mail":
+    case "github":
     case "schedules":
     case "projects":
     case "spend":
