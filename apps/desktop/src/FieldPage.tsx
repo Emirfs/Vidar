@@ -6,7 +6,6 @@
  */
 
 import type {
-  BoxProfile,
   CustomerNotice,
   DevicePhoto,
   DeviceSummary,
@@ -19,7 +18,8 @@ import type {
   StockItem,
   WorkOrder,
 } from "@vidar/protocol";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { requestOpenDevice } from "./DevicesPage.tsx";
 import { FieldSettingsTab } from "./FieldSettings.tsx";
 import { useField } from "./fieldData.ts";
 import { locale, msg, plural, t } from "./i18n.tsx";
@@ -437,99 +437,39 @@ function SiteEditor({ site, onDone }: { site: Site | undefined; onDone: () => vo
   );
 }
 
-function BoxRow({
-  device,
-  profile,
-  sites,
-}: {
-  device: DeviceSummary;
-  profile: BoxProfile | undefined;
-  sites: readonly Site[];
-}) {
-  const { request } = useStore();
-  const initial = useMemo(
-    () => ({
-      siteId: profile?.siteId ?? "",
-      system: profile?.system ?? "",
-      installedAt: profile?.installedAt ?? "",
-      notes: profile?.notes ?? "",
-    }),
-    [profile],
-  );
-  const [form, setForm] = useState(initial);
-  useEffect(() => setForm(initial), [initial]);
-  const save = useAction(() =>
-    request({
-      type: "box_profile_set",
-      deviceId: device.id,
-      siteId: form.siteId || null,
-      system: form.system,
-      installedAt: form.installedAt || null,
-      notes: form.notes,
-    }),
-  );
-  const changed = JSON.stringify(form) !== JSON.stringify(initial);
+/** A device in a site's list: opens it on the Devices page, where its identity card is edited. */
+function SiteDevice({ device, system }: { device: DeviceSummary; system: string | undefined }) {
+  const { open } = useNav();
   return (
-    <tr>
-      <th scope="row">
-        <span className="box-online" data-online={device.online || undefined} aria-hidden="true" />
+    <li>
+      <span className="box-online" data-online={device.online || undefined} aria-hidden="true" />
+      <button
+        type="button"
+        className="link-button"
+        onClick={(event) => {
+          requestOpenDevice(device.id);
+          open({ page: "devices" }, event);
+        }}
+      >
         {device.label}
-      </th>
-      <td>
-        <select
-          value={form.siteId}
-          aria-label={t("{box}'s site", { box: device.label })}
-          onChange={(e) => setForm({ ...form, siteId: e.target.value })}
-        >
-          <option value="">{t("No site")}</option>
-          {sites.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-      </td>
-      <td>
-        <input
-          value={form.system}
-          placeholder={t("e.g. MHI VRF outdoor unit 2")}
-          aria-label={t("What {box} drives", { box: device.label })}
-          onChange={(e) => setForm({ ...form, system: e.target.value })}
-        />
-      </td>
-      <td>
-        <input
-          type="date"
-          value={form.installedAt}
-          aria-label={t("When {box} was installed", { box: device.label })}
-          onChange={(e) => setForm({ ...form, installedAt: e.target.value })}
-        />
-      </td>
-      <td>
-        <input
-          value={form.notes}
-          aria-label={t("Notes on {box}", { box: device.label })}
-          onChange={(e) => setForm({ ...form, notes: e.target.value })}
-        />
-      </td>
-      <td>
-        <button
-          type="button"
-          className="button button-small"
-          disabled={!changed || save.busy}
-          onClick={() => void save.trigger()}
-          title={save.error}
-        >
-          {t("Save")}
-        </button>
-      </td>
-    </tr>
+      </button>
+      {system && <span className="muted"> · {system}</span>}
+    </li>
   );
 }
 
 function Sites() {
   const { field, devices } = useField();
   const [editing, setEditing] = useState<string | "new">();
+  const profileOf = (deviceId: string) => field.boxes.find((b) => b.deviceId === deviceId);
+  const unplaced = devices.filter((d) => !profileOf(d.id)?.siteId);
+  const groups = [
+    ...field.sites.map((site) => ({
+      site,
+      devices: devices.filter((d) => profileOf(d.id)?.siteId === site.id),
+    })),
+    ...(unplaced.length > 0 ? [{ site: undefined, devices: unplaced }] : []),
+  ];
   return (
     <>
       <div className="row-actions">
@@ -537,6 +477,9 @@ function Sites() {
           {t("Add a site")}
         </button>
       </div>
+      <p className="field-hint">
+        {t("A device's site and what it drives are set on the Devices page, under the device's Overview.")}
+      </p>
       {editing !== undefined && (
         <SiteEditor
           key={editing}
@@ -544,12 +487,14 @@ function Sites() {
           onDone={() => setEditing(undefined)}
         />
       )}
-      {field.sites.length > 0 && (
+      {devices.length === 0 && field.sites.length === 0 && (
+        <p className="muted">{t("No devices yet: add them on the Devices page.")}</p>
+      )}
+      {groups.length > 0 && (
         <ul className="field-sites">
-          {field.sites.map((site) => {
-            const boxes = field.boxes.filter((b) => b.siteId === site.id);
-            return (
-              <li key={site.id} className="panel">
+          {groups.map(({ site, devices: here }) => (
+            <li key={site?.id ?? ""} className="panel">
+              {site ? (
                 <button
                   type="button"
                   className="link-button field-site-name"
@@ -557,49 +502,25 @@ function Sites() {
                 >
                   {site.name}
                 </button>
-                <span className="muted">
-                  {[site.customer, site.address, plural(boxes.length, "{count} device", "{count} devices")]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </li>
-            );
-          })}
+              ) : (
+                <strong className="field-site-name">{t("No site")}</strong>
+              )}
+              <span className="muted">
+                {[site?.customer, site?.address, plural(here.length, "{count} device", "{count} devices")]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              {here.length > 0 && (
+                <ul className="field-site-devices">
+                  {here.map((device) => (
+                    <SiteDevice key={device.id} device={device} system={profileOf(device.id)?.system} />
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
         </ul>
       )}
-      <section className="panel">
-        <h2 className="panel-title">{t("Devices")}</h2>
-        {devices.length === 0 ? (
-          <p className="muted">{t("No devices yet: add them on the Devices page.")}</p>
-        ) : (
-          <div className="table-scroll">
-            <table className="field-boxes">
-              <thead>
-                <tr>
-                  <th scope="col">{t("Device")}</th>
-                  <th scope="col">{t("Site")}</th>
-                  <th scope="col">{t("Drives")}</th>
-                  <th scope="col">{t("Installed")}</th>
-                  <th scope="col">{t("Notes")}</th>
-                  <th scope="col">
-                    <span className="visually-hidden">{t("Save")}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {devices.map((device) => (
-                  <BoxRow
-                    key={device.id}
-                    device={device}
-                    profile={field.boxes.find((b) => b.deviceId === device.id)}
-                    sites={field.sites}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </>
   );
 }

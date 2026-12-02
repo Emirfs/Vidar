@@ -24,6 +24,7 @@ import type {
 } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { DeviceAgentPanel } from "./DeviceAgentPanel.tsx";
+import { DeviceIdentityForm } from "./DeviceIdentity.tsx";
 import { locale, msg, t } from "./i18n.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
@@ -1157,7 +1158,12 @@ export function DeviceDetail({ device }: { device: DeviceSummary }) {
         ))}
       </div>
       {current === "agent" && <DeviceAgentPanel device={device} />}
-      {current === "overview" && <Overview device={device} />}
+      {current === "overview" && (
+        <>
+          <DeviceIdentityForm device={device} />
+          <Overview device={device} />
+        </>
+      )}
       {current === "history" && <BoxHistory deviceId={device.id} />}
       {current === "commands" && <CommandBox device={device} />}
       {current === "display" && <DisplayForm device={device} />}

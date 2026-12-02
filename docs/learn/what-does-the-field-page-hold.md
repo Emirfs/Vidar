@@ -33,13 +33,16 @@ writes each step into the log, and resolves it with what fixed it, or hands it t
 Warnings and critical ones show up in your Inbox and on Telegram or WhatsApp when they open, when they need
 you, and when they are resolved. You can switch this off with "Field incidents" under Telegram & WhatsApp.
 
-## Sites and boxes
+## Sites and devices
 
-A site is a place with boxes: the customer, the address, who to call, notes. The contact details stay on
-this computer.
+A site is a place with devices: the customer, the address, who to call, notes. The contact details stay on
+this computer. Sites › Sites and devices lists each site with its devices, and a "No site" card for the rest;
+a device's name opens it on the Devices page.
 
-Each box has an identity card: its site, what it drives (e.g. "MHI VRF outdoor unit 2"), when it was
-installed, and notes. Bots read and fill these in with the `site` and `box` tools.
+Each device has an identity card: its site, what it drives (e.g. "MHI VRF outdoor unit 2"), when it was
+installed, and notes. It is kept with the device (`DeviceIdentity.tsx`): its row on the Devices page says
+where it is, what it drives and whether it is in maintenance, and its Overview holds the card to edit. Bots
+read and fill these in with the `site` and `box` tools.
 
 ## Maintenance
 
@@ -53,7 +56,7 @@ From your phone: `/maintenance North plant 2 filter change`, and `/maintenance e
 
 ## A box's history
 
-Devices › a box › History lists what the box said: online, offline, firmware, and anything else its firmware
+Devices › a device › History lists what the device said: online, offline, firmware, and anything else its firmware
 sends. Heartbeats are kept as a telemetry sample every 15 minutes (signal, uptime, boot count, reset
 reasons). Each box keeps its newest 2000 records in `device_events`. Bots read the same history with
 `box_history`, which is how they can see a box that drops every evening or a signal that keeps getting

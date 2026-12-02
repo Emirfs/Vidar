@@ -511,4 +511,11 @@ export const DEVICES: Readonly<Record<string, string>> = {
   Goal: "Hedef",
   Resolved: "Çözüldü",
   // END
+  // A device's place and identity card (DeviceIdentity.tsx).
+  "at {site}": "{site} noktasında",
+  "no site": "noktası yok",
+  "drives {system}": "sürdüğü: {system}",
+  "in maintenance until {time}": "{time} saatine kadar bakımda",
+  "Identity card of {name}": "{name} kimlik kartı",
+  "Sites are added under Field records › Sites.": "Noktalar Saha kayıtları › Noktalar altında eklenir.",
 };

@@ -38,12 +38,8 @@ export const FIELD: Readonly<Record<string, string>> = {
   Notes: "Notlar",
   "Add site": "Nokta ekle",
   "Remove site": "Noktayı kaldır",
-  "{box}'s site": "{box} cihazının noktası",
   "No site": "Nokta yok",
   "e.g. MHI VRF outdoor unit 2": "örn. MHI VRF dış ünite 2",
-  "What {box} drives": "{box} neyi sürüyor",
-  "When {box} was installed": "{box} ne zaman kuruldu",
-  "Notes on {box}": "{box} için notlar",
   "Add a site": "Nokta ekle",
   "No devices yet: add them on the Devices page.": "Henüz cihaz yok: Cihazlar sayfasından ekleyin.",
   Drives: "Sürdüğü",
@@ -431,4 +427,6 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Sites ({count} low on stock)": "Noktalar (stokta {count} eksik)",
   "Open ({count})": "Açık ({count})",
   Sections: "Bölümler",
+  "A device's site and what it drives are set on the Devices page, under the device's Overview.":
+    "Bir cihazın noktası ve neyi sürdüğü Cihazlar sayfasında, cihazın Genel bakış sekmesinde ayarlanır.",
 };

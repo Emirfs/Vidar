@@ -10110,6 +10110,24 @@ select option {
   font-weight: 600;
 }
 
+/* A site's devices, each a link to its row on the Devices page. */
+.field-site-devices {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.field-sites .field-site-devices li {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* A device's identity card, at the top of its Overview. */
+.device-identity {
+  margin-bottom: 12px;
+}
+
 /* Work orders and customer notices (phase 6). */
 
 .field-orders {

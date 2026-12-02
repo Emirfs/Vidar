@@ -10,6 +10,7 @@ import type { DeviceEvent, DeviceSummary } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { AgentStateBadge } from "./DeviceAgentPanel.tsx";
 import { DeviceDetail } from "./DeviceDetail.tsx";
+import { DevicePlaceLine } from "./DeviceIdentity.tsx";
 import { msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
@@ -399,6 +400,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
               : t("never seen")}{" "}
             · {facts.join(" · ")}
           </span>
+          <DevicePlaceLine deviceId={device.id} />
           {device.agent.enabled && (
             <span className="esp-agent">
               <AgentStateBadge device={device} />
