@@ -15,15 +15,53 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
-import type { ChatMessage, DeviceEvent, DeviceInfo, ProtocolCard } from "@vidar/protocol";
+import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type {
+  ChatMessage,
+  DeviceEvent,
+  DeviceInfo,
+  HomeFile,
+  HomeFileContent,
+  ProtocolCard,
+} from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 import { type Cell, type Sheet, writeXlsx } from "./xlsx.ts";
 
 /** The longest `MEMORY.md` that goes into the prompt whole. */
 export const MEMORY_CHARS = 12_000;
+/** What `read` returns of a text file: its end past this. */
+const READ_CHARS = 200_000;
+/** The largest picture `read` sends. */
+const IMAGE_BYTES = 8 * 1024 * 1024;
+const IMAGE_TYPES: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+};
+const TEXT_EXTENSIONS = new Set([
+  ".md",
+  ".txt",
+  ".log",
+  ".json",
+  ".jsonl",
+  ".csv",
+  ".c",
+  ".h",
+  ".cpp",
+  ".py",
+  ".ts",
+  ".js",
+  ".yaml",
+  ".yml",
+  ".ini",
+  ".toml",
+  "",
+]);
 /** Folders every home has. */
 export const HOME_FOLDERS = ["journal", "events", "protocols", "reports", "camera", "serial", "firmware"];
 /** What one journal line keeps of a tool call's input, and of an answer. */
@@ -324,6 +362,60 @@ export class DeviceHomes {
     }
     for (const [day, texts] of byDay)
       appendFileSync(join(folder, "serial", `${day}.log`), `${texts.join("\n")}\n`);
+  }
+
+  /** A path inside the home, refused when it would leave it. */
+  #inside(deviceId: string, path: string): { folder: string; target: string; relative: string } {
+    const folder = this.#require(deviceId);
+    const target = resolve(folder, path.replace(/^[/\\]+/, ""));
+    const inside = relative(folder, target);
+    if (inside.startsWith("..") || isAbsolute(inside))
+      throw new RequestError("That path is outside the device's home.");
+    return { folder, target, relative: inside.split(sep).join("/") };
+  }
+
+  /** One folder of the home (the home itself by default), newest first; `.vidar` is left out. */
+  list(deviceId: string, folder = ""): HomeFile[] {
+    const { target, relative: base } = this.#inside(deviceId, folder);
+    if (!existsSync(target)) return [];
+    return readdirSync(target, { withFileTypes: true })
+      .filter((entry) => !(base === "" && entry.name === ".vidar"))
+      .flatMap((entry): HomeFile[] => {
+        try {
+          const stat = statSync(join(target, entry.name));
+          return [
+            {
+              path: base ? `${base}/${entry.name}` : entry.name,
+              folder: entry.isDirectory(),
+              size: entry.isDirectory() ? 0 : stat.size,
+              modifiedAt: stat.mtime.toISOString(),
+            },
+          ];
+        } catch {
+          return [];
+        }
+      })
+      .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+  }
+
+  /** One file: its text (the end of it past `READ_CHARS`) or, for a picture, a data URL. */
+  read(deviceId: string, path: string): HomeFileContent {
+    const { target, relative: inside } = this.#inside(deviceId, path);
+    if (!existsSync(target) || !statSync(target).isFile())
+      throw new RequestError(`No file ${path} in the home.`);
+    const stat = statSync(target);
+    const base = { path: inside, folder: false, size: stat.size, modifiedAt: stat.mtime.toISOString() };
+    const extension = extname(target).toLowerCase();
+    const image = IMAGE_TYPES[extension];
+    if (image) {
+      if (stat.size > IMAGE_BYTES) throw new RequestError("That picture is too large to show here.");
+      return { ...base, dataUrl: `data:${image};base64,${readFileSync(target).toString("base64")}` };
+    }
+    if (!TEXT_EXTENSIONS.has(extension)) throw new RequestError("Only text files and pictures open here.");
+    const text = readFileSync(target, "utf8");
+    return text.length > READ_CHARS
+      ? { ...base, text: text.slice(-READ_CHARS), truncated: true }
+      : { ...base, text };
   }
 
   /** Where the board's camera photos go. */

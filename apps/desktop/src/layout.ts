@@ -242,3 +242,26 @@ export function findView(
 }
 
 export const sameView = (a: PaneView, b: PaneView): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Panes in one direction with equal shares: `[a, b, c]` → a | (b | c) with a third, then a half. */
+function evenly(nodes: PaneNode[], dir: "row" | "column"): PaneNode {
+  const [first, ...rest] = nodes;
+  if (!first) throw new Error("No panes to lay out.");
+  if (rest.length === 0) return first;
+  const ratio = Math.min(0.9, Math.max(0.1, 1 / nodes.length));
+  return { kind: "split", dir, ratio, a: first, b: evenly(rest, dir) };
+}
+
+/**
+ * A tab that shows the views in a grid of equal panes, filled row by row (ADR 0035 phase 4: the device
+ * wall): 2 side by side, 4 as 2×2, 5 or 6 as 3 + 3, 7 to 9 as 3×3 and so on.
+ */
+export function gridTab(views: PaneView[]): LayoutTab {
+  if (views.length === 0) return newTab();
+  const columns = Math.ceil(Math.sqrt(views.length));
+  const panes = views.map(newPane);
+  const rows: PaneNode[] = [];
+  for (let at = 0; at < panes.length; at += columns) rows.push(evenly(panes.slice(at, at + columns), "row"));
+  const first = panes[0] as PaneLeaf;
+  return { id: newId(), root: evenly(rows, "column"), focus: first.id };
+}

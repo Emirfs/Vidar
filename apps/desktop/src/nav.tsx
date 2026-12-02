@@ -25,6 +25,8 @@ export interface Nav {
    * the right). A conversation already open elsewhere is focused instead of opened twice.
    */
   open(view: PaneView, how?: OpenModifiers | Placement): void;
+  /** Opens the views in a new tab, as a grid of equal panes (the device wall, ADR 0035). */
+  openGrid(views: PaneView[]): void;
   /** Opens the new-run dialog, optionally in a given folder (else the last one used). */
   newRun(cwd?: string): void;
   /** Opens the add-account dialog. */

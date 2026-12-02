@@ -234,3 +234,21 @@ test("a wake's message with its goal reminder and briefing is not journaled agai
   expect(journal).not.toContain("decode RF");
   expect(journal).not.toContain("From your home");
 });
+
+test("a home's folders list newest first and its files read as text or pictures, never outside it", () => {
+  const home = homes.ensure(klima);
+  writeFileSync(join(home, "reports", "rf.md"), "# RF");
+  writeFileSync(join(home, "camera", "a.jpg"), Buffer.from([0xff, 0xd8, 0xff]));
+  const top = homes.list(klima.id).map((f) => f.path);
+  expect(top).toContain("README.md");
+  expect(top).toContain("reports");
+  expect(top).not.toContain(".vidar");
+  expect(homes.list(klima.id, "reports")).toMatchObject([{ path: "reports/rf.md", folder: false, size: 4 }]);
+  expect(homes.read(klima.id, "reports/rf.md").text).toBe("# RF");
+  expect(homes.read(klima.id, "camera/a.jpg").dataUrl).toBe("data:image/jpeg;base64,/9j/");
+  expect(() => homes.read(klima.id, "../x.md")).toThrow("outside");
+  expect(() => homes.list(klima.id, "../..")).toThrow("outside");
+  expect(() => homes.read(klima.id, "reports/none.md")).toThrow("No file");
+  writeFileSync(join(home, "firmware", "app.bin"), "x");
+  expect(() => homes.read(klima.id, "firmware/app.bin")).toThrow("Only text files and pictures");
+});

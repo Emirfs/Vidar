@@ -2855,6 +2855,11 @@ export function startService({
         return undefined;
       case "device_serial_read":
         return { serialLines: serialHub.read(request.deviceId, request.lines ?? 500) };
+      case "device_home_list":
+        deviceAgents.home(request.deviceId);
+        return { homeFiles: deviceHomes.list(request.deviceId, request.folder) };
+      case "device_home_read":
+        return { homeFile: deviceHomes.read(request.deviceId, request.path) };
       case "device_home_open": {
         const home = deviceAgents.home(request.deviceId);
         if (!home) throw new RequestError("This device has no home folder.");

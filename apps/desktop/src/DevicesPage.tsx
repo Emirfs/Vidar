@@ -408,7 +408,10 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
           <UsbPortPicker device={device} />
           {device.home && (
             <span className="muted esp-meta">
-              {t("Folder")} <span className="mono">{device.home}</span>
+              {t("Folder")}{" "}
+              <span className="mono" title={device.home}>
+                {device.home.split(/[\\/]/).slice(-2).join("/")}
+              </span>
             </span>
           )}
           {device.agent.enabled && (
@@ -425,6 +428,16 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
       </div>
       {!renaming && (
         <div className="esp-actions">
+          <button
+            type="button"
+            className="button button-primary button-small"
+            title={t("Opens this device live in a pane beside this one")}
+            onClick={(event) =>
+              open({ page: "device", deviceId: device.id }, event.ctrlKey || event.metaKey ? "tab" : "right")
+            }
+          >
+            {t("Watch")}
+          </button>
           <button
             type="button"
             className="button button-secondary button-small"
@@ -524,6 +537,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
 
 export function DevicesPage() {
   const { workspace } = useStore();
+  const { openGrid } = useNav();
   const now = useNow(15_000);
   const [form, setForm] = useState<Form>(() => (takeAddRequest() ? "add" : undefined));
   useEffect(() => {
@@ -558,7 +572,15 @@ export function DevicesPage() {
         </div>
         {devices.length > 0 && (
           <div className="title-actions">
-            <button type="button" className="button button-primary" onClick={() => pick("add")}>
+            <button
+              type="button"
+              className="button button-primary"
+              title={t("Opens every device live in a new tab, side by side")}
+              onClick={() => openGrid(devices.map((device) => ({ page: "device", deviceId: device.id })))}
+            >
+              {t("Watch all")}
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => pick("add")}>
               {t("Add")}
             </button>
             <button type="button" className="button button-secondary" onClick={() => pick("import")}>

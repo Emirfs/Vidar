@@ -127,6 +127,8 @@ const READS: ReadonlySet<string> = new Set([
   "device_events_list",
   "device_notes_read",
   "device_serial_read",
+  "device_home_list",
+  "device_home_read",
   "device_releases",
   "doc_read",
   "git_read",

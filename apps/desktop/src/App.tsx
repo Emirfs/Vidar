@@ -47,6 +47,7 @@ import {
   defaultLayout,
   findView,
   focusPane,
+  gridTab,
   leaves,
   movePane,
   moveTab,
@@ -303,7 +304,7 @@ const NAV_ITEMS: {
     label: msg("Devices"),
     icon: <ChipIcon />,
     view: () => ({ page: "devices" }),
-    current: (view) => view.page === "devices",
+    current: (view) => view.page === "devices" || view.page === "device",
     ownerOnly: true,
   },
 
@@ -519,6 +520,11 @@ function Shell() {
       view: leaf.view,
       go: (view) => update((current) => setView(current, tab.id, leaf.id, view)),
       open: (view, modifiers) => openView(view, { tabId: tab.id, paneId: leaf.id }, modifiers),
+      openGrid: (views) => {
+        const grid = gridTab(views);
+        update((current) => addTab(current, grid, tab.id));
+        selectTab(grid.id);
+      },
       newRun: (cwd) => setNewRunFor({ cwd }),
       addAccount: () => setAccountDialog({}),
       reloginAccount: (account) => setAccountDialog({ relogin: account }),
@@ -526,7 +532,7 @@ function Shell() {
       editSchedule: (schedule) => setScheduleDialog({ schedule }),
       editTask: (task, status) => setTaskDialog({ task, status }),
     }),
-    [update, openView],
+    [update, openView, selectTab],
   );
 
   const actions = useMemo<PaneActions>(

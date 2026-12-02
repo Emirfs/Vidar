@@ -64,7 +64,9 @@ import {
   DeviceFirmwareCancel,
   DeviceFirmwareSettings,
   DeviceGenerate,
+  DeviceHomeList,
   DeviceHomeOpen,
+  DeviceHomeRead,
   DeviceImport,
   DeviceNotes,
   DeviceNotesRead,
@@ -82,6 +84,8 @@ import {
   DevicesView,
   DeviceUsbIdentify,
   FirmwareRelease,
+  HomeFile,
+  HomeFileContent,
   ProtocolCard,
   ProtocolCardList,
   SerialLine,
@@ -216,7 +220,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 70;
+export const PROTOCOL_VERSION = 71;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1096,6 +1100,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceCommand,
   DeviceChat,
   DeviceHomeOpen,
+  DeviceHomeList,
+  DeviceHomeRead,
   DevicePortLink,
   DeviceUsbIdentify,
   DeviceSerialSend,
@@ -1260,6 +1266,10 @@ export const AckMessage = z.object({
   boxSnapshots: z.array(BoxSnapshot).optional(),
   /** Set by `protocol_card_list`: the device's protocol cards, newest first. */
   protocolCards: z.array(ProtocolCard).optional(),
+  /** Set by `device_home_list`: one folder of the device's home, newest first. */
+  homeFiles: z.array(HomeFile).optional(),
+  /** Set by `device_home_read`: the file. */
+  homeFile: HomeFileContent.optional(),
   /** Set by `device_serial_read`: the last lines of the device's serial port, oldest first. */
   serialLines: z.array(SerialLine).optional(),
   /** Set by `device_camera`: the photo. */

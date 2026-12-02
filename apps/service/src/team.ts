@@ -293,6 +293,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   device_command: "owner",
   device_chat: "owner",
   device_home_open: "owner",
+  device_home_list: "owner",
+  device_home_read: "owner",
   device_port_link: "owner",
   device_usb_identify: "owner",
   device_serial_send: "owner",

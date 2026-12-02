@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { Layout } from "@vidar/protocol";
+import { Layout, type PaneNode, type PaneView } from "@vidar/protocol";
 import {
   addTab,
   closePane,
   defaultLayout,
+  gridTab,
   leaves,
   movePane,
   neighbor,
@@ -95,4 +96,22 @@ test("a dragged pane lands beside a target's edge or swaps in its centre", () =>
 
   // On itself nothing changes.
   expect(movePane(layout, tab.id, b, b, "left")).toBe(layout);
+});
+
+test("a grid tab lays views out row by row in equal panes (the device wall)", () => {
+  const views = (n: number) =>
+    Array.from({ length: n }, (_, i): PaneView => ({ page: "device", deviceId: `fa-${i}` }));
+  const shape = (node: PaneNode): unknown =>
+    node.kind === "pane"
+      ? (node.view as { deviceId: string }).deviceId
+      : { [node.dir]: [Math.round(node.ratio * 100), shape(node.a), shape(node.b)] };
+  expect(shape(gridTab(views(1)).root)).toBe("fa-0");
+  expect(shape(gridTab(views(2)).root)).toEqual({ row: [50, "fa-0", "fa-1"] });
+  expect(shape(gridTab(views(3)).root)).toEqual({
+    column: [50, { row: [50, "fa-0", "fa-1"] }, "fa-2"],
+  });
+  const nine = gridTab(views(9));
+  expect(leaves(nine.root)).toHaveLength(9);
+  expect((shape(nine.root) as { column: unknown[] }).column[0]).toBe(33);
+  expect(nine.focus).toBe(leaves(nine.root)[0]?.id);
 });

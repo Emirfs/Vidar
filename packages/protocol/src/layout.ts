@@ -31,6 +31,8 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("import") }),
   /** ESP devices (ADR 0017); the owner's. */
   z.object({ page: z.literal("devices") }),
+  /** One device, watched live: numbers, the wire, its bot's steps, memory and files (ADR 0035 phase 4). */
+  z.object({ page: z.literal("device"), deviceId: z.string().min(1) }),
   /** The Agents canvas: every agent at work and what passes between them. */
   z.object({ page: z.literal("agents") }),
   /** The operations board (ADR 0022, phase 7): the field, the team and the reports on one screen; `reportId` opens one. */

@@ -436,6 +436,34 @@ export const DeviceChat = request("device_chat", { deviceId: z.string() });
 
 /** Opens the device's home folder (ADR 0035) in the file manager of the service computer. Owner only, local only. */
 export const DeviceHomeOpen = request("device_home_open", { deviceId: z.string() });
+/** A file or folder in a device home (ADR 0035 phase 4), its path relative to the home with `/`. */
+export const HomeFile = z.object({
+  path: z.string(),
+  folder: z.boolean(),
+  size: z.number().int().nonnegative(),
+  modifiedAt: z.iso.datetime(),
+});
+export type HomeFile = z.infer<typeof HomeFile>;
+
+/** One file of a device home: its text (Markdown, logs, JSON) or, for a picture, a data URL. */
+export const HomeFileContent = HomeFile.extend({
+  text: z.string().optional(),
+  dataUrl: z.string().optional(),
+  /** The text was longer and this is its end. */
+  truncated: z.boolean().optional(),
+});
+export type HomeFileContent = z.infer<typeof HomeFileContent>;
+
+/** One folder of the device's home, newest first (`homeFiles`). Owner only. */
+export const DeviceHomeList = request("device_home_list", {
+  deviceId: z.string(),
+  folder: z.string().max(400).optional(),
+});
+/** One file of the device's home (`homeFile`). Owner only. */
+export const DeviceHomeRead = request("device_home_read", {
+  deviceId: z.string(),
+  path: z.string().min(1).max(400),
+});
 
 /** Links a device to a serial port of the service computer (null: unlinks). Owner only, local only. */
 export const DevicePortLink = request("device_port_link", {
