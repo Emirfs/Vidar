@@ -437,7 +437,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     return promise;
   };
 
-  const askQuestion = ({ question, options, allowText }: Question): Promise<string | undefined> => {
+  const askQuestion = ({ question, options, allowText, set }: Question): Promise<string | undefined> => {
     const questionId = crypto.randomUUID();
     const { promise, resolve } = Promise.withResolvers<string | undefined>();
     questions.set(questionId, (answer) => {
@@ -449,7 +449,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       resolve(answer);
     });
     setStatus("waiting");
-    emit({ kind: "question", questionId, question, options, allowText });
+    emit({ kind: "question", questionId, question, options, allowText, ...(set ? { set } : {}) });
     return promise;
   };
 

@@ -232,7 +232,8 @@ class CallSession {
     } else if (event?.kind === "question") {
       this.#muted = false;
       const options = event.options.length > 0 ? ` You can say: ${event.options.join(", ")}.` : "";
-      this.#say(`${event.question}${options}`);
+      const place = event.set ? `Question ${event.set.index + 1} of ${event.set.count}: ` : "";
+      this.#say(`${place}${event.question}${options}`);
     }
   }
 

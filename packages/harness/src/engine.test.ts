@@ -590,6 +590,39 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(resultText(lastToolResult(requests[1]?.context.messages ?? []))).toBe("The user answered: Blue");
   });
 
+  test("ask with several questions sends one set and waits for every answer", async () => {
+    await setup();
+    const { handle, rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock("ask", {
+          questions: [
+            { question: "Which colour?", options: ["Red", "Blue"] },
+            { question: "How many?" },
+            { question: "Ship it?", options: ["Yes", "No"], allow_text: false },
+          ],
+        }),
+      ),
+      scriptedAnswer("Noted."),
+    ]);
+    await rec.next(isKind("question"));
+    const questions = rec.events.flatMap((event) => (event.kind === "question" ? [event] : []));
+    expect(questions).toHaveLength(3);
+    const setId = questions[0]?.set?.id ?? "";
+    expect(setId).not.toBe("");
+    expect(questions.map((q) => q.set)).toEqual([0, 1, 2].map((index) => ({ id: setId, index, count: 3 })));
+    expect(questions.map((q) => q.allowText)).toEqual([true, true, false]);
+
+    const [colour, count, ship] = questions;
+    handle.reply?.(count?.questionId ?? "", "Three");
+    handle.reply?.(colour?.questionId ?? "", "Blue");
+    expect(statuses(rec.events).at(-1)).toBe("waiting");
+    handle.reply?.(ship?.questionId ?? "", "Yes");
+    await rec.next(isStatus("idle"));
+    expect(resultText(lastToolResult(requests[1]?.context.messages ?? []))).toBe(
+      "The user answered:\n1. Which colour?\n   → Blue\n2. How many?\n   → Three\n3. Ship it?\n   → Yes",
+    );
+  });
+
   test("stop settles an open question", async () => {
     await setup();
     const { handle, rec } = startRun([scriptedAnswer(toolCallBlock("ask", { question: "Go on?" }))]);

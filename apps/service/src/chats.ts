@@ -748,6 +748,7 @@ export class ChatManager {
           question: event.question,
           options: event.options,
           allowText: event.allowText,
+          ...(event.set ? { set: event.set } : {}),
         });
         break;
       case "question_answered":

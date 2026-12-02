@@ -682,7 +682,7 @@ export class Gateway {
             kind: "question",
             itemId: event.questionId,
             options: event.options,
-            text: `${name} asks:\n${event.question}${event.allowText ? `\n\n${ownWords}` : ""}`,
+            text: `${name} asks${event.set ? ` (question ${event.set.index + 1} of ${event.set.count})` : ""}:\n${event.question}${event.allowText ? `\n\n${ownWords}` : ""}`,
           };
     this.#prompts.set(token, prompt);
     this.#promptFor.set(`${target.kind}:${target.id}:${prompt.itemId}`, token);

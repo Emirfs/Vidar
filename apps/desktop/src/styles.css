@@ -3434,27 +3434,227 @@ h1 {
   text-decoration: line-through;
 }
 
+/* A question waiting for the user: a card of its own in the accent, one row per question with its
+   choices and its own field, the send button at the foot. Answered, it folds into the log (below). */
+.question-card[data-pending] {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--signal) 38%, var(--border));
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--signal) 4%, var(--surface));
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 6%, transparent);
+  font-size: calc(14px * var(--text-scale));
+}
+
+.question-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--signal) 18%, var(--border));
+}
+
+.question-head strong {
+  font-weight: 600;
+}
+
+.question-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--signal);
+  color: var(--on-primary);
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: 700;
+}
+
+.question-progress {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.question-list {
+  margin: 0;
+  padding: 0 16px;
+  list-style: none;
+}
+
+.question-item {
+  display: flex;
+  gap: 12px;
+  padding: 14px 0;
+}
+
+.question-item + .question-item {
+  border-top: 1px solid var(--border);
+}
+
+.question-number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border: 1px solid var(--control);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.question-item[data-done] .question-number {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--signal) 16%, transparent);
+  color: var(--signal);
+}
+
+.question-body {
+  display: grid;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+}
+
 .question-text {
   margin: 0;
+  font-weight: 500;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  line-height: 1.6;
+}
+
+.question-item[data-done] .question-text {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.question-given {
+  justify-self: start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .question-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
-.question-form {
+.question-option {
+  padding: 5px 13px;
+  border: 1px solid var(--control);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 120ms var(--ease),
+    background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+
+.question-option:hover:not(:disabled, [aria-checked="true"]) {
+  border-color: var(--signal);
+  background: color-mix(in srgb, var(--signal) 7%, var(--paper));
+}
+
+.question-option[aria-checked="true"] {
+  border-color: var(--signal);
+  background: var(--signal);
+  color: var(--on-primary);
+}
+
+.question-option:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.question-input {
+  padding: 7px 10px;
+}
+
+.question-input:focus {
+  border-color: var(--signal);
+}
+
+.question-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--signal) 18%, var(--border));
+  background: var(--ground);
+}
+
+.question-hint {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: calc(12.5px * var(--text-scale));
+}
+
+/* Answered: what was asked and what the user said, one line each. */
+.question-log {
+  display: grid;
+  flex-basis: 100%;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.question-log li {
   display: flex;
   gap: 8px;
+  min-width: 0;
 }
 
-.question-form input {
-  flex: 1;
-  min-width: 0;
+.question-log-text {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.question-log-text::after {
+  content: " →";
+}
+
+.question-log-answer {
+  flex: none;
+  max-width: 60%;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.question-log-answer[data-missing] {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* A card that renders nothing (a question of a set shown at its first one, a hidden call) takes no room. */
+.chat-event:empty {
+  display: none;
+}
+
+/* A question still waiting stands apart from the work rows around it. */
+.chat-event:has(> .question-card[data-pending]) {
+  margin-top: 4px;
 }
 
 .checkpoint-card {

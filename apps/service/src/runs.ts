@@ -850,6 +850,7 @@ export class RunManager {
           question: event.question,
           options: event.options,
           allowText: event.allowText,
+          ...(event.set ? { set: event.set } : {}),
         });
         summaryChanged = true;
         break;

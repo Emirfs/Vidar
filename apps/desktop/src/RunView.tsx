@@ -231,93 +231,211 @@ export function Plan({ items }: { items: readonly TodoItem[] }) {
   );
 }
 
+/** One question's state from the summary and the events: still open, or answered (no answer: stopped). */
+type QuestionState = { open: true } | { open: false; answer?: string };
+
+/** What the user picked or typed for one open question of a set, before it is sent. */
+type Draft = { option?: string; text: string };
+
+const draftAnswer = (draft: Draft | undefined): string | undefined =>
+  draft?.option ?? (draft?.text.trim() || undefined);
+
+/**
+ * A question the agent asked, or several it asked at once (`set`): each gets its own options and its own
+ * field. A lone question is answered with one click or its field; a set collects one answer per question
+ * and sends them together. Answered, it folds into the log.
+ */
 function QuestionCard({
   host,
-  question,
-  answer,
+  questions,
   index,
 }: {
   host: CardHost;
-  question: Of<"question">;
-  answer?: Of<"question_answered">;
+  questions: readonly Of<"question">[];
   index: EventIndex;
 }) {
   const { request } = useStore();
-  const [text, setText] = useState("");
-  const { questionId } = question;
-  const reply = useAction((value: string) =>
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const listed = new Set(summaryOf(host).pendingQuestions.map((p) => p.questionId));
+  const states = new Map<string, QuestionState>(
+    questions.map(({ questionId }) => {
+      const answered = index.answers.get(questionId);
+      const state: QuestionState =
+        listed.has(questionId) || !answered ? { open: true } : { open: false, answer: answered.answer };
+      return [questionId, state];
+    }),
+  );
+  const reply = (questionId: string, answer: string) =>
     request(
       host.kind === "run"
-        ? { type: "run_reply_question", runId: host.run.id, questionId, answer: value }
-        : { type: "chat_reply_question", chatId: host.chat.id, questionId, answer: value },
-    ),
-  );
-  const listed = summaryOf(host).pendingQuestions.some((p) => p.questionId === questionId);
-  if (!listed && !answer && isExpired(host, index, questionId))
-    return <ExpiredCard kind={t("Question")} text={question.question} />;
-  const pending = listed || !answer;
-  return (
-    <div className="approval-card question-card" data-pending={pending ? "true" : undefined}>
-      <div className="approval-head">
-        <strong>{pending ? t("The agent asks") : t("Question")}</strong>
+        ? { type: "run_reply_question", runId: host.run.id, questionId, answer }
+        : { type: "chat_reply_question", chatId: host.chat.id, questionId, answer },
+    );
+  // One request per answer, in order; the first refusal stops the rest and shows.
+  const send = useAction(async (answers: readonly (readonly [string, string])[]) => {
+    const [head, ...rest] = answers;
+    let ack = await reply(head?.[0] ?? "", head?.[1] ?? "");
+    for (const [questionId, answer] of rest) {
+      if (!ack.ok) break;
+      ack = await reply(questionId, answer);
+    }
+    return ack;
+  });
+
+  const [first] = questions;
+  if (first === undefined) return null;
+  const several = questions.length > 1;
+  const label = several ? t("Questions") : t("Question");
+  const open = questions.filter((q) => states.get(q.questionId)?.open);
+  if (
+    questions.every((q) => !listed.has(q.questionId) && !index.answers.has(q.questionId)) &&
+    questions.some((q) => isExpired(host, index, q.questionId))
+  )
+    return <ExpiredCard kind={label} text={first.question} />;
+
+  if (open.length === 0)
+    return (
+      <div className="approval-card question-card">
+        <div className="approval-head">
+          <strong>{label}</strong>
+        </div>
+        <ol className="question-log">
+          {questions.map((q) => {
+            const state = states.get(q.questionId);
+            const answer = state && !state.open ? state.answer : undefined;
+            return (
+              <li key={q.questionId}>
+                <span className="question-log-text">{q.question.split("\n", 1)[0]}</span>
+                <span className="question-log-answer" data-missing={answer === undefined ? "true" : undefined}>
+                  {answer ?? t("Not answered: the turn was stopped")}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
       </div>
-      <p className="question-text">{question.question}</p>
-      {pending ? (
-        <>
-          {question.options.length > 0 && (
-            <div className="question-options">
-              {question.options.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  className="button button-secondary button-small"
-                  disabled={reply.busy}
-                  onClick={() => reply.trigger(option)}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
-          )}
-          {question.allowText && (
-            <form
-              className="question-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (text.trim() && !reply.busy) void reply.trigger(text.trim());
-              }}
-            >
-              <input
-                value={text}
-                placeholder={
-                  question.options.length > 0 ? t("Or answer in your own words") : t("Your answer")
-                }
-                aria-label={t("Your answer")}
-                onChange={(event) => setText(event.target.value)}
-              />
-              <button
-                type="submit"
-                className="button button-primary button-small"
-                disabled={!text.trim() || reply.busy}
-              >
-                {t("Answer")}
-              </button>
-            </form>
-          )}
-          {reply.error && (
+    );
+
+  const setDraft = (questionId: string, draft: Draft) => {
+    send.clear();
+    setDrafts((current) => ({ ...current, [questionId]: draft }));
+  };
+  const ready = open.flatMap((q) => {
+    const answer = draftAnswer(drafts[q.questionId]);
+    return answer === undefined ? [] : [[q.questionId, answer] as const];
+  });
+  const showFoot = several || first.allowText;
+
+  return (
+    <form
+      className="question-card"
+      data-pending="true"
+      aria-label={t("The agent asks")}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (ready.length > 0 && !send.busy) void send.trigger(ready);
+      }}
+    >
+      <div className="question-head">
+        <span className="question-mark" aria-hidden="true">
+          ?
+        </span>
+        <strong>
+          {several ? t("The agent asks {count} questions", { count: questions.length }) : t("The agent asks")}
+        </strong>
+        {several && (
+          <span className="question-progress">
+            {t("{done} of {count} answered", {
+              done: questions.length - open.length,
+              count: questions.length,
+            })}
+          </span>
+        )}
+      </div>
+      <ol className="question-list">
+        {questions.map((q, position) => {
+          const state = states.get(q.questionId);
+          const draft = drafts[q.questionId] ?? { text: "" };
+          return (
+            <li key={q.questionId} className="question-item" data-done={state?.open ? undefined : "true"}>
+              {several && (
+                <span className="question-number" aria-hidden="true">
+                  {state?.open ? position + 1 : "✓"}
+                </span>
+              )}
+              <div className="question-body">
+                <p className="question-text">{q.question}</p>
+                {state && !state.open ? (
+                  <span className="question-given">{state.answer ?? t("Not answered: the turn was stopped")}</span>
+                ) : (
+                  <>
+                    {q.options.length > 0 && (
+                      <div className="question-options" role={several ? "radiogroup" : "group"}>
+                        {q.options.map((option) => (
+                          <button
+                            key={option}
+                            type="button"
+                            className="question-option"
+                            role={several ? "radio" : undefined}
+                            aria-checked={several ? draft.option === option : undefined}
+                            disabled={send.busy}
+                            onClick={() =>
+                              several
+                                ? setDraft(q.questionId, {
+                                    ...(draft.option === option ? {} : { option }),
+                                    text: "",
+                                  })
+                                : void send.trigger([[q.questionId, option]])
+                            }
+                          >
+                            {option}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {q.allowText && (
+                      <input
+                        className="question-input"
+                        value={draft.text}
+                        placeholder={q.options.length > 0 ? t("Or answer in your own words") : t("Your answer")}
+                        aria-label={
+                          several ? t("Answer to question {n}", { n: position + 1 }) : t("Your answer")
+                        }
+                        disabled={send.busy}
+                        onChange={(event) => setDraft(q.questionId, { text: event.target.value })}
+                      />
+                    )}
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {(showFoot || send.error) && (
+        <div className="question-foot">
+          {send.error && (
             <span className="inline-error" role="alert">
-              {reply.error}
+              {send.error}
             </span>
           )}
-        </>
-      ) : (
-        <span className="muted">
-          {answer?.answer !== undefined
-            ? t("Answered: {answer}", { answer: answer.answer })
-            : t("Not answered: the turn was stopped")}
-        </span>
+          {several && ready.length < open.length && (
+            <span className="question-hint">
+              {plural(open.length - ready.length, "{count} question still open", "{count} questions still open")}
+            </span>
+          )}
+          {showFoot && (
+            <button
+              type="submit"
+              className="button button-primary button-small"
+              disabled={ready.length === 0 || send.busy}
+            >
+              {ready.length > 1 ? t("Send {count} answers", { count: ready.length }) : t("Answer")}
+            </button>
+          )}
+        </div>
       )}
-    </div>
+    </form>
   );
 }
 
@@ -445,6 +563,8 @@ export interface EventIndex {
   passed: ReadonlySet<string>;
   /** Each artifact's versions, oldest first. */
   artifacts: Map<string, ArtifactEvent[]>;
+  /** Questions the agent asked at once, by set id, in order: the first one's card shows them all. */
+  questionSets: ReadonlyMap<string, readonly Of<"question">[]>;
 }
 
 export function indexEvents(events: Iterable<RunEvent>): EventIndex {
@@ -458,6 +578,7 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
   const passed = new Set<string>();
   let asked: string[] = [];
   const artifacts = new Map<string, ArtifactEvent[]>();
+  const questionSets = new Map<string, Of<"question">[]>();
   for (const event of events) {
     if (event.kind === "artifact")
       artifacts.set(event.artifactId, [...(artifacts.get(event.artifactId) ?? []), event]);
@@ -483,13 +604,28 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
     if (event.kind === "checkpoint_undone") undone.add(event.checkpointId);
     if (event.kind === "checkpoint") checkpointIds.push(event.checkpointId);
     if (event.kind === "approval") asked.push(event.approvalId);
-    if (event.kind === "question") asked.push(event.questionId);
+    if (event.kind === "question") {
+      asked.push(event.questionId);
+      if (event.set) questionSets.set(event.set.id, [...(questionSets.get(event.set.id) ?? []), event]);
+    }
     if (event.kind === "status") {
       for (const id of asked) passed.add(id);
       asked = [];
     }
   }
-  return { helpers, results, calls, resolutions, answers, undone, checkpointIds, passed, artifacts };
+  for (const set of questionSets.values()) set.sort((a, b) => (a.set?.index ?? 0) - (b.set?.index ?? 0));
+  return {
+    helpers,
+    results,
+    calls,
+    resolutions,
+    answers,
+    undone,
+    checkpointIds,
+    passed,
+    artifacts,
+    questionSets,
+  };
 }
 
 /** Events shown as a card of their own; the others only update one (results, answers, undos) or show elsewhere. */
@@ -558,6 +694,8 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
     case "tool_call":
       // An artifact shows as its own card below; its call would only repeat it.
       if (event.name === "artifact") return null;
+      // The question card shows what was asked; the call only shows when it failed.
+      if (event.name === "ask" && index.results.get(event.callId)?.ok !== false) return null;
       return <ToolCall call={event} result={index.results.get(event.callId)} />;
     case "thinking":
       return (
@@ -609,15 +747,12 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
           index={index}
         />
       );
-    case "question":
-      return (
-        <QuestionCard
-          host={host}
-          question={event}
-          answer={index.answers.get(event.questionId)}
-          index={index}
-        />
-      );
+    case "question": {
+      // A set shows as one card, at its first question.
+      const set = event.set ? (index.questionSets.get(event.set.id) ?? [event]) : [event];
+      if (set[0] !== event) return null;
+      return <QuestionCard host={host} questions={set} index={index} />;
+    }
     case "checkpoint": {
       const later = index.checkpointIds.slice(index.checkpointIds.indexOf(event.checkpointId) + 1);
       return (

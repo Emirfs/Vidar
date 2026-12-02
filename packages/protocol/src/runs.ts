@@ -65,6 +65,17 @@ export const TodoItem = z.object({
 });
 export type TodoItem = z.infer<typeof TodoItem>;
 
+/**
+ * Several questions the agent asked at once (one `ask` call): `id` is shared, `index` is this one's place
+ * from 0, `count` how many there are. The UI shows them together, one answer per question.
+ */
+export const QuestionSet = z.object({
+  id: z.string(),
+  index: z.number().int().nonnegative(),
+  count: z.number().int().min(2),
+});
+export type QuestionSet = z.infer<typeof QuestionSet>;
+
 /** A file one turn changed, as its checkpoint lists it; `path` is relative to the run's folder. */
 export const CheckpointFile = z.object({
   path: z.string(),
@@ -193,13 +204,17 @@ export const RunEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("preview"), url: z.string().min(1).max(4_000) }),
   /** The agent's whole plan after it changed. The latest one is the current plan. */
   z.object({ kind: z.literal("todo"), items: z.array(TodoItem) }),
-  /** The run is blocked until the user answers: one of `options`, or own words when `allowText`. */
+  /**
+   * The run is blocked until the user answers: one of `options`, or own words when `allowText`. `set` is
+   * there when the agent asked several questions at once: each is answered on its own.
+   */
   z.object({
     kind: z.literal("question"),
     questionId: z.string(),
     question: z.string(),
     options: z.array(z.string()),
     allowText: z.boolean(),
+    set: QuestionSet.optional(),
   }),
   /** `answer` is absent when the run stopped before the user answered. */
   z.object({ kind: z.literal("question_answered"), questionId: z.string(), answer: z.string().optional() }),
@@ -275,6 +290,7 @@ export const PendingQuestion = z.object({
   question: z.string(),
   options: z.array(z.string()),
   allowText: z.boolean(),
+  set: QuestionSet.optional(),
 });
 export type PendingQuestion = z.infer<typeof PendingQuestion>;
 
