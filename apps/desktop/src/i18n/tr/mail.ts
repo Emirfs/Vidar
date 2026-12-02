@@ -42,4 +42,9 @@ export const MAIL: Readonly<Record<string, string>> = {
     "Tarayıcınızda Google girişi açılır. Hesabı seçin, sonra Vidar'ın postaları okumasına, yazmasına, göndermesine ve düzenlemesine izin verin. Vidar postaları hiçbir zaman kalıcı olarak silmez.",
   "Sign in with Google": "Google ile giriş yap",
   "No mail account yet.": "Henüz posta hesabı yok.",
+  "Mail accounts it may use": "Kullanabileceği posta hesapları",
+  "No mail account yet. Add one in Settings › Mail accounts.":
+    "Henüz posta hesabı yok. Ayarlar › Posta hesapları'ndan ekleyin.",
+  "It reads, sorts and drafts in these mailboxes on its own; sending, and trash other than clear spam, wait for your approval.":
+    "Bu posta kutularında kendi başına okur, sınıflandırır ve taslak yazar; gönderme ve açık spam dışındaki çöpe taşıma onayınızı bekler.",
 };

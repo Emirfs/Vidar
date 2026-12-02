@@ -394,6 +394,7 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       leadId: bot.leadId ?? "",
       interval: bot.intervalMinutes ? String(bot.intervalMinutes) : "",
       workspace: bot.workspace,
+      mail: [...(bot.mailAccounts ?? [])].sort(),
     }),
     [bot],
   );
@@ -401,6 +402,8 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
   useEffect(() => setForm(initial), [initial]);
   const provider = models.find((m) => m.ref === form.model)?.provider ?? form.model.split("/")[0];
   const accounts = workspace?.accounts.filter((a) => a.provider === provider) ?? [];
+  const mailAccounts = workspace?.mail.accounts ?? [];
+  const { open } = useNav();
   const save = useAction(() => {
     const minutes = Number.parseInt(form.interval, 10);
     return request({
@@ -414,6 +417,9 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       ...(form.accountId !== (bot.accountId ?? "") ? { accountId: form.accountId } : {}),
       ...(form.leadId !== (bot.leadId ?? "") ? { leadId: form.leadId || null } : {}),
       ...(form.workspace.trim() !== bot.workspace ? { workspace: form.workspace.trim() } : {}),
+      ...(JSON.stringify(form.mail) !== JSON.stringify([...(bot.mailAccounts ?? [])].sort())
+        ? { mailAccounts: form.mail }
+        : {}),
       intervalMinutes: Number.isFinite(minutes) && minutes > 0 ? minutes : null,
     });
   });
@@ -487,6 +493,41 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
         <span className="field-label">{t("Folder it works in")}</span>
         <input value={form.workspace} onChange={(e) => setForm({ ...form, workspace: e.target.value })} />
       </label>
+      <fieldset className="field bots-form-wide">
+        <legend className="field-label">{t("Mail accounts it may use")}</legend>
+        {mailAccounts.length === 0 ? (
+          <span className="field-hint">
+            {t("No mail account yet. Add one in Settings › Mail accounts.")}{" "}
+            <button type="button" className="link-button" onClick={(event) => open({ page: "mail" }, event)}>
+              {t("Open")}
+            </button>
+          </span>
+        ) : (
+          mailAccounts.map((account) => (
+            <label key={account.id} className="check">
+              <input
+                type="checkbox"
+                checked={form.mail.includes(account.id)}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    mail: (e.target.checked
+                      ? [...form.mail, account.id]
+                      : form.mail.filter((id) => id !== account.id)
+                    ).sort(),
+                  })
+                }
+              />
+              {account.label} · {account.address}
+            </label>
+          ))
+        )}
+        <span className="field-hint">
+          {t(
+            "It reads, sorts and drafts in these mailboxes on its own; sending, and trash other than clear spam, wait for your approval.",
+          )}
+        </span>
+      </fieldset>
       <div className="row-actions bots-form-wide">
         <button type="submit" className="button button-primary" disabled={save.busy || !changed}>
           {t("Save")}
