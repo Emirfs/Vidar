@@ -3,6 +3,7 @@
  * service opens a new conversation that starts from it and goes on with the work. The old conversation
  * stays as it is, linked to the new one both ways; the user types nothing.
  */
+import { COMPACT_AT, compactThreshold } from "./compaction.ts";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, stringArg } from "./tools.ts";
 
@@ -11,6 +12,14 @@ export type Handover = (text: string) => Promise<string>;
 
 /** Past this share of the context window the loop asks the agent once to hand over. */
 export const HANDOVER_AT = 0.6;
+
+/**
+ * Prompt tokens past which the agent is asked to hand over: the same share of the compaction threshold as
+ * 60 % is of 75 %, so on a 1M-token window it follows the compaction ceiling instead of waiting for 600k.
+ */
+export function handoverThreshold(window: number): number {
+  return (compactThreshold(window) * HANDOVER_AT) / COMPACT_AT;
+}
 
 export const HANDOVER_NUDGE =
   "[Vidar] This conversation's context is getting full. Finish the step you are on, save what must last (notes, memory), then call handover with a short handover so a fresh conversation goes on with the work. Do not start new large reads first.";

@@ -11,6 +11,27 @@ export const DEFAULT_CONTEXT_WINDOW = 128_000;
 export const COMPACT_AT = 0.75;
 /** Share of the context window the newest messages may keep verbatim after compaction. */
 export const KEEP_SHARE = 0.25;
+/**
+ * The compaction threshold never passes this many tokens (omp's ceiling): on a 1M-token window 75 % would let
+ * every call carry 750k tokens before anything happens.
+ */
+export const COMPACT_CEILING_TOKENS = 690_000;
+/**
+ * A conversation this large is compacted while it waits, just before its prompt cache would expire (omp's
+ * idle compaction): the summary then reads the cached conversation cheaply, and the next message starts small
+ * instead of writing the whole conversation into the cache again.
+ */
+export const IDLE_COMPACT_TOKENS = 200_000;
+
+/** Prompt tokens past which the next call compacts first. */
+export function compactThreshold(window: number): number {
+  return Math.min(COMPACT_AT * window, COMPACT_CEILING_TOKENS);
+}
+
+/** Tokens the newest messages keep verbatim after compaction: a third of the threshold (25 % of the window). */
+export function keepTokens(window: number): number {
+  return (compactThreshold(window) * KEEP_SHARE) / COMPACT_AT;
+}
 const TOOL_RESULT_CHARS = 2_000;
 const TOOL_ARGUMENTS_CHARS = 500;
 
@@ -101,6 +122,33 @@ export const SUMMARY_SYSTEM_PROMPT = [
 
 export function summaryRequest(older: string): string {
   return `<transcript>\n${older}\n</transcript>\n\nWrite the summary of this transcript now.`;
+}
+
+/** How a message is pointed at in a summary request: its role and how it begins. */
+function markerOf(message: Message): string {
+  if (message.role === "user") return `your user's message that begins: «${userText(message).slice(0, 200)}»`;
+  if (message.role === "assistant") {
+    const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join(" ");
+    if (text.trim() !== "") return `your own message that begins: «${text.trim().slice(0, 200)}»`;
+    const call = message.content.find((block) => block.type === "toolCall");
+    if (call?.type === "toolCall")
+      return `your own message that calls ${call.name} ${JSON.stringify(call.arguments).slice(0, 160)}`;
+  }
+  return "the most recent messages";
+}
+
+/**
+ * The summary request sent as the next message of the conversation itself, so the provider reads the whole
+ * conversation from its prompt cache instead of a transcript at full price (omp's side request). `kept` is
+ * the first message that stays word for word.
+ */
+export function prefixSummaryRequest(kept: Message | undefined): string {
+  return [
+    "[Vidar] Context maintenance, not a message from the user. Do not call tools and do not go on with the work.",
+    `Everything in this conversation before ${kept === undefined ? "this message" : markerOf(kept)} is about to be replaced by a summary you write now; that message and the ones after it stay word for word. Summarise only the part before it.`,
+    "",
+    SUMMARY_SYSTEM_PROMPT,
+  ].join("\n");
 }
 
 /**

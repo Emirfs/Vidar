@@ -59,6 +59,8 @@ export interface ChatStart {
   archive?: ContextArchive;
   /** Opens the chat that goes on from a handover (ADR 0028); without it the agent cannot hand over. */
   handover?: Handover;
+  /** Keeps the chat's prompt cache warm for this long after each turn (`AgentHandle.keepWarm`). */
+  keepWarmMs?: number;
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
@@ -87,6 +89,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.toolGroups ? { toolGroups: chat.toolGroups } : {}),
       ...(chat.archive ? { archive: chat.archive } : {}),
       ...(chat.handover ? { handover: chat.handover } : {}),
+      ...(chat.keepWarmMs ? { keepWarmMs: chat.keepWarmMs } : {}),
       ...(notes === undefined ? {} : { notes }),
     },
     sink,

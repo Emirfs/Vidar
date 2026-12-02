@@ -160,6 +160,8 @@ export const RunEvent = z.discriminatedUnion("kind", [
     /** True when the cost is an API-price estimate (subscription billing), not money spent. */
     costIsEstimate: z.boolean(),
     breakdown: ContextBreakdown.optional(),
+    /** A keep-warm refresh: it read the cached conversation again and wrote no answer (ADR 0028). */
+    cacheWarm: z.boolean().optional(),
   }),
   /** The engine switched model, e.g. omp's own provider fallback. */
   z.object({
@@ -222,6 +224,8 @@ export const RunEvent = z.discriminatedUnion("kind", [
     tokens: z.number().int().nonnegative(),
     requested: z.boolean().optional(),
     cleared: z.boolean().optional(),
+    /** Done while the conversation waited, just before its prompt cache expired (ADR 0028). */
+    idle: z.boolean().optional(),
     agent,
   }),
   /**

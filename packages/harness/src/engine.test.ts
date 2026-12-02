@@ -667,10 +667,12 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     ]);
     await rec.next(isStatus("idle"));
 
-    // Call 2 writes the summary: no tools, the summary prompt, the older messages as a transcript.
-    expect(requests[1]?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
-    expect(requests[1]?.context.tools).toBeUndefined();
-    expect(String(requests[1]?.context.messages[0]?.content)).toContain("### User\nChange beta");
+    // Call 2 writes the summary as the conversation's next message: same prompt, tools and messages as
+    // call 1, so the provider reads them from its cache, then the request (ADR 0028).
+    expect(requests[1]?.context.systemPrompt).toBe(requests[0]?.context.systemPrompt as string);
+    expect(requests[1]?.context.tools).toEqual(requests[0]?.context.tools);
+    expect(requests[1]?.context.messages.slice(0, 1)).toEqual(requests[0]?.context.messages ?? []);
+    expect(String(requests[1]?.context.messages.at(-1)?.content)).toContain(SUMMARY_SYSTEM_PROMPT);
 
     // Call 3 continues from the summary; the tool call and its result stay together.
     const messages = requests[2]?.context.messages ?? [];
@@ -681,6 +683,30 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(summary).toContain("The user's messages in that part, word for word:\n> Change beta");
     expect(rec.events).toContainEqual({ kind: "compacted", messages: 1, tokens: 100_000 });
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Done." });
+  });
+
+  test("a summary that comes back without text is asked again from a transcript", async () => {
+    await setup();
+    const big = {
+      input: 100_000,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 100_000,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    };
+    const { rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("read", { path: "." }, { id: "l1" }), { usage: big }),
+      // On the cached prefix the model reached for a tool instead of writing the summary.
+      scriptedAnswer(toolCallBlock("read", { path: "." }, { id: "l2" })),
+      scriptedAnswer("## Goal\nChange beta in note.txt."),
+      scriptedAnswer("Done."),
+    ]);
+    await rec.next(isStatus("idle"));
+    expect(requests[2]?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
+    expect(requests[2]?.context.tools).toBeUndefined();
+    expect(String(requests[2]?.context.messages[0]?.content)).toContain("### User\nChange beta");
+    expect(String(requests[3]?.context.messages[0]?.content)).toContain("## Goal\nChange beta in note.txt.");
   });
 
   test("a cut-off helper answer blocks dependants instead of spending their tokens", async () => {

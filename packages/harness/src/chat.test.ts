@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -16,7 +16,6 @@ import { eventsFor, scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/
 import type { RunEvent } from "@vidar/protocol";
 import { ADVISOR_SYSTEM_PROMPT } from "./advisor.ts";
 import { type ChatStart, startChat } from "./chat.ts";
-import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
 import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
 import type { DeviceAccess } from "./devices.ts";
 import type { AgentHandle, ConversationChange } from "./engine.ts";
@@ -145,6 +144,7 @@ function chatStore() {
         () => events.filter((event) => event.kind === "status" && event.status === "idle").length >= count,
       ),
     drafted: (text: string) => until(() => draft === text),
+    until,
   };
 }
 
@@ -358,8 +358,11 @@ test("a note survives a compaction and a restart, outside the cached system prom
   first.handle.send("Next step?");
   await first.store.idle(3);
 
-  const [, , summary, after] = first.requests;
-  expect(summary?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
+  const [, noted, summary, after] = first.requests;
+  // The summary is asked as the conversation's next message, on its cached prefix (ADR 0028).
+  expect(summary?.context.systemPrompt).toBe(noted?.context.systemPrompt as string);
+  expect(summary?.context.tools).toEqual(noted?.context.tools);
+  expect(userText(summary?.context.messages.at(-1))).toContain("Context maintenance");
   expect(first.store.events.some((event) => event.kind === "compacted")).toBe(true);
   expect(userText(after?.context.messages[0])).toContain("summarised");
   expect(after?.context.systemPrompt).not.toContain("Goal: ship F10.");
@@ -392,7 +395,9 @@ test("compact on request summarises everything before the latest message, and re
   await store.idle(5);
 
   expect(await handle.compact()).toBe("compacted");
-  expect(requests[2]?.context.systemPrompt).toBe(SUMMARY_SYSTEM_PROMPT);
+  expect(requests[2]?.context.systemPrompt).toBe(requests[1]?.context.systemPrompt as string);
+  // It names the message from which everything stays word for word.
+  expect(userText(requests[2]?.context.messages.at(-1))).toContain("«Second question?»");
   expect(store.events.find((event) => event.kind === "compacted")).toMatchObject({
     messages: 2,
     requested: true,
@@ -720,4 +725,90 @@ test("mounted tool groups run through call_tool while the tool list and system p
   second.handle.send("Again");
   await second.store.idle(2);
   expect(second.requests[0]?.context.tools).toEqual(before?.context.tools);
+});
+
+/** Usage of a call that read or wrote `tokens` of cache, priced like Anthropic's 5-minute entries. */
+const cacheUsage = (read: number, write: number) => ({
+  ...emptyUsage(),
+  input: 10,
+  cacheRead: read,
+  cacheWrite: write,
+  cost: { input: 0, output: 0, cacheRead: read * 0.3e-6, cacheWrite: write * 3.75e-6, total: 0 },
+});
+
+test("keep-warm sends the latest request again with no answer just before its cache entry expires", async () => {
+  jest.useFakeTimers();
+  try {
+    const { handle, store, requests } = openChat(
+      [
+        scriptedAnswer("Hi.", { usage: cacheUsage(0, 5000) }),
+        scriptedAnswer("", { usage: cacheUsage(5000, 0), stopReason: "length" }),
+        scriptedAnswer("", { usage: cacheUsage(5000, 0), stopReason: "length" }),
+      ],
+      [],
+      { keepWarmMs: 30 * 60_000 },
+    );
+    handle.send("Hello");
+    await store.idle(2);
+    // Nothing before 90 % of the 5-minute entry's lifetime.
+    jest.advanceTimersByTime(4 * 60_000);
+    expect(requests).toHaveLength(1);
+    jest.advanceTimersByTime(31_000);
+    await store.until(() => store.events.some((event) => event.kind === "usage" && event.cacheWarm === true));
+    const [real, warm] = requests;
+    expect(warm?.context.cacheWarm).toBe(true);
+    // Byte for byte what the cache holds, on the account and model that wrote it.
+    expect(warm?.context.messages).toEqual(real?.context.messages ?? []);
+    expect(warm?.context.systemPrompt).toBe(real?.context.systemPrompt as string);
+    expect(warm?.context.tools).toEqual(real?.context.tools);
+    // (The scripted answers name their own provider and model.)
+    expect(warm).toMatchObject({ model: "scripted/scripted-1", accountId: "acc-1", onlyAccount: true });
+    // And again before the refreshed entry expires (once the refresh has planned the next); off stops it.
+    for (let tick = 0; tick < 20; tick++) await Promise.resolve();
+    jest.advanceTimersByTime(4.5 * 60_000);
+    await store.until(
+      () => store.events.filter((event) => event.kind === "usage" && event.cacheWarm === true).length === 2,
+    );
+    handle.keepWarm(0);
+    jest.advanceTimersByTime(30 * 60_000);
+    expect(requests).toHaveLength(3);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a large waiting conversation is compacted on its cached prefix before the cache expires", async () => {
+  jest.useFakeTimers();
+  try {
+    const { handle, store, requests } = openChat([
+      scriptedAnswer("Long answer.", { usage: { ...cacheUsage(0, 250_000), input: 10 } }),
+      scriptedAnswer("## Goal\nA long talk."),
+    ]);
+    handle.send("Tell me everything");
+    await store.idle(2);
+    jest.advanceTimersByTime(4.5 * 60_000);
+    await store.until(() => store.events.some((event) => event.kind === "compacted"));
+    expect(store.events.find((event) => event.kind === "compacted")).toMatchObject({ idle: true });
+    expect(requests[1]?.context.systemPrompt).toBe(requests[0]?.context.systemPrompt as string);
+    expect(userText(requests[1]?.context.messages.at(-1))).toContain("Context maintenance");
+    await store.idle(3);
+    // Compacted once: nothing else is planned for a conversation that changed.
+    jest.advanceTimersByTime(60 * 60_000);
+    expect(requests).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a small conversation without keep-warm plans nothing while it waits", async () => {
+  jest.useFakeTimers();
+  try {
+    const { handle, store, requests } = openChat([scriptedAnswer("Hi.", { usage: cacheUsage(0, 5000) })]);
+    handle.send("Hello");
+    await store.idle(2);
+    jest.advanceTimersByTime(2 * 60 * 60_000);
+    expect(requests).toHaveLength(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });

@@ -35,12 +35,14 @@ import { contextBreakdown } from "./breakdown.ts";
 import { CAD_RULES, type CadAccess, cadTools } from "./cad.ts";
 import { Checkpoints } from "./checkpoints.ts";
 import {
-  COMPACT_AT,
   compactedMessages,
   compactionCut,
+  compactThreshold,
   DEFAULT_CONTEXT_WINDOW,
   estimateConversationTokens,
-  KEEP_SHARE,
+  IDLE_COMPACT_TOKENS,
+  keepTokens,
+  prefixSummaryRequest,
   promptTokens,
   SUMMARY_SYSTEM_PROMPT,
   summaryRequest,
@@ -59,7 +61,7 @@ import {
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
-import { HANDOVER_AT, HANDOVER_NUDGE, type Handover, handoverTool } from "./handover.ts";
+import { HANDOVER_NUDGE, type Handover, handoverThreshold, handoverTool } from "./handover.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { memoryTool, pinnedBlock } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
@@ -94,6 +96,15 @@ import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
 import { UI_RULES, type UiAccess, uiTools } from "./ui.ts";
 import { validateArguments } from "./validate.ts";
 import { VIDAR_RULES, type VidarControl, vidarControlTools } from "./vidar-control.ts";
+import {
+  type CachedRequest,
+  IDLE_MIN_MS,
+  pricesOf,
+  refreshAt,
+  refreshesWorthIt,
+  SHORT_TTL_MS,
+  ttlOf,
+} from "./warm.ts";
 
 /** The tools that change files: the first of them in a turn is where a prewalk profile hands off. */
 const FILE_CHANGE_TOOLS: Record<string, true> = { edit: true, write: true, delete: true, move: true };
@@ -184,6 +195,8 @@ export interface AgentStart {
   toolGroups?: readonly ToolGroupName[];
   /** Where shortened parts of the conversation are kept word for word (ADR 0028); in memory when not given. */
   archive?: ContextArchive;
+  /** See `AgentHandle.keepWarm`; 0 or missing: off. */
+  keepWarmMs?: number;
   /** Opens a new conversation that goes on from a handover (ADR 0028); without it there is no handover tool. */
   handover?: Handover;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
@@ -226,6 +239,12 @@ export interface AgentHandle extends Required<RunHandle> {
   setModel(model: string, accountId: string | undefined): void;
   /** Told to the model in front of the user's next message, e.g. what a device did meanwhile. */
   note(text: string): void;
+  /**
+   * Keeps the prompt cache of the conversation warm for this long after a turn ends (0: off): shortly before
+   * the provider's cache entry would expire, the latest request is sent again with no answer, which reads
+   * the cache and restarts its lifetime (ADR 0028).
+   */
+  keepWarm(ms: number): void;
   /**
    * Compacts the conversation now, between turns: what came before the user's latest message becomes a
    * summary the model writes. `nothing`: too little to summarise; `failed`: the summary call failed (reported
@@ -361,6 +380,20 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   let liveText = "";
   /** Prompt tokens of the main agent's latest model call; undefined until one in this session. */
   let lastPromptTokens: number | undefined;
+  /**
+   * The main agent's latest request as the provider caches it, for keep-warm refreshes and idle compaction
+   * (`warm.ts`); undefined once the conversation changed between turns (a compaction, a clear, a new model).
+   */
+  let cached: CachedRequest | undefined;
+  let cachePrices: { readPrice?: number; writePrice?: number } = {};
+  let keepWarmMs = Math.max(0, session.keepWarmMs ?? 0);
+  /** When the latest turn ended. */
+  let idleSince = Date.now();
+  /** Refreshes since the latest real request, and whether one failed or missed the cache (warming stops). */
+  let refreshes = 0;
+  let refreshFailed = false;
+  let maintenance: ReturnType<typeof setTimeout> | undefined;
+  const refreshAbort = new AbortController();
   const stoppedOutput = (): string =>
     interrupting ? "The user stopped this turn." : "The turn was stopped.";
   /** Failed or stopped: nothing is emitted any more, and the session takes no more messages. */
@@ -590,6 +623,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     modelReason = undefined;
     let call: ModelCall;
     let message: AssistantMessage | undefined;
+    const sentAt = Date.now();
     try {
       call = llm.call({
         model: active,
@@ -663,6 +697,21 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       report(agent, message.errorMessage ?? "The model call failed.");
       return undefined;
     }
+    // The main agent's answer calls are what the cache holds and the next turn reads back.
+    if (live && agent.name === undefined) {
+      cachePrices = { ...cachePrices, ...pricesOf(usage) };
+      cached = {
+        context,
+        model: `${message.provider}/${message.model}`,
+        ...(answering === undefined ? {} : { accountId: answering.id }),
+        sentAt,
+        promptTokens: promptTokens(usage),
+        ttlMs: ttlOf(usage, cached?.ttlMs ?? SHORT_TTL_MS),
+        ...cachePrices,
+      };
+      refreshes = 0;
+      refreshFailed = false;
+    }
     return message;
   };
 
@@ -681,13 +730,52 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   };
 
   /**
+   * The summary of `agent.messages` before `cut`. First as the conversation's own next message, so the
+   * provider reads the conversation from its prompt cache (same system prompt, tools, model and thinking as
+   * the agent's calls); when that gives no text, from a transcript on a fresh prompt, as before.
+   */
+  const summarize = async (agent: Agent, cut: number, window: number): Promise<string | undefined> => {
+    const onPrefix = await callModel(agent, {
+      systemPrompt: agent.system,
+      messages: [
+        ...agent.messages,
+        { role: "user", content: prefixSummaryRequest(agent.messages[cut]), timestamp: Date.now() },
+      ],
+      tools: agent.tools.map((tool) => tool.definition),
+      ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
+    });
+    if (halted()) return undefined;
+    const text = onPrefix === undefined ? "" : textOf(onPrefix);
+    if (text !== "") return text;
+    const fresh = await callModel(agent, {
+      systemPrompt: SUMMARY_SYSTEM_PROMPT,
+      // About four characters per token: the transcript may fill half the window.
+      messages: [
+        {
+          role: "user",
+          content: summaryRequest(transcript(agent.messages.slice(0, cut), window * 2)),
+          timestamp: Date.now(),
+        },
+      ],
+    });
+    return fresh === undefined ? undefined : textOf(fresh);
+  };
+
+  /**
    * Replaces the agent's older messages with a summary the model writes; on failure the conversation stays.
    * `requested`: the user asked for it between turns, so everything before their latest message goes (or
-   * more, when that exchange alone is large; a single small exchange is left as it is).
+   * more, when that exchange alone is large; a single small exchange is left as it is). `idle`: the
+   * conversation waits and its prompt cache is about to expire (ADR 0028): it is brought well under
+   * `IDLE_COMPACT_TOKENS`, so the next message starts small.
    */
-  const compact = async (agent: Agent, tokens: number, requested = false): Promise<CompactOutcome> => {
+  const compact = async (
+    agent: Agent,
+    tokens: number,
+    mode: "auto" | "requested" | "idle" = "auto",
+  ): Promise<CompactOutcome> => {
+    const requested = mode === "requested";
     const window = await contextWindow();
-    const keep = window * KEEP_SHARE;
+    const keep = mode === "idle" ? Math.min(keepTokens(window), IDLE_COMPACT_TOKENS / 4) : keepTokens(window);
     const fits = compactionCut(agent.messages, keep);
     const lastUser = agent.messages.findLastIndex((message) => message.role === "user");
     const cut = !requested
@@ -700,26 +788,28 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     if (cut === undefined || cut < 1) return "nothing";
     // Large old tool results go to the archive first; when that frees enough, nothing is summarised.
     if (!requested) {
+      const enough =
+        mode === "idle" ? IDLE_COMPACT_TOKENS * PRUNED_ENOUGH : compactThreshold(window) * PRUNED_ENOUGH;
       const pruned = pruneToolResults(agent.messages, archive, session.sessionId);
-      if (pruned !== undefined && tokens - pruned.removedChars / 4 < COMPACT_AT * window * PRUNED_ENOUGH) {
+      if (pruned !== undefined && tokens - pruned.removedChars / 4 < enough) {
         agent.messages = pruned.messages;
         agent.reads.reset();
+        if (agent.name === undefined) cached = undefined;
         if (agent.name === undefined)
           sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
-        emit({ kind: "compacted", messages: pruned.count, tokens, ...tagOf(agent) });
+        emit({
+          kind: "compacted",
+          messages: pruned.count,
+          tokens,
+          ...(mode === "idle" ? { idle: true } : {}),
+          ...tagOf(agent),
+        });
         return "compacted";
       }
     }
     const older = agent.messages.slice(0, cut);
-    const answer = await callModel(agent, {
-      systemPrompt: SUMMARY_SYSTEM_PROMPT,
-      // About four characters per token: the transcript may fill half the window.
-      messages: [
-        { role: "user", content: summaryRequest(transcript(older, window * 2)), timestamp: Date.now() },
-      ],
-    });
-    if (answer === undefined) return "failed";
-    const summary = textOf(answer);
+    const summary = await summarize(agent, cut, window);
+    if (summary === undefined) return "failed";
     if (summary === "") {
       report(agent, "The summary for compaction came back empty; the conversation goes on uncompacted.");
       return "failed";
@@ -734,12 +824,14 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       userWords: userWords(older),
     });
     agent.reads.reset();
+    if (agent.name === undefined) cached = undefined;
     if (agent.name === undefined) sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
     emit({
       kind: "compacted",
       messages: older.length,
       tokens,
       ...(requested ? { requested } : {}),
+      ...(mode === "idle" ? { idle: true } : {}),
       ...tagOf(agent),
     });
     return "compacted";
@@ -850,7 +942,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       keep(agent, message);
       const tokens = promptTokens(message.usage);
       if (agent.name === undefined) lastPromptTokens = tokens;
-      if (tokens > COMPACT_AT * (await contextWindow())) agent.compactFrom = tokens;
+      if (tokens > compactThreshold(await contextWindow())) agent.compactFrom = tokens;
       const text = textOf(message);
       // A helper's text goes back to the agent that started it, not to the user.
       if (text !== "" && agent.name === undefined) emit({ kind: "message", role: "assistant", text });
@@ -933,7 +1025,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       if (steerable) deliverSteering(agent);
       // Once per session, a context getting full asks the agent to hand over (ADR 0028).
       if (steerable && session.handover && !handoverAsked && !handedOver && rewound === undefined) {
-        if (tokens > HANDOVER_AT * (await contextWindow())) {
+        if (tokens > handoverThreshold(await contextWindow())) {
           handoverAsked = true;
           keep(agent, { role: "user", content: HANDOVER_NUDGE, timestamp: Date.now() });
         }
@@ -1206,7 +1298,112 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   /** The fixed memory block was considered for this session (ADR 0028). */
   let pinnedShown = false;
 
+  /** Cancels the waiting keep-warm refresh or idle compaction. */
+  const disarm = (): void => {
+    if (maintenance !== undefined) clearTimeout(maintenance);
+    maintenance = undefined;
+  };
+
+  /**
+   * Plans what happens while the conversation waits (ADR 0028), shortly before its cache entry expires: a
+   * refresh while keep-warm is on, else an idle compaction when the conversation is large; else nothing.
+   */
+  const arm = (): void => {
+    disarm();
+    const request = cached;
+    if (request === undefined || status !== "idle" || ended || stopping) return;
+    const warming = keepWarmMs > 0 && !refreshFailed;
+    if (!warming && request.promptTokens < IDLE_COMPACT_TOKENS) return;
+    const at = warming ? refreshAt(request) : Math.max(refreshAt(request), idleSince + IDLE_MIN_MS);
+    maintenance = setTimeout(() => void maintain(), Math.max(0, at - Date.now()));
+    maintenance.unref?.();
+  };
+
+  /** Sends the cached request again without an answer: the cache is read and its lifetime restarts. */
+  const refresh = async (request: CachedRequest): Promise<void> => {
+    const sentAt = Date.now();
+    try {
+      const call = llm.call({
+        model: request.model,
+        // The cache belongs to the account that wrote it: no other account, no fallback model.
+        ...(request.accountId === undefined ? {} : { accountId: request.accountId, onlyAccount: true }),
+        context: { ...request.context, cacheWarm: true },
+        signal: refreshAbort.signal,
+        sessionId: session.sessionId,
+      });
+      const message = await call.result();
+      const { usage } = message;
+      if (usage.input + usage.cacheRead + usage.cacheWrite > 0)
+        emit({
+          kind: "usage",
+          model: message.model,
+          provider: message.provider,
+          inputTokens: usage.input,
+          outputTokens: usage.output,
+          cacheReadTokens: usage.cacheRead,
+          cacheWriteTokens: usage.cacheWrite,
+          costUsd: usage.cost.total,
+          costIsEstimate: call.account()?.kind === "oauth",
+          cacheWarm: true,
+        });
+      // A refresh that failed or found nothing cached ends warming until the next turn, as in omp.
+      if (message.stopReason === "error" || usage.cacheRead === 0) {
+        refreshFailed = true;
+        return;
+      }
+      if (cached === request) {
+        request.sentAt = sentAt;
+        refreshes++;
+      }
+    } catch {
+      refreshFailed = true;
+    }
+  };
+
+  /** Compacts a large waiting conversation while its cache can still be read (`compact`'s idle mode). */
+  const compactIdle = async (request: CachedRequest): Promise<void> => {
+    setStatus("working");
+    const work = async (): Promise<void> => {
+      // The summary is asked on the cached conversation, so on the model that answered it.
+      turnModel = request.model === model ? undefined : request.model;
+      try {
+        await compact(main, request.promptTokens, "idle");
+      } catch (error) {
+        report(main, errorMessage(error));
+      } finally {
+        turnModel = undefined;
+      }
+      // Messages sent meanwhile run now, steers first.
+      inbox.unshift(...steering.splice(0));
+      if (halted()) return;
+      if (inbox.length > 0) await drive();
+      else setStatus("idle");
+    };
+    driving = work();
+    await driving;
+  };
+
+  const maintain = async (): Promise<void> => {
+    maintenance = undefined;
+    const request = cached;
+    if (request === undefined || status !== "idle" || ended || stopping) return;
+    const now = Date.now();
+    const warming =
+      keepWarmMs > 0 &&
+      !refreshFailed &&
+      now < idleSince + keepWarmMs &&
+      now < request.sentAt + request.ttlMs &&
+      refreshes < refreshesWorthIt(request);
+    if (warming) {
+      await refresh(request);
+      arm();
+      return;
+    }
+    if (request.promptTokens >= IDLE_COMPACT_TOKENS) await compactIdle(request);
+  };
+
   const drive = async (): Promise<void> => {
+    disarm();
     try {
       // A message sent right after an undo must see the restored files.
       await undoing;
@@ -1245,7 +1442,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           await closeTurn();
         }
       }
-      if (!halted()) setStatus("idle");
+      if (!halted()) {
+        setStatus("idle");
+        idleSince = Date.now();
+        arm();
+      }
     } catch (error) {
       if (!stopping) {
         emit({ kind: "error", message: errorMessage(error) });
@@ -1334,8 +1535,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       abort = new AbortController();
       interrupting = false;
       setStatus("idle");
+      idleSince = Date.now();
+      arm();
     },
     setModel(next, nextAccount) {
+      // Caches belong to one model and account: the old one's is of no use to the next call.
+      if (next.trim() !== model || nextAccount !== accountId) {
+        cached = undefined;
+        disarm();
+      }
       model = next.trim();
       accountId = nextAccount;
       modelOk = MODEL_REF.test(model);
@@ -1343,16 +1551,22 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     note(text) {
       notices.push(text);
     },
+    keepWarm(ms) {
+      keepWarmMs = Math.max(0, ms);
+      refreshFailed = false;
+      if (status === "idle") arm();
+    },
     async compact() {
       if (ended || stopping || !modelOk) throw new Error("This conversation's agent has stopped.");
       if (status !== "idle")
         throw new Error("The conversation can be compacted once the agent's turn is over.");
+      disarm();
       setStatus("working");
       let outcome: CompactOutcome = "failed";
       const tokens = lastPromptTokens ?? estimateConversationTokens(main.messages);
       const work = async (): Promise<void> => {
         try {
-          outcome = await compact(main, tokens, true);
+          outcome = await compact(main, tokens, "requested");
         } catch (error) {
           report(main, errorMessage(error));
         }
@@ -1372,6 +1586,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         throw new Error("The conversation can be cleared once the agent's turn is over.");
       const removed = main.messages.length;
       const tokens = lastPromptTokens ?? estimateConversationTokens(main.messages);
+      cached = undefined;
+      disarm();
       main.messages = [];
       main.reads.reset();
       main.compactFrom = undefined;
@@ -1388,6 +1604,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         return;
       }
       stopping = true;
+      disarm();
+      refreshAbort.abort();
       for (const settle of [...approvals.values()])
         settle({ allow: false, message: "The turn was stopped." });
       for (const settle of [...questions.values()]) settle(undefined);
