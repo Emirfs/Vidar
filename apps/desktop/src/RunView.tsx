@@ -24,6 +24,7 @@ import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer } from "./Composer.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, plural, t } from "./i18n.tsx";
+import { ChevronIcon, CodeIcon, DocIcon, EditIcon, SearchIcon, TerminalIcon } from "./icons.tsx";
 import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
@@ -66,16 +67,74 @@ export function toolInputLine(input: unknown): string {
   return JSON.stringify(input) ?? "";
 }
 
-/** A tool call as one line (name and its main argument) that opens to show the output. */
+/** What a tool does, by its name, for the row's icon: Claude Code's names and Vidar's own alike. */
+export type ToolKind = "shell" | "search" | "read" | "edit" | "other";
+
+const TOOL_KINDS: Record<string, ToolKind> = {
+  bash: "shell",
+  shell: "shell",
+  powershell: "shell",
+  command: "shell",
+  bashoutput: "shell",
+  grep: "search",
+  glob: "search",
+  find: "search",
+  search: "search",
+  web_search: "search",
+  websearch: "search",
+  toolsearch: "search",
+  lsp: "search",
+  read: "read",
+  read_file: "read",
+  ls: "read",
+  fetch: "read",
+  webfetch: "read",
+  notebookread: "read",
+  edit: "edit",
+  multiedit: "edit",
+  write: "edit",
+  notebookedit: "edit",
+  apply_patch: "edit",
+};
+
+/** An MCP tool (`mcp__server__name`) counts by its own name. */
+export const toolKind = (name: string): ToolKind =>
+  TOOL_KINDS[name.toLowerCase().replace(/^mcp__.*__/, "")] ?? "other";
+
+const TOOL_ICON: Record<ToolKind, () => ReactNode> = {
+  shell: TerminalIcon,
+  search: SearchIcon,
+  read: DocIcon,
+  edit: EditIcon,
+  other: CodeIcon,
+};
+
+/**
+ * A tool call as one quiet row (icon, name, its main argument, how it went) that opens to show the output.
+ * Rows that follow each other stack into one run of work (styles.css, "The agent's work").
+ */
 function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_result"> }) {
+  const kind = toolKind(call.name);
+  const KindIcon = TOOL_ICON[kind];
+  const state = result ? (result.ok ? "done" : "failed") : "running";
+  const input = toolInputLine(call.input);
   return (
-    <details className="tool">
-      <summary>
+    <details className="tool" data-kind={kind} data-state={state}>
+      <summary title={input}>
+        <span className="tool-icon" aria-hidden="true">
+          <KindIcon />
+        </span>
         {call.agent && <span className="agent-tag">{call.agent}</span>}
         <span className="tool-name">{call.name}</span>
-        <code className="tool-input">{toolInputLine(call.input)}</code>
+        <code className="tool-input">{input}</code>
         <span className="tool-state" data-ok={result ? result.ok : undefined}>
-          {result ? (result.ok ? t("done") : t("failed")) : t("running")}
+          {state === "running" && <StatusMark status="working" />}
+          <span className={state === "failed" ? undefined : "sr-only"}>
+            {state === "done" ? t("done") : state === "failed" ? t("failed") : t("running")}
+          </span>
+        </span>
+        <span className="tool-chevron" aria-hidden="true">
+          <ChevronIcon />
         </span>
       </summary>
       <pre className="tool-output">{result?.output || t("No output yet.")}</pre>

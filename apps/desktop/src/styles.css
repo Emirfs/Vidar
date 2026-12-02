@@ -12999,3 +12999,290 @@ select option {
     background: var(--surface);
   }
 }
+
+/* ==========================================================================================================
+ * The agent's work: its tool calls (RunView.tsx `ToolCall`), thoughts and answered approvals are a quiet log
+ * on a rail, not a column of cards, and what it says between them is narration, so the answer stands out
+ * from the work that led to it. Layered last.
+ * ======================================================================================================== */
+:root {
+  --work-size: calc(12px * var(--text-scale));
+  --work-mono: calc(11.5px * var(--text-scale));
+  --work-chip: color-mix(in srgb, var(--paper) 75%, transparent);
+  --work-well: color-mix(in srgb, var(--text) 3.5%, transparent);
+  --work-rail: color-mix(in srgb, var(--text) 12%, transparent);
+  --narration-text: color-mix(in srgb, var(--text) 64%, transparent);
+}
+
+:root[data-theme="dark"] {
+  --work-chip: rgb(255 255 255 / 0.045);
+  --work-well: rgb(0 0 0 / 0.3);
+  --work-rail: rgb(255 255 255 / 0.09);
+  --narration-text: color-mix(in srgb, var(--text) 60%, transparent);
+}
+
+.chat-thread details.tool,
+.chat-thread .tool {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: var(--work-size);
+}
+
+.chat-thread .tool:hover {
+  background: transparent;
+}
+
+.chat-thread .tool summary {
+  gap: 8px;
+  min-height: 26px;
+  padding: 3px 6px 3px 2px;
+  border-radius: 8px;
+  color: var(--muted);
+  transition:
+    background 120ms var(--ease),
+    color 120ms var(--ease);
+}
+
+.chat-thread .tool summary:hover,
+.chat-thread .tool[open] summary {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.tool-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--glass-line);
+  border-radius: 6px;
+  background: var(--work-chip);
+  color: color-mix(in srgb, var(--text) 68%, transparent);
+}
+
+.tool-icon svg,
+.tool-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.chat-thread .tool-name {
+  flex: none;
+  color: color-mix(in srgb, var(--text) 84%, transparent);
+  font-weight: 550;
+}
+
+.chat-thread .tool-input {
+  font-size: var(--work-mono);
+}
+
+.tool[data-kind="shell"] .tool-input::before {
+  color: color-mix(in srgb, var(--muted) 55%, transparent);
+  content: "$ ";
+}
+
+.chat-thread .tool-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-small);
+}
+
+.tool-chevron {
+  display: grid;
+  flex: none;
+  color: var(--muted);
+  opacity: 0;
+  transition:
+    opacity 120ms var(--ease),
+    transform 160ms var(--ease);
+}
+
+.tool summary:hover .tool-chevron,
+.tool[open] .tool-chevron {
+  opacity: 0.8;
+}
+
+.tool[open] .tool-chevron {
+  transform: rotate(180deg);
+}
+
+/* Live and failed calls are the only rows with a colour. */
+.tool[data-state="running"] .tool-icon {
+  border-color: color-mix(in srgb, var(--signal) 45%, transparent);
+  color: var(--signal);
+}
+
+.tool[data-state="failed"] .tool-icon {
+  border-color: color-mix(in srgb, var(--negative) 45%, transparent);
+  background: var(--pill-negative-bg);
+  color: var(--negative);
+}
+
+.chat-thread .tool-output {
+  max-height: 280px;
+  margin: 4px 0 6px 30px;
+  padding: 9px 12px;
+  border: 1px solid var(--glass-line);
+  border-radius: 8px;
+  background: var(--work-well);
+  color: color-mix(in srgb, var(--text) 80%, transparent);
+  font: var(--work-mono) / 1.55 var(--font-mono);
+}
+
+/* A thought: a row like a tool's, its text in a well under it. */
+.chat-thread .thread-thinking {
+  font-size: var(--work-size);
+}
+
+.chat-thread .thread-thinking summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 3px 6px 3px 2px;
+  border-radius: 8px;
+  list-style: none;
+}
+
+.chat-thread .thread-thinking summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-thread .thread-thinking summary::before {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--glass-line);
+  border-radius: 6px;
+  background: var(--work-chip);
+  font-family: var(--font-mono);
+  font-style: normal;
+  content: "∴";
+}
+
+.chat-thread .thread-thinking summary:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.chat-thread .thread-thinking p {
+  margin: 4px 0 6px 30px;
+  padding: 9px 12px;
+  border: 1px solid var(--glass-line);
+  border-radius: 8px;
+  background: var(--work-well);
+  line-height: 1.6;
+}
+
+/* An approval already answered is one line of the log, under the call it was about (whose row already
+   shows the command): who decided and how. One still waiting keeps its card. */
+.chat-thread .approval-card:not([data-pending]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 1px 6px 1px 30px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--work-size);
+}
+
+.chat-thread .approval-card:not([data-pending]) .approval-head {
+  gap: 8px;
+}
+
+.chat-thread .approval-card:not([data-pending]) .approval-head strong {
+  color: color-mix(in srgb, var(--text) 70%, transparent);
+  font-weight: 500;
+}
+
+.chat-thread .approval-card:not([data-pending]) .approval-summary {
+  display: none;
+}
+
+/* Rows of work that follow each other stack into one log, a hairline rail through their icons. */
+.chat-thread .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending]))) {
+  position: relative;
+}
+
+.chat-thread
+  .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
+  + .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending]))) {
+  margin-top: calc(2px - var(--thread-gap));
+}
+
+.chat-thread
+  .chat-event:has(> :is(.tool, .thread-thinking)):has(
+    + .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending]))
+  )::before {
+  position: absolute;
+  top: 24px;
+  bottom: -5px;
+  left: 12px;
+  width: 1px;
+  background: var(--work-rail);
+  content: "";
+  pointer-events: none;
+}
+
+.chat-thread
+  .chat-event:has(> .approval-card:not([data-pending])):has(
+    + .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending]))
+  )::before {
+  position: absolute;
+  top: 0;
+  bottom: -5px;
+  left: 12px;
+  width: 1px;
+  background: var(--work-rail);
+  content: "";
+  pointer-events: none;
+}
+
+/* What the agent says between its calls is narration: smaller and quieter than the answer, close to the work. */
+.chat-thread
+  .chat-msg-assistant:has(+ .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending]))) {
+  --read-size: var(--work-size);
+  --read-text: var(--narration-text);
+  --read-strong: color-mix(in srgb, var(--text) 80%, transparent);
+  padding-left: 30px;
+}
+
+.chat-thread
+  .chat-msg-assistant:has(+ .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
+  .markdown {
+  line-height: 1.6;
+}
+
+.chat-thread
+  .chat-msg-assistant:has(+ .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
+  .chat-msg-meta {
+  display: none;
+}
+
+.chat-thread
+  .chat-msg-assistant
+  + .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending]))) {
+  margin-top: calc(8px - var(--thread-gap));
+}
+
+.chat-thread
+  .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
+  + .chat-msg-assistant {
+  margin-top: calc(16px - var(--thread-gap));
+}
+
+.chat-thread
+  .chat-event:has(> :is(.tool, .thread-thinking, .approval-card:not([data-pending])))
+  + .chat-msg-assistant:has(
+    + .chat-event > :is(.tool, .thread-thinking, .approval-card:not([data-pending]))
+  ) {
+  margin-top: calc(10px - var(--thread-gap));
+}
