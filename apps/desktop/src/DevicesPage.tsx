@@ -406,7 +406,9 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
             <span className="esp-agent">
               <AgentStateBadge device={device} />
               {device.agent.goal && device.agent.goalState === "active" && (
-                <span className="muted esp-agent-goal">{t("Goal: {goal}", { goal: device.agent.goal })}</span>
+                <span className="muted esp-agent-goal" title={device.agent.goal}>
+                  {t("Goal: {goal}", { goal: device.agent.goal })}
+                </span>
               )}
             </span>
           )}

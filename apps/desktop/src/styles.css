@@ -4350,6 +4350,7 @@ h1 {
 
 .esp-text {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
 }
@@ -9567,11 +9568,18 @@ select option {
   gap: 4px 12px;
 }
 
+/* The goal can be a paragraph: two lines inside the card, the whole of it in the tooltip. It wrapped on one
+   line before, and a `nowrap` line in this flex row widened the page past the window. */
 .esp-agent-goal {
+  display: -webkit-box;
+  flex: 1 1 100%;
+  min-width: 0;
   overflow: hidden;
   font-size: calc(12.5px * var(--text-scale));
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 @container (max-width: 640px) {
@@ -13853,4 +13861,56 @@ select option {
 
 :root[data-density="compact"] .chat-composer {
   padding: 7px 8px 6px 12px;
+}
+
+/* A line cut short with "…" only works if it may shrink: as a flex or grid item it otherwise keeps its full
+   length and widens the page past the window (a device's goal did). Every one-line, ellipsis-ending element
+   in this file may shrink to its container and never grow past it. */
+.cell-value,
+.run-title,
+.run-meta,
+.account-meta,
+.project-path,
+.chat-item-title,
+.schedule-prompt,
+.fire-detail,
+.task-card-meta,
+.task-card-jira-meta,
+.inbox-files,
+.call-title,
+.helper-graph-name,
+.repo-line-meta,
+.helper-name,
+.git-ref-name,
+.git-author,
+.git-date,
+.git-sha,
+.profile-name,
+.artifact-card-text strong,
+.artifact-heading strong,
+.artifact-tile-from,
+.note-item-title,
+.note-item-excerpt,
+.folder-chip > span,
+.usage-breakdown li > span:first-child,
+.agent-card-title,
+.agent-card-detail,
+.agent-activity-text,
+.log-what,
+.log-line summary,
+.bot-list-name,
+.ops-box-name,
+.ops-bar-label,
+.designs-name,
+.designs-description,
+.follow-title,
+.imported-hit-title,
+.preview-draft-head code,
+.preview-pin-meta code,
+.preview-draft-text,
+.preview-agent-label,
+.chat-item-meta,
+.settings-item-label {
+  min-width: 0;
+  max-width: 100%;
 }
