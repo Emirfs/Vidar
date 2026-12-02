@@ -1,15 +1,45 @@
 import type { MemoryDraft, MemoryEntry, MemoryRoute } from "@vidar/protocol";
 import { useEffect, useState } from "react";
-import { t } from "./i18n.tsx";
+import { msg, t } from "./i18n.tsx";
+import { MemoryGraph } from "./MemoryGraph.tsx";
 import { MemorySelection } from "./MemorySelection.tsx";
 import { useStore } from "./store.tsx";
 import { TeamPool } from "./TeamPool.tsx";
 
+/** The memory page's two views: every card as a graph, or searching and editing them as a list. */
+const VIEWS = [
+  ["graph", msg("Graph")],
+  ["list", msg("List")],
+] as const;
+type MemoryViewMode = (typeof VIEWS)[number][0];
+
 export function MemoryPage() {
   const { workspace } = useStore();
+  const [mode, setMode] = useState<MemoryViewMode>("graph");
+  const writable = workspace?.team.me.role !== "viewer";
   return workspace ? (
     <>
-      <Memory key={workspace.team.me.userId} writable={workspace.team.me.role !== "viewer"} />
+      <div className="segmented" role="radiogroup" aria-label={t("Memory view")}>
+        {VIEWS.map(([value, text]) => (
+          <label key={value} className="segment">
+            <input type="radio" checked={mode === value} onChange={() => setMode(value)} />
+            {t(text)}
+          </label>
+        ))}
+      </div>
+      {mode === "graph" ? (
+        <section className="panel" aria-label={t("Memory graph")}>
+          <h2 className="panel-title">{t("Memory graph")}</h2>
+          <p className="muted">
+            {t(
+              "Every card you and the agent keep, linked by the tags they share. Bigger dots are read more often; a ring marks a pinned card.",
+            )}
+          </p>
+          <MemoryGraph memories={workspace.memories} canChange={writable} />
+        </section>
+      ) : (
+        <Memory key={workspace.team.me.userId} writable={writable} />
+      )}
       <TeamPool key={`pool-${workspace.team.me.userId}`} workspace={workspace} />
     </>
   ) : (

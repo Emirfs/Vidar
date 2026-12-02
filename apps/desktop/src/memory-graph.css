@@ -1,0 +1,165 @@
+/* The memory graph (MemoryGraph.tsx): kind colours for the light and the dark theme, the canvas and its
+   detail panel. Its own file so the app's main stylesheet stays as it is. */
+.memory-graph {
+  --mg-fact: #6d4fe0;
+  --mg-decision: #c84b31;
+  --mg-preference: #23825a;
+  --mg-lesson: #b7871f;
+  --mg-project: #3a74c4;
+  --mg-task: #b0406a;
+  --mg-log: #8b8b96;
+  --mg-tag: #9a9aa5;
+  --mg-session: #4f7fd8;
+  --mg-edge: rgba(110, 110, 125, 0.45);
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+:root[data-theme="dark"] .memory-graph {
+  --mg-fact: #9b85ff;
+  --mg-decision: #ee7a5f;
+  --mg-preference: #4fc28f;
+  --mg-lesson: #e3b54d;
+  --mg-project: #6ea2ef;
+  --mg-task: #e0739d;
+  --mg-log: #a1a1aa;
+  --mg-tag: #8a8a95;
+  --mg-session: #7aa2f0;
+  --mg-edge: rgba(170, 170, 185, 0.35);
+}
+
+.memory-graph-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.memory-graph-bar input[type="search"] {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.memory-graph-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.memory-graph-body {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+
+.memory-graph-canvas {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: clamp(320px, 70vh, 620px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface, transparent);
+  cursor: grab;
+  touch-action: none;
+}
+
+.memory-graph-detail {
+  flex: 0 0 280px;
+  max-height: min(70vh, 620px);
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface, transparent);
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.memory-graph-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.memory-graph-detail-head .link-button {
+  margin-left: auto;
+}
+
+.memory-graph-detail > .button {
+  justify-self: start;
+}
+
+.memory-graph-detail-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory-graph-links {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 2px;
+}
+
+.memory-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9em;
+}
+
+.memory-graph-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.memory-graph-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--mg-fact);
+}
+
+.memory-graph-swatch-decision {
+  background: var(--mg-decision);
+}
+.memory-graph-swatch-preference {
+  background: var(--mg-preference);
+}
+.memory-graph-swatch-lesson {
+  background: var(--mg-lesson);
+}
+.memory-graph-swatch-project {
+  background: var(--mg-project);
+}
+.memory-graph-swatch-task {
+  background: var(--mg-task);
+}
+.memory-graph-swatch-log {
+  background: var(--mg-log);
+}
+.memory-graph-swatch-tag {
+  background: var(--mg-tag);
+}
+
+/* A narrow pane (a split, a phone) puts the card under the graph. */
+@container pane (max-width: 720px) {
+  .memory-graph-body {
+    flex-direction: column;
+  }
+
+  .memory-graph-detail {
+    flex-basis: auto;
+    max-height: none;
+  }
+}

@@ -293,4 +293,21 @@ export const WORK: Readonly<Record<string, string>> = {
   "Results also land in the inbox.": "Sonuçlar ayrıca gelen kutusuna düşer.",
   "Get results on your phone:": "Sonuçları telefonunuzda alın:",
   "set up Telegram": "Telegram'ı kur",
+  // The memory graph.
+  Graph: "Grafik",
+  List: "Liste",
+  "Memory view": "Hafıza görünümü",
+  "Memory graph": "Hafıza grafiği",
+  "Every card you and the agent keep, linked by the tags they share. Bigger dots are read more often; a ring marks a pinned card.":
+    "Sizin ve ajanın tuttuğu her kart, paylaştıkları etiketlerle bağlı. Büyük noktalar daha sık okunanlar; halka sabitlenmiş kartı gösterir.",
+  "Find in the graph…": "Grafikte bul…",
+  "Find in the graph": "Grafikte bul",
+  Tags: "Etiketler",
+  "Replaced cards": "Yerine geçilmiş kartlar",
+  "Re-centre": "Ortala",
+  "Graph of {count} memory cards linked by the tags they share. Drag to move, scroll to zoom, click a card to read it.":
+    "Paylaştıkları etiketlerle bağlı {count} hafıza kartının grafiği. Taşımak için sürükleyin, yakınlaştırmak için kaydırın, okumak için bir karta tıklayın.",
+  tag: "etiket",
+  "Memory card": "Hafıza kartı",
+  "read {count} times": "{count} kez okundu",
 };
