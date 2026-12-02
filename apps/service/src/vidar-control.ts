@@ -126,6 +126,7 @@ const READS: ReadonlySet<string> = new Set([
   "dev_server_scripts",
   "device_events_list",
   "device_notes_read",
+  "device_serial_read",
   "device_releases",
   "doc_read",
   "git_read",

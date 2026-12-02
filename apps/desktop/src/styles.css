@@ -4572,6 +4572,56 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+/* Boards on USB (ADR 0035 phase 3). */
+.esp-usb-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.esp-usb-pick select {
+  max-width: 260px;
+  font-size: var(--fs-small);
+}
+
+.esp-usb-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.esp-usb-head h2 {
+  margin: 0 0 var(--space-1);
+}
+
+.esp-usb-head p {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.esp-usb-ports {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.esp-usb-ports li {
+  display: grid;
+  grid-template-columns: 8px 64px 88px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.esp-usb-ports .esp-dot {
+  margin-top: 0;
+}
+
 .esp-actions {
   display: flex;
   flex-wrap: wrap;

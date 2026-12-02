@@ -50,6 +50,24 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Goal: {goal}": "Hedef: {goal}",
   "Open device chat": "Cihaz sohbetini aç",
   "Open folder": "Klasörü aç",
+  // DeviceUsb (ADR 0035 phase 3)
+  "Serial port of {device}": "{device} seri portu",
+  "not linked": "bağlı değil",
+  "{port} (not plugged in)": "{port} (takılı değil)",
+  "now {device}": "şu an {device}",
+  "Boards on USB": "USB'deki kartlar",
+  "No ESP board is plugged into this computer.": "Bu bilgisayara takılı ESP kartı yok.",
+  "{count} ESP boards on this computer's serial ports; each linked board's output is kept in its folder's serial/.":
+    "Bu bilgisayarın seri portlarında {count} ESP kartı var; bağlı her kartın çıktısı klasöründeki serial/ içinde saklanır.",
+  "esptool: {command}.": "esptool: {command}.",
+  "esptool is not installed, so flashing over USB waits for it (pip install esptool).":
+    "esptool kurulu değil, USB'den yükleme onu bekliyor (pip install esptool).",
+  "Resets each unlinked board and links it to the device that comes online right after.":
+    "Bağlı olmayan her kartı resetler ve hemen ardından çevrimiçi olan cihaza bağlar.",
+  "Finding boards… (they reboot)": "Kartlar bulunuyor… (yeniden başlıyorlar)",
+  "Find boards on USB": "USB'deki kartları bul",
+  "{device}, reading": "{device}, okunuyor",
+  "{device}, closed": "{device}, kapalı",
   "Hide details": "Ayrıntıları gizle",
   "Removing deletes its key from the credential store. Its Telegram topic and chat stay.":
     "Kaldırmak, anahtarını kimlik bilgisi deposundan siler. Telegram konusu ve sohbeti kalır.",

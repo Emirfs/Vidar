@@ -111,6 +111,9 @@ export const DeviceSummary = z.object({
   cardsRevision: z.number().int().nonnegative(),
   /** Its home folder on the service computer (ADR 0035): its memory, journal, events and protocol reports. */
   home: z.string().optional(),
+  /** The serial port it is linked to on the service computer, and whether Vidar reads it now. */
+  port: z.string().optional(),
+  serialOpen: z.boolean().optional(),
 });
 export type DeviceSummary = z.infer<typeof DeviceSummary>;
 
@@ -222,6 +225,41 @@ export const DeviceBrokerView = z.object({
 });
 export type DeviceBrokerView = z.infer<typeof DeviceBrokerView>;
 
+/** A serial port on the service computer (ADR 0035 phase 3). */
+export const UsbPort = z.object({
+  /** `COM8`, `/dev/ttyACM0`. */
+  port: z.string(),
+  description: z.string().optional(),
+  /** USB vendor and product ids, four hex digits each. */
+  vid: z.string().optional(),
+  pid: z.string().optional(),
+  /** Its USB ids are an ESP board's (Espressif's own USB, CP210x, CH340, FTDI). */
+  esp: z.boolean(),
+  /** The device linked to it. */
+  deviceId: z.string().optional(),
+  /** Vidar is reading it now. */
+  open: z.boolean(),
+});
+export type UsbPort = z.infer<typeof UsbPort>;
+
+/** The serial ports, esptool and an identify in progress. */
+export const UsbView = z.object({
+  ports: z.array(UsbPort),
+  /** How esptool is run, when it was found (`device_flash` needs it). */
+  esptool: z.string().optional(),
+  /** `device_usb_identify` is resetting boards one by one. */
+  identifying: z.boolean().optional(),
+});
+export type UsbView = z.infer<typeof UsbView>;
+
+/** One line on a board's serial port: what it printed, what was sent to it, or a note of Vidar's. */
+export const SerialLine = z.object({
+  at: z.iso.datetime(),
+  text: z.string(),
+  kind: z.enum(["rx", "tx", "note"]),
+});
+export type SerialLine = z.infer<typeof SerialLine>;
+
 export const DevicesView = z.object({
   /** Ordered by label. Empty for everyone but the owner. */
   list: z.array(DeviceSummary),
@@ -230,6 +268,8 @@ export const DevicesView = z.object({
   signingKey: z.boolean(),
   /** Where signed releases (`<target>-<version>.bin` + `.manifest.json`) are looked for. */
   releasesDir: z.string().optional(),
+  /** The service computer's serial ports (ADR 0035 phase 3). */
+  usb: UsbView.optional(),
 });
 export type DevicesView = z.infer<typeof DevicesView>;
 
@@ -397,7 +437,37 @@ export const DeviceChat = request("device_chat", { deviceId: z.string() });
 /** Opens the device's home folder (ADR 0035) in the file manager of the service computer. Owner only, local only. */
 export const DeviceHomeOpen = request("device_home_open", { deviceId: z.string() });
 
+/** Links a device to a serial port of the service computer (null: unlinks). Owner only, local only. */
+export const DevicePortLink = request("device_port_link", {
+  deviceId: z.string(),
+  port: z.string().min(1).nullable(),
+});
+/**
+ * Finds which board is on which unlinked ESP port: resets them one by one and links each to the device whose
+ * `online` event follows. Boards reboot. Owner only, local only.
+ */
+export const DeviceUsbIdentify = request("device_usb_identify", {});
+/** Sends a line (a newline is added) to the device's serial port. Owner only. */
+export const DeviceSerialSend = request("device_serial_send", {
+  deviceId: z.string(),
+  text: z.string().max(4000),
+});
+/** Resets the board through its serial port's control lines. Owner only. */
+export const DeviceSerialReset = request("device_serial_reset", { deviceId: z.string() });
+/** The last lines of the device's serial port (`serialLines` in the ack). Owner only. */
+export const DeviceSerialRead = request("device_serial_read", {
+  deviceId: z.string(),
+  lines: z.number().int().min(1).max(2000).optional(),
+});
+
 /** A device event, sent to the owner's clients as it happens. */
+/** Lines from a device's serial port as they come, to the owner's clients (ADR 0035 phase 3). */
+export const DeviceSerialMessage = z.object({
+  type: z.literal("device_serial"),
+  deviceId: z.string(),
+  lines: z.array(SerialLine),
+});
+
 export const DeviceEventMessage = z.object({
   type: z.literal("device_event"),
   deviceId: z.string(),

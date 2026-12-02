@@ -58,6 +58,7 @@ import type {
   DevicesView,
   FirmwareKind,
   FirmwareRelease,
+  UsbView,
 } from "@vidar/protocol";
 import type { EspDeviceRow, ServiceDatabase, TelegramTopic } from "./db.ts";
 import { errorText } from "./gateway.ts";
@@ -329,13 +330,19 @@ export class DeviceManager {
   /** Where a device's photos go: its home's `camera` (ADR 0035, set in server.ts), else the data folder. */
   cameraFolder: (deviceId: string) => string | undefined = () => undefined;
 
+  /** The serial ports of this computer (ADR 0035 phase 3, set in server.ts). */
+  usbView: () => UsbView | undefined = () => undefined;
+
   /**
    * The agent, notebook, card and home fields of a device summary; the device agents fill them in
    * (server.ts). Until then each device's agent is off with nothing written.
    */
   agentFields: (
     deviceId: string,
-  ) => Pick<DeviceSummary, "agent" | "notesRevision" | "protocolCards" | "cardsRevision" | "home"> = () => ({
+  ) => Pick<
+    DeviceSummary,
+    "agent" | "notesRevision" | "protocolCards" | "cardsRevision" | "home" | "port" | "serialOpen"
+  > = () => ({
     agent: { enabled: false, paused: false, state: "off", pending: 0 },
     notesRevision: 0,
     protocolCards: 0,
@@ -368,6 +375,7 @@ export class DeviceManager {
         ...(error === undefined ? {} : { error }),
       })),
       signingKey: this.#signingKey,
+      ...((usb) => (usb ? { usb } : {}))(this.usbView()),
       ...(this.#settings.releasesDir ? { releasesDir: this.#settings.releasesDir } : {}),
     };
   }

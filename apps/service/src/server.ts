@@ -110,6 +110,7 @@ import { HeadlessPreviews } from "./ui-headless.ts";
 import { pinsText, UiPins, fixMessage as uiFixMessage } from "./ui-pins.ts";
 import { UiPreviews } from "./ui-preview.ts";
 import { UiRelay } from "./ui-relay.ts";
+import { SerialHub, type SerialSystem, systemSerial } from "./usb-serial.ts";
 import { vidarControl } from "./vidar-control.ts";
 import { VoiceService } from "./voice.ts";
 import { WhatsAppChannel } from "./whatsapp.ts";
@@ -136,6 +137,8 @@ export interface ServiceOptions {
   cacheDir?: string;
   /** Where each ESP device's home folder goes (ADR 0035); inside `dataDir` when not given (tests). */
   deviceHomes?: string;
+  /** The serial ports; the computer's own when not given, a fake in tests. */
+  serialSystem?: SerialSystem;
   /** Telegram Bot API address and long-poll timeout; tests point them at a local fake. */
   telegram?: { apiBase?: string; pollSeconds?: number };
   /** A fake Baileys link and a fake Graph API address, for tests. */
@@ -229,6 +232,7 @@ export function startService({
   dataDir,
   cacheDir = join(dataDir, "cache"),
   deviceHomes: deviceHomesRoot = join(dataDir, "device-homes"),
+  serialSystem,
   telegram: telegramOptions,
   whatsapp: whatsappOptions,
   voice: voiceOptions,
@@ -1082,6 +1086,7 @@ export function startService({
       changed: publishState,
       event: (deviceId, event) => {
         publish({ type: "device_event", deviceId, event }, (actor) => actor.role === "owner");
+        serialHub.deviceEvent(deviceId, event);
         inHome("event", () => {
           deviceHomes.event(deviceId, event);
           const row = event.name === "online" ? espDevices.get(deviceId) : undefined;
@@ -1116,6 +1121,18 @@ export function startService({
       },
       removed: (deviceId) => telegram.forgetDevice(deviceId),
     },
+  });
+  /** Boards on USB (ADR 0035 phase 3): monitors on linked ports, reset, identify and esptool. */
+  const serialHub = new SerialHub({
+    system: serialSystem ?? systemSerial,
+    homes: deviceHomes,
+    devices: {
+      list: () => espDevices.list(),
+      get: (deviceId) => espDevices.get(deviceId),
+    },
+    publish: (deviceId, lines) =>
+      publish({ type: "device_serial", deviceId, lines }, (actor) => actor.role === "owner"),
+    changed: publishState,
   });
   /**
    * A device's own chat, with the model of the latest chat, else the first model the accounts offer (as a new
@@ -1345,7 +1362,15 @@ export function startService({
     },
     changed: publishState,
   });
-  espDevices.agentFields = (deviceId) => deviceAgents.summary(deviceId);
+  espDevices.agentFields = (deviceId) => {
+    const usb = serialHub.portOf(deviceId);
+    return {
+      ...deviceAgents.summary(deviceId),
+      ...(usb.port ? { port: usb.port, serialOpen: usb.open } : {}),
+    };
+  };
+  // With no device there is nothing to link a port to.
+  espDevices.usbView = () => (espDevices.count === 0 ? undefined : serialHub.view());
   espDevices.cameraFolder = (deviceId) => deviceHomes.cameraFolder(deviceId);
   /** What the owner's agents get for the devices: the boards, and each one's notebook, cards and goal. */
   const deviceAccess = (home?: string) => ({
@@ -1354,6 +1379,20 @@ export function startService({
     writeNotes: (deviceId: string, text: string) => deviceAgents.writeNotes(deviceId, text),
     cards: (deviceId: string) => deviceAgents.cards(deviceId),
     saveCard: (deviceId: string, card: ProtocolCardInput) => deviceAgents.saveCard(deviceId, card),
+    // Boards on USB (ADR 0035 phase 3).
+    usb: {
+      ports: () => serialHub.view().ports,
+      link: (deviceId: string, port: string | undefined) => {
+        deviceAgents.home(deviceId);
+        serialHub.link(deviceId, port);
+      },
+      read: (deviceId: string, lines: number, filter?: string) => serialHub.read(deviceId, lines, filter),
+      send: (deviceId: string, text: string) => serialHub.send(deviceId, text),
+      reset: (deviceId: string) => serialHub.reset(deviceId),
+      identify: () => serialHub.identify(),
+      flash: (deviceId: string, image: string, offset: string) => serialHub.flash(deviceId, image, offset),
+      esptool: () => serialHub.esptool?.join(" "),
+    },
     writeSheet: (deviceId: string, path: string, sheets: DeviceSheet[]) => {
       if (!espDevices.get(deviceId)) throw new RequestError("This device was removed from Vidar.");
       deviceAgents.home(deviceId);
@@ -2798,6 +2837,24 @@ export function startService({
         return undefined;
       case "device_chat":
         return startDeviceChat(request.deviceId);
+      case "device_port_link":
+        deviceAgents.home(request.deviceId);
+        serialHub.link(request.deviceId, request.port ?? undefined);
+        return undefined;
+      case "device_usb_identify":
+        // Boards reboot one by one; the links show up in the state as they are found.
+        void serialHub
+          .identify()
+          .catch((error: unknown) => console.error("Identifying USB boards failed:", error));
+        return undefined;
+      case "device_serial_send":
+        serialHub.send(request.deviceId, request.text);
+        return undefined;
+      case "device_serial_reset":
+        serialHub.reset(request.deviceId);
+        return undefined;
+      case "device_serial_read":
+        return { serialLines: serialHub.read(request.deviceId, request.lines ?? 500) };
       case "device_home_open": {
         const home = deviceAgents.home(request.deviceId);
         if (!home) throw new RequestError("This device has no home folder.");
@@ -3102,6 +3159,9 @@ export function startService({
   void whatsapp.start();
   void worker.start();
   void espDevices.start();
+  void serialHub
+    .start()
+    .catch((error: unknown) => console.error("The serial ports could not be read:", error));
   bots.start();
   void deviceAgents.start();
   scanner.start();
@@ -3177,6 +3237,7 @@ export function startService({
       voice.stop();
       machines.stop();
       espDevices.stop();
+      serialHub.stop();
       bots.stop();
       scanner.stop();
       rollouts.stop();

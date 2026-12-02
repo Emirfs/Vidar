@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { AgentStateBadge } from "./DeviceAgentPanel.tsx";
 import { DeviceDetail } from "./DeviceDetail.tsx";
 import { DevicePlaceLine } from "./DeviceIdentity.tsx";
+import { UsbPanel, UsbPortPicker } from "./DeviceUsb.tsx";
 import { msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
@@ -404,6 +405,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
             · {facts.join(" · ")}
           </span>
           <DevicePlaceLine deviceId={device.id} />
+          <UsbPortPicker device={device} />
           {device.home && (
             <span className="muted esp-meta">
               {t("Folder")} <span className="mono">{device.home}</span>
@@ -611,6 +613,7 @@ export function DevicesPage() {
           </ul>
         </section>
       )}
+      {devices.length > 0 && <UsbPanel />}
       {devices.length > 0 && (
         <div className="panel">
           <RolloutsPanel />

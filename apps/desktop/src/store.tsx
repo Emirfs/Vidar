@@ -10,6 +10,7 @@ import {
   PROTOCOL_VERSION,
   parseFrame,
   type RunEvent,
+  type SerialLine,
   ServiceMessage,
   type ServiceStatus,
   type StoredRunEvent,
@@ -67,6 +68,8 @@ export interface ServiceStore {
   streams: ReadonlyMap<string, AgentStreamText>;
   /** Recent events of each ESP device since this window connected, newest last (heartbeats included). */
   deviceEvents: ReadonlyMap<string, readonly DeviceEvent[]>;
+  /** What each device printed on its USB serial port since this window opened. */
+  deviceSerial: ReadonlyMap<string, readonly SerialLine[]>;
   /** The latest `agent_profiles` answer for each folder this window asked about, by canonical folder. */
   agentProfiles: ReadonlyMap<string, AgentProfiles>;
   /**
@@ -120,8 +123,10 @@ const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
 /** Raw lines kept per run in the drawer. */
 const RAW_LIMIT = 2_000;
-/** Events kept per device. */
-const DEVICE_EVENT_LIMIT = 50;
+/** Events kept per device (the device pane charts its heartbeats). */
+const DEVICE_EVENT_LIMIT = 300;
+/** Serial lines kept per device for its pane (ADR 0035 phase 3). */
+const SERIAL_LIMIT = 1_000;
 
 const Context = createContext<ServiceStore | undefined>(undefined);
 
@@ -163,6 +168,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
   const [ledger, setLedger] = useState<LedgerReport>();
   const [deviceEvents, setDeviceEvents] = useState<ReadonlyMap<string, readonly DeviceEvent[]>>(new Map());
+  const [deviceSerial, setDeviceSerial] = useState<ReadonlyMap<string, readonly SerialLine[]>>(new Map());
   const [streams, setStreams] = useState<ReadonlyMap<string, AgentStreamText>>(new Map());
   const [agentProfiles, setAgentProfiles] = useState<ReadonlyMap<string, AgentProfiles>>(new Map());
   const [generation, setGeneration] = useState(0);
@@ -363,6 +369,14 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
               ]),
             );
             break;
+          case "device_serial":
+            setDeviceSerial((map) =>
+              new Map(map).set(
+                message.deviceId,
+                [...(map.get(message.deviceId) ?? []), ...message.lines].slice(-SERIAL_LIMIT),
+              ),
+            );
+            break;
           case "agent_profiles": {
             const { type: _type, ...answer } = message;
             lastProfiles.current = answer.cwd;
@@ -482,6 +496,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         logins,
         ledger,
         deviceEvents,
+        deviceSerial,
         streams,
         agentProfiles,
         listProfiles,

@@ -69,15 +69,22 @@ import {
   DeviceNotes,
   DeviceNotesRead,
   DevicePhoto,
+  DevicePortLink,
   DeviceRefresh,
   DeviceReleases,
   DeviceRemove,
   DeviceRename,
   DeviceRequest,
+  DeviceSerialMessage,
+  DeviceSerialRead,
+  DeviceSerialReset,
+  DeviceSerialSend,
   DevicesView,
+  DeviceUsbIdentify,
   FirmwareRelease,
   ProtocolCard,
   ProtocolCardList,
+  SerialLine,
 } from "./devices.ts";
 import { EngineeringSettings, EngineeringView } from "./engineering.ts";
 import { RunFailure } from "./failures.ts";
@@ -209,7 +216,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 69;
+export const PROTOCOL_VERSION = 70;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1089,6 +1096,11 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceCommand,
   DeviceChat,
   DeviceHomeOpen,
+  DevicePortLink,
+  DeviceUsbIdentify,
+  DeviceSerialSend,
+  DeviceSerialReset,
+  DeviceSerialRead,
   DeviceRefresh,
   DeviceRequest,
   DeviceCamera,
@@ -1248,6 +1260,8 @@ export const AckMessage = z.object({
   boxSnapshots: z.array(BoxSnapshot).optional(),
   /** Set by `protocol_card_list`: the device's protocol cards, newest first. */
   protocolCards: z.array(ProtocolCard).optional(),
+  /** Set by `device_serial_read`: the last lines of the device's serial port, oldest first. */
+  serialLines: z.array(SerialLine).optional(),
   /** Set by `device_camera`: the photo. */
   photo: DevicePhoto.optional(),
   /** Set by `device_releases`: signed images that fit the device. */
@@ -1578,6 +1592,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   LedgerReportMessage,
   CallEventMessage,
   DeviceEventMessage,
+  DeviceSerialMessage,
   LayoutTemplateMessage,
   AgentProfilesMessage,
   AgentStreamMessage,

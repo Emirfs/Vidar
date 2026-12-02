@@ -29,6 +29,16 @@ export const hello = { type: "hello", protocolVersion: PROTOCOL_VERSION, client:
  * `dir/claude` and `dir/omp`. `vidarEngine` adds Vidar's own engine on the fake model, asking the
  * service for each run's extras like `main.ts` does.
  */
+/** A computer with no serial ports and no esptool. */
+export const noSerialPorts: NonNullable<ServiceOptions["serialSystem"]> = {
+  list: async () => [],
+  open: () => {
+    throw new Error("No serial ports in tests.");
+  },
+  esptool: async () => undefined,
+  run: async () => -1,
+};
+
 export function startTestService(
   db: ServiceDatabase,
   dir: string,
@@ -41,6 +51,7 @@ export function startTestService(
     /** Where the fake engines record every start, resumes included. */
     starts?: RunStart[];
     vidarEngine?: boolean;
+    serialSystem?: ServiceOptions["serialSystem"];
   } = {},
 ): { service: RunningService; ledger: Ledger } {
   const accounts = fakeLlm(model);
@@ -68,6 +79,8 @@ export function startTestService(
     dataDir: join(dir, "data"),
     ...(options.telegram ? { telegram: options.telegram } : {}),
     ...(options.whatsapp ? { whatsapp: options.whatsapp } : {}),
+    // No real serial port is listed or opened in a test.
+    serialSystem: options.serialSystem ?? noSerialPorts,
     // No real cloudflared or Tailscale is looked for or run in a test.
     remote: options.remote ?? { tunnels: { cloudflared: null, tailscale: null } },
     ...(options.machines ? { machines: options.machines } : {}),

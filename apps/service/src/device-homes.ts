@@ -262,6 +262,70 @@ export class DeviceHomes {
     return target;
   }
 
+  // What the home keeps about the board beyond its files: `.vidar/device.json` (ADR 0035 phases 3 and 5).
+
+  #meta(deviceId: string): Record<string, unknown> {
+    const folder = this.pathOf(deviceId);
+    if (!folder) return {};
+    try {
+      return JSON.parse(readFileSync(join(folder, ".vidar", "device.json"), "utf8")) as Record<
+        string,
+        unknown
+      >;
+    } catch {
+      return { id: deviceId };
+    }
+  }
+
+  #setMeta(deviceId: string, change: Record<string, unknown>): void {
+    const folder = this.#require(deviceId);
+    const next: Record<string, unknown> = { ...this.#meta(deviceId), ...change, id: deviceId };
+    for (const [key, value] of Object.entries(next))
+      if (value === undefined || value === null) delete next[key];
+    mkdirSync(join(folder, ".vidar"), { recursive: true });
+    writeFileSync(join(folder, ".vidar", "device.json"), `${JSON.stringify(next, null, 2)}\n`);
+  }
+
+  /** The serial port the board is on (`COM8`), as the owner or identify linked it. */
+  usbPort(deviceId: string): string | undefined {
+    const port = this.#meta(deviceId).usbPort;
+    return typeof port === "string" && port ? port : undefined;
+  }
+
+  setUsbPort(deviceId: string, port: string | undefined): void {
+    this.#setMeta(deviceId, { usbPort: port ?? null });
+  }
+
+  /** The board's camera feeds: a name and a stream or snapshot address each (phase 5). */
+  cameras(deviceId: string): { name: string; url: string }[] {
+    const cameras = this.#meta(deviceId).cameras;
+    if (!Array.isArray(cameras)) return [];
+    return cameras.flatMap((camera) => {
+      const { name, url } = (camera ?? {}) as { name?: unknown; url?: unknown };
+      return typeof name === "string" && typeof url === "string" ? [{ name, url }] : [];
+    });
+  }
+
+  setCameras(deviceId: string, cameras: { name: string; url: string }[]): void {
+    this.#setMeta(deviceId, { cameras: cameras.length > 0 ? cameras : null });
+  }
+
+  /** Appends lines the board printed (`<`), sent to it (`>`) or Vidar noted (`#`) to today's `serial/<day>.log`. */
+  serial(deviceId: string, lines: { at: string; text: string; kind: "rx" | "tx" | "note" }[]): void {
+    const folder = this.pathOf(deviceId);
+    if (!folder || lines.length === 0) return;
+    const mark = { rx: "<", tx: ">", note: "#" } as const;
+    const byDay = new Map<string, string[]>();
+    for (const line of lines) {
+      const at = new Date(line.at);
+      const ms = String(at.getMilliseconds()).padStart(3, "0");
+      const day = dayOf(at);
+      byDay.set(day, [...(byDay.get(day) ?? []), `${timeOf(at)}.${ms} ${mark[line.kind]} ${line.text}`]);
+    }
+    for (const [day, texts] of byDay)
+      appendFileSync(join(folder, "serial", `${day}.log`), `${texts.join("\n")}\n`);
+  }
+
   /** Where the board's camera photos go. */
   cameraFolder(deviceId: string): string | undefined {
     const folder = this.pathOf(deviceId);

@@ -90,12 +90,35 @@ export interface DeviceAccess {
    * where; resolves with where it went.
    */
   writeSheet?(deviceId: string, path: string, sheets: DeviceSheet[]): string;
+  /** Boards on USB of the service computer (ADR 0035 phase 3). */
+  usb?: DeviceUsbAccess;
   /** Marks the device agent's goal done with its summary; false when it has no goal in progress. */
   finishGoal?(deviceId: string, summary: string): boolean;
   /** Holds the goal's next step for `minutes` (the agent waits for something); false without a goal. */
   waitGoal?(deviceId: string, minutes: number, reason: string): boolean;
   /** The device whose own agent this session is: the device tools mean it when they name none. */
   home?: string;
+}
+
+/** The serial ports of the service computer and the boards on them (ADR 0035 phase 3). */
+export interface DeviceUsbAccess {
+  ports(): {
+    port: string;
+    description?: string;
+    vid?: string;
+    pid?: string;
+    esp: boolean;
+    deviceId?: string;
+    open: boolean;
+  }[];
+  link(deviceId: string, port: string | undefined): void;
+  read(deviceId: string, lines: number, filter?: string): { at: string; text: string; kind: string }[];
+  send(deviceId: string, text: string): void;
+  reset(deviceId: string): void;
+  identify(): Promise<{ deviceId: string; port: string }[]>;
+  flash(deviceId: string, image: string, offset: string): Promise<string>;
+  /** How esptool runs here; undefined when it is not installed. */
+  esptool(): string | undefined;
 }
 
 /** One sheet of a workbook `device_sheet` writes: its name and rows (the first row is the bold header). */
@@ -810,7 +833,181 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     },
   };
 
-  return [list, add, status, command, display, wifi, arm, camera, firmware, notes, card, sheet, goal];
+  const serial: HarnessTool = {
+    definition: {
+      name: "device_serial",
+      description:
+        "The board's USB serial port on the computer Vidar runs on. op ports lists the computer's serial ports (ESP ones marked, with the device linked to each); link ties the device to a port (port omitted: unlinks); identify finds the board on each unlinked ESP port by resetting it and watching which device comes online (boards reboot, takes up to a minute per port); read returns the last lines the board printed (lines, default 200; filter: text to look for); send writes a line to it; reset reboots it through the port. Vidar keeps every line in the device home's serial/ folder.",
+      parameters: {
+        type: "object",
+        properties: {
+          device: deviceParameter,
+          op: { type: "string", enum: ["ports", "link", "identify", "read", "send", "reset"] },
+          port: { type: "string", description: "link: COM8, /dev/ttyACM0…" },
+          lines: { type: "integer", description: "read: how many of the last lines." },
+          filter: { type: "string", description: "read: only lines containing this." },
+          text: { type: "string", description: "send: the line (a newline is added)." },
+        },
+        required: ["op"],
+        additionalProperties: false,
+      },
+    },
+    tier: "read",
+    async prepare(args) {
+      const usb = access.usb;
+      if (!usb) throw new ToolError("This session has no serial ports.");
+      const op = stringArg(args, "op");
+      if (op === "ports")
+        return {
+          summary: "serial ports",
+          run: async () => {
+            const ports = usb.ports();
+            const esptool = usb.esptool();
+            return {
+              ok: true,
+              output: JSON.stringify(
+                { ports, esptool: esptool ?? "not installed (device_flash needs it)" },
+                null,
+                1,
+              ),
+            };
+          },
+        };
+      if (op === "identify")
+        return {
+          summary: "identify the boards on USB (they reboot)",
+          tier: "exec",
+          run: async () => {
+            try {
+              const found = await usb.identify();
+              return {
+                ok: true,
+                output:
+                  found.length > 0
+                    ? `Linked: ${found.map((f) => `${f.deviceId} on ${f.port}`).join(", ")}.`
+                    : "No board came online after its reset; link the ports by hand (op link).",
+              };
+            } catch (error) {
+              throw new ToolError(error instanceof Error ? error.message : String(error));
+            }
+          },
+        };
+      const device = resolve(access, args);
+      const guard = async (run: () => string | Promise<string>) => {
+        try {
+          return { ok: true, output: await run() };
+        } catch (error) {
+          throw new ToolError(error instanceof Error ? error.message : String(error));
+        }
+      };
+      switch (op) {
+        case "link": {
+          const port = optionalString(args, "port")?.trim() || undefined;
+          return {
+            summary: `${named(device)}: ${port ? `link to ${port}` : "unlink its serial port"}`,
+            run: () =>
+              guard(() => {
+                usb.link(device.id, port);
+                return port ? `${named(device)} is linked to ${port}; Vidar reads it now.` : "Unlinked.";
+              }),
+          };
+        }
+        case "read": {
+          const count = typeof args.lines === "number" && args.lines > 0 ? Math.min(args.lines, 1000) : 200;
+          const filter = optionalString(args, "filter");
+          return {
+            summary: `${named(device)}: last ${count} serial lines${filter ? ` with "${filter}"` : ""}`,
+            run: () =>
+              guard(() => {
+                const lines = usb.read(device.id, count, filter);
+                if (lines.length === 0)
+                  return "Nothing printed yet (or no port is linked: op link or identify).";
+                const mark = { rx: "<", tx: ">", note: "#" } as Record<string, string>;
+                return lines.map((l) => `${l.at.slice(11, 23)} ${mark[l.kind] ?? "?"} ${l.text}`).join("\n");
+              }),
+          };
+        }
+        case "send": {
+          const text = stringArg(args, "text");
+          return {
+            summary: `${named(device)}: send "${text.slice(0, 80)}" over serial`,
+            tier: "exec",
+            run: () =>
+              guard(() => {
+                usb.send(device.id, text);
+                return "Sent. Read the answer with op read in a moment.";
+              }),
+          };
+        }
+        case "reset":
+          return {
+            summary: `${named(device)}: reset through its serial port`,
+            tier: "exec",
+            run: () =>
+              guard(() => {
+                usb.reset(device.id);
+                return "Reset. Its boot output comes in op read.";
+              }),
+          };
+        default:
+          throw new ToolError("op is ports, link, identify, read, send or reset.");
+      }
+    },
+  };
+
+  const flash: HarnessTool = {
+    definition: {
+      name: "device_flash",
+      description:
+        "Writes an image to the board over USB with esptool (write_flash), from the computer Vidar runs on: the board must be linked to its serial port (device_serial). offset is hex: 0x10000 for an ESP-IDF app image, 0x0 for a merged image (bootloader, partitions and app). The monitor pauses meanwhile; progress shows in the serial stream, and a copy of the image goes to the device home's firmware/. Needs esptool on the computer (device_serial op ports says).",
+      parameters: {
+        type: "object",
+        properties: {
+          device: deviceParameter,
+          image: { type: "string", description: "Path of the .bin on the service computer." },
+          offset: { type: "string", description: "Hex flash address, e.g. 0x10000 or 0x0." },
+        },
+        required: ["image", "offset"],
+        additionalProperties: false,
+      },
+    },
+    tier: "exec",
+    async prepare(args) {
+      const usb = access.usb;
+      if (!usb) throw new ToolError("This session has no serial ports.");
+      const device = resolve(access, args);
+      const image = stringArg(args, "image").trim();
+      const offset = stringArg(args, "offset").trim();
+      return {
+        summary: `${named(device)}: flash ${image} at ${offset} over USB`,
+        run: async () => {
+          try {
+            return { ok: true, output: `Flashed.\n${await usb.flash(device.id, image, offset)}` };
+          } catch (error) {
+            throw new ToolError(error instanceof Error ? error.message : String(error));
+          }
+        },
+      };
+    },
+  };
+
+  return [
+    list,
+    add,
+    status,
+    command,
+    display,
+    wifi,
+    arm,
+    camera,
+    firmware,
+    notes,
+    card,
+    sheet,
+    serial,
+    flash,
+    goal,
+  ];
 }
 
 /** What the system prompt says once devices are offered. */
