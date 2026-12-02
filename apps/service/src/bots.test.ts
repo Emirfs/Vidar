@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunEvent, RunStatus, Task, TaskView } from "@vidar/protocol";
-import { BotManager } from "./bots.ts";
+import { BotManager, LESSONS_IN_PROMPT } from "./bots.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { NewInboxItem } from "./inbox.ts";
 
@@ -310,4 +310,24 @@ test("removing a bot lets its cards and its team go", () => {
   expect(bots.view(tech).leadId).toBeUndefined();
   expect(tasks.get(task.id)?.botId).toBeUndefined();
   expect(db.listBots()).toHaveLength(4);
+});
+
+test("a bot's prompt keeps the newest lessons; every lesson stays in LESSONS.md (ADR 0035)", () => {
+  const id = bots.create({
+    name: "Lessons",
+    handle: "lessons",
+    role: "technician",
+    job: "x",
+    instructions: "",
+    model: "fake/echo-1",
+  });
+  for (let n = 1; n <= LESSONS_IN_PROMPT + 5; n++) bots.learn(id, `Lesson number ${n}.`);
+  const context = bots.context(id);
+  // Lessons learned in one millisecond have no fixed order, so count them.
+  expect(context.match(/^- Lesson number \d+\.$/gm)).toHaveLength(LESSONS_IN_PROMPT);
+  expect(context).toContain("…and 5 older lessons in LESSONS.md");
+  const workspace = bots.view(id).workspace;
+  const file = readFileSync(join(workspace, "LESSONS.md"), "utf8");
+  expect(file).toContain("Lesson number 1.");
+  expect(file).toContain(`Lesson number ${LESSONS_IN_PROMPT + 5}.`);
 });

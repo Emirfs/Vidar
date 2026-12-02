@@ -59,6 +59,13 @@ const DEVICE_CHECK_TEXT =
   "Check the board: read its status, compare with your notebook, and act if something needs it. Say nothing new if all is well.";
 /** Board events that only say it is alive: they wake nobody. */
 const QUIET_EVENTS = new Set(["heartbeat"]);
+/** Board events this close together wake a device bot once (ADR 0035): a reboot sends several at once. */
+export const EVENT_GATHER_MS = 5_000;
+/** What one event keeps of its data in the wake. */
+const EVENT_CHARS = 600;
+/** The newest lessons and the most used recipes a bot's prompt keeps; the rest wait in its folder. */
+export const LESSONS_IN_PROMPT = 25;
+export const RECIPES_IN_PROMPT = 15;
 /** A card description keeps at most this much; the oldest notes go first. */
 const DESCRIPTION_CHARS = 20_000;
 const ROLE_LABEL: Record<BotRole, string> = {
@@ -110,15 +117,24 @@ export interface BotDeps {
     setChat(deviceId: string, chatId: string): void;
   };
   quotaOf(chatId: string): PlanQuota | undefined;
+  /**
+   * Right before a wake goes out, the bot idle: may clear its conversation and give what the wake brings
+   * instead (`AgentWaker` `prepare`). Device bots start from their home folder this way (ADR 0035).
+   */
+  prepareWake?(botId: string, chatId: string): string | undefined;
   changed(): void;
   now?: () => number;
   goalStepMs?: number;
+  /** How long board events gather before they wake a device bot (`EVENT_GATHER_MS`). */
+  eventGatherMs?: number;
 }
 
 export class BotManager {
   readonly #rows = new Map<string, BotRow>();
   readonly #skills = new Map<string, { name: string; description: string }[]>();
   readonly #waker: AgentWaker;
+  /** Board events gathered per device bot before they wake it once. */
+  readonly #events = new Map<string, { lines: string[]; timer: ReturnType<typeof setTimeout> }>();
   readonly #now: () => number;
   /** The field (phase 2): open incidents a bot holds, and a picture of the field for every bot's prompt. */
   field?: { assigned(botId: string): Incident[]; context(): string };
@@ -156,6 +172,8 @@ export class BotManager {
       slow: SLOW_TRIGGERS,
       goalReminder: (goal) =>
         `\n\nYour goal, until it is done: ${goal}\nWhen it is done (or cannot be done), call bot_goal with a summary; until then you go on after each turn.`,
+      // A device bot starts most wakes from its home folder instead of its long conversation (ADR 0035).
+      ...(deps.prepareWake ? { prepare: deps.prepareWake } : {}),
       changed: deps.changed,
       ...(deps.now ? { now: deps.now } : {}),
       ...(deps.goalStepMs !== undefined ? { goalStepMs: deps.goalStepMs } : {}),
@@ -175,6 +193,8 @@ export class BotManager {
 
   stop(): void {
     this.#waker.stop();
+    for (const { timer } of this.#events.values()) clearTimeout(timer);
+    this.#events.clear();
   }
 
   // Lookup.
@@ -403,7 +423,21 @@ export class BotManager {
     if (QUIET_EVENTS.has(name)) return;
     const bot = this.botOfDevice(deviceId);
     if (!bot?.enabled) return;
-    void this.#waker.wake(bot.id, "event", `${name}: ${JSON.stringify(data)}`);
+    const json = JSON.stringify(data) ?? "";
+    const line = `${name}: ${json.length > EVENT_CHARS ? `${json.slice(0, EVENT_CHARS)}…` : json}`;
+    const gathering = this.#events.get(bot.id);
+    if (gathering) {
+      gathering.lines.push(line);
+      return;
+    }
+    const lines = [line];
+    this.#events.set(bot.id, {
+      lines,
+      timer: setTimeout(() => {
+        this.#events.delete(bot.id);
+        void this.#waker.wake(bot.id, "event", lines.join("\n"));
+      }, this.deps.eventGatherMs ?? EVENT_GATHER_MS),
+    });
   }
 
   /**
@@ -736,6 +770,24 @@ export class BotManager {
     return dir;
   }
 
+  /** Every lesson of the bot in `LESSONS.md` in its folder, oldest first; a failed write is only logged. */
+  #writeLessons(bot: Bot, lessons: BotLesson[]): void {
+    const text = [
+      `# Lessons of ${bot.name}`,
+      "",
+      "What the user taught this bot, oldest first. Vidar rewrites this file; the bot's prompt keeps the newest.",
+      "",
+      ...lessons.map((lesson) => `- ${lesson.at.slice(0, 10)}: ${lesson.text}`),
+      "",
+    ].join("\n");
+    try {
+      const file = join(bot.workspace, "LESSONS.md");
+      if (!existsSync(file) || readFileSync(file, "utf8") !== text) writeFileSync(file, text);
+    } catch (error) {
+      console.error(`Writing the lessons of @${bot.handle} failed:`, error);
+    }
+  }
+
   #loadSkills(bot: Bot): void {
     const dir = this.#skillsDir(bot);
     const found: { name: string; description: string }[] = [];
@@ -820,8 +872,14 @@ export class BotManager {
     const { bot } = this.#require(botId);
     const lead = bot.leadId ? this.#rows.get(bot.leadId)?.bot : undefined;
     const team = [...this.#rows.values()].map((r) => r.bot).filter((b) => b.leadId === bot.id);
-    const lessons = this.deps.db.listBotLessons(bot.id);
-    const skills = this.#skillViews(bot.id);
+    // The prompt keeps the newest lessons and the most used recipes; every lesson stays in LESSONS.md.
+    const allLessons = this.deps.db.listBotLessons(bot.id);
+    const lessons = allLessons.slice(-LESSONS_IN_PROMPT);
+    const olderLessons = allLessons.length - lessons.length;
+    if (olderLessons > 0) this.#writeLessons(bot, allLessons);
+    const allSkills = this.#skillViews(bot.id);
+    const skills = [...allSkills].sort((a, b) => b.uses - a.uses).slice(0, RECIPES_IN_PROMPT);
+    const moreSkills = allSkills.length - skills.length;
     const cards = this.cards(bot.id);
     return [
       `You are ${bot.name} (@${bot.handle}), the user's ${ROLE_LABEL[bot.role]} bot. You work in ${bot.workspace}.`,
@@ -852,7 +910,16 @@ export class BotManager {
           ]
         : []),
       ...(lessons.length > 0
-        ? ["", "What the user taught you (follow these):", ...lessons.map((l) => `- ${l.text}`)]
+        ? [
+            "",
+            "What the user taught you (follow these):",
+            ...lessons.map((l) => `- ${l.text}`),
+            ...(olderLessons > 0
+              ? [
+                  `- …and ${olderLessons} older lessons in LESSONS.md in your folder: read it when one may apply.`,
+                ]
+              : []),
+          ]
         : []),
       ...(skills.length > 0
         ? [
@@ -861,6 +928,11 @@ export class BotManager {
             ...skills.map(
               (s) => `- ${s.name}: ${s.description} (used ${s.uses} times, worked ${s.successes})`,
             ),
+            ...(moreSkills > 0
+              ? [
+                  `- …and ${moreSkills} more in .vidar/skills in your folder; the skill tool loads one by name.`,
+                ]
+              : []),
           ]
         : []),
       "",
