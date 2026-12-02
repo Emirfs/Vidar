@@ -232,7 +232,7 @@ function AppSection({ github }: { github: GithubView }) {
       ) : (
         <ul className="account-list">
           {github.installations.map((installation) => (
-            <li key={installation.id} className="account-row">
+            <li key={installation.id} className="account-row github-installation">
               <div className="account-text">
                 <span className="account-label">{installation.account}</span>
                 <span className="muted">

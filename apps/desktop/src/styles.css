@@ -642,6 +642,8 @@ h1 {
   border-radius: var(--radius-control);
   cursor: pointer;
   font-weight: 500;
+  /* A link drawn as a button (an address to open) reads as a button, not as underlined text. */
+  text-decoration: none;
   transition:
     transform 80ms var(--ease),
     opacity 120ms var(--ease),
@@ -1492,6 +1494,11 @@ h1 {
 
 .account-row + .account-row {
   border-top: 1px solid var(--rule);
+}
+
+/* An installation of Vidar's GitHub App: the account over its repositories, the whole row wide. */
+.account-row.github-installation {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .account-order {
