@@ -45,6 +45,8 @@ import { RequestError } from "./runs.ts";
 export const SAMPLE_EVERY_MS = 15 * 60_000;
 /** Resolved incidents stay in the view this long. */
 const RESOLVED_SHOWN_MS = 7 * 24 * 60 * 60_000;
+/** How many open incidents and maintenance windows a bot's prompt names. */
+export const CONTEXT_ITEMS = 12;
 const SEVERITY_RANK: Record<IncidentSeverity, number> = { info: 0, warning: 1, critical: 2 };
 /** Rules whose incidents are told apart by their title too (manual ones, and the infrastructure checks: two brokers down are two problems). */
 const INFRA_TITLED: ReadonlySet<string> = new Set<string>([...INFRA_RULES, "ci_failed", "stock_low"]);
@@ -529,12 +531,19 @@ export class FieldManager {
   context(): string {
     const open = this.deps.db.listIncidents(this.#iso()).filter((i) => i.status !== "resolved");
     const windows = this.maintenance();
+    // A bot's prompt names at most this many of each (ADR 0035); the incident and maintenance tools list all.
+    const shown = open.slice(0, CONTEXT_ITEMS);
+    const more = (all: number, listed: number, tool: string) =>
+      all > listed ? ` …and ${all - listed} more (the ${tool} tool lists them)` : "";
     return [
       open.length > 0
-        ? `Open incidents: ${open.map((i) => `${i.id} "${i.title}" (${i.severity}, ${i.status}${i.botId ? `, ${this.deps.bots.list().find((b) => b.id === i.botId)?.handle ?? "a bot"}` : ""})`).join("; ")}.`
+        ? `Open incidents: ${shown.map((i) => `${i.id} "${i.title}" (${i.severity}, ${i.status}${i.botId ? `, ${this.deps.bots.list().find((b) => b.id === i.botId)?.handle ?? "a bot"}` : ""})`).join("; ")}${more(open.length, shown.length, "incident")}.`
         : "No open incidents.",
       windows.length > 0
-        ? `In maintenance now (leave alone): ${windows.map((m) => `${m.title} until ${m.until}${m.reason ? ` (${m.reason})` : ""}`).join("; ")}.`
+        ? `In maintenance now (leave alone): ${windows
+            .slice(0, CONTEXT_ITEMS)
+            .map((m) => `${m.title} until ${m.until}${m.reason ? ` (${m.reason})` : ""}`)
+            .join("; ")}${more(windows.length, Math.min(windows.length, CONTEXT_ITEMS), "maintenance")}.`
         : "Nothing is in maintenance.",
     ].join("\n");
   }
