@@ -67,7 +67,7 @@ import { NotebookPage } from "./NotebookPage.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { OperationsPage } from "./OperationsPage.tsx";
 import { Overview } from "./Overview.tsx";
-import { IntroButton, PageIntro } from "./PageIntro.tsx";
+import { IntroButton, PageIntro, PlaceTabs } from "./PageIntro.tsx";
 import { PaneError } from "./PaneError.tsx";
 import { PartsPage } from "./PartsPage.tsx";
 import { PreviewButton } from "./PreviewPane.tsx";
@@ -697,8 +697,9 @@ function Pane({
         </div>
       </header>
       <div className="pane-body">
-        <PageIntro page={leaf.view.page} />
         <NavContext.Provider value={actions.navFor(tab, leaf)}>
+          <PlaceTabs page={leaf.view.page} />
+          <PageIntro page={leaf.view.page} />
           {/* A view that fails shows its error here; the rest of the window keeps working. */}
           <PaneError key={viewKey}>
             <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />

@@ -16,6 +16,20 @@ export interface Place {
   about: string;
 }
 
+/**
+ * Pages that are one place in the sidebar: the sidebar opens the first, and each page of the family shows
+ * the others as tabs above it (`PlaceTabs`), so related views do not each need a sidebar item of their own.
+ */
+export const PLACE_FAMILIES: readonly (readonly PaneView["page"][])[] = [
+  ["designs", "parts"],
+  ["bots", "agents"],
+  ["operations", "field"],
+];
+
+/** The family a page belongs to, if any. */
+export const familyOf = (page: PaneView["page"]): readonly PaneView["page"][] | undefined =>
+  PLACE_FAMILIES.find((family) => family.includes(page));
+
 export const PLACES: Partial<Record<PaneView["page"], Place>> = {
   inbox: {
     label: msg("Inbox"),

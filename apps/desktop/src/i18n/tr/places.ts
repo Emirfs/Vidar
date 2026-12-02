@@ -8,6 +8,7 @@ export const PLACES: Readonly<Record<string, string>> = {
   "Got it": "Anladım",
   "What is this page for?": "Bu sayfa ne işe yarar?",
   "Hide the page's intro": "Sayfa tanıtımını gizle",
+  "Pages of this place": "Bu bölümün sayfaları",
 
   "Drop to give the files to the agent; CAD files become designs":
     "Dosyaları ajana vermek için bırakın; CAD dosyaları tasarım olur",

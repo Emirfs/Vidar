@@ -8,7 +8,8 @@ import { useSyncExternalStore } from "react";
 import { t } from "./i18n.tsx";
 import { InfoIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
-import { PLACES } from "./places.ts";
+import { useNav } from "./nav.tsx";
+import { familyOf, PLACES } from "./places.ts";
 
 const KEY = "vidar.intros.folded";
 const listeners = new Set<() => void>();
@@ -75,5 +76,35 @@ export function IntroButton({ page }: { page: PaneView["page"] }) {
     >
       <InfoIcon />
     </IconButton>
+  );
+}
+
+/**
+ * Above a page that shares its sidebar item with others (`PLACE_FAMILIES`): the family's pages as tabs, so
+ * the parts library sits next to the designs, the agent map next to the bots, the field records next to
+ * the operations overview.
+ */
+export function PlaceTabs({ page }: { page: PaneView["page"] }) {
+  const { go } = useNav();
+  const family = familyOf(page);
+  if (!family) return null;
+  return (
+    <nav className="place-tabs" aria-label={t("Pages of this place")}>
+      {family.map((sibling) => {
+        const place = PLACES[sibling];
+        return (
+          <button
+            key={sibling}
+            type="button"
+            className="place-tab"
+            aria-current={sibling === page ? "page" : undefined}
+            title={place ? t(place.hint) : undefined}
+            onClick={() => go({ page: sibling } as PaneView)}
+          >
+            {place ? t(place.label) : sibling}
+          </button>
+        );
+      })}
+    </nav>
   );
 }
