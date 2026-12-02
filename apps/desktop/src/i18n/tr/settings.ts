@@ -55,8 +55,11 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Accent colour": "Vurgu rengi",
   "Text font": "Yazı tipi",
   "Code font": "Kod yazı tipi",
-  "The quick brown fox reads {sample} at {percent}%.":
-    "Hızlı kahverengi tilki {sample} metnini %{percent} boyutta okur.",
+  "Preview at {percent}%": "Önizleme, %{percent}",
+  "Why does the build fail?": "Derleme neden başarısız oluyor?",
+  "Let me look at the last build.": "Son derlemeye bakayım.",
+  "An import points to a file that was renamed. The fix is one line:":
+    "Bir import, adı değişmiş bir dosyayı gösteriyor. Düzeltme tek satır:",
   Shortcuts: "Kısayollar",
   "Change replaces all of a command's keys; Esc cancels. Go to tab 1–9 (Alt or Ctrl with a digit) stays fixed.":
     "Değiştir, bir komutun tüm tuşlarının yerine geçer; Esc iptal eder. 1–9. sekmeye git (Alt veya Ctrl ile bir rakam) sabit kalır.",

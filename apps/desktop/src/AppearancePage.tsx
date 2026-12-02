@@ -9,6 +9,7 @@ import {
 } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { LANGUAGE_NAMES, msg, t } from "./i18n.tsx";
+import { TerminalIcon } from "./icons.tsx";
 import { IS_MAC, Keys } from "./keys.tsx";
 import { combosFor, SHORTCUTS, type ShortcutId, shortcutCapture, takenBy } from "./shortcuts.ts";
 import { useStore } from "./store.tsx";
@@ -77,6 +78,50 @@ function comboOf(event: KeyboardEvent): string | undefined {
     ...(event.shiftKey ? ["shift"] : []),
     key,
   ].join("+");
+}
+
+const PREVIEW_CODE = `// App.tsx
+import { Sidebar } from "./Sidebar.tsx";`;
+
+/**
+ * A few lines of a conversation drawn with the app's own classes (the user's bubble, the agent's narration,
+ * a tool row, the answer with code), so every choice above shows here the moment it is made.
+ */
+function AppearancePreview({ percent }: { percent: number }) {
+  return (
+    <figure className="appearance-preview">
+      <figcaption>{t("Preview at {percent}%", { percent })}</figcaption>
+      <ol className="chat-thread" inert>
+        <li className="chat-msg chat-msg-user">
+          <div className="chat-bubble">{t("Why does the build fail?")}</div>
+        </li>
+        <li className="chat-msg chat-msg-assistant">
+          <div className="markdown">
+            <p>{t("Let me look at the last build.")}</p>
+          </div>
+        </li>
+        <li className="chat-event">
+          <details className="tool" data-kind="shell" data-state="done">
+            <summary>
+              <span className="tool-icon" aria-hidden="true">
+                <TerminalIcon />
+              </span>
+              <span className="tool-name">Bash</span>
+              <code className="tool-input">bun run build</code>
+            </summary>
+          </details>
+        </li>
+        <li className="chat-msg chat-msg-assistant">
+          <div className="markdown">
+            <p>{t("An import points to a file that was renamed. The fix is one line:")}</p>
+            <pre>
+              <code>{PREVIEW_CODE}</code>
+            </pre>
+          </div>
+        </li>
+      </ol>
+    </figure>
+  );
 }
 
 export function AppearancePage() {
@@ -256,12 +301,7 @@ export function AppearancePage() {
           </select>
         </label>
       </div>
-      <p className="appearance-sample">
-        {t("The quick brown fox reads {sample} at {percent}%.", {
-          sample: "run_start",
-          percent: Math.round(preferences.textScale * 100),
-        })}
-      </p>
+      <AppearancePreview percent={Math.round(preferences.textScale * 100)} />
 
       <h3 className="panel-subtitle">{t("Shortcuts")}</h3>
       <p className="muted">

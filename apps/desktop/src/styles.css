@@ -5250,11 +5250,26 @@ h1 {
 [data-accent-swatch="graphite"] .accent-swatch {
   background: #475569;
 }
-.appearance-sample {
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  border-left: 3px solid var(--signal);
+/* The appearance preview (AppearancePage.tsx): a slice of a conversation on an inset well. */
+.appearance-preview {
+  margin: 4px 0 8px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--glass-line);
+  border-radius: 12px;
+  background: var(--ground);
+}
+
+.appearance-preview figcaption {
+  padding: 8px 14px 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.appearance-preview .chat-thread {
+  max-width: none;
+  margin: 0;
+  padding: 10px 14px 14px;
 }
 /* Native range, radio and checkbox controls take the chosen accent too. */
 :root {
@@ -13691,4 +13706,69 @@ select option {
     height: 28px;
     padding: 0 10px 0 8px;
   }
+}
+
+/* ==========================================================================================================
+ * Density › Compact, made real: the layers above set their sizes in pixels, so the spacing tokens it used
+ * to change reached almost nothing. Here it tightens what fills the screen: sidebar rows, the pane head,
+ * the thread's gaps and lines, the agent's work log, pages, cards, buttons and settings rows. Layered last.
+ * ======================================================================================================== */
+:root[data-density="compact"] {
+  --thread-gap: 18px;
+  --read-line: 1.55;
+}
+
+:root[data-density="compact"] .sidebar-places .nav-item,
+:root[data-density="compact"] .settings-item {
+  height: 26px;
+}
+
+:root[data-density="compact"] .chat-item-main {
+  min-height: 0;
+  padding: 4px 8px;
+}
+
+:root[data-density="compact"] .new-button {
+  min-height: 30px;
+}
+
+:root[data-density="compact"] .pane-head {
+  height: 36px;
+}
+
+:root[data-density="compact"] .chat-thread {
+  padding: 12px 20px 22px;
+}
+
+:root[data-density="compact"] .chat-thread .markdown p {
+  margin-bottom: 0.6em;
+}
+
+:root[data-density="compact"] .chat-thread .tool summary,
+:root[data-density="compact"] .chat-thread .thread-thinking summary {
+  min-height: 22px;
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+
+:root[data-density="compact"] .chat-msg-user .chat-bubble {
+  padding: 6px 12px;
+}
+
+:root[data-density="compact"] .pane-page {
+  padding: 16px 20px 28px;
+}
+
+:root[data-density="compact"] .pane-page .panel,
+:root[data-density="compact"] .pane .panel {
+  padding: 12px 14px;
+}
+
+:root[data-density="compact"] .button {
+  height: 28px;
+  padding: 0 10px;
+}
+
+:root[data-density="compact"] .chat-composer {
+  padding: 7px 8px 6px 12px;
 }
