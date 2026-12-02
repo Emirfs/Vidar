@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AccountView, RunEvent, RunStatus } from "@vidar/protocol";
+import { type AccountView, OWNER_USER_ID, type RunEvent, type RunStatus } from "@vidar/protocol";
 import { BotManager } from "./bots.ts";
-import { openDatabase, type ServiceDatabase } from "./db.ts";
-import { DeviceAgents } from "./device-agents.ts";
+import { type ChatMessageRow, openDatabase, type ServiceDatabase } from "./db.ts";
+import { DeviceAgents, OWNER_TALK_MS } from "./device-agents.ts";
 import { DeviceHomes } from "./device-homes.ts";
 
 type Quota = NonNullable<AccountView["quota"]>;
@@ -16,7 +16,14 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
  * device's bot (ADR 0032), so this is a `BotManager` behind `DeviceAgents`, as in the service.
  */
 async function setup(
-  options: { quota?: Quota; before?: (db: ServiceDatabase) => void; homes?: DeviceHomes } = {},
+  options: {
+    quota?: Quota;
+    before?: (db: ServiceDatabase) => void;
+    homes?: DeviceHomes;
+    clearChat?: (chatId: string) => void;
+    eventGatherMs?: number;
+    now?: () => number;
+  } = {},
 ) {
   const db = openDatabase(":memory:");
   options.before?.(db);
@@ -54,6 +61,7 @@ async function setup(
     quotaOf: () => quota,
     changed: () => {},
     goalStepMs: 5,
+    eventGatherMs: options.eventGatherMs ?? 0,
   });
   bots.start();
   const agents = new DeviceAgents({
@@ -64,6 +72,8 @@ async function setup(
     },
     bots,
     ...(options.homes ? { homes: options.homes } : {}),
+    ...(options.clearChat ? { clearChat: options.clearChat } : {}),
+    ...(options.now ? { now: options.now } : {}),
     modelFor: async () => ({ model: "fake/one" }),
     changed: () => {},
   });
@@ -328,5 +338,90 @@ test("a device's notebook, cards, memory and bot live in its home folder (ADR 00
 
   const context = agents.context("fa-1");
   expect(context).toContain(`Your home folder is ${home}.`);
-  expect(context).toContain("MEMORY.md now:");
+  expect(context).toContain("Rewrite MEMORY.md before your turn ends");
+});
+
+/** Stores a chat message in `c1` as the chat manager would. */
+function store(db: ServiceDatabase, seq: number, at: string, message: Partial<ChatMessageRow>): void {
+  db.appendChatMessage("c1", { seq, at, role: "user", text: "", ...message } as ChatMessageRow);
+}
+
+async function homeSetup(now: number) {
+  const root = mkdtempSync(join(tmpdir(), "vidar-wake-homes-"));
+  const cleared: string[] = [];
+  const t = await setup({
+    homes: new DeviceHomes({ root }),
+    clearChat: (chatId) => cleared.push(chatId),
+    now: () => now,
+    before: (db) =>
+      db.insertChat({
+        id: "c1",
+        title: "📟 Klima",
+        ownerUserId: OWNER_USER_ID,
+        model: "fake/one",
+        createdAt: "2026-12-02T08:00:00.000Z",
+        updatedAt: "2026-12-02T08:00:00.000Z",
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+        costIsEstimate: false,
+        forward: false,
+      }),
+  });
+  const botId = t.bots.botOfDevice("fa-1")?.id as string;
+  return { ...t, cleared, botId };
+}
+
+const wakeEvent = (text: string) => ({
+  role: "event" as const,
+  event: { kind: "wake" as const, trigger: "event" as const, text },
+});
+
+test("a device bot's wake clears its conversation and brings its home's memory (ADR 0035)", async () => {
+  const now = Date.parse("2026-12-02T12:00:00.000Z");
+  const { agents, db, cleared, botId } = await homeSetup(now);
+  store(db, 1, "2026-12-02T09:00:00.000Z", wakeEvent("online"));
+  store(db, 2, "2026-12-02T09:00:00.000Z", { text: "online" });
+  store(db, 3, "2026-12-02T09:00:05.000Z", { role: "assistant", text: "Board is fine." });
+  const briefing = agents.prepareWake(botId, "c1");
+  expect(cleared).toEqual(["c1"]);
+  expect(briefing).toContain("MEMORY.md:");
+  expect(briefing).toContain("your conversation was cleared");
+  // Nothing said since the last clear: nothing to clear, the briefing still comes.
+  store(db, 4, "2026-12-02T10:00:00.000Z", { role: "context", payload: { kind: "compacted", messages: [] } });
+  store(db, 5, "2026-12-02T11:00:00.000Z", wakeEvent("usb_host"));
+  expect(agents.prepareWake(botId, "c1")).toContain("MEMORY.md:");
+  expect(cleared).toEqual(["c1"]);
+  // Another bot's id, or a chat that is no device bot's, is left alone.
+  expect(agents.prepareWake("someone-else", "c1")).toBeUndefined();
+});
+
+test("while the owner talks with a device bot its wakes keep the conversation", async () => {
+  const now = Date.parse("2026-12-02T12:00:00.000Z");
+  const { agents, db, cleared, botId } = await homeSetup(now);
+  store(db, 1, "2026-12-02T11:50:00.000Z", { text: "Why did it reboot?" });
+  store(db, 2, "2026-12-02T11:50:10.000Z", { role: "assistant", text: "Brownout." });
+  store(db, 3, "2026-12-02T11:59:00.000Z", wakeEvent("online"));
+  store(db, 4, "2026-12-02T11:59:00.000Z", { text: "online" });
+  expect(agents.prepareWake(botId, "c1")).toBeUndefined();
+  expect(cleared).toEqual([]);
+  // Once the owner has been quiet long enough, the next wake starts fresh.
+  const later = await homeSetup(Date.parse("2026-12-02T11:50:00.000Z") + OWNER_TALK_MS + 1);
+  store(later.db, 1, "2026-12-02T11:50:00.000Z", { text: "Why did it reboot?" });
+  expect(later.agents.prepareWake(later.botId, "c1")).toContain("MEMORY.md:");
+  expect(later.cleared).toEqual(["c1"]);
+});
+
+test("board events close together wake a device bot once", async () => {
+  const { agents, sent } = await setup({ eventGatherMs: 30 });
+  await agents.set({ deviceId: "fa-1", enabled: true });
+  agents.event("fa-1", event("reset", { reason: "brownout" }));
+  agents.event("fa-1", event("online", { fw: "0.6.5" }));
+  agents.event("fa-1", event("heartbeat", { rssi: -60 }));
+  await tick();
+  expect(sent).toEqual([]);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.text).toContain('reset: {"reason":"brownout"}\nonline: {"fw":"0.6.5"}');
+  expect(sent[0]?.text).not.toContain("heartbeat");
 });

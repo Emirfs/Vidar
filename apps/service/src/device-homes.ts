@@ -29,6 +29,9 @@ export const HOME_FOLDERS = ["journal", "events", "protocols", "reports", "camer
 /** What one journal line keeps of a tool call's input, and of an answer. */
 const INPUT_CHARS = 200;
 const ANSWER_CHARS = 4000;
+/** How much of the journal a briefing brings, and how many events. */
+const JOURNAL_TAIL_CHARS = 6000;
+const EVENTS_SHOWN = 15;
 
 export interface HomeDevice {
   id: string;
@@ -265,26 +268,78 @@ export class DeviceHomes {
     return folder ? join(folder, "camera") : undefined;
   }
 
-  /** The part of the device bot's prompt about its home, with `MEMORY.md` in it. */
+  /**
+   * The part of the device bot's system prompt about its home. It never changes while the bot lives, so the
+   * prompt cache holds; what changes (memory, journal, events) comes with each wake (`briefing`).
+   */
   context(deviceId: string): string {
     const folder = this.pathOf(deviceId);
     if (!folder) return "";
-    const memory = (this.memory(deviceId) ?? "").trim();
-    const shown =
-      memory.length > MEMORY_CHARS
-        ? `${memory.slice(0, MEMORY_CHARS)}\n…(cut at ${MEMORY_CHARS} characters: tighten MEMORY.md now)`
-        : memory || "(empty)";
     return [
-      `Your home folder is ${folder}. It is your memory: your chat may be summarised or cleared, the folder stays.`,
-      "- MEMORY.md is your working memory (below). Rewrite it before your turn ends: what you are doing, where you stopped, what comes next, open questions. Keep it short.",
+      `Your home folder is ${folder}. It is your memory: your conversation is cleared before most wakes to save tokens, the folder stays.`,
+      "- MEMORY.md is your working memory. Each wake brings it, with the end of today's journal and the recent board events. When a message comes without it, read MEMORY.md first.",
+      `- Rewrite MEMORY.md before your turn ends (your file tools): what you are doing, where you stopped, what comes next, open questions. Keep it under ${MEMORY_CHARS} characters: the next wake starts from it and nothing else.`,
       "- NOTES.md is your notebook (device_notes reads and writes it): what you learned about this board. Read it before deep work.",
       "- journal/<day>.md: Vidar logs every wake, tool call and answer there. Read past days to see what you did.",
       "- events/<day>.jsonl: every board event as it arrived.",
       "- protocols/: a report and an Excel sheet per protocol card (protocol_card writes them); protocols.xlsx lists them all.",
       "- reports/: your write-ups in Markdown; device_sheet writes Excel tables. camera/, firmware/ and serial/ hold photos, images and what the board printed.",
+    ].join("\n");
+  }
+
+  /**
+   * What a wake that starts from a cleared conversation brings (ADR 0035 phase 2): `MEMORY.md`, the end of
+   * today's journal (yesterday's when today has none) and the last board events but heartbeats.
+   */
+  briefing(deviceId: string): string | undefined {
+    const folder = this.pathOf(deviceId);
+    if (!folder) return undefined;
+    const memory = (this.memory(deviceId) ?? "").trim();
+    const shownMemory =
+      memory.length > MEMORY_CHARS
+        ? `${memory.slice(0, MEMORY_CHARS)}\n…(cut at ${MEMORY_CHARS} characters: tighten MEMORY.md now)`
+        : memory || "(empty: start it this turn)";
+    const today = this.#now();
+    const yesterday = new Date(today.getTime() - 86_400_000);
+    const read = (file: string) => {
+      try {
+        return readFileSync(file, "utf8");
+      } catch {
+        return "";
+      }
+    };
+    const journalOf = (at: Date) => ({
+      day: dayOf(at),
+      text: read(join(folder, "journal", `${dayOf(at)}.md`)),
+    });
+    const journal = [journalOf(today), journalOf(yesterday)].find((j) => j.text.trim()) ?? undefined;
+    const tail = journal
+      ? journal.text.length > JOURNAL_TAIL_CHARS
+        ? `…${journal.text.slice(-JOURNAL_TAIL_CHARS)}`
+        : journal.text
+      : "";
+    const events = [yesterday, today]
+      .flatMap((at) => read(join(folder, "events", `${dayOf(at)}.jsonl`)).split("\n"))
+      .flatMap((line) => {
+        try {
+          const { at, name, ...data } = JSON.parse(line) as { at: string; name: string };
+          return name === "heartbeat" ? [] : [{ at, name, data }];
+        } catch {
+          return [];
+        }
+      })
+      .slice(-EVENTS_SHOWN)
+      .map(({ at, name, data }) => `- ${timeOf(new Date(at))} ${name} ${oneLine(JSON.stringify(data), 160)}`);
+    return [
+      "--- From your home folder (your conversation was cleared; this is where you are) ---",
+      "MEMORY.md:",
+      shownMemory,
       "",
-      "MEMORY.md now:",
-      shown,
+      journal ? `The end of journal/${journal.day}.md:` : "The journal is empty so far.",
+      ...(journal ? [tail.trim()] : []),
+      "",
+      events.length > 0 ? "Recent board events (heartbeats left out):" : "No board events since yesterday.",
+      ...events,
     ].join("\n");
   }
 }
@@ -367,7 +422,9 @@ function journalText(message: ChatMessage, lastWake: string | undefined): string
   const text = message.text.trim();
   if (!text) return "";
   if (message.role === "user")
-    return text === lastWake ? "" : `\n## {time} · message\n\n${text.slice(0, ANSWER_CHARS)}\n\n`;
+    return lastWake && text.startsWith(lastWake)
+      ? ""
+      : `\n## {time} · message\n\n${text.slice(0, ANSWER_CHARS)}\n\n`;
   if (message.role === "assistant") {
     const kept = text.length > ANSWER_CHARS ? `${text.slice(0, ANSWER_CHARS)}…` : text;
     return `\n${kept

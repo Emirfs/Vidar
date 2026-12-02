@@ -47,6 +47,11 @@ export interface AgentWakerDeps {
   title(trigger: WakeTrigger): string;
   /** Triggers that wait while the plan window is nearly spent, and while the target is unreachable. */
   slow: ReadonlySet<WakeTrigger>;
+  /**
+   * Called right before a wake goes out, the agent idle: it may clear the agent's conversation and give
+   * what the wake should bring instead (a device bot's memory, ADR 0035). Undefined: the wake goes as it is.
+   */
+  prepare?(id: string, chatId: string): string | undefined;
   /** What a wake message ends with: its goal reminder. */
   goalReminder?(goal: string): string;
   /** The text of a goal step. */
@@ -172,8 +177,15 @@ export class AgentWaker {
     this.#last.set(id, { at: new Date(this.#now()).toISOString(), trigger: pending.trigger });
     this.deps.chats.record(chatId, { kind: "wake", trigger: pending.trigger, text });
     const reminder = target.goal ? (this.deps.goalReminder ?? DEFAULT_REMINDER)(target.goal) : "";
+    let brief: string | undefined;
     try {
-      await this.deps.chats.send({ chatId, text: `${text}${reminder}`, controls: { approvals: "yolo" } });
+      brief = this.deps.prepare?.(id, chatId);
+    } catch (error) {
+      console.error("Preparing a wake failed; it goes as it is:", error);
+    }
+    const body = brief ? `${text}${reminder}\n\n${brief}` : `${text}${reminder}`;
+    try {
+      await this.deps.chats.send({ chatId, text: body, controls: { approvals: "yolo" } });
     } catch (error) {
       this.#delivering.delete(id);
       throw error;

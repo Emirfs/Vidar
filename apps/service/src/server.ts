@@ -1329,6 +1329,7 @@ export function startService({
     db,
     devices: espDevices,
     homes: deviceHomes,
+    clearChat: (chatId) => chats.clear(chatId),
     get bots() {
       return bots;
     },
@@ -1408,6 +1409,8 @@ export function startService({
   const bots: BotManager = new BotManager({
     db,
     dataDir,
+    // A device bot's wake starts from its home folder, its conversation cleared (ADR 0035).
+    prepareWake: (botId, chatId) => deviceAgents.prepareWake(botId, chatId),
     chats: {
       create: (params) => chats.create(params),
       send: (params) => chats.send(params),

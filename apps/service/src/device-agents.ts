@@ -36,11 +36,23 @@ export interface DeviceAgentDeps {
   bots: BotManager;
   /** Each device's home folder (ADR 0035): the notebook, cards, memory and the bot's folder live there. */
   homes?: DeviceHomes;
+  /** Clears a chat's conversation for its agent (`ChatManager.clear`); the stored messages stay visible. */
+  clearChat?(chatId: string): void;
   /** The model (and account) a new device bot uses: its device chat's, else the latest chat's, else any. */
   modelFor(deviceId: string): Promise<{ model: string; accountId?: string } | undefined>;
   changed(): void;
   now?: () => number;
 }
+
+/** How long after the owner wrote in a device's chat its wakes keep that conversation going. */
+export const OWNER_TALK_MS = 20 * 60_000;
+/** How far back a wake looks for the owner's words and the last clear. */
+const TAIL_MESSAGES = 200;
+
+const isCleared = (payload: unknown) => {
+  const change = payload as { kind?: unknown; messages?: unknown } | undefined;
+  return change?.kind === "compacted" && Array.isArray(change.messages) && change.messages.length === 0;
+};
 
 export class DeviceAgents {
   readonly #cardsRevision = new Map<string, number>();
@@ -96,6 +108,35 @@ export class DeviceAgents {
   home(deviceId: string): string | undefined {
     const device = this.deps.devices.get(deviceId);
     return device ? this.#moveIn(device) : undefined;
+  }
+
+  /**
+   * Right before a device bot's wake goes out (ADR 0035 phase 2): its conversation is cleared and the wake
+   * brings its home's memory, journal and events instead, so a wake costs about the same on the hundredth
+   * day as on the first. Not while the owner is talking with it: within `OWNER_TALK_MS` of their last
+   * message in the chat the conversation goes on. Undefined: the wake goes as it is.
+   */
+  prepareWake(botId: string, chatId: string): string | undefined {
+    const homes = this.deps.homes;
+    const bot = this.deps.bots.botOfChat(chatId);
+    if (!homes || !this.deps.clearChat || !bot?.deviceId || bot.id !== botId) return undefined;
+    if (!this.home(bot.deviceId)) return undefined;
+    const tail = this.deps.db.listChatMessagesTail(chatId, TAIL_MESSAGES);
+    let talked = false;
+    let ownerAt: number | undefined;
+    for (let i = tail.length - 1; i >= 0; i--) {
+      const message = tail[i];
+      if (!message) continue;
+      if (message.role === "context" && isCleared(message.payload)) break;
+      if (message.role === "user" || message.role === "assistant") talked = true;
+      // A wake is stored as its event and then its message; a user message with no wake before it is the owner's.
+      const before = tail[i - 1];
+      const woken = before?.role === "event" && before.event?.kind === "wake";
+      if (message.role === "user" && !woken && ownerAt === undefined) ownerAt = Date.parse(message.at);
+    }
+    if (ownerAt !== undefined && this.#now() - ownerAt < OWNER_TALK_MS) return undefined;
+    if (talked) this.deps.clearChat(chatId);
+    return homes.briefing(bot.deviceId);
   }
 
   /** The device's bot, made now when it has none; undefined while there is no model to give it. */

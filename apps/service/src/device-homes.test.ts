@@ -60,14 +60,14 @@ test("a second device with the same name gets the id's end", () => {
   expect(homes.ensure({ ...klima, id: "fa-11112222" })).toBe(join(root, "klima-mhi-11112222"));
 });
 
-test("the memory the bot wrote stays, and goes into the prompt, cut when too long", () => {
+test("the memory the bot wrote stays, and comes with each wake, cut when too long", () => {
   const home = homes.ensure(klima);
   writeFileSync(join(home, "MEMORY.md"), "## Now\nDecoding frame 0x2C.");
   homes.ensure(klima);
-  expect(homes.context(klima.id)).toContain("Decoding frame 0x2C.");
+  expect(homes.briefing(klima.id)).toContain("Decoding frame 0x2C.");
   expect(homes.context(klima.id)).toContain(home);
   writeFileSync(join(home, "MEMORY.md"), "x".repeat(MEMORY_CHARS + 50));
-  expect(homes.context(klima.id)).toContain("tighten MEMORY.md now");
+  expect(homes.briefing(klima.id)).toContain("tighten MEMORY.md now");
 });
 
 test("events go to the day's JSON lines file", () => {
@@ -180,4 +180,57 @@ test("an old bot folder is copied in without overwriting the home", () => {
   } finally {
     rmSync(old, { recursive: true, force: true });
   }
+});
+
+test("a briefing brings the memory, the end of today's journal and recent events without heartbeats", () => {
+  const today = new Date(2026, 11, 2, 15, 0, 0);
+  const dated = new DeviceHomes({ root, now: () => today });
+  const home = dated.ensure(klima);
+  writeFileSync(join(home, "MEMORY.md"), "## Where I stopped\nFrame 0x2C decoded; 0x31 next.");
+  dated.journal(klima.id, message({ event: { kind: "wake", trigger: "goal", text: "Go on." } }));
+  dated.journal(
+    klima.id,
+    message({
+      event: { kind: "tool_call", callId: "1", name: "device_command", input: { cmd: "RF SNIFF" } },
+    }),
+  );
+  const at = new Date(2026, 11, 2, 14, 0).toISOString();
+  dated.event(klima.id, { name: "heartbeat", at, data: { rssi: -66 } });
+  dated.event(klima.id, { name: "online", at, data: { fw: "0.6.5" } });
+  const briefing = dated.briefing(klima.id) as string;
+  expect(briefing).toContain("Frame 0x2C decoded; 0x31 next.");
+  expect(briefing).toContain("The end of journal/2026-12-02.md:");
+  expect(briefing).toContain("`device_command`");
+  expect(briefing).toContain('- 14:00:00 online {"fw":"0.6.5"}');
+  expect(briefing).not.toContain("rssi");
+  // The system prompt's part stays the same whatever the memory says, for the prompt cache.
+  expect(dated.context(klima.id)).not.toContain("0x31");
+});
+
+test("a briefing with nothing written yet says so", () => {
+  homes.ensure(klima);
+  writeFileSync(join(root, "klima-mhi", "MEMORY.md"), "");
+  const briefing = homes.briefing(klima.id) as string;
+  expect(briefing).toContain("(empty: start it this turn)");
+  expect(briefing).toContain("The journal is empty so far.");
+  expect(briefing).toContain("No board events since yesterday.");
+  expect(homes.briefing("fa-none")).toBeUndefined();
+});
+
+test("a wake's message with its goal reminder and briefing is not journaled again", () => {
+  homes.ensure(klima);
+  homes.journal(
+    klima.id,
+    message({ event: { kind: "wake", trigger: "goal", text: "Go on with your goal." } }),
+  );
+  homes.journal(
+    klima.id,
+    message({
+      role: "user",
+      text: "Go on with your goal.\n\nYour goal, until it is done: decode RF\n\n--- From your home",
+    }),
+  );
+  const journal = readFileSync(join(root, "klima-mhi", "journal", "2026-12-02.md"), "utf8");
+  expect(journal).not.toContain("decode RF");
+  expect(journal).not.toContain("From your home");
 });

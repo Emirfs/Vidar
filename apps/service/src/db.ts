@@ -963,6 +963,8 @@ export interface ServiceDatabase {
   /** Replaces a stored message's payload, e.g. the user's message as the model got it. */
   setChatMessagePayload(chatId: string, seq: number, payload: unknown): void;
   listChatMessages(chatId: string): ChatMessageRow[];
+  /** The chat's last `limit` messages, oldest first. */
+  listChatMessagesTail(chatId: string, limit: number): ChatMessageRow[];
   /**
    * A user's saved tab and pane layout; undefined until one is saved or when the stored one no longer
    * parses. Each user has their own; the owner's is the one from before team mode.
@@ -1426,6 +1428,44 @@ export function openDatabase(path: string): ServiceDatabase {
     },
     [string]
   >("SELECT seq, at, role, text, model, payload, event FROM chat_messages WHERE chat_id = ? ORDER BY seq");
+  const listChatMessagesTail = db.query<
+    {
+      seq: number;
+      at: string;
+      role: string;
+      text: string;
+      model: string | null;
+      payload: string | null;
+      event: string | null;
+    },
+    [string, number]
+  >(
+    "SELECT seq, at, role, text, model, payload, event FROM chat_messages WHERE chat_id = ? ORDER BY seq DESC LIMIT ?",
+  );
+  const chatMessageOf = (row: {
+    seq: number;
+    at: string;
+    role: string;
+    text: string;
+    model: string | null;
+    payload: string | null;
+    event: string | null;
+  }): ChatMessageRow[] => {
+    const payload: unknown = row.payload === null ? undefined : JSON.parse(row.payload);
+    if (row.role === "context") {
+      return [{ seq: row.seq, at: row.at, role: "context", text: row.text, payload }];
+    }
+    const parsed = ChatMessage.safeParse({
+      seq: row.seq,
+      at: row.at,
+      role: row.role,
+      text: row.text,
+      ...(row.model === null ? {} : { model: row.model }),
+      ...(row.event === null ? {} : { event: JSON.parse(row.event) }),
+    });
+    if (!parsed.success) return [];
+    return [payload === undefined ? parsed.data : { ...parsed.data, payload }];
+  };
 
   interface AccountRecord {
     id: string;
@@ -2294,23 +2334,9 @@ export function openDatabase(path: string): ServiceDatabase {
       }),
     setChatMessagePayload: (chatId, seq, payload) =>
       setChatMessagePayload.run({ chatId, seq, payload: JSON.stringify(payload) }),
-    listChatMessages: (chatId) =>
-      listChatMessages.all(chatId).flatMap((row): ChatMessageRow[] => {
-        const payload: unknown = row.payload === null ? undefined : JSON.parse(row.payload);
-        if (row.role === "context") {
-          return [{ seq: row.seq, at: row.at, role: "context", text: row.text, payload }];
-        }
-        const parsed = ChatMessage.safeParse({
-          seq: row.seq,
-          at: row.at,
-          role: row.role,
-          text: row.text,
-          ...(row.model === null ? {} : { model: row.model }),
-          ...(row.event === null ? {} : { event: JSON.parse(row.event) }),
-        });
-        if (!parsed.success) return [];
-        return [payload === undefined ? parsed.data : { ...parsed.data, payload }];
-      }),
+    listChatMessages: (chatId) => listChatMessages.all(chatId).flatMap(chatMessageOf),
+    listChatMessagesTail: (chatId, limit) =>
+      listChatMessagesTail.all(chatId, limit).reverse().flatMap(chatMessageOf),
     getLayout: (userId) => {
       const row = getUi.get(PERSONAL_WORKSPACE, layoutKey(userId));
       if (!row) return undefined;
