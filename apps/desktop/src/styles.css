@@ -3566,12 +3566,12 @@ h1 {
     color 120ms var(--ease);
 }
 
-.question-option:hover:not(:disabled, [aria-checked="true"]) {
+.question-option:hover:not(:disabled, [aria-pressed="true"]) {
   border-color: var(--signal);
   background: color-mix(in srgb, var(--signal) 7%, var(--paper));
 }
 
-.question-option[aria-checked="true"] {
+.question-option[aria-pressed="true"] {
   border-color: var(--signal);
   background: var(--signal);
   color: var(--on-primary);

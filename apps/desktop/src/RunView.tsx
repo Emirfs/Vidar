@@ -306,7 +306,10 @@ function QuestionCard({
             return (
               <li key={q.questionId}>
                 <span className="question-log-text">{q.question.split("\n", 1)[0]}</span>
-                <span className="question-log-answer" data-missing={answer === undefined ? "true" : undefined}>
+                <span
+                  className="question-log-answer"
+                  data-missing={answer === undefined ? "true" : undefined}
+                >
                   {answer ?? t("Not answered: the turn was stopped")}
                 </span>
               </li>
@@ -366,18 +369,19 @@ function QuestionCard({
               <div className="question-body">
                 <p className="question-text">{q.question}</p>
                 {state && !state.open ? (
-                  <span className="question-given">{state.answer ?? t("Not answered: the turn was stopped")}</span>
+                  <span className="question-given">
+                    {state.answer ?? t("Not answered: the turn was stopped")}
+                  </span>
                 ) : (
                   <>
                     {q.options.length > 0 && (
-                      <div className="question-options" role={several ? "radiogroup" : "group"}>
+                      <div className="question-options">
                         {q.options.map((option) => (
                           <button
                             key={option}
                             type="button"
                             className="question-option"
-                            role={several ? "radio" : undefined}
-                            aria-checked={several ? draft.option === option : undefined}
+                            aria-pressed={several ? draft.option === option : undefined}
                             disabled={send.busy}
                             onClick={() =>
                               several
@@ -397,7 +401,9 @@ function QuestionCard({
                       <input
                         className="question-input"
                         value={draft.text}
-                        placeholder={q.options.length > 0 ? t("Or answer in your own words") : t("Your answer")}
+                        placeholder={
+                          q.options.length > 0 ? t("Or answer in your own words") : t("Your answer")
+                        }
                         aria-label={
                           several ? t("Answer to question {n}", { n: position + 1 }) : t("Your answer")
                         }
@@ -421,7 +427,11 @@ function QuestionCard({
           )}
           {several && ready.length < open.length && (
             <span className="question-hint">
-              {plural(open.length - ready.length, "{count} question still open", "{count} questions still open")}
+              {plural(
+                open.length - ready.length,
+                "{count} question still open",
+                "{count} questions still open",
+              )}
             </span>
           )}
           {showFoot && (
