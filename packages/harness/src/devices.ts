@@ -92,6 +92,11 @@ export interface DeviceAccess {
   writeSheet?(deviceId: string, path: string, sheets: DeviceSheet[]): string;
   /** Boards on USB of the service computer (ADR 0035 phase 3). */
   usb?: DeviceUsbAccess;
+  /** The device's cameras on the network (ADR 0035 phase 5): list them, keep a frame in its home. */
+  feeds?: {
+    list(deviceId: string): { name: string; url: string; kind: string }[];
+    snapshot(deviceId: string, camera: number): Promise<string>;
+  };
   /** Marks the device agent's goal done with its summary; false when it has no goal in progress. */
   finishGoal?(deviceId: string, summary: string): boolean;
   /** Holds the goal's next step for `minutes` (the agent waits for something); false without a goal. */
@@ -991,7 +996,59 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     },
   };
 
+  const feed: HarnessTool = {
+    definition: {
+      name: "device_feed",
+      description:
+        "The device's cameras on the network (an ESP32-CAM's stream or snapshot address, set up by the user): op list names them; op snapshot keeps one frame of camera (its number from list) in the device home's camera/ and returns its path, which the read tool opens as a picture. The board's own camera over MQTT is device_camera.",
+      parameters: {
+        type: "object",
+        properties: {
+          device: deviceParameter,
+          op: { type: "string", enum: ["list", "snapshot"] },
+          camera: { type: "integer", description: "snapshot: the camera's number from list (0 first)." },
+        },
+        required: ["op"],
+        additionalProperties: false,
+      },
+    },
+    tier: "read",
+    async prepare(args) {
+      const feeds = access.feeds;
+      if (!feeds) throw new ToolError("This session has no device cameras.");
+      const device = resolve(access, args);
+      const op = stringArg(args, "op");
+      if (op === "list")
+        return {
+          summary: `${named(device)}: cameras`,
+          run: async () => {
+            const cameras = feeds.list(device.id);
+            return {
+              ok: true,
+              output:
+                cameras.length === 0
+                  ? "No camera is set up on this device (the user adds them in its pane's Cameras tab)."
+                  : cameras.map((c, i) => `${i}: ${c.name} (${c.kind}) ${c.url}`).join("\n"),
+            };
+          },
+        };
+      if (op !== "snapshot") throw new ToolError("op is list or snapshot.");
+      const index = typeof args.camera === "number" ? args.camera : 0;
+      return {
+        summary: `${named(device)}: keep a frame of camera ${index}`,
+        run: async () => {
+          try {
+            return { ok: true, output: `Kept: ${await feeds.snapshot(device.id, index)}` };
+          } catch (error) {
+            throw new ToolError(error instanceof Error ? error.message : String(error));
+          }
+        },
+      };
+    },
+  };
+
   return [
+    feed,
     list,
     add,
     status,

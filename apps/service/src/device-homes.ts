@@ -334,17 +334,19 @@ export class DeviceHomes {
     this.#setMeta(deviceId, { usbPort: port ?? null });
   }
 
-  /** The board's camera feeds: a name and a stream or snapshot address each (phase 5). */
-  cameras(deviceId: string): { name: string; url: string }[] {
+  /** The board's camera feeds: a name, a stream or snapshot address and which of the two (phase 5). */
+  cameras(deviceId: string): { name: string; url: string; kind?: string }[] {
     const cameras = this.#meta(deviceId).cameras;
     if (!Array.isArray(cameras)) return [];
     return cameras.flatMap((camera) => {
-      const { name, url } = (camera ?? {}) as { name?: unknown; url?: unknown };
-      return typeof name === "string" && typeof url === "string" ? [{ name, url }] : [];
+      const { name, url, kind } = (camera ?? {}) as { name?: unknown; url?: unknown; kind?: unknown };
+      return typeof name === "string" && typeof url === "string"
+        ? [{ name, url, ...(typeof kind === "string" ? { kind } : {}) }]
+        : [];
     });
   }
 
-  setCameras(deviceId: string, cameras: { name: string; url: string }[]): void {
+  setCameras(deviceId: string, cameras: { name: string; url: string; kind?: string }[]): void {
     this.#setMeta(deviceId, { cameras: cameras.length > 0 ? cameras : null });
   }
 

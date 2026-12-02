@@ -15,6 +15,7 @@ import { DesignPane } from "./CadPanel.tsx";
 import { ClaudeImportPage } from "./ClaudeImportPage.tsx";
 import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
 import { DesignsPage } from "./DesignsPage.tsx";
+import { CameraPane } from "./DeviceCameras.tsx";
 import { DevicePane } from "./DevicePane.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { DocPane } from "./DocView.tsx";
@@ -183,6 +184,15 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
       return { title: "Import", icon: <PullIcon /> };
     case "devices":
       return { title: "Devices", icon: <ChipIcon /> };
+    case "camera": {
+      const device = workspace?.devices.list.find((d) => d.id === view.deviceId);
+      const feed = view.camera >= 0 ? device?.cameras?.[view.camera] : undefined;
+      return {
+        title: feed?.name ?? t("Board camera"),
+        icon: <ChipIcon />,
+        ...(device ? { meta: device.label } : {}),
+      };
+    }
     case "device": {
       const device = workspace?.devices.list.find((d) => d.id === view.deviceId);
       return {
@@ -437,6 +447,8 @@ function PaneBody({
     case "device":
       // A full-height live view of its own, like the Git client.
       return <DevicePane deviceId={view.deviceId} />;
+    case "camera":
+      return <CameraPane deviceId={view.deviceId} camera={view.camera} />;
     case "task":
       return (
         <Page>

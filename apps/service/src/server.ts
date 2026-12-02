@@ -59,6 +59,7 @@ import { BotManager } from "./bots.ts";
 import { EXPORT_FORMATS, fileNameOf, HeadlessCad } from "./cad-headless.ts";
 import { CadRelay } from "./cad-relay.ts";
 import { CallManager } from "./calls.ts";
+import { CameraFeeds } from "./camera-feeds.ts";
 import { ChatImports } from "./chat-imports.ts";
 import { ChatManager } from "./chats.ts";
 import { ClaudeCodeSync } from "./claude-code-sync.ts";
@@ -1122,6 +1123,8 @@ export function startService({
       removed: (deviceId) => telegram.forgetDevice(deviceId),
     },
   });
+  /** Device cameras through the service (ADR 0035 phase 5): a random path per start, the owner's only. */
+  const cameraFeeds = new CameraFeeds({ homes: deviceHomes, devices: espDevices });
   /** Boards on USB (ADR 0035 phase 3): monitors on linked ports, reset, identify and esptool. */
   const serialHub = new SerialHub({
     system: serialSystem ?? systemSerial,
@@ -1364,9 +1367,11 @@ export function startService({
   });
   espDevices.agentFields = (deviceId) => {
     const usb = serialHub.portOf(deviceId);
+    const cameras = cameraFeeds.feeds(deviceId);
     return {
       ...deviceAgents.summary(deviceId),
       ...(usb.port ? { port: usb.port, serialOpen: usb.open } : {}),
+      ...(cameras.length > 0 ? { cameras } : {}),
     };
   };
   // With no device there is nothing to link a port to.
@@ -1379,6 +1384,15 @@ export function startService({
     writeNotes: (deviceId: string, text: string) => deviceAgents.writeNotes(deviceId, text),
     cards: (deviceId: string) => deviceAgents.cards(deviceId),
     saveCard: (deviceId: string, card: ProtocolCardInput) => deviceAgents.saveCard(deviceId, card),
+    // Device cameras on the network (ADR 0035 phase 5).
+    feeds: {
+      list: (deviceId: string) =>
+        cameraFeeds.feeds(deviceId).map(({ name, url, kind }) => ({ name, url, kind })),
+      snapshot: async (deviceId: string, camera: number) => {
+        const file = await cameraFeeds.snapshot(deviceId, camera);
+        return join(deviceHomes.pathOf(deviceId) ?? "", file.path);
+      },
+    },
     // Boards on USB (ADR 0035 phase 3).
     usb: {
       ports: () => serialHub.view().ports,
@@ -2860,6 +2874,13 @@ export function startService({
         return { homeFiles: deviceHomes.list(request.deviceId, request.folder) };
       case "device_home_read":
         return { homeFile: deviceHomes.read(request.deviceId, request.path) };
+      case "device_cameras_set":
+        deviceAgents.home(request.deviceId);
+        cameraFeeds.set(request.deviceId, request.cameras);
+        publishState();
+        return undefined;
+      case "device_camera_snapshot":
+        return { homeFile: await cameraFeeds.snapshot(request.deviceId, request.camera) };
       case "device_home_open": {
         const home = deviceAgents.home(request.deviceId);
         if (!home) throw new RequestError("This device has no home folder.");
@@ -3122,6 +3143,9 @@ export function startService({
     }),
     workerSocketData: (workerId) => ({ greeted: false, rawRuns: new Set(), logins: new Set(), workerId }),
     artifacts: (pathname) => artifactPreviews.serve(pathname, "'self'"),
+    // Device cameras are the owner's, like the devices.
+    cameras: (pathname, userId, signal) =>
+      userId === OWNER_USER_ID ? cameraFeeds.serve(pathname, signal) : undefined,
     webhook: { path: () => whatsapp.webhookPath(), handle: (request) => whatsapp.handleWebhook(request) },
     changed: publishState,
     options: remoteOptions ?? {},
@@ -3144,6 +3168,9 @@ export function startService({
       if (preview) return preview;
       // The CAD pane's host page and SolidCraft's files: static, read-only, framed by the app (ADR 0023).
       if (pathname.startsWith(CAD_PATH)) return solidcraft.serve(pathname, [...LOCAL_ORIGINS]);
+      // A device camera in the app's <img>: a picture load carries no Origin, and the token is the key.
+      const camera = cameraFeeds.serve(pathname, request.signal);
+      if (camera) return camera;
       const origin = request.headers.get("origin");
       // Vidar's own dev UI shown in a preview pane (phase 4) is the app too: its proxy may connect.
       if (origin !== null && !LOCAL_ORIGINS.has(origin) && !uiPreviews.originsOf(LOCAL_ORIGINS).has(origin))

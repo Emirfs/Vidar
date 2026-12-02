@@ -16,6 +16,7 @@ import {
   ProtocolCards,
   useTimeline,
 } from "./DeviceAgentPanel.tsx";
+import { DeviceCameras } from "./DeviceCameras.tsx";
 import { UsbPortPicker } from "./DeviceUsb.tsx";
 import { t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -31,7 +32,7 @@ const CHART_MS = 6 * 60 * 60_000;
 const WIRE_SHOWN = 800;
 
 type WireSource = "all" | "mqtt" | "usb";
-type SideTab = "agent" | "memory" | "files" | "protocols";
+type SideTab = "agent" | "memory" | "files" | "protocols" | "cameras";
 
 interface WireItem {
   key: string;
@@ -518,6 +519,10 @@ function Side({ device }: { device: DeviceSummary }) {
       "protocols",
       device.protocolCards > 0 ? t("Protocols ({count})", { count: device.protocolCards }) : t("Protocols"),
     ],
+    [
+      "cameras",
+      device.cameras?.length ? t("Cameras ({count})", { count: device.cameras.length }) : t("Cameras"),
+    ],
   ];
   return (
     <aside className="dp-side" aria-label={t("{name}'s agent and files", { name: device.label })}>
@@ -550,6 +555,7 @@ function Side({ device }: { device: DeviceSummary }) {
           <p className="muted">{t("This device has no home folder yet.")}</p>
         )}
         {tab === "protocols" && <ProtocolCards device={device} />}
+        {tab === "cameras" && <DeviceCameras device={device} />}
       </div>
     </aside>
   );

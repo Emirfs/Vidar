@@ -580,6 +580,26 @@ export function DevicesPage() {
             >
               {t("Watch all")}
             </button>
+            {devices.some((device) => device.cameras?.length) && (
+              <button
+                type="button"
+                className="button button-secondary"
+                title={t("Opens every device camera in a new tab, side by side")}
+                onClick={() =>
+                  openGrid(
+                    devices.flatMap((device) =>
+                      (device.cameras ?? []).map((_, camera) => ({
+                        page: "camera" as const,
+                        deviceId: device.id,
+                        camera,
+                      })),
+                    ),
+                  )
+                }
+              >
+                {t("Watch cameras")}
+              </button>
+            )}
             <button type="button" className="button button-secondary" onClick={() => pick("add")}>
               {t("Add")}
             </button>

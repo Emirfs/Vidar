@@ -29,7 +29,7 @@
         "frame-src": "http://127.0.0.1:7420 http://127.0.0.1:*",
         "style-src": "'self' 'unsafe-inline'",
         "font-src": "'self'",
-        "img-src": "'self' data:",
+        "img-src": "'self' data: http://127.0.0.1:7420",
         "media-src": "'self' blob:"
       }
     }

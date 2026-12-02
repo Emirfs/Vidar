@@ -73,6 +73,8 @@ export interface RemoteDeps {
   workerSocketData(workerId: string): Connection;
   /** An artifact preview for a paired device's app (`artifacts.ts`), or undefined for other paths. */
   artifacts?(pathname: string): Response | undefined;
+  /** A device camera passed through for the owner's paired devices (`camera-feeds.ts`), or undefined. */
+  cameras?(pathname: string, userId: string, signal: AbortSignal): Promise<Response> | undefined;
   /** Webhooks reachable without a token: each checks its sender's signature itself. */
   webhook: { path(): string; handle(request: Request): Promise<Response> };
   changed(): void;
@@ -387,6 +389,8 @@ export class RemoteAccess {
     // Shown in the app's own iframe: the preview's response carries its own policy, not the app's.
     const preview = this.#deps.artifacts?.(url.pathname);
     if (preview) return preview;
+    const camera = this.#deps.cameras?.(url.pathname, device.userId, request.signal);
+    if (camera) return camera;
     if (url.pathname === DEVICE_PATH)
       return respond(JSON.stringify({ id: device.id, name: device.name }), 200, {
         "content-type": "application/json",

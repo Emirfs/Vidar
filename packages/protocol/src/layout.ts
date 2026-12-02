@@ -33,6 +33,12 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("devices") }),
   /** One device, watched live: numbers, the wire, its bot's steps, memory and files (ADR 0035 phase 4). */
   z.object({ page: z.literal("device"), deviceId: z.string().min(1) }),
+  /** One camera of a device, large; -1 is the board's own camera over MQTT (ADR 0035 phase 5). */
+  z.object({
+    page: z.literal("camera"),
+    deviceId: z.string().min(1),
+    camera: z.number().int().min(-1).max(7),
+  }),
   /** The Agents canvas: every agent at work and what passes between them. */
   z.object({ page: z.literal("agents") }),
   /** The operations board (ADR 0022, phase 7): the field, the team and the reports on one screen; `reportId` opens one. */

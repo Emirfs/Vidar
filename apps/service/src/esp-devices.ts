@@ -341,7 +341,7 @@ export class DeviceManager {
     deviceId: string,
   ) => Pick<
     DeviceSummary,
-    "agent" | "notesRevision" | "protocolCards" | "cardsRevision" | "home" | "port" | "serialOpen"
+    "agent" | "notesRevision" | "protocolCards" | "cardsRevision" | "home" | "port" | "serialOpen" | "cameras"
   > = () => ({
     agent: { enabled: false, paused: false, state: "off", pending: 0 },
     notesRevision: 0,

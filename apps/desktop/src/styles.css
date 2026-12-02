@@ -14534,3 +14534,229 @@ select option {
   max-width: 100%;
   border-radius: var(--radius-card);
 }
+
+/* Device cameras (ADR 0035 phase 5). */
+.cam-tab {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.cam-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2);
+}
+
+.cam-tile {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.cam-view {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-card);
+  background: #000;
+  overflow: hidden;
+}
+
+.cam-view img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.cam-label {
+  position: absolute;
+  left: var(--space-2);
+  bottom: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 1px var(--space-2);
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: var(--fs-small);
+}
+
+.cam-live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
+.cam-live[data-kind="snapshot"] {
+  background: #f59e0b;
+}
+
+.cam-failed {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.cam-failed .muted {
+  color: #d4d4d8;
+}
+
+.cam-actions,
+.cam-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-small);
+}
+
+.cam-row {
+  justify-content: space-between;
+}
+
+.cam-board {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.cam-photo {
+  max-width: 100%;
+  border-radius: var(--radius-card);
+}
+
+.cam-heading {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cam-strip-wrap {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.cam-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cam-strip button,
+.cam-shown {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: #000;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.cam-strip img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.cam-shown img {
+  display: block;
+  width: 100%;
+}
+
+.cam-shown .muted {
+  display: block;
+  padding: var(--space-1);
+  background: var(--paper);
+  font-size: var(--fs-small);
+}
+
+.cam-none {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.cam-editor summary {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.cam-feeds {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.cam-feeds li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cam-feeds .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cam-add {
+  display: grid;
+  grid-template-columns: minmax(80px, 0.6fr) minmax(0, 1.4fr) auto auto;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.cam-add input,
+.cam-add select {
+  font-size: var(--fs-small);
+}
+
+.cam-pane {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-3);
+  overflow: hidden;
+}
+
+.cam-stage {
+  display: grid;
+  min-height: 0;
+}
+
+.cam-stage .cam-view {
+  aspect-ratio: auto;
+  height: 100%;
+}
+
+/* In a narrow device pane its tabs wrap instead of running out of the pane. */
+.dp .segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.dp .segment {
+  padding: 4px 10px;
+  font-size: var(--fs-small);
+}

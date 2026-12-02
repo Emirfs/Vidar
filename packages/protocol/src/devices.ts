@@ -114,6 +114,8 @@ export const DeviceSummary = z.object({
   /** The serial port it is linked to on the service computer, and whether Vidar reads it now. */
   port: z.string().optional(),
   serialOpen: z.boolean().optional(),
+  /** Its cameras, each with `view`: the path on the service that shows it (ADR 0035 phase 5). */
+  cameras: z.array(z.lazy(() => CameraFeed.extend({ view: z.string() }))).optional(),
 });
 export type DeviceSummary = z.infer<typeof DeviceSummary>;
 
@@ -453,6 +455,28 @@ export const HomeFileContent = HomeFile.extend({
   truncated: z.boolean().optional(),
 });
 export type HomeFileContent = z.infer<typeof HomeFileContent>;
+
+/**
+ * A camera of a device (ADR 0035 phase 5): an ESP32-CAM's MJPEG stream (`http://<ip>:81/stream`) or a
+ * snapshot address (`http://<ip>/capture`) on the service computer's network.
+ */
+export const CameraFeed = z.object({
+  name: z.string().trim().min(1).max(60),
+  url: z.url({ protocol: /^https?$/ }),
+  kind: z.enum(["stream", "snapshot"]),
+});
+export type CameraFeed = z.infer<typeof CameraFeed>;
+
+/** Sets the device's cameras (kept in its home). Owner only. */
+export const DeviceCamerasSet = request("device_cameras_set", {
+  deviceId: z.string(),
+  cameras: z.array(CameraFeed).max(8),
+});
+/** Saves one frame of the device's camera in its home's `camera/` (`homeFile` in the ack). Owner only. */
+export const DeviceCameraSnapshot = request("device_camera_snapshot", {
+  deviceId: z.string(),
+  camera: z.number().int().min(0).max(7),
+});
 
 /** One folder of the device's home, newest first (`homeFiles`). Owner only. */
 export const DeviceHomeList = request("device_home_list", {

@@ -57,6 +57,8 @@ import {
   DeviceAdd,
   DeviceAgentSet,
   DeviceCamera,
+  DeviceCameraSnapshot,
+  DeviceCamerasSet,
   DeviceChat,
   DeviceCommand,
   DeviceEventMessage,
@@ -220,7 +222,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 71;
+export const PROTOCOL_VERSION = 72;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1102,6 +1104,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceHomeOpen,
   DeviceHomeList,
   DeviceHomeRead,
+  DeviceCamerasSet,
+  DeviceCameraSnapshot,
   DevicePortLink,
   DeviceUsbIdentify,
   DeviceSerialSend,

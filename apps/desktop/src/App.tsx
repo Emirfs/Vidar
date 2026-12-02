@@ -304,7 +304,7 @@ const NAV_ITEMS: {
     label: msg("Devices"),
     icon: <ChipIcon />,
     view: () => ({ page: "devices" }),
-    current: (view) => view.page === "devices" || view.page === "device",
+    current: (view) => view.page === "devices" || view.page === "device" || view.page === "camera",
     ownerOnly: true,
   },
 
