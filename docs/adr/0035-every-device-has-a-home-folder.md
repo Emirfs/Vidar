@@ -39,11 +39,16 @@ and did on it. The files are the memory; the chat is only the record of a conver
 - **The notebook and cards become files.** `device_notes` reads and writes `NOTES.md` (the last versions
   stay in SQLite for history). Saving a protocol card writes its report and sheet and rebuilds the index
   sheet. Existing notebooks and cards are written out once at start.
-- **Memory comes from the files.** Every wake's prompt names the home and its layout and carries
-  `MEMORY.md` (up to 12,000 characters; past that the bot is told to tighten it). The bot is told to read
-  `NOTES.md` before deep work and to rewrite `MEMORY.md` before its turn ends. In the next phase each wake
-  starts from these files instead of the chat's history, so a wake costs about the same on its hundredth
-  day as on its first (see Phases).
+- **Memory comes from the files.** The bot's system prompt names the home and what each file is for, and
+  never changes (so the prompt cache holds). The bot is told to read `NOTES.md` before deep work and to
+  rewrite `MEMORY.md` before its turn ends.
+- **Wakes start fresh (phase 2).** Right before a wake goes out, the bot's conversation is cleared
+  (`chat_clear`; the messages stay visible) and the wake brings `MEMORY.md` (up to 12,000 characters), the
+  end of today's journal and the last board events. A wake costs about the same on the hundredth day as on
+  the first. Not while the owner talks with the bot: within 20 minutes of the owner's last message in its
+  chat, wakes go on in that conversation. A device's events that arrive within 5 seconds wake it once. A
+  bot's prompt keeps its newest 25 lessons (all of them in `LESSONS.md` in its folder), its 15 most used
+  recipes and at most 12 open incidents and maintenance windows.
 - **Excel without a dependency.** `.xlsx` files are written by a small writer over `fflate`, which the
   service already ships: strings and numbers, a bold header row, column widths.
 

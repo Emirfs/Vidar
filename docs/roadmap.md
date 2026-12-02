@@ -917,8 +917,9 @@ five phases, each shown to the owner before the next:
    `journal/`, `events/`, `protocols/` (`.md` and `.xlsx` per card, an index sheet), `reports/`, `camera/`;
    the device bot works there; the notebook and cards are written as files; `device_sheet` writes `.xlsx`.
    Learn note "Where does a device keep what it knows?".
-2. Wakes from memory: a device bot's wake starts from its home's files instead of the chat's history;
-   events close together wake it once; its prompt's lessons, recipes and incidents are capped.
+2. ✓ Wakes from memory: a device bot's wake starts from its home's files instead of the chat's history;
+   events close together wake it once; its prompt's lessons, recipes and incidents are capped. Learn note
+   "Why does a device bot's wake cost the same every day?".
 3. USB: boards on USB tied to their devices, what they print in `serial/` and in the app, `device_serial`
    and `device_flash` over esptool.
 4. Device panes: one pane per device, side by side or in a grid, with live numbers and charts, the wire,
