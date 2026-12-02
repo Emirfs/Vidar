@@ -3207,17 +3207,42 @@ h1 {
   }
 }
 
-.working-line {
+/* The turn's state just above the message box, whatever the reader has scrolled to. */
+.turn-status {
   display: flex;
+  flex: none;
+  flex-wrap: wrap;
   align-items: center;
+  align-self: center;
   gap: 8px;
-  margin: 4px 0 0;
+  width: calc(100% - 32px);
+  max-width: calc(var(--thread-width) - 48px);
+  margin: 6px auto 0;
   color: var(--muted);
   font-size: calc(13px * var(--text-scale));
 }
 
-.working-line .link-button {
-  margin: 0 0 0 4px;
+.turn-status strong {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.turn-status[data-status="idle"] {
+  animation: turn-finished 12s ease forwards;
+}
+
+.turn-status .link-button {
+  margin-left: auto;
+}
+
+@keyframes turn-finished {
+  0%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 /* Spend: the ledger. Billed spend is ink; estimates are the lighter shade of the same bar. */
@@ -3385,33 +3410,84 @@ h1 {
 
 /* Run view: the agent's plan, questions, checkpoints, compaction and helper tags. */
 
+/* The plan above the thread, outside its scroll (it never covers the conversation), as wide as the thread:
+   closed one line with the step in progress, open the list. */
 .plan {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  flex: none;
+  align-self: center;
+  width: calc(100% - 32px);
+  max-width: calc(var(--thread-width) - 48px);
+  margin: 8px auto 0;
   border-radius: var(--radius-card);
   background: var(--surface);
   border: 1px solid var(--border);
 }
 
-/* The plan pinned above a chat's thread, as wide as the thread. */
-.chat-scroll > .plan {
-  max-width: calc(var(--thread-width) - 48px);
-  margin: 8px auto 0;
-}
-
 .plan summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
-  padding: 10px 14px;
+  min-width: 0;
+  padding: 8px 14px;
   cursor: pointer;
+  list-style: none;
+}
+
+.plan summary::-webkit-details-marker {
+  display: none;
+}
+
+.plan-chevron {
+  display: grid;
+  flex: none;
+  color: var(--muted);
+  transform: rotate(-90deg);
+  transition: transform 160ms var(--ease);
+}
+
+.plan-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.plan[open] .plan-chevron {
+  transform: none;
+}
+
+.plan summary > strong,
+.plan summary > .muted {
+  flex: none;
+}
+
+.plan-current {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-progress {
+  flex: none;
+  width: 64px;
+  height: 4px;
+  margin-left: auto;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--muted) 22%, transparent);
+}
+
+.plan-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--signal);
+  transition: width 240ms var(--ease);
 }
 
 .plan-list {
   display: grid;
   gap: 4px;
-  max-height: 220px;
+  max-height: min(220px, 30vh);
   overflow-y: auto;
   margin: 0;
   padding: 0 14px 12px;

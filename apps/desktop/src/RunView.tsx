@@ -207,14 +207,31 @@ const PLAN_LABEL: Record<TodoItem["status"], string> = {
   done: msg("Done"),
 };
 
-/** The agent's latest plan, pinned above the thread; collapsible so it never hides the conversation. */
+/**
+ * The agent's latest plan, above the thread and outside its scroll: closed it is one line with the step in
+ * progress, open the whole list. It takes room of its own, so it never covers the conversation.
+ */
 export function Plan({ items }: { items: readonly TodoItem[] }) {
+  const [open, setOpen] = useState(false);
   const done = items.filter((item) => item.status === "done").length;
+  const current =
+    items.find((item) => item.status === "in_progress") ?? items.find((item) => item.status === "pending");
   return (
-    <details className="plan" open>
+    <details className="plan" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
+        <span className="plan-chevron" aria-hidden="true">
+          <ChevronIcon />
+        </span>
         <strong>{t("Plan")}</strong>
         <span className="muted">{t("{done} of {total} done", { done, total: items.length })}</span>
+        {!open && current && (
+          <span className="plan-current" data-status={current.status}>
+            {current.text}
+          </span>
+        )}
+        <span className="plan-progress" aria-hidden="true">
+          <span className="plan-progress-fill" style={{ width: `${(done / items.length) * 100}%` }} />
+        </span>
       </summary>
       <ol className="plan-list">
         {items.map((item, index) => (
@@ -455,6 +472,9 @@ const CHANGE_LABEL: Record<Of<"checkpoint">["files"][number]["change"], string> 
   deleted: msg("deleted"),
 };
 
+/** How many changed files a turn's card lists before "show more": a long list would bury the answer above it. */
+const CHECKPOINT_SHOWN = 6;
+
 /** The files one turn changed, with the way back: undo puts them as they were before the turn. */
 function CheckpointCard({
   host,
@@ -470,6 +490,7 @@ function CheckpointCard({
 }) {
   const { request } = useStore();
   const [confirming, setConfirming] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const { checkpointId } = checkpoint;
   const undo = useAction(
     () =>
@@ -506,7 +527,7 @@ function CheckpointCard({
         )}
       </div>
       <ul className="checkpoint-files">
-        {checkpoint.files.map((file) => (
+        {(showAll ? checkpoint.files : checkpoint.files.slice(0, CHECKPOINT_SHOWN)).map((file) => (
           <li key={file.path}>
             <span className="checkpoint-change" data-change={file.change}>
               {t(CHANGE_LABEL[file.change])}
@@ -514,6 +535,13 @@ function CheckpointCard({
             <code className="checkpoint-path">{file.path}</code>
           </li>
         ))}
+        {!showAll && count > CHECKPOINT_SHOWN && (
+          <li>
+            <button type="button" className="link-button" onClick={() => setShowAll(true)}>
+              {plural(count - CHECKPOINT_SHOWN, "Show {count} more file", "Show {count} more files")}
+            </button>
+          </li>
+        )}
       </ul>
       {confirming && !undone && (
         <div className="approval-actions">
@@ -875,22 +903,44 @@ export function AgentMessage({
 /**
  * The scrolling part of a conversation. It follows what arrives while the reader is at the bottom and
  * leaves them alone once they scroll up; `follow` changes whenever something arrived, `pin` whenever the
- * reader sent something (which brings them back to the end even after scrolling up).
+ * reader sent something (which brings them back to the end even after scrolling up). When a turn ends
+ * (`busy` turns false) with the reader following, it goes back up to where the last answer starts, if
+ * that is out of sight: what came after it (the changed files, say) should not be the first thing read.
  */
 export function ThreadScroll({
   id,
   follow,
   pin,
+  busy,
   children,
 }: {
   id: string;
   follow: unknown;
   pin?: unknown;
+  busy?: boolean;
   children: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const growth = useRef<ResizeObserver>(undefined);
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    const ended = wasBusy.current === true && busy === false;
+    wasBusy.current = busy;
+    const el = scroller.current;
+    if (!ended || !el || !stick.current) return;
+    // After the frame, so the answer's Markdown has its height.
+    const frame = requestAnimationFrame(() => {
+      const answers = el.querySelectorAll<HTMLElement>(".chat-msg-assistant");
+      const answer = answers[answers.length - 1];
+      if (!answer) return;
+      const above = answer.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      if (above >= 0) return;
+      stick.current = false;
+      el.scrollTop += above - 12;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [busy]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another conversation, or the reader's own message, starts at its end.
   useEffect(() => {
     stick.current = true;
@@ -933,13 +983,10 @@ export function ThreadScroll({
 function RunThread({
   run,
   events,
-  working,
   speaker,
 }: {
   run: RunSummary;
   events: readonly StoredRunEvent[];
-  /** The line that shows the turn in progress, last in the thread. */
-  working?: ReactNode;
   speaker: Speaker;
 }) {
   const host: CardHost = { kind: "run", run };
@@ -991,7 +1038,6 @@ function RunThread({
             return null;
         }
       })}
-      {working}
       {speaker.error && (
         <li className="timeline-error" role="alert">
           {speaker.error}
@@ -1080,37 +1126,75 @@ function RawDrawer({ runId, onClose }: { runId: string; onClose: () => void }) {
   );
 }
 
+function duration(seconds: number): string {
+  return seconds < 60
+    ? t("{n} s", { n: seconds })
+    : t("{m} min {s} s", { m: Math.floor(seconds / 60), s: seconds % 60 });
+}
+
+const secondsSince = (iso: string, now: number): number =>
+  Math.max(0, Math.floor((now - Date.parse(iso)) / 1000));
+
+/** How long the "finished" line stays after a turn ends. */
+const FINISHED_SHOWN_MS = 12_000;
+
 /**
- * Shows that a busy run is alive and how long it has been since its last event, so a slow model
- * (a local one on the CPU can take minutes) does not look like a hang.
+ * The turn's state above the message box, outside the thread so it shows wherever the reader has
+ * scrolled: working (since when, and since the last step once that is long, so a slow model does not
+ * look like a hang), waiting for the user, and for a moment after the end, finished and how long it took.
  */
-function WorkingLine({
+export function TurnStatus({
+  status,
   since,
-  rawOpen,
-  onOpenRaw,
+  lastStep,
+  children,
 }: {
-  since: string;
-  rawOpen: boolean;
-  onOpenRaw: () => void;
+  /** `waiting` is an approval or a question for the user. */
+  status: "working" | "waiting" | "idle";
+  /** When the turn started: the user's last message. */
+  since: string | undefined;
+  /** When the last event of the turn arrived. */
+  lastStep?: string | undefined;
+  /** Extra controls on the line while the turn is busy. */
+  children?: ReactNode;
 }) {
   const now = useNow(1000);
-  const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
-  const elapsed =
-    seconds < 60
-      ? t("{n} s", { n: seconds })
-      : t("{m} min {s} s", { m: Math.floor(seconds / 60), s: seconds % 60 });
+  const [finished, setFinished] = useState<number>();
+  const started = useRef(since);
+  const previous = useRef(status);
+  if (status !== "idle") started.current = since;
+  useEffect(() => {
+    const ended = previous.current !== "idle" && status === "idle";
+    previous.current = status;
+    if (status !== "idle") {
+      setFinished(undefined);
+      return;
+    }
+    if (!ended) return;
+    setFinished(started.current ? secondsSince(started.current, Date.now()) : 0);
+    const timer = setTimeout(() => setFinished(undefined), FINISHED_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [status]);
+
+  if (status === "idle") {
+    return finished === undefined ? null : (
+      <output className="turn-status" data-status="idle">
+        <StatusMark status="idle" />
+        {finished > 0 ? t("Finished · took {elapsed}", { elapsed: duration(finished) }) : t("Finished")}
+      </output>
+    );
+  }
+  const quiet = lastStep ? secondsSince(lastStep, now) : 0;
   return (
-    <li className="chat-msg chat-msg-assistant" aria-live="off">
-      <p className="working-line">
-        <StatusMark status="working" />
-        {t("Working · {elapsed} since the last step", { elapsed })}
-        {!rawOpen && (
-          <button type="button" className="link-button" onClick={onOpenRaw}>
-            {t("Watch it write")}
-          </button>
-        )}
-      </p>
-    </li>
+    <output className="turn-status" data-status={status}>
+      <StatusMark status={status} />
+      <strong>{status === "waiting" ? t("Waiting for you") : t("Working…")}</strong>
+      {since && <span>{duration(secondsSince(since, now))}</span>}
+      {status === "working" && quiet >= 20 && (
+        <span className="muted">{t("{elapsed} since the last step", { elapsed: duration(quiet) })}</span>
+      )}
+      {children}
+    </output>
   );
 }
 
@@ -1165,6 +1249,9 @@ export function RunView({
   const runModel = models.find((m) => m.ref === run.model) ?? models.find((m) => m.id === run.model);
   const lastModel = runEvents?.findLast(({ event }) => event.kind === "model")?.event;
   const lastProvider = lastModel?.kind === "model" ? lastModel.provider : undefined;
+  const turnStart =
+    runEvents?.findLast(({ event }) => event.kind === "message" && event.role === "user")?.at ??
+    run.updatedAt;
   return (
     <ChatPreview conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
       <ChatDrawing conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
@@ -1186,35 +1273,34 @@ export function RunView({
           >
             <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
               <div className="run-convo">
+                {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
                 <ThreadScroll
                   id={run.id}
                   follow={runEvents?.length ?? 0}
                   pin={
                     runEvents?.filter(({ event }) => event.kind === "message" && event.role === "user").length
                   }
+                  busy={busy}
                 >
-                  {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
                   {runEvents ? (
-                    <RunThread
-                      run={run}
-                      events={runEvents}
-                      speaker={speaker}
-                      working={
-                        (run.status === "working" || run.status === "starting") && (
-                          <WorkingLine
-                            since={runEvents.at(-1)?.at ?? run.updatedAt}
-                            rawOpen={rawOpen}
-                            onOpenRaw={onToggleRaw}
-                          />
-                        )
-                      }
-                    />
+                    <RunThread run={run} events={runEvents} speaker={speaker} />
                   ) : (
                     <ol className="chat-thread">
                       <li className="muted">{t("Loading the conversation…")}</li>
                     </ol>
                   )}
                 </ThreadScroll>
+                <TurnStatus
+                  status={run.status === "waiting" ? "waiting" : busy ? "working" : "idle"}
+                  since={turnStart}
+                  lastStep={runEvents?.at(-1)?.at ?? run.updatedAt}
+                >
+                  {!rawOpen && (
+                    <button type="button" className="link-button" onClick={onToggleRaw}>
+                      {t("Watch it write")}
+                    </button>
+                  )}
+                </TurnStatus>
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
                 <Composer
                   key={run.id}

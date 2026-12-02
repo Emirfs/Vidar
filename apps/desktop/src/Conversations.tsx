@@ -45,6 +45,7 @@ import {
   indexEvents,
   Plan,
   ThreadScroll,
+  TurnStatus,
   UserMessage,
 } from "./RunView.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
@@ -749,12 +750,13 @@ function Conversation({ chat }: { chat: ChatSummary }) {
               )
             }
           >
+            {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
             <ThreadScroll
               id={chat.id}
               follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}
               pin={messages?.filter((message) => message.role === "user").length}
+              busy={chat.status !== "idle"}
             >
-              {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
               <ol className="chat-thread">
                 {chat.continuedFrom && (
                   <li className="timeline-note chat-handover-link">
@@ -790,16 +792,9 @@ function Conversation({ chat }: { chat: ChatSummary }) {
                     />
                   );
                 })}
-                {chat.status === "working" && (
+                {chat.status === "working" && draft && (
                   <li className="chat-msg chat-msg-assistant" aria-live="polite">
-                    {draft ? (
-                      <DecodingDraft text={draft} />
-                    ) : (
-                      <p className="working-line">
-                        <StatusMark status="working" />
-                        {t("Working…")}
-                      </p>
-                    )}
+                    <DecodingDraft text={draft} />
                   </li>
                 )}
                 {speaker.error && (
@@ -821,6 +816,11 @@ function Conversation({ chat }: { chat: ChatSummary }) {
                 )}
               </ol>
             </ThreadScroll>
+            <TurnStatus
+              status={chat.status}
+              since={messages?.findLast((message) => message.role === "user")?.at}
+              lastStep={messages?.at(-1)?.at}
+            />
             <Composer
               key={chat.id}
               initialModel={chat.model}

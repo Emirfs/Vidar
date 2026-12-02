@@ -369,7 +369,11 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Raw engine output": "Ham motor çıktısı",
   "Live from now on, not stored": "Şu andan itibaren canlı, saklanmaz",
   "Waiting for the next frame from the engine…": "Motordan sonraki kare bekleniyor…",
-  "Working · {elapsed} since the last step": "Çalışıyor · son adımdan beri {elapsed}",
+  "{elapsed} since the last step": "son adımdan beri {elapsed}",
+  Finished: "Bitti",
+  "Finished · took {elapsed}": "Bitti · {elapsed} sürdü",
+  "Show {count} more file": "{count} dosya daha göster",
+  "Show {count} more files": "{count} dosya daha göster",
   "Watch it write": "Yazarken izle",
   "This run is older than the 50 the service lists.":
     "Bu çalıştırma, hizmetin listelediği son 50'den daha eski.",
