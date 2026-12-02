@@ -881,3 +881,18 @@ Asked for by the owner with the brand pass: any conversation can be their person
 
 Exit criterion: in a chat, "hand this to Vidar in <folder>" starts a run of Vidar's agent there, and "rename
 my other chat" renames it after approval.
+
+## Done out of phase: mail accounts (ADR 0033)
+
+Asked for by the owner during F10b: the `@mail` bot checks and sorts their Gmail mailboxes every hour.
+
+1. ✓ Settings › Mail accounts: Gmail through Google's sign-in with the owner's own OAuth client, any
+   mailbox over IMAP and SMTP with an app password; add, rename, test, sign in again, remove (protocol 67,
+   schema 48). Secrets only in the credential store.
+2. ✓ The `mail` tool group: list, search, read, label, move, mark, star, archive, drafts; send always asks,
+   trash asks unless it is clear spam; no permanent delete; mail fenced as untrusted.
+3. ✓ A bot's page ticks the mail accounts it may use (`Bot.mailAccounts`). Learn note "How does an agent
+   read my mail?".
+
+Exit criterion: with one Gmail account connected and ticked for `@mail`, its hourly check lists new mail,
+labels and archives some, saves a reply draft, and a send waits for the owner's approval.
