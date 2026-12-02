@@ -204,7 +204,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 63;
+export const PROTOCOL_VERSION = 64;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -915,7 +915,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("ui_flow_run", PREVIEW_REQUESTS.ui_flow_run),
   request("memory_list", { query: z.string().max(200), projectId: z.string().optional() }),
   request("memory_save", { draft: MemoryDraft }),
-  request("memory_forget", { memoryId: z.uuid(), revision: z.number().int().positive() }),
+  request("memory_forget", { memoryId: MemoryDraft.shape.id, revision: z.number().int().positive() }),
   request("memory_route_set", { route: MemoryRoute.nullable() }),
   request("memory_digest", {
     query: z.string().trim().min(1).max(200),
@@ -929,7 +929,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("pool_list", { query: z.string().max(200), projectId: z.string().optional() }),
   /** Offers one revision of the asker's own memory to the team; the owner reviews it before anyone else reads it. */
   request("pool_propose", {
-    memoryId: z.uuid(),
+    memoryId: MemoryDraft.shape.id,
     revision: z.number().int().positive(),
     projectId: z.string().optional(),
   }),

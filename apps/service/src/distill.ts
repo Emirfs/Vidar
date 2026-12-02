@@ -9,20 +9,21 @@ import type { MemoryCardKind } from "@vidar/harness";
 import type { Llm } from "@vidar/llm";
 import { MemoryKind, type MemoryRoute } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
-import type { Memories } from "./memory.ts";
+import { looksSecret, type Memories } from "./memory.ts";
 
 /** How long a conversation stays quiet before it is distilled. */
 export const DISTILL_AFTER_MS = 10 * 60_000;
 /** Less new conversation than this is not worth a call. */
 const MIN_CHARS = 1_500;
-/** What one distillation reads at most: the newest part when there is more. */
+/** What one distillation call reads at most; a longer stretch goes in parts, oldest first. */
 const MAX_CHARS = 40_000;
+/** Parts one quiet spell distils at most; the rest waits for the next one. */
+const MAX_ROUNDS = 5;
+/** Answers without any cards in them (no JSON at all) tried again on the same part before moving past it. */
+const UNREADABLE_TRIES = 2;
 const MAX_CARDS = 8;
 /** Room for eight short cards plus the model's (low-effort) thinking. */
 const DISTILL_OUTPUT_TOKENS = 8_000;
-/** Text that looks like a secret never becomes a memory, whatever the model wrote. */
-const SECRET =
-  /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})|(?:password|passwd|parola|şifre|token|secret|api[_ -]?key)\s*[:=]\s*\S+/i;
 
 interface Card {
   kind: MemoryCardKind;
@@ -69,11 +70,35 @@ export interface DistillSource {
   ownerUserId: string;
   model: string;
   accountId?: string;
-  /** User and assistant text after `afterSeq`, oldest first, with the last seq read. */
-  read(afterSeq: number): { lines: string[]; lastSeq: number };
+  /** User and assistant text after `afterSeq`, oldest first, each with its seq. */
+  read(afterSeq: number): { seq: number; text: string }[];
 }
 
 const markKey = (ref: string) => `distilled:${ref}`;
+const triesKey = (ref: string) => `distilled:${ref}:tries`;
+
+/**
+ * The oldest entries up to `MAX_CHARS`, at least one: a single entry longer than that keeps its end, where a
+ * conversation's conclusion usually is.
+ */
+function partOf(
+  entries: readonly { seq: number; text: string }[],
+): { text: string; lastSeq: number } | undefined {
+  const taken: string[] = [];
+  let size = 0;
+  let lastSeq: number | undefined;
+  for (const entry of entries) {
+    if (taken.length > 0 && size + entry.text.length > MAX_CHARS) break;
+    const text =
+      entry.text.length > MAX_CHARS
+        ? `[\u2026 start left out \u2026]\n${entry.text.slice(-MAX_CHARS)}`
+        : entry.text;
+    taken.push(text);
+    size += text.length + 2;
+    lastSeq = entry.seq;
+  }
+  return lastSeq === undefined ? undefined : { text: taken.join("\n\n"), lastSeq };
+}
 
 /** Cards from the model's answer: unparseable or invalid ones are left out, never guessed. */
 export function parseCards(answer: string): Card[] {
@@ -89,7 +114,7 @@ export function parseCards(answer: string): Card[] {
   if (!Array.isArray(raw)) return [];
   const cards = raw.flatMap((item) => {
     const card = cardOf(item);
-    return card && !SECRET.test(card.text) && !SECRET.test(card.title) ? [card] : [];
+    return card && !looksSecret(card.text, card.title, ...card.tags) ? [card] : [];
   });
   // One log per session, at most.
   const logs = cards.filter((card) => card.kind === "log");
@@ -121,58 +146,89 @@ export class Distiller {
     this.#timers.set(ref, timer);
   }
 
-  /** Distils what the conversation said since last time; resolves with the cards written. */
+  /**
+   * Distils what the conversation said since last time, in parts of `MAX_CHARS`, oldest first, so a long
+   * stretch is not cut to its end; resolves with the cards written.
+   */
   async distill(ref: string): Promise<number> {
     if (this.#running.has(ref)) return 0;
     const source = this.sources(ref);
     if (source === undefined) return 0;
-    const mark = Number(this.db.getUiValue(markKey(ref)) ?? 0) || 0;
-    const { lines, lastSeq } = source.read(mark);
-    let text = lines.join("\n\n");
-    if (text.length < MIN_CHARS) return 0;
-    if (text.length > MAX_CHARS) text = `[\u2026 earlier part left out \u2026]\n${text.slice(-MAX_CHARS)}`;
     this.#running.add(ref);
     try {
-      const existing = this.memories
-        .views(source.ownerUserId)
-        .filter((card) => card.supersededBy === undefined)
-        .slice(0, 60)
-        .map((card) => `- ${card.id} (${card.kind ?? "fact"}): ${card.text.slice(0, 200)}`);
-      const route: MemoryRoute | null = this.db.memoryRoute(source.ownerUserId);
-      const call = this.llm.call({
-        model: route?.model ?? source.model,
-        ...((route?.accountId ?? source.accountId)
-          ? { accountId: route?.accountId ?? source.accountId }
-          : {}),
-        sessionId: `distill:${ref}`,
-        signal: AbortSignal.timeout(180_000),
-        context: {
-          systemPrompt: DISTILL_PROMPT,
-          // Thinking counts against the output limit, and some models always think: a small limit cut every
-          // answer off, so the same part was read again at every quiet spell and never became cards.
-          outputTokenLimit: DISTILL_OUTPUT_TOKENS,
-          thinking: "low",
-          messages: [
-            {
-              role: "user",
-              timestamp: Date.now(),
-              content: `<existing_cards>\n${existing.join("\n") || "(none)"}\n</existing_cards>\n\n<transcript>\n${text}\n</transcript>\n\nWrite the cards now.`,
-            },
-          ],
-        },
-      });
-      const answer = await call.result();
-      if (answer.stopReason !== "stop") {
-        // A cut-off answer would be cut off again on the same part: move past it instead of paying for it
-        // at every quiet spell. A failed call (network, limits) is tried again next time.
-        if (answer.stopReason === "length") this.db.setUiValue(markKey(ref), lastSeq);
-        return 0;
+      let written = 0;
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const mark = Number(this.db.getUiValue(markKey(ref)) ?? 0) || 0;
+        const part = partOf(source.read(mark));
+        if (part === undefined || part.text.length < MIN_CHARS) break;
+        const cards = await this.#distillPart(source, ref, part);
+        if (cards === undefined) break;
+        written += cards;
       }
-      const cards = parseCards(
-        answer.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join(""),
-      );
-      const ids = new Set(existing.map((line) => line.slice(2).split(" ", 1)[0]));
-      for (const card of cards) {
+      return written;
+    } finally {
+      this.#running.delete(ref);
+    }
+  }
+
+  /** One part: the cards written, or undefined when it is to be tried again at the next quiet spell. */
+  async #distillPart(
+    source: DistillSource,
+    ref: string,
+    part: { text: string; lastSeq: number },
+  ): Promise<number | undefined> {
+    const existing = this.memories
+      .views(source.ownerUserId)
+      .filter((card) => card.supersededBy === undefined)
+      .slice(0, 60)
+      .map((card) => `- ${card.id} (${card.kind ?? "fact"}): ${card.text.slice(0, 200)}`);
+    const route: MemoryRoute | null = this.db.memoryRoute(source.ownerUserId);
+    const call = this.llm.call({
+      model: route?.model ?? source.model,
+      ...((route?.accountId ?? source.accountId) ? { accountId: route?.accountId ?? source.accountId } : {}),
+      sessionId: `distill:${ref}`,
+      signal: AbortSignal.timeout(180_000),
+      context: {
+        systemPrompt: DISTILL_PROMPT,
+        // Thinking counts against the output limit, and some models always think: a small limit cut every
+        // answer off, so the same part was read again at every quiet spell and never became cards.
+        outputTokenLimit: DISTILL_OUTPUT_TOKENS,
+        thinking: "low",
+        messages: [
+          {
+            role: "user",
+            timestamp: Date.now(),
+            content: `<existing_cards>\n${existing.join("\n") || "(none)"}\n</existing_cards>\n\n<transcript>\n${part.text}\n</transcript>\n\nWrite the cards now.`,
+          },
+        ],
+      },
+    });
+    const answer = await call.result();
+    const moveOn = (): void => {
+      this.db.setUiValue(markKey(ref), part.lastSeq);
+      this.db.deleteUiValue(triesKey(ref));
+    };
+    if (answer.stopReason !== "stop") {
+      // A cut-off answer would be cut off again on the same part: move past it instead of paying for it at
+      // every quiet spell. A failed call (network, limits) is tried again next time.
+      if (answer.stopReason === "length") moveOn();
+      return answer.stopReason === "length" ? 0 : undefined;
+    }
+    const text = answer.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+    if (!text.includes("[")) {
+      // No cards and not even an empty list: a bad answer, tried again a few times before moving past it.
+      const tries = (Number(this.db.getUiValue(triesKey(ref)) ?? 0) || 0) + 1;
+      if (tries < UNREADABLE_TRIES) {
+        this.db.setUiValue(triesKey(ref), tries);
+        return undefined;
+      }
+      moveOn();
+      return 0;
+    }
+    const ids = new Set(existing.map((line) => line.slice(2).split(" ", 1)[0]));
+    let written = 0;
+    for (const card of parseCards(text)) {
+      try {
         this.memories.retain(source.ownerUserId, card.text, card.tags, {
           kind: card.kind as MemoryCardKind,
           title: card.title,
@@ -181,12 +237,13 @@ export class Distiller {
           distilled: true,
           confidence: card.confidence,
         });
+        written++;
+      } catch {
+        // One card the store refuses (a secret, a change meanwhile) does not cost the others.
       }
-      this.db.setUiValue(markKey(ref), lastSeq);
-      return cards.length;
-    } finally {
-      this.#running.delete(ref);
     }
+    moveOn();
+    return written;
   }
 
   stop(): void {

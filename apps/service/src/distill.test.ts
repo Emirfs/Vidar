@@ -27,7 +27,8 @@ function setup(answer: string) {
     ref: "chat:c1",
     ownerUserId: OWNER_USER_ID,
     model: "fake/echo-1",
-    read: (afterSeq) => ({ lines: afterSeq >= 2 ? [] : lines, lastSeq: 2 }),
+    read: (afterSeq) =>
+      lines.map((text, index) => ({ seq: index + 1, text })).filter((entry) => entry.seq > afterSeq),
   };
   const distiller = new Distiller(db, llm, memories, (ref) => (ref === "chat:c1" ? source : undefined), 5);
   return { db, memories, requests, distiller, setLines: (next: string[]) => (lines = next) };
@@ -94,10 +95,8 @@ test("a cut-off answer is not paid for again: the distiller moves past that part
     ref: "chat:c1",
     ownerUserId: OWNER_USER_ID,
     model: "fake/echo-1",
-    read: (afterSeq) => ({
-      lines: afterSeq >= 2 ? [] : [`### User\n${"Plan the board. ".repeat(200)}`],
-      lastSeq: 2,
-    }),
+    read: (afterSeq) =>
+      afterSeq >= 2 ? [] : [{ seq: 2, text: `### User\n${"Plan the board. ".repeat(200)}` }],
   };
   const distiller = new Distiller(db, llm, memories, () => source, 5);
   expect(await distiller.distill("chat:c1")).toBe(0);
@@ -106,4 +105,17 @@ test("a cut-off answer is not paid for again: the distiller moves past that part
   // Room for the answer and the model's thinking, at low effort.
   expect(requests[0]?.context.outputTokenLimit).toBe(8_000);
   expect(requests[0]?.context.thinking).toBe("low");
+});
+
+test("a long stretch is distilled in parts, oldest first, instead of dropping its start", async () => {
+  const { requests, distiller, setLines } = setup("[]");
+  const part = (n: number) => `### User\nPart ${n}: ${"word ".repeat(5_000)}`;
+  setLines([part(1), part(2), part(3)]);
+  await distiller.distill("chat:c1");
+  const read = requests.map((request) => String(request.context.messages[0]?.content));
+  expect(read).toHaveLength(3);
+  expect(read[0]).toContain("Part 1:");
+  expect(read[0]).not.toContain("Part 3:");
+  expect(read[1]).toContain("Part 2:");
+  expect(read[2]).toContain("Part 3:");
 });

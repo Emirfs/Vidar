@@ -9,6 +9,7 @@ import type {
   CadAccess,
   CadDesignInfo,
   MemoryAccess,
+  MemoryItem,
   ProtocolCardInput,
   RunExtras,
   UiAccess,
@@ -247,7 +248,7 @@ export function startService({
    * designs they may open (ADR 0023): a design is found by what it is and what it measures.
    */
   const recallSearch = (userId: string, query: string, projectId: string | undefined) => [
-    ...db.listMemory(userId, query, projectId),
+    ...memories.search(userId, query, projectId),
     ...db.pool.search(userId, query, projectId).map((item) => ({
       title: item.title,
       text: item.text,
@@ -268,32 +269,56 @@ export function startService({
    * The agent's memory with the designs its owner may open: `recall` finds them too, as `design:<id>` items
    * (forgetting one forgets nothing; designs are deleted in the app).
    */
-  const withDesigns = (memory: MemoryAccess, ownerOf: () => string | undefined): MemoryAccess => ({
-    ...memory,
-    recall: async (query, limit) => {
-      const remembered = await memory.recall(query, limit);
-      const userId = ownerOf();
-      if (userId === undefined || query.trim() === "") return remembered;
-      const found = designs.search({ userId }, query, Math.min(RECALLED_DESIGNS, limit));
-      // What the user talked about in Claude before Vidar (ADR 0025), as `chat:<id>#<seq>` items.
-      const said = chatImports.search(userId, query, Math.min(RECALLED_IMPORTS, limit));
-      return [
-        ...remembered,
-        ...found.map(({ design, card }) => ({
-          id: `design:${design.id}`,
-          text: card,
-          tags: ["design"],
-          updatedAt: design.updatedAt,
-        })),
-        ...said.map((hit) => ({
-          id: `chat:${hit.chatId}#${hit.seq}`,
-          text: `${hit.title} (${hit.role === "user" ? "the user" : "Claude"}, ${hit.at.slice(0, 10)}): ${hit.excerpt}`,
-          tags: ["imported-chat"],
-          updatedAt: hit.at,
-        })),
-      ];
-    },
-  });
+  const withDesigns = (memory: MemoryAccess, ownerOf: () => string | undefined): MemoryAccess => {
+    /** Designs and imported messages the latest recall found, so `get` can read them like cards. */
+    const extras = new Map<string, MemoryItem>();
+    return {
+      ...memory,
+      recall: async (query, limit, filter) => {
+        const remembered = await memory.recall(query, limit, filter);
+        const userId = ownerOf();
+        // A filter (kind, tag, since) asks for cards; designs and imported chats have none of those.
+        const filtered = filter !== undefined && Object.keys(filter).length > 0;
+        if (userId === undefined || query.trim() === "" || filtered) return remembered;
+        const room = Math.max(0, limit - remembered.length);
+        const found = designs.search({ userId }, query, Math.min(RECALLED_DESIGNS, room));
+        // What the user talked about in Claude before Vidar (ADR 0025), as `chat:<id>#<seq>` items.
+        const said = chatImports.search(userId, query, Math.min(RECALLED_IMPORTS, room));
+        const more: MemoryItem[] = [
+          ...found.map(({ design, card }) => ({
+            id: `design:${design.id}`,
+            title: `Design: ${design.name}`,
+            text: card,
+            tags: ["design"],
+            updatedAt: design.updatedAt,
+            source: `design ${design.id}, revision ${design.revision}`,
+          })),
+          ...said.map((hit) => ({
+            id: `chat:${hit.chatId}#${hit.seq}`,
+            title: `Imported chat: ${hit.title}`,
+            text: `${hit.title} (${hit.role === "user" ? "the user" : "Claude"}, ${hit.at.slice(0, 10)}): ${hit.excerpt}`,
+            tags: ["imported-chat"],
+            updatedAt: hit.at,
+            source: `chat ${hit.chatId}, message ${hit.seq}`,
+          })),
+        ];
+        for (const item of more) extras.set(item.id, item);
+        return [...remembered, ...more].slice(0, limit);
+      },
+      ...(memory.get
+        ? {
+            get: async (ids: readonly string[]) => {
+              const cards = await memory.get?.(ids.filter((id) => !extras.has(id)));
+              const byId = new Map((cards ?? []).map((card) => [card.id, card]));
+              return ids.flatMap((id) => {
+                const item = byId.get(id) ?? extras.get(id);
+                return item === undefined ? [] : [item];
+              });
+            },
+          }
+        : {}),
+    };
+  };
   let greetedClients = 0;
   const sockets = new Set<ServerWebSocket<Connection>>();
   /** Every open WebSocket, greeted or not, so revoking a device closes all of its connections. */
@@ -334,7 +359,8 @@ export function startService({
   };
   /**
    * What each user's agent remembers across chats and runs through its `memory` tool (F10); the Settings list
-   * follows every change. Not the sourced memory entries of `memory_items` (memory_list, recall).
+   * follows every change. Since ADR 0028 the same cards as the memory page (`memory_items`): one store, one
+   * search (`Memories.search`), every write logged.
    */
   const memories = new Memories(db, () => publishState());
   /** Set once chats, runs and bots exist; status changes before that need no distillation. */
@@ -1319,17 +1345,11 @@ export function startService({
         ownerUserId: row.ownerUserId,
         model: row.model,
         ...(row.accountId ? { accountId: row.accountId } : {}),
-        read: (afterSeq) => {
-          const messages = db.listChatMessages(id).filter((m) => m.seq > afterSeq);
-          return {
-            lines: messages.flatMap((m) =>
-              m.role === "user" || m.role === "assistant"
-                ? [`### ${m.role === "user" ? "User" : "Assistant"}\n${m.text}`]
-                : [],
-            ),
-            lastSeq: messages.at(-1)?.seq ?? afterSeq,
-          };
-        },
+        read: (afterSeq) =>
+          db
+            .listChatMessages(id)
+            .filter((m) => m.seq > afterSeq && (m.role === "user" || m.role === "assistant"))
+            .map((m) => ({ seq: m.seq, text: `### ${m.role === "user" ? "User" : "Assistant"}\n${m.text}` })),
       };
     }
     if (kind === "run") {
@@ -1342,13 +1362,11 @@ export function startService({
         ownerUserId: owner,
         model: row.requestedModel ?? row.model ?? "",
         ...(row.accountId ? { accountId: row.accountId } : {}),
-        read: (afterSeq) => {
-          const events = db.listEvents(id).filter((stored) => stored.seq > afterSeq);
-          return {
-            lines: events.flatMap((stored) => runText(stored.event) ?? []),
-            lastSeq: events.at(-1)?.seq ?? afterSeq,
-          };
-        },
+        read: (afterSeq) =>
+          db.listEvents(id).flatMap((stored) => {
+            const text = stored.seq > afterSeq ? runText(stored.event) : undefined;
+            return text === undefined ? [] : [{ seq: stored.seq, text }];
+          }),
       };
     }
     return undefined;
@@ -1675,7 +1693,7 @@ export function startService({
         return undefined;
       case "memory_list":
         return {
-          memories: db.listMemory(actor.userId, request.query, request.projectId),
+          memories: memories.search(actor.userId, request.query, request.projectId),
           memoryRoute: db.memoryRoute(actor.userId),
         };
       case "memory_route_set":
@@ -1695,12 +1713,11 @@ export function startService({
           throw new RequestError("The selected project no longer exists.");
         if (request.draft.expiresAt && Date.parse(request.draft.expiresAt) <= Date.now())
           throw new RequestError("Choose a future expiration.");
-        if (!db.saveMemory(actor.userId, request.draft))
-          throw new RequestError("Memory changed or is unavailable. Reload before editing.");
+        // Through the store: logged so it can be undone, and every open memory list hears of it.
+        memories.save(actor.userId, request.draft);
         return undefined;
       case "memory_forget":
-        if (!db.forgetMemory(actor.userId, request.memoryId, request.revision))
-          throw new RequestError("Memory changed or is unavailable. Reload before forgetting.");
+        memories.forget(actor.userId, request.memoryId, request.revision);
         return undefined;
       case "note_list":
         return { notes: db.listNotes(actor.userId) };

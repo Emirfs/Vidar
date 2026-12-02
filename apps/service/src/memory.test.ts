@@ -253,3 +253,67 @@ test("a card stays within what a stored card may hold, so it is never lost on re
   expect(card?.tags?.[0]).toBe("new-0");
   expect(db.listMemory(OWNER_USER_ID, "")).toHaveLength(1);
 });
+
+test("recall matches Turkish spelling and suffixes: İstanbul, IŞIK/ışık, proje/projeyi", () => {
+  const { memories } = store();
+  memories.retain(OWNER_USER_ID, "Ofis İstanbul'da, Kadıköy'de.", ["ofis"]);
+  memories.retain(OWNER_USER_ID, "Salondaki IŞIK sensörü 2. katta.", []);
+  memories.retain(OWNER_USER_ID, "Projeyi her cuma yedekle.", []);
+  const first = (query: string) => memories.recall(OWNER_USER_ID, query, 1)[0]?.text;
+  expect(first("istanbul")).toBe("Ofis İstanbul'da, Kadıköy'de.");
+  expect(first("ışık")).toBe("Salondaki IŞIK sensörü 2. katta.");
+  expect(first("proje")).toBe("Projeyi her cuma yedekle.");
+  // Three letters are too few to count as the start of a word.
+  expect(memories.recall(OWNER_USER_ID, "pro", 5)).toEqual([]);
+});
+
+test("memory never keeps a password, token or key, whoever writes it", () => {
+  const { memories } = store();
+  expect(() => memories.retain(OWNER_USER_ID, "The deploy key is sk-abcdefghijklmnopqrstuvwx", [])).toThrow(
+    "never keeps",
+  );
+  expect(() => memories.retain(OWNER_USER_ID, "Router şifre: hunter2", [])).toThrow("never keeps");
+  expect(memories.views(OWNER_USER_ID)).toEqual([]);
+});
+
+test("deleting or undoing a card that replaced another brings the old one back to recall", () => {
+  const { memories } = store();
+  const old = memories.retain(OWNER_USER_ID, "Builds run on the old CI server.", ["ci"]);
+  const fresh = memories.retain(OWNER_USER_ID, "Builds run on GitHub Actions now.", ["ci"], {
+    replaces: old.id,
+  });
+  expect(memories.recall(OWNER_USER_ID, "builds", 5).map((item) => item.id)).toEqual([fresh.id]);
+  memories.delete(OWNER_USER_ID, fresh.id);
+  expect(memories.recall(OWNER_USER_ID, "builds", 5).map((item) => item.id)).toEqual([old.id]);
+});
+
+test("the fixed block names pinned cards past its budget instead of leaving them out", () => {
+  const { memories } = store();
+  memories.retain(OWNER_USER_ID, `Long rule. ${"Always do this. ".repeat(140)}`, [], {
+    pinned: true,
+    title: "Long rule",
+  });
+  memories.retain(OWNER_USER_ID, "Answer in Turkish.", [], { kind: "preference" });
+  const pinned = memories.pinned(OWNER_USER_ID);
+  expect(pinned.map((item) => item.text)).toEqual([
+    "Long rule (longer card: read it with get)",
+    "Answer in Turkish.",
+  ]);
+});
+
+test("the memory page's edits are logged and searched like the agent's cards", () => {
+  const { memories } = store();
+  memories.save(OWNER_USER_ID, {
+    id: crypto.randomUUID(),
+    revision: 0,
+    title: "Kahve",
+    text: "Kahve şekersiz.",
+    source: "you",
+  });
+  expect(memories.changes(OWNER_USER_ID).map((change) => change.action)).toEqual(["created"]);
+  const [found] = memories.search(OWNER_USER_ID, "KAHVE");
+  expect(found?.text).toBe("Kahve şekersiz.");
+  memories.forget(OWNER_USER_ID, found?.id ?? "", found?.revision ?? 0);
+  expect(memories.search(OWNER_USER_ID, "kahve")).toEqual([]);
+  expect(memories.changes(OWNER_USER_ID).map((change) => change.action)).toEqual(["deleted", "created"]);
+});

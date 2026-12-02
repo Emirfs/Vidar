@@ -135,9 +135,14 @@ export class Ledger {
     return this.call(this.llm, { ...request, onlyAccount: true }, undefined, userId);
   }
 
-  /** The user whose run or chat a call belongs to; the owner for anything else. */
+  /**
+   * The user whose run or chat a call belongs to (a distillation's `distill:chat:<id>` or `distill:run:<id>`
+   * too); the owner for anything else.
+   */
   #userOf(sessionId: string): string {
-    return (this.db.getRun(sessionId) ?? this.db.getChat(sessionId))?.ownerUserId ?? OWNER_USER_ID;
+    const distilled = /^distill:(?:chat|run):(.+)$/.exec(sessionId)?.[1];
+    const id = distilled ?? sessionId;
+    return (this.db.getRun(id) ?? this.db.getChat(id))?.ownerUserId ?? OWNER_USER_ID;
   }
 
   private call(llm: Llm, request: CallRequest, fellBackFrom?: string, memoryUser?: string): ModelCall {

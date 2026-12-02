@@ -426,12 +426,18 @@ export class ChatImports {
         memory.text.length > MEMORY_TEXT_CHARS
           ? `${memory.text.slice(0, MEMORY_TEXT_CHARS - 1)}…`
           : memory.text;
-      const card = memories.retain(userId, text, memory.tags, {
-        title: memory.title,
-        ...(memory.kind ? { kind: memory.kind } : {}),
-        ...(before ? { replaces: before.target_id } : {}),
-        source: "claude-code",
-      });
+      let card: ReturnType<typeof memories.retain>;
+      try {
+        card = memories.retain(userId, text, memory.tags, {
+          title: memory.title,
+          ...(memory.kind ? { kind: memory.kind } : {}),
+          ...(before ? { replaces: before.target_id } : {}),
+          source: "claude-code",
+        });
+      } catch {
+        // A file the memory store refuses (a password or key in it) is not imported; the others are.
+        continue;
+      }
       this.store.put({
         owner: userId,
         source: MEMORY_FILE,

@@ -7,7 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { MemoryAccess, MemoryCard, MemoryFilter, MemoryItem } from "@vidar/harness";
-import { type MemoryChange, MemoryEntry, MemoryView } from "@vidar/protocol";
+import { type MemoryChange, type MemoryDraft, MemoryEntry, MemoryView } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 
@@ -22,17 +22,50 @@ const keyOf = (userId: string) => `memories:${userId}`;
 export const PINNED_CHARS = 2_000;
 const TITLE_CHARS = 80;
 
-/** Lowercased words with a light plural fold ("projects" = "project"), so wording changes still match. */
+/**
+ * Text as it is compared: lowercase, accents dropped, Turkish dotted and dotless i the same, so "IŞIK",
+ * "ışık" and "isik" match and "İstanbul" stays one word ("en" lowercasing split it at a combining dot).
+ */
+export function fold(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .toLowerCase()
+    .replace(/ı/g, "i");
+}
+
+/** Lowercased, folded words with a light plural fold ("projects" = "project"), so wording changes still match. */
 export function words(text: string): Set<string> {
   const result = new Set<string>();
-  for (const raw of text
-    .normalize("NFKC")
-    .toLocaleLowerCase("en")
-    .split(/[^\p{L}\p{N}]+/u)) {
+  for (const raw of fold(text).split(/[^\p{L}\p{N}]+/u)) {
     if (raw.length < 2) continue;
     result.add(raw.length > 3 && raw.endsWith("s") && !raw.endsWith("ss") ? raw.slice(0, -1) : raw);
   }
   return result;
+}
+
+/** Shortest common start that counts as the same word: "proje" finds "projeyi", "projede" (Turkish suffixes). */
+const STEM_CHARS = 4;
+
+/** Whether a card's words contain `word`, or a word one of them starts (from `STEM_CHARS` letters on). */
+function hasWord(card: ReadonlySet<string>, word: string): boolean {
+  if (card.has(word)) return true;
+  for (const other of card) {
+    const [short, long] = other.length < word.length ? [other, word] : [word, other];
+    if (short.length >= STEM_CHARS && long.startsWith(short)) return true;
+  }
+  return false;
+}
+
+/**
+ * Text that looks like a password, token or key. Memory never keeps it, whoever writes it: the agent, the
+ * distiller, an import or the user's own memory page.
+ */
+const SECRET =
+  /\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})|(?:password|passwd|parola|şifre|token|secret|api[_ -]?key)\s*[:=]\s*\S+/i;
+
+export function looksSecret(...texts: readonly (string | undefined)[]): boolean {
+  return texts.some((text) => text !== undefined && SECRET.test(text));
 }
 
 /** Jaccard: shared words over all words. Texts without words match nothing; `retain` compares those as text. */
@@ -162,7 +195,8 @@ export class Memories {
           const text = words(`${item.title} ${item.text}`);
           const tags = new Set((item.tags ?? []).flatMap((t) => [...words(t)]));
           let score = 0;
-          for (const word of wanted) score += (text.has(word) ? 1 : 0) + (tags.has(word) ? TAG_WEIGHT : 0);
+          for (const word of wanted)
+            score += (hasWord(text, word) ? 1 : 0) + (hasWord(tags, word) ? TAG_WEIGHT : 0);
           return { item, index, score };
         })
         .filter((ranked) => ranked.score > 0)
@@ -182,7 +216,10 @@ export class Memories {
     return found.map((entry) => toItem({ ...entry, uses: (entry.uses ?? 0) + 1 }));
   }
 
-  /** The fixed block: pinned cards first, then preferences, newest first, within `PINNED_CHARS`. */
+  /**
+   * The fixed block: pinned cards first, then preferences, newest first. Whole within `PINNED_CHARS`; the
+   * ones past it come as their title with a pointer to `get`, so none is left out without a word.
+   */
   pinned(userId: string): MemoryItem[] {
     const cards = this.#of(userId).filter(
       (entry) => live(entry) && (entry.pinned || entry.kind === "preference"),
@@ -191,9 +228,11 @@ export class Memories {
     const kept: MemoryItem[] = [];
     let used = 0;
     for (const card of cards) {
-      if (used + card.text.length > PINNED_CHARS) continue;
-      used += card.text.length;
-      kept.push(toItem(card));
+      const whole = used + card.text.length <= PINNED_CHARS;
+      const text = whole ? card.text : `${card.title} (longer card: read it with get)`;
+      if (!whole && used + text.length > PINNED_CHARS * 1.5) break;
+      used += text.length;
+      kept.push(toItem({ ...card, text }));
     }
     return kept;
   }
@@ -211,6 +250,8 @@ export class Memories {
       throw new RequestError(
         `A memory holds at most ${MEMORY_TEXT_CHARS} characters (this one has ${clean.length}); keep one fact per card.`,
       );
+    if (looksSecret(clean, card.title, ...tags))
+      throw new RequestError("This looks like a password, token or key; memory never keeps those.");
     const items = this.#of(userId);
     const at = new Date(this.#now()).toISOString();
     const fresh = words(clean);
@@ -248,6 +289,55 @@ export class Memories {
     }
     this.#changed(userId);
     return toItem(saved);
+  }
+
+  /**
+   * The memory page's own edit: the draft as the user wrote it, at the revision they read, logged so it can
+   * be undone like any change.
+   */
+  save(userId: string, draft: MemoryDraft): void {
+    if (looksSecret(draft.text, draft.title, ...(draft.tags ?? [])))
+      throw new RequestError("This looks like a password, token or key; memory never keeps those.");
+    const before = this.#of(userId).find((entry) => entry.id === draft.id);
+    if (!this.#db.saveMemory(userId, draft))
+      throw new RequestError("Memory changed or is unavailable. Reload before editing.");
+    const after = this.#of(userId).find((entry) => entry.id === draft.id);
+    this.#log(userId, before ? "updated" : "created", draft.id, before, after);
+    this.#changed(userId);
+  }
+
+  /** The memory page's forget, at the revision the user read. */
+  forget(userId: string, memoryId: string, revision: number): void {
+    const entry = this.#of(userId).find((item) => item.id === memoryId);
+    if (entry === undefined || entry.revision !== revision || !this.#remove(userId, memoryId))
+      throw new RequestError("Memory changed or is unavailable. Reload before forgetting.");
+  }
+
+  /**
+   * The memory page's and `/recall`'s search: live cards (a project's own and the unscoped ones when a
+   * project is given), matched as `recall` matches them, newest first when the query is empty.
+   */
+  search(userId: string, query: string, projectId?: string, limit = 30): MemoryEntry[] {
+    const scoped = this.#of(userId).filter(
+      (entry) =>
+        live(entry) &&
+        (projectId === undefined || entry.projectId === undefined || entry.projectId === projectId),
+    );
+    const wanted = words(query);
+    if (wanted.size === 0) return query.trim() === "" ? scoped.slice(0, limit) : [];
+    return scoped
+      .map((entry, index) => {
+        const text = words(`${entry.title} ${entry.text}`);
+        const tags = new Set((entry.tags ?? []).flatMap((t) => [...words(t)]));
+        let score = 0;
+        for (const word of wanted)
+          score += (hasWord(text, word) ? 1 : 0) + (hasWord(tags, word) ? TAG_WEIGHT : 0);
+        return { entry, index, score };
+      })
+      .filter((ranked) => ranked.score > 0)
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .slice(0, limit)
+      .map((ranked) => ranked.entry);
   }
 
   /** The user's own `memory_delete`: the id is looked up in their list only. */
@@ -294,7 +384,10 @@ export class Memories {
     const current = this.#of(userId).find((entry) => entry.id === change.memoryId);
     const before = parseEntry(change.before);
     if (before === undefined) {
-      if (current) this.#db.forgetMemory(userId, current.id, current.revision);
+      if (current) {
+        this.#db.forgetMemory(userId, current.id, current.revision);
+        this.#release(userId, current.id);
+      }
     } else {
       const { revision: _r, updatedAt, ...card } = before;
       if (!this.#db.saveMemory(userId, { ...card, revision: current?.revision ?? 0 }, updatedAt))
@@ -345,9 +438,22 @@ export class Memories {
     const entry = this.#of(userId).find((item) => item.id === memoryId);
     if (entry === undefined) return false;
     const removed = this.#db.forgetMemory(userId, memoryId, entry.revision);
-    if (removed) this.#log(userId, "deleted", memoryId, entry);
-    if (removed) this.#changed(userId);
+    if (removed) {
+      this.#log(userId, "deleted", memoryId, entry);
+      this.#release(userId, memoryId);
+      this.#changed(userId);
+    }
     return removed;
+  }
+
+  /** Cards a removed card had replaced are live again: otherwise they would stay hidden for good. */
+  #release(userId: string, memoryId: string): void {
+    for (const entry of this.#of(userId)) {
+      if (entry.supersededBy !== memoryId) continue;
+      const { supersededBy: _replacedBy, ...card } = entry;
+      const after = this.#write(userId, card);
+      this.#log(userId, "updated", entry.id, entry, after);
+    }
   }
 
   /** The user's cards, newest change first; facts kept before ADR 0028 move into `memory_items` once. */
