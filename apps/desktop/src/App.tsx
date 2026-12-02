@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   AccountView,
   Layout,
@@ -8,8 +9,17 @@ import type {
   Task,
   WorkspaceState,
 } from "@vidar/protocol";
-import { isBusy } from "@vidar/protocol";
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isBusy, MAX_TABS } from "@vidar/protocol";
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
 import { AsciiIntro } from "./AsciiIntro.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
@@ -41,6 +51,7 @@ import {
 import { IconButton, keyLabel, matchesCombo } from "./keys.tsx";
 import {
   addTab,
+  closeOtherTabs,
   closePane,
   closeTab,
   type Direction,
@@ -49,10 +60,13 @@ import {
   focusPane,
   gridTab,
   leaves,
+  mergeTab,
   movePane,
   moveTab,
+  moveTabTo,
   neighbor,
   newTab,
+  pinTab,
   type SplitPath,
   sameView,
   setRatio,
@@ -69,12 +83,29 @@ import { PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
-import { combosFor, SHORTCUTS, type ShortcutId, shortcutCapture } from "./shortcuts.ts";
+import { combosFor, IN_TAURI, SHORTCUTS, type ShortcutId, shortcutCapture } from "./shortcuts.ts";
 import { ServiceProvider, useStore } from "./store.tsx";
 import { TaskDialog } from "./TaskDialog.tsx";
+import {
+  claimTabs,
+  MAIN_WINDOW,
+  newWindowLabel,
+  openWindow,
+  releaseWindow,
+  STARTING_MS,
+  showInWindow,
+  useTabWindows,
+  WINDOW_LABEL,
+} from "./tabWindows.ts";
 import { folderLabel, gatewayPaired, needsYou, TASK_STATUS_LABEL, toggleForward } from "./ui.tsx";
-import { type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
+import { describeView, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
+/**
+ * Which tab this window shows. The main window remembers it across restarts; a window a tab was torn off
+ * into keeps it for as long as it is open.
+ */
+const activeTabStore: Pick<Storage, "getItem" | "setItem"> =
+  WINDOW_LABEL === MAIN_WINDOW ? localStorage : sessionStorage;
 const ACTIVE_TAB_KEY = "vidar.activeTab";
 const SIDEBAR_KEY = "vidar.sidebar";
 
@@ -401,9 +432,28 @@ function Shell() {
     [preferences, savePreferences],
   );
   const narrow = useNarrow();
-  const [layout, update] = useSharedLayout();
+  const [layout, updateShared] = useSharedLayout();
+  /** Tabs this window made and has not claimed yet (a window other than the main one claims its own). */
+  const madeHere = useRef<string[]>([]);
+  const update = useCallback(
+    (change: (layout: Layout) => Layout) =>
+      updateShared((current) => {
+        const next = change(current);
+        if (WINDOW_LABEL !== MAIN_WINDOW) {
+          const before = new Set(current.tabs.map((tab) => tab.id));
+          for (const tab of next.tabs) if (!before.has(tab.id)) madeHere.current.push(tab.id);
+        }
+        return next;
+      }),
+    [updateShared],
+  );
+  useLayoutEffect(() => {
+    if (madeHere.current.length === 0) return;
+    claimTabs(madeHere.current, WINDOW_LABEL);
+    madeHere.current = [];
+  });
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
-  const [activeTabId, setActiveTabId] = useState(() => localStorage.getItem(ACTIVE_TAB_KEY) ?? "");
+  const [activeTabId, setActiveTabId] = useState(() => activeTabStore.getItem(ACTIVE_TAB_KEY) ?? "");
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== "closed");
   /** Sidebar groups folded away; Automation starts folded so the everyday places stand out. */
   const [foldedGroups, setFoldedGroups] = useState<string[]>(() => {
@@ -436,16 +486,22 @@ function Shell() {
   const [taskDialog, setTaskDialog] = useState<{ task?: Task; status?: Task["status"] }>();
   const [docDialog, setDocDialog] = useState(false);
 
-  const activeTab = layout.tabs.find((t) => t.id === activeTabId) ?? (layout.tabs[0] as LayoutTab);
-  const panes = leaves(activeTab.root);
-  const focused = panes.find((leaf) => leaf.id === activeTab.focus) ?? (panes[0] as PaneLeaf);
-  const tabIndex = layout.tabs.indexOf(activeTab);
-
   const selectTab = useCallback((tabId: string) => {
-    localStorage.setItem(ACTIVE_TAB_KEY, tabId);
+    activeTabStore.setItem(ACTIVE_TAB_KEY, tabId);
     setActiveTabId(tabId);
     setMenuOpen(false);
   }, []);
+
+  // This window's tabs: a tab torn off into a window of its own shows there and not here (`tabWindows.ts`).
+  const connected = workspace !== undefined;
+  const windows = useTabWindows(layout, workspace?.layout, selectTab);
+  const mine = windows.mine;
+  /** Shown only for a moment while a window has no tab of its own (it gets one or closes). */
+  const [placeholder] = useState(() => newTab());
+  const activeTab: LayoutTab = mine.find((t) => t.id === activeTabId) ?? mine[0] ?? placeholder;
+  const panes = leaves(activeTab.root);
+  const focused = panes.find((leaf) => leaf.id === activeTab.focus) ?? (panes[0] as PaneLeaf);
+  const tabIndex = mine.indexOf(activeTab);
 
   const toggleSidebar = useCallback(() => {
     setSidebarOpen((open) => {
@@ -453,6 +509,16 @@ function Shell() {
       return !open;
     });
   }, []);
+
+  /** Shows a tab: here, or in the window of the app that shows it. */
+  const showTab = useCallback(
+    (tabId: string) => {
+      const owner = windows.windowOf(tabId);
+      if (owner === WINDOW_LABEL) selectTab(tabId);
+      else showInWindow(owner, tabId);
+    },
+    [windows, selectTab],
+  );
 
   const openTab = useCallback(
     (view: PaneView = { page: "new" }) => {
@@ -470,18 +536,18 @@ function Shell() {
       const existing = findView(layout, (v) => sameView(v, view));
       if (!existing) return openTab(view);
       update((current) => focusPane(current, existing.tabId, existing.paneId));
-      selectTab(existing.tabId);
+      showTab(existing.tabId);
     },
-    [layout, openTab, update, selectTab],
+    [layout, openTab, update, showTab],
   );
 
   // Files the OS hands the desktop app open once the service's layout is here, so no tab is added to a
   // layout the service would then replace.
   const openDocRef = useRef(openDoc);
   openDocRef.current = openDoc;
-  const connected = workspace !== undefined;
   useEffect(() => {
-    if (!connected) return;
+    // The main window takes them; a window a tab was torn off into leaves them to it.
+    if (!connected || WINDOW_LABEL !== MAIN_WINDOW) return;
     return onOpenFiles((paths) => {
       for (const path of paths) openDocRef.current(path);
     });
@@ -498,7 +564,7 @@ function Shell() {
       const explicit = typeof how === "string";
       if (existing && (!explicit || existing.paneId === from.paneId)) {
         update((current) => focusPane(current, existing.tabId, existing.paneId));
-        selectTab(existing.tabId);
+        showTab(existing.tabId);
         return;
       }
       const placement = placementOf(how);
@@ -512,7 +578,7 @@ function Shell() {
       });
       selectTab(placement === "tab" ? moved.id : from.tabId);
     },
-    [layout, update, selectTab],
+    [layout, update, selectTab, showTab],
   );
 
   const navFor = useCallback(
@@ -552,6 +618,10 @@ function Shell() {
       },
       move: (tab, paneId, targetId, edge) =>
         update((current) => movePane(current, tab.id, paneId, targetId, edge)),
+      mergeTab: (tab, fromTabId, targetId, edge) => {
+        update((current) => mergeTab(current, fromTabId, tab.id, targetId, edge));
+        selectTab(tab.id);
+      },
     }),
     [navFor, update, selectTab],
   );
@@ -597,7 +667,7 @@ function Shell() {
     document.title = waitingCount > 0 ? `(${waitingCount}) Vidar` : "Vidar";
   }, [waitingCount]);
 
-  useNotifications((target) => openView(target, here));
+  useNotifications((target) => openView(target, here), WINDOW_LABEL === MAIN_WINDOW);
 
   const visibleIds = useMemo(
     () =>
@@ -624,10 +694,10 @@ function Shell() {
   );
   const cycleTab = useCallback(
     (step: number) => {
-      const next = layout.tabs[(tabIndex + step + layout.tabs.length) % layout.tabs.length];
+      const next = mine[(tabIndex + step + mine.length) % mine.length];
       if (next) selectTab(next.id);
     },
-    [layout.tabs, tabIndex, selectTab],
+    [mine, tabIndex, selectTab],
   );
 
   /** Every shortcut, once: the key handler and the palette both read this list. */
@@ -659,7 +729,7 @@ function Shell() {
       run: runs[id],
     }));
     for (let n = 1; n <= 9; n++) {
-      const tab = layout.tabs[n - 1];
+      const tab = mine[n - 1];
       if (tab)
         list.push({
           id: `tab-${n}`,
@@ -673,7 +743,7 @@ function Shell() {
     actions,
     activeTab,
     focused.id,
-    layout.tabs,
+    mine,
     moveFocus,
     cycleTab,
     openTab,
@@ -1133,6 +1203,131 @@ function Shell() {
     panes,
   ]);
 
+  /** Tears a tab off into a window of its own, near the screen point it was dropped at. */
+  const tearOff = useCallback((tabId: string, at?: { x: number; y: number }) => {
+    const label = newWindowLabel();
+    claimTabs([tabId], label);
+    void openWindow(label, at);
+  }, []);
+  /** Moves a tab to another window of the app, which then shows it. */
+  const toWindow = useCallback((tabId: string, label: string) => {
+    claimTabs([tabId], label);
+    showInWindow(label, tabId);
+  }, []);
+  /** A tab dropped on this tab bar: moved among the tabs, and into this window when it came from another. */
+  const dropTab = useCallback(
+    (tabId: string, target?: { tabId: string; side: "before" | "after" }) => {
+      if (!layout.tabs.some((tab) => tab.id === tabId)) return;
+      const incoming = windows.windowOf(tabId) !== WINDOW_LABEL;
+      if (incoming) claimTabs([tabId], WINDOW_LABEL);
+      update((current) =>
+        target
+          ? moveTabTo(current, tabId, target.tabId, target.side)
+          : moveTab(current, tabId, current.tabs.length),
+      );
+      if (incoming) selectTab(tabId);
+    },
+    [layout.tabs, windows, update, selectTab],
+  );
+  /** The other windows, each named after the tab it shows first, for the tab menu's "Move to window". */
+  const otherWindows = windows.others.map(({ label, tabs }) => {
+    const first = tabs[0];
+    const leaf = first && (leaves(first.root).find((l) => l.id === first.focus) ?? leaves(first.root)[0]);
+    return {
+      label,
+      main: label === MAIN_WINDOW,
+      title: leaf ? describeView(leaf.view, workspace).title : t("Tab"),
+    };
+  });
+
+  // A window always has a tab: the main window opens a fresh one when its last tab left, and a window a
+  // tab was torn off into closes (at once once it had tabs; while it starts, only if none ever came).
+  const hadTabs = useRef(false);
+  useEffect(() => {
+    if (!connected) return;
+    if (mine.length > 0) {
+      hadTabs.current = true;
+      return;
+    }
+    if (WINDOW_LABEL === MAIN_WINDOW) {
+      update((current) => addTab(current, newTab()));
+      return;
+    }
+    const close = () => (IN_TAURI ? void getCurrentWindow().close() : window.close());
+    if (hadTabs.current) return close();
+    const timer = window.setTimeout(close, STARTING_MS);
+    return () => window.clearTimeout(timer);
+  }, [connected, mine.length, update]);
+
+  // Closing a window closes its tabs, as in a browser. Closing the main window quits: the other windows go
+  // with it and their tabs are the main window's when Vidar starts again.
+  const closing = useRef({ layout, mine, request });
+  closing.current = { layout, mine, request };
+  useEffect(() => {
+    if (!IN_TAURI) return;
+    const stop = getCurrentWindow().onCloseRequested(async () => {
+      if (WINDOW_LABEL === MAIN_WINDOW) {
+        const { getAllWebviewWindows } = await import("@tauri-apps/api/webviewWindow");
+        for (const other of await getAllWebviewWindows())
+          if (other.label !== MAIN_WINDOW) await other.destroy().catch(() => {});
+        return;
+      }
+      const { layout: current, mine: own, request: send } = closing.current;
+      const ids = new Set(own.map((tab) => tab.id));
+      if (ids.size > 0) {
+        const rest = current.tabs.filter((tab) => !ids.has(tab.id));
+        const next: Layout = { tabs: rest.length > 0 ? rest : [newTab()] };
+        // The window goes either way; a service out of reach only means the tabs come back in the main window.
+        await Promise.race([
+          send({ type: "layout_set", layout: next }).catch(() => undefined),
+          new Promise((resolve) => window.setTimeout(resolve, 1500)),
+        ]);
+      }
+      releaseWindow(WINDOW_LABEL);
+    });
+    return () => void stop.then((unlisten) => unlisten());
+  }, []);
+
+  /**
+   * What a click in the sidebar opens goes into a tab of its own, as a link opened in a new browser tab:
+   * a page or conversation already open anywhere is shown where it is (in another window too), and a tab
+   * still on the start screen gives way to it. Ctrl or Shift with the click and the menus' places work as
+   * everywhere else; a narrow window (the phone) keeps one tab and shows it there.
+   */
+  const openFromSidebar = useCallback(
+    (
+      view: PaneView,
+      how?: OpenModifiers | Placement,
+      matches: (open: PaneView) => boolean = (open) => sameView(open, view),
+    ) => {
+      const modified =
+        typeof how === "string" || (how !== undefined && (how.ctrlKey || how.metaKey || how.shiftKey));
+      if (modified || narrow) {
+        openView(view, here, how);
+        return;
+      }
+      setMenuOpen(false);
+      const existing = findView(layout, matches);
+      if (existing) {
+        update((current) => focusPane(current, existing.tabId, existing.paneId));
+        showTab(existing.tabId);
+        return;
+      }
+      const startScreen = focused.view.page === "new" && panes.length === 1 && mine.includes(activeTab);
+      if (startScreen || layout.tabs.length >= MAX_TABS) {
+        update((current) => setView(current, activeTab.id, focused.id, view));
+        return;
+      }
+      openTab(view);
+    },
+    [narrow, openView, here, layout, update, showTab, focused, panes.length, mine, activeTab, openTab],
+  );
+  /** The sidebar's own navigation: the conversation list opens through it. */
+  const sidebarNav = useMemo<Nav>(
+    () => ({ ...focusedNav, open: (view, how) => openFromSidebar(view, how) }),
+    [focusedNav, openFromSidebar],
+  );
+
   const navItems = NAV_ITEMS.filter((nav) => (owner || !nav.ownerOnly) && nav.id !== "settings").sort(
     (a, b) => NAV_ORDER.indexOf(a.id) - NAV_ORDER.indexOf(b.id),
   );
@@ -1147,7 +1342,7 @@ function Shell() {
         className="nav-item"
         title={place ? `${label}: ${t(place.hint)}` : label}
         aria-current={item.current(focused.view) ? "page" : undefined}
-        onClick={(event) => openView(item.view(owner), here, event)}
+        onClick={(event) => openFromSidebar(item.view(owner), event, item.current)}
       >
         {item.icon}
         <span className="sidebar-label">{label}</span>
@@ -1207,7 +1402,7 @@ function Shell() {
         {
           label: t("Settings"),
           icon: <SettingsIcon />,
-          run: () => openView(settingsView(owner), here),
+          run: () => openFromSidebar(settingsView(owner), undefined, (open) => isSettingsPage(open.page)),
         },
         {
           label: theme === "dark" ? t("Light theme") : t("Dark theme"),
@@ -1243,95 +1438,102 @@ function Shell() {
           </button>
         </header>
 
-        <nav className="sidebar" data-open={menuOpen} aria-label={t("Main")}>
-          {/* The rail, while the sidebar is collapsed: every place as an icon. Its empty space drags the window. */}
-          <div className="sidebar-rail" data-tauri-drag-region>
-            <IconButton
-              label={sidebarOpen ? t("Collapse sidebar") : t("Expand sidebar")}
-              combo={combosFor("sidebar", preferences.shortcuts)[0]}
-              onClick={toggleSidebar}
-              className="rail-toggle"
-              tipSide="right"
-            >
-              <SidebarIcon />
-            </IconButton>
-            <IconButton
-              label={t("New chat")}
-              onClick={(event) => startNewChat(event)}
-              className="rail-new"
-              tipSide="right"
-            >
-              <PlusIcon />
-            </IconButton>
-            <IconButton
-              label={t("Search and commands")}
-              combo={combosFor("palette", preferences.shortcuts)[0]}
-              onClick={() => setPaletteOpen(true)}
-              className="rail-search"
-              tipSide="right"
-            >
-              <SearchIcon />
-            </IconButton>
-            <div className="sidebar-pages">{places}</div>
-            {profile}
-          </div>
-          {/* The open sidebar: search, New chat, the places with their names, the conversations, you. */}
-          <div className="sidebar-panel">
-            <div className="sidebar-panel-head" data-tauri-drag-region>
-              <LiveWordmark height={15} />
+        <NavContext.Provider value={sidebarNav}>
+          <nav className="sidebar" data-open={menuOpen} aria-label={t("Main")}>
+            {/* The rail, while the sidebar is collapsed: every place as an icon. Its empty space drags the window. */}
+            <div className="sidebar-rail" data-tauri-drag-region>
+              <IconButton
+                label={sidebarOpen ? t("Collapse sidebar") : t("Expand sidebar")}
+                combo={combosFor("sidebar", preferences.shortcuts)[0]}
+                onClick={toggleSidebar}
+                className="rail-toggle"
+                tipSide="right"
+              >
+                <SidebarIcon />
+              </IconButton>
+              <IconButton
+                label={t("New chat")}
+                onClick={(event) => startNewChat(event)}
+                className="rail-new"
+                tipSide="right"
+              >
+                <PlusIcon />
+              </IconButton>
               <IconButton
                 label={t("Search and commands")}
                 combo={combosFor("palette", preferences.shortcuts)[0]}
                 onClick={() => setPaletteOpen(true)}
-                className="panel-search"
+                className="rail-search"
+                tipSide="right"
               >
                 <SearchIcon />
               </IconButton>
-              <IconButton
-                label={t("Collapse sidebar")}
-                combo={combosFor("sidebar", preferences.shortcuts)[0]}
-                onClick={toggleSidebar}
-                className="panel-collapse"
-              >
-                <SidebarIcon />
-              </IconButton>
+              <div className="sidebar-pages">{places}</div>
+              {profile}
             </div>
-            <button
-              type="button"
-              className="new-button"
-              title={t("New chat")}
-              onClick={(event) => startNewChat(event)}
-            >
-              <span className="new-plus">
-                <PlusIcon />
-              </span>
-              <span className="sidebar-label">{t("New chat")}</span>
-            </button>
-            <div className="sidebar-places">{places}</div>
-            <ConversationList
-              visibleIds={visibleIds}
-              focusedId={focusedConversation}
-              renamingId={renamingChat}
-              onRenameDone={() => setRenamingChat(undefined)}
-            />
-            {profile}
-          </div>
-        </nav>
+            {/* The open sidebar: search, New chat, the places with their names, the conversations, you. */}
+            <div className="sidebar-panel">
+              <div className="sidebar-panel-head" data-tauri-drag-region>
+                <LiveWordmark height={15} />
+                <IconButton
+                  label={t("Search and commands")}
+                  combo={combosFor("palette", preferences.shortcuts)[0]}
+                  onClick={() => setPaletteOpen(true)}
+                  className="panel-search"
+                >
+                  <SearchIcon />
+                </IconButton>
+                <IconButton
+                  label={t("Collapse sidebar")}
+                  combo={combosFor("sidebar", preferences.shortcuts)[0]}
+                  onClick={toggleSidebar}
+                  className="panel-collapse"
+                >
+                  <SidebarIcon />
+                </IconButton>
+              </div>
+              <button
+                type="button"
+                className="new-button"
+                title={t("New chat")}
+                onClick={(event) => startNewChat(event)}
+              >
+                <span className="new-plus">
+                  <PlusIcon />
+                </span>
+                <span className="sidebar-label">{t("New chat")}</span>
+              </button>
+              <div className="sidebar-places">{places}</div>
+              <ConversationList
+                visibleIds={visibleIds}
+                focusedId={focusedConversation}
+                renamingId={renamingChat}
+                onRenameDone={() => setRenamingChat(undefined)}
+              />
+              {profile}
+            </div>
+          </nav>
+        </NavContext.Provider>
 
         <main className="workspace">
           <TabBar
-            tabs={layout.tabs}
+            tabs={mine}
             activeId={activeTab.id}
             onSelect={selectTab}
             onClose={(tabId) => update((current) => closeTab(current, tabId))}
             onCloseOthers={(tabId) => {
-              update((current) => ({ tabs: current.tabs.filter((t) => t.id === tabId) }));
+              const shown = mine.map((tab) => tab.id);
+              update((current) => closeOtherTabs(current, tabId, shown));
               selectTab(tabId);
             }}
             onNew={openTab}
-            onMove={(tabId, to) => update((current) => moveTab(current, tabId, to))}
+            onMove={dropTab}
             onSplit={(dir) => actions.split(activeTab, focused.id, dir)}
             onPaneOut={(paneId) => actions.toTab(activeTab, paneId)}
+            onPin={(tabId, pinned) => update((current) => pinTab(current, tabId, pinned))}
+            onNewWindow={narrow ? undefined : tearOff}
+            windows={otherWindows}
+            onToWindow={toWindow}
           />
           <EscalationAlert />
           <TabBody tab={activeTab} actions={actions} narrow={narrow} />

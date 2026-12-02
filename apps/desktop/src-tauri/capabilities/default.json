@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for the main window",
-  "windows": ["main"],
+  "description": "Capability for the main window and the windows tabs are torn off into (tab-*)",
+  "windows": ["main", "tab-*"],
   "permissions": [
     "core:default",
     "core:window:allow-show",
@@ -13,6 +13,8 @@
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-is-maximized",
     "core:window:allow-close",
+    "core:window:allow-destroy",
+    "core:webview:allow-create-webview-window",
     "core:window:allow-start-dragging",
     "notification:default"
   ]

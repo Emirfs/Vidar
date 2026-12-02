@@ -48,9 +48,11 @@ import {
   KeyIcon,
   MailIcon,
   NewTabIcon,
+  NewWindowIcon,
   NotebookIcon,
   OperationsIcon,
   OverviewIcon,
+  PinIcon,
   PlusIcon,
   PullIcon,
   RemoteIcon,
@@ -488,7 +490,18 @@ export interface PaneActions {
   toTab(tab: LayoutTab, paneId: string): void;
   /** Moves a pane dragged by its header beside another pane's edge, or swaps the two (centre). */
   move(tab: LayoutTab, paneId: string, targetId: string, edge: DropEdge): void;
+  /** Moves a whole tab dragged from the tab bar beside a pane of this tab (the middle counts as right). */
+  mergeTab(tab: LayoutTab, fromTabId: string, targetId: string, edge: DropEdge): void;
 }
+
+/**
+ * The drag type of a tab picked up from the tab bar; the data is its id. Another window of the app can
+ * read it on the drop, so a tab moves between windows by dragging it from one tab bar to the other.
+ */
+export const TAB_TYPE = "application/x-vidar-tab";
+/** The tab being dragged in this window, so a pane of that same tab is no target for it. */
+let draggedTab: string | undefined;
+export const carriesTab = (event: React.DragEvent): boolean => event.dataTransfer.types.includes(TAB_TYPE);
 
 /** The drag type of a pane picked up by its header; its id travels in `draggedPane` (see below). */
 export const PANE_TYPE = "application/x-vidar-pane";
@@ -623,6 +636,15 @@ function Pane({
           setPaneDrop(dropEdge(event));
           return;
         }
+        if (carriesTab(event)) {
+          // A tab joins this one beside the pane; the middle means the right edge.
+          if (draggedTab === tab.id) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          const edge = dropEdge(event);
+          setPaneDrop(edge === "center" ? "right" : edge);
+          return;
+        }
         if (!carriesView(event)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "copy";
@@ -641,6 +663,15 @@ function Pane({
           if (!from || from.tabId !== tab.id || from.paneId === leaf.id) return;
           event.preventDefault();
           actions.move(tab, from.paneId, leaf.id, edge);
+          return;
+        }
+        if (carriesTab(event)) {
+          const fromTabId = event.dataTransfer.getData(TAB_TYPE);
+          const edge = dropEdge(event);
+          setPaneDrop(undefined);
+          if (!fromTabId || fromTabId === tab.id) return;
+          event.preventDefault();
+          actions.mergeTab(tab, fromTabId, leaf.id, edge);
           return;
         }
         const view = droppedView(event);
@@ -847,6 +878,33 @@ export function TabBody({ tab, actions, narrow }: { tab: LayoutTab; actions: Pan
   );
 }
 
+/** Another window of the app a tab can be moved to, named after the tab it shows. */
+export interface OtherWindow {
+  label: string;
+  /** The window Vidar opened with, not one a tab was torn off into. */
+  main: boolean;
+  title: string;
+}
+
+/** Which half of a tab the pointer is over: a tab dropped there lands before or after it. */
+function dropSide(event: React.DragEvent<HTMLElement>): "before" | "after" {
+  const box = event.currentTarget.getBoundingClientRect();
+  return event.clientX < box.left + box.width / 2 ? "before" : "after";
+}
+
+/** Whether a drag ended outside this window, where a tab torn off the bar opens a window of its own. */
+function outsideWindow(event: React.DragEvent): boolean {
+  const { screenX: x, screenY: y } = event;
+  // Some engines report 0, 0 for a drop they did not see; that is no place to open a window.
+  if (x === 0 && y === 0) return false;
+  return (
+    x < window.screenX ||
+    y < window.screenY ||
+    x > window.screenX + window.outerWidth ||
+    y > window.screenY + window.outerHeight
+  );
+}
+
 export function TabBar({
   tabs,
   activeId,
@@ -857,9 +915,14 @@ export function TabBar({
   onMove,
   onSplit,
   onPaneOut,
+  onPin,
+  onNewWindow,
+  windows = [],
+  onToWindow,
 }: {
   /** A pane of the active tab dragged onto the bar: it moves into a tab of its own. */
   onPaneOut?: (paneId: string) => void;
+  /** The tabs this window shows, pinned ones first. */
   tabs: readonly LayoutTab[];
   activeId: string;
   onSelect: (tabId: string) => void;
@@ -867,16 +930,29 @@ export function TabBar({
   onCloseOthers: (tabId: string) => void;
   /** Opens a new tab, on the start screen or showing a view dropped on the tab bar. */
   onNew: (view?: PaneView) => void;
-  onMove: (tabId: string, to: number) => void;
+  /**
+   * Moves a tab onto another tab's place, or to the end of the bar (no target). The tab may come from
+   * another window of the app; it then moves into this one.
+   */
+  onMove: (tabId: string, target?: { tabId: string; side: "before" | "after" }) => void;
   onSplit: (dir: "row" | "column") => void;
+  onPin: (tabId: string, pinned: boolean) => void;
+  /** Tears a tab off into a window of its own, near a screen point; absent where there is no such window. */
+  onNewWindow?: (tabId: string, at?: { x: number; y: number }) => void;
+  /** The app's other windows, for "Move to window". */
+  windows?: readonly OtherWindow[];
+  onToWindow?: (tabId: string, label: string) => void;
 }) {
   const { workspace } = useStore();
-  const dragged = useRef<string | undefined>(undefined);
   const menu = useMenu();
   const [dropping, setDropping] = useState(false);
+  /** Where a dragged tab would land: before or after a tab, by the half of it under the pointer. */
+  const [dropOn, setDropOn] = useState<{ tabId: string; side: "before" | "after" }>();
   const newTabKeys = useShortcut("new-tab");
   const splitRightKeys = useShortcut("split-right");
   const splitDownKeys = useShortcut("split-down");
+  // A window's only tab stays: tearing it off would leave an empty window behind.
+  const tearOff = tabs.length > 1 ? onNewWindow : undefined;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: dropping a conversation here and double-clicking are mouse shortcuts for "New tab".
     <div
@@ -895,9 +971,16 @@ export function TabBar({
         if (target === event.currentTarget || target.classList.contains("tabs")) onNew();
       }}
       onDragOver={(event) => {
-        // A conversation dragged here opens in a new tab; a pane dragged here moves into one.
-        if (!carriesView(event) && !(carriesPane(event) && onPaneOut)) return;
+        // A conversation dragged here opens in a new tab; a pane dragged here moves into one; a tab of
+        // another window moves into this one.
+        const tab = carriesTab(event);
+        if (!carriesView(event) && !(carriesPane(event) && onPaneOut) && !tab) return;
         event.preventDefault();
+        if (tab) {
+          event.dataTransfer.dropEffect = "move";
+          // A tab of this window over the empty bar goes to its end; no frame for that.
+          if (draggedTab !== undefined) return;
+        }
         setDropping(true);
       }}
       onDragLeave={(event) => {
@@ -905,6 +988,13 @@ export function TabBar({
       }}
       onDrop={(event) => {
         setDropping(false);
+        if (carriesTab(event)) {
+          const tabId = event.dataTransfer.getData(TAB_TYPE);
+          if (!tabId) return;
+          event.preventDefault();
+          onMove(tabId);
+          return;
+        }
         if (carriesPane(event)) {
           const from = paneBeingDragged();
           if (!from || !onPaneOut) return;
@@ -919,59 +1009,106 @@ export function TabBar({
       }}
     >
       <div className="tabs" role="tablist" aria-label={t("Tabs")} data-tauri-drag-region>
-        {tabs.map((tab, index) => {
+        {tabs.map((tab) => {
           const focused = leaves(tab.root).find((leaf) => leaf.id === tab.focus) ?? leaves(tab.root)[0];
           const info = focused ? describeView(focused.view, workspace) : { title: t("Tab"), icon: null };
           const status = tabStatus(tab, workspace);
           const count = leaves(tab.root).length;
           const active = tab.id === activeId;
+          const pinned = tab.pinned === true;
+          const entries: MenuEntry[] = [
+            pinned
+              ? { label: t("Unpin tab"), icon: <PinIcon />, run: () => onPin(tab.id, false) }
+              : { label: t("Pin tab"), icon: <PinIcon />, run: () => onPin(tab.id, true) },
+            ...(tearOff
+              ? [{ label: t("Move to new window"), icon: <NewWindowIcon />, run: () => tearOff(tab.id) }]
+              : []),
+            ...(onToWindow
+              ? windows.map((win) => ({
+                  label: win.main
+                    ? t("Move to the main window")
+                    : t("Move to the window with {title}", { title: win.title }),
+                  icon: <NewWindowIcon />,
+                  run: () => onToWindow(tab.id, win.label),
+                }))
+              : []),
+            null,
+            { label: t("New tab"), icon: <PlusIcon />, combo: newTabKeys, run: () => onNew() },
+            null,
+            { label: t("Close tab"), icon: <CloseIcon />, run: () => onClose(tab.id) },
+            ...(tabs.some((other) => other.id !== tab.id && !other.pinned)
+              ? [{ label: t("Close other tabs"), icon: <CloseIcon />, run: () => onCloseOthers(tab.id) }]
+              : []),
+          ];
           return (
             <div
               key={tab.id}
               role="tab"
               tabIndex={active ? 0 : -1}
               aria-selected={active}
+              aria-label={pinned ? t("{title} (pinned)", { title: info.title }) : undefined}
               className="tab"
+              data-pinned={pinned || undefined}
+              data-drop-on={dropOn?.tabId === tab.id ? dropOn.side : undefined}
               title={info.title}
               draggable
-              onDragStart={() => {
-                dragged.current = tab.id;
+              onDragStart={(event) => {
+                draggedTab = tab.id;
+                event.dataTransfer.setData(TAB_TYPE, tab.id);
+                event.dataTransfer.effectAllowed = "move";
               }}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={() => {
-                if (dragged.current && dragged.current !== tab.id) onMove(dragged.current, index);
-                dragged.current = undefined;
+              onDragEnd={(event) => {
+                draggedTab = undefined;
+                setDropOn(undefined);
+                // Dropped where nothing took it, outside the window: the tab gets a window of its own.
+                if (tearOff && event.dataTransfer.dropEffect === "none" && outsideWindow(event))
+                  tearOff(tab.id, { x: event.screenX, y: event.screenY });
+              }}
+              onDragOver={(event) => {
+                if (!carriesTab(event)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.dataTransfer.dropEffect = "move";
+                if (draggedTab !== tab.id) setDropOn({ tabId: tab.id, side: dropSide(event) });
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropOn(undefined);
+              }}
+              onDrop={(event) => {
+                if (!carriesTab(event)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setDropOn(undefined);
+                setDropping(false);
+                const tabId = event.dataTransfer.getData(TAB_TYPE);
+                if (tabId && tabId !== tab.id) onMove(tabId, { tabId: tab.id, side: dropSide(event) });
               }}
               onClick={() => onSelect(tab.id)}
               onAuxClick={(event) => {
-                if (event.button === 1) onClose(tab.id);
+                // A middle click closes a tab, as in a browser; a pinned tab is closed only on purpose.
+                if (event.button === 1 && !pinned) onClose(tab.id);
               }}
-              onContextMenu={menu.onContextMenu([
-                { label: t("New tab"), icon: <PlusIcon />, combo: newTabKeys, run: () => onNew() },
-                null,
-                { label: t("Close tab"), icon: <CloseIcon />, run: () => onClose(tab.id) },
-                ...(tabs.length > 1
-                  ? [{ label: t("Close other tabs"), icon: <CloseIcon />, run: () => onCloseOthers(tab.id) }]
-                  : []),
-              ])}
+              onContextMenu={menu.onContextMenu(entries)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") onSelect(tab.id);
               }}
             >
               <span className="tab-icon">{status ? <StatusMark status={status} /> : info.icon}</span>
-              <span className="tab-title">{info.title}</span>
-              {count > 1 && <span className="tab-count">{count}</span>}
-              <button
-                type="button"
-                className="tab-close"
-                aria-label={t("Close tab {title}", { title: info.title })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onClose(tab.id);
-                }}
-              >
-                <CloseIcon />
-              </button>
+              {!pinned && <span className="tab-title">{info.title}</span>}
+              {count > 1 && !pinned && <span className="tab-count">{count}</span>}
+              {!pinned && (
+                <button
+                  type="button"
+                  className="tab-close"
+                  aria-label={t("Close tab {title}", { title: info.title })}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onClose(tab.id);
+                  }}
+                >
+                  <CloseIcon />
+                </button>
+              )}
             </div>
           );
         })}

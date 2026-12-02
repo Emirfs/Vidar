@@ -193,7 +193,11 @@ export async function sendTestNotification(sound: boolean): Promise<NotifyPermis
  * Watches the workspace and raises notices while the window is hidden or unfocused. Mount once; `open`
  * shows a conversation, for a click on its notification.
  */
-export function useNotifications(open: (view: PaneView) => void): void {
+export function useNotifications(
+  open: (view: PaneView) => void,
+  /** Off in the windows tabs were torn off into: only the main window notifies, so nothing comes twice. */
+  enabled = true,
+): void {
   const { workspace, chatMessages } = useStore();
   const openRef = useRef(open);
   openRef.current = open;
@@ -205,28 +209,29 @@ export function useNotifications(open: (view: PaneView) => void): void {
     opener = (view) => openRef.current(view);
     const stopUnlock = unlockAudioOnGesture();
     // Desktop clicks are reported only for notifications shown while a listener exists.
-    const listening = IN_TAURI
-      ? tauri
-          .onAction((event) => {
-            const id = event.notification?.id;
-            openFromClick(id === undefined ? undefined : tauriViews.get(id));
-          })
-          .catch(() => undefined)
-      : undefined;
+    const listening =
+      IN_TAURI && enabled
+        ? tauri
+            .onAction((event) => {
+              const id = event.notification?.id;
+              openFromClick(id === undefined ? undefined : tauriViews.get(id));
+            })
+            .catch(() => undefined)
+        : undefined;
     return () => {
       opener = undefined;
       stopUnlock();
       void listening?.then((listener) => listener?.unregister());
     };
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
     if (!workspace) return;
     const notices = noticesBetween(seen.current, workspace, messagesRef.current);
     seen.current = statusesOf(workspace);
     // Only while the window is hidden or unfocused: an open window already shows what changed.
-    if (notices.length === 0 || (!document.hidden && document.hasFocus())) return;
+    if (!enabled || notices.length === 0 || (!document.hidden && document.hasFocus())) return;
     const settings = loadNotifySettings();
     if (settings.enabled) void deliver(notices, settings).catch(() => {});
-  }, [workspace]);
+  }, [workspace, enabled]);
 }

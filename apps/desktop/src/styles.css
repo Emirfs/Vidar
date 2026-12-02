@@ -2735,6 +2735,24 @@ h1 {
   color: var(--text);
 }
 
+/* A pinned tab, as in a browser: only its icon, at the left; its name is in the tooltip. */
+.tab[data-pinned] {
+  flex: none;
+  justify-content: center;
+  min-width: 0;
+  width: 36px;
+  padding: 0;
+}
+
+/* A tab dragged over another one takes its place: a line on the edge it will land at. */
+.tab[data-drop-on="before"] {
+  box-shadow: inset 2px 0 0 var(--signal);
+}
+
+.tab[data-drop-on="after"] {
+  box-shadow: inset -2px 0 0 var(--signal);
+}
+
 .tabbar-actions {
   display: flex;
   gap: 2px;

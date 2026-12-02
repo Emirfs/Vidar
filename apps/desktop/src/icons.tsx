@@ -214,6 +214,21 @@ export const NewTabIcon = () => (
   </Icon>
 );
 
+/** A pushpin: a tab kept at the left of the tab bar. */
+export const PinIcon = () => (
+  <Icon>
+    <path d="M9.5 2l4.5 4.5-1.75.5-2.5 2.5-.25 3L8 11 4.5 14.5M8 11 5 8l3-.25 2.5-2.5.5-1.75" />
+  </Icon>
+);
+
+/** Two windows, the front one out of the back one: a tab in a window of its own. */
+export const NewWindowIcon = () => (
+  <Icon>
+    <rect x="5" y="2" width="9" height="8" rx="1.25" />
+    <path d="M5 4.75h9M11 10v2.75a1.25 1.25 0 0 1-1.25 1.25H3.25A1.25 1.25 0 0 1 2 12.75V7.25A1.25 1.25 0 0 1 3.25 6H5" />
+  </Icon>
+);
+
 export const MicIcon = () => (
   <Icon>
     <rect x="5.75" y="1.75" width="4.5" height="8" rx="2.25" />
