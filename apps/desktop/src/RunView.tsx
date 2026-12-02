@@ -629,11 +629,7 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
       const activity = helpers.get(event.helper.batchId)?.get(event.helper.name);
       if (activity)
         activity.tokens =
-          (activity.tokens ?? 0) +
-          event.inputTokens +
-          event.outputTokens +
-          event.cacheReadTokens +
-          event.cacheWriteTokens;
+          (activity.tokens ?? 0) + event.inputTokens + event.outputTokens + event.cacheWriteTokens;
     }
     if (event.kind === "tool_call") calls.set(event.callId, event);
     if (event.kind === "tool_result") results.set(event.callId, event);

@@ -83,6 +83,16 @@ export function formatTokens(count: number): string {
   return `${(count / 1_000_000).toFixed(1)}M`;
 }
 
+/**
+ * Tokens a run or chat spent: what it sent new plus what it wrote. Cache reads are left out: every call reads
+ * the whole cached prefix again, so counting them adds the context once per step.
+ */
+export function newTokens(
+  run: Pick<RunSummary, "inputTokens" | "outputTokens"> & { cacheReadTokens?: number },
+): number {
+  return Math.max(0, run.inputTokens - (run.cacheReadTokens ?? 0)) + run.outputTokens;
+}
+
 export function formatCost(run: Pick<RunSummary, "costUsd" | "costIsEstimate">): string {
   if (run.costUsd === 0) return "$0";
   const value = run.costUsd < 0.01 ? "<$0.01" : `$${run.costUsd.toFixed(2)}`;

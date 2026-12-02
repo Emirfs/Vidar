@@ -1586,7 +1586,7 @@ export function openDatabase(path: string): ServiceDatabase {
     [string, string, string | null]
   >(
     `SELECT day, ${sums},
-       sum(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens) AS tokens
+       sum(input_tokens + output_tokens + cache_write_tokens) AS tokens
      FROM usage WHERE day BETWEEN ?1 AND ?2 AND ${ofUser} GROUP BY day ORDER BY day`,
   );
   const daySpend = db.query<

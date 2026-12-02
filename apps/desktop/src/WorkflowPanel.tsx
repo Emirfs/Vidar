@@ -10,7 +10,7 @@ import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, t } from "./i18n.tsx";
 import { IconButton } from "./keys.tsx";
 import { type CardHost, toolInputLine } from "./RunView.tsx";
-import { formatCost, formatTokens, StatusMark, useNow } from "./ui.tsx";
+import { formatCost, formatTokens, newTokens, StatusMark, useNow } from "./ui.tsx";
 
 type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;
 
@@ -240,11 +240,7 @@ function buildFlow(entries: readonly FlowEntry[]): Flow {
       const helper = activity.get(event.helper.batchId)?.get(event.helper.name);
       if (helper)
         helper.tokens =
-          (helper.tokens ?? 0) +
-          event.inputTokens +
-          event.outputTokens +
-          event.cacheReadTokens +
-          event.cacheWriteTokens;
+          (helper.tokens ?? 0) + event.inputTokens + event.outputTokens + event.cacheWriteTokens;
     }
   });
   return {
@@ -461,7 +457,7 @@ export function WorkflowPanel({
   }
   const done = flow.plan?.filter((item) => item.status === "done").length ?? 0;
   const model = summary.model ?? flow.model;
-  const tokens = summary.inputTokens + summary.outputTokens;
+  const tokens = newTokens(summary);
   const batchNames = new Set(flow.batches.flatMap((batch) => batch.assignments.map((a) => a.name)));
   const loose = summary.helpers.filter((helper) => !batchNames.has(helper.name));
 
