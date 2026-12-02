@@ -9,6 +9,7 @@ import type { AssistantMessage, AssistantMessageEvent, Context } from "../messag
 import { anthropicBody, streamAnthropic } from "./anthropic.ts";
 import type { WireRequest } from "./common.ts";
 import { geminiBody, streamGemini } from "./google.ts";
+import { BURST_WAIT_MS } from "./http.ts";
 import { completionsBody, streamCompletions } from "./openai-completions.ts";
 import { responsesBody, streamResponses } from "./openai-responses.ts";
 import { readSse } from "./sse.ts";
@@ -381,6 +382,65 @@ describe("Anthropic Messages", () => {
     expect(message.errorMessage).toContain("[the server asked to wait 120s]");
     expect(classifyFailure(message, Date.now())).toMatchObject({ kind: "limit", retryAfterMs: 120_000 });
     expect(seen).toHaveLength(1);
+  });
+
+  test("a 429 while the plan has room locks briefly, not until the plan window resets", async () => {
+    const fiveHoursOn = Math.floor(Date.now() / 1000) + 4 * 3600;
+    replies = [
+      {
+        status: 429,
+        headers: {
+          "anthropic-ratelimit-unified-status": "allowed",
+          "anthropic-ratelimit-unified-reset": String(fiveHoursOn),
+          "anthropic-ratelimit-unified-5h-utilization": "0.2",
+        },
+        body: '{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}',
+      },
+    ];
+    const { message } = await collect(streamAnthropic(request("anthropic-messages")));
+    expect(message.errorMessage).toContain(`[the server asked to wait ${BURST_WAIT_MS / 1000}s]`);
+    expect(message.errorMessage).not.toContain("plan limit reached");
+    expect(classifyFailure(message, Date.now())).toMatchObject({
+      kind: "limit",
+      retryAfterMs: BURST_WAIT_MS,
+    });
+    expect(seen).toHaveLength(1);
+  });
+
+  test("a 429 the plan rejected waits for that window's reset and names it", async () => {
+    const resetsAt = Math.floor(Date.now() / 1000) + 3 * 3600;
+    replies = [
+      {
+        status: 429,
+        headers: {
+          "anthropic-ratelimit-unified-status": "rejected",
+          "anthropic-ratelimit-unified-reset": String(resetsAt),
+          "anthropic-ratelimit-unified-representative-claim": "seven_day",
+        },
+        body: '{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}',
+      },
+    ];
+    const { message } = await collect(streamAnthropic(request("anthropic-messages")));
+    expect(message.errorMessage).toContain("[plan limit reached: seven_day]");
+    const failure = classifyFailure(message, Date.now());
+    expect(failure?.kind).toBe("limit");
+    expect(failure?.kind === "limit" && failure.retryAfterMs).toBeGreaterThan(2.9 * 3600_000);
+  });
+
+  test("a brief 429 is sat out when no other account can take the call", async () => {
+    replies = [
+      {
+        status: 429,
+        headers: { "anthropic-ratelimit-unified-status": "allowed", "retry-after": "0" },
+        body: '{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}',
+      },
+      { body: recorded },
+    ];
+    const { message } = await collect(
+      streamAnthropic(request("anthropic-messages", { maxRetryDelayMs: 60_000 })),
+    );
+    expect(message.stopReason).toBe("toolUse");
+    expect(seen).toHaveLength(2);
   });
 
   test("a short overload is retried before anything streams", async () => {
