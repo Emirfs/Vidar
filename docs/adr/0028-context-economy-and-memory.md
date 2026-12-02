@@ -37,22 +37,32 @@ prompt rules the model may ignore.
   back where the conversation loses that call: in the first message of a restored session, in a
   compaction's summary message, and in a rewind's report. The system prompt now changes only when the
   turn's profile, folder or loaded tool groups change.
-- **Tools on demand** (`tool-groups.ts`). The devices, field, Jira, agents, bot and peers tools are groups.
-  A session starts with its core tools (files, shell, web, LSP, plan, ask, helpers, skill, notes,
-  context_get, handover, memory) and the groups its context implies:
-  - plain chats and runs: none;
+- **Tools on demand** (`tool-groups.ts`). The devices, field, Jira, agents, bot, peers, CAD, PCB, UI and
+  app tools are groups. A session declares its core tools (files, shell, web, LSP, plan, ask, helpers,
+  skill, notes, context_get, handover, memory) and the groups its context implies:
+  - runs: none; chats: the app (`vidar`, ADR 0031);
   - a device's chat: devices, field, agents;
   - a bot: bot, field, devices, agents.
-  `load_tools` lists the other groups in one line each and adds one for the rest of the session (with its
-  prompt rules); a call to a tool of a group not loaded yet loads that group first, and a restored session
-  loads every group its history used. Sessions without `toolGroups` (helpers, consultations, tests) load
-  everything, as before.
+  The other groups are **mounted**, not declared: `load_tools` returns a group's rules and schemas as a tool
+  result, and `call_tool` runs one of its tools (the loop unwraps the call, so approvals, the advisor, the
+  timeline and the result see the real tool). A direct call to a mounted tool by its own name runs too. A
+  restored session declares the groups its history called by name. Sessions without `toolGroups` (helpers,
+  consultations, tests) declare everything.
+  *Revised after use:* the first version added a loaded group to the tool list and its rules to the system
+  prompt. Both sit at the front of the provider's cached prefix, so each load rewrote the whole cached
+  conversation (1.25× its size) to save schemas worth ~15k tokens in all, ~0.05–0.1× per cached call. The
+  tool list and system prompt now never change during a session; omp keeps its rarely-used tools out of
+  the list the same way (mounted as shell commands).
 - **Re-read guard** (`reread.ts`). A read, grep, glob, ast_grep, lsp, fetch or web_search call that returns
   exactly what the same call returned earlier in the live context (400 characters or more) is answered
   with a pointer to that earlier call. The guard forgets everything when the context loses results
   (compaction, rewind, clear).
 - Prompt caching itself was already in the wire layer (Anthropic `cache_control` on the system prompt and
-  the newest user turn; OpenAI `prompt_cache_key`); these changes keep that prefix stable.
+  the newest user turn; OpenAI `prompt_cache_key`); these changes keep that prefix stable. *Revised:* the
+  last tool gets a breakpoint too on Anthropic's own endpoint (the tools survive a system prompt change),
+  and a Claude subscription login uses the 1-hour entry (`extended-cache-ttl`), as Claude Code and omp do:
+  a chat's next message usually comes after the 5-minute entry has expired, which had the whole
+  conversation written again. API keys keep 5 minutes, where a 1-hour write costs 2×.
 
 ## 3. Lossless cleanup (M0c)
 
@@ -60,9 +70,13 @@ prompt rules the model may ignore.
   for word under an id; the shortened conversation names it `ctx:<id>` (or `ctx:<id>#<n>` for one tool
   result). `context_get` brings it back, whole or filtered by a query. The service keeps the archive in the
   database (`databaseArchive`), so it survives restarts; it is deleted with its chat.
-- **Old tool results first.** When the context passes 75 %, tool results over 1 500 characters before the
-  kept tail are archived behind a one-line stub (their first line). When that brings the prompt under
-  about half the window, nothing is summarised.
+- **Old tool results first.** When the context passes 75 %, tool results over 1 500 characters are
+  archived behind a one-line stub (their first line). When that brings the prompt under about half the
+  window, nothing is summarised. *Revised to omp's prune policy:* results the model has not read yet and
+  the newest 160 000 characters (~40k tokens) of tool output stay whole, `load_tools` and `skill` results
+  are never archived (the agent works by them), and nothing is archived unless it frees at least 80 000
+  characters (~20k tokens): archiving rewrites the cached conversation from the first stub on, which a
+  small saving does not pay for.
 - **Summaries keep what matters.** A summary's message names the archive id of the part it replaces, lists
   the paths, commit hashes, issue keys, device ids and `ctx:` references the user and the agent wrote that
   the summary does not mention (`missingTerms`), and quotes the user's own messages in that part word for
@@ -109,7 +123,9 @@ short log of the session. Cards are validated field by field; anything that look
 dropped; `replaces` only points at existing cards. They are written with `distilled: true` and the session
 as source. The model is the user's memory route (the setting the memory page already has) when set, else
 the conversation's own model and account. Bot and device chats are not distilled (they keep their own
-notebooks and lessons).
+notebooks and lessons). *Revised:* the call has 8 000 output tokens and low thinking effort. With 2 000,
+models that always think ran out before the JSON, and since only a finished answer moved the mark, the
+same part was read again at every quiet spell. A cut-off answer now moves the mark; a failed call does not.
 
 ## 7. Learning, timeline and undo (M3)
 
@@ -132,7 +148,33 @@ them editable in Settings. The distillation model is per user through the existi
 M0a `3a458f3`, `55d87bb` · M0b `136f929`, `420c6a0`, `38c61c6` · M0c `be1cfce` · M0d `594af8b` ·
 M1 `014733e` · M2 `16cd92f` · M3 `8464f4e`.
 
+## What affects what
+
+Every mechanism here either changes the cached prefix or adds a model call, and the price of the first is
+1.25× (2× for a 1-hour entry) of everything after the change, against 0.05–0.1× for reading it. A change
+to one mechanism is checked against this list before it lands:
+
+| Mechanism | Changes the cached prefix? | Extra model calls |
+|---|---|---|
+| Tool list (core + declared groups) | Only at session start, a profile that narrows the tools, or a restore | — |
+| System prompt (rules, folder, skills, declared groups' rules) | Only at session start, `cd`, another turn profile | — |
+| Mounted groups (`load_tools`, `call_tool`) | No: results are appended | One call to load a group |
+| Notes | No: the write call carries them | — |
+| Re-read guard | No: replaces only the new result | — |
+| Archiving old tool results | Yes, from the first stub: hence the 20k minimum and the protect window | — |
+| Compaction summary | Yes, from the start of the messages | One summary call on a fresh prompt |
+| Rewind | Only the current turn's tail | — |
+| Handover | Starts a new prefix in a new chat | The agent's handover answer |
+| Cache entry lifetime | A message after it expires rewrites everything | — |
+| Distillation | No (its own prompt) | One per quiet spell with new text |
+
 ## Open questions
+
+- Compaction's summary call sends the transcript as a fresh prompt at full input price; omp's side request
+  reuses the conversation's cached prefix instead. Worth doing next.
+- The token counts under the composer add cache reads at their full count; cost is the measure to watch.
+- Percent thresholds put compaction at 750k tokens on 1M-token models; omp caps it at 690k and compacts
+  an idle conversation above 200k tokens before its cache expires.
 
 - Budgets in Settings (above), and a session cost budget that asks to continue, hand over or stop.
 - Handover for runs, and for bots and device agents (they would need their chat to move with them).

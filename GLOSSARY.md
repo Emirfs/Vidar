@@ -383,6 +383,13 @@ _Avoid_: delete chat (deleting removes the chat and its messages)
 **Anchor**:
 A line number plus a short hash of the line (`12#a3f`) that `read` shows and `edit` uses, so an edit never lands on a line that changed.
 
+**Tool group**:
+A set of tools for one area (devices, field, Jira, CAD, PCB, UI preview, the app…). A session *declares* the groups its context needs from its first call; the others are *mounted*: `load_tools` shows a mounted group's rules and schemas, and `call_tool` runs its tools. The tool list never changes during a session, so the prompt cache holds.
+_Avoid_: loading a group into the tool list (the first design, which broke the cache)
+
+**Prompt cache**:
+The provider's copy of a request's beginning (tools, system prompt, earlier messages), read back on the next call at a twentieth to a tenth of the price. Any change in that beginning has everything after it written again at 1.25× (2× for the one-hour entry a Claude subscription uses).
+
 ## Devices
 
 **ESP device**:

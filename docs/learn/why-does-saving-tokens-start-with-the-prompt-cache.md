@@ -1,0 +1,43 @@
+# Why does saving tokens start with the prompt cache?
+
+Every model call sends the whole conversation again: tools, system prompt, every message so far. What
+keeps that affordable is the provider's **prompt cache**. It remembers the beginning of the last request,
+and when the next request starts with the same bytes, that part is read back at a fraction of the price.
+
+## 1. The prices that decide everything
+On Anthropic (`packages/llm/src/wire/anthropic.ts` puts the `cache_control` breakpoints):
+
+- reading a cached part costs 0.05–0.1× the normal input price;
+- writing a part into the cache costs 1.25× (2× for the one-hour entry);
+- the cache matches a **prefix**: tools first, then the system prompt, then the messages. Change one byte
+  and everything after it is written again.
+
+So one change near the front of a 100 000-token conversation costs about 125 000 tokens' worth. Removing
+3 000 tokens of tool schemas saves about 150–300 tokens' worth per call. The change has to save on
+hundreds of calls before it pays back once.
+
+## 2. What that means for Vidar's savings (ADR 0028)
+- **Tool groups stay out of the tool list, and the list never changes.** A chat declares its core tools
+  and the groups it needs from the start. The rest are *mounted*: `load_tools` returns a group's rules and
+  schemas as an ordinary tool result (appended at the end, so nothing before it changes), and `call_tool`
+  runs one of its tools (`packages/harness/src/tool-groups.ts`). The loop unwraps a `call_tool` call into
+  the real tool's call (`unwrapCall` in `engine.ts`), so approvals and the timeline see the real tool.
+  The first design put a loaded group into the tool list and its rules into the system prompt. That saved
+  schemas but rewrote the whole cached conversation each time.
+- **Notes stay out of the system prompt** for the same reason: the `notes` call carries them.
+- **Archiving old tool results** rewrites the conversation from the first stub on. So it happens only when
+  it frees at least ~20k tokens, and the newest ~40k tokens of tool output stay whole
+  (`pruneToolResults` in `archive.ts`).
+- **The cache entry must still be there.** A 5-minute entry has usually expired by the time a person
+  answers in a chat. A Claude subscription login therefore asks for the one-hour entry, as Claude Code does.
+
+## 3. Extra calls are the other cost
+A call that does not reuse the conversation pays for everything it sends at the full price: the
+compaction summary, the advisor, memory distillation. The distiller (`apps/service/src/distill.ts`)
+reads a chat once after it goes quiet. It once had too little room to answer, so it read the same part
+again at every quiet spell. Now a cut-off answer moves past that part.
+
+## 4. Checking a change
+ADR 0028 keeps a table of what changes the cached prefix and what adds calls. In the provider's usage, a
+healthy conversation shows `cacheRead` growing call by call and `cacheWrite` staying small. A
+`cacheWrite` the size of the whole conversation means something in front changed.
