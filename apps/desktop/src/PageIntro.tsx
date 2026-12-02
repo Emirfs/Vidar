@@ -10,6 +10,7 @@ import { InfoIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
 import { familyOf, PLACES } from "./places.ts";
+import { isSettingsPage } from "./Settings.tsx";
 
 const KEY = "vidar.intros.folded";
 const listeners = new Set<() => void>();
@@ -50,7 +51,8 @@ const useFolded = (page: string): boolean => useSyncExternalStore(subscribe, () 
 export function PageIntro({ page }: { page: PaneView["page"] }) {
   const place = PLACES[page];
   const hidden = useFolded(page);
-  if (!place || hidden) return null;
+  // A settings section says what it is for in its own title line, beside the list that names it.
+  if (!place || hidden || isSettingsPage(page)) return null;
   return (
     <aside className="page-intro" aria-label={t("About this page")}>
       <InfoIcon />
@@ -67,7 +69,7 @@ export function PageIntro({ page }: { page: PaneView["page"] }) {
 /** The pane header's ⓘ: shows the page's intro again, or folds it. Nothing for pages without one. */
 export function IntroButton({ page }: { page: PaneView["page"] }) {
   const hidden = useFolded(page);
-  if (!PLACES[page]) return null;
+  if (!PLACES[page] || isSettingsPage(page)) return null;
   return (
     <IconButton
       label={hidden ? t("What is this page for?") : t("Hide the page's intro")}

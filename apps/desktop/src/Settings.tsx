@@ -1,10 +1,11 @@
 /**
- * Settings: one place for everything set up once and changed rarely. Each section is still its own page
+ * Settings: one place for everything set up once and changed rarely, its sections under a few headings
+ * (`SETTINGS_GROUPS`). Each section is still its own page
  * kind in the layout (`accounts`, `gateways`, …), so a stored layout and every link to a page keep working;
  * this frame only puts the list of sections beside whichever one a pane shows.
  */
 import type { PaneView } from "@vidar/protocol";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { msg, t } from "./i18n.tsx";
 import {
   AppearanceIcon,
@@ -34,10 +35,20 @@ export type SettingsPage =
   | "appearance"
   | "import";
 
+/** The headings the sections sit under, in the order the list shows them. */
+export const SETTINGS_GROUPS = [
+  { id: "you", label: msg("For you") },
+  { id: "models", label: msg("Models and cost") },
+  { id: "work", label: msg("Work") },
+  { id: "connections", label: msg("Connections") },
+  { id: "people", label: msg("People") },
+] as const;
+
 export interface SettingsSection {
   page: SettingsPage;
+  group: (typeof SETTINGS_GROUPS)[number]["id"];
   label: string;
-  /** What the section is for, in plain words: shown under its name in the list. */
+  /** What the section is for, in plain words: the item's tooltip in the list. */
   description: string;
   icon: ReactNode;
   /** Only the owner may change it; the service refuses it to anyone else anyway. */
@@ -46,14 +57,53 @@ export interface SettingsSection {
 
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
+    page: "appearance",
+    group: "you",
+    label: msg("Appearance"),
+    description: msg("Theme, text size, reading width, fonts and shortcuts, for you only"),
+    icon: <AppearanceIcon />,
+  },
+  {
+    page: "workspace",
+    group: "you",
+    label: msg("Workspace"),
+    description: msg("Quick actions, saved layouts, notifications and the status bar"),
+    icon: <SplitRightIcon />,
+  },
+  {
     page: "accounts",
+    group: "models",
     label: msg("Accounts"),
     description: msg("Model providers Vidar's own agent and chats use"),
     icon: <KeyIcon />,
     ownerOnly: true,
   },
   {
+    page: "spend",
+    group: "models",
+    label: msg("Spend"),
+    description: msg("What the models cost, and the budgets that warn you"),
+    icon: <SpendIcon />,
+  },
+  {
+    page: "projects",
+    group: "work",
+    label: msg("Projects"),
+    description: msg("Folders you work in, kept under a name"),
+    icon: <FolderIcon />,
+    ownerOnly: true,
+  },
+  {
+    page: "schedules",
+    group: "work",
+    label: msg("Schedules"),
+    description: msg("Runs and chats that start by themselves at set times"),
+    icon: <AutopilotIcon />,
+    ownerOnly: true,
+  },
+  {
     page: "gateways",
+    group: "connections",
     label: msg("Telegram & WhatsApp"),
     description: msg("Answer approvals and chat with Vidar from your messaging apps"),
     icon: <GatewayIcon />,
@@ -61,61 +111,33 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   {
     page: "jira",
+    group: "connections",
     label: msg("Jira"),
     description: msg("Issues assigned to you, as tasks on the board"),
     icon: <JiraIcon />,
     ownerOnly: true,
   },
   {
-    page: "schedules",
-    label: msg("Schedules"),
-    description: msg("Runs and chats that start by themselves at set times"),
-    icon: <AutopilotIcon />,
-    ownerOnly: true,
-  },
-  {
-    page: "projects",
-    label: msg("Projects"),
-    description: msg("Folders you work in, kept under a name"),
-    icon: <FolderIcon />,
-    ownerOnly: true,
-  },
-  {
-    page: "workspace",
-    label: msg("Workspace"),
-    description: msg("Quick actions, saved layouts, notifications and the status bar"),
-    icon: <SplitRightIcon />,
-  },
-  {
-    page: "spend",
-    label: msg("Spend"),
-    description: msg("What the models cost, and the budgets that warn you"),
-    icon: <SpendIcon />,
-  },
-  {
     page: "remote",
+    group: "connections",
     label: msg("Remote access"),
     description: msg("Reach this computer's Vidar from your phone"),
     icon: <RemoteIcon />,
     ownerOnly: true,
   },
   {
-    page: "team",
-    label: msg("Team"),
-    description: msg("People who use this Vidar, and the PCs that work for it"),
-    icon: <TeamIcon />,
-  },
-  {
-    page: "appearance",
-    label: msg("Appearance"),
-    description: msg("Theme, text size, reading width, fonts and shortcuts, for you only"),
-    icon: <AppearanceIcon />,
-  },
-  {
     page: "import",
+    group: "connections",
     label: msg("Import"),
     description: msg("Your conversations from Claude, brought into Vidar"),
     icon: <PullIcon />,
+  },
+  {
+    page: "team",
+    group: "people",
+    label: msg("Team"),
+    description: msg("People who use this Vidar, and the PCs that work for it"),
+    icon: <TeamIcon />,
   },
 ];
 
@@ -146,31 +168,46 @@ export function SettingsFrame({
   children: ReactNode;
 }) {
   const { open } = useNav();
+  const list = useRef<HTMLElement>(null);
 
   useEffect(() => localStorage.setItem(LAST_SECTION_KEY, page), [page]);
+  // In a narrow pane the list is one sideways-scrolling row: bring the open section into it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: again whenever another section opens.
+  useEffect(() => {
+    list.current
+      ?.querySelector('[aria-current="page"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [page]);
 
   return (
     <div className="settings">
-      <nav className="settings-nav" aria-label={t("Settings sections")}>
+      <nav ref={list} className="settings-nav" aria-label={t("Settings sections")}>
         <h2 className="settings-heading">{t("Settings")}</h2>
-        <ul className="settings-list">
-          {settingsSections(owner).map((section) => (
-            <li key={section.page}>
-              <button
-                type="button"
-                className="settings-item"
-                aria-current={section.page === page ? "page" : undefined}
-                onClick={(event) => open({ page: section.page }, event)}
-              >
-                {section.icon}
-                <span className="settings-item-text">
-                  <span className="settings-item-label">{t(section.label)}</span>
-                  <span className="settings-item-description">{t(section.description)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        {SETTINGS_GROUPS.map((group) => {
+          const sections = settingsSections(owner).filter((section) => section.group === group.id);
+          if (sections.length === 0) return null;
+          return (
+            <section key={group.id} className="settings-group" aria-label={t(group.label)}>
+              <h3 className="settings-group-label">{t(group.label)}</h3>
+              <ul className="settings-list">
+                {sections.map((section) => (
+                  <li key={section.page}>
+                    <button
+                      type="button"
+                      className="settings-item"
+                      title={t(section.description)}
+                      aria-current={section.page === page ? "page" : undefined}
+                      onClick={(event) => open({ page: section.page }, event)}
+                    >
+                      {section.icon}
+                      <span className="settings-item-label">{t(section.label)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
       </nav>
       <div className="settings-page">{children}</div>
     </div>
