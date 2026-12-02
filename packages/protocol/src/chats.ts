@@ -53,6 +53,10 @@ export const ChatSummary = z.object({
   outputTokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative(),
   costIsEstimate: z.boolean(),
+  /** Part of `inputTokens` read back from the provider's prompt cache, billed at a fraction (ADR 0028). */
+  cacheReadTokens: z.number().int().nonnegative().optional(),
+  /** Minutes its prompt cache is kept warm after each turn (`chat_keep_warm`); omitted or 0: off. */
+  keepWarmMinutes: z.number().int().nonnegative().optional(),
   /** Prompt tokens of the agent's latest model call: how full its context is. Omitted until one since start. */
   contextTokens: z.number().int().nonnegative().optional(),
   /** Where the latest call's prompt tokens went (ADR 0028); omitted like `contextTokens`. */

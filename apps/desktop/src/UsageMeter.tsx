@@ -5,15 +5,28 @@
  */
 import type { AccountView, ContextBreakdown, ModelView } from "@vidar/protocol";
 import { shortFolder } from "./FolderInput.tsx";
-import { locale, t } from "./i18n.tsx";
+import { locale, msg, t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 import { isStale, windowLabel } from "./quota.ts";
-import { useStore } from "./store.tsx";
-import { folderLabel, useNow } from "./ui.tsx";
+import { type Request, useStore } from "./store.tsx";
+import { folderLabel, formatCost, useNow } from "./ui.tsx";
 
-/** Vidar's agent summarises older messages once a call's prompt passes this share (harness COMPACT_AT). */
+/** Keep-warm choices of a chat, in minutes (ADR 0028). */
+const KEEP_WARM: readonly [number, string][] = [
+  [0, msg("Off")],
+  [30, msg("30 minutes")],
+  [60, msg("1 hour")],
+  [120, msg("2 hours")],
+  [240, msg("4 hours")],
+];
+
+/**
+ * Vidar's agent summarises older messages once a call's prompt passes this share of the window, and never
+ * later than this many tokens (harness `compactThreshold`).
+ */
 const COMPACT_AT = 0.75;
+const COMPACT_CEILING_TOKENS = 690_000;
 
 const compact = (tokens: number): string =>
   tokens >= 1_000_000
@@ -97,6 +110,19 @@ interface UsageProps {
   contextTokens?: number;
   /** Where the latest call's prompt went (ADR 0028), shown under the context row. */
   contextBreakdown?: ContextBreakdown;
+  /**
+   * What the conversation spent so far. Tokens read back from the prompt cache cost a fraction of new ones,
+   * so they are counted apart instead of inflating the total.
+   */
+  spend?: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens?: number;
+    costUsd: number;
+    costIsEstimate: boolean;
+  };
+  /** A chat's keep-warm setting and the request that changes it; runs have none. */
+  keepWarm?: { minutes: number; set: (minutes: number) => Request };
 }
 
 interface UsageRow {
@@ -135,7 +161,11 @@ function useUsage({ model, provider, accountId, contextTokens }: UsageProps) {
       detail:
         contextTokens === undefined
           ? t("Shown after the agent's next model call")
-          : t("Older messages are summarised past {percent}%", { percent: Math.round(COMPACT_AT * 100) }),
+          : t("Older messages are summarised past {percent}%", {
+              percent: Math.round(
+                Math.min(COMPACT_AT, size ? COMPACT_CEILING_TOKENS / size : COMPACT_AT) * 100,
+              ),
+            }),
     },
   ];
   for (const w of quota ? [...quota.windows].sort((a, b) => a.minutes - b.minutes) : []) {
@@ -189,6 +219,9 @@ function breakdownParts(b: ContextBreakdown | undefined): [string, number][] {
  */
 export function UsageIndicator(props: UsageProps) {
   const { rows, account, windowsKnown } = useUsage(props);
+  const { request } = useStore();
+  const { spend, keepWarm } = props;
+  const cached = spend?.cacheReadTokens ?? 0;
   const parts = breakdownParts(props.contextBreakdown);
   const [context, ...windows] = rows;
   const shown = windows.filter((row, index) => index === 0 || (row.percent ?? 0) >= 70);
@@ -249,6 +282,35 @@ export function UsageIndicator(props: UsageProps) {
           </li>
         ))}
       </ul>
+      {spend && (
+        <p className="usage-panel-foot muted">
+          {t("Spent here: {tokens} new tokens", {
+            tokens: compact(Math.max(0, spend.inputTokens - cached) + spend.outputTokens),
+          })}
+          {cached > 0 && t(" · {cached} read from the cache", { cached: compact(cached) })}
+          {spend.costUsd > 0 && ` · ${formatCost(spend)}`}
+        </p>
+      )}
+      {keepWarm && (
+        <label className="field usage-keep-warm">
+          <span className="field-label">{t("Keep the cache warm")}</span>
+          <select
+            value={keepWarm.minutes}
+            onChange={(event) => void request(keepWarm.set(Number(event.target.value)))}
+          >
+            {KEEP_WARM.map(([minutes, label]) => (
+              <option key={minutes} value={minutes}>
+                {t(label)}
+              </option>
+            ))}
+          </select>
+          <span className="muted">
+            {t(
+              "Refreshes the prompt cache shortly before it expires, so a reply after a pause reads the conversation cheaply instead of writing it again. Each refresh costs a cache read.",
+            )}
+          </span>
+        </label>
+      )}
       {account && (
         <p className="usage-panel-foot muted">
           {windowsKnown
@@ -273,3 +335,6 @@ export function FolderChip({ cwd }: { cwd: string }) {
     </span>
   );
 }
+
+/** What a conversation spent so far, as `UsageIndicator` shows it. */
+export type UsageSpend = NonNullable<UsageProps["spend"]>;

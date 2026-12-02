@@ -36,7 +36,7 @@ import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { Popover } from "./Popover.tsx";
 import { quotaSummary } from "./quota.ts";
 import { type Ack, type AgentProfiles, type Request, useStore } from "./store.tsx";
-import { UsageIndicator } from "./UsageMeter.tsx";
+import { UsageIndicator, type UsageSpend } from "./UsageMeter.tsx";
 import { useAction } from "./ui.tsx";
 import { useRecorder } from "./voice.ts";
 
@@ -469,7 +469,14 @@ export function Composer({
    * Shows the conversation's usage under the box: context fill and the plan's 5-hour and weekly windows.
    * `model` is the engine's own model where there is no picker.
    */
-  usage?: { contextTokens?: number; contextBreakdown?: ContextBreakdown; model?: string; provider?: string };
+  usage?: {
+    contextTokens?: number;
+    contextBreakdown?: ContextBreakdown;
+    model?: string;
+    provider?: string;
+    spend?: UsageSpend;
+    keepWarm?: { minutes: number; set: (minutes: number) => Request };
+  };
   /**
    * The conversation's commands as buttons (chats and Vidar's runs): compact its context, clear it,
    * start a new conversation like it.
@@ -811,6 +818,8 @@ export function Composer({
               {...(withModel && accountId ? { accountId } : {})}
               {...(usage.contextTokens === undefined ? {} : { contextTokens: usage.contextTokens })}
               {...(usage.contextBreakdown === undefined ? {} : { contextBreakdown: usage.contextBreakdown })}
+              {...(usage.spend === undefined ? {} : { spend: usage.spend })}
+              {...(usage.keepWarm === undefined ? {} : { keepWarm: usage.keepWarm })}
             />
           )}
           {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}

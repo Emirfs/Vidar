@@ -166,6 +166,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   chat_stop: "member",
   chat_rename: "member",
   chat_forward: "member",
+  chat_keep_warm: "member",
   chat_delete: "member",
   chat_answer: "member",
   chat_reply_question: "member",
@@ -486,6 +487,7 @@ export class Team {
       case "chat_unqueue":
       case "chat_rename":
       case "chat_forward":
+      case "chat_keep_warm":
       case "chat_delete":
       case "chat_answer":
       case "chat_reply_question":

@@ -403,4 +403,16 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Tool results · {tools}": "Araç sonuçları · {tools}",
   "Tool results": "Araç sonuçları",
   "Where the context goes": "Bağlamın nereye gittiği",
+  // Usage panel: what a conversation spent, and keeping its prompt cache warm (ADR 0028).
+  Off: "Kapalı",
+  "30 minutes": "30 dakika",
+  "1 hour": "1 saat",
+  "2 hours": "2 saat",
+  "4 hours": "4 saat",
+  "Spent here: {tokens} new tokens": "Burada harcanan: {tokens} yeni token",
+  " · {cached} read from the cache": " · {cached} önbellekten okundu",
+  "Keep the cache warm": "Önbelleği sıcak tut",
+  "Refreshes the prompt cache shortly before it expires, so a reply after a pause reads the conversation cheaply instead of writing it again. Each refresh costs a cache read.":
+    "İstem önbelleğini süresi dolmadan hemen önce yeniler; böylece aradan sonra yazdığınız mesaj konuşmayı yeniden yazmak yerine ucuza okur. Her yenileme bir önbellek okuması kadar tutar.",
+  "(+{count} from the cache)": "(+{count} önbellekten)",
 };

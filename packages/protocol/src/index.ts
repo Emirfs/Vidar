@@ -204,7 +204,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 62;
+export const PROTOCOL_VERSION = 63;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -471,6 +471,18 @@ export const ChatRename = request("chat_rename", { chatId: z.string(), title: z.
 export const ChatDelete = request("chat_delete", { chatId: z.string() });
 /** Sends the chat's answers to the paired Telegram and WhatsApp chats, or stops doing so, like `run_forward`. */
 export const ChatForward = request("chat_forward", { chatId: z.string(), forward: z.boolean() });
+/**
+ * Keeps the chat's prompt cache warm for `minutes` after each turn (0: off): shortly before the provider's
+ * cache entry would expire, the agent sends its latest request again with no answer (ADR 0028).
+ */
+export const ChatKeepWarm = request("chat_keep_warm", {
+  chatId: z.string(),
+  minutes: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 60),
+});
 /** Answers an `approval` event of a chat, like `run_answer`. */
 export const ChatAnswer = request("chat_answer", {
   chatId: z.string(),
@@ -959,6 +971,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatRename,
   ChatDelete,
   ChatForward,
+  ChatKeepWarm,
   ChatAnswer,
   ChatReplyQuestion,
   ChatUndo,
@@ -1278,6 +1291,8 @@ export const RunSummary = z.object({
   outputTokens: z.number().int().nonnegative(),
   costUsd: z.number().nonnegative(),
   costIsEstimate: z.boolean(),
+  /** Part of `inputTokens` read back from the provider's prompt cache, billed at a fraction (ADR 0028). */
+  cacheReadTokens: z.number().int().nonnegative().optional(),
   /** Its answers and finish are sent to the paired gateways (`run_forward`); approvals go either way. */
   forward: z.boolean(),
   /** Helper agents of the current turn and those that just finished. */

@@ -2248,6 +2248,9 @@ export function startService({
       case "chat_forward":
         chats.setForward(request.chatId, request.forward);
         return undefined;
+      case "chat_keep_warm":
+        chats.setKeepWarm(request.chatId, request.minutes);
+        return undefined;
       case "chat_delete":
         await chats.delete(request.chatId);
         return undefined;

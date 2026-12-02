@@ -838,6 +838,11 @@ function Conversation({ chat }: { chat: ChatSummary }) {
               usage={{
                 ...(chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }),
                 ...(chat.contextBreakdown === undefined ? {} : { contextBreakdown: chat.contextBreakdown }),
+                spend: chat,
+                keepWarm: {
+                  minutes: chat.keepWarmMinutes ?? 0,
+                  set: (minutes) => ({ type: "chat_keep_warm", chatId: chat.id, minutes }),
+                },
               }}
               placeholder={t("Reply…")}
               onSend={(text, model, accountId, controls, mode) => {

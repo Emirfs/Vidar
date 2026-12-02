@@ -3,7 +3,13 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND_PALETTE_MIGRATION, LEGACY_ENGINE_MIGRATION, MIGRATIONS, openDatabase } from "./db.ts";
+import {
+  applyMigration,
+  BRAND_PALETTE_MIGRATION,
+  LEGACY_ENGINE_MIGRATION,
+  MIGRATIONS,
+  openDatabase,
+} from "./db.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -36,7 +42,7 @@ test("upgrading to folder-based runs keeps every run and its events, and removin
   const path = tempDbPath();
   const raw = new Database(path);
   raw.run("PRAGMA foreign_keys = ON");
-  for (const migration of MIGRATIONS.slice(0, 4)) raw.run(migration);
+  for (const migration of MIGRATIONS.slice(0, 4)) applyMigration(raw, migration);
   raw.run("PRAGMA user_version = 4");
   raw.run(
     "INSERT INTO projects (id, workspace_id, name, path, added_at) VALUES ('p', 'personal', 'app', 'C:\\code\\app', '2026-11-01T00:00:00.000Z')",
@@ -63,7 +69,7 @@ test("upgrading to folder-based runs keeps every run and its events, and removin
 test("upgrading to team mode makes everything so far the owner's, and removing a user hands it back", () => {
   const path = tempDbPath();
   const raw = new Database(path);
-  for (const migration of MIGRATIONS.slice(0, 11)) raw.run(migration);
+  for (const migration of MIGRATIONS.slice(0, 11)) applyMigration(raw, migration);
   raw.run("PRAGMA user_version = 11");
   raw.run(
     `INSERT INTO runs (id, workspace_id, cwd, engine, title, status, created_at, updated_at)
@@ -149,7 +155,7 @@ test("an old notebook becomes the user's first note", () => {
   const NOTES_MIGRATION = 24;
   const before = new Database(path);
   before.run("PRAGMA user_version = 0");
-  for (const sql of MIGRATIONS.slice(0, NOTES_MIGRATION - 1)) before.run(sql);
+  for (const sql of MIGRATIONS.slice(0, NOTES_MIGRATION - 1)) applyMigration(before, sql);
   before.run(`PRAGMA user_version = ${NOTES_MIGRATION - 1}`);
   before.run("INSERT INTO notebooks (user_id, revision, text) VALUES ('owner', 3, 'kept text')");
   before.close();

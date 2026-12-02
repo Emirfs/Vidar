@@ -865,6 +865,7 @@ export class RunManager {
         break;
       case "usage":
         row.inputTokens += event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens;
+        row.cacheReadTokens = (row.cacheReadTokens ?? 0) + event.cacheReadTokens;
         // A helper's calls fill its own context, not the agent's.
         if (event.helper === undefined) this.#contextTokens.set(row.id, event);
         row.outputTokens += event.outputTokens;

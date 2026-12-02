@@ -601,6 +601,19 @@ test("a chat answers, continues with its whole history, survives reopening, and 
   client.close();
 });
 
+test("a chat keeps its prompt cache warm for the minutes the user set, and the setting is stored", async () => {
+  const client = await connect();
+  client.send(hello);
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "one" }))
+    .createdId as string;
+  await client.next("state", (s) => s.state.chats[0]?.status === "idle");
+  expect(await client.request({ type: "chat_keep_warm", chatId, minutes: 60 })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.chats[0]?.keepWarmMinutes === 60);
+  expect(await client.request({ type: "chat_keep_warm", chatId, minutes: 0 })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.chats[0]?.keepWarmMinutes === 0);
+  client.close();
+});
+
 test("a chat compacts and clears its agent's context on request, and its messages stay visible", async () => {
   const client = await connect();
   client.send(hello);

@@ -445,6 +445,18 @@ export class ChatManager {
   }
 
   /** Sends the chat's answers to the gateways, or stops doing so. */
+  /**
+   * Keeps the chat's prompt cache warm for `minutes` after each turn (0: off): the agent refreshes it shortly
+   * before the provider's cache entry would expire (ADR 0028).
+   */
+  setKeepWarm(chatId: string, minutes: number): void {
+    const row = this.#row(chatId);
+    row.keepWarmMinutes = Math.max(0, Math.round(minutes));
+    this.db.updateChat(row);
+    this.#sessions.get(chatId)?.handle.keepWarm(row.keepWarmMinutes * 60_000);
+    this.listener.changed();
+  }
+
   setForward(chatId: string, forward: boolean): void {
     const row = this.#row(chatId);
     row.forward = forward;
@@ -620,6 +632,7 @@ export class ChatManager {
         // Shortened parts of the conversation, word for word, in the database (ADR 0028).
         archive: databaseArchive(this.db),
         ...(extras.noHandover ? {} : { handover: async (text: string) => this.handover(row.id, text) }),
+        ...(row.keepWarmMinutes ? { keepWarmMs: row.keepWarmMinutes * 60_000 } : {}),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {
@@ -702,6 +715,7 @@ export class ChatManager {
         return;
       case "usage":
         row.inputTokens += event.inputTokens + event.cacheReadTokens + event.cacheWriteTokens;
+        row.cacheReadTokens = (row.cacheReadTokens ?? 0) + event.cacheReadTokens;
         row.outputTokens += event.outputTokens;
         row.costUsd += event.costUsd ?? 0;
         row.costIsEstimate ||= event.costIsEstimate;

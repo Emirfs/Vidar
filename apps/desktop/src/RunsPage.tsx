@@ -68,8 +68,13 @@ export function RunRow({ run }: { run: RunSummary }) {
           <span className="run-meta">
             <span title={run.cwd}>{runPlace(run, workspace)}</span> · {ENGINE_LABEL[run.engine]}
             {run.model ? ` · ${run.model}` : ""} ·{" "}
-            {t("{count} tokens", { count: formatTokens(run.inputTokens + run.outputTokens) })} ·{" "}
-            {formatCost(run)}
+            {t("{count} tokens", {
+              count: formatTokens(run.inputTokens - (run.cacheReadTokens ?? 0) + run.outputTokens),
+            })}
+            {run.cacheReadTokens
+              ? ` ${t("(+{count} from the cache)", { count: formatTokens(run.cacheReadTokens) })}`
+              : ""}{" "}
+            · {formatCost(run)}
             {isTeam(workspace) ? ` · ${userName(run.ownerUserId, workspace)}` : ""}
           </span>
         </span>

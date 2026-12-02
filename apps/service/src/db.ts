@@ -102,11 +102,34 @@ export const BRAND_PALETTE_MIGRATION = `UPDATE ui_state
   SET value = json_set(value, '$.palette', 'bone', '$.accent', 'auto')
   WHERE key LIKE 'preferences:%' AND json_valid(value);`;
 
+/** A migration that needs to look before it changes something; it runs inside the migration's transaction. */
+type MigrationStep = (db: Database) => void;
+
+/** Adds the columns a table does not have yet, so the migration may run again (tests rewind the version). */
+const addColumns =
+  (table: string, columns: Readonly<Record<string, string>>): MigrationStep =>
+  (db) => {
+    const have = new Set(
+      db
+        .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+        .all()
+        .map((column) => column.name),
+    );
+    for (const [name, type] of Object.entries(columns))
+      if (!have.has(name)) db.run(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  };
+
+/** Runs one migration, SQL or a step. */
+export function applyMigration(db: Database, step: string | MigrationStep): void {
+  if (typeof step === "function") step(db);
+  else db.run(step);
+}
+
 /**
  * Ordered schema migrations. Index + 1 is the schema version the migration produces.
  * Append only: never edit a migration that has shipped.
  */
-export const MIGRATIONS: readonly string[] = [
+export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   // 1: workspaces. v1 has one user, but every later table hangs off a workspace so team use needs no rewrite.
   `CREATE TABLE workspaces (
      id TEXT PRIMARY KEY,
@@ -582,6 +605,15 @@ export const MIGRATIONS: readonly string[] = [
   LEGACY_ENGINE_MIGRATION,
   // 46: saved appearances move to Vidar's Bone palette once (ADR 0030).
   BRAND_PALETTE_MIGRATION,
+  // 47: the part of a conversation's input read back from the prompt cache, so totals can say it apart, and
+  // how long a chat keeps its prompt cache warm after each turn (ADR 0028).
+  (db) => {
+    addColumns("runs", { cache_read_tokens: "INTEGER NOT NULL DEFAULT 0" })(db);
+    addColumns("chats", {
+      cache_read_tokens: "INTEGER NOT NULL DEFAULT 0",
+      keep_warm_minutes: "INTEGER NOT NULL DEFAULT 0",
+    })(db);
+  },
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -739,6 +771,8 @@ export interface RunRow {
   outputTokens: number;
   costUsd: number;
   costIsEstimate: boolean;
+  /** Part of `inputTokens` read back from the provider's prompt cache (ADR 0028). */
+  cacheReadTokens?: number;
   /** Its answers and finish are sent to the paired gateways. */
   forward: boolean;
 }
@@ -758,6 +792,10 @@ export interface ChatRow {
   outputTokens: number;
   costUsd: number;
   costIsEstimate: boolean;
+  /** Part of `inputTokens` read back from the provider's prompt cache (ADR 0028). */
+  cacheReadTokens?: number;
+  /** Minutes its prompt cache is kept warm after each turn; 0 or missing: off (ADR 0028). */
+  keepWarmMinutes?: number;
   /** Its answers are sent to the paired gateways. */
   forward: boolean;
 }
@@ -803,6 +841,7 @@ interface RunRecord {
   cost_usd: number;
   cost_is_estimate: number;
   forward: number;
+  cache_read_tokens: number;
 }
 
 const toRunRow = (r: RunRecord): RunRow => ({
@@ -823,6 +862,7 @@ const toRunRow = (r: RunRecord): RunRow => ({
   outputTokens: r.output_tokens,
   costUsd: r.cost_usd,
   costIsEstimate: r.cost_is_estimate === 1,
+  cacheReadTokens: r.cache_read_tokens,
   forward: r.forward === 1,
 });
 
@@ -1148,7 +1188,7 @@ export function openDatabase(path: string): ServiceDatabase {
   db.run("PRAGMA foreign_keys = OFF");
   for (let version = current; version < MIGRATIONS.length; version++) {
     db.transaction(() => {
-      db.run(MIGRATIONS[version] as string);
+      applyMigration(db, MIGRATIONS[version] as string | MigrationStep);
       const broken = db.query("PRAGMA foreign_key_check").all();
       if (broken.length > 0) throw new Error(`Migration ${version + 1} broke ${broken.length} reference(s).`);
       db.run(`PRAGMA user_version = ${version + 1}`);
@@ -1210,14 +1250,14 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const deleteProject = db.query("DELETE FROM projects WHERE id = $id");
   const insertRun = db.query(
-    `INSERT INTO runs (id, workspace_id, cwd, engine, owner_user_id, machine_id, title, status, model, requested_model, account_id, session, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward)
-     VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $requestedModel, $accountId, $session, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward)`,
+    `INSERT INTO runs (id, workspace_id, cwd, engine, owner_user_id, machine_id, title, status, model, requested_model, account_id, session, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward, cache_read_tokens)
+     VALUES ($id, $workspace, $cwd, $engine, $ownerUserId, $machineId, $title, $status, $model, $requestedModel, $accountId, $session, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward, $cacheReadTokens)`,
   );
   const updateRun = db.query(
     `UPDATE runs SET cwd = $cwd, status = $status, model = $model, requested_model = $requestedModel,
        account_id = $accountId, session = $session, updated_at = $updatedAt,
        input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd,
-       cost_is_estimate = $costIsEstimate, forward = $forward
+       cost_is_estimate = $costIsEstimate, forward = $forward, cache_read_tokens = $cacheReadTokens
      WHERE id = $id`,
   );
   const listRuns = db.query<RunRecord, [number]>("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?");
@@ -1268,6 +1308,8 @@ export function openDatabase(path: string): ServiceDatabase {
     cost_usd: number;
     cost_is_estimate: number;
     forward: number;
+    cache_read_tokens: number;
+    keep_warm_minutes: number;
   }
   const toChatRow = (c: ChatRecord): ChatRow => ({
     id: c.id,
@@ -1282,6 +1324,8 @@ export function openDatabase(path: string): ServiceDatabase {
     outputTokens: c.output_tokens,
     costUsd: c.cost_usd,
     costIsEstimate: c.cost_is_estimate === 1,
+    cacheReadTokens: c.cache_read_tokens,
+    keepWarmMinutes: c.keep_warm_minutes,
     forward: c.forward === 1,
   });
   const chatParams = (chat: ChatRow) => ({
@@ -1290,15 +1334,17 @@ export function openDatabase(path: string): ServiceDatabase {
     cwd: chat.cwd ?? null,
     costIsEstimate: chat.costIsEstimate ? 1 : 0,
     forward: chat.forward ? 1 : 0,
+    cacheReadTokens: chat.cacheReadTokens ?? 0,
+    keepWarmMinutes: chat.keepWarmMinutes ?? 0,
   });
   const insertChat = db.query(
-    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward)
-     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward)`,
+    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward, cache_read_tokens, keep_warm_minutes)
+     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward, $cacheReadTokens, $keepWarmMinutes)`,
   );
   const updateChat = db.query(
     `UPDATE chats SET title = $title, model = $model, account_id = $accountId, cwd = $cwd, updated_at = $updatedAt,
        input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate,
-       forward = $forward
+       forward = $forward, cache_read_tokens = $cacheReadTokens, keep_warm_minutes = $keepWarmMinutes
      WHERE id = $id`,
   );
   const getChat = db.query<ChatRecord, [string]>("SELECT * FROM chats WHERE id = ?");
@@ -1871,6 +1917,7 @@ export function openDatabase(path: string): ServiceDatabase {
     session: run.session ?? null,
     costIsEstimate: run.costIsEstimate ? 1 : 0,
     forward: run.forward ? 1 : 0,
+    cacheReadTokens: run.cacheReadTokens ?? 0,
   });
 
   interface TaskRecord {
