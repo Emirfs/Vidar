@@ -637,13 +637,14 @@ test("a chat compacts and clears its agent's context on request, and its message
   expect(await client.request({ type: "chat_compact", chatId })).toMatchObject({ ok: true });
   const compacted = await client.next("chat_message", (m) => m.message.event?.kind === "compacted");
   expect(compacted.message.event).toMatchObject({ messages: 2, requested: true });
-  await idleAfter(3);
+  // The summary and its check against the conversation are two calls.
+  await idleAfter(4);
   await client.request({ type: "chat_send", chatId, text: "three" });
   // The model read the summary joined to "two", its answer, and "three".
   expect(
     (await client.next("chat_message", (m) => m.message.text.startsWith("echo: three"))).message.text,
   ).toBe("echo: three (3)");
-  await idleAfter(4);
+  await idleAfter(5);
 
   expect(await client.request({ type: "chat_clear", chatId })).toMatchObject({ ok: true });
   const cleared = await client.next("chat_message", (m) => m.message.event?.kind === "compacted");

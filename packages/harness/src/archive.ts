@@ -150,6 +150,22 @@ export function missingTerms(older: readonly Message[], summary: string): string
     .slice(0, MAX_TERMS);
 }
 
+/**
+ * The paths, ids and references a summary names that appear nowhere in the conversation it replaced (tool
+ * output included): a summary that invented or misspelt one is caught by this, and the compaction says so
+ * instead of handing the agent a made-up path as a fact.
+ */
+export function unsupportedTerms(source: readonly Message[], summary: string): string[] {
+  const text = source.map(textOf).join("\n");
+  const found = new Set<string>();
+  for (const pattern of TERM_PATTERNS) for (const match of summary.matchAll(pattern)) found.add(match[0]);
+  const terms = [...found].filter((term) => !text.includes(term));
+  // A term found inside a longer unsupported one is that one's part.
+  return terms
+    .filter((term) => !terms.some((other) => other !== term && other.includes(term)))
+    .slice(0, MAX_TERMS);
+}
+
 /** Budget for the user's earlier messages a compaction keeps word for word. */
 const USER_WORDS_CHARS = 6_000;
 

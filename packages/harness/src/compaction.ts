@@ -118,6 +118,21 @@ export const SUMMARY_SYSTEM_PROMPT = [
   "## Decisions — what was decided and why.",
   "## Open work — what remains, the next step first.",
   "Be specific and short. Never invent anything that is not in the transcript.",
+  "Copy paths, names, commands, identifiers, numbers and error messages exactly as they appear; never paraphrase or complete them from memory.",
+  "Keep what is still open apart from what is done, and a decision apart from an idea that was only discussed. When the transcript leaves something unclear, write that it is unclear instead of guessing.",
+].join("\n");
+
+/**
+ * The second pass of a summary written on the conversation's cached prefix: the model checks its draft
+ * against the conversation it can still read and returns the corrected summary.
+ */
+export const SUMMARY_REVIEW_REQUEST = [
+  "[Vidar] Context maintenance, not a message from the user. Do not call tools.",
+  "Check the summary you just wrote against the conversation above, line by line:",
+  "- remove or correct every statement the conversation does not support;",
+  "- add what the agent will need that is missing: the user's instructions, decisions, exact paths, commands, numbers and error messages, the next step;",
+  "- keep the same sections and the same part of the conversation.",
+  "Answer with the corrected summary only.",
 ].join("\n");
 
 export function summaryRequest(older: string): string {
@@ -161,23 +176,45 @@ export function compactedMessages(
   kept: readonly Message[],
   plan: string | undefined,
   notes?: string,
-  /** What keeps the compaction lossless (ADR 0028): the archive id of `older`, terms the summary missed, the user's own words. */
-  lossless: { archiveId?: string; terms?: readonly string[]; userWords?: readonly string[] } = {},
+  /**
+   * What keeps the compaction lossless (ADR 0028): the archive id of `older`, terms the summary missed, terms
+   * it named that the conversation does not contain, the user's own words.
+   */
+  lossless: {
+    archiveId?: string;
+    terms?: readonly string[];
+    unsupported?: readonly string[];
+    userWords?: readonly string[];
+  } = {},
 ): Message[] {
   const lines = [
     lossless.archiveId === undefined
       ? "[The earlier part of this session was summarised to save context. Summary:]"
-      : `[The earlier part of this session was summarised to save context; it is archived word for word as ctx:${lossless.archiveId} (context_get). Summary:]`,
+      : `[The earlier part of this session was summarised to save context; it is archived word for word as ctx:${lossless.archiveId}. A summary can leave things out or get a detail wrong: for exact wording (code, commands, errors, numbers, what was decided) search the archive with context_get and a query instead of relying on the summary. Summary:]`,
     "",
     summary.trim(),
   ];
+  if (lossless.unsupported && lossless.unsupported.length > 0)
+    lines.push(
+      "",
+      "Named in the summary but found nowhere in the archived part, so possibly wrong (check before relying on them):",
+      lossless.unsupported.join(", "),
+    );
   if (lossless.terms && lossless.terms.length > 0)
     lines.push("", "Also named in the archived part:", lossless.terms.join(", "));
   const words = lossless.userWords ?? [];
+  const asked = older
+    .filter((message): message is UserMessage => message.role === "user")
+    .filter((message) => {
+      const text = userText(message).trim();
+      return text !== "" && !text.startsWith("[The earlier part of this session");
+    }).length;
   if (words.length > 0)
     lines.push(
       "",
-      "The user's messages in that part, word for word:",
+      asked > words.length
+        ? `The user's latest ${words.length === 1 ? "message" : `${words.length} messages`} in that part, word for word (${asked - words.length} earlier ${asked - words.length === 1 ? "one is" : "ones are"} only in the archive):`
+        : "The user's messages in that part, word for word:",
       ...words.map((text) => `> ${text.replaceAll("\n", "\n> ")}`),
     );
   if (plan !== undefined) lines.push("", "Your plan (todo) as it is now:", plan);

@@ -27,6 +27,7 @@ import {
   memoryArchive,
   missingTerms,
   pruneToolResults,
+  unsupportedTerms,
   userWords,
 } from "./archive.ts";
 import { artifactTool } from "./artifacts.ts";
@@ -44,6 +45,7 @@ import {
   keepTokens,
   prefixSummaryRequest,
   promptTokens,
+  SUMMARY_REVIEW_REQUEST,
   SUMMARY_SYSTEM_PROMPT,
   summaryRequest,
   transcript,
@@ -732,21 +734,37 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   /**
    * The summary of `agent.messages` before `cut`. First as the conversation's own next message, so the
    * provider reads the conversation from its prompt cache (same system prompt, tools, model and thinking as
-   * the agent's calls); when that gives no text, from a transcript on a fresh prompt, as before.
+   * the agent's calls), then checked once more against the conversation it can still read: the model
+   * corrects what its draft got wrong or left out. When the first answer has no text, from a transcript on a
+   * fresh prompt, as before.
    */
   const summarize = async (agent: Agent, cut: number, window: number): Promise<string | undefined> => {
-    const onPrefix = await callModel(agent, {
-      systemPrompt: agent.system,
-      messages: [
-        ...agent.messages,
-        { role: "user", content: prefixSummaryRequest(agent.messages[cut]), timestamp: Date.now() },
-      ],
-      tools: agent.tools.map((tool) => tool.definition),
-      ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
-    });
+    const asked: Message[] = [
+      ...agent.messages,
+      { role: "user", content: prefixSummaryRequest(agent.messages[cut]), timestamp: Date.now() },
+    ];
+    const onPrefix = (messages: Message[]) =>
+      callModel(agent, {
+        systemPrompt: agent.system,
+        messages,
+        tools: agent.tools.map((tool) => tool.definition),
+        ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
+      });
+    const draft = await onPrefix(asked);
     if (halted()) return undefined;
-    const text = onPrefix === undefined ? "" : textOf(onPrefix);
-    if (text !== "") return text;
+    const text = draft === undefined ? "" : textOf(draft);
+    if (draft !== undefined && text !== "") {
+      // A draft that also called a tool cannot be answered without running it: it stands as it is.
+      if (draft.content.some((block) => block.type === "toolCall")) return text;
+      const review = await onPrefix([
+        ...asked,
+        draft,
+        { role: "user", content: SUMMARY_REVIEW_REQUEST, timestamp: Date.now() },
+      ]);
+      if (halted()) return undefined;
+      const checked = review === undefined ? "" : textOf(review);
+      return checked !== "" ? checked : text;
+    }
     const fresh = await callModel(agent, {
       systemPrompt: SUMMARY_SYSTEM_PROMPT,
       // About four characters per token: the transcript may fill half the window.
@@ -816,11 +834,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     }
     const plan = agent.name === undefined && todo.items().length > 0 ? renderTodo(todo.items()) : undefined;
     const notes = agent.name === undefined && notebookText !== "" ? notebookText : undefined;
-    // The summarised part stays word for word in the archive; the terms it forgot and the user's words stay too.
+    // The summarised part stays word for word in the archive; the terms it forgot and the user's words stay
+    // too, and what it names that the conversation never said is marked as possibly wrong.
     const archiveId = archive.put(session.sessionId, older);
     agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan, notes, {
       archiveId,
       terms: missingTerms(older, summary),
+      unsupported: unsupportedTerms(agent.messages, summary),
       userWords: userWords(older),
     });
     agent.reads.reset();

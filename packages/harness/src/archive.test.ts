@@ -7,8 +7,10 @@ import {
   PRUNE_MIN_SAVED_CHARS,
   PRUNE_PROTECT_CHARS,
   pruneToolResults,
+  unsupportedTerms,
   userWords,
 } from "./archive.ts";
+import { compactedMessages } from "./compaction.ts";
 import type { ToolContext } from "./tools.ts";
 
 const context = {
@@ -71,6 +73,16 @@ test("archiving that frees too little leaves the conversation, and its prompt ca
   expect(pruneToolResults(messages, memoryArchive(), "s1")).toBeUndefined();
 });
 
+test("paths and ids a summary names that the conversation never had are caught", () => {
+  const source: Message[] = [
+    { role: "user", content: "Fix packages/harness/src/engine.ts for ABC-12", timestamp: 0 },
+    result("read", "apps/service/src/db.ts:40 is where it fails"),
+  ];
+  const summary =
+    "Fixed packages/harness/src/engine.ts (ABC-12) and apps/service/src/db.ts:40; also changed apps/service/src/chats.ts for ABC-13.";
+  expect(unsupportedTerms(source, summary)).toEqual(["apps/service/src/chats.ts", "ABC-13"]);
+});
+
 test("terms the summary forgot and the user's own words are kept", () => {
   const older: Message[] = [
     { role: "user", content: "Fix packages/harness/src/engine.ts:872 for ABC-12", timestamp: 0 },
@@ -78,4 +90,25 @@ test("terms the summary forgot and the user's own words are kept", () => {
   ];
   expect(missingTerms(older, "Fixed ABC-12.")).toEqual(["packages/harness/src/engine.ts:872"]);
   expect(userWords(older)).toEqual(["Fix packages/harness/src/engine.ts:872 for ABC-12"]);
+});
+
+test("a compacted conversation says which named terms may be wrong and how many user messages are archived only", () => {
+  const older: Message[] = [
+    { role: "user", content: "First ask.", timestamp: 0 },
+    { role: "user", content: "x".repeat(7_000), timestamp: 0 },
+    { role: "user", content: "Last ask.", timestamp: 0 },
+  ];
+  const [first] = compactedMessages("## Goal\nShip.", older, [], undefined, undefined, {
+    archiveId: "abc",
+    unsupported: ["apps/made/up.ts"],
+    userWords: userWords(older),
+  });
+  const text = typeof first?.content === "string" ? first.content : "";
+  expect(text).toContain("search the archive with context_get");
+  expect(text).toContain(
+    "found nowhere in the archived part, so possibly wrong (check before relying on them):\napps/made/up.ts",
+  );
+  expect(text).toContain(
+    "The user's latest message in that part, word for word (2 earlier ones are only in the archive):",
+  );
 });

@@ -663,6 +663,7 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
         },
       }),
       scriptedAnswer("## Goal\nChange beta in note.txt."),
+      scriptedAnswer("## Goal\nChange beta in note.txt."),
       scriptedAnswer("Done."),
     ]);
     await rec.next(isStatus("idle"));
@@ -674,8 +675,12 @@ describe("Vidar engine: plan, questions, checkpoints, compaction, helpers", () =
     expect(requests[1]?.context.messages.slice(0, 1)).toEqual(requests[0]?.context.messages ?? []);
     expect(String(requests[1]?.context.messages.at(-1)?.content)).toContain(SUMMARY_SYSTEM_PROMPT);
 
-    // Call 3 continues from the summary; the tool call and its result stay together.
-    const messages = requests[2]?.context.messages ?? [];
+    // Call 3 checks the draft against the conversation on the same prefix; its answer is the summary.
+    expect(String(requests[2]?.context.messages.at(-1)?.content)).toContain(
+      "Check the summary you just wrote",
+    );
+    // Call 4 continues from the summary; the tool call and its result stay together.
+    const messages = requests[3]?.context.messages ?? [];
     expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult"]);
     const summary = String(messages[0]?.content);
     expect(summary).toContain("## Goal\nChange beta in note.txt.");
