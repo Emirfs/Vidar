@@ -454,6 +454,10 @@ _Avoid_: flash (only the bootloader copy is a flash in the narrow sense), OTA (t
 An ESP device's own folder (ADR 0035), `Documents/Vidar/Devices/<name>` by default: its README, its bot's memory (`MEMORY.md`) and notebook (`NOTES.md`), a daily journal of every wake and tool call, every board event, a report and Excel sheet per protocol card, photos and the bot's own reports. The files are the device's memory; its bot works there.
 _Avoid_: device folder (in code), workspace (that is any bot's folder), data folder (that is Vidar's own)
 
+**Device pane**:
+One device watched live in a pane of its own (ADR 0035): its numbers with small charts, the wire (MQTT events and the lines on its USB port), its bot's steps, its memory, files, protocols and cameras. Several sit side by side; **the device wall** is a tab of every device's pane in a grid ("Watch all").
+_Avoid_: device tab, dashboard, details (that is the Devices page's list view)
+
 **Device agent**:
 A device's own agent: since ADR 0032 a bot with the role `device` (its device bot), made with the device and removed with it. Its chat is the device's chat; besides what wakes any bot, its board's events wake it, and its goal steps and checks wait while the board is offline. It reports to the field technician. Runs in YOLO with full control of its board; slows down past 80 % of the plan's 5-hour window.
 _Avoid_: autopilot (that is the schedule timer); a second, separate kind of agent for devices (there is one: the bot)

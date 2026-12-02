@@ -922,9 +922,11 @@ five phases, each shown to the owner before the next:
    "Why does a device bot's wake cost the same every day?".
 3. ✓ USB (protocol 70): boards on USB tied to their devices, what they print in `serial/` and in the app, `device_serial`
    and `device_flash` over esptool. Learn note "How does Vidar read a board on USB?".
-4. Device panes: one pane per device, side by side or in a grid, with live numbers and charts, the wire,
-   the bot's steps, its memory and journal, and its files.
-5. Cameras: camera tiles and panes for the robot arm's cameras, snapshots in its home.
+4. ✓ Device panes (protocol 71): one pane per device, side by side or in a grid, with live numbers and charts,
+   the wire, the bot's steps, its memory and journal, and its files. Learn note "How do I watch several
+   devices at once?".
+5. ✓ Cameras (protocol 72): camera tiles and panes for the robot arm's cameras, snapshots in its home.
+   Learn note "How does a device camera reach the app?".
 
 Exit criterion: both bench boards have homes; a protocol card written by a bot opens as an Excel sheet;
 after its chat is cleared a bot continues from `MEMORY.md`; both boards are watched side by side in panes
