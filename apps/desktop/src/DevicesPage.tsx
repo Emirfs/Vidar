@@ -14,6 +14,7 @@ import { DevicePlaceLine } from "./DeviceIdentity.tsx";
 import { msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
+import { RolloutsPanel } from "./Rollouts.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
@@ -589,6 +590,11 @@ export function DevicesPage() {
             ))}
           </ul>
         </section>
+      )}
+      {devices.length > 0 && (
+        <div className="panel">
+          <RolloutsPanel />
+        </div>
       )}
     </div>
   );

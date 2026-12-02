@@ -1,7 +1,7 @@
 /**
- * The operations board (ADR 0022, phase 7): every site and box, open incidents, maintenance, rollouts and
- * what each bot is doing, live on one screen; the morning and weekly reports; and the settings for the
- * reports, quiet hours and escalation.
+ * The field overview (ADR 0022, phase 7): every site and device, open incidents, maintenance, rollouts (run
+ * from the Devices page) and what each bot is doing, live on one screen, and the morning and weekly reports.
+ * Their settings are in Field records › Settings.
  */
 
 import {
@@ -16,10 +16,11 @@ import {
 } from "@vidar/protocol";
 import { useEffect, useRef, useState } from "react";
 import { STATE_LABEL, TRIGGER_LABEL } from "./BotsPage.tsx";
-import { ROLLOUT_STATUS_LABEL, SEVERITY_LABEL, STATUS_LABEL } from "./FieldPage.tsx";
+import { SEVERITY_LABEL, STATUS_LABEL } from "./FieldPage.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
+import { ROLLOUT_STATUS_LABEL } from "./Rollouts.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
@@ -217,12 +218,16 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
                 ))}
                 {running.map((r) => (
                   <li key={r.id}>
-                    <span>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={(event) => nav.open({ page: "devices" }, event)}
+                    >
                       {t("Rollout {version} ({status})", {
                         version: r.version,
                         status: t(ROLLOUT_STATUS_LABEL[r.status]),
                       })}
-                    </span>
+                    </button>
                     <span className="muted">
                       {t("{done} of {total} devices done", {
                         done: r.steps.filter((s) => s.state === "healthy").length,

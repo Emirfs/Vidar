@@ -255,7 +255,6 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Still open": "Açık",
   RAM: "Bellek",
   Infrastructure: "Altyapı",
-  "Rollouts ●": "Dağıtımlar ●",
   Rollouts: "Dağıtımlar",
   "{sites}, {boxes}, {incidents}.": "{sites}, {boxes}, {incidents}.",
   "Connect to the Vidar service to see the field.": "Sahayı görmek için Vidar servisine bağlanın.",
@@ -429,4 +428,7 @@ export const FIELD: Readonly<Record<string, string>> = {
   Sections: "Bölümler",
   "A device's site and what it drives are set on the Devices page, under the device's Overview.":
     "Bir cihazın noktası ve neyi sürdüğü Cihazlar sayfasında, cihazın Genel bakış sekmesinde ayarlanır.",
+  "Roll out a release": "Bir sürümü dağıt",
+  "A release from the releases folder, device by device: the canary first, then the rest a few at a time. One device's Firmware tab updates that device alone.":
+    "Sürümler klasöründen bir sürüm, cihaz cihaz: önce öncü cihaz, sonra kalanlar birkaçar birkaçar. Bir cihazın Yazılım sekmesi yalnızca o cihazı günceller.",
 };
