@@ -1,7 +1,17 @@
 # What does the Field page hold?
 
-The Field page (`apps/desktop/src/FieldPage.tsx`) is what you and the field bots know about the field.
-Behind it is `FieldManager` in `apps/service/src/field.ts`.
+Field records (`apps/desktop/src/FieldPage.tsx`, the second tab of the sidebar's Field) is what you and the
+field bots know about the field. Behind it is `FieldManager` in `apps/service/src/field.ts`.
+
+Its tabs are few on purpose, each with a row of sections under it:
+
+- **Incidents:** what is wrong and who acts on it: the open incidents, work orders for a technician, and
+  customer notices waiting for your approval.
+- **Sites:** where the devices are: sites with their devices, maintenance windows, and stock.
+- **Settings:** every switch the field runs on, with a Setup list of what is still off
+  (`FieldSettings.tsx`).
+
+The field overview beside it shows the same records live on one screen, with the reports.
 
 ## Incidents
 

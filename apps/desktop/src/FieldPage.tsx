@@ -1,7 +1,8 @@
 /**
- * The field (ADR 0022, phase 2): incidents being followed, sites with the boxes in them (each box's identity
- * card), and maintenance windows. The bots work on the same records through their field tools; the owner
- * sees and steers them here.
+ * Field records (ADR 0022): what is wrong and who acts on it (incidents being followed, work orders for a
+ * technician, customer notices waiting for approval), where the devices are (sites with their devices, each
+ * device's identity card, maintenance windows, stock), and the field's settings (`FieldSettings.tsx`). The
+ * bots work on the same records through their field tools; the owner sees and steers them here.
  */
 
 import type {
@@ -27,15 +28,18 @@ import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
-type FieldTab =
-  | "incidents"
-  | "work_orders"
-  | "notices"
-  | "stock"
-  | "sites"
-  | "maintenance"
-  | "rollouts"
-  | "settings";
+/** The page's groups; rollouts stay a group of their own until they move to the Devices page. */
+type FieldTab = "incidents" | "sites" | "rollouts" | "settings";
+/** The sections of a group: what is wrong and who acts on it, and where the devices are. */
+type FieldSection = "incidents" | "work_orders" | "notices" | "sites" | "maintenance" | "stock";
+const SECTION_TAB: Record<FieldSection, FieldTab> = {
+  incidents: "incidents",
+  work_orders: "incidents",
+  notices: "incidents",
+  sites: "sites",
+  maintenance: "sites",
+  stock: "sites",
+};
 
 export const SEVERITY_LABEL: Record<IncidentSeverity, string> = {
   info: msg("Info"),
@@ -1654,13 +1658,18 @@ export function FieldPage({
 }) {
   const { workspace } = useStore();
   const { field } = useField();
-  const [tab, setTab] = useState<FieldTab>(opening ?? "incidents");
+  const [section, setSection] = useState<FieldSection>(opening ?? "incidents");
+  const [tab, setTab] = useState<FieldTab>(SECTION_TAB[opening ?? "incidents"]);
   // Opening an incident (from the inbox, a link) shows the incidents; a notice, the notices.
   useEffect(() => {
-    if (incidentId) setTab("incidents");
+    if (!incidentId) return;
+    setSection("incidents");
+    setTab("incidents");
   }, [incidentId]);
   useEffect(() => {
-    if (opening) setTab(opening);
+    if (!opening) return;
+    setSection(opening);
+    setTab(SECTION_TAB[opening]);
   }, [opening]);
   const liveOrders = field.ops.workOrders.filter(
     (o) => o.status === "open" || o.status === "scheduled",
@@ -1668,21 +1677,39 @@ export function FieldPage({
   const drafts = field.ops.notices.filter((n) => n.status === "draft").length;
   const lowStock = field.ops.stock.filter((i) => i.quantity < i.minimum).length;
   const open = field.incidents.filter((i) => i.status !== "resolved").length;
+  const waiting = open + liveOrders + drafts;
   const tabs: [FieldTab, string][] = [
-    ["incidents", open > 0 ? t("Incidents ({count})", { count: open }) : t("Incidents")],
-    ["work_orders", liveOrders > 0 ? t("Work orders ({count})", { count: liveOrders }) : t("Work orders")],
-    ["notices", drafts > 0 ? t("Customer notices ({count})", { count: drafts }) : t("Customer notices")],
-    ["stock", lowStock > 0 ? t("Stock ({count} low)", { count: lowStock }) : t("Stock")],
-    ["sites", t("Sites and devices")],
-    [
-      "maintenance",
-      field.maintenance.length > 0
-        ? t("Maintenance ({count})", { count: field.maintenance.length })
-        : t("Maintenance"),
-    ],
+    ["incidents", waiting > 0 ? t("Incidents ({count})", { count: waiting }) : t("Incidents")],
+    ["sites", lowStock > 0 ? t("Sites ({count} low on stock)", { count: lowStock }) : t("Sites")],
     ["rollouts", field.rollouts.some((r) => r.status === "running") ? t("Rollouts ●") : t("Rollouts")],
     ["settings", t("Settings")],
   ];
+  const sections: [FieldSection, string][] =
+    tab === "incidents"
+      ? [
+          ["incidents", open > 0 ? t("Open ({count})", { count: open }) : t("Incidents")],
+          [
+            "work_orders",
+            liveOrders > 0 ? t("Work orders ({count})", { count: liveOrders }) : t("Work orders"),
+          ],
+          [
+            "notices",
+            drafts > 0 ? t("Customer notices ({count})", { count: drafts }) : t("Customer notices"),
+          ],
+        ]
+      : tab === "sites"
+        ? [
+            ["sites", t("Sites and devices")],
+            [
+              "maintenance",
+              field.maintenance.length > 0
+                ? t("Maintenance ({count})", { count: field.maintenance.length })
+                : t("Maintenance"),
+            ],
+            ["stock", lowStock > 0 ? t("Stock ({count} low)", { count: lowStock }) : t("Stock")],
+          ]
+        : [];
+  const shown = sections.some(([id]) => id === section) ? section : sections[0]?.[0];
   return (
     <div className="canvas-inner bots-page field-page">
       <div className="title-row">
@@ -1707,12 +1734,27 @@ export function FieldPage({
           </label>
         ))}
       </div>
-      {tab === "incidents" && <Incidents selected={incidentId} />}
-      {tab === "work_orders" && <WorkOrdersTab />}
-      {tab === "notices" && <NoticesTab />}
-      {tab === "stock" && <StockTab />}
-      {tab === "sites" && <Sites />}
-      {tab === "maintenance" && <MaintenanceTab />}
+      {sections.length > 0 && (
+        <div className="segmented field-sections" role="tablist" aria-label={t("Sections")}>
+          {sections.map(([id, label]) => (
+            <label key={id} className="segment">
+              <input
+                type="radio"
+                name="field-section"
+                checked={shown === id}
+                onChange={() => setSection(id)}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      )}
+      {tab === "incidents" && shown === "incidents" && <Incidents selected={incidentId} />}
+      {tab === "incidents" && shown === "work_orders" && <WorkOrdersTab />}
+      {tab === "incidents" && shown === "notices" && <NoticesTab />}
+      {tab === "sites" && shown === "sites" && <Sites />}
+      {tab === "sites" && shown === "maintenance" && <MaintenanceTab />}
+      {tab === "sites" && shown === "stock" && <StockTab />}
       {tab === "rollouts" && <RolloutsTab />}
       {tab === "settings" && <FieldSettingsTab />}
     </div>

@@ -68,8 +68,8 @@ export const PLACES: Readonly<Record<string, string>> = {
     "Sahaya tek bakışta: noktalar ve cihazlar, açık arızalar, bakımlar ve her botun o an ne yaptığı, canlı. Günlük ve haftalık raporlar ile ayarları da burada.",
   "Field records": "Saha kayıtları",
   "Incidents, sites and maintenance": "Arızalar, noktalar ve bakımlar",
-  "The field's records: incidents being followed until they are fixed, sites with the devices in them, and maintenance windows. Bots work on the same records; you see and steer them here.":
-    "Sahanın kayıtları: çözülene kadar takip edilen arızalar, içindeki cihazlarla birlikte noktalar ve bakım zamanları. Botlar aynı kayıtlar üzerinde çalışır; siz burada görür ve yönlendirirsiniz.",
+  "The field's records: incidents with their work orders and customer notices, sites with their devices, maintenance and stock, and the settings every check and report runs on. Bots work on the same records; you see and steer them here.":
+    "Sahanın kayıtları: iş emirleri ve müşteri bildirimleriyle arızalar, cihazlarıyla noktalar, bakım ve stok, bir de her kontrolün ve raporun çalıştığı ayarlar. Botlar aynı kayıtlar üzerinde çalışır; siz burada görür ve yönlendirirsiniz.",
   Overview: "Genel bakış",
   "Today at a glance": "Bugün tek bakışta",
   "A summary of what is going on now: conversations at work, what waits for you and today's spend.":

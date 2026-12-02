@@ -426,4 +426,9 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Everything the field runs on is on.": "Sahanın çalıştığı her şey açık.",
   "Everything starts off. {count} of {total} steps are still off.":
     "Her şey kapalı başlar. {total} adımdan {count} tanesi hâlâ kapalı.",
+  // Field records' groups.
+  Sites: "Noktalar",
+  "Sites ({count} low on stock)": "Noktalar (stokta {count} eksik)",
+  "Open ({count})": "Açık ({count})",
+  Sections: "Bölümler",
 };

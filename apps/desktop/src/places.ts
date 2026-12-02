@@ -112,7 +112,7 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
     label: msg("Field records"),
     hint: msg("Incidents, sites and maintenance"),
     about: msg(
-      "The field's records: incidents being followed until they are fixed, sites with the devices in them, and maintenance windows. Bots work on the same records; you see and steer them here.",
+      "The field's records: incidents with their work orders and customer notices, sites with their devices, maintenance and stock, and the settings every check and report runs on. Bots work on the same records; you see and steer them here.",
     ),
   },
   overview: {

@@ -9968,6 +9968,18 @@ select option {
   align-self: flex-start;
 }
 
+/* The sections of one group (Incidents: open, work orders, notices; Sites: sites, maintenance, stock). */
+.field-sections {
+  align-self: flex-start;
+  background: transparent;
+  padding: 0;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.field-sections .segment {
+  padding: 4px 10px;
+}
+
 .incident-detail {
   display: flex;
   flex-direction: column;
