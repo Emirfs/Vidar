@@ -24,6 +24,22 @@ export {
 } from "./engine.ts";
 export type { FieldAccess } from "./field.ts";
 export { type Archive, openArchive } from "./files/archive.ts";
+export {
+  GITHUB_LIST_MAX,
+  type GithubAccess,
+  type GithubCheckout,
+  type GithubCommentInfo,
+  type GithubFileInfo,
+  type GithubIssueChange,
+  type GithubItemInfo,
+  type GithubItemKind,
+  type GithubItemSummary,
+  type GithubListQuery,
+  type GithubRepoInfo,
+  type GithubReviewEvent,
+  type GithubReviewInput,
+  untrustedGithub,
+} from "./github.ts";
 export type { JiraAccess, JiraIssueForAgent } from "./jira.ts";
 export {
   MAIL_ACTIONS,

@@ -63,6 +63,7 @@ import {
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
+import { GITHUB_RULES, type GithubAccess, githubTools } from "./github.ts";
 import { HANDOVER_NUDGE, type Handover, handoverThreshold, handoverTool } from "./handover.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
 import { MAIL_RULES, type MailAccess, mailTools } from "./mail.ts";
@@ -180,6 +181,8 @@ export interface AgentStart {
   jira?: JiraAccess;
   /** The user's mailboxes this session may use (ADR 0033), through the mail_* tools. */
   mail?: MailAccess;
+  /** GitHub as Vidar's own app (ADR 0034), through the github_* tools. */
+  github?: GithubAccess;
   /** Designs and the CAD pane that holds them (ADR 0023), through the cad_* tools. */
   cad?: CadAccess;
   /** Web pages in the preview pane beside the conversation (ADR 0026), through the ui_* tools. */
@@ -1168,6 +1171,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
               ),
             ]
           : []),
+        ...(session.github
+          ? [
+              group(
+                "github",
+                "GitHub as Vidar's own app: repositories, issues, pull requests, reviews, comments, labels, contributions through pull requests",
+                githubTools(session.github),
+                GITHUB_RULES,
+              ),
+            ]
+          : []),
         ...(session.agents
           ? [
               group(
@@ -1676,6 +1689,7 @@ export type RunExtras = Pick<
   AgentStart,
   | "jira"
   | "mail"
+  | "github"
   | "memory"
   | "controls"
   | "devices"
@@ -1703,8 +1717,21 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
       const notes = notesFrom(items);
       // A resumed run goes on in the folder its agent last moved to, while that folder still exists.
       const moved = directoryFrom(items);
-      const { jira, mail, memory, controls, devices, agents, field, cad, ui, toolGroups, archive, vidar } =
-        extras?.(run) ?? {};
+      const {
+        jira,
+        mail,
+        github,
+        memory,
+        controls,
+        devices,
+        agents,
+        field,
+        cad,
+        ui,
+        toolGroups,
+        archive,
+        vidar,
+      } = extras?.(run) ?? {};
       return startAgent(
         llm,
         {
@@ -1719,6 +1746,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
           ...(notes === undefined ? {} : { notes }),
           ...(jira === undefined ? {} : { jira }),
           ...(mail === undefined ? {} : { mail }),
+          ...(github === undefined ? {} : { github }),
           ...(memory === undefined ? {} : { memory }),
           ...(controls === undefined ? {} : { controls }),
           ...(devices === undefined ? {} : { devices }),

@@ -13,6 +13,7 @@ import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation
 import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
 import type { FieldAccess } from "./field.ts";
+import type { GithubAccess } from "./github.ts";
 import type { Handover } from "./handover.ts";
 import type { JiraAccess } from "./jira.ts";
 import type { MailAccess } from "./mail.ts";
@@ -38,6 +39,8 @@ export interface ChatStart {
   jira?: JiraAccess;
   /** The mailboxes this chat may use (ADR 0033), for the mail_* tools; owner only, a bot only its own. */
   mail?: MailAccess;
+  /** GitHub as Vidar's own app (ADR 0034), for the github_* tools; owner only, a bot only its repositories. */
+  github?: GithubAccess;
   /** Added to the system prompt (a device chat says which device it is about). */
   context?: string;
   /** The user's persistent memory, for the memory tool. */
@@ -82,6 +85,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.peers ? { peers: chat.peers } : {}),
       ...(chat.jira ? { jira: chat.jira } : {}),
       ...(chat.mail ? { mail: chat.mail } : {}),
+      ...(chat.github ? { github: chat.github } : {}),
       ...(chat.context ? { context: chat.context } : {}),
       ...(chat.memory ? { memory: chat.memory } : {}),
       ...(chat.agents ? { agents: chat.agents } : {}),
