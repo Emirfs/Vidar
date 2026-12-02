@@ -2,13 +2,18 @@ import { expect, test } from "bun:test";
 import { Layout, type PaneNode, type PaneView } from "@vidar/protocol";
 import {
   addTab,
+  closeOtherTabs,
   closePane,
   defaultLayout,
   gridTab,
   leaves,
+  mergeTab,
   movePane,
+  moveTab,
+  moveTabTo,
   neighbor,
   newTab,
+  pinTab,
   setRatio,
   splitPane,
   toggleZoom,
@@ -114,4 +119,59 @@ test("a grid tab lays views out row by row in equal panes (the device wall)", ()
   expect(leaves(nine.root)).toHaveLength(9);
   expect((shape(nine.root) as { column: unknown[] }).column[0]).toBe(33);
   expect(nine.focus).toBe(leaves(nine.root)[0]?.id);
+});
+
+const ids = (layout: Layout) => layout.tabs.map((tab) => tab.id);
+
+test("pinned tabs stay left: pinning, moving and opening tabs never mix the two groups", () => {
+  const [a, b, c, d] = [newTab(), newTab(), newTab(), newTab()];
+  let layout: Layout = { tabs: [a, b, c, d] };
+  layout = pinTab(layout, c.id, true);
+  expect(ids(layout)).toEqual([c.id, a.id, b.id, d.id]);
+  layout = pinTab(layout, d.id, true);
+  expect(ids(layout)).toEqual([c.id, d.id, a.id, b.id]);
+  // An unpinned tab dragged onto a pinned one stays after the pinned ones, and the other way round.
+  expect(ids(moveTabTo(layout, b.id, c.id))).toEqual([c.id, d.id, b.id, a.id]);
+  // Dropped on a tab's left or right half, a tab lands before or after it.
+  expect(ids(moveTabTo(layout, b.id, a.id, "before"))).toEqual([c.id, d.id, b.id, a.id]);
+  expect(ids(moveTabTo(layout, a.id, b.id, "after"))).toEqual([c.id, d.id, b.id, a.id]);
+  expect(ids(moveTabTo(layout, a.id, b.id, "before"))).toEqual(ids(layout));
+  expect(ids(moveTab(layout, c.id, 3))).toEqual([d.id, c.id, a.id, b.id]);
+  // A tab opened from a pinned tab goes right after the pinned ones.
+  const opened = newTab();
+  expect(ids(addTab(layout, opened, c.id))).toEqual([c.id, d.id, opened.id, a.id, b.id]);
+  // Unpinning makes it the first of the others.
+  layout = pinTab(layout, c.id, false);
+  expect(ids(layout)).toEqual([d.id, c.id, a.id, b.id]);
+  expect(layout.tabs[1]?.pinned).toBeUndefined();
+  expect(Layout.safeParse(layout).success).toBe(true);
+});
+
+test("close other tabs keeps the pinned tabs and the tabs other windows show", () => {
+  const [a, b, c, d] = [newTab(), newTab(), newTab(), newTab()];
+  const layout = pinTab({ tabs: [a, b, c, d] }, a.id, true);
+  // This window shows a, b and c; d belongs to another window.
+  expect(ids(closeOtherTabs(layout, b.id, [a.id, b.id, c.id]))).toEqual([a.id, b.id, d.id]);
+});
+
+test("a tab dropped on a pane moves in beside it with its panes, and the tab goes away", () => {
+  const into = newTab({ page: "runs" });
+  let from = newTab({ page: "board" });
+  const split = splitPane({ tabs: [from] }, from.id, from.focus, "column", { page: "notebook" });
+  from = firstTab(split.layout);
+  const layout: Layout = { tabs: [into, from] };
+  const target = into.focus;
+
+  const merged = mergeTab(layout, from.id, into.id, target, "left");
+  expect(ids(merged)).toEqual([into.id]);
+  const root = firstTab(merged).root;
+  expect(root.kind === "split" && root.dir).toBe("row");
+  expect(leaves(root).map((leaf) => leaf.view.page)).toEqual(["board", "notebook", "runs"]);
+  expect(firstTab(merged).focus).toBe(from.focus);
+  expect(Layout.safeParse(merged).success).toBe(true);
+
+  // The middle counts as the right edge; a tab dropped on itself changes nothing.
+  const centre = firstTab(mergeTab(layout, from.id, into.id, target, "center")).root;
+  expect(leaves(centre).map((leaf) => leaf.view.page)).toEqual(["runs", "board", "notebook"]);
+  expect(mergeTab(layout, into.id, into.id, target, "left")).toBe(layout);
 });

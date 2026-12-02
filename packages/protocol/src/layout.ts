@@ -111,6 +111,11 @@ export const LayoutTab = z.object({
   focus: z.string(),
   /** A pane filling the whole tab for now (Tern's zoom); the tree under it is kept. */
   zoomed: z.string().optional(),
+  /**
+   * A pinned tab, as in a browser: it sits left of the others, shows only its icon, comes back after a
+   * restart and is left open by "Close other tabs". Pinned tabs always come first in `tabs`.
+   */
+  pinned: z.boolean().optional(),
 });
 export type LayoutTab = z.infer<typeof LayoutTab>;
 

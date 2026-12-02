@@ -101,21 +101,73 @@ export function closePane(layout: Layout, tabId: string, paneId: string): Layout
   }));
 }
 
-/** Inserts a tab after another (or at the end). The caller builds it, so it knows the new tab's id. */
+/** Pinned tabs first, each group keeping its order: a tab never lands among the other kind. */
+const pinnedFirst = (tabs: LayoutTab[]): LayoutTab[] => [
+  ...tabs.filter((tab) => tab.pinned),
+  ...tabs.filter((tab) => !tab.pinned),
+];
+
+/**
+ * Inserts a tab after another (or at the end). The caller builds it, so it knows the new tab's id. An
+ * unpinned tab opened from a pinned one goes right after the pinned tabs.
+ */
 export function addTab(layout: Layout, tab: LayoutTab, afterTabId?: string): Layout {
   const at = afterTabId === undefined ? -1 : layout.tabs.findIndex((t) => t.id === afterTabId);
   const tabs = [...layout.tabs];
   tabs.splice(at < 0 ? tabs.length : at + 1, 0, tab);
-  return { tabs };
+  return { tabs: pinnedFirst(tabs) };
 }
 
+/** Moves a tab to index `to`, kept inside its own group: pinned tabs stay left of the others. */
 export function moveTab(layout: Layout, tabId: string, to: number): Layout {
   const from = layout.tabs.findIndex((t) => t.id === tabId);
   if (from < 0) return layout;
   const tabs = [...layout.tabs];
   const [tab] = tabs.splice(from, 1);
   if (tab) tabs.splice(Math.max(0, Math.min(to, tabs.length)), 0, tab);
-  return { tabs };
+  return { tabs: pinnedFirst(tabs) };
+}
+
+/**
+ * Moves a tab before or after another one, as dropping it on that tab's left or right half in the tab bar
+ * does. Pinned tabs still stay left of the others.
+ */
+export function moveTabTo(
+  layout: Layout,
+  tabId: string,
+  targetTabId: string,
+  side: "before" | "after" = "before",
+): Layout {
+  const tab = layout.tabs.find((t) => t.id === tabId);
+  if (!tab || tabId === targetTabId) return layout;
+  const rest = layout.tabs.filter((t) => t.id !== tabId);
+  const at = rest.findIndex((t) => t.id === targetTabId);
+  if (at < 0) return layout;
+  rest.splice(side === "before" ? at : at + 1, 0, tab);
+  return { tabs: pinnedFirst(rest) };
+}
+
+/**
+ * Pins or unpins a tab. A pinned tab joins the end of the pinned ones; an unpinned one becomes the first
+ * of the others, so it stays where the eye left it.
+ */
+export function pinTab(layout: Layout, tabId: string, pinned: boolean): Layout {
+  const tab = layout.tabs.find((t) => t.id === tabId);
+  if (!tab || Boolean(tab.pinned) === pinned) return layout;
+  const { pinned: _, ...rest } = tab;
+  const changed: LayoutTab = pinned ? { ...rest, pinned: true } : rest;
+  const others = layout.tabs.filter((t) => t.id !== tabId);
+  const at = others.filter((t) => t.pinned).length;
+  return { tabs: [...others.slice(0, at), changed, ...others.slice(at)] };
+}
+
+/**
+ * "Close other tabs": closes the unpinned tabs among `among` (the tabs one window shows) except `keep`.
+ * Pinned tabs and tabs of other windows stay.
+ */
+export function closeOtherTabs(layout: Layout, keep: string, among: readonly string[]): Layout {
+  const closing = new Set(among.filter((id) => id !== keep));
+  return { tabs: layout.tabs.filter((tab) => tab.pinned || !closing.has(tab.id)) };
 }
 
 export function toggleZoom(layout: Layout, tabId: string, paneId: string): Layout {
@@ -264,4 +316,39 @@ export function gridTab(views: PaneView[]): LayoutTab {
   for (let at = 0; at < panes.length; at += columns) rows.push(evenly(panes.slice(at, at + columns), "row"));
   const first = panes[0] as PaneLeaf;
   return { id: newId(), root: evenly(rows, "column"), focus: first.id };
+}
+
+/**
+ * Moves a whole tab into another tab, beside one of its panes: the tab dragged from the tab bar onto a
+ * pane. Its panes keep their tree and ids and sit at that edge of the target, half and half (the middle
+ * counts as the right edge); the tab itself goes away and its focused pane takes the focus.
+ */
+export function mergeTab(
+  layout: Layout,
+  fromTabId: string,
+  intoTabId: string,
+  targetId: string,
+  edge: DropEdge,
+): Layout {
+  if (fromTabId === intoTabId) return layout;
+  const from = layout.tabs.find((t) => t.id === fromTabId);
+  const into = layout.tabs.find((t) => t.id === intoTabId);
+  if (!from || !into || !leaves(into.root).some((leaf) => leaf.id === targetId)) return layout;
+  const side = edge === "center" ? "right" : edge;
+  const dir = side === "left" || side === "right" ? "row" : "column";
+  const first = side === "left" || side === "top";
+  const root = mapLeaf(into.root, targetId, (leaf) => ({
+    kind: "split",
+    dir,
+    ratio: 0.5,
+    a: first ? from.root : leaf,
+    b: first ? leaf : from.root,
+  }));
+  const merged = replaceTab(layout, intoTabId, () => ({
+    ...into,
+    root,
+    focus: from.focus,
+    zoomed: undefined,
+  }));
+  return { tabs: merged.tabs.filter((tab) => tab.id !== fromTabId) };
 }
