@@ -694,6 +694,10 @@ _Avoid_: locale (the format for dates and numbers that follows from it), transla
 A page reached from the sidebar or Ctrl+K (Inbox, Board, Designs, Bots…), with a name, a one-line hint and a short description in `places.ts`.
 _Avoid_: section, screen, module
 
+**Place family**:
+Places that share one sidebar item and show each other as tabs at the top of the pane (`PLACE_FAMILIES`): Designs and Parts, Bots and the agent map, Operations and the field records.
+_Avoid_: sub-page, group (the sidebar's headings)
+
 **Imported chat**:
 A chat brought in from Claude's data export (ADR 0025) or from a Claude Code session on this computer (ADR 0029), with its messages at their original dates; it is the importer's own and goes on in Vidar like any chat.
 _Avoid_: archive, synced chat, Claude chat (a chat with a Claude model made in Vidar)
