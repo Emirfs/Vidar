@@ -1,10 +1,12 @@
 /**
  * Bots (ADR 0022): the user's named teammates. The left column is the team (leads first, their bots under
  * them); the right is the chosen bot: on or off, its goal, what it does now and why it woke, its job and
- * settings, the cards handed to it, what the user taught it and the recipes it saved.
+ * settings, the cards handed to it, what the user taught it and the recipes it saved; the engineer also has its
+ * repository (`BotRepository.tsx`).
  */
 import type { BotRole, BotState, BotView, ModelView } from "@vidar/protocol";
 import { useEffect, useMemo, useState } from "react";
+import { BotRepository } from "./BotRepository.tsx";
 import { LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import {
   AgentTodo,
@@ -277,7 +279,7 @@ function BotList({ bots, selected }: { bots: readonly BotView[]; selected: strin
   );
 }
 
-type BotTab = "live" | "log" | "job" | "cards" | "taught" | "recipes";
+type BotTab = "live" | "log" | "job" | "cards" | "taught" | "recipes" | "repository";
 
 function BotControls({ bot }: { bot: BotView }) {
   const { request } = useStore();
@@ -600,6 +602,7 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
     ["cards", bot.cards > 0 ? t("Cards ({count})", { count: bot.cards }) : t("Cards")],
     ["taught", bot.lessons.length > 0 ? t("Taught ({count})", { count: bot.lessons.length }) : t("Taught")],
     ["recipes", bot.skills.length > 0 ? t("Recipes ({count})", { count: bot.skills.length }) : t("Recipes")],
+    ...(bot.role === "engineer" ? ([["repository", t("Repository")]] as [BotTab, string][]) : []),
   ];
   return (
     <section className="panel bot-detail" aria-label={bot.name}>
@@ -675,6 +678,7 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       {tab === "cards" && <BotCards bot={bot} />}
       {tab === "taught" && <BotLessons bot={bot} />}
       {tab === "recipes" && <BotRecipes bot={bot} />}
+      {tab === "repository" && <BotRepository bot={bot} />}
     </section>
   );
 }

@@ -6,7 +6,7 @@ up and keeps an eye on GitHub for it.
 
 ## Its own working copy
 
-On Field › Engineering you give a bot a repository:
+On the engineer bot's Repository tab (Bots › the engineer, `BotRepository.tsx`) you give it a repository:
 
 - **A local git folder:** Vidar runs `git worktree add` into the bot's folder on a `bot/<handle>` branch.
   The bot shares the repository's history but has its own checkout and branch, so your working tree and

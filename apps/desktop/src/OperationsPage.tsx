@@ -11,7 +11,6 @@ import {
   type DeviceSummary,
   type FieldView,
   type Incident,
-  type ReachSettings,
   type ReachView,
   type Report,
 } from "@vidar/protocol";
@@ -24,7 +23,7 @@ import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
-type OpsTab = "board" | "reports" | "settings";
+type OpsTab = "board" | "reports";
 
 const EMPTY_FIELD: FieldView = {
   sites: [],
@@ -442,118 +441,6 @@ function Reports({ reach, opened }: { reach: ReachView; opened: string | undefin
   );
 }
 
-const DAYS = [
-  msg("Sunday"),
-  msg("Monday"),
-  msg("Tuesday"),
-  msg("Wednesday"),
-  msg("Thursday"),
-  msg("Friday"),
-  msg("Saturday"),
-];
-
-function ReachSettingsForm({ settings }: { settings: ReachSettings }) {
-  const { request, workspace } = useStore();
-  const save = useAction((change: Partial<ReachSettings>) =>
-    request({ type: "reach_settings_set", settings: change }),
-  );
-  const members = (workspace?.team.users ?? []).filter((u) => u.id !== workspace?.team.me.userId);
-  const check = (key: "morningReport" | "weeklyReport" | "quietHours" | "escalate", label: string) => (
-    <label className="check bots-form-wide">
-      <input
-        type="checkbox"
-        checked={settings[key]}
-        disabled={save.busy}
-        onChange={(e) => void save.trigger({ [key]: e.target.checked })}
-      />
-      {label}
-    </label>
-  );
-  const time = (key: "morningAt" | "quietFrom" | "quietTo", label: string) => (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      <input
-        type="time"
-        value={settings[key]}
-        disabled={save.busy}
-        onChange={(e) => e.target.value && void save.trigger({ [key]: e.target.value })}
-      />
-    </label>
-  );
-  return (
-    <section className="panel bots-form">
-      <p className="field-hint bots-form-wide">
-        {t(
-          "All of these start off. Reports go to your Inbox and, with Reports switched on for a gateway, your phone.",
-        )}
-      </p>
-      {check("morningReport", t("Morning report: the last day, what is open and who it waits on"))}
-      {time("morningAt", t("Report time"))}
-      {check(
-        "weeklyReport",
-        t("Weekly reliability report: uptime per device and site, repairs, forecasts, the team's work"),
-      )}
-      <label className="field">
-        <span className="field-label">{t("Weekly on")}</span>
-        <select
-          value={settings.weeklyDay}
-          disabled={save.busy}
-          onChange={(e) => void save.trigger({ weeklyDay: Number(e.target.value) })}
-        >
-          {DAYS.map((day, index) => (
-            <option key={day} value={index}>
-              {t(day)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {check(
-        "quietHours",
-        t("Quiet hours: only critical incidents reach the phone; the rest come as one message after"),
-      )}
-      {time("quietFrom", t("Quiet from"))}
-      {time("quietTo", t("Quiet until"))}
-      {check("escalate", t("Escalate critical incidents nobody takes up"))}
-      <label className="field">
-        <span className="field-label">{t("Each step after (minutes)")}</span>
-        <input
-          type="number"
-          min={5}
-          max={240}
-          defaultValue={settings.escalateMinutes}
-          key={settings.escalateMinutes}
-          onBlur={(e) => {
-            const value = Number.parseInt(e.target.value, 10);
-            if (Number.isFinite(value) && value !== settings.escalateMinutes)
-              void save.trigger({ escalateMinutes: value });
-          }}
-        />
-      </label>
-      <label className="field">
-        <span className="field-label">{t("Then tell")}</span>
-        <select
-          value={settings.backupUserId ?? ""}
-          disabled={save.busy}
-          onChange={(e) => void save.trigger({ backupUserId: e.target.value })}
-        >
-          <option value="">{t("Nobody (the app keeps ringing)")}</option>
-          {members.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="field-hint bots-form-wide">
-        {t(
-          "The ladder: the incident reaches your Inbox and phone; after one step a voice note goes to the phone; after two this app rings; after three the person above is told. Take it up with “I'm on it”, /ack <id> from the phone, or any change to the incident. Phones cannot be called: the gateways only send messages.",
-        )}
-      </p>
-      {save.error && <span className="inline-error bots-form-wide">{save.error}</span>}
-    </section>
-  );
-}
-
 export function OperationsPage({ reportId }: { reportId: string | undefined }) {
   const { workspace } = useStore();
   const field = workspace?.field ?? EMPTY_FIELD;
@@ -568,7 +455,6 @@ export function OperationsPage({ reportId }: { reportId: string | undefined }) {
       "reports",
       reach.reports.length > 0 ? t("Reports ({count})", { count: reach.reports.length }) : t("Reports"),
     ],
-    ["settings", t("Reports and alerts")],
   ];
   return (
     <div className="canvas-inner bots-page field-page ops-page">
@@ -588,7 +474,6 @@ export function OperationsPage({ reportId }: { reportId: string | undefined }) {
       </div>
       {tab === "board" && <Board field={field} reach={reach} />}
       {tab === "reports" && <Reports reach={reach} opened={reportId} />}
-      {tab === "settings" && <ReachSettingsForm settings={reach.settings} />}
     </div>
   );
 }

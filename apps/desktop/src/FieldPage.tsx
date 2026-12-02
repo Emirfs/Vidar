@@ -7,26 +7,20 @@
 import type {
   BoxProfile,
   CustomerNotice,
+  DevicePhoto,
   DeviceSummary,
   FieldTarget,
   Incident,
   IncidentSeverity,
   IncidentStatus,
+  Rollout,
   Site,
   StockItem,
   WorkOrder,
 } from "@vidar/protocol";
-import {
-  DEFAULT_FIELD_SETTINGS,
-  DEFAULT_INFRA_SETTINGS,
-  type DevicePhoto,
-  type EngineeringSettings,
-  type FieldSettings,
-  type FieldView,
-  type InfraSettings,
-  type Rollout,
-} from "@vidar/protocol";
 import { useEffect, useMemo, useState } from "react";
+import { FieldSettingsTab } from "./FieldSettings.tsx";
+import { useField } from "./fieldData.ts";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
@@ -40,10 +34,8 @@ type FieldTab =
   | "stock"
   | "sites"
   | "maintenance"
-  | "health"
   | "rollouts"
-  | "infra"
-  | "engineering";
+  | "settings";
 
 export const SEVERITY_LABEL: Record<IncidentSeverity, string> = {
   info: msg("Info"),
@@ -57,29 +49,6 @@ export const STATUS_LABEL: Record<IncidentStatus, string> = {
   escalated: msg("Needs you"),
   resolved: msg("Resolved"),
 };
-
-function useField() {
-  const { workspace } = useStore();
-  const field: FieldView = workspace?.field ?? {
-    sites: [],
-    boxes: [],
-    maintenance: [],
-    incidents: [],
-    settings: DEFAULT_FIELD_SETTINGS,
-    rollouts: [],
-    infra: { settings: DEFAULT_INFRA_SETTINGS },
-    ops: { workOrders: [], notices: [], stock: [] },
-  };
-  const devices = workspace?.devices.list ?? [];
-  const bots = workspace?.bots ?? [];
-  const where = (incident: Pick<Incident, "deviceId" | "siteId">) => {
-    const box = incident.deviceId ? devices.find((d) => d.id === incident.deviceId)?.label : undefined;
-    const site = incident.siteId ? field.sites.find((s) => s.id === incident.siteId)?.name : undefined;
-    if (box && site) return t("{box} at {site}", { box, site });
-    return box ?? site ?? "";
-  };
-  return { field, devices, bots, where };
-}
 
 // Incidents.
 
@@ -773,92 +742,6 @@ function IncidentPhotos({ incident }: { incident: Incident }) {
   );
 }
 
-// Health checks.
-
-const NUMBER_SETTINGS: [keyof FieldSettings, string, number, number][] = [
-  ["scanMinutes", msg("Check every (minutes)"), 1, 120],
-  ["offlineMinutes", msg("Offline after (minutes)"), 3, 1_440],
-  ["criticalOfflineMinutes", msg("Critical after (minutes)"), 5, 10_080],
-  ["flapCount", msg("Drops in an hour that count as flapping"), 2, 50],
-  ["weakSignalDbm", msg("Weak signal below (dBm)"), -100, -40],
-];
-const SWITCH_SETTINGS: [keyof FieldSettings, string][] = [
-  ["enabled", msg("Run the health checks")],
-  ["forecast", msg("Warn before a device fails (signal getting weaker, restarts getting frequent)")],
-  ["autoAssign", msg("Hand new incidents to the field technician bot (firmware suspicions to the engineer)")],
-  ["dailyBackup", msg("Back up every online device once a day")],
-];
-
-function HealthTab() {
-  const { request } = useStore();
-  const { field } = useField();
-  const now = useNow(30_000);
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const save = useAction(
-    (change: Partial<FieldSettings>) => request({ type: "field_settings_set", settings: change }),
-    () => setDraft({}),
-  );
-  const scan = useAction(() => request({ type: "field_scan" }));
-  const settings = field.settings;
-  return (
-    <section className="panel bots-form">
-      {!settings.enabled && (
-        <p className="field-hint bots-form-wide health-off">
-          {t(
-            "The health checks are off. Once on, every problem they find opens an incident at once, reaches your Inbox and, with Field incidents switched on, your phone; devices that are down now count too.",
-          )}
-        </p>
-      )}
-      <p className="field-hint bots-form-wide">
-        {field.lastScanAt
-          ? t("Last check {ago}.", { ago: timeAgo(field.lastScanAt, now) })
-          : t("Not checked yet since the service started.")}{" "}
-        {t(
-          "Each problem opens an incident; it is resolved by itself when the problem is gone. Devices and sites in maintenance are left out.",
-        )}
-      </p>
-      {SWITCH_SETTINGS.map(([key, label]) => (
-        <label key={key} className="check bots-form-wide">
-          <input
-            type="checkbox"
-            checked={Boolean(settings[key])}
-            disabled={save.busy}
-            onChange={(event) => void save.trigger({ [key]: event.target.checked })}
-          />
-          {t(label)}
-        </label>
-      ))}
-      {NUMBER_SETTINGS.map(([key, label, min, max]) => (
-        <label key={key} className="field">
-          <span className="field-label">{t(label)}</span>
-          <input
-            type="number"
-            min={min}
-            max={max}
-            value={draft[key] ?? String(settings[key])}
-            onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-            onBlur={() => {
-              const value = Number.parseInt(draft[key] ?? "", 10);
-              if (Number.isFinite(value) && value !== settings[key]) void save.trigger({ [key]: value });
-            }}
-          />
-        </label>
-      ))}
-      <div className="row-actions bots-form-wide">
-        <button
-          type="button"
-          className="button button-secondary"
-          disabled={scan.busy}
-          onClick={() => void scan.trigger()}
-        >
-          {t("Check now")}
-        </button>
-        {(save.error ?? scan.error) && <span className="inline-error">{save.error ?? scan.error}</span>}
-      </div>
-    </section>
-  );
-}
-
 // Rollouts.
 
 const STEP_LABEL: Record<Rollout["steps"][number]["state"], string> = {
@@ -1064,410 +947,6 @@ function RolloutsTab() {
         <p className="muted agent-quiet">{t("No rollouts yet.")}</p>
       ) : (
         field.rollouts.map((rollout) => <RolloutCard key={rollout.id} rollout={rollout} />)
-      )}
-    </>
-  );
-}
-
-// Infrastructure.
-
-const INFRA_NUMBERS: [keyof InfraSettings, string, number, number][] = [
-  ["scanMinutes", msg("Check every (minutes)"), 1, 120],
-  ["diskFreePercent", msg("Disk low below (% free)"), 1, 50],
-  ["memoryFreePercent", msg("Memory low below (% free)"), 1, 50],
-  ["cpuPercent", msg("CPU busy above (%, two checks)"), 50, 100],
-  ["brokerLatencyMs", msg("Broker slow above (ms)"), 50, 30_000],
-  ["certDays", msg("Certificate warning (days before)"), 1, 365],
-];
-const INFRA_TEXTS: [keyof InfraSettings, string, string][] = [
-  ["internetTarget", msg("Way out to the internet (host:port, empty: not checked)"), "1.1.1.1:443"],
-  ["dnsName", msg("Name looked up for DNS (empty: not checked)"), "example.com"],
-];
-
-const bytes = (value: number) =>
-  value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(1)} GB` : `${Math.round(value / 1024 ** 2)} MB`;
-
-function InfraTab() {
-  const { request } = useStore();
-  const { field } = useField();
-  const now = useNow(30_000);
-  const { settings, reading } = field.infra;
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const save = useAction(
-    (change: Partial<InfraSettings>) => request({ type: "infra_settings_set", settings: change }),
-    () => setDraft({}),
-  );
-  const scan = useAction(() => request({ type: "infra_scan" }));
-  const commit = (key: keyof InfraSettings, value: InfraSettings[keyof InfraSettings]) => {
-    if (JSON.stringify(value) !== JSON.stringify(settings[key])) void save.trigger({ [key]: value });
-  };
-  return (
-    <>
-      <section className="panel bots-form">
-        {!settings.enabled && (
-          <p className="field-hint bots-form-wide health-off">
-            {t(
-              "The infrastructure checks are off. Once on, what they find opens incidents for the infrastructure bot (@infra, else the lead) and reaches your Inbox and phone like the field's.",
-            )}
-          </p>
-        )}
-        <label className="check bots-form-wide">
-          <input
-            type="checkbox"
-            checked={settings.enabled}
-            disabled={save.busy}
-            onChange={(event) => void save.trigger({ enabled: event.target.checked })}
-          />
-          {t("Run the infrastructure checks")}
-        </label>
-        {INFRA_NUMBERS.map(([key, label, min, max]) => (
-          <label key={key} className="field">
-            <span className="field-label">{t(label)}</span>
-            <input
-              type="number"
-              min={min}
-              max={max}
-              value={draft[key] ?? String(settings[key])}
-              onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-              onBlur={() => {
-                const value = Number(draft[key] ?? "");
-                if (draft[key] !== undefined && Number.isFinite(value)) commit(key, value);
-              }}
-            />
-          </label>
-        ))}
-        {INFRA_TEXTS.map(([key, label, placeholder]) => (
-          <label key={key} className="field">
-            <span className="field-label">{t(label)}</span>
-            <input
-              value={draft[key] ?? String(settings[key])}
-              placeholder={placeholder}
-              onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-              onBlur={() => {
-                if (draft[key] !== undefined) commit(key, draft[key].trim());
-              }}
-            />
-          </label>
-        ))}
-        <label className="field bots-form-wide">
-          <span className="field-label">{t("More TLS certificates to watch (host:port, one per line)")}</span>
-          <textarea
-            rows={2}
-            value={draft.certHosts ?? settings.certHosts.join("\n")}
-            onChange={(event) => setDraft({ ...draft, certHosts: event.target.value })}
-            onBlur={() => {
-              if (draft.certHosts !== undefined)
-                commit(
-                  "certHosts",
-                  draft.certHosts
-                    .split("\n")
-                    .map((line) => line.trim())
-                    .filter(Boolean),
-                );
-            }}
-          />
-        </label>
-        <div className="row-actions bots-form-wide">
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={scan.busy}
-            onClick={() => void scan.trigger()}
-          >
-            {scan.busy ? t("Checking…") : t("Check now")}
-          </button>
-          {(save.error ?? scan.error) && <span className="inline-error">{save.error ?? scan.error}</span>}
-        </div>
-      </section>
-      {reading ? (
-        <section className="panel">
-          <h2 className="panel-title">
-            {t("Latest reading")} · {timeAgo(reading.at, now)}
-          </h2>
-          <table className="field-boxes infra-reading">
-            <tbody>
-              {reading.brokers.map((broker) => (
-                <tr key={`${broker.host}:${broker.port}`}>
-                  <th scope="row">{t("Broker {host}:{port}", { host: broker.host, port: broker.port })}</th>
-                  <td data-ok={broker.state === "connected" || undefined}>
-                    {broker.state}
-                    {broker.connectMs === undefined ? "" : ` · TCP ${Math.round(broker.connectMs)} ms`}
-                    {broker.error ? ` · ${broker.error}` : ""}
-                  </td>
-                </tr>
-              ))}
-              {reading.disk && (
-                <tr>
-                  <th scope="row">{t("Disk ({path})", { path: reading.disk.path })}</th>
-                  <td>
-                    {t("{free} free of {total} ({percent}%)", {
-                      free: bytes(reading.disk.freeBytes),
-                      total: bytes(reading.disk.totalBytes),
-                      percent: reading.disk.freePercent.toFixed(1),
-                    })}
-                  </td>
-                </tr>
-              )}
-              <tr>
-                <th scope="row">{t("RAM")}</th>
-                <td>
-                  {t("{free} free of {total} ({percent}%)", {
-                    free: bytes(reading.memory.freeBytes),
-                    total: bytes(reading.memory.totalBytes),
-                    percent: reading.memory.freePercent.toFixed(1),
-                  })}
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">CPU</th>
-                <td>
-                  {reading.cpuPercent === undefined
-                    ? t("known from the second check")
-                    : t("{percent}% busy", { percent: Math.round(reading.cpuPercent) })}
-                </td>
-              </tr>
-              {reading.internet && (
-                <tr>
-                  <th scope="row">{t("Internet")}</th>
-                  <td data-ok={reading.internet.ok || undefined}>
-                    {reading.internet.ok
-                      ? t("reachable · {ms} ms", { ms: Math.round(reading.internet.ms ?? 0) })
-                      : reading.internet.error}
-                  </td>
-                </tr>
-              )}
-              {reading.dns && (
-                <tr>
-                  <th scope="row">DNS</th>
-                  <td data-ok={reading.dns.ok || undefined}>
-                    {reading.dns.ok
-                      ? t("answers · {ms} ms", { ms: Math.round(reading.dns.ms ?? 0) })
-                      : reading.dns.error}
-                  </td>
-                </tr>
-              )}
-              {reading.certs.map((cert) => (
-                <tr key={`cert:${cert.host}:${cert.port}`}>
-                  <th scope="row">{t("Certificate {host}:{port}", { host: cert.host, port: cert.port })}</th>
-                  <td>
-                    {cert.error ??
-                      t("until {date} ({days} days)", {
-                        date: new Date(cert.validTo ?? "").toLocaleDateString(locale()),
-                        days: Math.floor(cert.daysLeft ?? 0),
-                      })}
-                  </td>
-                </tr>
-              ))}
-              <tr>
-                <th scope="row">{t("This service")}</th>
-                <td>
-                  {t("up {hours} h · {memory} · event loop {ms} ms late", {
-                    hours: Math.round(reading.service.uptimeSeconds / 3600),
-                    memory: bytes(reading.service.rssBytes),
-                    ms: Math.round(reading.service.eventLoopLagMs),
-                  })}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-      ) : (
-        <p className="muted agent-quiet">
-          {t("Not read yet: Check now reads it, even while the checks are off.")}
-        </p>
-      )}
-    </>
-  );
-}
-
-// Engineering.
-
-function EngineeringTab() {
-  const { request, workspace } = useStore();
-  const now = useNow(30_000);
-  const view = workspace?.engineering;
-  const bots = workspace?.bots ?? [];
-  const engineer = bots.find((b) => b.role === "engineer");
-  const [botId, setBotId] = useState("");
-  const [source, setSource] = useState("");
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const chosenBot = botId || engineer?.id || "";
-  const save = useAction(
-    (change: Partial<EngineeringSettings>) => request({ type: "engineering_settings_set", settings: change }),
-    () => setDraft({}),
-  );
-  const link = useAction(
-    () => request({ type: "engineering_link", botId: chosenBot, source: source.trim() }),
-    () => setSource(""),
-  );
-  const poll = useAction(() => request({ type: "engineering_poll" }));
-  if (!view) return <p className="muted agent-quiet">{t("Connect to the Vidar service.")}</p>;
-  const { settings } = view;
-  const text = (key: "repository" | "branch", label: string, placeholder: string) => (
-    <label className="field">
-      <span className="field-label">{label}</span>
-      <input
-        value={draft[key] ?? settings[key]}
-        placeholder={placeholder}
-        onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-        onBlur={() => {
-          const value = draft[key]?.trim();
-          if (value !== undefined && value !== settings[key]) void save.trigger({ [key]: value });
-        }}
-      />
-    </label>
-  );
-  return (
-    <>
-      <section className="panel bots-form">
-        <p className="field-hint bots-form-wide">
-          {t(
-            "The engineer bot gets a working copy of its own on a bot/<handle> branch: a worktree of a local git repository, or a clone of a GitHub repository, in its folder. Your own checkout is never touched.",
-          )}
-        </p>
-        <label className="field">
-          <span className="field-label">{t("Bot")}</span>
-          <select value={chosenBot} onChange={(event) => setBotId(event.target.value)}>
-            <option value="">{t("Choose…")}</option>
-            {bots.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name} (@{b.handle})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span className="field-label">{t("Repository: a local git folder or GitHub owner/name")}</span>
-          <input
-            value={source}
-            placeholder={t("e.g. C:\\code\\firmware or acme/firmware")}
-            onChange={(e) => setSource(e.target.value)}
-          />
-        </label>
-        <div className="row-actions bots-form-wide">
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={link.busy || !chosenBot || !source.trim()}
-            onClick={() => void link.trigger()}
-          >
-            {link.busy ? t("Setting up…") : t("Give it a working copy")}
-          </button>
-          {link.error && <span className="inline-error">{link.error}</span>}
-        </div>
-        {settings.workingCopy && (
-          <p className="field-hint bots-form-wide">
-            {t("Working copy: {path}", { path: settings.workingCopy })}
-          </p>
-        )}
-      </section>
-      <section className="panel bots-form">
-        {!settings.enabled && (
-          <p className="field-hint bots-form-wide health-off">
-            {t(
-              "The repository watcher is off. Once on, it uses your gh login to read CI and pull requests; a failing workflow opens an incident for the engineer.",
-            )}
-          </p>
-        )}
-        <label className="check bots-form-wide">
-          <input
-            type="checkbox"
-            checked={settings.enabled}
-            disabled={save.busy}
-            onChange={(event) => void save.trigger({ enabled: event.target.checked })}
-          />
-          {t("Watch the repository on GitHub")}
-        </label>
-        {text("repository", t("GitHub repository (owner/name)"), t("found from the working copy"))}
-        {text("branch", t("Branch whose CI is watched (empty: the default)"), "main")}
-        <label className="field">
-          <span className="field-label">{t("Look every (minutes)")}</span>
-          <input
-            type="number"
-            min={1}
-            max={120}
-            value={draft.pollMinutes ?? String(settings.pollMinutes)}
-            onChange={(event) => setDraft({ ...draft, pollMinutes: event.target.value })}
-            onBlur={() => {
-              const value = Number.parseInt(draft.pollMinutes ?? "", 10);
-              if (Number.isFinite(value) && value !== settings.pollMinutes)
-                void save.trigger({ pollMinutes: value });
-            }}
-          />
-        </label>
-        <label className="check bots-form-wide">
-          <input
-            type="checkbox"
-            checked={settings.issues}
-            disabled={save.busy}
-            onChange={(event) => void save.trigger({ issues: event.target.checked })}
-          />
-          {t(
-            "Open a GitHub issue for an incident that lasts {hours} h or comes back 3 times, and close it when the incident is resolved (title, device and evidence only; keep the repository private)",
-            { hours: settings.issueAfterHours },
-          )}
-        </label>
-        <label className="check bots-form-wide">
-          <input
-            type="checkbox"
-            checked={settings.jiraToEngineer}
-            disabled={save.busy}
-            onChange={(event) => void save.trigger({ jiraToEngineer: event.target.checked })}
-          />
-          {t("Hand Jira cards that come onto the board to the engineer bot")}
-        </label>
-        <div className="row-actions bots-form-wide">
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={poll.busy || !settings.enabled || !settings.repository}
-            onClick={() => void poll.trigger()}
-          >
-            {poll.busy ? t("Looking…") : t("Look now")}
-          </button>
-          {view.lastPollAt && (
-            <span className="muted">{t("Last look {ago}", { ago: timeAgo(view.lastPollAt, now) })}</span>
-          )}
-          {(save.error ?? poll.error ?? view.error) && (
-            <span className="inline-error">{save.error ?? poll.error ?? view.error}</span>
-          )}
-        </div>
-      </section>
-      {(view.ci.length > 0 || view.pullRequests.length > 0) && (
-        <section className="panel">
-          <h2 className="panel-title">
-            {view.branch ? t("CI on {branch}", { branch: view.branch }) : t("CI")}
-          </h2>
-          <ol className="incident-log">
-            {view.ci.map((run) => (
-              <li key={run.workflow}>
-                <span className="incident-log-who" data-ok={run.conclusion === "success" || undefined}>
-                  {run.conclusion ?? run.status}
-                </span>
-                <a className="incident-log-text" href={run.url} target="_blank" rel="noreferrer">
-                  {run.workflow}
-                </a>
-                <span className="muted">{timeAgo(run.at, now)}</span>
-              </li>
-            ))}
-          </ol>
-          {view.pullRequests.length > 0 && (
-            <>
-              <h2 className="panel-title">{t("Bot pull requests")}</h2>
-              <ol className="incident-log">
-                {view.pullRequests.map((pr) => (
-                  <li key={pr.number}>
-                    <span className="incident-log-who">{pr.state.toLowerCase()}</span>
-                    <a className="incident-log-text" href={pr.url} target="_blank" rel="noreferrer">
-                      #{pr.number} {pr.title}
-                    </a>
-                    <span className="muted">{pr.branch}</span>
-                  </li>
-                ))}
-              </ol>
-            </>
-          )}
-        </section>
       )}
     </>
   );
@@ -2201,10 +1680,8 @@ export function FieldPage({
         ? t("Maintenance ({count})", { count: field.maintenance.length })
         : t("Maintenance"),
     ],
-    ["health", t("Health checks")],
-    ["infra", t("Infrastructure")],
-    ["engineering", t("Engineering")],
     ["rollouts", field.rollouts.some((r) => r.status === "running") ? t("Rollouts ●") : t("Rollouts")],
+    ["settings", t("Settings")],
   ];
   return (
     <div className="canvas-inner bots-page field-page">
@@ -2236,10 +1713,8 @@ export function FieldPage({
       {tab === "stock" && <StockTab />}
       {tab === "sites" && <Sites />}
       {tab === "maintenance" && <MaintenanceTab />}
-      {tab === "health" && <HealthTab />}
       {tab === "rollouts" && <RolloutsTab />}
-      {tab === "infra" && <InfraTab />}
-      {tab === "engineering" && <EngineeringTab />}
+      {tab === "settings" && <FieldSettingsTab />}
     </div>
   );
 }

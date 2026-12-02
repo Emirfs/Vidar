@@ -145,7 +145,6 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Connect to the Vidar service.": "Vidar servisine bağlanın.",
   "The engineer bot gets a working copy of its own on a bot/<handle> branch: a worktree of a local git repository, or a clone of a GitHub repository, in its folder. Your own checkout is never touched.":
     "Mühendis botu, klasöründe bot/<kullanıcı adı> dalında kendi çalışma kopyasını alır: yerel bir git deposunun çalışma ağacı ya da bir GitHub deposunun klonu. Sizin kendi çalışma kopyanıza hiç dokunulmaz.",
-  Bot: "Bot",
   "Repository: a local git folder or GitHub owner/name": "Depo: yerel bir git klasörü ya da GitHub sahip/ad",
   "e.g. C:\\code\\firmware or acme/firmware": "örn. C:\\code\\firmware ya da acme/firmware",
   "Setting up…": "Hazırlanıyor…",
@@ -260,7 +259,6 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Still open": "Açık",
   RAM: "Bellek",
   Infrastructure: "Altyapı",
-  Engineering: "Mühendislik",
   "Rollouts ●": "Dağıtımlar ●",
   Rollouts: "Dağıtımlar",
   "{sites}, {boxes}, {incidents}.": "{sites}, {boxes}, {incidents}.",
@@ -410,4 +408,22 @@ export const FIELD: Readonly<Record<string, string>> = {
   "{count} incidents": "{count} arıza",
   "{count} bot": "{count} bot",
   "{count} bots": "{count} bot",
+  // Field records › Settings.
+  "The field operations team": "Saha operasyon ekibi",
+  "not set up": "kurulmadı",
+  "{on} of {total} bots on": "{total} bottan {on} tanesi açık",
+  "Open Bots": "Botları aç",
+  "New incidents go to the technician bot": "Yeni arızalar teknisyen botuna gider",
+  "Infrastructure checks": "Altyapı kontrolleri",
+  "The engineer's repository watcher": "Mühendisin depo izleyicisi",
+  "Morning and weekly reports": "Sabah ve haftalık raporlar",
+  "both on": "ikisi de açık",
+  "one on": "biri açık",
+  "Incidents and reports on your phone": "Telefonunuzda arızalar ve raporlar",
+  "no phone paired": "eşleşmiş telefon yok",
+  "Open Telegram & WhatsApp": "Telegram ve WhatsApp'ı aç",
+  Setup: "Kurulum",
+  "Everything the field runs on is on.": "Sahanın çalıştığı her şey açık.",
+  "Everything starts off. {count} of {total} steps are still off.":
+    "Her şey kapalı başlar. {total} adımdan {count} tanesi hâlâ kapalı.",
 };

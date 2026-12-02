@@ -10427,6 +10427,22 @@ select option {
   font-weight: 600;
 }
 
+/* Field records › Settings: one setup step a row, its state beside it and the button that turns it on. */
+.field-setup .ops-list li {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.field-setup .ops-list li > span:first-child {
+  flex: 1 1 14rem;
+}
+
+.field-setup .ops-list li[data-done] > span:first-child {
+  color: var(--muted);
+}
+
 .ops-reports {
   display: grid;
   grid-template-columns: minmax(140px, 200px) 1fr;

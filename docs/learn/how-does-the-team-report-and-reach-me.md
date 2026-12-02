@@ -2,7 +2,7 @@
 
 A person on a team tells you each morning how things went. When something is on fire and you do not answer,
 they call again, then call someone else. `Reach` (`apps/service/src/reach.ts`) does the same for the bots.
-Everything in it starts off; you turn it on in Operations › Reports and alerts.
+Everything in it starts off; you turn it on in Field records › Settings, whose Setup list shows what is still off.
 
 ## Reports: the service counts, the lead writes
 
@@ -34,7 +34,7 @@ What happens next depends on whether the lead bot is on:
   out instead. On a quiet day that is one line.
 
 A report lands in your Inbox and, with Reports switched on for a gateway, on your phone. The weekly report on
-Operations › Reports has a bar chart of uptime per box and a table of the numbers.
+Field overview › Reports has a bar chart of uptime per device and a table of the numbers.
 
 ## Asking the lead from the phone
 
@@ -74,7 +74,7 @@ ringing app.
 
 ## The operations board
 
-Operations › Board shows, live:
+Field overview › Now shows, live:
 
 - every site with its boxes, colored by state (in maintenance, a critical incident, offline, an incident, or
   fine), each with its state written next to it;
