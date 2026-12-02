@@ -185,6 +185,8 @@ export function compactedMessages(
     terms?: readonly string[];
     unsupported?: readonly string[];
     userWords?: readonly string[];
+    /** The fixed memory block (`pinnedBlock`), which the replaced first message carried. */
+    pinned?: string;
   } = {},
 ): Message[] {
   const lines = [
@@ -217,6 +219,7 @@ export function compactedMessages(
         : "The user's messages in that part, word for word:",
       ...words.map((text) => `> ${text.replaceAll("\n", "\n> ")}`),
     );
+  if (lossless.pinned !== undefined) lines.push("", lossless.pinned);
   if (plan !== undefined) lines.push("", "Your plan (todo) as it is now:", plan);
   if (notes !== undefined) lines.push("", "Your notes as they are now:", "<notes>", notes, "</notes>");
   if (!kept.some((message) => message.role === "user")) {

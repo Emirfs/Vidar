@@ -837,7 +837,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     // The summarised part stays word for word in the archive; the terms it forgot and the user's words stay
     // too, and what it names that the conversation never said is marked as possibly wrong.
     const archiveId = archive.put(session.sessionId, older);
+    // The fixed memory block sat in the first message; a summary may drop it, so it comes back whole.
+    const pinned =
+      agent.name === undefined && session.memory?.pinned
+        ? pinnedBlock(await session.memory.pinned().catch(() => []))
+        : undefined;
     agent.messages = compactedMessages(summary, older, agent.messages.slice(cut), plan, notes, {
+      ...(pinned === undefined ? {} : { pinned }),
       archiveId,
       terms: missingTerms(older, summary),
       unsupported: unsupportedTerms(agent.messages, summary),
@@ -1612,6 +1618,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       main.reads.reset();
       main.compactFrom = undefined;
       lastPromptTokens = undefined;
+      // A cleared conversation starts like a new one: with the fixed memory block.
+      pinnedShown = false;
       notices.length = 0;
       todo.clear();
       if (notebookText !== "") notebook.write("");

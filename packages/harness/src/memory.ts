@@ -13,6 +13,8 @@ import { MEMORY_KINDS, type MemoryAccess, type MemoryCardKind, type MemoryItem }
 const ACTIONS = ["recall", "get", "retain", "forget", "reflect"] as const;
 type Action = (typeof ACTIONS)[number];
 const DEFAULT_RECALL = 8;
+/** What reflect shows at most; recall with a query or a filter reaches the rest. */
+const REFLECT_CHARS = 30_000;
 const SUMMARY_CHARS = 160;
 
 const label = (item: MemoryItem): string => {
@@ -212,10 +214,22 @@ export function memoryTool(access: MemoryAccess): HarnessTool {
             async run() {
               const items = await access.all();
               if (items.length === 0) return { ok: true, output: "You remember nothing yet." };
+              const rows: string[] = [];
+              let size = 0;
+              for (const item of items) {
+                const row = render(item);
+                if (size + row.length > REFLECT_CHARS) break;
+                rows.push(row);
+                size += row.length + 1;
+              }
+              const rest =
+                rows.length < items.length
+                  ? `\n(${items.length - rows.length} older ones not shown: recall them with a query or a filter.)`
+                  : "";
               return {
                 ok: true,
                 output:
-                  `${items.length} memories, newest change first:\n${items.map(render).join("\n")}\n\n` +
+                  `${items.length} memories, newest change first:\n${rows.join("\n")}${rest}\n\n` +
                   "Merge duplicates and fix outdated facts: retain the combined or corrected fact, then " +
                   "forget the ids it replaces. Leave the rest as it is.",
               };

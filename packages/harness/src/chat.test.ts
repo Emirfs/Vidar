@@ -819,3 +819,47 @@ test("a small conversation without keep-warm plans nothing while it waits", asyn
     jest.useRealTimers();
   }
 });
+
+test("the fixed memory block comes back after a clear and after a compaction", async () => {
+  const memory: MemoryAccess = {
+    recall: async () => [],
+    retain: async (text, tags) => ({ id: "m1", text, tags, updatedAt: "2026-11-24T00:00:00.000Z" }),
+    forget: async () => {},
+    all: async () => [],
+    pinned: async () => [
+      { id: "m-1", text: "Answer in Turkish.", tags: [], updatedAt: "2026-11-24T00:00:00.000Z" },
+    ],
+  };
+  const { handle, store, requests } = openChat(
+    [
+      scriptedAnswer("Bir."),
+      scriptedAnswer("İki."),
+      scriptedAnswer("Üç."),
+      // The summary and its check.
+      scriptedAnswer("## Goal\nTalk."),
+      scriptedAnswer("## Goal\nTalk."),
+      scriptedAnswer("Dört."),
+    ],
+    [],
+    { memory },
+  );
+  const block =
+    "What you remember about this user (pinned memory; recall finds the rest):\n- Answer in Turkish. (m-1)";
+  handle.send("One");
+  await store.idle(2);
+  expect(userText(requests[0]?.context.messages[0])).toContain(block);
+  handle.clear();
+  handle.send("Two");
+  await store.idle(3);
+  // A cleared conversation starts like a new one.
+  expect(userText(requests[1]?.context.messages[0])).toContain(block);
+  handle.send("Three");
+  await store.idle(4);
+  expect(await handle.compact()).toBe("compacted");
+  handle.send("Four");
+  await store.idle(6);
+  // The summary replaced the first message; the block is back with it.
+  const after = userText(requests[5]?.context.messages[0]);
+  expect(after).toContain("summarised");
+  expect(after).toContain(block);
+});
