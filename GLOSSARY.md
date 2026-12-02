@@ -369,6 +369,9 @@ _Avoid_: timeline (the thread is the timeline), activity log
 **Question**:
 Something the agent asks the user mid-run, with options to click; the run waits like for an approval.
 
+**Question set**:
+Several questions the agent asks in one `ask` call. They show as one card with a separate answer for each, sent together; the agent goes on once every one is answered. Gateways and calls ask them one by one, numbered ("question 2 of 3").
+
 **Checkpoint**:
 The files one turn changed, with their content from before, so the turn can be undone.
 _Avoid_: snapshot, backup
