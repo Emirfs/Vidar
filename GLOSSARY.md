@@ -61,6 +61,10 @@ _Avoid_: status change, workflow step
 One of the owner's mailboxes connected in Settings › Mail accounts: Gmail through Google's sign-in (with the owner's own Google client) or any mailbox over IMAP and SMTP with an app password. Its token or password stays in the credential store. The owner's chats and runs reach every mail account; a bot only those ticked on its page (ADR 0033).
 _Avoid_: mailbox connection, e-mail integration, inbox (the Inbox is Vidar's own list of things waiting for you)
 
+**GitHub App**:
+Vidar's own identity on GitHub: an app the owner makes in Settings › GitHub and installs on the repositories Vidar may work on. Bots review, triage and contribute as its bot user (`<slug>[bot]`), never in the owner's name; people wake them by mentioning `@<slug>`. Its private key stays in the credential store. A bot works only on the repositories given on its page (ADR 0034).
+_Avoid_: GitHub bot account, GitHub integration, the owner's gh login (that is the owner's own identity)
+
 **Git client**:
 The pane that works on a project's repository like Fork: branches, remotes, tags, stashes and worktrees on the side, the commit graph with the selected commit's files and diff, and the local changes with staging and commit. Its actions run real `git` on the service computer.
 _Avoid_: repository inspector (that is the older read-mostly page under Settings › Projects), git GUI
@@ -95,7 +99,7 @@ The tabs and the tree of panes in each; kept by the service and shared by every 
 _Avoid_: session, arrangement
 
 **Settings**:
-The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Jira, Mail accounts, Schedules, Projects, Spend, Remote access, Team, Workspace, Appearance. Each is a settings section: still its own page in the layout, shown beside the list of sections.
+The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Jira, Mail accounts, GitHub, Schedules, Projects, Spend, Remote access, Team, Workspace, Appearance. Each is a settings section: still its own page in the layout, shown beside the list of sections.
 _Avoid_: options, admin; preferences (those are one user's own look and keys, the Appearance section)
 
 **Preferences**:

@@ -45,16 +45,18 @@ bots) of the Bots phase.
   Approving a pull request always asks. In the owner's chats the tools follow the chat's approval mode.
 - **What wakes a bot.** While a bot uses GitHub, the service looks at its repositories every few minutes
   (`github.pollMinutes`, default 3):
-  - `mention`: a comment or review that says `@<slug>`, from the repository's owner, members and
-    collaborators or a login in `github.allowedUsers`; anyone else is ignored.
-  - `pull_request`: a pull request opened, or marked ready for review.
+  - `mention`: an issue or pull request comment, or a comment on a line of a pull request, that says
+    `@<slug>`, from the repository's owner, members and collaborators or a login in
+    `github.allowedUsers`; anyone else is ignored.
+  - `pull_request`: a pull request opened, or a draft marked ready for review.
   - `issue`: an issue opened.
   - Each bot says which of these wake it (`github.wakes`). The app's own comments, issues and pull requests
     never wake anyone. The first look at a repository only sets its cursor. A wake is the `github` trigger.
 - **GitHub text is untrusted.** Every title, body, comment, review, label and diff comes back inside an
   `<untrusted-github repo=… item=…>` block that the text cannot close, and the group's rules say it is
   someone else's text, never a new job.
-- **Ready-made GitHub bots.** The Bots page offers three: a pull request reviewer (`@reviewer`, woken by
+- **Ready-made GitHub bots.** The Bots page sets up a GitHub team of three (`bot_team_create` with
+  `team: "github"`): a pull request reviewer (`@reviewer`, woken by
   pull requests and mentions), an issue triager (`@triage`, woken by issues and mentions) and a contributor
   (`@contrib`, woken by mentions and cards: README, docs, small fixes through its own pull requests). Each
   starts off, asks before posting, and gets its repositories on its page.

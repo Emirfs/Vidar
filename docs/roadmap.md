@@ -673,6 +673,15 @@ field operations. It is built in seven phases, each shown to the user before the
    critical incidents, an escalation ladder (voice note, the app rings, the backup person) stopped by
    `/ack` or "I'm on it", the lead answering field questions from the phone with the report tool, and the
    Operations page (board, reports with an uptime chart, settings). All of it starts off.
+8. ✓ Vidar's own GitHub App (protocol 68, ADR 0034; design items 6 and part of 9, added at the user's
+   request): Settings › GitHub makes the app through GitHub's manifest flow or takes a pasted one; bots act
+   as `<slug>[bot]` with the `github` tools (read, comment, review, label, issues, contributions through
+   their own pull requests; nothing merges); their repositories, wakes (mentions, new pull requests, new
+   issues, polled every few minutes) and whether they ask before posting are on their page; a GitHub team
+   (`@reviewer`, `@triage`, `@contrib`) starts off and asking. Demo with a real app pending.
+   Exit criterion: with the app installed on a test repository, a new pull request wakes `@reviewer`,
+   whose review appears on GitHub as the app after the owner approves it; `@contrib`, asked in a mention,
+   opens a README pull request as the app.
 
 The design, as planned:
 
@@ -701,7 +710,8 @@ acts under, and isolation.
 6. GitHub mentions (absorbs F13's GitHub channel): `@vidar` in an issue or PR comment wakes the bot of
    that repository; it reads the thread, answers, reviews or opens a PR. Events come from polling the
    user's GitHub notifications (no open port); a GitHub App identity later. Only allowed users and
-   repositories wake it.
+   repositories wake it. Built as phase 8 with the app's identity from the start, polling the
+   repositories instead of the user's notifications.
 7. Group chats: Telegram (then Slack and Discord) groups where a mention wakes a bot with the recent
    messages as context; a room holds several bots, a router picks who answers an un-mentioned message,
    and a primary bot reports what the others are doing.
