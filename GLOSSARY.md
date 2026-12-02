@@ -699,7 +699,7 @@ A page reached from the sidebar or Ctrl+K (Inbox, Board, Designs, Bots…), with
 _Avoid_: section, screen, module
 
 **Place family**:
-Places that share one sidebar item and show each other as tabs at the top of the pane (`PLACE_FAMILIES`): Designs and Parts, Bots and the agent map, Operations and the field records.
+Places that share one sidebar item and show each other as tabs at the top of the pane (`PLACE_FAMILIES`): Designs and Parts, Bots and the agent map, the field overview and the field records (the sidebar's Field).
 _Avoid_: sub-page, group (the sidebar's headings)
 
 **Imported chat**:
