@@ -15,6 +15,7 @@ export type ToolGroupName =
   | "devices"
   | "field"
   | "jira"
+  | "mail"
   | "agents"
   | "bot"
   | "peers"

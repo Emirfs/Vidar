@@ -25,6 +25,20 @@ export {
 export type { FieldAccess } from "./field.ts";
 export { type Archive, openArchive } from "./files/archive.ts";
 export type { JiraAccess, JiraIssueForAgent } from "./jira.ts";
+export {
+  MAIL_ACTIONS,
+  MAIL_LIST_MAX,
+  type MailAccess,
+  type MailAccountInfo,
+  type MailAction,
+  type MailDraftInput,
+  type MailFolderInfo,
+  type MailHeaderInfo,
+  type MailMessageInfo,
+  type MailOutgoing,
+  type MailQuery,
+  untrustedMail,
+} from "./mail.ts";
 export { memoryTool } from "./memory.ts";
 export type { BoardAccess, BoardExportFormat, BoardInfo, BoardPictureView, BoardState } from "./pcb.ts";
 export {

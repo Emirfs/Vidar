@@ -65,6 +65,7 @@ import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
 import { HANDOVER_NUDGE, type Handover, handoverThreshold, handoverTool } from "./handover.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
+import { MAIL_RULES, type MailAccess, mailTools } from "./mail.ts";
 import { memoryTool, pinnedBlock } from "./memory.ts";
 import { type Notebook, notesSection, notesTool } from "./notes.ts";
 import { ToolError } from "./paths.ts";
@@ -177,6 +178,8 @@ export interface AgentStart {
   field?: FieldAccess;
   /** The user's Jira issues, offered through jira_issue and jira_comment (ADR 0019). */
   jira?: JiraAccess;
+  /** The user's mailboxes this session may use (ADR 0033), through the mail_* tools. */
+  mail?: MailAccess;
   /** Designs and the CAD pane that holds them (ADR 0023), through the cad_* tools. */
   cad?: CadAccess;
   /** Web pages in the preview pane beside the conversation (ADR 0026), through the ui_* tools. */
@@ -1155,6 +1158,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         ...(session.jira
           ? [group("jira", "the user's Jira issues", jiraTools(session.jira), JIRA_RULES)]
           : []),
+        ...(session.mail
+          ? [
+              group(
+                "mail",
+                "the user's mailboxes: list, search, read, label, move, mark, archive, drafts, send (asks), trash",
+                mailTools(session.mail),
+                MAIL_RULES,
+              ),
+            ]
+          : []),
         ...(session.agents
           ? [
               group(
@@ -1662,6 +1675,7 @@ function resumedItems(resume: RunResume | undefined): ChatHistoryItem[] {
 export type RunExtras = Pick<
   AgentStart,
   | "jira"
+  | "mail"
   | "memory"
   | "controls"
   | "devices"
@@ -1689,7 +1703,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
       const notes = notesFrom(items);
       // A resumed run goes on in the folder its agent last moved to, while that folder still exists.
       const moved = directoryFrom(items);
-      const { jira, memory, controls, devices, agents, field, cad, ui, toolGroups, archive, vidar } =
+      const { jira, mail, memory, controls, devices, agents, field, cad, ui, toolGroups, archive, vidar } =
         extras?.(run) ?? {};
       return startAgent(
         llm,
@@ -1704,6 +1718,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
           turns: run.resume?.turns ?? 0,
           ...(notes === undefined ? {} : { notes }),
           ...(jira === undefined ? {} : { jira }),
+          ...(mail === undefined ? {} : { mail }),
           ...(memory === undefined ? {} : { memory }),
           ...(controls === undefined ? {} : { controls }),
           ...(devices === undefined ? {} : { devices }),
