@@ -49,6 +49,9 @@ A bot can have a lead. "Set up the field operations team" on the Bots page makes
 - **`@engineer`:** the firmware repository, CI and releases.
 - **`@fieldops`:** sites, customers, technicians and stock.
 
+Every ESP device has a bot of its own too, the device's agent (see "How does a device's agent work on its
+own?"): made with the device, it joins `@tech`'s team, and `@tech` hands it deep work on its device.
+
 Read each job, change what does not fit, and turn the bots on one by one. On the Agents canvas they sit
 between your conversations and your devices, with lines from the lead to its team.
 

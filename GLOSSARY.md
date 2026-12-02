@@ -440,8 +440,8 @@ Putting a new ESP firmware, STM app or STM bootloader on an ESP device over the 
 _Avoid_: flash (only the bootloader copy is a flash in the narrow sense), OTA (that is the ESP part only)
 
 **Device agent**:
-A device's own chat, woken by the service instead of the user: on board events, on its goal until it calls `device_goal`, on periodic checks and on messages from other agents (ADR 0021). Runs in YOLO; slows down past 80 % of the plan's 5-hour window.
-_Avoid_: device bot (a bot is a teammate with a job, see Bot), autopilot (that is the schedule timer)
+A device's own agent: since ADR 0032 a bot with the role `device` (its device bot), made with the device and removed with it. Its chat is the device's chat; besides what wakes any bot, its board's events wake it, and its goal steps and checks wait while the board is offline. It reports to the field technician. Runs in YOLO with full control of its board; slows down past 80 % of the plan's 5-hour window.
+_Avoid_: autopilot (that is the schedule timer); a second, separate kind of agent for devices (there is one: the bot)
 
 **Wake**:
 One time the service starts a device agent's or a bot's turn, and why (event, goal, interval, agent, card, phone, finding, schedule); stored as a `wake` event that heads a decision log entry.
@@ -472,7 +472,7 @@ The panel beside a conversation's thread, inside the conversation's own pane, th
 _Avoid_: side chat, agent drawer, follow panel
 
 **Bot**:
-A named agent with a job that works in the user's place (ADR 0022): its own chat and folder, an `@handle`, a job description, woken by cards handed to it, the user's phone, other agents, its check and its goal. Runs in YOLO; its job says when it must ask.
+A named agent with a job that works in the user's place (ADR 0022): its own chat and folder, an `@handle`, a job description, woken by cards handed to it, the user's phone, other agents, its check and its goal. Runs in YOLO; its job says when it must ask. A device's agent is a bot too (role `device`, ADR 0032).
 _Avoid_: assistant, agent (in UI text for bots), worker (that is a second PC)
 
 **Job description**:
