@@ -10,6 +10,7 @@ import {
   num,
   outputBudget,
   record,
+  runOnce,
   runStream,
   type StreamHandler,
   sameSource,
@@ -179,8 +180,38 @@ const STOP_REASONS: Record<string, "stop" | "length" | "toolUse"> = {
   model_context_window_exceeded: "length",
 };
 
+/**
+ * A prompt-cache refresh (`context.cacheWarm`): the same request with `max_tokens: 0`, which Anthropic answers
+ * at once with usage and no output, refreshing the cached prefix's lifetime for the price of a cache read.
+ * It cannot stream, and a request with a fixed thinking budget refuses it.
+ */
+function warmAnthropic(request: AnthropicRequest, url: string): AsyncIterable<AssistantMessageEvent> {
+  const body = { ...anthropicBody(request), max_tokens: 0, stream: false };
+  return runOnce(
+    {
+      ...request,
+      headers: { accept: "application/json", "anthropic-version": ANTHROPIC_VERSION, ...request.headers },
+    },
+    url,
+    body,
+    (answer, out) => {
+      const usage = record(answer.usage);
+      const creation = record(usage?.cache_creation);
+      out.setUsage({
+        input: num(usage?.input_tokens),
+        output: num(usage?.output_tokens),
+        cacheRead: num(usage?.cache_read_input_tokens),
+        cacheWrite: num(usage?.cache_creation_input_tokens),
+        cacheWrite1h: num(creation?.ephemeral_1h_input_tokens),
+      });
+      out.finish("length");
+    },
+  );
+}
+
 export function streamAnthropic(request: AnthropicRequest): AsyncIterable<AssistantMessageEvent> {
   const url = `${request.baseUrl}/v1/messages`;
+  if (request.context.cacheWarm) return warmAnthropic(request, url);
   const body = anthropicBody(request);
   return runStream(
     {

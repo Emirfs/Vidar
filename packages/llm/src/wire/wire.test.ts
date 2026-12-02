@@ -283,6 +283,37 @@ describe("Anthropic Messages", () => {
     expect((body.tools.at(-1) as { cache_control?: unknown } | undefined)?.cache_control).toEqual(hour);
   });
 
+  test("a cache refresh sends the same request with max_tokens 0, unstreamed, and reports what it read", async () => {
+    replies = [
+      {
+        body: JSON.stringify({
+          id: "msg_w",
+          content: [],
+          stop_reason: "max_tokens",
+          usage: {
+            input_tokens: 3,
+            output_tokens: 0,
+            cache_read_input_tokens: 5000,
+            cache_creation_input_tokens: 0,
+          },
+        }),
+      },
+    ];
+    const plain = anthropicBody({ ...request("anthropic-messages"), claudeCode: true });
+    const base = request("anthropic-messages");
+    const { message } = await collect(
+      streamAnthropic({ ...base, context: { ...base.context, cacheWarm: true }, claudeCode: true }),
+    );
+    expect(message.stopReason).toBe("length");
+    expect(message.content).toEqual([]);
+    expect(message.usage).toMatchObject({ input: 3, output: 0, cacheRead: 5000 });
+    const sent = sentBody<Record<string, unknown>>(0);
+    expect(sent.max_tokens).toBe(0);
+    expect(sent.stream).toBe(false);
+    // Everything the cache keys on is what the real request sends.
+    for (const key of ["system", "messages", "tools", "model"]) expect(sent[key]).toEqual(plain[key]);
+  });
+
   test("an API key keeps the 5-minute cache entry", () => {
     const body = anthropicBody(request("anthropic-messages")) as {
       system: { cache_control?: unknown }[];

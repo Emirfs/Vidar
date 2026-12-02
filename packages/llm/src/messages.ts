@@ -109,6 +109,11 @@ export interface Context {
   outputTokenLimit?: number;
   /** Private inputs must not be reposted to a location other than the selected endpoint. */
   disallowRedirects?: boolean;
+  /**
+   * Only refresh the provider's prompt cache for this exact request: no answer is written, the usage says what
+   * was read. Anthropic's Messages API only; other protocols fail the call at once.
+   */
+  cacheWarm?: boolean;
 }
 
 /** What a call streams while it runs; `done` or `error` comes last and carries the final message. */

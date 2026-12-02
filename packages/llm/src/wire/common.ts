@@ -89,6 +89,43 @@ export async function* runStream(
   yield* drain();
 }
 
+/**
+ * Sends `body` once without streaming and turns the JSON answer into events through `read`; always ends with
+ * `done` or `error`. For requests that want no answer, such as a prompt-cache refresh.
+ */
+export async function* runOnce(
+  request: WireRequest,
+  url: string,
+  body: unknown,
+  read: (answer: Record<string, unknown>, assembler: Assembler) => void,
+): AsyncGenerator<AssistantMessageEvent> {
+  const queue: AssistantMessageEvent[] = [];
+  const assembler = new Assembler(request.provider, request.model, (event) => queue.push(event));
+  try {
+    const response = await send({
+      url,
+      headers: request.headers,
+      body,
+      signal: request.signal,
+      maxRetryDelayMs: request.maxRetryDelayMs,
+      observeHeaders: request.observeHeaders,
+      disallowRedirects: request.context.disallowRedirects,
+    });
+    assembler.start();
+    read(record(await response.json()) ?? {}, assembler);
+    if (!assembler.ended) assembler.finish("stop");
+  } catch (error) {
+    if (!assembler.ended) {
+      const aborted = request.signal.aborted;
+      assembler.fail(
+        aborted ? ABORTED_TEXT : error instanceof Error ? error.message : String(error),
+        aborted,
+      );
+    }
+  }
+  yield* queue;
+}
+
 /** Parses an event's JSON data; a provider that sends something else fails the call with its text. */
 export function json(event: SseEvent): Record<string, unknown> {
   const value: unknown = JSON.parse(event.data);

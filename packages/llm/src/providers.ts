@@ -11,7 +11,7 @@ import { kimiCodingLogin } from "./logins/kimi-coding.ts";
 import type { OAuthFlow } from "./logins/oauth.ts";
 import { openaiLogin } from "./logins/openai.ts";
 import { openrouterLogin } from "./logins/openrouter.ts";
-import type { AssistantMessageEvent, Context } from "./messages.ts";
+import { type AssistantMessage, type AssistantMessageEvent, type Context, emptyUsage } from "./messages.ts";
 import type { ProviderInfo } from "./types.ts";
 import { streamAnthropic } from "./wire/anthropic.ts";
 import type { WireRequest } from "./wire/common.ts";
@@ -69,6 +69,21 @@ function streamWire(
   request: WireRequest,
   options: { claudeCode?: boolean; replayReasoning?: boolean },
 ): AsyncIterable<AssistantMessageEvent> {
+  if (request.context.cacheWarm && request.model.api !== "anthropic-messages")
+    return (async function* () {
+      const message: AssistantMessage = {
+        role: "assistant",
+        content: [],
+        api: request.model.api,
+        provider: request.provider,
+        model: request.model.id,
+        usage: emptyUsage(),
+        stopReason: "error",
+        errorMessage: "Keeping the prompt cache warm works with Anthropic's Messages API only.",
+        timestamp: Date.now(),
+      };
+      yield { type: "error" as const, reason: "error" as const, error: message };
+    })();
   switch (request.model.api) {
     case "anthropic-messages":
       return streamAnthropic({ ...request, claudeCode: options.claudeCode });
