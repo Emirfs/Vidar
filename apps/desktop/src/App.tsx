@@ -20,8 +20,6 @@ import { onOpenFiles } from "./desktop.ts";
 import { FileDrop } from "./FileDrop.tsx";
 import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
 import {
-  AgentIcon,
-  AppearanceIcon,
   ArtifactIcon,
   BoardIcon,
   BotIcon,
@@ -29,7 +27,6 @@ import {
   ChipIcon,
   CubeIcon,
   DocIcon,
-  FieldIcon,
   InboxIcon,
   MenuIcon,
   NotebookIcon,
@@ -230,15 +227,12 @@ const NAV_ORDER = [
   "inbox",
   "board",
   "notebook",
-  "designs",
-  "parts",
   "artifacts",
+  "designs",
   "memory",
   "bots",
-  "agents",
   "devices",
   "operations",
-  "field",
 ];
 
 const NAV_ITEMS: {
@@ -276,16 +270,9 @@ const NAV_ITEMS: {
     label: msg("Designs"),
     icon: <CubeIcon />,
     view: () => ({ page: "designs" }),
-    current: (view) => view.page === "designs" || view.page === "design",
+    current: (view) => view.page === "designs" || view.page === "design" || view.page === "parts",
   },
-  {
-    id: "parts",
-    group: "work",
-    label: msg("Parts"),
-    icon: <ChipIcon />,
-    view: () => ({ page: "parts" }),
-    current: (view) => view.page === "parts",
-  },
+
   {
     id: "notebook",
     group: "work",
@@ -319,42 +306,26 @@ const NAV_ITEMS: {
     current: (view) => view.page === "devices",
     ownerOnly: true,
   },
-  {
-    id: "agents",
-    group: "automation",
-    label: msg("Agents"),
-    icon: <AgentIcon />,
-    view: () => ({ page: "agents" }),
-    current: (view) => view.page === "agents",
-    ownerOnly: true,
-  },
+
   {
     id: "bots",
     group: "automation",
     label: msg("Bots"),
     icon: <BotIcon />,
     view: () => ({ page: "bots" }),
-    current: (view) => view.page === "bots",
+    current: (view) => view.page === "bots" || view.page === "agents",
     ownerOnly: true,
   },
   {
     id: "operations",
     group: "automation",
-    label: msg("Operations"),
+    label: msg("Field"),
     icon: <OperationsIcon />,
     view: () => ({ page: "operations" }),
-    current: (view) => view.page === "operations",
+    current: (view) => view.page === "operations" || view.page === "field",
     ownerOnly: true,
   },
-  {
-    id: "field",
-    group: "automation",
-    label: msg("Field"),
-    icon: <FieldIcon />,
-    view: () => ({ page: "field" }),
-    current: (view) => view.page === "field",
-    ownerOnly: true,
-  },
+
   {
     id: "settings",
     group: "top",
@@ -1162,7 +1133,7 @@ function Shell() {
   const navButton = (item: (typeof NAV_ITEMS)[number]) => {
     const count = item.badge?.(workspace) ?? 0;
     const place = PLACES[item.view(owner).page];
-    const label = t(place?.label ?? item.label);
+    const label = t(item.label);
     return (
       <button
         key={item.id}
@@ -1184,6 +1155,70 @@ function Shell() {
     );
   };
 
+  /** Every place, in its groups; the rail shows them as icons, the open sidebar with their names. */
+  const places = (
+    <>
+      {navItems.filter((item) => item.group === "top").map(navButton)}
+      {NAV_GROUPS.map((group) => {
+        const items = navItems.filter((item) => item.group === group.id);
+        if (items.length === 0) return null;
+        // A folded group still shows while one of its pages is open.
+        const folded =
+          group.foldable &&
+          foldedGroups.includes(group.id) &&
+          !items.some((item) => item.current(focused.view));
+        return (
+          <div key={group.id} className="nav-group">
+            {group.foldable ? (
+              <button
+                type="button"
+                className="rail-rule rail-rule-toggle"
+                title={t(group.label)}
+                aria-label={t(group.label)}
+                aria-expanded={!folded}
+                onClick={() => toggleGroup(group.id)}
+              >
+                <span className="nav-group-name">{t(group.label)}</span>
+                <span className="nav-group-chevron" data-folded={folded}>
+                  <ChevronIcon />
+                </span>
+              </button>
+            ) : (
+              <hr className="rail-rule" aria-label={t(group.label)} />
+            )}
+            {!folded && items.map(navButton)}
+          </div>
+        );
+      })}
+    </>
+  );
+  const profile = (
+    <ProfileButton
+      name={workspace?.team.me.name ?? t("You")}
+      role={workspace?.team.me.role ?? "owner"}
+      settingsCurrent={isSettingsPage(focused.view.page)}
+      entries={[
+        {
+          label: t("Settings"),
+          icon: <SettingsIcon />,
+          run: () => openView(settingsView(owner), here),
+        },
+        {
+          label: theme === "dark" ? t("Light theme") : t("Dark theme"),
+          icon: <SunMoonIcon />,
+          run: () => setTheme(theme === "dark" ? "light" : "dark"),
+        },
+        null,
+        {
+          label: t("Keyboard shortcuts and commands"),
+          icon: <SearchIcon />,
+          combo: combosFor("palette", preferences.shortcuts)[0],
+          run: () => setPaletteOpen(true),
+        },
+      ]}
+    />
+  );
+
   return (
     <NavContext.Provider value={focusedNav}>
       <div className="shell" data-sidebar={sidebarOpen ? "open" : "closed"}>
@@ -1203,7 +1238,7 @@ function Shell() {
         </header>
 
         <nav className="sidebar" data-open={menuOpen} aria-label={t("Main")}>
-          {/* The rail: every page as an icon, always there. Part of the title bar: its empty space drags the window. */}
+          {/* The rail, while the sidebar is collapsed: every place as an icon. Its empty space drags the window. */}
           <div className="sidebar-rail" data-tauri-drag-region>
             <IconButton
               label={sidebarOpen ? t("Collapse sidebar") : t("Expand sidebar")}
@@ -1231,73 +1266,29 @@ function Shell() {
             >
               <SearchIcon />
             </IconButton>
-            <div className="sidebar-pages">
-              {navItems.filter((item) => item.group === "top").map(navButton)}
-              {NAV_GROUPS.map((group) => {
-                const items = navItems.filter((item) => item.group === group.id);
-                if (items.length === 0) return null;
-                // A folded group still shows while one of its pages is open.
-                const folded =
-                  group.foldable &&
-                  foldedGroups.includes(group.id) &&
-                  !items.some((item) => item.current(focused.view));
-                return (
-                  <div key={group.id} className="nav-group">
-                    {group.foldable ? (
-                      <button
-                        type="button"
-                        className="rail-rule rail-rule-toggle"
-                        title={t(group.label)}
-                        aria-label={t(group.label)}
-                        aria-expanded={!folded}
-                        onClick={() => toggleGroup(group.id)}
-                      >
-                        <span className="nav-group-chevron" data-folded={folded}>
-                          <ChevronIcon />
-                        </span>
-                      </button>
-                    ) : (
-                      <hr className="rail-rule" aria-label={t(group.label)} />
-                    )}
-                    {!folded && items.map(navButton)}
-                  </div>
-                );
-              })}
-            </div>
-            <ProfileButton
-              name={workspace?.team.me.name ?? t("You")}
-              role={workspace?.team.me.role ?? "owner"}
-              settingsCurrent={isSettingsPage(focused.view.page)}
-              entries={[
-                {
-                  label: t("Settings"),
-                  icon: <SettingsIcon />,
-                  run: () => openView(settingsView(owner), here),
-                },
-                {
-                  label: t("Appearance"),
-                  icon: <AppearanceIcon />,
-                  run: () => openView({ page: "appearance" }, here),
-                },
-                {
-                  label: theme === "dark" ? t("Light theme") : t("Dark theme"),
-                  icon: <SunMoonIcon />,
-                  run: () => setTheme(theme === "dark" ? "light" : "dark"),
-                },
-                null,
-                {
-                  label: t("Keyboard shortcuts and commands"),
-                  icon: <SearchIcon />,
-                  combo: combosFor("palette", preferences.shortcuts)[0],
-                  run: () => setPaletteOpen(true),
-                },
-              ]}
-            />
+            <div className="sidebar-pages">{places}</div>
+            {profile}
           </div>
-          {/* The panel: the conversations, and nothing else. */}
+          {/* The open sidebar: search, New chat, the places with their names, the conversations, you. */}
           <div className="sidebar-panel">
             <div className="sidebar-panel-head" data-tauri-drag-region>
               <LiveWordmark height={15} />
+              <IconButton
+                label={t("Search and commands")}
+                combo={combosFor("palette", preferences.shortcuts)[0]}
+                onClick={() => setPaletteOpen(true)}
+                className="panel-search"
+              >
+                <SearchIcon />
+              </IconButton>
+              <IconButton
+                label={t("Collapse sidebar")}
+                combo={combosFor("sidebar", preferences.shortcuts)[0]}
+                onClick={toggleSidebar}
+                className="panel-collapse"
+              >
+                <SidebarIcon />
+              </IconButton>
             </div>
             <button
               type="button"
@@ -1310,12 +1301,14 @@ function Shell() {
               </span>
               <span className="sidebar-label">{t("New chat")}</span>
             </button>
+            <div className="sidebar-places">{places}</div>
             <ConversationList
               visibleIds={visibleIds}
               focusedId={focusedConversation}
               renamingId={renamingChat}
               onRenameDone={() => setRenamingChat(undefined)}
             />
+            {profile}
           </div>
         </nav>
 

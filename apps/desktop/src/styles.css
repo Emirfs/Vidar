@@ -13287,6 +13287,194 @@ select option {
   margin-top: calc(10px - var(--thread-gap));
 }
 
+/* ==========================================================================================================
+ * The sidebar: names, not riddles. Open, it is one column like Claude's: search and fold at the top, New
+ * chat, the places with their names (automation folding under its own name), the conversations, and you.
+ * Collapsed, the rail alone shows the same places as icons with tooltips. Layered last.
+ * ======================================================================================================== */
+.shell {
+  --sidebar-panel-width: 248px;
+}
+
+@media (min-width: 861px) {
+  .shell[data-sidebar="open"] {
+    grid-template-columns: var(--sidebar-panel-width) minmax(0, 1fr);
+  }
+
+  .shell[data-sidebar="open"] .sidebar-rail {
+    display: none;
+  }
+}
+
+/* Narrow windows: the drawer is the open column (the rail would only repeat it), over the page on frosted
+   glass. The rail layout's `position: relative` must not keep it in the flow, where it had no height. */
+@media (max-width: 860px) {
+  .sidebar-rail {
+    display: none;
+  }
+
+  .shell[data-sidebar] .sidebar[data-open="true"] {
+    position: fixed;
+    inset: 48px 0 0;
+    z-index: 20;
+    padding: 0;
+    background: var(--float);
+    -webkit-backdrop-filter: var(--float-blur);
+    backdrop-filter: var(--float-blur);
+  }
+
+  .sidebar-panel {
+    width: 100%;
+  }
+
+  /* The top bar already shows the name and opens or closes the drawer. */
+  .sidebar-panel-head > :first-child,
+  .sidebar-panel-head .panel-collapse {
+    display: none;
+  }
+
+  .sidebar-panel-head {
+    justify-content: flex-end;
+  }
+}
+
+.sidebar-panel {
+  gap: 4px;
+  padding: 8px 8px 8px 10px;
+}
+
+.sidebar-panel-head {
+  gap: 2px;
+  min-height: 34px;
+  padding: 0 0 0 8px;
+}
+
+.sidebar-panel-head > :first-child {
+  margin-right: auto;
+}
+
+.sidebar-panel-head .icon-button {
+  width: 30px;
+  height: 30px;
+}
+
+.sidebar-panel .new-button {
+  margin-bottom: 4px;
+}
+
+/* The places: one line each, an icon and a name; the current one a step up. */
+.sidebar-places {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--glass-line);
+}
+
+.sidebar-places .nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sidebar-places .nav-item {
+  gap: 10px;
+  height: 30px;
+  padding: 0 8px 0 9px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--text) 86%, transparent);
+  font-size: var(--fs-body);
+  font-weight: 400;
+}
+
+.sidebar-places .nav-item svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.sidebar-places .nav-item[aria-current="page"] {
+  background: var(--active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.sidebar-places .nav-item[aria-current="page"] svg {
+  color: var(--text);
+}
+
+.sidebar-places .nav-badge {
+  margin-left: auto;
+}
+
+/* "Your work" needs no heading; a hairline sets it apart from the Inbox. */
+.sidebar-places hr.rail-rule {
+  width: auto;
+  margin: 4px 8px;
+  background: var(--glass-line);
+}
+
+/* Automation folds under its name, like a section of the list. */
+.sidebar-places .rail-rule-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 26px;
+  margin: 6px 0 1px;
+  padding: 0 8px 0 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.sidebar-rail .nav-group-name {
+  display: none;
+}
+
+.nav-group-chevron {
+  display: grid;
+  transition: transform 160ms var(--ease);
+}
+
+.nav-group-chevron[data-folded="true"] {
+  transform: rotate(-90deg);
+}
+
+.nav-group-chevron svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* The conversations take what is left; you sit at the bottom. Long titles end in an ellipsis, never a
+   sideways scroll. */
+.sidebar-panel .conversation-list {
+  margin-top: 4px;
+  overflow-x: hidden;
+}
+
+/* Tooltips open to the right only on the rail; in the open column they drop below their button, flush with
+   its right edge, so a hidden one never widens the list into a sideways scroll. */
+.sidebar-panel .icon-button .tip {
+  top: calc(100% + 6px);
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.sidebar-panel .chat-groups {
+  overflow-x: hidden;
+}
+
+.sidebar-panel > .profile-button {
+  margin-top: 2px;
+  padding: 6px 8px;
+}
+
 /* The pages of one place (`PlaceTabs`): a quiet strip of tabs at the top of the pane, above the page. */
 .place-tabs {
   display: flex;
