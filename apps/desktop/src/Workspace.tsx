@@ -919,6 +919,7 @@ export function TabBar({
   onNewWindow,
   windows = [],
   onToWindow,
+  onDragOut,
 }: {
   /** A pane of the active tab dragged onto the bar: it moves into a tab of its own. */
   onPaneOut?: (paneId: string) => void;
@@ -942,6 +943,11 @@ export function TabBar({
   /** The app's other windows, for "Move to window". */
   windows?: readonly OtherWindow[];
   onToWindow?: (tabId: string, label: string) => void;
+  /**
+   * A tab dragged off the bar and dropped where nothing in this window took it, at a screen point;
+   * `outside` says whether the drag event puts that point outside this window.
+   */
+  onDragOut?: (tabId: string, at: { x: number; y: number }, outside: boolean) => void;
 }) {
   const { workspace } = useStore();
   const menu = useMenu();
@@ -1060,9 +1066,10 @@ export function TabBar({
               onDragEnd={(event) => {
                 draggedTab = undefined;
                 setDropOn(undefined);
-                // Dropped where nothing took it, outside the window: the tab gets a window of its own.
-                if (tearOff && event.dataTransfer.dropEffect === "none" && outsideWindow(event))
-                  tearOff(tab.id, { x: event.screenX, y: event.screenY });
+                // Dropped where nothing took it: over another window of the app it moves there, elsewhere
+                // outside this window it gets a window of its own (the app decides, `onDragOut`).
+                if (onDragOut && event.dataTransfer.dropEffect === "none")
+                  onDragOut(tab.id, { x: event.screenX, y: event.screenY }, outsideWindow(event));
               }}
               onDragOver={(event) => {
                 if (!carriesTab(event)) return;

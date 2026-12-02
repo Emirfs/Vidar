@@ -32,7 +32,7 @@ restart, or a crash, every tab is back in the main window without anyone cleanin
 
 ## Tearing a tab off
 `TabBar` puts the tab's id on the drag (`application/x-vidar-tab`). When the drag ends with nobody taking
-it (`dropEffect` is `none`) and the pointer outside the window, `Shell` claims the tab for a new label
+it (`dropEffect` is `none`) and the pointer outside every window of the app, `Shell` claims the tab for a new label
 (`tab-…`) and opens a window there: a Tauri `WebviewWindow` without decorations, like the main one, or a
 popup in a browser. The new window loads the same app, reads its own label, and shows only the tabs it
 claims. The tab menu's "Move to new window" does the same without the drag. A window's only tab does not
@@ -40,8 +40,11 @@ tear off, so no window is left empty.
 
 ## Moving a tab
 Dropped on another tab bar, the drop reads the id from the drag and claims the tab for that window; the
-layout only changes order (`moveTabTo`, before or after the tab under the pointer). The id travels with
-the drag the way text dragged between two browser windows does. "Move to the main window" (or to another window) in the
+layout only changes order (`moveTabTo`, before or after the tab under the pointer). That needs the drag
+data to reach the other window's page, which the desktop app's windows do not always pass on. So when a
+drag ends with nobody taking it, `dropTarget` asks the shell where the cursor is and where each window
+lies (`cursorPosition`, `outerPosition`, `outerSize`): over another window of the app, the tab moves there;
+outside every window, it tears off. That is how a torn-off tab goes back: drag it onto the main window. "Move to the main window" (or to another window) in the
 tab menu claims it for that window and asks it to show the tab: a small `vidar.windowCall` message in
 storage, and the desktop app brings that window forward.
 

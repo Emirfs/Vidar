@@ -180,6 +180,39 @@ export async function openWindow(label: string, at?: { x: number; y: number }): 
   );
 }
 
+interface Placed {
+  isMinimized(): Promise<boolean>;
+  outerPosition(): Promise<{ x: number; y: number }>;
+  outerSize(): Promise<{ width: number; height: number }>;
+}
+
+/**
+ * Where a tab dragged off the tab bar was dropped, when nothing took the drop: over another window of the
+ * app (its label), or outside this window. The desktop app asks the shell where the cursor is and where
+ * each window lies, so this does not depend on the drag reaching the other window's page; a browser has
+ * only the drag event's own answer (`outside`).
+ */
+export async function dropTarget(outside: boolean): Promise<{ window?: string; outside: boolean }> {
+  if (!IN_TAURI) return { outside };
+  try {
+    const { cursorPosition, getCurrentWindow } = await import("@tauri-apps/api/window");
+    const { getAllWebviewWindows } = await import("@tauri-apps/api/webviewWindow");
+    const at = await cursorPosition();
+    const under = async (win: Placed) => {
+      if (await win.isMinimized()) return false;
+      const [box, size] = await Promise.all([win.outerPosition(), win.outerSize()]);
+      return at.x >= box.x && at.y >= box.y && at.x < box.x + size.width && at.y < box.y + size.height;
+    };
+    // This window first: where it overlaps another, the drop was on this one.
+    if (await under(getCurrentWindow())) return { outside: false };
+    for (const win of await getAllWebviewWindows())
+      if (win.label !== WINDOW_LABEL && (await under(win))) return { window: win.label, outside: true };
+    return { outside: true };
+  } catch {
+    return { outside };
+  }
+}
+
 /** Brings another window of the app to the front (desktop app only). */
 async function focusWindow(label: string): Promise<void> {
   if (!IN_TAURI) return;

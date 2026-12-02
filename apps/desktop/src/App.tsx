@@ -88,6 +88,7 @@ import { ServiceProvider, useStore } from "./store.tsx";
 import { TaskDialog } from "./TaskDialog.tsx";
 import {
   claimTabs,
+  dropTarget,
   MAIN_WINDOW,
   newWindowLabel,
   openWindow,
@@ -1214,6 +1215,19 @@ function Shell() {
     claimTabs([tabId], label);
     showInWindow(label, tabId);
   }, []);
+  /**
+   * A tab dragged off this tab bar and dropped where nothing took it: dropped over another window of the
+   * app it moves there (how a torn-off tab goes back), outside every window it gets one of its own.
+   */
+  const dragOut = useCallback(
+    (tabId: string, at: { x: number; y: number }, outside: boolean) => {
+      void dropTarget(outside).then((where) => {
+        if (where.window) toWindow(tabId, where.window);
+        else if (where.outside && !narrow && mine.length > 1) tearOff(tabId, at);
+      });
+    },
+    [toWindow, tearOff, narrow, mine.length],
+  );
   /** A tab dropped on this tab bar: moved among the tabs, and into this window when it came from another. */
   const dropTab = useCallback(
     (tabId: string, target?: { tabId: string; side: "before" | "after" }) => {
@@ -1534,6 +1548,7 @@ function Shell() {
             onNewWindow={narrow ? undefined : tearOff}
             windows={otherWindows}
             onToWindow={toWindow}
+            onDragOut={dragOut}
           />
           <EscalationAlert />
           <TabBody tab={activeTab} actions={actions} narrow={narrow} />
