@@ -906,3 +906,24 @@ Asked for by the owner during F10b: the `@mail` bot checks and sorts their Gmail
 
 Exit criterion: with one Gmail account connected and ticked for `@mail`, its hourly check lists new mail,
 labels and archives some, saves a reply draft, and a send waits for the owner's approval.
+
+## Current: device homes (added at the user's request; ADR 0035)
+
+Every ESP device gets a folder of its own that holds its logs, its work, its memory and the protocols its
+bot decoded (reports and Excel sheets), so a bot can lose its chat and still know where it stopped. Built in
+five phases, each shown to the owner before the next:
+
+1. Device homes: `Documents/Vidar/Devices/<name>` per device with `README.md`, `MEMORY.md`, `NOTES.md`,
+   `journal/`, `events/`, `protocols/` (`.md` and `.xlsx` per card, an index sheet), `reports/`, `camera/`;
+   the device bot works there; the notebook and cards are written as files; `device_sheet` writes `.xlsx`.
+2. Wakes from memory: a device bot's wake starts from its home's files instead of the chat's history;
+   events close together wake it once; its prompt's lessons, recipes and incidents are capped.
+3. USB: boards on USB tied to their devices, what they print in `serial/` and in the app, `device_serial`
+   and `device_flash` over esptool.
+4. Device panes: one pane per device, side by side or in a grid, with live numbers and charts, the wire,
+   the bot's steps, its memory and journal, and its files.
+5. Cameras: camera tiles and panes for the robot arm's cameras, snapshots in its home.
+
+Exit criterion: both bench boards have homes; a protocol card written by a bot opens as an Excel sheet;
+after its chat is cleared a bot continues from `MEMORY.md`; both boards are watched side by side in panes
+with what they print on USB.
