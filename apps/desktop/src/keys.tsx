@@ -56,6 +56,36 @@ export function Keys({ combo }: { combo: string }) {
   );
 }
 
+/** The window's edge a tooltip keeps clear of. */
+const TIP_MARGIN = 8;
+
+/**
+ * Moves a button's tooltip sideways just enough to keep it inside the window: a button at the right edge
+ * of the last pane (the composer's, say) would otherwise open its tooltip off screen.
+ */
+function keepTipOnScreen(button: Element) {
+  const tip = button.querySelector<HTMLElement>(":scope > .tip");
+  if (!tip) return;
+  tip.style.removeProperty("translate");
+  const box = tip.getBoundingClientRect();
+  const limit = document.documentElement.clientWidth - TIP_MARGIN;
+  const shift = box.right > limit ? limit - box.right : box.left < TIP_MARGIN ? TIP_MARGIN - box.left : 0;
+  if (shift !== 0) tip.style.translate = `${Math.round(shift)}px 0`;
+}
+
+/**
+ * Keeps every tooltip (a `.tip` inside a button, IconButton's or one drawn by hand) inside the window when
+ * its button is hovered or focused. Installed once for the whole document by `main.tsx`.
+ */
+export function keepTipsOnScreen(): void {
+  const place = (event: Event) => {
+    const button = event.target instanceof Element ? event.target.closest("button") : null;
+    if (button) keepTipOnScreen(button);
+  };
+  document.addEventListener("pointerover", place, { passive: true });
+  document.addEventListener("focusin", place);
+}
+
 /**
  * A square icon button with a tooltip naming the action and its keys, like Tern's toolbar buttons.
  * The label is also the accessible name.
