@@ -64,8 +64,8 @@ export const PLACES: Readonly<Record<string, string>> = {
     "İnternetteki ESP kartlarınız. Hangilerinin çevrimiçi olduğunu ve ne bildirdiklerini görün; komutlar, ekran, Wi-Fi, kamera, kol ve yazılım güncellemeleri için Ayrıntılar'ı açın.",
   "Field overview": "Saha özeti",
   "The field at a glance, and reports": "Sahaya genel bakış ve raporlar",
-  "The field at a glance: sites and devices, open incidents, maintenance and what each bot is doing, live. The daily and weekly reports and their settings are here too.":
-    "Sahaya tek bakışta: noktalar ve cihazlar, açık arızalar, bakımlar ve her botun o an ne yaptığı, canlı. Günlük ve haftalık raporlar ile ayarları da burada.",
+  "The field at a glance: sites and devices, open incidents, maintenance and what each bot is doing, live, with the daily and weekly reports. Their settings are in Field records › Settings.":
+    "Sahaya tek bakışta: noktalar ve cihazlar, açık arızalar, bakımlar ve her botun o an ne yaptığı, canlı; günlük ve haftalık raporlarla birlikte. Ayarları Saha kayıtları › Ayarlar altında.",
   "Field records": "Saha kayıtları",
   "Incidents, sites and maintenance": "Arızalar, noktalar ve bakımlar",
   "The field's records: incidents with their work orders and customer notices, sites with their devices, maintenance and stock, and the settings every check and report runs on. Bots work on the same records; you see and steer them here.":

@@ -105,7 +105,7 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
     label: msg("Field overview"),
     hint: msg("The field at a glance, and reports"),
     about: msg(
-      "The field at a glance: sites and devices, open incidents, maintenance and what each bot is doing, live. The daily and weekly reports and their settings are here too.",
+      "The field at a glance: sites and devices, open incidents, maintenance and what each bot is doing, live, with the daily and weekly reports. Their settings are in Field records › Settings.",
     ),
   },
   field: {
