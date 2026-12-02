@@ -13537,8 +13537,10 @@ select option {
   container: sheet / inline-size;
 }
 
+/* `break-word`, not `anywhere`: both break a word too long for its line, but `anywhere` also lets a flex
+   or grid item shrink to one letter's width, so a squeezed title ran down the pane letter by letter. */
 .pane-page :is(h1, h2, h3, h4, p, li, dd, dt, label, summary) {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .pane-page :is(input, select, textarea) {
@@ -13580,6 +13582,40 @@ select option {
 
   .place-tab {
     padding: 5px 8px 6px;
+  }
+}
+
+/* An inbox item in a narrow pane: its state and time under the title, its buttons on a line of their own. */
+@container pane (max-width: 560px) {
+  .inbox-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .inbox-main {
+    flex-wrap: wrap;
+    column-gap: 10px;
+    row-gap: 2px;
+  }
+
+  .inbox-text {
+    flex: 1 1 calc(100% - 30px);
+  }
+
+  .inbox-side {
+    display: flex;
+    flex-basis: 100%;
+    gap: 8px;
+    padding-left: 18px;
+  }
+
+  .inbox-row .row-actions {
+    justify-content: flex-start;
+    padding: 0 8px 4px 26px;
+  }
+
+  .inbox-title {
+    overflow-wrap: break-word;
   }
 }
 
