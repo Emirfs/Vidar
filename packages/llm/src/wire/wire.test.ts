@@ -275,9 +275,21 @@ describe("Anthropic Messages", () => {
       "You are Claude Code, Anthropic's official CLI for Claude.",
       "Be brief.",
     ]);
-    expect(body.system[1]?.cache_control).toEqual({ type: "ephemeral" });
-    expect(body.messages[0]?.content.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
+    // A subscription login caches for an hour, with a breakpoint after the tools, the system and the newest turn.
+    const hour = { type: "ephemeral", ttl: "1h" };
+    expect(body.system[1]?.cache_control).toEqual(hour);
+    expect(body.messages[0]?.content.at(-1)?.cache_control).toEqual(hour);
     expect(body.tools[0]?.name).toBe("Read");
+    expect((body.tools.at(-1) as { cache_control?: unknown } | undefined)?.cache_control).toEqual(hour);
+  });
+
+  test("an API key keeps the 5-minute cache entry", () => {
+    const body = anthropicBody(request("anthropic-messages")) as {
+      system: { cache_control?: unknown }[];
+      tools?: { cache_control?: unknown }[];
+    };
+    expect(body.system.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
+    expect(body.tools?.at(-1)?.cache_control ?? { type: "ephemeral" }).toEqual({ type: "ephemeral" });
   });
 
   test("replays its own signed thinking and pairs tool results; reasoning of other models is dropped", async () => {

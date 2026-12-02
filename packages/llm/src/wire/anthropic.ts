@@ -43,7 +43,13 @@ const CLAUDE_CODE_TOOLS = [
   "WebSearch",
   "Write",
 ];
+/**
+ * Prompt-cache breakpoints. API keys keep the 5-minute entry (a write costs 1.25×). A Claude subscription
+ * login uses the 1-hour entry, as Claude Code and omp do: a chat's next message usually comes more than five
+ * minutes later, and a 5-minute entry would have the whole conversation written again for it.
+ */
 const CACHE = { type: "ephemeral" } as const;
+const CACHE_1H = { type: "ephemeral", ttl: "1h" } as const;
 
 type Block = Record<string, unknown>;
 interface Turn {
@@ -127,16 +133,30 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
     if (last?.role === turn.role) last.content.push(...turn.content);
     else turns.push(turn);
   }
+  const cache = request.claudeCode ? CACHE_1H : CACHE;
   // Cache everything up to the newest user turn, so the next call of this run reads it back cheaply.
   const lastUser = turns.findLast((turn) => turn.role === "user");
   const lastBlock = lastUser?.content.at(-1);
-  if (lastBlock) lastBlock.cache_control = CACHE;
+  if (lastBlock) lastBlock.cache_control = cache;
 
   const system: Block[] = [];
   if (request.claudeCode) system.push({ type: "text", text: CLAUDE_CODE_IDENTITY });
   if (context.systemPrompt?.trim()) system.push({ type: "text", text: context.systemPrompt });
   const lastSystem = system.at(-1);
-  if (lastSystem) lastSystem.cache_control = CACHE;
+  if (lastSystem) lastSystem.cache_control = cache;
+
+  const tools = (context.tools ?? []).map(
+    (tool): Block => ({
+      name: wireToolName(tool.name, request.claudeCode === true),
+      description: tool.description,
+      input_schema: tool.parameters,
+    }),
+  );
+  // The tools come first in the cached prefix: their own breakpoint keeps them when the system prompt changes
+  // (a `cd`, another turn profile). Only on Anthropic's own endpoint: relays are not known to accept it there.
+  const own = request.provider === "anthropic" || request.claudeCode === true;
+  const lastTool = own ? tools.at(-1) : undefined;
+  if (lastTool) lastTool.cache_control = cache;
 
   const maxTokens = outputBudget(model, context);
   return {
@@ -146,15 +166,7 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
     stream: true,
     ...(system.length > 0 ? { system } : {}),
     messages: turns,
-    ...(context.tools && context.tools.length > 0
-      ? {
-          tools: context.tools.map((tool) => ({
-            name: wireToolName(tool.name, request.claudeCode === true),
-            description: tool.description,
-            input_schema: tool.parameters,
-          })),
-        }
-      : {}),
+    ...(tools.length > 0 ? { tools } : {}),
   };
 }
 

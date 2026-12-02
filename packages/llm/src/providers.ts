@@ -116,7 +116,7 @@ function builtin(spec: BuiltinSpec): Provider {
  * Newer models refuse older client versions (`claude_code_version_too_old`); keep this current.
  */
 const CLAUDE_SUBSCRIPTION_HEADERS = {
-  "anthropic-beta": "claude-code-20250219,oauth-2025-04-20",
+  "anthropic-beta": "claude-code-20250219,oauth-2025-04-20,extended-cache-ttl-2025-04-11",
   "user-agent": "claude-cli/2.1.282 (external, cli)",
   "x-app": "cli",
 };
