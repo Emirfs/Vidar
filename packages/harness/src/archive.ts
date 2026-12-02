@@ -60,22 +60,46 @@ export function archivedText(messages: readonly Message[]): string {
   return messages.map((message, index) => `${heading(message)} [#${index}]\n${textOf(message)}`).join("\n\n");
 }
 
+/** The newest tool output kept whole when results are archived (omp's protect window), in characters. */
+export const PRUNE_PROTECT_CHARS = 160_000;
 /**
- * Archives large tool results before `before` (the part a compaction would summarise) and puts a one-line
- * stub in their place. Undefined when there was nothing large enough.
+ * Archiving rewrites the conversation from the first stub on, so the provider's prompt cache has to be
+ * written again from there: below this saving it costs more than it frees (omp's minimum, ~20k tokens).
+ */
+export const PRUNE_MIN_SAVED_CHARS = 80_000;
+/** Results that hold instructions the agent works by: they stay whole. */
+const KEEP_WHOLE: ReadonlySet<string> = new Set(["load_tools", "skill"]);
+
+/**
+ * Archives large tool results and puts a one-line stub in their place. Never archived: results the model
+ * has not read yet (after the last assistant message), the newest `PRUNE_PROTECT_CHARS` of tool output, and
+ * `KEEP_WHOLE` results. Undefined when that would free less than `PRUNE_MIN_SAVED_CHARS`.
  */
 export function pruneToolResults(
   messages: readonly Message[],
-  before: number,
   archive: ContextArchive,
   sessionId: string,
 ): { messages: Message[]; removedChars: number; id: string; count: number } | undefined {
+  // Walking back from the newest: unread results, then the protect window, then candidates.
+  let before = messages.findLastIndex((message) => message.role === "assistant");
+  let newest = 0;
+  for (; before > 0; before--) {
+    const message = messages[before - 1];
+    if (message?.role !== "toolResult") continue;
+    newest += textOf(message).length;
+    if (newest > PRUNE_PROTECT_CHARS) break;
+  }
   const picked: number[] = [];
+  let saving = 0;
   for (let index = 0; index < before; index++) {
     const message = messages[index];
-    if (message?.role === "toolResult" && textOf(message).length > PRUNE_ABOVE_CHARS) picked.push(index);
+    if (message?.role !== "toolResult" || KEEP_WHOLE.has(message.toolName)) continue;
+    const length = textOf(message).length;
+    if (length <= PRUNE_ABOVE_CHARS) continue;
+    picked.push(index);
+    saving += length;
   }
-  if (picked.length === 0) return undefined;
+  if (picked.length === 0 || saving < PRUNE_MIN_SAVED_CHARS) return undefined;
   const id = archive.put(
     sessionId,
     picked.map((index) => messages[index] as Message),

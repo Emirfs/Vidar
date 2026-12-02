@@ -78,7 +78,16 @@ import { RereadGuard } from "./reread.ts";
 import { rewindTool, rewoundMessages } from "./rewind.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
 import { createTodo, renderTodo } from "./todo.ts";
-import { groupsUsed, LOAD_TOOLS, loadToolsTool, type ToolGroup, type ToolGroupName } from "./tool-groups.ts";
+import {
+  CALL_TOOL,
+  callToolTool,
+  groupsUsed,
+  LOAD_TOOLS,
+  loadToolsTool,
+  type ToolGroup,
+  type ToolGroupName,
+  unwrapCall,
+} from "./tool-groups.ts";
 import { type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
@@ -100,7 +109,6 @@ const SEQUENTIAL_READS: Record<string, true> = {
   cd: true,
   task: true,
   memory: true,
-  load_tools: true,
   handover: true,
 };
 /** The result of a call the model planned before the user steered: it is not run. */
@@ -169,7 +177,8 @@ export interface AgentStart {
   /** The agent's context notes as last stored (`notesFrom`): shown again with its next message. */
   notes?: string;
   /**
-   * Tool groups loaded from the start (ADR 0028); the session's other groups wait for `load_tools`.
+   * Tool groups declared from the start (ADR 0028); the session's other groups stay mounted behind
+   * `load_tools` and `call_tool`, so its tool list never changes.
    * Undefined loads every group, as before.
    */
   toolGroups?: readonly ToolGroupName[];
@@ -237,7 +246,10 @@ interface Agent {
   batchId?: string;
   system: string;
   messages: Message[];
+  /** The tools the model calls are declared with; this list stays the same for a whole session. */
   tools: readonly HarnessTool[];
+  /** Tools it may run through `call_tool` without them being declared (ADR 0028). */
+  mounted?: readonly HarnessTool[];
   /** Prompt tokens of the last call when they passed the compaction threshold; the next call compacts first. */
   compactFrom?: number;
   /** What its reads returned while still in its context (`RereadGuard`). */
@@ -264,6 +276,14 @@ function textOf(message: AssistantMessage): string {
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("\n")
     .trim();
+}
+
+/** The agent's tool of that name, declared or mounted. */
+function toolOf(agent: Agent, name: string): HarnessTool | undefined {
+  return (
+    agent.tools.find((tool) => tool.definition.name === name) ??
+    agent.mounted?.find((tool) => tool.definition.name === name)
+  );
 }
 
 /** Fields that mark an event as caused by a helper agent. */
@@ -327,8 +347,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   /** The handover nudge was sent; the agent handed over (ADR 0028). */
   let handoverAsked = false;
   let handedOver = false;
-  /** Loads the group a called tool belongs to when it is not loaded yet; set once the groups exist. */
-  let loadGroupOf: (toolName: string) => void = () => {};
   /** The advisor's failure was reported this turn already. */
   let advisorFailed = false;
   const startedAt = new Date();
@@ -477,7 +495,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       ...(step === undefined ? {} : { step }),
       ...tagOf(agent),
     });
-    const tool = agent.tools.find((candidate) => candidate.definition.name === call.name);
+    const tool = toolOf(agent, call.name);
     const outcome: ToolOutcome =
       refused !== undefined
         ? { ok: false, output: refused }
@@ -682,7 +700,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     if (cut === undefined || cut < 1) return "nothing";
     // Large old tool results go to the archive first; when that frees enough, nothing is summarised.
     if (!requested) {
-      const pruned = pruneToolResults(agent.messages, cut, archive, session.sessionId);
+      const pruned = pruneToolResults(agent.messages, archive, session.sessionId);
       if (pruned !== undefined && tokens - pruned.removedChars / 4 < COMPACT_AT * window * PRUNED_ENOUGH) {
         agent.messages = pruned.messages;
         agent.reads.reset();
@@ -751,7 +769,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const concurrent = (agent: Agent, call: ToolCall, blockers: ReadonlyMap<string, string>): boolean =>
     !blockers.has(call.id) &&
     !Object.hasOwn(SEQUENTIAL_READS, call.name) &&
-    agent.tools.find((tool) => tool.definition.name === call.name)?.tier === "read";
+    toolOf(agent, call.name)?.tier === "read";
 
   /**
    * The turn profile's advisor reads the conversation and the calls about to change something (by the
@@ -764,7 +782,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     const advisor = controls?.profile?.advisor;
     if (advisor === undefined) return blockers;
     const risky = calls.filter((call) => {
-      const tier = agent.tools.find((tool) => tool.definition.name === call.name)?.tier;
+      const tier = toolOf(agent, call.name)?.tier;
       return tier === "write" || tier === "exec";
     });
     if (risky.length === 0) return blockers;
@@ -839,7 +857,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // Partial output is visible to the user in the main conversation, never a completed prerequisite.
       if (!live && message.stopReason === "length")
         throw new Error("The helper hit its output limit before completing the assignment.");
-      const toolCalls = message.content.filter((block): block is ToolCall => block.type === "toolCall");
+      // A call_tool call runs as the mounted tool it names, so every check below sees that tool (ADR 0028).
+      const toolCalls = message.content
+        .filter((block): block is ToolCall => block.type === "toolCall")
+        .map((call) => unwrapCall(call, (name) => toolOf(agent, name) !== undefined));
       const steerable = agent.name === undefined;
       if (toolCalls.length === 0) {
         if (message.stopReason === "length") {
@@ -849,10 +870,6 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         if (steerable && deliverSteering(agent)) continue;
         return text;
       }
-      // A call to a tool of a group not loaded yet loads that group first, as load_tools would.
-      if (agent.name === undefined)
-        for (const call of toolCalls)
-          if (!agent.tools.some((tool) => tool.definition.name === call.name)) loadGroupOf(call.name);
       const blockers = await consultAdvisor(agent, toolCalls);
       if (halted()) return undefined;
       for (let index = 0; index < toolCalls.length; ) {
@@ -944,7 +961,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const allowed = (tools: readonly HarnessTool[]): readonly HarnessTool[] => {
     const names = controls?.profile?.tools;
     if (names === undefined) return tools;
-    const always = (name: string): boolean => name === "ask" || name === LOAD_TOOLS;
+    const always = (name: string): boolean => name === "ask" || name === LOAD_TOOLS || name === CALL_TOOL;
     return tools.filter((tool) => always(tool.definition.name) || names.includes(tool.definition.name));
   };
 
@@ -1084,14 +1101,19 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
             ]
           : []),
       ];
-  /** The groups loaded: all without `toolGroups`; else those it names, those the history used, and loaded ones. */
-  const loaded = new Set<ToolGroupName>(
+  /**
+   * The groups declared for the whole session: all without `toolGroups`; else those it names and those the
+   * history called by name. The others stay mounted (`load_tools`, `call_tool`), so the tool list and the
+   * system prompt never change mid-session and the prompt cache holds (ADR 0028).
+   */
+  const declared = new Set<ToolGroupName>(
     session.toolGroups === undefined
       ? groups.map(({ name }) => name)
       : [...session.toolGroups, ...groupsUsed(session.history ?? [], groups)],
   );
-  const onDemand = groups.some(({ name }) => !loaded.has(name));
-  /** Every core tool of the main agent; loaded groups join them (`mainTools`), a profile may narrow them. */
+  const mountedGroups = groups.filter(({ name }) => !declared.has(name));
+  const onDemand = mountedGroups.length > 0;
+  /** Every core tool of the main agent; declared groups join them (`mainTools`), a profile may narrow them. */
   const coreTools: readonly HarnessTool[] = consulting
     ? // An answering session gets read/search tools only: never a consult tool, so it cannot ask in turn.
       TOOLS.filter((tool) => CONSULT_TOOLS.includes(tool.definition.name))
@@ -1128,42 +1150,31 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           rewindReport = report;
         }),
         ...(session.memory ? [memoryTool(session.memory)] : []),
-        ...(onDemand ? [loadToolsTool(groups, (name) => loadGroup(name))] : []),
+        ...(onDemand ? [loadToolsTool(mountedGroups), callToolTool(mountedGroups)] : []),
       ];
-  /** Adds a group for the rest of the session; false when it was loaded already. */
-  function loadGroup(name: ToolGroupName): boolean {
-    if (loaded.has(name)) return false;
-    loaded.add(name);
-    if (lastTurn !== undefined) applyTools(...lastTurn);
-    return true;
-  }
-  loadGroupOf = (toolName) => {
-    const owner = groups.find((entry) => entry.tools.some((tool) => tool.definition.name === toolName));
-    if (owner !== undefined) loadGroup(owner.name);
-  };
-  const mainTools = (): readonly HarnessTool[] => [
+  const mainTools: readonly HarnessTool[] = [
     ...coreTools,
-    ...groups.flatMap((entry) => (loaded.has(entry.name) ? entry.tools : [])),
+    ...groups.flatMap((entry) => (declared.has(entry.name) ? entry.tools : [])),
   ];
+  const mountedTools: readonly HarnessTool[] = mountedGroups.flatMap((entry) => entry.tools);
   const main: Agent = {
     reads: new RereadGuard(),
     system: "",
     messages: [...(session.history ?? [])],
-    tools: mainTools(),
+    tools: mainTools,
+    mounted: mountedTools,
   };
-  /** The turn's prompt context and profile, so a group loaded mid-turn rebuilds tools and prompt alike. */
-  let lastTurn: [PromptContext, AgentProfile | undefined] | undefined;
 
-  /** The main agent's tools and system prompt for its loaded groups and the turn's profile. */
+  /** The main agent's tools and system prompt for its declared groups and the turn's profile. */
   const applyTools = (context: PromptContext, profile: AgentProfile | undefined): void => {
-    lastTurn = [context, profile];
-    main.tools = allowed(mainTools());
+    main.tools = allowed(mainTools);
+    main.mounted = allowed(mountedTools);
     const tools = main.tools.map((tool) => tool.definition.name);
     main.system = [
       consulting
         ? consultPrompt(cwd, startedAt, context)
         : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
-      ...groups.flatMap((entry) => (loaded.has(entry.name) ? entry.rules : [])),
+      ...groups.flatMap((entry) => (declared.has(entry.name) ? entry.rules : [])),
       ...(session.context ? ["", session.context] : []),
       ...profileSection(profile),
     ].join("\n");

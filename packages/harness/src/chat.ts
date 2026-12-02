@@ -53,7 +53,7 @@ export interface ChatStart {
   cad?: CadAccess;
   /** Web pages in the preview pane beside the chat (ADR 0026), for the ui_* tools; owner only. */
   ui?: UiAccess;
-  /** Tool groups loaded from the start; the others wait for `load_tools` (ADR 0028). All when not given. */
+  /** Tool groups declared from the start; the others stay mounted behind `load_tools` (ADR 0028). All when not given. */
   toolGroups?: readonly ToolGroupName[];
   /** Where shortened parts of the conversation are kept word for word (ADR 0028); in memory when not given. */
   archive?: ContextArchive;

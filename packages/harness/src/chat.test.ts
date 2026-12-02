@@ -671,35 +671,53 @@ test("a profile sets the turn's tools, instructions and model for that turn only
   expect(second?.context.systemPrompt).not.toContain("Agent profile");
 });
 
-test("tool groups wait for load_tools, which adds their schemas and rules for the rest of the chat", async () => {
+test("mounted tool groups run through call_tool while the tool list and system prompt stay the same", async () => {
   const jira: JiraAccess = {
     linkedKey: () => undefined,
     inScope: () => true,
     issue: async () => {
-      throw new Error("not used");
+      throw new Error("Jira is offline.");
     },
     comment: async () => "",
   };
   const first = openChat(
-    [scriptedAnswer(toolCallBlock("load_tools", { group: "jira" }, { id: "l1" })), scriptedAnswer("Loaded.")],
+    [
+      scriptedAnswer(toolCallBlock("load_tools", { group: "jira" }, { id: "l1" })),
+      scriptedAnswer(
+        toolCallBlock("call_tool", { tool: "jira_issue", arguments: { key: "ABC-1" } }, { id: "c1" }),
+      ),
+      scriptedAnswer("Done."),
+    ],
     [],
     { jira, toolGroups: [] },
   );
   first.handle.send("Look at my issues");
   await first.store.idle(2);
-  const [before, after] = first.requests;
+  const [before, , last] = first.requests;
   const names = (request: typeof before) => request?.context.tools?.map((tool) => tool.name) ?? [];
-  expect(names(before)).toContain("load_tools");
+  expect(names(before)).toEqual(expect.arrayContaining(["load_tools", "call_tool"]));
   expect(names(before)).not.toContain("jira_issue");
-  expect(before?.context.tools?.find((tool) => tool.name === "load_tools")?.description).toContain(
-    "jira_issue",
+  // The prefix the provider caches never changes: same tools, same system prompt.
+  expect(last?.context.tools).toEqual(before?.context.tools);
+  expect(last?.context.systemPrompt).toBe(before?.context.systemPrompt as string);
+  // load_tools brought the rules and schemas as a result; call_tool ran the tool it named.
+  const results = (last?.context.messages ?? []).filter((message) => message.role === "toolResult");
+  const text = (index: number) => {
+    const block = results[index]?.content[0];
+    return block?.type === "text" ? block.text : "";
+  };
+  expect(text(0)).toContain("jira_comment posts a comment");
+  expect(text(0)).toContain('"key"');
+  expect(results[1]?.toolName).toBe("jira_issue");
+  expect(text(1)).toContain("Jira is offline.");
+  expect(first.store.events.some((event) => event.kind === "tool_call" && event.name === "jira_issue")).toBe(
+    true,
   );
-  expect(names(after)).toContain("jira_issue");
   await first.handle.stop();
 
-  // A restored chat that used the group has it from its first call.
+  // A restored chat keeps its tools mounted: its history called them through call_tool.
   const second = openChat([scriptedAnswer("Still here.")], first.store.history, { jira, toolGroups: [] });
   second.handle.send("Again");
   await second.store.idle(2);
-  expect(names(second.requests[0])).toContain("jira_comment");
+  expect(second.requests[0]?.context.tools).toEqual(before?.context.tools);
 });
