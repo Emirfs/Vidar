@@ -3,20 +3,30 @@
 Everything sits in the device pane: what the bot is doing, its goal and plan, its chat, and what the board
 last said. You do not need the separate chat pane to follow or correct it.
 
-## 1. The bot's bar
+## 1. The bot's line
 
-`AgentBar` in `apps/desktop/src/DevicePane.tsx` sits above every tab of the pane's side:
+`AgentNow` in `apps/desktop/src/DevicePane.tsx` is one line above the tabs, beside the device's face:
 
 - **State.** `AgentStateBadge` reads `device.agent.state`: listening, thinking, acting, waiting for you,
-  paused, slowed or offline. When the bot called `bot_goal` with `op: "wait"`, `agent.waitUntil` says when
-  its next goal step is due ("next goal step at 00:06").
-- **Goal.** One line, cut with an ellipsis. **Change** opens a field with the goal in it; Enter sends
-  `device_agent_set` with the new `goal`, which wakes the bot on it. **Clear** sends `goal: null`.
+  paused, slowed or offline.
+- **What it does now.** `useActivity` picks one thing, newest first: the text the bot is writing or its
+  thinking (live, from the store's `streams`), the tool call it waits on, else the last tool it ran (red
+  when it failed) or the last thing it said, with how long ago. While it happens a sheen of the device's
+  colour runs under it. A click opens the **Steps** tab. With nothing done yet and a wait set by
+  `bot_goal` (`op: "wait"`), it says when the next goal step is due.
+- **Plan meter.** One small cell per step of its `todo` plan, filled when done, breathing on the step in
+  progress, and how many are done. Its tooltip names the current step; a click opens the plan.
+- **Stop** shows while the bot's chat is busy and sends `chat_stop`: the turn ends, its queue is emptied.
+  The goal stays; the next wake goes on.
 - **Pause / Resume** sends `device_agent_set` with `paused`. A bot that is off shows **Turn on** instead.
-- **Stop the turn** shows while the bot's chat is busy and sends `chat_stop`: the turn ends, its queue is
-  emptied, and the chat says "Stopped.". The goal stays; the next wake goes on.
-- **Plan.** The `Plan` card from `RunView.tsx`, the same one the chat pane pins above its thread, with
-  **Edit** (next section).
+- **▾** opens the goal and the plan under the line.
+
+**Goal.** With a goal set, one line under the bot's line, cut with an ellipsis. Opened (▾), **Change** or
+**Set a goal** gives a field; Enter sends `device_agent_set` with the new `goal`, which wakes the bot on
+it. **Clear** sends `goal: null`. Opened, the `Plan` card from `RunView.tsx` shows the steps, with **Edit**.
+
+The opened part is one column no wider than the pane: a long step name ends in an ellipsis instead of
+pushing the buttons out. Under 580 px what the bot does takes its own line under the buttons.
 
 ## 2. Editing the plan
 
@@ -44,7 +54,7 @@ and the wake brings it back to the model in a notice.
 ## 3. The chat in the pane
 
 The **Chat** tab is `ChatPane` from `Conversations.tsx`, the same thread and composer as a chat pane, with
-`showPlan={false}` because the bar already shows the plan. Your message goes to the bot like any chat
+`showPlan={false}` because the bot's line already shows the plan. Your message goes to the bot like any chat
 message (`chat_send`). While the bot works, Enter steers its running turn and Alt+Enter queues a
 follow-up. The thread's tool calls and wake cards fold to one line, as everywhere.
 
@@ -67,3 +77,18 @@ The **Status** tab (`DeviceStatus`):
 
 The **Memory** tab shows the bot's notes: `MEMORY.md`, the notebook (`device_notes_read`) and today's
 journal.
+
+## 5. The model you pick sticks
+
+A device bot keeps a model and an account of its own, and every wake goes out with them. When you pick
+another model in the pane's composer and send, `chat_send` calls `BotManager.followChatModel`
+(`apps/service/src/bots.ts`): the bot of that chat takes the model and account, so its next wake does
+not switch the chat back to the old one.
+
+## 6. The bot knows which board it is
+
+A wake that starts from the device's home opens with `DeviceAgents.identity`
+(`apps/service/src/device-agents.ts`): its name and aliases, its board kind, its site, the system it
+drives, when it was installed, its USB port and the owner's notes from its identity card (Devices ›
+Details, `box_profile_set`). Then come its memory, journal and recent events. Fill in the identity card
+and the bot reads it on every such wake.

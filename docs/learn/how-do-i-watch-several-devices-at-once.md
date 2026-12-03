@@ -18,39 +18,60 @@ The tab and its panes are saved with the layout, so the wall is still there afte
 
 Two devices sit side by side, four make 2×2, nine make 3×3. `Nav.openGrid` adds that tab.
 
-## 2. What a pane shows
+## 2. Telling the boards apart: each device's face
 
-`DevicePane.tsx`:
+`DeviceIdentity.tsx` gives every device a colour and a monogram:
 
-- **The header.** Online or offline, the USB port and whether it is read, a firmware update's progress,
-  and buttons for Chat, Read status, Reset (through USB) and Folder.
-- **Tiles.**
-  - The signal comes with a sparkline of the last six hours. `useTelemetry` takes its points from
-    `device_events_list` (a sample every 15 minutes) and the live heartbeats in `store.tsx`.
-  - Any other number a heartbeat carries gets a tile of its own, so a firmware that starts sending
-    `heap` shows it with no change here.
+- **The colour.** `deviceHue` sorts the devices by when they were added and gives the first ten a hue from
+  a fixed list of ten far-apart hues; past ten the golden angle picks the next. The order never changes
+  while a device lives, so its colour is the same on every screen. CSS turns the hue into `--id` with
+  `oklch(...)`: every hue has the same lightness, so no board looks louder than another.
+- **The monogram.** `monogram` takes the initials of a two-word name, else its first two letters
+  ("Mitsubishi" → "Mi").
+- **`DeviceAvatar`** draws both. It is the pane's tab icon and sits at the top left of the pane. It beats
+  once each time the board says something (an event, a heartbeat, a serial line: `useBeat` keys a small
+  element on the newest one, so it remounts and its animation plays once), a ring breathes while the bot
+  thinks or acts, and it turns grey while the board is offline.
+
+The pane's left stripe, its sparklines, the `usb` column of its wire and the bot's live line wear the same
+colour.
+
+## 3. What a pane shows
+
+`DevicePane.tsx`, top to bottom:
+
+- **The face and two lines beside it.** First the chips: online, the USB port, STM32 silent, the fault code,
+  a firmware update's progress, and a menu (⋯) with Read status, Reset the board, Open its chat in a pane,
+  Open its folder and Copy its id. The device's name is the pane's own title, so it is not repeated. Then
+  the bot's line (see "How do I steer a device's bot from its pane?").
+- **Tiles.** Signal (with a sparkline of the last six hours), STM32, uptime, last heard, then any other
+  number a heartbeat carries, in that order of weight. They stay on one row: a narrow pane drops the last
+  ones instead of adding a second row.
+  - `useTelemetry` takes the points from `device_events_list` (a sample every 15 minutes) and the live
+    heartbeats in `store.tsx`. A firmware that starts sending `heap` gets a tile with no change here.
   - Uptime is carried forward from the last message.
-- **The wire.** One stream, newest at the bottom: the board's MQTT events (heartbeats hidden unless
-  ticked) and the lines on its serial port (`device_serial` frames, plus `device_serial_read` when the
-  pane opens). You can filter it by source or text and pause it. It stops following new lines while you
-  scroll up. The line at the bottom sends either a USB line or an MQTT command, whose reply joins the
-  stream.
-- **The side.** The bot's bar on top (see "How do I steer a device's bot from its pane?"), then tabs:
-  - **Chat:** the device's chat with its bot, to talk to it and step in.
-  - **Steps:** the bot's live thinking and its decision log.
-  - **Status:** the bot's latest word, the ESP and STM32 status read, the firmware update, recent events.
-  - **Memory:** `MEMORY.md`, the notebook and the end of today's journal, re-read whenever the bot takes a step.
-  - **Files:** the home folder by folder (`device_home_list`, `device_home_read`; text and pictures
-    only, never outside the home).
-  - **Protocols.**
-  - **Cameras.**
+- **Faults**, one row each; the hint shows in a roomy pane and is the row's tooltip otherwise.
+- **The wire's newest line** (`WireTicker`) while the wire itself is hidden. It slides in as each line
+  arrives; a click opens the wire.
+- **Tabs:** Chat, Wire (when it is not beside), Steps, Status, Memory, Files, Protocols, Cameras. The tab
+  bar stays one row and scrolls sideways. The open tab is kept per device in the browser.
 
-## 3. Narrow and wide
+**The wire** is one stream, newest at the bottom: the board's MQTT events (heartbeats hidden unless
+ticked) and the lines on its serial port (`device_serial` frames, plus `device_serial_read` when it
+opens). Filter it by source or text, pause it; it stops following while you scroll up. Its last line sends
+a USB line or an MQTT command, whose reply joins the stream.
 
-The pane is a CSS size container (`container-type: inline-size` on `.dp`). Under 820 px the wire and the
-side are stacked; above it they sit side by side. That is why a 2×2 wall on a laptop and a single pane on
-a wide screen both read well. Nothing is measured in script.
+## 4. Big pane, small pane
 
-Under 600 px the whole pane scrolls, so the stacked wire and agent keep a height a chat can be read in.
-The header's **The wire** button hides the wire and gives the bot the whole pane; the choice is kept per
-device in the browser.
+A pane on its own and one of nine in a 3×3 wall have very different room. `usePaneSize` follows the pane's
+size with a `ResizeObserver`, and `tierOf` names it (`data-tier` on `.dp`):
+
+| Tier | When | What changes |
+| --- | --- | --- |
+| roomy | at least 640 × 640 | tiles in full; at 900 px wide the wire stands beside the tabs |
+| glance | narrower or lower | the numbers become one line of label and value; the wire is a tab; the composer keeps one row (the folder, commands and usage hide) |
+| tight | under 420 px high | the tiles go too, and the fault rows (the header's fault chip stays) |
+
+Nothing scrolls the pane as a whole: the header lines take what they need and the open tab gets the rest,
+so the chat stays readable in every tier. The header's **The wire** button (roomy panes only) puts the
+wire beside the tabs or back into its tab; the choice is kept per device in the browser.
