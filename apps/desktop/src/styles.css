@@ -15087,3 +15087,385 @@ select option {
   padding: 4px 10px;
   font-size: var(--fs-small);
 }
+
+/*
+ * Git client, calmer: the graph has the pane. The refs sit beside it and fold away (a drawer over the
+ * graph in a narrow pane), the selected commit opens below it only when chosen, and each branch carries
+ * the colour of its line in the graph, in its badge and in the sidebar.
+ */
+.git-client {
+  position: relative;
+}
+
+.git-client[data-refs="closed"],
+.git-client[data-narrow] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+  grid-template-areas: "bar" "run" "seq" "out" "err" "main";
+}
+
+.git-client[data-narrow] .git-sidebar {
+  grid-area: main;
+  z-index: 3;
+  justify-self: start;
+  width: min(300px, 86%);
+  max-height: none;
+  border-right: 1px solid var(--border);
+  border-bottom: 0;
+  /* Solid: the glass surface would let the graph show through the drawer. */
+  background: var(--solid);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 0.35);
+}
+
+.git-scrim {
+  grid-area: main;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  background: rgb(0 0 0 / 0.35);
+  cursor: default;
+}
+
+.git-toolbar {
+  gap: 6px 8px;
+  padding: 6px 10px;
+}
+
+.git-title {
+  flex: none;
+  max-width: 45%;
+}
+
+.git-title .chip-picker {
+  max-width: 100%;
+}
+
+.git-head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-refs-toggle {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.git-refs-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+.git-refs-toggle:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.git-refs-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--clay) 16%, var(--surface));
+  color: color-mix(in srgb, var(--clay) 75%, var(--text));
+}
+
+.git-modes {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  min-inline-size: auto;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--raised);
+}
+
+.git-modes button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12.5px * var(--text-scale));
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.git-modes button:hover {
+  color: var(--text);
+}
+
+.git-modes button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+}
+
+.git-modes-count {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+  font-size: calc(11px * var(--text-scale));
+  line-height: 16px;
+}
+
+.git-toolbar-actions {
+  gap: 2px;
+}
+
+.git-tool {
+  flex-direction: row;
+  gap: 6px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  font-size: calc(12px * var(--text-scale));
+}
+
+.git-tool svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Below this width the tools are icons; their names stay for screen readers and as tooltips. */
+@container pane (max-width: 1000px) {
+  .git-tool span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container pane (max-width: 560px) {
+  .git-head {
+    display: none;
+  }
+
+  .git-modes button {
+    padding: 0 8px;
+  }
+}
+
+.git-graph {
+  flex: 1 1 auto;
+  border-bottom: 0;
+}
+
+.git-graph-hint {
+  margin: 0;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-small);
+}
+
+.git-detail {
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-height: 140px;
+  border-top: 1px solid var(--border);
+}
+
+.git-detail > .git-commit {
+  min-height: 0;
+}
+
+.git-detail-bar {
+  position: relative;
+  flex: none;
+  height: 20px;
+}
+
+.git-detail-grip {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.git-detail-grip::before {
+  content: "";
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--muted);
+  opacity: 0.35;
+}
+
+.git-detail-grip:hover::before {
+  opacity: 0.7;
+}
+
+.git-detail-close {
+  position: absolute;
+  top: 1px;
+  right: 8px;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.git-detail-close svg {
+  width: 12px;
+  height: 12px;
+}
+
+.git-detail-close:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+/* Sidebar: a lane-coloured dot per branch, the current one marked, folders for `feature/…` names. */
+.git-lane-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lane);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lane) 22%, transparent);
+}
+
+.git-sidebar .git-ref-open {
+  gap: 7px;
+  padding: 4px 6px 4px 18px;
+}
+
+.git-ref[aria-current="true"] .git-ref-name {
+  font-weight: 600;
+}
+
+.git-here {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #22a06b 22%, transparent);
+  color: var(--text);
+  font-size: calc(10.5px * var(--text-scale));
+  line-height: 16px;
+}
+
+.git-track {
+  flex: none;
+  font-size: calc(11px * var(--text-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.git-here + .git-track,
+.git-ref-name + .git-track {
+  margin-left: auto;
+}
+
+.git-track + .git-track {
+  margin-left: 4px;
+}
+
+.git-track[data-dir="ahead"] {
+  color: #22a06b;
+}
+
+.git-track[data-dir="behind"] {
+  color: #3b82f6;
+}
+
+.git-track[data-gone] {
+  color: var(--negative);
+}
+
+.git-sidebar .git-folder > summary {
+  padding: 4px 6px 4px 18px;
+  color: var(--text);
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.git-folder-count {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: calc(11px * var(--text-scale));
+}
+
+.git-sidebar .git-folder .git-ref-open {
+  padding-left: 32px;
+}
+
+/* Graph badges: a local branch in its lane's colour; its remote, when level, inside the same badge. */
+.git-badge[data-kind="branch"],
+.git-badge[data-kind="head"] {
+  --lane: #3b82f6;
+  border-color: color-mix(in srgb, var(--lane) 55%, transparent);
+  background: color-mix(in srgb, var(--lane) 18%, transparent);
+  color: var(--text);
+}
+
+.git-badge[data-kind="head"] {
+  background: color-mix(in srgb, var(--lane) 34%, transparent);
+  font-weight: 600;
+}
+
+.git-badge[data-kind="remote"] {
+  border-color: var(--border);
+  background: none;
+  color: var(--muted);
+}
+
+.git-badge-remote {
+  margin-left: 2px;
+  padding-left: 6px;
+  border-left: 1px solid color-mix(in srgb, var(--lane, var(--muted)) 45%, transparent);
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.git-date {
+  width: 104px;
+  text-align: right;
+}
+
+.git-client[data-narrow] .git-author {
+  display: inline-flex;
+  width: auto;
+}
+
+.git-client[data-narrow] .git-author-name {
+  display: none;
+}
+
+/* The subject comes first: below this width the author is their avatar and the short hash goes. */
+@container pane (max-width: 1100px) {
+  .git-author {
+    width: auto;
+  }
+
+  .git-author-name,
+  .git-sha {
+    display: none;
+  }
+}

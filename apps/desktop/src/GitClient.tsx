@@ -7,12 +7,31 @@ import type {
   GitReply,
   GitSequence,
 } from "@vidar/protocol";
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type MouseEvent,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { GitChanges } from "./GitChanges.tsx";
 import { GitCommitView } from "./GitCommit.tsx";
-import { GitGraph, type RefBadge } from "./GitGraph.tsx";
+import { colorOf, GitGraph, type RefBadge } from "./GitGraph.tsx";
+import { graphRows } from "./GitLanes.ts";
 import { msg, t } from "./i18n.tsx";
-import { BranchIcon, FetchIcon, PullIcon, PushIcon, StashIcon, SyncIcon } from "./icons.tsx";
+import {
+  BranchIcon,
+  CloseIcon,
+  FetchIcon,
+  PullIcon,
+  PushIcon,
+  SidebarIcon,
+  StashIcon,
+  SyncIcon,
+} from "./icons.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { RepositorySwitcher } from "./repositories.tsx";
 import { useStore } from "./store.tsx";
@@ -50,6 +69,44 @@ export interface GitApi {
   /** Runs inspector changes (stage, unstage, hunks, resolve, commit) one after another through `project_git`. */
   change: (label: string, changes: RepositoryChange[]) => Promise<boolean>;
   ask: (ask: Ask) => void;
+}
+
+/** Below this pane width the refs open as a drawer over the graph instead of beside it. */
+const NARROW = 760;
+const REFS_KEY = "vidar.git.refs";
+const DETAIL_KEY = "vidar.git.detailShare";
+
+const readLocal = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const writeLocal = (key: string, value: string) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+};
+
+/** Branches grouped by their first folder (`feature/login` under `feature`), as Fork lists them. */
+function branchFolders<T extends { name: string }>(
+  branches: readonly T[],
+): { folder?: string; branches: T[] }[] {
+  const loose: T[] = [];
+  const folders = new Map<string, T[]>();
+  for (const branch of branches) {
+    const slash = branch.name.indexOf("/");
+    if (slash < 0) loose.push(branch);
+    else {
+      const folder = branch.name.slice(0, slash);
+      folders.set(folder, [...(folders.get(folder) ?? []), branch]);
+    }
+  }
+  return [
+    ...(loose.length > 0 ? [{ branches: loose }] : []),
+    ...[...folders].map(([folder, list]) => ({ folder, branches: list })),
+  ];
 }
 
 const SEQUENCE_LABEL: Record<GitSequence, string> = {
@@ -292,10 +349,24 @@ export function GitClient({ projectId }: { projectId: string }) {
     if (!overview) return map;
     if (!overview.head.branch && overview.head.commit)
       add(overview.head.commit, { name: "HEAD", kind: "head" });
-    for (const branch of overview.branches)
-      add(branch.commit, { name: branch.name, kind: branch.current ? "head" : "branch" });
+    // A remote branch level with the local branch that tracks it is folded into that branch's badge.
+    const folded = new Set<string>();
+    const remoteCommit = new Map(
+      overview.remotes.flatMap((remote) => remote.branches.map((branch) => [branch.name, branch.commit])),
+    );
+    for (const branch of overview.branches) {
+      const level = branch.upstream !== undefined && remoteCommit.get(branch.upstream) === branch.commit;
+      if (level && branch.upstream) folded.add(branch.upstream);
+      const remote = level ? branch.upstream?.split("/")[0] : undefined;
+      add(branch.commit, {
+        name: branch.name,
+        kind: branch.current ? "head" : "branch",
+        ...(remote ? { synced: remote } : {}),
+      });
+    }
     for (const remote of overview.remotes)
-      for (const branch of remote.branches) add(branch.commit, { name: branch.name, kind: "remote" });
+      for (const branch of remote.branches)
+        if (!folded.has(branch.name)) add(branch.commit, { name: branch.name, kind: "remote" });
     for (const tag of overview.tags) add(tag.commit, { name: tag.name, kind: "tag" });
     return map;
   }, [overview]);
@@ -304,6 +375,62 @@ export function GitClient({ projectId }: { projectId: string }) {
   const remoteNames = overview?.remotes.map((remote) => remote.name) ?? [];
   const busy = running !== undefined;
   const target = current?.name ?? "HEAD";
+
+  // ── Lanes: computed here so the sidebar's branches show the colour of their line in the graph ──
+  const rows = useMemo(() => (path ? [] : graphRows(commits)), [commits, path]);
+  const laneColor = useMemo(() => {
+    const map = new Map<string, string>();
+    commits.forEach((commit, index) => {
+      const row = rows[index];
+      if (row) map.set(commit.id, colorOf(row.color) ?? "");
+    });
+    return map;
+  }, [commits, rows]);
+
+  // ── Layout: the graph has the pane; refs and the selected commit come and go ──
+  const paneRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const element = paneRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setNarrow(element.clientWidth < NARROW));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const [refsWide, setRefsWide] = useState(() => readLocal(REFS_KEY) !== "closed");
+  const [refsDrawer, setRefsDrawer] = useState(false);
+  const refsOpen = narrow ? refsDrawer : refsWide;
+  const toggleRefs = () => {
+    if (narrow) setRefsDrawer((open) => !open);
+    else
+      setRefsWide((open) => {
+        writeLocal(REFS_KEY, open ? "closed" : "open");
+        return !open;
+      });
+  };
+  const [detailShare, setDetailShare] = useState(() => {
+    const stored = Number(readLocal(DETAIL_KEY));
+    return stored > 0.15 && stored < 0.85 ? stored : 0.5;
+  });
+  const resize = (event: PointerEvent<HTMLElement>) => {
+    const main = mainRef.current;
+    if (!main) return;
+    event.preventDefault();
+    const box = main.getBoundingClientRect();
+    let share = detailShare;
+    const move = (next: globalThis.PointerEvent) => {
+      share = Math.min(0.85, Math.max(0.15, (box.bottom - next.clientY) / box.height));
+      setDetailShare(share);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      writeLocal(DETAIL_KEY, String(share));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
 
   // ── Dialogs for actions that need a name, a choice or a confirmation ──
   const newBranch = (from: string, label: string) =>
@@ -451,6 +578,7 @@ export function GitClient({ projectId }: { projectId: string }) {
   const show = (commit: string) => {
     setMode({ kind: "graph" });
     setSelected(commit);
+    setRefsDrawer(false);
   };
 
   const branchMenu = (branch: GitOverview["branches"][number]): MenuEntry[] => [
@@ -679,12 +807,31 @@ export function GitClient({ projectId }: { projectId: string }) {
 
   if (!project) return <p className="muted git-detail-note">{t("This project no longer exists.")}</p>;
   return (
-    <div className="git-pane">
-      <div className="git-client">
+    <div className="git-pane" ref={paneRef}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: Escape closes the drawer or the commit; both have buttons too. */}
+      <div
+        className="git-client"
+        data-refs={refsOpen ? "open" : "closed"}
+        data-narrow={narrow || undefined}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || dialog) return;
+          if (refsDrawer && narrow) setRefsDrawer(false);
+          else if (selected) setSelected(undefined);
+          else return;
+          event.stopPropagation();
+        }}
+      >
         <header className="git-toolbar">
-          <span className="git-repo-icon" aria-hidden="true">
-            <BranchIcon />
-          </span>
+          <button
+            type="button"
+            className="git-refs-toggle"
+            aria-pressed={refsOpen}
+            aria-label={refsOpen ? t("Hide branches") : t("Show branches")}
+            title={refsOpen ? t("Hide branches") : t("Show branches")}
+            onClick={toggleRefs}
+          >
+            <SidebarIcon />
+          </button>
           <span className="git-title">
             <RepositorySwitcher projectId={project.id} name={project.name} />
           </span>
@@ -698,11 +845,29 @@ export function GitClient({ projectId }: { projectId: string }) {
               (current.ahead > 0 || current.behind > 0) &&
               ` · ↑${current.ahead} ↓${current.behind}`}
           </span>
+          <fieldset className="git-modes" aria-label={t("View")}>
+            <button
+              type="button"
+              aria-pressed={mode.kind === "graph"}
+              onClick={() => setMode({ kind: "graph" })}
+            >
+              {t("History")}
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode.kind === "changes"}
+              onClick={() => setMode({ kind: "changes" })}
+            >
+              {t("Local changes")}
+              {changesCount > 0 && <span className="git-modes-count">{changesCount}</span>}
+            </button>
+          </fieldset>
           <span className="git-toolbar-actions">
             <button
               type="button"
               className="git-tool"
               disabled={busy}
+              title={t("Fetch")}
               onClick={() => void act(t("Fetch"), { action: "fetch" })}
             >
               <FetchIcon />
@@ -733,7 +898,13 @@ export function GitClient({ projectId }: { projectId: string }) {
               <PullIcon />
               <span>{t("Pull")}</span>
             </button>
-            <button type="button" className="git-tool" disabled={busy || !current} onClick={() => push()}>
+            <button
+              type="button"
+              className="git-tool"
+              disabled={busy || !current}
+              title={t("Push")}
+              onClick={() => push()}
+            >
               <PushIcon />
               <span>{t("Push")}</span>
             </button>
@@ -741,18 +912,26 @@ export function GitClient({ projectId }: { projectId: string }) {
               type="button"
               className="git-tool"
               disabled={busy || !overview?.head.commit}
+              title={t("Branch")}
               onClick={() => overview?.head.commit && newBranch(overview.head.commit, target)}
             >
               <BranchIcon />
               <span>{t("Branch")}</span>
             </button>
-            <button type="button" className="git-tool" disabled={busy || changesCount === 0} onClick={stash}>
+            <button
+              type="button"
+              className="git-tool"
+              disabled={busy || changesCount === 0}
+              title={t("Stash")}
+              onClick={stash}
+            >
               <StashIcon />
               <span>{t("Stash")}</span>
             </button>
             <button
               type="button"
               className="git-tool"
+              title={t("Refresh")}
               onClick={() => {
                 void refresh();
                 setGeneration((count) => count + 1);
@@ -847,123 +1026,173 @@ export function GitClient({ projectId }: { projectId: string }) {
           </p>
         )}
 
-        <nav className="git-sidebar" aria-label={t("Repository")}>
-          <ul className="git-refs">
-            <li className="git-ref" aria-current={mode.kind === "changes" || undefined}>
-              <button type="button" className="git-ref-open" onClick={() => setMode({ kind: "changes" })}>
-                {t("Local changes")} {changesCount > 0 && <span className="pill">{changesCount}</span>}
-              </button>
-            </li>
-            <li className="git-ref" aria-current={(mode.kind === "graph" && !mode.path) || undefined}>
-              <button type="button" className="git-ref-open" onClick={() => setMode({ kind: "graph" })}>
-                {t("All commits")}
-              </button>
-            </li>
-          </ul>
-          <details open>
-            <summary>{t("Branches ({count})", { count: overview?.branches.length ?? 0 })}</summary>
-            <ul className="git-refs">
-              {overview?.branches.map((branch) =>
-                row(
-                  `b:${branch.name}`,
-                  <>
-                    <span className="git-ref-name">
-                      {branch.current && (
-                        <span className="git-current" aria-hidden="true">
-                          ●
-                        </span>
-                      )}
-                      {branch.name}
-                    </span>
-                    {(branch.ahead > 0 || branch.behind > 0 || branch.gone) && (
-                      <small className="git-track">
-                        {branch.gone ? t("upstream gone") : `↑${branch.ahead} ↓${branch.behind}`}
-                      </small>
+        {refsOpen && narrow && (
+          <button
+            type="button"
+            className="git-scrim"
+            aria-label={t("Hide branches")}
+            onClick={() => setRefsDrawer(false)}
+          />
+        )}
+        {refsOpen && (
+          <nav className="git-sidebar" aria-label={t("Repository")}>
+            <details open>
+              <summary>{t("Branches ({count})", { count: overview?.branches.length ?? 0 })}</summary>
+              {branchFolders(overview?.branches ?? []).map(({ folder, branches }) => {
+                const list = (
+                  <ul className="git-refs">
+                    {branches.map((branch) =>
+                      row(
+                        `b:${branch.name}`,
+                        <>
+                          <span
+                            className="git-lane-dot"
+                            aria-hidden="true"
+                            style={
+                              { "--lane": laneColor.get(branch.commit) ?? "var(--muted)" } as CSSProperties
+                            }
+                          />
+                          <span
+                            className="git-ref-name"
+                            title={
+                              branch.upstream
+                                ? t("{branch} tracks {upstream}", {
+                                    branch: branch.name,
+                                    upstream: branch.upstream,
+                                  })
+                                : branch.name
+                            }
+                          >
+                            {folder ? branch.name.slice(folder.length + 1) : branch.name}
+                          </span>
+                          {branch.current && <span className="git-here">{t("current")}</span>}
+                          {branch.gone ? (
+                            <small className="git-track" data-gone>
+                              {t("upstream gone")}
+                            </small>
+                          ) : (
+                            <>
+                              {branch.ahead > 0 && (
+                                <small
+                                  className="git-track"
+                                  data-dir="ahead"
+                                  title={t("{count} commits to push", { count: branch.ahead })}
+                                >
+                                  ↑{branch.ahead}
+                                </small>
+                              )}
+                              {branch.behind > 0 && (
+                                <small
+                                  className="git-track"
+                                  data-dir="behind"
+                                  title={t("{count} commits to pull", { count: branch.behind })}
+                                >
+                                  ↓{branch.behind}
+                                </small>
+                              )}
+                            </>
+                          )}
+                        </>,
+                        branchMenu(branch),
+                        () => show(branch.commit),
+                        branch.current,
+                      ),
                     )}
-                  </>,
-                  branchMenu(branch),
-                  () => show(branch.commit),
-                  branch.current,
-                ),
-              )}
-            </ul>
-          </details>
-          <details open>
-            <summary>{t("Remotes ({count})", { count: overview?.remotes.length ?? 0 })}</summary>
-            {overview?.remotes.map((remote) => (
-              <details key={remote.name} className="git-remote">
-                {/* biome-ignore lint/a11y/noStaticElementInteractions: right-click is a shortcut; the toolbar's Fetch fetches every remote. */}
-                <summary
-                  onContextMenu={menu.onContextMenu([
-                    {
-                      label: t("Fetch {name}", { name: remote.name }),
-                      run: () => void act(t("Fetch"), { action: "fetch", remote: remote.name }),
-                    },
-                  ])}
-                >
-                  {remote.name} ({remote.branches.length})
-                </summary>
-                <ul className="git-refs">
-                  {remote.branches.map((branch) =>
-                    row(
-                      `r:${branch.name}`,
-                      <span className="git-ref-name">{branch.name.slice(remote.name.length + 1)}</span>,
-                      remoteBranchMenu(remote.name, branch),
-                      () => show(branch.commit),
-                    ),
-                  )}
-                </ul>
-              </details>
-            ))}
-          </details>
-          <details>
-            <summary>{t("Tags ({count})", { count: overview?.tags.length ?? 0 })}</summary>
-            <ul className="git-refs">
-              {overview?.tags.map((tag) =>
-                row(`t:${tag.name}`, <span className="git-ref-name">{tag.name}</span>, tagMenu(tag), () =>
-                  show(tag.commit),
-                ),
-              )}
-            </ul>
-          </details>
-          <details open={(overview?.stashes.length ?? 0) > 0}>
-            <summary>{t("Stashes ({count})", { count: overview?.stashes.length ?? 0 })}</summary>
-            <ul className="git-refs">
-              {overview?.stashes.map((entry) =>
-                row(
-                  `s:${entry.index}`,
-                  <span className="git-ref-name" title={entry.message}>
-                    {entry.message}
-                  </span>,
-                  stashMenu(entry),
-                  () => show(entry.commit),
-                ),
-              )}
-            </ul>
-          </details>
-          <details>
-            <summary>{t("Worktrees ({count})", { count: overview?.worktrees.length ?? 0 })}</summary>
-            <ul className="git-refs">
-              {overview?.worktrees.map((worktree) => (
-                <li
-                  key={worktree.path}
-                  className="git-ref git-worktree"
-                  aria-current={worktree.current || undefined}
-                >
-                  <span className="git-ref-name" title={worktree.path}>
-                    {worktree.branch ??
-                      (worktree.commit
-                        ? t("detached {commit}", { commit: worktree.commit.slice(0, 8) })
-                        : t("bare"))}
-                  </span>
-                  <small className="muted mono">{worktree.path}</small>
-                </li>
+                  </ul>
+                );
+                if (!folder) return <div key="">{list}</div>;
+                const holdsCurrent = branches.some((branch) => branch.current);
+                return (
+                  <details
+                    key={folder}
+                    className="git-folder"
+                    open={holdsCurrent || (overview?.branches.length ?? 0) <= 12}
+                  >
+                    <summary>
+                      {folder} <span className="git-folder-count">{branches.length}</span>
+                    </summary>
+                    {list}
+                  </details>
+                );
+              })}
+            </details>
+            <details open>
+              <summary>{t("Remotes ({count})", { count: overview?.remotes.length ?? 0 })}</summary>
+              {overview?.remotes.map((remote) => (
+                <details key={remote.name} className="git-remote">
+                  {/* biome-ignore lint/a11y/noStaticElementInteractions: right-click is a shortcut; the toolbar's Fetch fetches every remote. */}
+                  <summary
+                    onContextMenu={menu.onContextMenu([
+                      {
+                        label: t("Fetch {name}", { name: remote.name }),
+                        run: () => void act(t("Fetch"), { action: "fetch", remote: remote.name }),
+                      },
+                    ])}
+                  >
+                    {remote.name} ({remote.branches.length})
+                  </summary>
+                  <ul className="git-refs">
+                    {remote.branches.map((branch) =>
+                      row(
+                        `r:${branch.name}`,
+                        <span className="git-ref-name">{branch.name.slice(remote.name.length + 1)}</span>,
+                        remoteBranchMenu(remote.name, branch),
+                        () => show(branch.commit),
+                      ),
+                    )}
+                  </ul>
+                </details>
               ))}
-            </ul>
-          </details>
-        </nav>
+            </details>
+            <details>
+              <summary>{t("Tags ({count})", { count: overview?.tags.length ?? 0 })}</summary>
+              <ul className="git-refs">
+                {overview?.tags.map((tag) =>
+                  row(`t:${tag.name}`, <span className="git-ref-name">{tag.name}</span>, tagMenu(tag), () =>
+                    show(tag.commit),
+                  ),
+                )}
+              </ul>
+            </details>
+            <details open={(overview?.stashes.length ?? 0) > 0}>
+              <summary>{t("Stashes ({count})", { count: overview?.stashes.length ?? 0 })}</summary>
+              <ul className="git-refs">
+                {overview?.stashes.map((entry) =>
+                  row(
+                    `s:${entry.index}`,
+                    <span className="git-ref-name" title={entry.message}>
+                      {entry.message}
+                    </span>,
+                    stashMenu(entry),
+                    () => show(entry.commit),
+                  ),
+                )}
+              </ul>
+            </details>
+            <details>
+              <summary>{t("Worktrees ({count})", { count: overview?.worktrees.length ?? 0 })}</summary>
+              <ul className="git-refs">
+                {overview?.worktrees.map((worktree) => (
+                  <li
+                    key={worktree.path}
+                    className="git-ref git-worktree"
+                    aria-current={worktree.current || undefined}
+                  >
+                    <span className="git-ref-name" title={worktree.path}>
+                      {worktree.branch ??
+                        (worktree.commit
+                          ? t("detached {commit}", { commit: worktree.commit.slice(0, 8) })
+                          : t("bare"))}
+                    </span>
+                    <small className="muted mono">{worktree.path}</small>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </nav>
+        )}
 
-        <main className="git-main">
+        <main className="git-main" ref={mainRef}>
           {mode.kind === "changes" ? (
             <GitChanges api={api} />
           ) : (
@@ -984,7 +1213,7 @@ export function GitClient({ projectId }: { projectId: string }) {
               )}
               <GitGraph
                 commits={commits}
-                lanes={!mode.path}
+                rows={rows}
                 refs={refs}
                 head={overview?.head.commit}
                 selected={selected}
@@ -994,20 +1223,42 @@ export function GitClient({ projectId }: { projectId: string }) {
                 select={(commit) => setSelected(commit.id)}
                 menu={(commit, event) => menu.at({ x: event.clientX, y: event.clientY }, commitMenu(commit))}
               />
-              <section className="git-detail" aria-label={t("Selected commit")}>
-                {selected ? (
+              {selected ? (
+                <section
+                  className="git-detail"
+                  aria-label={t("Selected commit")}
+                  style={{ flexBasis: `${detailShare * 100}%` }}
+                >
+                  <div className="git-detail-bar">
+                    <button
+                      type="button"
+                      className="git-detail-grip"
+                      aria-label={t("Drag to resize")}
+                      title={t("Drag to resize")}
+                      onPointerDown={resize}
+                    />
+                    <button
+                      type="button"
+                      className="git-detail-close"
+                      aria-label={t("Close the commit")}
+                      title={t("Close the commit (Esc)")}
+                      onClick={() => setSelected(undefined)}
+                    >
+                      <CloseIcon />
+                    </button>
+                  </div>
                   <GitCommitView
                     api={api}
                     commit={selected}
                     openCommit={setSelected}
                     fileHistory={(file) => setMode({ kind: "graph", path: file })}
                   />
-                ) : (
-                  <p className="muted git-detail-note">
-                    {t("Select a commit to see its changes. Right-click it for actions.")}
-                  </p>
-                )}
-              </section>
+                </section>
+              ) : (
+                <p className="muted git-graph-hint">
+                  {t("Select a commit to see its changes. Right-click it for actions.")}
+                </p>
+              )}
             </>
           )}
         </main>

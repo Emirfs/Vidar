@@ -1,6 +1,14 @@
 import type { GitCommitRow } from "@vidar/protocol";
-import { type KeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
-import { type GraphRow, graphRows } from "./GitLanes.ts";
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { GraphRow } from "./GitLanes.ts";
 import { locale, t } from "./i18n.tsx";
 
 /** Row height in pixels: rows are positioned by index, so only the visible ones are drawn. */
@@ -12,11 +20,13 @@ const OVERSCAN = 12;
 const AHEAD = 60;
 /** Fork-like lane colours, readable on both themes. */
 const COLORS = ["#3b82f6", "#d97757", "#22a06b", "#a855f7", "#e5a50a", "#0ea5b7", "#e0457b", "#6366f1"];
-const colorOf = (index: number) => COLORS[index % COLORS.length];
+export const colorOf = (index: number) => COLORS[index % COLORS.length];
 
 export interface RefBadge {
   name: string;
   kind: "head" | "branch" | "remote" | "tag";
+  /** A local branch level with its upstream: the remote's name (`origin`) shows inside its badge. */
+  synced?: string;
 }
 
 const x = (lane: number) => lane * LANE + LANE / 2;
@@ -73,14 +83,31 @@ function Avatar({ name, email }: { name: string; email: string }) {
 const date = (seconds: number) =>
   new Date(seconds * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 
+/** How long ago, as a list reads it ("3 hours ago"); the full date is the tooltip. */
+function ago(seconds: number): string {
+  const elapsed = seconds - Date.now() / 1000;
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["year", 31_536_000],
+    ["month", 2_592_000],
+    ["week", 604_800],
+    ["day", 86_400],
+    ["hour", 3_600],
+    ["minute", 60],
+  ];
+  const format = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
+  for (const [unit, size] of units)
+    if (Math.abs(elapsed) >= size) return format.format(Math.round(elapsed / size), unit);
+  return format.format(0, "minute");
+}
+
 /**
  * The commit list with its lanes, virtualized: however long the history, only the rows on screen exist,
  * and the next page is asked for as the end comes near (no fixed number of commits is ever the limit).
- * `lanes` is false for a file's history, whose parents are not the graph's.
+ * Branch badges take their lane's colour, so a name and its line read as one.
  */
 export function GitGraph({
   commits,
-  lanes,
+  rows,
   refs,
   head,
   selected,
@@ -91,7 +118,8 @@ export function GitGraph({
   menu,
 }: {
   commits: readonly GitCommitRow[];
-  lanes: boolean;
+  /** The lanes of each commit (`graphRows`); empty for a file's history, whose parents are not the graph's. */
+  rows: readonly GraphRow[];
   refs: ReadonlyMap<string, RefBadge[]>;
   head: string | undefined;
   selected: string | undefined;
@@ -103,7 +131,6 @@ export function GitGraph({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 600 });
-  const rows = useMemo(() => (lanes ? graphRows(commits) : []), [commits, lanes]);
   const width = useMemo(() => {
     let widest = 0;
     for (const row of rows)
@@ -128,6 +155,14 @@ export function GitGraph({
   }, [more, loading, last, commits.length, loadMore]);
 
   const index = commits.findIndex((commit) => commit.id === selected);
+  // A commit chosen elsewhere (a branch in the sidebar) is brought into view.
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element || index < 0) return;
+    const at = index * ROW;
+    if (at < element.scrollTop || at + ROW > element.scrollTop + element.clientHeight)
+      element.scrollTop = Math.max(0, at - element.clientHeight / 3);
+  }, [index]);
   const move = (event: KeyboardEvent) => {
     const step =
       event.key === "ArrowDown"
@@ -189,8 +224,26 @@ export function GitGraph({
               {row && <Lanes row={row} width={width} />}
               <span className="git-subject">
                 {badges.map((badge) => (
-                  <span key={`${badge.kind}:${badge.name}`} className="git-badge" data-kind={badge.kind}>
+                  <span
+                    key={`${badge.kind}:${badge.name}`}
+                    className="git-badge"
+                    data-kind={badge.kind}
+                    title={
+                      badge.synced
+                        ? t("{branch}, level with {remote}", {
+                            branch: badge.name,
+                            remote: `${badge.synced}/${badge.name}`,
+                          })
+                        : badge.name
+                    }
+                    style={
+                      row && (badge.kind === "branch" || badge.kind === "head")
+                        ? ({ "--lane": colorOf(row.color) } as CSSProperties)
+                        : undefined
+                    }
+                  >
                     {badge.name}
+                    {badge.synced && <span className="git-badge-remote">{badge.synced}</span>}
                   </span>
                 ))}
                 <span className="git-subject-text">{commit.subject}</span>
@@ -199,7 +252,9 @@ export function GitGraph({
                 <Avatar name={commit.author} email={commit.email} />
                 <span className="git-author-name">{commit.author}</span>
               </span>
-              <span className="git-date">{date(commit.time)}</span>
+              <span className="git-date" title={date(commit.time)}>
+                {ago(commit.time)}
+              </span>
               <span className="git-sha mono">{commit.id.slice(0, 8)}</span>
             </div>
           );
