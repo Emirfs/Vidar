@@ -61,8 +61,12 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
           : {
               cwd: folder.trim() || "~",
               accountId: vidar && accountId ? accountId : undefined,
-              // Approvals and thinking reach Vidar's own engine on this computer only.
-              ...(vidar ? { controls: { approvals, ...(thinking ? { thinking } : {}) } } : {}),
+              // Approvals and thinking reach Vidar's own engine on this computer; Claude Code takes approvals.
+              ...(vidar
+                ? { controls: { approvals, ...(thinking ? { thinking } : {}) } }
+                : engine === "claude"
+                  ? { controls: { approvals } }
+                  : {}),
             }),
       }),
     (ack) => {
@@ -270,18 +274,34 @@ export function NewRunDialog({ cwd, onClose }: { cwd?: string; onClose: () => vo
             </>
           )
         ) : (
-          <label className="field">
-            <span className="field-label">{t("Model")}</span>
-            <input
-              value={model}
-              placeholder={
-                engine === "claude"
-                  ? t("Default (e.g. sonnet, opus, haiku)")
-                  : t("Default (omp's configured model)")
-              }
-              onChange={(event) => setModel(event.target.value)}
-            />
-          </label>
+          <>
+            <label className="field">
+              <span className="field-label">{t("Model")}</span>
+              <input
+                value={model}
+                placeholder={
+                  engine === "claude"
+                    ? t("Default (e.g. sonnet, opus, haiku)")
+                    : t("Default (omp's configured model)")
+                }
+                onChange={(event) => setModel(event.target.value)}
+              />
+            </label>
+            {engine === "claude" && !machine && (
+              <div className="chat-composer-bar">
+                <ControlPickers
+                  levels={[]}
+                  thinking={undefined}
+                  approvals={approvals}
+                  onThinking={() => undefined}
+                  onApprovals={(next) => {
+                    setApprovals(next);
+                    rememberApprovals(next);
+                  }}
+                />
+              </div>
+            )}
+          </>
         )}
 
         <label className="field">

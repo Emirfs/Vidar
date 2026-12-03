@@ -1,6 +1,7 @@
 import type { CompactOutcome, Engine, RunHandle, RunResume, TranscriptMessage } from "@vidar/engines";
 import {
   type ApprovalDecision,
+  ApprovalMode,
   classifyFailure,
   type EngineId,
   isBusy,
@@ -168,6 +169,13 @@ function failureFrom(events: readonly StoredRunEvent[], failed: boolean): RunFai
  * its engine is released after a while at rest, on failure or when the service stops, and the next
  * message starts a new one that goes on with the conversation.
  */
+/** The approval mode in a run's stored controls, as `RunStart.approvals` (Claude Code reads it there). */
+function approvalsFrom(controls: unknown): { approvals?: ApprovalMode } {
+  if (typeof controls !== "object" || controls === null || !("approvals" in controls)) return {};
+  const parsed = ApprovalMode.safeParse((controls as { approvals: unknown }).approvals);
+  return parsed.success ? { approvals: parsed.data } : {};
+}
+
 export class RunManager {
   readonly #loaded = new Map<string, LoadedRun>();
   readonly #engines: Map<EngineId, Engine>;
@@ -683,6 +691,7 @@ export class RunManager {
         ...(model === undefined ? {} : { model }),
         ...(row.accountId === undefined ? {} : { accountId: row.accountId }),
         ...(resume === undefined ? {} : { resume }),
+        ...approvalsFrom(this.#controls(row.id)),
       },
       {
         emit: (event) => {

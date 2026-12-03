@@ -4,7 +4,9 @@ import type { RunEvent } from "@vidar/protocol";
 import {
   approvalSummary,
   ClaudeTranslator,
+  claudePermission,
   createClaudeEngine,
+  DECIDE_YOURSELF,
   type QueryFunction,
   truncate,
 } from "./claude.ts";
@@ -269,5 +271,19 @@ describe("Claude Code engine: resume", () => {
     expect(calls[0]?.prompts[0]).toContain("User: Fix it\n\nAgent: Fixed.");
     expect(calls[0]?.prompts[0]?.endsWith("Go on")).toBe(true);
     expect(rec.sessions).toEqual(["sess-2"]);
+  });
+});
+
+describe("approval modes in Claude Code", () => {
+  test("YOLO runs every call and turns questions back to the agent; write runs edits; always-ask asks", () => {
+    expect(claudePermission("Bash", "yolo")).toEqual({ behavior: "allow" });
+    expect(claudePermission("AskUserQuestion", "yolo")).toEqual({
+      behavior: "deny",
+      message: DECIDE_YOURSELF,
+    });
+    expect(claudePermission("Edit", "write")).toEqual({ behavior: "allow" });
+    expect(claudePermission("Bash", "write")).toEqual({ behavior: "ask" });
+    expect(claudePermission("Edit", "always-ask")).toEqual({ behavior: "ask" });
+    expect(claudePermission("Edit", undefined)).toEqual({ behavior: "ask" });
   });
 });

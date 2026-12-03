@@ -1,4 +1,4 @@
-import type { ApprovalDecision, EngineId, QueueMode, RunEvent } from "@vidar/protocol";
+import type { ApprovalDecision, ApprovalMode, EngineId, QueueMode, RunEvent } from "@vidar/protocol";
 
 export interface RunStart {
   runId: string;
@@ -10,6 +10,11 @@ export interface RunStart {
   model?: string;
   /** For engines that use Vidar's accounts: a specific account, or undefined for the provider's rotation. */
   accountId?: string;
+  /**
+   * The run's approval mode for its first turn, for engines that take it outside `controls` (Claude Code);
+   * later turns bring theirs with `RunHandle.send`. Undefined: always-ask.
+   */
+  approvals?: ApprovalMode;
   /** Set when the run had an engine before (released when idle, or the service restarted): go on from there. */
   resume?: RunResume;
   /**

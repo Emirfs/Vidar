@@ -47,7 +47,8 @@ exactly what happened. Nothing lives only in a window.
 When Claude Code wants to run a shell command that is not on its allow list, the SDK calls our
 `canUseTool` function and **waits for its promise**. The adapter turns that into two events,
 `status: waiting` and `approval`, and the run sits there until you answer. Your *Allow* or *Deny*
-button sends `run_answer`; the adapter resolves the promise and the agent continues.
+button sends `run_answer`; the adapter resolves the promise and the agent continues. In YOLO (or for file
+edits in the write mode) the adapter allows the call itself and no card appears.
 
 ## 5. Statuses
 ```mermaid

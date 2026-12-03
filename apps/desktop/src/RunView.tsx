@@ -1242,6 +1242,8 @@ export function RunView({
   const busy = isBusy(run.status);
   // Approvals and thinking reach Vidar's own engine on this computer only.
   const controlled = run.engine === "vidar" && run.machineId === undefined;
+  // Claude Code on this computer takes the approval mode only (its thinking and profiles are its own).
+  const approvable = controlled || (run.engine === "claude" && run.machineId === undefined);
   const runModel = models.find((m) => m.ref === run.model) ?? models.find((m) => m.id === run.model);
   const lastModel = runEvents?.findLast(({ event }) => event.kind === "model")?.event;
   const lastProvider = lastModel?.kind === "model" ? lastModel.provider : undefined;
@@ -1305,7 +1307,7 @@ export function RunView({
                   withModel={controlled}
                   initialModel={controlled ? (run.modelRef ?? runModel?.ref ?? "") : ""}
                   initialAccountId={run.accountId ?? ""}
-                  withControls={controlled}
+                  withControls={approvable}
                   leading={<FolderChip cwd={run.cwd} />}
                   usage={{
                     ...(run.contextTokens === undefined ? {} : { contextTokens: run.contextTokens }),
@@ -1325,7 +1327,11 @@ export function RunView({
                     type: "run_send",
                     runId: run.id,
                     text,
-                    ...(controlled ? { controls } : {}),
+                    ...(controlled
+                      ? { controls }
+                      : approvable
+                        ? { controls: { approvals: controls.approvals } }
+                        : {}),
                     // Only a change goes along: the run keeps its model otherwise.
                     ...(controlled && model && model !== (run.modelRef ?? runModel?.ref) ? { model } : {}),
                     ...(controlled && accountId !== (run.accountId ?? "") ? { accountId } : {}),

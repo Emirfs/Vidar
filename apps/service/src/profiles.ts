@@ -150,7 +150,7 @@ export class RunControls {
     params: { engine: EngineId; cwd?: string; projectId?: string; machineId?: string },
     controls: ChatControls,
   ): Promise<{ id: string; cwd: string }> {
-    this.#check(params);
+    this.#check(params, controls);
     let folder = params.cwd;
     if (folder === undefined && params.projectId !== undefined) {
       folder = this.db.listProjects().find((p) => p.id === params.projectId)?.path;
@@ -176,7 +176,7 @@ export class RunControls {
     run: { id: string; engine: EngineId; machineId?: string; cwd: string },
     controls: ChatControls,
   ): Promise<void> {
-    this.#check(run);
+    this.#check(run, controls);
     const { profile: name, ...chosen } = controls;
     const profile =
       name === undefined
@@ -199,9 +199,16 @@ export class RunControls {
     };
   }
 
-  #check(run: { engine: EngineId; machineId?: string }): void {
-    if (run.engine !== "vidar")
-      throw new RequestError("Approvals, thinking and agent profiles work only with Vidar's engine.");
+  #check(run: { engine: EngineId; machineId?: string }, controls: ChatControls): void {
+    // Claude Code takes the approval mode (its permission requests are settled by it); the rest is Vidar's.
+    const claudeOk =
+      run.engine === "claude" && controls.thinking === undefined && controls.profile === undefined;
+    if (run.engine !== "vidar" && !claudeOk)
+      throw new RequestError(
+        run.engine === "claude"
+          ? "Claude Code takes the approval mode; thinking and agent profiles work only with Vidar's engine."
+          : "Approvals, thinking and agent profiles work only with Vidar's engine and Claude Code.",
+      );
     if (run.machineId !== undefined)
       throw new RequestError("Approvals, thinking and agent profiles work only for runs on this computer.");
   }

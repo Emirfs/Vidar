@@ -15,8 +15,12 @@ approvals and thinking and keeps the run's profile unless it names another one.
 (`runExtras().controls`). That is why a message from Telegram, a schedule or a task, which carries no
 controls, still runs with the approval mode you last chose in the app.
 
-Only Vidar's own engine on this computer takes controls; for Claude Code, omp or a second PC's run the
-service refuses them, and those engines keep their own approval settings.
+Vidar's own engine on this computer takes all the controls. A Claude Code run on this computer takes the
+approval mode alone: it reaches the adapter as `RunStart.approvals` for the first turn and with each message
+after, and `claudePermission` (`packages/engines/src/claude.ts`) settles Claude Code's permission requests by
+it. YOLO allows every call and answers `AskUserQuestion` with "decide yourself and say what you chose", write
+allows file edits, always-ask shows an approval card. Thinking and profiles are refused for Claude Code; omp
+and a second PC's runs refuse controls and keep their own settings.
 
 ## What YOLO changes besides approvals
 

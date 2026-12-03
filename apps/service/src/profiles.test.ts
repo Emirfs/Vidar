@@ -288,7 +288,7 @@ test("a Vidar run starts on a profile from its folder; other engines and unknown
     await c.request({ type: "run_start", engine: "claude", cwd: folder, prompt: "go", controls }),
   ).toMatchObject({
     ok: false,
-    error: "Approvals, thinking and agent profiles work only with Vidar's engine.",
+    error: "Claude Code takes the approval mode; thinking and agent profiles work only with Vidar's engine.",
   });
   expect(
     await c.request({
@@ -301,6 +301,16 @@ test("a Vidar run starts on a profile from its folder; other engines and unknown
     }),
   ).toMatchObject({ ok: false, error: "No agent profile named nobody in this folder." });
   expect(db.listRuns(10)).toEqual([]);
+  // The approval mode alone is Claude Code's too.
+  expect(
+    await c.request({
+      type: "run_start",
+      engine: "claude",
+      cwd: folder,
+      prompt: "go",
+      controls: { approvals: "yolo" },
+    }),
+  ).toMatchObject({ ok: true });
 
   const runId = (
     await c.request({

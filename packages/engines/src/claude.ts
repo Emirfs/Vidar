@@ -8,7 +8,7 @@ import {
   type SDKMessage,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ApprovalDecision, RunEvent, RunStatus } from "@vidar/protocol";
+import type { ApprovalDecision, ApprovalMode, RunEvent, RunStatus } from "@vidar/protocol";
 import { promptWithTranscript } from "./resume.ts";
 import type { Engine, EngineAvailability, RunHandle, RunSink, RunStart } from "./types.ts";
 
@@ -29,6 +29,37 @@ export function approvalSummary(input: Record<string, unknown>): string {
     .find((value) => typeof value === "string" && value.trim() !== "");
   const text = typeof picked === "string" ? picked : JSON.stringify(input);
   return truncate(text.replace(/\s+/g, " ").trim(), SUMMARY_LIMIT);
+}
+
+/** Claude Code's tools that change files in the folder: the "write" approval mode runs them unasked. */
+const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
+
+/** What the agent is told when it asks the user a question in YOLO. */
+export const DECIDE_YOURSELF =
+  "The user switched on YOLO and is not answering questions: pick the most reasonable option yourself, say in your answer what you chose, and go on.";
+
+/**
+ * How a permission request Claude Code sends is settled in an approval mode (Vidar's, ADR 0003): `ask` shows
+ * an approval card, `allow` runs the call, `deny` returns the text to the agent. YOLO runs everything and turns
+ * questions to the user (`AskUserQuestion`) back to the agent; "write" runs file edits; always-ask asks.
+ */
+export function claudePermission(
+  tool: string,
+  mode: ApprovalMode | undefined,
+): { behavior: "ask" } | { behavior: "allow" } | { behavior: "deny"; message: string } {
+  if (mode === "yolo")
+    return tool === "AskUserQuestion"
+      ? { behavior: "deny", message: DECIDE_YOURSELF }
+      : { behavior: "allow" };
+  if (mode === "write" && EDIT_TOOLS.has(tool)) return { behavior: "allow" };
+  return { behavior: "ask" };
+}
+
+/** The approval mode in a turn's `controls` (`TurnControls` of the service), if it names one. */
+function approvalsOf(controls: unknown): ApprovalMode | undefined {
+  if (typeof controls !== "object" || controls === null || !("approvals" in controls)) return undefined;
+  const mode = (controls as { approvals: unknown }).approvals;
+  return mode === "always-ask" || mode === "write" || mode === "yolo" ? mode : undefined;
 }
 
 function contentText(content: unknown): string {
@@ -182,6 +213,8 @@ function start(run: RunStart, sink: RunSink, runQuery: QueryFunction): RunHandle
   const prompts = new PromptQueue();
   const abort = new AbortController();
   const approvals = new Map<string, (decision: ApprovalDecision) => void>();
+  /** The approval mode of the turn being worked on; a message with controls changes it. */
+  let mode: ApprovalMode | undefined = run.approvals;
 
   const setStatus = (next: RunStatus, detail?: string): void => {
     if (ended || stopping || next === status) return;
@@ -201,6 +234,9 @@ function start(run: RunStart, sink: RunSink, runQuery: QueryFunction): RunHandle
   };
 
   const canUseTool: CanUseTool = (toolName, input, { signal, toolUseID }) => {
+    const settled = claudePermission(toolName, mode);
+    if (settled.behavior === "allow") return Promise.resolve({ behavior: "allow", updatedInput: input });
+    if (settled.behavior === "deny") return Promise.resolve({ behavior: "deny", message: settled.message });
     const { promise, resolve } = Promise.withResolvers<PermissionResult>();
     const approvalId = toolUseID;
     const settle = (decision: ApprovalDecision): void => {
@@ -224,8 +260,9 @@ function start(run: RunStart, sink: RunSink, runQuery: QueryFunction): RunHandle
     return promise;
   };
 
-  const send = (text: string): void => {
+  const send = (text: string, controls?: unknown): void => {
     if (stopping || ended) return;
+    mode = approvalsOf(controls) ?? mode;
     prompts.push(text);
     if (status === "idle") setStatus("working");
   };
