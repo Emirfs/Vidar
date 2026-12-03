@@ -207,43 +207,236 @@ const PLAN_LABEL: Record<TodoItem["status"], string> = {
   done: msg("Done"),
 };
 
+/** The next status a click on a step's mark gives it. */
+const NEXT_STATUS: Record<TodoItem["status"], TodoItem["status"]> = {
+  pending: "in_progress",
+  in_progress: "done",
+  done: "pending",
+};
+
+/**
+ * The user's version of the plan, edited in place: a step's text, its status (a click on its mark), its
+ * place (up and down), removed, or a new one added. Saving sends the whole list (`chat_plan_set`) and the
+ * agent works from it; nothing changes until Save.
+ */
+export function PlanEditor({
+  chatId,
+  items,
+  onDone,
+}: {
+  chatId: string;
+  items: readonly TodoItem[];
+  onDone: () => void;
+}) {
+  const { request } = useStore();
+  const [steps, setSteps] = useState(() => items.map((item, index) => ({ ...item, key: index })));
+  const [next, setNext] = useState(items.length);
+  const [added, setAdded] = useState("");
+  const save = useAction(
+    () =>
+      request({
+        type: "chat_plan_set",
+        chatId,
+        items: steps
+          .filter((step) => step.text.trim())
+          .map(({ text, status }) => ({ text: text.trim(), status })),
+      }),
+    onDone,
+  );
+  const change = (index: number, patch: Partial<TodoItem>) =>
+    setSteps((now) => now.map((step, at) => (at === index ? { ...step, ...patch } : step)));
+  const move = (index: number, by: number) =>
+    setSteps((now) => {
+      const to = index + by;
+      if (to < 0 || to >= now.length) return now;
+      const copy = [...now];
+      const [step] = copy.splice(index, 1);
+      if (step) copy.splice(to, 0, step);
+      return copy;
+    });
+  const add = () => {
+    const text = added.trim();
+    if (!text) return;
+    setSteps((now) => [...now, { text, status: "pending", key: next }]);
+    setNext((n) => n + 1);
+    setAdded("");
+  };
+  return (
+    <form
+      className="plan-editor"
+      aria-label={t("Edit the plan")}
+      onSubmit={(event) => {
+        // Enter in the new step's field adds it; anywhere else it saves.
+        event.preventDefault();
+        if (added.trim()) add();
+        else void save.trigger();
+      }}
+    >
+      <ol className="plan-list plan-edit-list">
+        {steps.map((step, index) => (
+          <li key={step.key} className="plan-item plan-edit-item" data-status={step.status}>
+            <button
+              type="button"
+              className="plan-mark plan-mark-button"
+              title={t("{status} · click to change", { status: t(PLAN_LABEL[step.status]) })}
+              aria-label={t("Step {n}: {status}", { n: index + 1, status: t(PLAN_LABEL[step.status]) })}
+              onClick={() => change(index, { status: NEXT_STATUS[step.status] })}
+            >
+              {PLAN_MARK[step.status]}
+            </button>
+            <input
+              type="text"
+              value={step.text}
+              aria-label={t("Step {n}", { n: index + 1 })}
+              onChange={(event) => change(index, { text: event.target.value })}
+            />
+            <span className="plan-edit-tools">
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Move up")}
+                disabled={index === 0}
+                onClick={() => move(index, -1)}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Move down")}
+                disabled={index === steps.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("Remove step {n}", { n: index + 1 })}
+                onClick={() => setSteps((now) => now.filter((_, at) => at !== index))}
+              >
+                ×
+              </button>
+            </span>
+          </li>
+        ))}
+        <li className="plan-item plan-edit-item plan-edit-new">
+          <span className="plan-mark" aria-hidden="true">
+            +
+          </span>
+          <input
+            type="text"
+            value={added}
+            placeholder={t("Add a step…")}
+            aria-label={t("New step")}
+            onChange={(event) => setAdded(event.target.value)}
+          />
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={!added.trim()}
+            onClick={add}
+          >
+            {t("Add")}
+          </button>
+        </li>
+      </ol>
+      <div className="plan-edit-foot">
+        {save.error && (
+          <span className="inline-error" role="alert">
+            {save.error}
+          </span>
+        )}
+        <span className="muted">{t("The agent works from your plan after its current step.")}</span>
+        <button type="button" className="button button-secondary button-small" onClick={onDone}>
+          {t("Cancel")}
+        </button>
+        <button
+          type="button"
+          className="button button-small"
+          disabled={save.busy}
+          onClick={() => void save.trigger()}
+        >
+          {t("Save plan")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /**
  * The agent's latest plan, above the thread and outside its scroll: closed it is one line with the step in
- * progress, open the whole list. It takes room of its own, so it never covers the conversation.
+ * progress, open the whole list. It takes room of its own, so it never covers the conversation. With
+ * `chatId` the user can edit it (`PlanEditor`), or write one while there is none.
  */
-export function Plan({ items }: { items: readonly TodoItem[] }) {
-  const [open, setOpen] = useState(false);
+export function Plan({
+  items,
+  chatId,
+  defaultOpen = false,
+}: {
+  items: readonly TodoItem[];
+  chatId?: string;
+  defaultOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [editing, setEditing] = useState(false);
   const done = items.filter((item) => item.status === "done").length;
   const current =
     items.find((item) => item.status === "in_progress") ?? items.find((item) => item.status === "pending");
   return (
-    <details className="plan" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details
+      className="plan"
+      open={open || editing}
+      data-editing={editing || undefined}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>
         <span className="plan-chevron" aria-hidden="true">
           <ChevronIcon />
         </span>
         <strong>{t("Plan")}</strong>
-        <span className="muted">{t("{done} of {total} done", { done, total: items.length })}</span>
-        {!open && current && (
+        <span className="muted">
+          {items.length === 0 ? t("none yet") : t("{done} of {total} done", { done, total: items.length })}
+        </span>
+        {!open && !editing && current && (
           <span className="plan-current" data-status={current.status}>
             {current.text}
           </span>
         )}
-        <span className="plan-progress" aria-hidden="true">
-          <span className="plan-progress-fill" style={{ width: `${(done / items.length) * 100}%` }} />
-        </span>
+        {chatId && !editing && (
+          <button
+            type="button"
+            className="link-button plan-edit"
+            onClick={(event) => {
+              // The button sits in the summary: it opens the editor, not the fold.
+              event.preventDefault();
+              setEditing(true);
+            }}
+          >
+            {items.length === 0 ? t("Write one") : t("Edit")}
+          </button>
+        )}
+        {items.length > 0 && (
+          <span className="plan-progress" aria-hidden="true">
+            <span className="plan-progress-fill" style={{ width: `${(done / items.length) * 100}%` }} />
+          </span>
+        )}
       </summary>
-      <ol className="plan-list">
-        {items.map((item, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: a plan step is identified by its position.
-          <li key={index} className="plan-item" data-status={item.status}>
-            <span className="plan-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
-              {PLAN_MARK[item.status]}
-            </span>
-            <span>{item.text}</span>
-          </li>
-        ))}
-      </ol>
+      {editing && chatId ? (
+        <PlanEditor chatId={chatId} items={items} onDone={() => setEditing(false)} />
+      ) : (
+        <ol className="plan-list">
+          {items.map((item, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a plan step is identified by its position.
+            <li key={index} className="plan-item" data-status={item.status}>
+              <span className="plan-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
+                {PLAN_MARK[item.status]}
+              </span>
+              <span>{item.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
     </details>
   );
 }

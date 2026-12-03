@@ -750,7 +750,9 @@ function Conversation({ chat }: { chat: ChatSummary }) {
               )
             }
           >
-            {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
+            {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && (
+              <Plan items={plan.items} chatId={chat.id} />
+            )}
             <ThreadScroll
               id={chat.id}
               follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}

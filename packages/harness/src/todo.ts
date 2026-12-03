@@ -20,6 +20,8 @@ export interface Todo {
   items(): readonly TodoItem[];
   /** Empties the plan, e.g. when the user cleared the conversation. */
   clear(): void;
+  /** Replaces the plan with the user's version (edited in the app). */
+  set(items: readonly TodoItem[]): void;
 }
 
 /** A plan for one agent; `onChange` gets the whole list after each change. */
@@ -101,6 +103,10 @@ export function createTodo(onChange: (items: readonly TodoItem[]) => void): Todo
     clear() {
       if (items.length === 0) return;
       items = [];
+      onChange(items);
+    },
+    set(next) {
+      items = next.map((item) => ({ text: item.text.trim(), status: item.status }));
       onChange(items);
     },
   };

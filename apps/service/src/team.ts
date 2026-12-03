@@ -173,6 +173,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   chat_undo: "member",
   chat_compact: "member",
   chat_clear: "member",
+  chat_plan_set: "member",
   task_set: "member",
   task_move: "member",
   task_remove: "member",
@@ -522,6 +523,7 @@ export class Team {
       case "chat_undo":
       case "chat_compact":
       case "chat_clear":
+      case "chat_plan_set":
       case "call_start":
         this.#chat(actor, request.chatId);
         return;

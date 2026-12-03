@@ -441,6 +441,60 @@ test("clear drops the conversation, plan and notes; the next message starts fres
   expect(toModelMessages(store.history).map((message) => message.role)).toEqual(["user", "assistant"]);
 });
 
+test("the user's plan replaces the agent's, is told before the next message, and the todo tool goes on from it", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Read the board" }, { text: "Old step" }] })),
+    scriptedAnswer("Planned."),
+    scriptedAnswer(toolCallBlock("todo", { mark: [{ item: 2, status: "done" }] })),
+    scriptedAnswer("Done with step 2."),
+  ]);
+  handle.send("Plan it.");
+  await store.idle(2);
+
+  handle.setPlan([
+    { text: "Read the board", status: "done" },
+    { text: "Power the STM32", status: "in_progress" },
+    { text: "Decode the frames", status: "pending" },
+  ]);
+  expect(store.events.at(-1)).toMatchObject({ kind: "todo", items: [{}, { text: "Power the STM32" }, {}] });
+  handle.send("Go on.");
+  await store.idle(3);
+
+  const told = userText(requests[2]?.context.messages.at(-1));
+  expect(told).toContain("The user changed your plan");
+  expect(told).toContain("2. [~] Power the STM32");
+  expect(told.endsWith("Go on.")).toBe(true);
+  // The agent's mark applied to the user's list, not to its own old one.
+  const plans = store.events.filter((event) => event.kind === "todo");
+  expect(plans.at(-1)).toMatchObject({
+    items: [
+      { text: "Read the board", status: "done" },
+      { text: "Power the STM32", status: "done" },
+      { text: "Decode the frames", status: "pending" },
+    ],
+  });
+});
+
+test("a clear that keeps the plan brings it back to the model with the next message", async () => {
+  const { handle, store, requests } = openChat([
+    scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Read the board", status: "in_progress" }] })),
+    scriptedAnswer("Planned."),
+    scriptedAnswer("Going on."),
+  ]);
+  handle.send("Plan it.");
+  await store.idle(2);
+  const plans = () => store.events.filter((event) => event.kind === "todo").length;
+  const before = plans();
+
+  handle.clear({ keepPlan: true });
+  expect(plans()).toBe(before);
+  handle.send("Wake.");
+  await store.idle(3);
+  const fresh = requests[2]?.context.messages ?? [];
+  expect(fresh).toHaveLength(1);
+  expect(userText(fresh[0])).toContain("1. [~] Read the board");
+});
+
 test("compact and clear are refused while a turn works", async () => {
   const { handle, store } = openChat([{ hang: ["Thinking"] }]);
   handle.send("Go.");

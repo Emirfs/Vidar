@@ -425,4 +425,18 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Refreshes the prompt cache shortly before it expires, so a reply after a pause reads the conversation cheaply instead of writing it again. Each refresh costs a cache read.":
     "İstem önbelleğini süresi dolmadan hemen önce yeniler; böylece aradan sonra yazdığınız mesaj konuşmayı yeniden yazmak yerine ucuza okur. Her yenileme bir önbellek okuması kadar tutar.",
   "(+{count} from the cache)": "(+{count} önbellekten)",
+  "Edit the plan": "Planı düzenle",
+  "{status} · click to change": "{status} · değiştirmek için tıklayın",
+  "Step {n}: {status}": "Adım {n}: {status}",
+  "Step {n}": "Adım {n}",
+  "Move up": "Yukarı taşı",
+  "Move down": "Aşağı taşı",
+  "Remove step {n}": "{n}. adımı kaldır",
+  "Add a step…": "Adım ekle…",
+  "New step": "Yeni adım",
+  "The agent works from your plan after its current step.":
+    "Ajan, şu anki adımından sonra sizin planınızla devam eder.",
+  "Save plan": "Planı kaydet",
+  "none yet": "henüz yok",
+  "Write one": "Plan yaz",
 };

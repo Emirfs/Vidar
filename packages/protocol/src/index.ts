@@ -177,6 +177,7 @@ import {
   QueueMode,
   RunEvent,
   RunStatus,
+  TodoItem,
 } from "./runs.ts";
 import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
@@ -222,7 +223,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 72;
+export const PROTOCOL_VERSION = 73;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -530,6 +531,15 @@ export const ChatCompact = request("chat_compact", { chatId: z.string() });
  * The messages stay visible above a `compacted` event with `cleared`. Only while the chat is idle.
  */
 export const ChatClear = request("chat_clear", { chatId: z.string() });
+/**
+ * Replaces the plan of a chat's agent (its `todo` list) with the user's: steps edited, reordered, added,
+ * removed or marked. The chat shows it as a `todo` event; the agent is told before its next step (a running
+ * turn gets it after its current tool call, like a steer) and keeps working from it.
+ */
+export const ChatPlanSet = request("chat_plan_set", {
+  chatId: z.string(),
+  items: z.array(TodoItem.extend({ text: z.string().trim().min(1).max(500) })).max(100),
+});
 /** `chat_compact` for a run of Vidar's own agent on this computer; a released agent wakes at rest first. */
 export const RunCompact = request("run_compact", { runId: z.string() });
 /** `chat_clear` for a run of Vidar's own agent on this computer. */
@@ -1011,6 +1021,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatUndo,
   ChatCompact,
   ChatClear,
+  ChatPlanSet,
   RunCompact,
   RunClear,
   BotCreate,

@@ -18,7 +18,7 @@ import type {
   ToolCall,
   ToolResultMessage,
 } from "@vidar/llm";
-import type { ApprovalDecision, RunEvent, RunStatus } from "@vidar/protocol";
+import type { ApprovalDecision, RunEvent, RunStatus, TodoItem } from "@vidar/protocol";
 import { advise } from "./advisor.ts";
 import { AGENT_RULES, type AgentAccess, agentTools } from "./agents.ts";
 import {
@@ -261,9 +261,15 @@ export interface AgentHandle extends Required<RunHandle> {
   compact(): Promise<CompactOutcome>;
   /**
    * Drops the whole conversation, its plan and its notes, between turns: the next message starts fresh in
-   * the same folder with the same model and tools.
+   * the same folder with the same model and tools. `keepPlan` keeps the plan (a device bot's wake clears its
+   * conversation but goes on with its plan, which the next message brings back to the model).
    */
-  clear(): void;
+  clear(options?: { keepPlan?: boolean }): void;
+  /**
+   * The user's version of the plan (`todo`): it replaces the agent's and the model is told so, in front of
+   * its next message; while a turn works, after the running tool call, like a steer.
+   */
+  setPlan(items: readonly TodoItem[]): void;
 }
 
 /** One conversation the loop drives: the session's own agent, or a helper the `task` tool started. */
@@ -1636,7 +1642,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       await driving;
       return outcome;
     },
-    clear() {
+    clear(options) {
       if (ended || stopping) throw new Error("This conversation's agent has stopped.");
       if (status !== "idle")
         throw new Error("The conversation can be cleared once the agent's turn is over.");
@@ -1651,10 +1657,21 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // A cleared conversation starts like a new one: with the fixed memory block.
       pinnedShown = false;
       notices.length = 0;
-      todo.clear();
+      if (options?.keepPlan && todo.items().length > 0)
+        notices.push(`[Your plan, kept from before; keep it up to date with the todo tool.]
+${renderTodo(todo.items())}`);
+      else todo.clear();
       if (notebookText !== "") notebook.write("");
       sink.conversation?.({ kind: "compacted", messages: [] });
       emit({ kind: "compacted", messages: removed, tokens, requested: true, cleared: true });
+    },
+    setPlan(items) {
+      if (ended || stopping) throw new Error("This conversation's agent has stopped.");
+      todo.set(items);
+      const told = `[The user changed your plan in the app. Work from it now; keep it up to date with the todo tool.]
+${renderTodo(todo.items())}`;
+      if (status === "idle") notices.push(told);
+      else steering.push({ text: told });
     },
     async stop() {
       if (ended || stopping) {

@@ -37,6 +37,7 @@ export interface DeviceAgentDeps {
   /** Each device's home folder (ADR 0035): the notebook, cards, memory and the bot's folder live there. */
   homes?: DeviceHomes;
   /** Clears a chat's conversation for its agent (`ChatManager.clear`); the stored messages stay visible. */
+  /** Clears the bot's conversation before a wake; its plan stays. */
   clearChat?(chatId: string): void;
   /** The model (and account) a new device bot uses: its device chat's, else the latest chat's, else any. */
   modelFor(deviceId: string): Promise<{ model: string; accountId?: string } | undefined>;

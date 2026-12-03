@@ -653,6 +653,18 @@ test("a chat compacts and clears its agent's context on request, and its message
   expect(
     (await client.next("chat_message", (m) => m.message.text.startsWith("echo: four"))).message.text,
   ).toBe("echo: four (1)");
+  await idleAfter(6);
+
+  // The user's plan becomes the agent's: the chat shows it as a todo event.
+  expect(
+    await client.request({
+      type: "chat_plan_set",
+      chatId,
+      items: [{ text: "Check the board", status: "in_progress" }],
+    }),
+  ).toMatchObject({ ok: true });
+  const plan = await client.next("chat_message", (m) => m.message.event?.kind === "todo");
+  expect(plan.message.event).toMatchObject({ items: [{ text: "Check the board", status: "in_progress" }] });
 
   client.send({ type: "chat_open", chatId, id: "h" });
   const history = await client.next("chat_history");

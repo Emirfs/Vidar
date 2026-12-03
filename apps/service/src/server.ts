@@ -1362,7 +1362,7 @@ export function startService({
     db,
     devices: espDevices,
     homes: deviceHomes,
-    clearChat: (chatId) => chats.clear(chatId),
+    clearChat: (chatId) => chats.clear(chatId, { keepPlan: true }),
     get bots() {
       return bots;
     },
@@ -2474,6 +2474,9 @@ export function startService({
         return undefined;
       case "chat_clear":
         chats.clear(request.chatId);
+        return undefined;
+      case "chat_plan_set":
+        chats.setPlan(request.chatId, request.items);
         return undefined;
       case "layout_set":
         if (layouts.set(actor.userId, request.layout)) publishState();

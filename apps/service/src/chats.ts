@@ -23,6 +23,7 @@ import {
   type QueueMode,
   type RunEvent,
   type RunStatus,
+  type TodoItem,
 } from "@vidar/protocol";
 import { databaseArchive } from "./archive.ts";
 import type { ChatMessageRow, ChatRow, ServiceDatabase } from "./db.ts";
@@ -319,16 +320,30 @@ export class ChatManager {
    * Clears the chat's conversation for its agent (`chat_clear`): the next message starts fresh in the same
    * folder with the same model. The stored messages stay visible; the agent no longer reads them.
    */
-  clear(chatId: string): void {
+  clear(chatId: string, options?: { keepPlan?: boolean }): void {
     const session = this.#idleSession(chatId, "cleared");
     try {
-      session.handle.clear();
+      session.handle.clear(options);
     } catch (error) {
       throw new RequestError(error instanceof Error ? error.message : String(error));
     }
     this.#contextTokens.delete(chatId);
     this.#contextBreakdown.delete(chatId);
     this.listener.changed();
+  }
+
+  /**
+   * The user's version of the agent's plan (`chat_plan_set`): the agent (started when it is not alive)
+   * takes it as its own and is told before its next step; the chat shows it as a `todo` event.
+   */
+  setPlan(chatId: string, items: readonly TodoItem[]): void {
+    const row = this.#row(chatId);
+    const session = this.#sessions.get(chatId) ?? this.#start(row);
+    try {
+      session.handle.setPlan(items);
+    } catch (error) {
+      throw new RequestError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   /** The chat's live agent (started when it is not), refused while a turn works or waits on the user. */

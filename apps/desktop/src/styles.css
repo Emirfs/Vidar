@@ -3535,6 +3535,87 @@ h1 {
   text-decoration: line-through;
 }
 
+.plan-edit {
+  flex: none;
+  font-size: var(--fs-small);
+}
+
+.plan[data-editing] .plan-list {
+  max-height: min(360px, 45vh);
+}
+
+/* The plan being edited: one row per step, its mark a button that cycles the status, its text a field. */
+.plan-edit-item {
+  align-items: center;
+  min-width: 0;
+}
+
+.plan-edit-item[data-status="done"] {
+  text-decoration: none;
+}
+
+.plan-edit-item input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+}
+
+.plan-edit-item[data-status="done"] input[type="text"] {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.plan-mark-button {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.plan-mark-button:hover {
+  background: var(--raised);
+}
+
+.plan-edit-item[data-status="in_progress"] .plan-mark-button {
+  color: var(--signal);
+}
+
+.plan-edit-new .plan-mark {
+  width: 24px;
+  text-align: center;
+}
+
+.plan-edit-tools {
+  display: flex;
+  flex: none;
+}
+
+.plan-edit-tools .icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.plan-edit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 14px 12px;
+}
+
+.plan-edit-foot > .muted {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
 /* A question waiting for the user: a card of its own in the accent, one row per question with its
    choices and its own field, the send button at the foot. Answered, it folds into the log (below). */
 .question-card[data-pending] {
