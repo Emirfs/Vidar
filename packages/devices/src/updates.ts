@@ -405,10 +405,7 @@ const BLU_READ = 128;
 async function bluInfo(flow: Flow, stage: string) {
   const info = await flow.cmd(stage, "STM BLU INFO");
   if (info.error === "unsupported_command")
-    throw new UpdateError(
-      stage,
-      "This STM app cannot update its bootloader (a newer STM app is needed).",
-    );
+    throw new UpdateError(stage, "This STM app cannot update its bootloader (a newer STM app is needed).");
   if (info.error === "not_allowed") throw new UpdateError(stage, "The ESP firmware is older than 0.6.5.");
   if (info.ok !== true) throw new UpdateError(stage, `STM BLU INFO -> ${JSON.stringify(info)}`, info);
   return info;

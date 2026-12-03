@@ -134,9 +134,7 @@ test("a box or site in maintenance raises nothing from the bots, but the owner c
   // The window ends by itself.
   now += 2 * 60 * 60_000 + 1;
   expect(field.maintenanceOf({ deviceId: "fa-1" })).toBeUndefined();
-  expect(access.openIncident({ title: "Lab offline", severity: "warning", box: "Lab" }).created).toBe(
-    true,
-  );
+  expect(access.openIncident({ title: "Lab offline", severity: "warning", box: "Lab" }).created).toBe(true);
 });
 
 test("an incident handed to a bot wakes it, its log names who did what, and resolving it reaches the inbox", () => {

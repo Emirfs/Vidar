@@ -84,10 +84,7 @@ test("events go to the day's JSON lines file", () => {
 
 test("the journal keeps wakes, tool calls, failures and answers, not the wake's prompt twice", () => {
   homes.ensure(box);
-  homes.journal(
-    box.id,
-    message({ event: { kind: "wake", trigger: "event", text: "Board event: online" } }),
-  );
+  homes.journal(box.id, message({ event: { kind: "wake", trigger: "event", text: "Board event: online" } }));
   homes.journal(box.id, message({ role: "user", text: "Board event: online" }));
   homes.journal(
     box.id,
@@ -219,10 +216,7 @@ test("a briefing with nothing written yet says so", () => {
 
 test("a wake's message with its goal reminder and briefing is not journaled again", () => {
   homes.ensure(box);
-  homes.journal(
-    box.id,
-    message({ event: { kind: "wake", trigger: "goal", text: "Go on with your goal." } }),
-  );
+  homes.journal(box.id, message({ event: { kind: "wake", trigger: "goal", text: "Go on with your goal." } }));
   homes.journal(
     box.id,
     message({

@@ -442,10 +442,7 @@ test("firmware goes up as a job with progress; the signing key is stored and nev
     JSON.stringify({ target: "esp-arm", version: "0.1.0" }),
   );
   const file = join(dir, "devices.json");
-  writeFileSync(
-    file,
-    JSON.stringify({ [DEVICE]: { key: KEY_HEX, label: "x", name: "Lab", board: "mhi" } }),
-  );
+  writeFileSync(file, JSON.stringify({ [DEVICE]: { key: KEY_HEX, label: "x", name: "Lab", board: "mhi" } }));
   await client.request({ type: "device_import", path: file });
   await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
   const box = new FakeFieldBox({ board: "mhi", id: DEVICE, publicKeyPem: publicPem(pem) });
@@ -575,9 +572,9 @@ test("fault, STM restore and STM restart events read as plain lines", () => {
       data: { fault: { code: "F01", name: "stm_silent", active: true, detail: "no answer for 90 s" } },
     }),
   ).toStartWith("⚠️ Lab: F01 The STM32 does not answer (no answer for 90 s). Its supply");
-  expect(
-    deviceEventText("Lab", { name: "fault", at, data: { fault: { code: "F01", active: false } } }),
-  ).toBe("✅ Lab: F01 cleared (The STM32 does not answer).");
+  expect(deviceEventText("Lab", { name: "fault", at, data: { fault: { code: "F01", active: false } } })).toBe(
+    "✅ Lab: F01 cleared (The STM32 does not answer).",
+  );
   expect(
     deviceEventText("Lab", {
       name: "stm_recovery",
