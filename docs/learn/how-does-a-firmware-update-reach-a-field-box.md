@@ -6,14 +6,14 @@ and the board must be able to refuse it.
 
 ## Why the board trusts an image
 
-Every image comes with a *manifest*: its target (which kind of board it is for, e.g. `esp` or `stm-mhi`),
+Every image comes with a *manifest*: its target (which kind of board it is for, e.g. `esp` or an STM app target),
 its version, its size, its SHA-256 and a signature. The signature is made with the firmware signing key
 (an ECDSA P-256 private key that stays on the PC) over the text
-`fieldai-fw|<target>|<version>|<size>|<sha256>`. The board has only the matching public key, compiled in,
+`<prefix>|<target>|<version>|<size>|<sha256>`. The board has only the matching public key, compiled in,
 so even someone who stole the board's AES key cannot install their own firmware.
 
-`signManifest` and `verifyManifest` in `packages/devices/src/firmware.ts` do exactly what field-device's
-`host/the signing tool` does. `parseManifest` checks that a `.manifest.json` really describes the `.bin` beside
+`signManifest` and `verifyManifest` in `packages/devices/src/firmware.ts` do exactly what the firmware's
+signing tool does. `parseManifest` checks that a `.manifest.json` really describes the `.bin` beside
 it before anything is sent.
 
 ## The ESP32's own firmware

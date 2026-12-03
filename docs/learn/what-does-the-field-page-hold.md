@@ -15,7 +15,7 @@ The field overview beside it shows the same records live on one screen, with the
 
 ## Incidents
 
-An incident is a problem someone follows until it is over: "Klima keeps dropping", "customer says the AC is
+An incident is a problem someone follows until it is over: "Office box keeps dropping", "customer says the AC is
 warm". Each one has:
 
 - a severity (info, warning or critical);
@@ -39,7 +39,7 @@ A site is a place with devices: the customer, the address, who to call, notes. T
 this computer. Sites › Sites and devices lists each site with its devices, and a "No site" card for the rest;
 a device's name opens it on the Devices page.
 
-Each device has an identity card: its site, what it drives (e.g. "MHI VRF outdoor unit 2"), when it was
+Each device has an identity card: its site, what it drives (e.g. "rooftop unit 2"), when it was
 installed, and notes. It is kept with the device (`DeviceIdentity.tsx`): its row on the Devices page says
 where it is, what it drives and whether it is in maintenance, and its Overview holds the card to edit. Bots
 read and fill these in with the `site` and `box` tools.

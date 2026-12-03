@@ -8,7 +8,7 @@ chat is only the record of a conversation.
 ## 1. Finding a device's folder
 
 `DeviceHomes` (`apps/service/src/device-homes.ts`) has one root and no table. When a device gets its home
-(`ensure`), the folder is named after its label (`Klima (MHI)` → `klima-mhi`, Turkish letters folded by
+(`ensure`), the folder is named after its label (`Office box (RF)` → `office-box-rf`, Turkish letters folded by
 `slugOf`). The device's id goes into `.vidar/device.json`. The service never looks a folder up by name: on
 first use it reads every `device.json` under the root and maps id → folder. That is why:
 

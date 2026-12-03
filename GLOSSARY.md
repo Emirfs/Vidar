@@ -427,7 +427,7 @@ Compacting a conversation of 200k tokens or more while it waits, right before it
 ## Devices
 
 **ESP device**:
-An internet-connected board (an ESP32, e.g. a field-device) that Vidar reads and controls through public MQTT brokers with end-to-end encrypted messages (device protocol v1). It has an id, a label and aliases, a 32-byte key kept in the credential store, and is online while it sent anything in the last 150 s. Called just "device" on the Devices page and in the agent's tools.
+An internet-connected board (an ESP32 field device) that Vidar reads and controls through public MQTT brokers with end-to-end encrypted messages (device protocol v1). It has an id, a label and aliases, a 32-byte key kept in the credential store, and is online while it sent anything in the last 150 s. Called just "device" on the Devices page and in the agent's tools.
 _Avoid_: box, board (in UI text), IoT device; "device" alone where it could mean a paired phone
 
 **Device protocol v1**:
@@ -443,7 +443,7 @@ The Vidar chat that belongs to one ESP device: started by the first message in i
 _Avoid_: device session
 
 **Board kind**:
-Which board sits behind an ESP device: an STM32 app for an LG, MHI or Toshiba air conditioner or the RF radio, or the arm and camera box. Read from field-device's `devices.json` (`board`, or its label) or set on the Devices page; it decides the firmware targets, the health check and the commands offered.
+Which board sits behind an ESP device: an STM32 app (a bus adapter app) or the RF radio, or the arm and camera box. Read from a `devices.json` (`board`, or its label) or set on the Devices page; it decides the firmware targets, the health check and the commands offered.
 _Avoid_: model, type, role
 
 **Command catalog**:
@@ -455,19 +455,19 @@ The signed description of a firmware image: target, version, size, SHA-256 and a
 _Avoid_: firmware header, metadata file
 
 **Firmware signing key**:
-The private key that signs firmware manifests, made by field-device's `the signing tool`. Optional in Vidar (credential store `firmware:signing`): needed to sign images without a manifest and for STM bootloader updates.
+The private key that signs firmware manifests, made by the firmware's signing tool. Optional in Vidar (credential store `firmware:signing`): needed to sign images without a manifest and for STM bootloader updates.
 _Avoid_: device key (that one encrypts messages)
 
 **Fault code**:
-A problem a field box reports about itself (ESP 0.7.0+), numbered F01–F11: F01 the STM is silent, F02 it sits in its bootloader, F03 the ESP could not restore it, … A code never changes meaning. Raised and cleared as `fault` events; the box's active ones are in `info.faults`, explained by `FAULTS` in `packages/devices` and shown on the device pane; the `box_fault` health rule turns the STM and board ones into an incident. Not the air conditioner's own error codes (E01 …), which come from the bus.
+A problem a field box reports about itself (recent ESP firmware), numbered F01–F11: F01 the STM is silent, F02 it sits in its bootloader, F03 the ESP could not restore it, … A code never changes meaning. Raised and cleared as `fault` events; the box's active ones are in `info.faults`, explained by `FAULTS` in `packages/devices` and shown on the device pane; the `box_fault` health rule turns the STM and board ones into an incident. Not the connected equipment's own error codes (E01 …), which come from the bus.
 _Avoid_: error code (ambiguous with the unit's), alarm
 
 **STM watch**:
-The ESP's own care of its STM32 (ESP 0.7.0+): it polls the app, resets it through NRST when it is silent, and when the STM's bootloader holds with no bootable app, writes the last good app it keeps back by itself, health-checks and confirms it, without a PC. It also locks STM updates to the box's board.
+The ESP's own care of its STM32 (recent ESP firmware): it polls the app, resets it through NRST when it is silent, and when the STM's bootloader holds with no bootable app, writes the last good app it keeps back by itself, health-checks and confirms it, without a PC. It also locks STM updates to the box's board.
 _Avoid_: supervisor, babysitter
 
 **Firmware update**:
-Putting a new ESP firmware, STM app or STM bootloader on an ESP device over the broker, step for step like field-device's host tools. It runs in the service as the device's job, one at a time per device, with its stage and progress in `state`.
+Putting a new ESP firmware, STM app or STM bootloader on an ESP device over the broker, step for step like the firmware's host tools. It runs in the service as the device's job, one at a time per device, with its stage and progress in `state`.
 _Avoid_: flash (only the bootloader copy is a flash in the narrow sense), OTA (that is the ESP part only)
 
 **Device home**:

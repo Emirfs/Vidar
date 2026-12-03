@@ -1,17 +1,17 @@
 # How does a field box tell what is wrong with it?
 
-Since ESP firmware 0.7.0 a field box does not wait to be asked. It keeps a short list of numbered faults,
+Since a recent ESP firmware a field box does not wait to be asked. It keeps a short list of numbered faults,
 F01 to F11, and tells Vidar each time one starts or ends. Vidar keeps the list, explains every code, shows it
 on the device pane and opens an incident for the serious ones.
 
 ## On the box
 
-`esp32/src/faults.h` in field-device holds the list. A fault is *raised* when the box sees the problem and
+The device firmware holds the list. A fault is *raised* when the box sees the problem and
 *cleared* when it is gone. Faults that describe something that happened, not a lasting state (a crash, a
 watchdog restart), clear by themselves after a hold time. Every raise and every clear goes out as a `fault`
 event. Those events are queued while the box is offline and sent once it is back.
 
-Most codes come from the box's **STM watch** (`esp32/src/stm_link.h`):
+Most codes come from the box's **STM watch** in the firmware:
 
 - Every 30 s it reads the STM app's `STATUS`. Three misses in a row raise F01 (silent), and the ESP pulses
   the STM's reset line once.
@@ -54,5 +54,5 @@ longer count as error events, so one problem does not open two incidents.
 
 ## What it is not
 
-These are the box's own problems. The air conditioner's error codes (MHI E01 and the like) come from the
+These are the box's own problems. The connected equipment's own error codes (E01 and the like) come from the
 bus. They will be decoded by the STM app and shown separately.

@@ -339,20 +339,20 @@ section field. A new page kind would have needed a protocol change and a layout 
 Every item below is built and tested against a fake MQTT broker on a local port, a fake board that speaks
 the firmware's side of the envelope, the scripted model and the fake Telegram API. Not checked against the
 user's real boards: nothing was sent to them, and listening needs their keys. Still to show: a real
-field-device board online in Vidar through the public brokers, a status read, an approved write, and its
+ESP32 field device online in Vidar through the public brokers, a status read, an approved write, and its
 Telegram topic answering from the phone.
 
-Design decision: Vidar speaks field-device's cloud protocol as device protocol v1, over the same public
+Design decision: Vidar speaks the device firmware's cloud protocol as device protocol v1, over the same public
 brokers with end-to-end AES-GCM, instead of a connection to Vidar's remote listener (ADR 0017). Protocol
 v17, schema v14 (`esp_devices`).
 
 1. ✓ `packages/devices`: own MQTT 3.1.1 client over `node:tls` (CONNECT, SUBSCRIBE, PUBLISH QoS 0, PINGREQ,
    reconnect with backoff), connections to both brokers at once, the v1 envelope (AES-256-GCM, topic as
-   additional data) byte for byte with the Python host (tested against a vector its `seal` produced),
+   additional data) byte for byte with the reference host (tested against a vector its `seal` produced),
    freshness (±300 s, strictly increasing `seq`, persisted across restarts), request/reply by `id` with a
    timeout, the firmware's command list and which commands only read.
 2. ✓ `DeviceManager` (`apps/service/src/esp-devices.ts`): devices in `esp_devices`, keys in the credential
-   store under `device:<id>`; add with a key, import a field-device `devices.json` (keys straight to the
+   store under `device:<id>`; add with a key, import a `devices.json` (keys straight to the
    credential store), generate a new id and key (shown once), rename, remove, send a command; online while
    a message arrived within 150 s, a watchdog for offline; `state.devices` and `device_event` for the
    owner. Connects only while a device exists.
@@ -515,14 +515,14 @@ are a different store from F10's `memory` tool (see GLOSSARY). Existing pending 
 
 ## Built: Full control of field boxes (added at the user's request; real-board demo pending)
 
-The owner asked to see everything their field-device boards report and to send every request the old
-system (field-device's host tools and Hermes MCP) sent, OTA, Wi-Fi, STM bootloader, camera and arm included.
+The owner asked to see everything their ESP32 field devices report and to send every request the old
+system (the firmware's host tools and Hermes MCP) sent, OTA, Wi-Fi, STM bootloader, camera and arm included.
 Built beside F10b; tested against a fake board that follows the firmware (`FakeFieldBox`), alone and behind
 the fake MQTT broker. Still to show: the two real boards listed with their status, a command and an OLED
 line sent from the app, and one update; no state-changing request goes to a real board without the owner's
 OK each time.
 
-Design decision: Vidar drives the boards step for step like field-device's host tools, installs signed
+Design decision: Vidar drives the boards step for step like the firmware's host tools, installs signed
 releases as they are, signs with an imported key only when needed, and runs updates as per-device jobs
 (ADR 0020). Protocol v35, schema unchanged (v14 `esp_devices.info` holds the new facts).
 
@@ -952,7 +952,7 @@ widens the pane. Learn note "How do I steer a device's bot from its pane?".
 
 ## Built out of phase: a field box's own fault codes and STM watch (added at the user's request; real-STM demo pending)
 
-ESP firmware 0.7.0 (field-device, now on GitHub) reports numbered faults F01–F11, watches its STM32 and puts
+A newer ESP firmware reports numbered faults F01–F11, watches its STM32 and puts
 the last good STM app back by itself, and accepts STM images only for its own board. Vidar keeps the box's
 active faults and its view of the STM (`info.faults`, `info.stm`, protocol 74), explains each code
 (`FAULTS` in `packages/devices`), tells the box its board when it does not know it, shows the faults and
@@ -961,5 +961,5 @@ incident for STM and board faults. Checked on the test box (fa-0000beef, STM unp
 raised, the board set, an image for another board and a forged manifest refused, a restore stopping at
 "bootloader unreachable" after its copy verified. Checked in a browser against a throwaway service with
 two fake boxes, both themes. Still to show with a powered STM: framed lines, an STM restart report, and
-the ESP replacing a hanging STM app by itself (field-device `docs/commissioning.md`). Learn note "How does
+the ESP replacing a hanging STM app by itself (see the firmware's commissioning notes). Learn note "How does
 a field box tell what is wrong with it?".

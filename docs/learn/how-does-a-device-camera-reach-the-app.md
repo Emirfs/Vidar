@@ -44,5 +44,5 @@ If the camera does not answer, the tile says so and offers "Try again".
 3. stop reading;
 4. save it as `camera/<time>-<name>.jpg` in the home.
 
-The board's own camera (field-device's chunked photo over MQTT, `device_camera`) saves there too. So the
+The board's own camera (the firmware's chunked photo over MQTT, `device_camera`) saves there too. So the
 Cameras tab and the camera pane show one strip of kept photos, whichever camera took them.

@@ -7,7 +7,7 @@ and leave sealed letters there for each other.
 
 MQTT is a small protocol: a client connects, says which *topics* it wants to hear (`SUBSCRIBE`), and sends
 messages to topics (`PUBLISH`). The broker passes each message to everyone listening on its topic. A board
-listens on `fieldai/<id>/down` and writes to `fieldai/<id>/up`; Vidar does the opposite.
+listens on `<prefix>/<id>/down` and writes to `<prefix>/<id>/up` (`topicDown`, `topicUp`); Vidar does the opposite.
 
 Vidar's client is `MqttClient` in `packages/devices/src/mqtt.ts`: it writes the few packet types by hand
 (`connectPacket`, `subscribePacket`, `publishPacket`), cuts the incoming byte stream into packets
@@ -48,11 +48,11 @@ The agent reaches boards through tools in `packages/harness/src/devices.ts`. `de
 writes to the small screen, also after approval. `device_wifi`, `device_arm`, `device_camera` and
 `device_firmware` read freely and ask before changing anything (switching Wi-Fi, moving the arm, an update).
 
-The agent can also add boards itself with `device_add`. `import` takes a field-device `devices.json`, or
+The agent can also add boards itself with `device_add`. `import` takes a `devices.json`, or
 the project folder, where it finds `devices.json` or `private/devices.json`. The service stores the keys in
 the credential store and the agent never sees them. `new` creates a board with a fresh key, shown once, to
 flash into its firmware. The owner's chats and Vidar runs always get the device tools, even before the
-first board exists, so "add the ESP devices in field-device" works from any conversation. Adding is a
+first board exists, so "add the ESP devices in my devices folder" works from any conversation. Adding is a
 `write` call, so in YOLO it runs without asking.
 
 ## In the app
@@ -74,6 +74,6 @@ offline news come back in the same topic.
 
 ## Try it
 
-`packages/devices/src/envelope.test.ts` checks a letter sealed by field-device's Python code byte for byte.
+`packages/devices/src/envelope.test.ts` checks a letter sealed by the reference implementation byte for byte.
 `apps/service/src/esp-devices.test.ts` starts a fake broker (`FakeBroker`) and a fake board (`FakeDevice`)
 and walks the whole path: online, status, an approval, offline, and a message from a Telegram topic.
