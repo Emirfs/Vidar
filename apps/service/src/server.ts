@@ -2108,7 +2108,8 @@ export function startService({
         if (open.length === 0) throw new RequestError("There is no open pin to send.");
         const text = uiFixMessage(open);
         const [kind, id = ""] = conversation.split(/:(.*)/s);
-        if (kind === "chat") await chats.send({ chatId: id, text });
+        if (kind === "chat")
+          await chats.send({ chatId: id, text, ...(request.controls ? { controls: request.controls } : {}) });
         else runs.send(id, text);
         uiPins.markSent(open);
         return undefined;

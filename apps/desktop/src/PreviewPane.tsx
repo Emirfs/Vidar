@@ -32,6 +32,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { previewPage, serviceHttp } from "./Artifacts.tsx";
+import { rememberedApprovals } from "./Composer.tsx";
 import { captureBox } from "./desktop.ts";
 import { msg, plural, t } from "./i18n.tsx";
 import {
@@ -1037,7 +1038,11 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
     setSending(true);
     setError(undefined);
     const count = openPins.length;
-    const ack = await request({ type: "ui_pin_send", conversation });
+    const ack = await request({
+      type: "ui_pin_send",
+      conversation,
+      controls: { approvals: rememberedApprovals() },
+    });
     setSending(false);
     if (!ack.ok) {
       setError(ack.error ?? t("The pins could not be sent."));
@@ -1762,7 +1767,11 @@ function LivePane({ conversation, extra }: { conversation: string; extra: ReactN
     if (openPins.length === 0 || sending) return;
     setSending(true);
     const count = openPins.length;
-    const ack = await request({ type: "ui_pin_send", conversation });
+    const ack = await request({
+      type: "ui_pin_send",
+      conversation,
+      controls: { approvals: rememberedApprovals() },
+    });
     setSending(false);
     if (!ack.ok) setError(ack.error ?? t("The pins could not be sent."));
     else

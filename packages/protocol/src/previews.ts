@@ -7,6 +7,7 @@
  * kept by the service per conversation, so the agent can read and resolve them.
  */
 import { z } from "zod";
+import { ChatControls } from "./chats.ts";
 
 /** The longest address a preview takes. */
 export const PREVIEW_URL_CHARS = 4_000;
@@ -273,8 +274,11 @@ export const PREVIEW_REQUESTS = {
   },
   ui_pin_set: { pinId: z.string().min(1), note: z.string().trim().min(1).max(UI_PIN_NOTE_CHARS) },
   ui_pin_delete: { pinId: z.string().min(1) },
-  /** Sends the conversation's open pins to it as one message, so its agent changes those places. */
-  ui_pin_send: { conversation: PreviewConversation },
+  /**
+   * Sends the conversation's open pins to it as one message, so its agent changes those places. A chat's turn
+   * takes `controls` (the window's approval mode) as a typed message would; a run keeps its own.
+   */
+  ui_pin_send: { conversation: PreviewConversation, controls: ChatControls.optional() },
   /** Drops the conversation's resolved pins (and sent ones with `sent`). */
   ui_pin_clear: { conversation: PreviewConversation, sent: z.boolean().optional() },
   /**

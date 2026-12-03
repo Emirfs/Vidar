@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findRules, findSkills, frontMatter, skillRoots, skillTool } from "./context.ts";
-import { systemPrompt } from "./prompt.ts";
+import { chatPrompt, systemPrompt } from "./prompt.ts";
 
 let base: string | undefined;
 
@@ -82,4 +82,16 @@ test("skills: the folder's own come first, a name is listed once, and the skill 
     "not a file inside",
   );
   await expect(tool.prepare({ name: "missing" }, context)).rejects.toThrow("Installed: review, deploy");
+});
+
+test("in YOLO the prompt tells the agent to go on without asking; otherwise to wait for approval", () => {
+  const now = new Date("2026-12-03T00:00:00Z");
+  for (const prompt of [chatPrompt, systemPrompt]) {
+    const yolo = prompt("/work", now, { rules: [], skills: [], autonomous: true });
+    expect(yolo).toContain("Do not ask questions or stop for confirmation");
+    expect(yolo).not.toContain("wait for the user's approval");
+    const supervised = prompt("/work", now, { rules: [], skills: [] });
+    expect(supervised).toContain("wait for the user's approval");
+    expect(supervised).toContain("ask with the ask tool instead of guessing");
+  }
 });

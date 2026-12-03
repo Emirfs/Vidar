@@ -17,3 +17,16 @@ controls, still runs with the approval mode you last chose in the app.
 
 Only Vidar's own engine on this computer takes controls; for Claude Code, omp or a second PC's run the
 service refuses them, and those engines keep their own approval settings.
+
+## What YOLO changes besides approvals
+
+YOLO used to skip only the approval cards. The system prompt still said that changes wait for approval and
+told the agent to ask when unsure, so in YOLO it kept asking questions with its `ask` tool. Now the turn's mode
+reaches the prompt (`PromptContext.autonomous`, `autonomyRules` in `packages/harness/src/prompt.ts`): in YOLO
+the agent is told to pick the most reasonable option, say what it chose and go on, and to ask only before
+destroying data the request does not cover or reaching outside the computer. Calls that always ask (sending
+mail, posting a Jira comment) still ask.
+
+Two paths now carry the mode too. "Send pins" from the preview pane sends the window's approval mode with
+`ui_pin_send`, so the chat's turn is not always-ask. A message typed while the agent works (a steer) with
+another mode changes the mode for the rest of the running turn.

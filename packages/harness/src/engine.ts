@@ -885,6 +885,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     if (steering.length === 0) return false;
     for (const message of steering.splice(0)) {
       if (message.id !== undefined && !stopping && !ended) sink.delivered?.(message.id);
+      // A steer that changes the approval mode changes it for the rest of this turn's calls.
+      if (message.controls?.approvals !== undefined && message.controls.approvals !== controls?.approvals)
+        controls = { ...controls, approvals: message.controls.approvals };
       keep(agent, { role: "user", content: withNotices(message.text), timestamp: Date.now() });
     }
     return true;
@@ -1472,7 +1475,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       for (let next = inbox.shift(); next !== undefined && !halted(); next = inbox.shift()) {
         turn++;
         controls = next.controls ?? session.controls;
-        startTurn(context, controls?.profile);
+        startTurn({ ...context, autonomous: controls?.approvals === "yolo" }, controls?.profile);
         const { text } = next;
         const name = consulting ? undefined : /^\/([a-z\d][\w-]*)(?:\s|$)/i.exec(text)?.[1];
         if (name && manualSkills.some((skill) => skill.name === name)) {

@@ -7,6 +7,8 @@ import type { AgentProfile } from "./turn.ts";
 export interface PromptContext {
   rules: readonly RuleFile[];
   skills: readonly Skill[];
+  /** The user switched approvals to YOLO for this turn: the agent works without asking. */
+  autonomous?: boolean;
 }
 
 function environment(root: string, now: Date): string[] {
@@ -24,7 +26,6 @@ const TOOL_RULES = [
   "- Read a file before you edit it. Edit with the tag and line anchors (`12#a3f`) that read or grep returned; when an edit is refused as stale, read the lines again and retry with the fresh anchors.",
   "- Prefer edit for changes to existing files; use write only for new files or full rewrites.",
   "- Keep changes minimal: change only what the task needs, keep the existing style.",
-  "- Tools that change files or run commands wait for the user's approval. A denied call comes back with the user's reason: adapt to it, do not repeat the same call.",
   "- A tool error explains what went wrong; fix the call instead of retrying it unchanged.",
   "- Calls that do not depend on each other go in one message: they run together, one round trip instead of many. Read only the part of a file or page you need.",
 ];
@@ -51,10 +52,22 @@ function contextSections({ rules, skills }: PromptContext): string[] {
 /** How the main agent uses the loop's own tools: plan, questions, helpers, and what compaction means. */
 const LOOP_RULES = [
   "- For work with several steps, keep a plan with the todo tool: set it first, mark each step in_progress when you start it and done when it is finished.",
-  "- When you cannot go on without a decision only the user can make, ask with the ask tool instead of guessing. Ask rarely, and offer options when there are clear choices.",
   "- Keep small work inline. Split substantial work into distinct assignments in one task call. Give each helper its scope and expected evidence, not the whole conversation. Set tools to the smallest useful list (include skill for specialized workflows). Use dependsOn only for actual prerequisites; request concise findings, not repeated logs.",
   "- In a long session, earlier messages may be replaced by a summary. Trust it, and read files again when you need their exact content.",
 ];
+
+/** How the agent treats approvals and questions: supervised by default, on its own in YOLO. */
+function autonomyRules(autonomous: boolean | undefined): string[] {
+  return autonomous
+    ? [
+        "- The user switched on YOLO: tools that change files or run commands run at once, without approval. They want the work done end to end without being asked.",
+        "- Do not ask questions or stop for confirmation. When something is open, pick the most reasonable option, say in your answer what you chose, and go on. Use the ask tool only when the next step would destroy data the request does not cover or reach outside this computer (send, publish, pay).",
+      ]
+    : [
+        "- Tools that change files or run commands wait for the user's approval. A denied call comes back with the user's reason: adapt to it, do not repeat the same call.",
+        "- When you cannot go on without a decision only the user can make, ask with the ask tool instead of guessing. Ask rarely, and offer options when there are clear choices.",
+      ];
+}
 
 /** Rules for the F10 tools, each only when the agent has that tool this turn. */
 const FEATURE_RULES: Record<string, string> = {
@@ -97,6 +110,7 @@ export function systemPrompt(
     "",
     ...TOOL_RULES,
     ...LOOP_RULES,
+    ...autonomyRules(context.autonomous),
     ...tools.flatMap((name) => FEATURE_RULES[name] ?? []),
     "- Finish with a short answer for the user: what you did and anything they must check.",
     ...contextSections(context),
@@ -121,6 +135,7 @@ export function chatPrompt(
     "",
     ...TOOL_RULES,
     ...LOOP_RULES,
+    ...autonomyRules(context.autonomous),
     ...tools.flatMap((name) => FEATURE_RULES[name] ?? []),
     ...contextSections(context),
   ].join("\n");
