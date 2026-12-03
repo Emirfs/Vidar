@@ -15319,8 +15319,23 @@ select option {
   overflow-y: auto;
 }
 
+/* One fact a row in a small pane, two or more as it widens; a value never shares its line with the next
+   fact's label. */
 .dp-status .esp-facts {
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+}
+
+.dp-status .esp-fact {
+  grid-template-columns: minmax(80px, 38%) minmax(0, 1fr);
+}
+
+.dp-status .row-actions {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.dp-status .row-actions .button {
+  white-space: nowrap;
 }
 
 .dp-status .esp-fact,
@@ -16432,8 +16447,12 @@ select option {
   left: 0;
 }
 
+/* The other tabs too: their scrollbar sits in the right gutter, their content ends on the pane's line. */
 .dp-side-body {
-  padding: 12px 0;
+  margin-right: calc(-1 * var(--dp-gutter) + 2px);
+  padding: 12px 2px 12px 0;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 /* The chat reaches into the pane's right gutter, so its scrollbar sits there and the messages end on the
