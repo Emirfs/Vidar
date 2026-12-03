@@ -25,6 +25,7 @@ import {
 } from "./DeviceAgentPanel.tsx";
 import { DeviceCameras } from "./DeviceCameras.tsx";
 import { DeviceOverview } from "./DeviceDetail.tsx";
+import { FaultChip, FaultList, StmTile } from "./DeviceFaults.tsx";
 import { UsbPortPicker } from "./DeviceUsb.tsx";
 import { locale, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -35,7 +36,17 @@ import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
 /** Fields of an event that are bookkeeping, not telemetry. */
-const NOT_TELEMETRY = new Set(["seq", "t", "boot_count", "rom_reset", "idf_reset", "uptime_ms", "rssi"]);
+const NOT_TELEMETRY = new Set([
+  "seq",
+  "t",
+  "boot_count",
+  "rom_reset",
+  "idf_reset",
+  "uptime_ms",
+  "rssi",
+  // An STM restart's register snapshot (stm_restarted): a bit field, not a measurement.
+  "reset_csr",
+]);
 /** How far back the charts reach. */
 const CHART_MS = 6 * 60 * 60_000;
 const WIRE_SHOWN = 800;
@@ -156,6 +167,7 @@ function Telemetry({ device }: { device: DeviceSummary }) {
           <Sparkline points={points} />
         </div>
       ))}
+      <StmTile device={device} />
       <div className="dp-tile">
         <span className="dp-tile-name">{t("Last heard")}</span>
         <span className="dp-tile-value">{device.lastSeen ? timeAgo(device.lastSeen, now) : t("never")}</span>
@@ -880,6 +892,7 @@ function Header({
           {t("STM32 silent")}
         </span>
       )}
+      <FaultChip device={device} />
       {device.job && device.job.state === "running" && (
         <span className="dp-chip" data-on>
           {t("updating {stage}", { stage: device.job.stage })}
@@ -975,7 +988,10 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
   return (
     <div className="dp">
       <Header device={device} wire={wire} onWire={setWire} />
-      <Telemetry device={device} />
+      <div className="dp-top">
+        <Telemetry device={device} />
+        <FaultList device={device} />
+      </div>
       <div className="dp-body" data-wire={wire ? undefined : "hidden"}>
         {wire && <Wire device={device} />}
         <Side device={device} />

@@ -225,3 +225,107 @@ export const WIFI_READ_OPS: readonly string[] = ["list", "scan"];
 
 /** Camera resolutions the firmware takes. */
 export const CAMERA_RESOLUTIONS = ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA"] as const;
+
+/** The ESP's STM watch (ESP 0.7.0+): status only reads; the rest change the box. */
+export const STM_WATCH_OPS = ["status", "watch", "auto", "board", "restore"] as const;
+export type StmWatchOp = (typeof STM_WATCH_OPS)[number];
+
+export interface FaultInfo {
+  name: string;
+  /** What it means, in a line. */
+  title: string;
+  /** Where to look first. */
+  hint: string;
+  /** How bad it is when it holds. */
+  severity: "critical" | "warning" | "info";
+  /** It is about the STM32 or the board setup (the box_fault health rule covers these). */
+  stm: boolean;
+}
+
+/**
+ * The box's own fault codes (field-device `esp32/src/faults.h`, `docs/fault-codes.md`). A code never changes
+ * meaning; a new problem gets a new number.
+ */
+export const FAULTS: Readonly<Record<string, FaultInfo>> = {
+  F01: {
+    name: "stm_silent",
+    title: "The STM32 does not answer",
+    hint: "Its supply (does it come from the air conditioner?) and the ESP IO4/IO5 to STM UART wires. The ESP tries one NRST pulse every 30 min.",
+    severity: "critical",
+    stm: true,
+  },
+  F02: {
+    name: "stm_in_bootloader",
+    title: "The STM32 waits in its bootloader with no bootable app",
+    hint: "The last update probably failed. The ESP puts its last good app back by itself (see F03/F04).",
+    severity: "critical",
+    stm: true,
+  },
+  F03: {
+    name: "stm_recovery_failed",
+    title: "The ESP could not put the last good STM app back",
+    hint: "The detail names the step: enter → the NRST wire, write/commit → the UART, health → the app itself.",
+    severity: "critical",
+    stm: true,
+  },
+  F04: {
+    name: "stm_no_good_image",
+    title: "No last good STM app stored on the ESP",
+    hint: "Install an STM app from Vidar: every confirmed update is kept on the ESP as its good copy.",
+    severity: "warning",
+    stm: true,
+  },
+  F05: {
+    name: "stm_watchdog",
+    title: "The STM app hung and its watchdog restarted it",
+    hint: "If it repeats, a firmware bug: look at what was sent just before.",
+    severity: "warning",
+    stm: true,
+  },
+  F06: {
+    name: "stm_line_errors",
+    title: "Corrupted lines between the ESP and the STM32",
+    hint: "Cable length, noise, a shared ground.",
+    severity: "warning",
+    stm: true,
+  },
+  F07: {
+    name: "board_unknown",
+    title: "The ESP does not know its STM board",
+    hint: "STM updates are refused until it is set; Vidar sets it from the device's board kind.",
+    severity: "warning",
+    stm: true,
+  },
+  F08: {
+    name: "board_mismatch",
+    title: "The STM app is for another board than the one set",
+    hint: "A wrong board setting or a wrong image. STM updates are refused meanwhile.",
+    severity: "critical",
+    stm: true,
+  },
+  F09: {
+    name: "esp_rolled_back",
+    title: "A new ESP image failed and the previous one runs again",
+    hint: "The detail says which version went back.",
+    severity: "warning",
+    stm: false,
+  },
+  F10: {
+    name: "esp_crash",
+    title: "The ESP restarted after a crash",
+    hint: "The detail gives the reason; brownout means the supply dipped.",
+    severity: "warning",
+    stm: false,
+  },
+  F11: {
+    name: "wifi_weak",
+    title: "Weak Wi-Fi for 5 minutes",
+    hint: "Antenna direction, where the box sits, a closer access point.",
+    severity: "info",
+    stm: false,
+  },
+};
+
+/** A fault's title, also for a code this Vidar does not know yet. */
+export const faultTitle = (code: string, name?: string): string =>
+  FAULTS[code]?.title ?? (name ? name.replace(/_/g, " ") : code);

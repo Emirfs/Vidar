@@ -949,3 +949,17 @@ as a tab; a Status tab with its latest word, the ESP and STM32 status, the firmw
 events; the notebook under Memory. The user edits the plan (`chat_plan_set`, protocol 73) and the agent
 works from it; a device bot's wake keeps its plan. Tool calls in the steps fold to one line, and no step
 widens the pane. Learn note "How do I steer a device's bot from its pane?".
+
+## Built out of phase: a field box's own fault codes and STM watch (added at the user's request; real-STM demo pending)
+
+ESP firmware 0.7.0 (field-device, now on GitHub) reports numbered faults F01–F11, watches its STM32 and puts
+the last good STM app back by itself, and accepts STM images only for its own board. Vidar keeps the box's
+active faults and its view of the STM (`info.faults`, `info.stm`, protocol 74), explains each code
+(`FAULTS` in `packages/devices`), tells the box its board when it does not know it, shows the faults and
+the STM on the device pane, lets agents read and drive the watch (`device_watch`), and opens a `box_fault`
+incident for STM and board faults. Checked on the test box (fa-0000beef, STM unpowered): F01 and F07
+raised, the board set, an image for another board and a forged manifest refused, a restore stopping at
+"bootloader unreachable" after its copy verified. Checked in a browser against a throwaway service with
+two fake boxes, both themes. Still to show with a powered STM: framed lines, an STM restart report, and
+the ESP replacing a hanging STM app by itself (field-device `docs/commissioning.md`). Learn note "How does
+a field box tell what is wrong with it?".

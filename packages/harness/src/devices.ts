@@ -15,9 +15,11 @@ import {
   DISPLAY_COLUMNS,
   DISPLAY_ROWS,
   displayLine,
+  FAULTS,
   isAllowedCommand,
   isReadOnlyCommand,
   nameKey,
+  STM_WATCH_OPS,
   WIFI_OPS,
   WIFI_READ_OPS,
 } from "@vidar/devices";
@@ -361,6 +363,60 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
         run: async () => {
           const reply = await ask(access, device, message, op === "scan" ? 20_000 : COMMAND_TIMEOUT_MS);
           return { ok: reply.ok === true, output: JSON.stringify(reply) };
+        },
+      };
+    },
+  };
+
+  const watch: HarnessTool = {
+    definition: {
+      name: "device_watch",
+      description:
+        "The box's own watch over its STM32 and its fault codes (ESP 0.7.0+). op status (only reads): the ESP's view of the STM (board, alive, app version, uptime, reset cause, bootloader state, its stored last good app) and the active faults, each with what it means and where to look. " +
+        "board {board: lg|mhi|toshiba|rf} tells the box which STM board it carries (STM updates are locked to it; Vidar sets it by itself from the device's board kind); watch {on} and auto {on} turn the watch and its automatic restore on or off (off only for lab work on the STM's UART); restore puts the ESP's last good STM app back now (30-70 s). " +
+        `Fault codes: ${Object.entries(FAULTS)
+          .map(([code, f]) => `${code} ${f.title}`)
+          .join("; ")}.`,
+      parameters: {
+        type: "object",
+        properties: {
+          device: deviceParameter,
+          op: { type: "string", enum: [...STM_WATCH_OPS] },
+          on: { type: "boolean", description: "For watch and auto." },
+          board: { type: "string", enum: ["lg", "mhi", "toshiba", "rf"], description: "For board." },
+        },
+        required: ["op"],
+        additionalProperties: false,
+      },
+    },
+    tier: "exec",
+    async prepare(args) {
+      const device = resolve(access, args);
+      const op = stringArg(args, "op");
+      if (!(STM_WATCH_OPS as readonly string[]).includes(op))
+        throw new ToolError(`op is one of ${STM_WATCH_OPS.join(", ")}.`);
+      const message: DeviceMessage = { type: "stm_watch", op };
+      if (op === "watch" || op === "auto") {
+        if (typeof args.on !== "boolean") throw new ToolError(`${op} needs on: true or false.`);
+        message.on = args.on;
+      }
+      if (op === "board") {
+        const board = optionalString(args, "board");
+        if (!board || !["lg", "mhi", "toshiba", "rf"].includes(board))
+          throw new ToolError("board needs board: lg, mhi, toshiba or rf.");
+        message.board = board;
+      }
+      return {
+        summary: `${named(device)} STM watch: ${op}${message.board ? ` ${String(message.board)}` : ""}${typeof message.on === "boolean" ? (message.on ? " on" : " off") : ""}`,
+        tier: op === "status" ? "read" : "exec",
+        run: async () => {
+          const reply = await ask(access, device, message, op === "restore" ? 120_000 : COMMAND_TIMEOUT_MS);
+          const faults = Array.isArray(reply.faults) ? (reply.faults as Record<string, unknown>[]) : [];
+          const explained = faults.map((f) => {
+            const info = FAULTS[String(f.code)];
+            return info ? { ...f, means: info.title, look_at: info.hint } : f;
+          });
+          return { ok: reply.ok === true, output: JSON.stringify({ ...reply, faults: explained }) };
         },
       };
     },
@@ -1055,6 +1111,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     command,
     display,
     wifi,
+    watch,
     arm,
     camera,
     firmware,
@@ -1071,5 +1128,6 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
 export const DEVICE_RULES = [
   "- When the user wants a device in Vidar, add it yourself with device_add (import a project's devices.json, or new for a board without a key) instead of telling them to do it in the app.",
   "- The device_* tools reach the user's ESP devices over the internet. Read a device before changing it, say what you changed and what it answered, and never change a device the user did not ask about. Start a firmware update only when the user asked for that update.",
+  "- A box (ESP 0.7.0+) reports its own fault codes (F01 STM silent, F02 STM held in its bootloader, …) in device_status and as fault events; device_watch status explains each and says where to look. The ESP restores a failed STM app by itself; check device_watch before you restore by hand.",
   "- Keep what you learn about a board in its notebook (device_notes) and each protocol you work out on a protocol card (protocol_card); other agents and the user read them. Hand long or state-changing work on a board to its own agent with agent_send when you are not that agent.",
 ];

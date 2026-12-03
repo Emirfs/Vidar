@@ -9,7 +9,7 @@ import { FakeTelegram } from "@vidar/gateways/testing";
 import { memorySecretStore, type SecretStore } from "@vidar/llm";
 import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
-import { keySecret, SIGNING_SECRET } from "./esp-devices.ts";
+import { deviceEventText, keySecret, SIGNING_SECRET } from "./esp-devices.ts";
 import type { RunningService } from "./server.ts";
 import { connect, type FakeModel, hello, startTestService } from "./testing.ts";
 
@@ -512,4 +512,84 @@ test("firmware goes up as a job with progress; the signing key is stored and nev
   ).toMatchObject({ ok: false, error: expect.stringContaining("version") });
   expect(existsSync(join(dir, "data", "devices", DEVICE))).toBe(false);
   client.close();
+});
+
+test("a box's faults and STM watch facts are kept, explained, and Vidar tells it its board", async () => {
+  const client = await connect(service.port);
+  client.send(hello);
+  await client.next("state");
+  const file = join(dir, "devices.json");
+  writeFileSync(file, JSON.stringify({ [DEVICE]: { key: KEY_HEX, name: "Klima (MHI)", board: "mhi" } }));
+  await client.request({ type: "device_import", path: file });
+  await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
+  const mhi = new FakeFieldBox({ board: "mhi", id: DEVICE, espVersion: "0.7.0" });
+  const device = await fieldBox(DEVICE, KEY, mhi);
+
+  // Its STM is unpowered: it does not know its board yet and says so.
+  device.event("online", {
+    fw: "0.7.0",
+    stm: { board: null, alive: false, frame: -1 },
+    faults: ["F01", "F07"],
+  });
+  await until(() => mhi.stmBoard === "mhi");
+  device.event("fault", {
+    fault: {
+      code: "F01",
+      name: "stm_silent",
+      active: true,
+      since_s: 30,
+      count: 3,
+      detail: "no answer for 90 s",
+    },
+  });
+  device.event("fault", { fault: { code: "F07", name: "board_unknown", active: false } });
+  const state = await client.next("state", (s) =>
+    s.state.devices.list.some(
+      (d) => d.info?.faults?.length === 1 && d.info.faults[0]?.detail === "no answer for 90 s",
+    ),
+  );
+  const info = state.state.devices.list.find((d) => d.id === DEVICE)?.info;
+  expect(info?.faults?.[0]).toMatchObject({ code: "F01", name: "stm_silent", count: 3 });
+  expect(info?.stm).toMatchObject({ board: "mhi" });
+  // A heartbeat carries the codes only; the detail stays.
+  device.event("heartbeat", { fw: "0.7.0", stm: { board: "mhi", alive: false }, faults: ["F01"] });
+  device.event("heartbeat", { fw: "0.7.0", stm: { board: "mhi", alive: true }, faults: [] });
+  await client.next("state", (s) => s.state.devices.list.some((d) => d.info?.faults?.length === 0));
+  expect(mhi.received.filter((m) => m.type === "stm_watch")).toHaveLength(1);
+
+  const status = await client.request({
+    type: "device_request",
+    deviceId: DEVICE,
+    message: { type: "stm_watch", op: "status" },
+  });
+  expect(status.reply).toMatchObject({ ok: true, stm: { board: "mhi", device: "mhi-vrf-stm32" } });
+  client.close();
+});
+
+test("fault, STM restore and STM restart events read as plain lines", () => {
+  const at = new Date().toISOString();
+  expect(
+    deviceEventText("Klima", {
+      name: "fault",
+      at,
+      data: { fault: { code: "F01", name: "stm_silent", active: true, detail: "no answer for 90 s" } },
+    }),
+  ).toStartWith("⚠️ Klima: F01 The STM32 does not answer (no answer for 90 s). Its supply");
+  expect(
+    deviceEventText("Klima", { name: "fault", at, data: { fault: { code: "F01", active: false } } }),
+  ).toBe("✅ Klima: F01 cleared (The STM32 does not answer).");
+  expect(
+    deviceEventText("Klima", {
+      name: "stm_recovery",
+      at,
+      data: { result: { ok: true, version: "0.3.0", ms: 41_200 } },
+    }),
+  ).toBe("🔧 Klima: the ESP put the last good STM app 0.3.0 back by itself (41 s).");
+  expect(
+    deviceEventText("Klima", {
+      name: "stm_restarted",
+      at,
+      data: { cause: "watchdog", version: "0.3.0", by: "esp_nrst" },
+    }),
+  ).toBe("↻ Klima: the STM app 0.3.0 restarted (watchdog, the ESP reset it).");
 });

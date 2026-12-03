@@ -136,7 +136,7 @@ export const MAINTENANCE_MAX_HOURS = 24 * 14;
  * error_event: the firmware reported an error, alarm, fault or panic · crash_reset: restarted after a panic,
  * watchdog or brownout · reboot_loop: keeps restarting · firmware_failed: an update failed · rolled_back: the
  * new firmware was rolled back · pending_verify: new firmware not confirmed · stm_error: the STM does not
- * answer · weak_signal: Wi-Fi weaker than the limit and than its own normal · firmware_drift: firmware unlike
+ * answer · box_fault: the box reports one of its own fault codes (F01-F08) · weak_signal: Wi-Fi weaker than the limit and than its own normal · firmware_drift: firmware unlike
  * the fleet's · config_drift: Wi-Fi network unlike its last backup · signal_trend / reboot_trend: getting
  * worse before it fails (forecast) · site_outage / fleet_outage: many boxes dropped at once ·
  * firmware_suspect: boxes on one firmware fail the same way.
@@ -151,6 +151,7 @@ export const HEALTH_RULES = [
   "rolled_back",
   "pending_verify",
   "stm_error",
+  "box_fault",
   "weak_signal",
   "firmware_drift",
   "config_drift",

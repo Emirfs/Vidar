@@ -41,6 +41,7 @@ const UNHEALTHY = new Set([
   "firmware_failed",
   "rolled_back",
   "stm_error",
+  "box_fault",
 ]);
 const IN_FLIGHT: ReadonlySet<RolloutStep["state"]> = new Set([
   "backing_up",

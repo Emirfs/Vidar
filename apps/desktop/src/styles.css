@@ -15856,3 +15856,58 @@ select option {
     display: none;
   }
 }
+
+/* The tiles and the box's own fault codes (DeviceFaults.tsx), one row of the pane. */
+.dp-top {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.dp-faults {
+  display: grid;
+  gap: 1px;
+  max-height: 40cqh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--border);
+}
+
+.dp-fault {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper);
+  border-left: 3px solid var(--warning);
+}
+
+.dp-fault[data-critical] {
+  border-left-color: var(--negative);
+}
+
+.dp-fault-code {
+  font-weight: 600;
+}
+
+.dp-fault-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dp-fault-title,
+.dp-fault-hint {
+  overflow-wrap: anywhere;
+}
+
+.dp-fault-hint,
+.dp-fault-since {
+  font-size: var(--fs-small);
+}
+
+.dp-fault-since {
+  white-space: nowrap;
+}

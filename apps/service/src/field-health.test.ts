@@ -174,3 +174,32 @@ test("firmware unlike the fleet's, and one firmware failing the same way on seve
   ]);
   expect(found.find((f) => f.rule === "firmware_suspect")?.title).toBe("Firmware 1.4 fails on 2 boxes");
 });
+
+test("the box's own STM and board faults are one box_fault finding; its own reports are not error events", () => {
+  const info = {
+    faults: [
+      { code: "F01", name: "stm_silent", detail: "no answer for 90 s", since: iso(10 * MIN) },
+      { code: "F07", name: "board_unknown" },
+      // ESP crashes and weak Wi-Fi have their own rules.
+      { code: "F11", name: "wifi_weak" },
+    ],
+  } as DeviceInfo;
+  const found = boxFindings(box({ info }), settings, NOW);
+  expect(found.map((f) => `${f.rule}:${f.severity}`)).toEqual(["box_fault:critical"]);
+  expect(found[0]?.title).toBe("Klima: 2 faults: F01, F07");
+  expect(found[0]?.evidence).toContain("F01 The STM32 does not answer (no answer for 90 s)");
+  expect(rules(box({ info: { faults: [{ code: "F06", name: "stm_line_errors" }] } as DeviceInfo }))).toEqual([
+    "box_fault:warning",
+  ]);
+  expect(rules(box({ online: false, lastSeenAt: iso(MIN), info }))).toEqual([]);
+  expect(
+    rules(
+      box({
+        history: [
+          event(MIN, "fault", { fault: { code: "F01", active: true } }),
+          event(MIN, "stm_recovery", { result: { ok: false } }),
+        ],
+      }),
+    ),
+  ).toEqual([]);
+});

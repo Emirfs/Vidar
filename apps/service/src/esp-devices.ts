@@ -30,7 +30,9 @@ import {
   DeviceLink,
   type DeviceMessage,
   displayLine,
+  FAULTS,
   type FirmwareManifest,
+  faultTitle,
   isAllowedCommand,
   parseKey,
   parseManifest,
@@ -50,6 +52,7 @@ import type { DeviceAccess, DeviceListing } from "@vidar/harness";
 import type { SecretStore } from "@vidar/llm";
 import type {
   DeviceEvent,
+  DeviceFault,
   DeviceInfo,
   DeviceJob,
   DevicePhoto,
@@ -127,6 +130,26 @@ export function deviceEventText(label: string, event: DeviceEvent): string | und
       const swd = data.manualSwdRequired ? " It needs a cable (SWD) to recover." : "";
       return `❌ ${label}: ${what} failed at ${String(data.stage ?? "?")}: ${String(data.error ?? "")}${restored}${swd}`;
     }
+    case "fault": {
+      const fault = record(data.fault);
+      const code = String(fault.code ?? "?");
+      const title = faultTitle(code, text(fault.name));
+      if (fault.active === false) return `✅ ${label}: ${code} cleared (${title}).`;
+      const detail = text(fault.detail) ? ` (${String(fault.detail)})` : "";
+      const hint = FAULTS[code]?.hint;
+      return `⚠️ ${label}: ${code} ${title}${detail}.${hint ? ` ${hint}` : ""}`;
+    }
+    case "stm_recovery": {
+      const result = record(data.result);
+      const seconds = Math.round(Number(result.ms ?? 0) / 1000);
+      if (result.ok === true)
+        return `🔧 ${label}: the ESP put the last good STM app ${String(result.version ?? "")} back by itself (${seconds} s).`;
+      return `❌ ${label}: the ESP could not put the last good STM app back, at ${String(result.step ?? "?")}: ${String(result.error ?? "")}.`;
+    }
+    case "stm_restarted": {
+      const by = data.by === "esp_nrst" ? ", the ESP reset it" : "";
+      return `↻ ${label}: the STM app ${String(data.version ?? "")} restarted (${String(data.cause ?? "unknown")}${by}).`;
+    }
     default:
       return undefined;
   }
@@ -157,6 +180,56 @@ function keyOf(hex: string): Buffer {
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+const record = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+/** One fault as the box sent it (a `fault` event's object, or STATUS's full list), with its `since` as a time. */
+function faultOf(raw: Record<string, unknown>, now: number, previous?: DeviceFault): DeviceFault {
+  const code = String(raw.code ?? "");
+  // The box's own age of the fault wins; a bare code (heartbeat) keeps what was known.
+  const sinceS = number(raw.since_s);
+  const since =
+    sinceS !== undefined
+      ? new Date(now - sinceS * 1000).toISOString()
+      : (previous?.since ?? new Date(now).toISOString());
+  const count = number(raw.count) ?? previous?.count;
+  const detail = text(raw.detail) ?? previous?.detail;
+  return {
+    code,
+    name: text(raw.name) ?? previous?.name ?? FAULTS[code]?.name ?? code,
+    since,
+    ...(count === undefined ? {} : { count }),
+    ...(detail === undefined ? {} : { detail }),
+  };
+}
+
+/**
+ * The active faults after a message: `online`/`heartbeat` carry just the codes (details are kept from the
+ * `fault` events), a `fault` event raises or clears one, STATUS carries them in full.
+ */
+function faultsOf(
+  body: Record<string, unknown>,
+  previous: DeviceFault[] | undefined,
+  now: number,
+): DeviceFault[] | undefined {
+  const known = new Map((previous ?? []).map((f) => [f.code, f]));
+  if (body.event === "fault") {
+    const raw = record(body.fault);
+    const code = text(raw.code);
+    if (!code) return previous;
+    if (raw.active === false) known.delete(code);
+    else known.set(code, faultOf(raw, now, known.get(code)));
+    return [...known.values()].sort((a, b) => a.code.localeCompare(b.code));
+  }
+  if (!Array.isArray(body.faults)) return previous;
+  return body.faults
+    .map((item) => (typeof item === "string" ? { code: item } : record(item)))
+    .filter((raw) => typeof raw.code === "string")
+    .map((raw) => faultOf(raw, now, known.get(String(raw.code))))
+    .sort((a, b) => a.code.localeCompare(b.code));
+}
 const number = (value: unknown) => (typeof value === "number" ? value : undefined);
 const bool = (value: unknown) => (typeof value === "boolean" ? value : undefined);
 
@@ -177,6 +250,9 @@ function infoOf(body: Record<string, unknown>, previous: DeviceInfo | undefined)
   ];
   for (const [key, value] of fields) if (value !== undefined) Object.assign(info, { [key]: value });
   if (body.event === "usb_host" && typeof body.connected === "boolean") info.usbHost = body.connected;
+  const faults = faultsOf(body, previous?.faults, Date.now());
+  if (faults) info.faults = faults;
+  if (typeof body.stm === "object" && body.stm !== null) info.stm = record(body.stm);
   // `rolled_back` is in an online event only while there is one to tell.
   if (body.event === "online") {
     if (typeof body.rolled_back === "string" && body.rolled_back) info.rolledBack = body.rolled_back;
@@ -198,6 +274,9 @@ function infoOfStatus(esp: Record<string, unknown>, previous: DeviceInfo | undef
   ];
   for (const [key, value] of fields) if (value !== undefined) Object.assign(info, { [key]: value });
   if (!info.board && esp.role === "arm") info.board = "arm";
+  const faults = faultsOf(esp, previous?.faults, Date.now());
+  if (faults) info.faults = faults;
+  if (typeof esp.stm === "object" && esp.stm !== null) info.stm = record(esp.stm);
   return info;
 }
 
@@ -205,6 +284,7 @@ function infoOfStatus(esp: Record<string, unknown>, previous: DeviceInfo | undef
 function requestTimeout(message: DeviceRequestMessage): number {
   if (message.type === "arm" && message.op === "scan") return 30_000;
   if (message.type === "wifi" && message.op === "scan") return 20_000;
+  if (message.type === "stm_watch" && message.op === "restore") return 120_000;
   return COMMAND_TIMEOUT_MS;
 }
 
@@ -239,6 +319,8 @@ export class DeviceManager {
   readonly #keys = new Map<string, Buffer>();
   /** When each device was last heard from, in ms; written to its row at most once a minute. */
   readonly #heard = new Map<string, number>();
+  /** When Vidar last told a box its STM board (#ensureBoard). */
+  readonly #boardTold = new Map<string, number>();
   readonly #jobs = new Map<string, RunningJob>();
   readonly #dataDir: string;
   #settings: Settings;
@@ -985,7 +1067,35 @@ export class DeviceManager {
     if (!this.#rows.has(deviceId)) return;
     const { type: _type, seq: _seq, t: _t, event, ...data } = body;
     this.#listener.event(deviceId, { name: String(event ?? "event"), at: new Date().toISOString(), data });
-    if (event === "online" || event === "heartbeat") this.#listener.changed();
+    if (event === "online" || event === "heartbeat" || event === "fault") this.#listener.changed();
+    if (event === "online" || event === "heartbeat") this.#ensureBoard(deviceId);
+  }
+
+  /**
+   * ESP 0.7.0+ locks STM updates to its board and learns it from the STM's first answer. When the STM has not
+   * answered yet (or never will, unpowered on a bench), Vidar tells the box its board from the device's board
+   * kind, at most every 10 minutes; a box that already knows one is never overridden.
+   */
+  #ensureBoard(deviceId: string): void {
+    const row = this.#rows.get(deviceId);
+    const board = row?.info?.board;
+    const stm = row?.info?.stm;
+    if (!row || !board || board === "arm" || !stm || stm.board !== null) return;
+    const last = this.#boardTold.get(deviceId) ?? 0;
+    if (Date.now() - last < 10 * 60_000) return;
+    this.#boardTold.set(deviceId, Date.now());
+    this.#link
+      .request(deviceId, { type: "stm_watch", op: "board", board }, COMMAND_TIMEOUT_MS)
+      .then((reply) => {
+        const facts = record(reply.stm);
+        const current = this.#rows.get(deviceId);
+        if (current?.info && Object.keys(facts).length > 0) {
+          current.info = { ...current.info, stm: facts };
+          this.#db.saveEspDevice(current);
+          this.#listener.changed();
+        }
+      })
+      .catch((error: unknown) => console.error(`Setting the board of ${deviceId} failed:`, errorText(error)));
   }
 
   /** The watchdog: a device silent for too long goes offline, once. */

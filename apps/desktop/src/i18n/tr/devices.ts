@@ -631,4 +631,46 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "STM32 silent": "STM32 sessiz",
   "Hide the wire and give the agent the pane": "Hattı gizle, bölmeyi ajana ver",
   "Show the wire beside the agent": "Hattı ajanın yanında göster",
+  "The STM32 does not answer": "STM32 cevap vermiyor",
+  "Its supply (does it come from the air conditioner?) and the ESP IO4/IO5 to STM UART wires. The ESP tries one NRST pulse every 30 min.":
+    "Beslemesi (klimadan mı geliyor?) ve ESP IO4/IO5 ile STM arasındaki UART kabloları. ESP 30 dakikada bir NRST darbesi dener.",
+  "The STM32 waits in its bootloader with no bootable app":
+    "STM32, açılabilir uygulaması olmadığı için önyükleyicide bekliyor",
+  "The last update probably failed. The ESP puts its last good app back by itself (see F03/F04).":
+    "Son güncelleme büyük ihtimalle başarısız oldu. ESP son sağlam uygulamayı kendisi geri yükler (F03/F04'e bakın).",
+  "The ESP could not put the last good STM app back": "ESP son sağlam STM uygulamasını geri yükleyemedi",
+  "The detail names the step: enter → the NRST wire, write/commit → the UART, health → the app itself.":
+    "Ayrıntıda adım yazar: enter → NRST teli, write/commit → UART, health → uygulamanın kendisi.",
+  "No last good STM app stored on the ESP": "ESP'de saklı son sağlam STM uygulaması yok",
+  "Install an STM app from Vidar: every confirmed update is kept on the ESP as its good copy.":
+    "Vidar'dan bir STM uygulaması yükleyin: onaylanan her güncelleme ESP'de sağlam kopya olarak saklanır.",
+  "The STM app hung and its watchdog restarted it": "STM uygulaması takıldı, bekçisi onu yeniden başlattı",
+  "If it repeats, a firmware bug: look at what was sent just before.":
+    "Tekrarlıyorsa yazılım hatasıdır: hemen önce ne gönderildiğine bakın.",
+  "Corrupted lines between the ESP and the STM32": "ESP ile STM32 arasında bozuk satırlar",
+  "Cable length, noise, a shared ground.": "Kablo uzunluğu, gürültü, ortak toprak.",
+  "The ESP does not know its STM board": "ESP hangi STM kartında olduğunu bilmiyor",
+  "STM updates are refused until it is set; Vidar sets it from the device's board kind.":
+    "Ayarlanana kadar STM güncellemeleri reddedilir; Vidar bunu cihazın kart türünden kendisi ayarlar.",
+  "The STM app is for another board than the one set": "STM uygulaması ayarlı karttan başka bir kart için",
+  "A wrong board setting or a wrong image. STM updates are refused meanwhile.":
+    "Yanlış kart ayarı ya da yanlış yazılım. Bu sürede STM güncellemeleri reddedilir.",
+  "A new ESP image failed and the previous one runs again":
+    "Yeni ESP yazılımı başarısız oldu, önceki sürüm yeniden çalışıyor",
+  "The detail says which version went back.": "Ayrıntıda hangi sürümün geri alındığı yazar.",
+  "The ESP restarted after a crash": "ESP bir çökmeden sonra yeniden başladı",
+  "The detail gives the reason; brownout means the supply dipped.":
+    "Ayrıntıda neden yazar; brownout beslemenin düştüğü anlamına gelir.",
+  "Weak Wi-Fi for 5 minutes": "5 dakikadır zayıf Wi-Fi",
+  "Antenna direction, where the box sits, a closer access point.":
+    "Anten yönü, kutunun yeri, daha yakın bir erişim noktası.",
+  "{count} faults": "{count} hata",
+  bootloader: "önyükleyici",
+  answers: "cevap veriyor",
+  silent: "sessiz",
+  "board not set": "kart ayarlı değil",
+  "good copy {version}": "sağlam kopya {version}",
+  "watch off": "bekçi kapalı",
+  "last reset: {cause}": "son reset: {cause}",
+  Faults: "Hatalar",
 };

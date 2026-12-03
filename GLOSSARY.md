@@ -458,6 +458,14 @@ _Avoid_: firmware header, metadata file
 The private key that signs firmware manifests, made by field-device's `the signing tool`. Optional in Vidar (credential store `firmware:signing`): needed to sign images without a manifest and for STM bootloader updates.
 _Avoid_: device key (that one encrypts messages)
 
+**Fault code**:
+A problem a field box reports about itself (ESP 0.7.0+), numbered F01–F11: F01 the STM is silent, F02 it sits in its bootloader, F03 the ESP could not restore it, … A code never changes meaning. Raised and cleared as `fault` events; the box's active ones are in `info.faults`, explained by `FAULTS` in `packages/devices` and shown on the device pane; the `box_fault` health rule turns the STM and board ones into an incident. Not the air conditioner's own error codes (E01 …), which come from the bus.
+_Avoid_: error code (ambiguous with the unit's), alarm
+
+**STM watch**:
+The ESP's own care of its STM32 (ESP 0.7.0+): it polls the app, resets it through NRST when it is silent, and when the STM's bootloader holds with no bootable app, writes the last good app it keeps back by itself, health-checks and confirms it, without a PC. It also locks STM updates to the box's board.
+_Avoid_: supervisor, babysitter
+
 **Firmware update**:
 Putting a new ESP firmware, STM app or STM bootloader on an ESP device over the broker, step for step like field-device's host tools. It runs in the service as the device's job, one at a time per device, with its stage and progress in `state`.
 _Avoid_: flash (only the bootloader copy is a flash in the narrow sense), OTA (that is the ESP part only)

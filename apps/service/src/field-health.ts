@@ -7,6 +7,7 @@
  * Each box is judged against its own normal where that matters (its usual signal, its usual restarts), and
  * against the fleet where that matters (its firmware, many boxes dropping at once).
  */
+import { FAULTS } from "@vidar/devices/catalog";
 import type {
   DeviceEventRecord,
   DeviceInfo,
@@ -49,6 +50,8 @@ const RECENT_MS = 30 * MINUTE;
 /** An update that is not confirmed this long after it is a finding. */
 const PENDING_VERIFY_MS = 30 * MINUTE;
 const ERROR_NAME = /error|alarm|fault|panic|fail/i;
+/** The box's own fault codes and STM restores have their rule (box_fault) or are told as they happen. */
+const OWN_REPORTS = new Set(["fault", "stm_recovery", "stm_restarted"]);
 const CRASH_REASON = /panic|wdt|watchdog|brown|exception|lockup/i;
 /**
  * ESP-IDF reset reasons (`esp_reset_reason_t`), as the boards report `idf_reset`: 4 panic, 5 interrupt
@@ -165,7 +168,12 @@ export function boxFindings(box: HealthBox, settings: FieldSettings, now: number
     at("flapping", "warning", "keeps dropping off", `${drops.length} drops in the last hour.`);
 
   const errors = box.history.filter(
-    (r) => r.kind === "event" && ms(r.at) >= recent && r.name !== "firmware" && ERROR_NAME.test(r.name),
+    (r) =>
+      r.kind === "event" &&
+      ms(r.at) >= recent &&
+      r.name !== "firmware" &&
+      !OWN_REPORTS.has(r.name) &&
+      ERROR_NAME.test(r.name),
   );
   if (errors.length > 0)
     at(
@@ -227,6 +235,26 @@ export function boxFindings(box: HealthBox, settings: FieldSettings, now: number
     );
   if (box.online && box.info?.status?.stmError)
     at("stm_error", "warning", "its STM does not answer", `STM STATUS: ${box.info.status.stmError}.`);
+
+  // The box's own STM and board faults (ESP 0.7.0+). ESP crashes, rollbacks and weak Wi-Fi have their own rules.
+  const own = (box.info?.faults ?? []).filter((f) => FAULTS[f.code]?.stm !== false);
+  if (box.online && own.length > 0) {
+    const critical = own.some((f) => (FAULTS[f.code]?.severity ?? "warning") === "critical");
+    const first = own[0];
+    at(
+      "box_fault",
+      critical ? "critical" : "warning",
+      own.length === 1 && first
+        ? `${first.code} ${FAULTS[first.code]?.title ?? first.name}`
+        : `${own.length} faults: ${own.map((f) => f.code).join(", ")}`,
+      own
+        .map((f) => {
+          const info = FAULTS[f.code];
+          return `${f.code} ${info?.title ?? f.name}${f.detail ? ` (${f.detail})` : ""}${f.since ? `, since ${f.since}` : ""}.${info ? ` ${info.hint}` : ""}`;
+        })
+        .join("\n"),
+    );
+  }
 
   const rssi = num(box.info?.rssi);
   if (box.online && rssi !== undefined && rssi < settings.weakSignalDbm) {

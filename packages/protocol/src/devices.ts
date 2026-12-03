@@ -28,6 +28,23 @@ export const DeviceStatusSnapshot = z.object({
 export type DeviceStatusSnapshot = z.infer<typeof DeviceStatusSnapshot>;
 
 /**
+ * A fault the box reports itself (ESP 0.7.0+, field-device `docs/fault-codes.md`): F01 the STM is silent, F02 it
+ * sits in its bootloader, F03 restoring its last good app failed, F04 no good copy to restore, F05 its watchdog
+ * restarted it, F06 corrupted UART lines, F07 the ESP does not know its board, F08 the STM app is for another
+ * board, F09 the ESP rolled back, F10 the ESP crashed, F11 weak Wi-Fi. `packages/devices` has their titles.
+ */
+export const DeviceFault = z.object({
+  /** "F01" … */
+  code: z.string(),
+  name: z.string(),
+  /** When Vidar first saw it active (or the box's own count of seconds, turned into a time). */
+  since: z.iso.datetime().optional(),
+  count: z.number().optional(),
+  detail: z.string().optional(),
+});
+export type DeviceFault = z.infer<typeof DeviceFault>;
+
+/**
  * What the board said about itself in its last `online` or `heartbeat` event, its board kind (from the
  * imported devices.json or set by the owner) and the last status read.
  */
@@ -49,6 +66,13 @@ export const DeviceInfo = z.object({
   /** The image it rolled back from, as its last `online` said. */
   rolledBack: z.string().optional(),
   status: DeviceStatusSnapshot.optional(),
+  /** Its active faults (ESP 0.7.0+); absent on older firmware, empty when all is well. */
+  faults: z.array(DeviceFault).optional(),
+  /**
+   * The ESP's own view of its STM32 (ESP 0.7.0+, the STM watch): board, alive, device, version, uptime_ms,
+   * reset_cause, frame, bootloader {state, reason}, good_version (its stored last good app), watch, auto_restore.
+   */
+  stm: z.record(z.string(), z.unknown()).optional(),
 });
 export type DeviceInfo = z.infer<typeof DeviceInfo>;
 
@@ -376,6 +400,17 @@ export const DeviceRequestMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("cam"), op: z.literal("info") }),
   z.object({ type: z.literal("ota_status") }),
   z.object({ type: z.literal("stm_bl"), op: z.literal("good") }),
+  z.object({
+    type: z.literal("stm_watch"),
+    /**
+     * The ESP's STM watch (ESP 0.7.0+): status reads; watch {on} and auto {on} turn the watch and its automatic
+     * restore on or off; board {board} sets which STM board the box carries (updates are locked to it);
+     * restore puts the ESP's last good STM app back now (30-70 s).
+     */
+    op: z.enum(["status", "watch", "auto", "board", "restore"]),
+    on: z.boolean().optional(),
+    board: z.enum(["lg", "mhi", "toshiba", "rf"]).optional(),
+  }),
 ]);
 export type DeviceRequestMessage = z.infer<typeof DeviceRequestMessage>;
 /** Sends one of those requests; the ack's `reply` is what the board answered. */

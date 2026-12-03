@@ -67,6 +67,8 @@ export class FakeFieldBox implements DeviceChannel {
   #bl = { active: false, unlocked: undefined as Body | undefined, parts: [] as Buffer[], next: 0 };
   #stm: { state: string; seq: number; committed?: string } = { state: "confirmed", seq: 1 };
   #blu = { unlocked: undefined as Body | undefined, staged: [] as Buffer[], checked: false };
+  /** ESP 0.7.0+'s STM watch: the STM board the ESP knows (null until it is told or learns it). */
+  stmBoard: string | null = null;
   #frame: { id: string; parts: Buffer[] } | undefined;
   readonly #dropped = new Set<number>();
   #streams: ((body: Body) => void)[] = [];
@@ -176,6 +178,8 @@ export class FakeFieldBox implements DeviceChannel {
         return this.#cam(message, emit);
       case "arm":
         return this.#arm(message);
+      case "stm_watch":
+        return this.#stmWatch(message);
       default:
         return { error: "unknown_type" };
     }
@@ -304,6 +308,25 @@ export class FakeFieldBox implements DeviceChannel {
       emit(body);
     }, this.#options.rebootMs ?? 20);
     return { ok: true, rebooting: true, version };
+  }
+
+  #stmWatch(m: Body): Body {
+    if (m.op === "board") {
+      if (!["lg", "mhi", "toshiba", "rf"].includes(String(m.board)))
+        return { ok: false, error: "unknown_board" };
+      this.stmBoard = String(m.board);
+    } else if (m.op !== "status") return { ok: false, error: "unknown_op" };
+    return {
+      ok: true,
+      stm: {
+        board: this.stmBoard,
+        alive: true,
+        device: this.profile.stmDevice,
+        version: this.stmVersion,
+        frame: 1,
+      },
+      faults: [],
+    };
   }
 
   #blInfo(): string {
