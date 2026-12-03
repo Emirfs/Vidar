@@ -1,6 +1,12 @@
 # How does the Git client work?
 
-Open **Settings → Projects** and choose **Git** on a project or a repository found on the computer, press Ctrl+K and pick **Git: <name>**, or pick a repository in the composer's folder chip and press the **Git** chip beside it. The name at the top switches to another repository. The pane looks like Fork: refs on the left, the commit graph on the right with the selected commit under it, and **Local changes** for staging and committing. Only the owner can open it.
+Open **Settings → Projects** and choose **Git** on a project or a repository found on the computer, press Ctrl+K and pick **Git: <name>**, or pick a repository in the composer's folder chip and press the **Git** chip beside it. The name at the top switches to another repository. The pane looks like Fork, with the commit graph taking the whole pane. **History** and **Local changes** (staging and committing) switch at the top. The sidebar button shows the branches beside the graph, or as a drawer over it when the pane is narrow; the choice is remembered. Clicking a commit opens its files and diff below the graph: drag the bar above it to resize, Esc or × closes it. Only the owner can open it.
+
+## Reading the branches
+
+Each branch keeps one colour: its line in the graph, its badge on its tip commit and its dot in the sidebar are the same colour, so a name and its line read as one. A local branch level with its remote shows the remote inside its badge (`main | origin`) instead of a second badge. Names with a folder (`feature/login`) are grouped under the folder; the current branch is marked **current**, and ↑/↓ count the commits to push and to pull. Clicking a branch scrolls the graph to its tip.
+
+The lanes are laid out in `GitClient.tsx` (with `graphRows` from `GitLanes.ts`) rather than inside the graph, so the sidebar can ask which colour each branch's tip got.
 
 ## Reading
 
