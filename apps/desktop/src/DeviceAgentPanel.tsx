@@ -259,6 +259,17 @@ const TRIGGER_LABEL: Record<string, string> = {
   agent: msg("Message from an agent"),
 };
 
+/** JSON (a tool's input, a board's reply) indented to read; any other text as it is. */
+export function readableJson(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return text;
+  try {
+    return JSON.stringify(JSON.parse(trimmed), null, 2);
+  } catch {
+    return text;
+  }
+}
+
 /** One line of a decision log entry. */
 function LogLine({ item, results }: { item: TimelineItem; results: Map<string, RunEvent> }): ReactNode {
   const { event } = item;
@@ -300,15 +311,20 @@ function LogLine({ item, results }: { item: TimelineItem; results: Map<string, R
     case "tool_call": {
       const result = results.get(event.callId);
       const ok = result?.kind === "tool_result" ? result.ok : undefined;
+      const input = JSON.stringify(event.input) ?? "";
       return (
         <li className="log-line" data-kind="tool" data-ok={ok === undefined ? undefined : String(ok)}>
           <details>
+            {/* One line, cut with an ellipsis at the pane's edge; opened, the input and the result in full. */}
             <summary>
-              <span className="log-kind">{event.name}</span>{" "}
-              <code>{JSON.stringify(event.input).slice(0, 120)}</code>
-              {ok === undefined ? " …" : ok ? " ✓" : " ✗"}
+              <span className="log-kind">{event.name}</span>
+              <code className="log-input-line">{input.slice(0, 400)}</code>
+              <span className="log-mark">{ok === undefined ? "…" : ok ? "✓" : "✗"}</span>
             </summary>
-            {result?.kind === "tool_result" && <pre className="log-output">{result.output}</pre>}
+            {input.length > 2 && <pre className="log-output log-input">{readableJson(input)}</pre>}
+            {result?.kind === "tool_result" && (
+              <pre className="log-output">{readableJson(result.output)}</pre>
+            )}
           </details>
         </li>
       );

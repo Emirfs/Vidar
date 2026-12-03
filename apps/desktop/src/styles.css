@@ -10099,9 +10099,59 @@ select option {
   min-width: 0;
 }
 
-.log-line summary code {
+/* A log line never widens its pane: long JSON or a long word wraps (opened) or ends in an ellipsis
+   (folded), at any pane width. */
+.log-line,
+.log-line > details {
+  min-width: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
-  white-space: normal;
+}
+
+.log-line[data-kind="tool"] summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.log-line[data-kind="tool"] .log-kind {
+  flex: none;
+  margin-right: 0;
+}
+
+.log-input-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-mark {
+  flex: none;
+}
+
+.log-line[data-ok="true"] .log-mark {
+  color: var(--signal);
+}
+
+.log-line[data-ok="false"] .log-mark {
+  color: #ef4444;
+}
+
+.log-output {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.log-input {
+  color: var(--muted);
+}
+
+.log-line .markdown,
+.log-line pre,
+.log-line table {
+  max-width: 100%;
 }
 
 .log-text,
@@ -14840,12 +14890,21 @@ select option {
   grid-template-rows: auto minmax(0, 1fr);
 }
 
+/* One column that never grows past the pane: a long line inside wraps or ends in an ellipsis instead of
+   pushing the pane wider and putting a scrollbar under it. */
+.dp-wire,
+.dp-side {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .dp-side > .segmented {
   margin: var(--space-2);
 }
 
 .dp-side-body {
-  overflow: auto;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 0 var(--space-3) var(--space-3);
 }
 
