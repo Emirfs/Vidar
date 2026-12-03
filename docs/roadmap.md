@@ -940,3 +940,12 @@ git repository on the computer. A repository picked in the composer gets a Git c
 Git client beside the chat; the Git client's title switches between repositories like Fork's list; found
 repositories open in the Git client from Settings › Projects and Ctrl+K too. No protocol change. Learn
 note "How does Vidar find the git repositories on my computer?".
+
+## Done out of phase: steering a device's bot from its pane (added at the user's request)
+
+The device pane holds everything needed to follow and steer a device's bot: a bar above its tabs with the
+bot's state, its next goal step, its goal (changed or cleared in place), pause, stop and its plan; its chat
+as a tab; a Status tab with its latest word, the ESP and STM32 status, the firmware update and recent
+events; the notebook under Memory. The user edits the plan (`chat_plan_set`, protocol 73) and the agent
+works from it; a device bot's wake keeps its plan. Tool calls in the steps fold to one line, and no step
+widens the pane. Learn note "How do I steer a device's bot from its pane?".
