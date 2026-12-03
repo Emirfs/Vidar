@@ -15,6 +15,7 @@ import type {
   StoredRunEvent,
 } from "@vidar/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
@@ -105,13 +106,14 @@ export function AgentStateBadge({ device }: { device: DeviceSummary }) {
 export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
   const { request } = useStore();
   const { agent } = device;
-  const [goal, setGoal] = useState("");
   const [interval, setIntervalText] = useState(agent.intervalMinutes ? String(agent.intervalMinutes) : "");
   const set = useAction(
     (change: {
       enabled?: boolean;
       paused?: boolean;
       goal?: string | null;
+      criteria?: string[];
+      test?: boolean;
       intervalMinutes?: number | null;
     }) => request({ type: "device_agent_set", deviceId: device.id, ...change }),
   );
@@ -145,9 +147,8 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
       </div>
       {agent.goal && (
         <div className="agent-goal" data-state={agent.goalState}>
-          <span className="agent-goal-label">{agent.goalState === "done" ? t("Goal done") : t("Goal")}</span>
+          <span className="agent-goal-label">{goalLabel(agent)}</span>
           <span className="agent-goal-text">{agent.goal}</span>
-          {agent.goalSummary && <MarkdownText className="agent-goal-summary" text={agent.goalSummary} />}
           <button
             type="button"
             className="link-button"
@@ -156,30 +157,19 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
           >
             {t("Clear")}
           </button>
+          <GoalReview botId={agent.botId} goal={agent} />
         </div>
       )}
-      <form
-        className="agent-goal-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (goal.trim()) void set.trigger({ goal: goal.trim() }).then(() => setGoal(""));
-        }}
-      >
-        <input
-          type="text"
-          value={goal}
-          placeholder={
-            agent.goal
-              ? t("Give it a new goal…")
-              : t("Give it a goal, e.g. work out the air conditioner's RF protocol")
-          }
-          aria-label={t("Goal")}
-          onChange={(event) => setGoal(event.target.value)}
-        />
-        <button type="submit" className="button button-small" disabled={set.busy || !goal.trim()}>
-          {t("Start")}
-        </button>
-      </form>
+      <GoalForm
+        busy={set.busy}
+        submitLabel={t("Start")}
+        placeholder={
+          agent.goal
+            ? t("Give it a new goal…")
+            : t("Give it a goal, e.g. work out the air conditioner's RF protocol")
+        }
+        onStart={(start) => set.trigger(start)}
+      />
       <label className="agent-interval">
         {t("Check the board every")}
         <input
