@@ -375,7 +375,7 @@ v17, schema v14 (`esp_devices`).
    device is. Ctrl+K: "Open Devices", "Add an ESP device…", "Open device chat: <label>". Folds to one
    column in a narrow pane. Checked in a browser against a throwaway service with test keys, both themes and
    a split pane.
-7. ✓ ADR 0017; `docs/devices/protocol-v1.md`; learn note "How does an ESP board talk to Vidar?".
+7. ✓ ADR 0017; learn note "How does an ESP board talk to Vidar?" (the device protocol itself is defined by the device firmware, not in this repo).
 8. Out of scope this round: OTA updates, the camera, the arm, Wi-Fi changes and STM bootloader updates.
 
 ## Built: Runs never end, and a run reads like a chat (added at the user's request)
@@ -538,7 +538,7 @@ releases as they are, signs with an imported key only when needed, and runs upda
 4. ✓ Desktop: "Details" under each device (`DeviceDetail.tsx`): overview and status, command box with the
    board's catalog, OLED, Wi-Fi, camera, arm, firmware with progress; Ctrl+K "Device: <label>" and "Read
    device status: <label>".
-5. ✓ ADR 0020, `docs/devices/protocol-v1.md`, learn note "How does a firmware update reach a field box?",
+5. ✓ ADR 0020, learn note "How does a firmware update reach a field box?",
    glossary.
 
 ## Built: Claude-like workspace, artifacts and notes (added at the user's request)

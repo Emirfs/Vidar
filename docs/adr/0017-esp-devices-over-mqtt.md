@@ -7,8 +7,8 @@ these boards, and the owner should reach each one from Telegram while away, with
 
 ## 1. cockpit adopts field-device's wire protocol as device protocol v1
 
-cockpit speaks the existing protocol byte for byte (`packages/devices`, documented for new firmware in
-`docs/devices/protocol-v1.md`):
+cockpit speaks the existing protocol byte for byte (`packages/devices`; the protocol is defined by the
+device firmware and is not part of this repo):
 
 - Topics `fieldai/<id>/up` (board → hosts) and `fieldai/<id>/down` (hosts → board) on `broker.emqx.io:8883`
   and `broker.hivemq.com:8883`. The board sits on whichever broker it reached last and fails over by

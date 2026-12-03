@@ -1,6 +1,6 @@
 /**
  * ESP devices (ADR 0017): boards anywhere on the internet that reach Vidar through public MQTT brokers
- * with end-to-end encrypted envelopes (device protocol v1, docs/devices/protocol-v1.md). Not the devices
+ * with end-to-end encrypted envelopes (device protocol v1, defined by the device firmware). Not the devices
  * paired for remote access (`remote.ts`). Clients see a device's name, liveness and what its firmware
  * reported, never its key. Only the owner sees and controls devices.
  */

@@ -31,8 +31,9 @@ swappable engines. Runs render as messages, tool calls and approval cards, not a
 - **Bots and agent teams.** Named bots with a job, a model and their own lessons and skills, which can
   message each other and hand work along.
 - **Devices (ESP32).** Internet-connected boards talk to Vidar over public MQTT brokers, every message
-  encrypted with the board's own AES-256-GCM key ([protocol](docs/devices/protocol-v1.md)). Live status,
-  commands, signed firmware updates, camera photos and a device agent per board.
+  encrypted with the board's own AES-256-GCM key (the device protocol is defined by the device firmware,
+  not by this repo). Live status, commands, signed firmware updates, camera photos and a device agent per
+  board.
 - **Mail.** IMAP/SMTP mailboxes, with Gmail sign-in.
 - **CAD and circuit boards.** A CAD pane built on [SolidCraft](https://github.com/tangency-labs/solidcraft)
   and a circuit board pane on tscircuit, both editable by the agent, with revisions and comments.

@@ -1,6 +1,6 @@
 /**
- * Device protocol v1 envelopes (docs/devices/protocol-v1.md), byte for byte as field-device's
- * `host/the reference implementation` and its ESP32 firmware make them. The MQTT broker is public and untrusted, so
+ * Device protocol v1 envelopes, byte for byte as the device firmware and its reference host implementation
+ * make them (the protocol is defined by the firmware, not by this repo). The MQTT broker is public and untrusted, so
  * confidentiality, integrity and freshness all come from here: a per-device 32-byte key, AES-256-GCM with a
  * random 96-bit nonce, the MQTT topic as additional data (a message cannot be moved to another device's
  * topic), and inside every body a strictly increasing `seq` (microseconds) and a clock `t` (seconds) that
@@ -37,7 +37,7 @@ export function pythonJson(value: unknown): string {
   );
 }
 
-/** A key from its 64 hex characters, as field-device's `devices.json` and the firmware's provisioning hold it. */
+/** A key from its 64 hex characters, as a `devices.json` and the firmware's provisioning hold it. */
 export function parseKey(hex: string): Buffer {
   const clean = hex.trim();
   if (!/^[0-9a-fA-F]{64}$/.test(clean)) throw new EnvelopeError("A device key is 64 hex characters.");

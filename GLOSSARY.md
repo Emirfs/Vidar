@@ -431,7 +431,7 @@ An internet-connected board (an ESP32, e.g. a field-device) that Vidar reads and
 _Avoid_: box, board (in UI text), IoT device; "device" alone where it could mean a paired phone
 
 **Device protocol v1**:
-How an ESP device and Vidar talk: field-device's wire protocol, unchanged (`docs/devices/protocol-v1.md`).
+How an ESP device and Vidar talk: the device firmware's wire protocol, unchanged (defined by the firmware, not part of this repo).
 _Avoid_: field protocol, MQTT protocol
 
 **Device topic**:
