@@ -119,6 +119,11 @@ rough edges.
 - [How it works](docs/learn/): plain-language notes, one question each
 - [Glossary](GLOSSARY.md): the words this project uses
 
+## Contributing
+
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the repo rules
+and how to send a change.
+
 ## License
 
 [Apache-2.0](LICENSE). You may use, change and share Vidar, also commercially, as long as you keep the
