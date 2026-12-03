@@ -15984,11 +15984,23 @@ select option {
 }
 
 /* The agent's line: state, what it does now, the plan meter, pause. One row whatever the width. */
+/* One column no wider than the pane: the plan's long step names end in an ellipsis instead of pushing the
+   agent's line and its buttons out of the pane. */
 .dp-now {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
   font-size: var(--fs-small);
+}
+
+.dp-now > * {
+  min-width: 0;
+}
+
+.dp-now .plan summary {
+  min-width: 0;
+  overflow: hidden;
 }
 
 /* Too narrow for all of it, what the agent does takes a line of its own under its state and buttons. */
@@ -16008,7 +16020,7 @@ select option {
   margin-left: auto;
 }
 
-@container (max-width: 440px) {
+@container (max-width: 580px) {
   .dp-now-row > .dp-now-what {
     flex-basis: 100%;
     order: 2;
@@ -16091,6 +16103,7 @@ select option {
   background: none;
   color: var(--muted);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
