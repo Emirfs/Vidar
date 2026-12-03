@@ -128,7 +128,12 @@ export function FaultList({ device }: { device: DeviceSummary }) {
       {faults.map((fault) => {
         const hint = FAULT_TEXT[fault.code]?.hint;
         return (
-          <div className="dp-fault" key={fault.code} data-critical={CRITICAL.has(fault.code) || undefined}>
+          <div
+            className="dp-fault"
+            key={fault.code}
+            data-critical={CRITICAL.has(fault.code) || undefined}
+            title={hint ? t(hint) : undefined}
+          >
             <span className="dp-fault-code mono">{fault.code}</span>
             <div className="dp-fault-body">
               <span className="dp-fault-title">

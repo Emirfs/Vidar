@@ -16,6 +16,7 @@ import { ClaudeImportPage } from "./ClaudeImportPage.tsx";
 import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
 import { DesignsPage } from "./DesignsPage.tsx";
 import { CameraPane } from "./DeviceCameras.tsx";
+import { DeviceAvatar } from "./DeviceIdentity.tsx";
 import { DevicePane } from "./DevicePane.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { DocPane } from "./DocView.tsx";
@@ -197,12 +198,11 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
     }
     case "device": {
       const device = workspace?.devices.list.find((d) => d.id === view.deviceId);
+      // Its face is the icon: the same colour and letters as its pane, so a tab or a wall of panes tells
+      // the boards apart at a glance. The pane itself shows whether it is online.
       return {
         title: device?.label ?? t("Device"),
-        icon: <ChipIcon />,
-        ...(device
-          ? { meta: [device.online ? t("online") : t("offline"), device.port].filter(Boolean).join(" · ") }
-          : {}),
+        icon: device ? <DeviceAvatar device={device} size="small" /> : <ChipIcon />,
       };
     }
     case "agents":

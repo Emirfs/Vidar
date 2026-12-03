@@ -14775,17 +14775,8 @@ select option {
 .dp-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  /* Stacked, the agent and its chat get the larger share: the wire reads fine in a few lines. */
-  grid-template-rows: minmax(140px, 2fr) minmax(320px, 3fr);
   gap: var(--space-2);
   min-height: 0;
-}
-
-@container (min-width: 820px) {
-  .dp-body {
-    grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-  }
 }
 
 .dp-wire,
@@ -14906,24 +14897,11 @@ select option {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.dp-side > .segmented {
-  margin: var(--space-2);
-}
-
 .dp-side-body {
   min-width: 0;
   overflow-x: hidden;
   overflow-y: auto;
   padding: 0 var(--space-3) var(--space-3);
-}
-
-.dp-agent-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-  font-size: var(--fs-small);
 }
 
 .dp-memory h3 {
@@ -15226,36 +15204,8 @@ select option {
   height: 100%;
 }
 
-/* The device pane's agent: its bar sits above every tab (state, goal, pause and stop, the plan), and its
-   chat fills the tab below with the same thread and composer as a chat pane. */
-.dp-side {
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-
-.dp-agent-bar {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--rule);
-  font-size: var(--fs-small);
-}
-
-.dp-agent-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-width: 0;
-}
-
-.dp-agent-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-left: auto;
-}
-
+/* The device pane's agent: one line above the tabs (AgentNow), its chat in the tab below with the same
+   thread and composer as a chat pane. */
 .dp-goal {
   display: flex;
   align-items: baseline;
@@ -15317,30 +15267,6 @@ select option {
   gap: var(--space-1);
 }
 
-.dp-agent-bar .plan {
-  width: 100%;
-  max-width: none;
-  margin: 0;
-  font-size: var(--fs-small);
-}
-
-.dp-agent-bar .plan summary {
-  padding: 6px 10px;
-}
-
-.dp-agent-bar .plan-list {
-  max-height: min(240px, 30vh);
-  padding: 0 10px 10px;
-}
-
-.dp-agent-bar .plan-edit-foot {
-  padding: 0 10px 10px;
-}
-
-.dp-side > .segmented {
-  margin: var(--space-2) var(--space-2) 0;
-}
-
 .dp-chat {
   display: flex;
   flex-direction: column;
@@ -15352,23 +15278,6 @@ select option {
 
 .dp-chat .chat-thread {
   padding: 8px 12px 16px;
-}
-
-/* A narrow device pane scrolls as a whole: the wire and the agent keep a height their chat and lines
-   can be read in, instead of squeezing into what is left under the numbers. */
-@container sheet (max-width: 600px) {
-  .dp {
-    grid-template-rows: auto auto auto;
-    overflow-y: auto;
-  }
-
-  .dp-body {
-    min-height: 780px;
-  }
-
-  .dp-body[data-wire="hidden"] {
-    min-height: 600px;
-  }
 }
 
 /* The wire hidden: the agent and its chat take the whole pane. */
@@ -15462,12 +15371,6 @@ select option {
 
 .dp-event-when {
   flex: none;
-}
-
-/* In a narrow device pane its tabs wrap instead of running out of the pane. */
-.dp .segmented {
-  flex-wrap: wrap;
-  max-width: 100%;
 }
 
 .dp .segment {
@@ -15910,4 +15813,599 @@ select option {
 
 .dp-fault-since {
   white-space: nowrap;
+}
+
+/*
+ * Device identity and the device pane by size (DeviceIdentity.tsx, DevicePane.tsx). Every board wears one
+ * colour from its hue: its face (monogram), the stripe down its pane's left edge, its sparklines, the USB
+ * column of its wire and its agent's live line. Every hue has the same lightness, so no board shouts louder
+ * than another. The pane reads in three sizes (`data-tier`): roomy, glance (a pane of a 3×3 wall) and tight.
+ */
+:root {
+  --id-l: 0.56;
+  --id-c: 0.15;
+}
+
+:root[data-theme="dark"] {
+  --id-l: 0.74;
+  --id-c: 0.13;
+}
+
+.dev-avatar,
+.dp {
+  --id: oklch(var(--id-l) var(--id-c) var(--id-hue, 250));
+  --id-soft: color-mix(in oklch, var(--id) 16%, transparent);
+}
+
+.dev-avatar {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--id-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--id) 45%, transparent);
+  color: var(--id);
+  font-family: var(--font-display, var(--font));
+  font-size: calc(14px * var(--text-scale));
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.dev-avatar[data-size="small"] {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  font-size: 9px;
+  letter-spacing: 0;
+}
+
+/* Offline, the face loses its colour: a wall shows the silent boards as grey tiles. */
+.dev-avatar:not([data-online]) {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+/* The agent works: a ring of its colour breathes around the face. */
+.dev-avatar[data-busy]::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border: 2px solid var(--id);
+  border-radius: 12px;
+  animation: dev-ring 1.6s ease-in-out infinite;
+}
+
+.dev-avatar[data-size="small"][data-busy]::after {
+  inset: -2px;
+  border-width: 1.5px;
+  border-radius: 6px;
+}
+
+/* One beat for each message from the board: remounted with a new key, it plays once. */
+.dev-avatar-beat {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: dev-beat 0.9s ease-out 1 both;
+}
+
+@keyframes dev-ring {
+  50% {
+    opacity: 0.25;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes dev-beat {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--id) 70%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+
+/* The pane: its colour down the left edge, nothing that scrolls as a whole; the tabs take what is left. */
+.dp {
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  box-shadow: inset 3px 0 0 var(--id);
+}
+
+.dp[data-offline] {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--muted) 50%, transparent);
+}
+
+.dp[data-tier="glance"],
+.dp[data-tier="tight"] {
+  gap: 6px;
+  padding: 6px var(--space-2) var(--space-2) calc(var(--space-2) + 3px);
+}
+
+/* Face on the left of two lines: the board's chips and actions, then its agent's line. */
+.dp-id {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-2);
+  row-gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+.dp-id > .dev-avatar {
+  grid-row: 1 / span 2;
+  align-self: start;
+}
+
+.dp-head {
+  position: relative;
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+
+.dp-chips {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-height: 22px;
+  overflow: hidden;
+}
+
+.dp-chips .dp-chip {
+  font-size: calc(11px * var(--text-scale));
+}
+
+.dp-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.dp-more {
+  min-width: 28px;
+  padding-inline: 6px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.dp-head .dp-error {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+}
+
+/* The agent's line: state, what it does now, the plan meter, pause. One row whatever the width. */
+.dp-now {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+/* Too narrow for all of it, what the agent does takes a line of its own under its state and buttons. */
+.dp-now-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+  min-width: 0;
+}
+
+.dp-now-row > .dp-now-what {
+  flex: 1 1 160px;
+}
+
+.dp-now-row > .dp-now-buttons {
+  margin-left: auto;
+}
+
+@container (max-width: 440px) {
+  .dp-now-row > .dp-now-what {
+    flex-basis: 100%;
+    order: 2;
+  }
+}
+
+.dp-now-row > .agent-state {
+  flex: none;
+  white-space: nowrap;
+}
+
+.dp-now-what {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dp-now-what:hover {
+  background: var(--paper-raised);
+}
+
+.dp-now-verb {
+  flex: none;
+  color: var(--id);
+  font-weight: 600;
+}
+
+.dp-now-verb[data-ok="false"] {
+  color: var(--negative);
+}
+
+.dp-now-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp-now-at {
+  flex: none;
+}
+
+/* While it happens, a sheen of the board's colour runs under the line. */
+.dp-now[data-live] .dp-now-what {
+  background:
+    linear-gradient(90deg, transparent 0%, var(--id-soft) 50%, transparent 100%) 0 0 / 50% 100% no-repeat;
+  animation: dp-sheen 2.2s linear infinite;
+}
+
+@keyframes dp-sheen {
+  from {
+    background-position: -100% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+.dp-plan-meter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.dp-plan-meter:hover {
+  background: var(--paper-raised);
+}
+
+.dp-plan-cells {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.dp-plan-cells > span {
+  width: 6px;
+  height: 10px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--muted) 30%, transparent);
+}
+
+.dp-plan-cells > span[data-status="done"] {
+  background: var(--id);
+}
+
+.dp-plan-cells > span[data-status="in_progress"] {
+  background: var(--id);
+  animation: agent-breathe 1.2s ease-in-out infinite;
+}
+
+.dp-now-buttons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.dp-now-toggle {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition: transform 160ms var(--ease);
+}
+
+.dp-now-toggle:hover {
+  background: var(--paper-raised);
+  color: var(--text);
+}
+
+.dp-now-toggle[aria-expanded="true"] {
+  transform: rotate(180deg);
+}
+
+.dp-now .plan {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.dp-now .plan-list {
+  max-height: min(220px, 30vh);
+}
+
+.dp-goal-label {
+  font-size: calc(11px * var(--text-scale));
+}
+
+.dp-goal[data-state="active"] .dp-goal-label {
+  background: var(--id-soft);
+  color: var(--id);
+}
+
+/* The numbers: one row of tiles. Narrower panes keep the first ones and drop the rest, in order of weight. */
+.dp-top {
+  gap: 6px;
+}
+
+.dp-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  grid-template-rows: auto;
+  grid-auto-rows: 0;
+  row-gap: 0;
+  overflow: hidden;
+}
+
+.dp-tile {
+  padding: 6px 10px;
+}
+
+.dp .spark polyline {
+  stroke: var(--id);
+}
+
+.dp .spark circle {
+  fill: var(--id);
+}
+
+/* A glance: each number is a label and its value on one line, the sparkline a short stroke beside it. */
+.dp[data-tier="glance"] .dp-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  max-height: 20px;
+  padding: 0 2px;
+}
+
+.dp[data-tier="glance"] .dp-tile {
+  display: inline-flex;
+  flex: none;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.dp[data-tier="glance"] .dp-tile-value {
+  font-size: var(--fs-small);
+}
+
+.dp[data-tier="glance"] .dp-tile-note {
+  display: none;
+}
+
+.dp[data-tier="glance"] .dp-tile .spark {
+  width: 36px;
+  height: 12px;
+  align-self: center;
+}
+
+/* Faults: the hint shows only in a roomy pane (it is the row's tooltip elsewhere). */
+.dp:not([data-tier="roomy"]) .dp-fault-hint {
+  display: none;
+}
+
+.dp:not([data-tier="roomy"]) .dp-fault {
+  padding: 4px var(--space-2);
+}
+
+.dp:not([data-tier="roomy"]) .dp-fault-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp:not([data-tier="roomy"]) .dp-faults {
+  max-height: 58px;
+}
+
+/* The wire's newest line while the wire is hidden: it slides in as each line arrives. */
+.dp-ticker {
+  display: grid;
+  grid-template-columns: 64px 36px minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: baseline;
+  width: 100%;
+  min-width: 0;
+  padding: 3px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--paper-ground);
+  color: inherit;
+  font-size: calc(11.5px * var(--text-scale));
+  text-align: left;
+  cursor: pointer;
+  animation: dp-tick 0.5s var(--ease) 1 both;
+}
+
+.dp-ticker:hover {
+  background: var(--paper-raised);
+}
+
+.dp-ticker-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes dp-tick {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    box-shadow: inset 2px 0 0 var(--id);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    box-shadow: inset 2px 0 0 transparent;
+  }
+}
+
+.dp .dp-line[data-source="usb"] .dp-line-src,
+.dp .dp-ticker .dp-line-src {
+  color: var(--id);
+}
+
+/* The body: the tabs fill what is left; the wire stands beside them only in a roomy pane. */
+.dp-body {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.dp-body:not([data-wire="hidden"]) {
+  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr);
+}
+
+.dp-side {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.dp-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 4px 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--rule);
+  scrollbar-width: none;
+}
+
+.dp-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.dp-tab {
+  position: relative;
+  flex: none;
+  padding: 5px 10px 7px;
+  border: 0;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dp-tab:hover {
+  background: var(--paper-raised);
+  color: var(--text);
+}
+
+.dp-tab[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dp-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  bottom: -1px;
+  left: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--id);
+}
+
+/* The wire as a tab: no frame of its own inside the tab's frame. */
+.dp-side > .dp-wire {
+  border: 0;
+  border-radius: 0;
+}
+
+.dp-wire-bar {
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 6px;
+}
+
+.dp-wire-bar .segmented,
+.dp-wire-bar .dp-check,
+.dp-wire-bar .button {
+  flex: none;
+}
+
+.dp-filter {
+  flex: 1 1 60px;
+  min-width: 40px;
+}
+
+/* A small pane (a wall of boards): the composer keeps one row, the text, its options, the model and Send,
+   so the thread above it keeps room to read. The folder is the device's home and the usage shows on the
+   status bar; the commands stay in the options and as /compact, /clear, /new. */
+.dp:not([data-tier="roomy"]) .dp-chat .chat-composer-bar {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.dp:not([data-tier="roomy"]) .dp-chat .composer-side:first-child > .chip-picker,
+.dp:not([data-tier="roomy"]) .dp-chat .composer-commands,
+.dp:not([data-tier="roomy"]) .dp-chat .usage-indicator {
+  display: none;
+}
+
+.dp:not([data-tier="roomy"]) .dp-chat .chat-composer {
+  margin-block: 4px;
+}
+
+/* A short pane: its fault is the chip in its header (the tooltip has the hint), the thread keeps the room. */
+.dp[data-tier="tight"] .dp-faults {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dev-avatar[data-busy]::after,
+  .dev-avatar-beat,
+  .dp-now[data-live] .dp-now-what,
+  .dp-plan-cells > span[data-status="in_progress"],
+  .dp-ticker {
+    animation: none;
+  }
 }

@@ -5,7 +5,7 @@
  * a device is described and edited in one place.
  */
 import type { DeviceSummary } from "@vidar/protocol";
-import { useEffect, useMemo, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { useField } from "./fieldData.ts";
 import { locale, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
@@ -116,5 +116,89 @@ export function DeviceIdentityForm({ device }: { device: DeviceSummary }) {
         {save.error && <span className="inline-error">{save.error}</span>}
       </div>
     </form>
+  );
+}
+
+/**
+ * Hues far apart on the colour wheel, in the order devices get them: the first ten devices never share one.
+ * Past ten, the golden angle keeps each new hue away from its neighbours.
+ */
+const HUES = [24, 212, 140, 300, 62, 178, 340, 252, 100, 4];
+
+/**
+ * A device's colour: its place among the devices by when they were added, so it stays the same on every
+ * screen and never changes while the device lives. The wall, its pane, its tab and its wire all wear it.
+ */
+export function deviceHue(devices: readonly DeviceSummary[], deviceId: string): number {
+  const order = [...devices].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  );
+  const at = Math.max(
+    0,
+    order.findIndex((d) => d.id === deviceId),
+  );
+  return HUES[at] ?? Math.round((at * 137.508) % 360);
+}
+
+/** Two letters for the avatar: the initials of a two-word name, else its first two letters. */
+export function monogram(label: string): string {
+  const words = label
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+  if (words.length >= 2) return `${words[0]?.[0] ?? ""}${words[1]?.[0] ?? ""}`.toUpperCase();
+  const word = words[0] ?? "?";
+  return `${word[0]?.toUpperCase() ?? "?"}${word.slice(1, 2).toLowerCase()}`;
+}
+
+/** The CSS variables that carry a device's colour to everything drawn for it (`--id`, `--id-soft`). */
+export function identityStyle(hue: number): CSSProperties {
+  return { "--id-hue": hue } as CSSProperties;
+}
+
+export function useDeviceHue(deviceId: string): number {
+  const { workspace } = useStore();
+  const devices = workspace?.devices.list;
+  return useMemo(() => deviceHue(devices ?? [], deviceId), [devices, deviceId]);
+}
+
+/**
+ * A key that changes each time the board says something (an event, a heartbeat, a serial line): the avatar
+ * beats once per change, so a wall of boards shows which ones are alive at a glance.
+ */
+function useBeat(deviceId: string): string {
+  const { deviceEvents, deviceSerial } = useStore();
+  const event = deviceEvents.get(deviceId)?.at(-1);
+  const line = deviceSerial.get(deviceId)?.at(-1);
+  return `${event?.at ?? ""}|${line?.at ?? ""}|${line?.text.length ?? 0}`;
+}
+
+/**
+ * The device's face: its colour and monogram. A ring breathes while its agent works; it beats once with each
+ * message from the board; it is grey while the board is offline.
+ */
+export function DeviceAvatar({
+  device,
+  size = "large",
+}: {
+  device: DeviceSummary;
+  size?: "large" | "small";
+}) {
+  const hue = useDeviceHue(device.id);
+  const beat = useBeat(device.id);
+  const busy = device.agent.state === "thinking" || device.agent.state === "acting";
+  return (
+    <span
+      className="dev-avatar"
+      data-size={size}
+      data-online={device.online || undefined}
+      data-busy={busy || undefined}
+      style={identityStyle(hue)}
+      aria-hidden="true"
+    >
+      {monogram(device.label)}
+      {size === "large" && <span key={beat} className="dev-avatar-beat" />}
+    </span>
   );
 }
