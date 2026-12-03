@@ -3,6 +3,7 @@ import { useState } from "react";
 import { t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { RepositoryInspector } from "./RepositoryInspector.tsx";
+import { useOpenRepository } from "./repositories.tsx";
 import { useStore } from "./store.tsx";
 import { TestHostsPanel } from "./TestHostsPanel.tsx";
 import { useAction } from "./ui.tsx";
@@ -65,6 +66,8 @@ function ProjectRow({ project, inspect }: { project: Project; inspect: () => voi
 function Suggestion({ path }: { path: string }) {
   const { request } = useStore();
   const add = useAction(() => request({ type: "project_add", path }));
+  const openRepository = useOpenRepository();
+  const [gitError, setGitError] = useState<string>();
   return (
     <li className="project-row">
       <div className="project-text">
@@ -76,15 +79,26 @@ function Suggestion({ path }: { path: string }) {
         <button
           type="button"
           className="button button-secondary button-small"
+          title={t("Open the Git client (Ctrl+click: new tab, Shift+click: beside)")}
+          disabled={add.busy}
+          onClick={(event) =>
+            void openRepository({ path, name: path.split(/[\\/]/).pop() ?? path }, event).then(setGitError)
+          }
+        >
+          Git
+        </button>
+        <button
+          type="button"
+          className="button button-secondary button-small"
           disabled={add.busy}
           onClick={() => add.trigger()}
         >
           {t("Add")}
         </button>
       </div>
-      {add.error && (
+      {(add.error ?? gitError) && (
         <span className="inline-error project-error" role="alert">
-          {add.error}
+          {add.error ?? gitError}
         </span>
       )}
     </li>
@@ -164,7 +178,7 @@ export function ProjectsPage() {
         <section className="panel" aria-labelledby="suggestions-title">
           <div className="panel-head">
             <h2 className="panel-title" id="suggestions-title">
-              {t("Git repositories found")}
+              {t("Git repositories found on this computer")}
             </h2>
             <span className="pill">{suggestions.length}</span>
           </div>

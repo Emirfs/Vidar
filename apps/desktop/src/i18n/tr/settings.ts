@@ -551,7 +551,14 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Henüz proje yok. Aşağıdan bir klasör ekleyin veya önerilerden birini seçin.",
   "Folder path": "Klasör yolu",
   "Add folder": "Klasör ekle",
-  "Git repositories found": "Bulunan Git depoları",
+  "Git repositories found on this computer": "Bu bilgisayarda bulunan Git depoları",
+  "This folder could not be added.": "Bu klasör eklenemedi.",
+  "Open {name} in the Git client: branches, commits and changes (Shift+click: beside)":
+    "{name} deposunu Git istemcisinde aç: dallar, commit'ler ve değişiklikler (Shift+tık: yanında)",
+  "Switch repository": "Depo değiştir",
+  "Search repositories": "Depolarda ara",
+  "No repository matches.": "Eşleşen depo yok.",
+  "Found on this computer": "Bu bilgisayarda bulunanlar",
   "Saved prompts, saved layouts, agent profiles, the agent's memory, notifications and the status bar.":
     "Kayıtlı istemler, kayıtlı düzenler, ajan profilleri, ajanın hafızası, bildirimler ve durum çubuğu.",
   "This file is not JSON.": "Bu dosya JSON değil.",

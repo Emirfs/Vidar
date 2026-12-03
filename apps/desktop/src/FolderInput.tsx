@@ -3,6 +3,7 @@ import { type InputHTMLAttributes, type Ref, useId } from "react";
 import { t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
 import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
+import { GitChip } from "./repositories.tsx";
 import { useStore } from "./store.tsx";
 import { folderLabel } from "./ui.tsx";
 
@@ -120,53 +121,56 @@ const TYPED = "typed";
 /**
  * The composer's folder chip: its short name, opening a searchable list of the folders `folderOptions`
  * knows. The search field is a `FolderInput`, so typing a path and pressing Enter uses that path, the
- * same as the old field did.
+ * same as the old field did. While the folder is a git repository a Git chip beside it opens the Git client.
  */
 export function FolderPicker({ value, onChange }: { value: string; onChange: (folder: string) => void }) {
   const { workspace } = useStore();
   const home = workspace?.homeDir;
   const label = value.trim() || "~";
   return (
-    <Picker
-      label={t("Folder")}
-      chip={value.trim() ? shortFolder(label) : t("Folder (optional)")}
-      chipTitle={
-        value.trim()
-          ? t("Works in {folder}", { folder: label })
-          : t("Choose a folder, or chat using your home folder")
-      }
-      icon={<FolderIcon />}
-      placeholder={t("Search, or type a path (~ is home)")}
-      current={label}
-      options={(query) => {
-        const typed = query.trim();
-        const known: PickerOption[] = folderOptions(workspace)
-          .map((option) => {
-            const shown = folderLabel(option.path, home);
-            return {
-              id: `${option.source}:${option.path}`,
-              value: shown,
-              label: option.name ?? (shown === "~" ? t("Home") : shortFolder(shown)),
-              ...(shown === "~" ? {} : { hint: shown }),
-              group: sourceLabel(option.source === "Home" ? "Recent" : option.source),
-            };
-          })
-          .filter((option) => !typed || matchesQuery(`${option.label} ${option.hint ?? "~"}`, typed));
-        const exact = known.some((option) => option.value?.toLowerCase() === typed.toLowerCase());
-        if (!typed || exact) return known;
-        const use: PickerOption = {
-          id: TYPED,
-          value: typed,
-          label: t("Use {path}", { path: typed }),
-          group: t("Type a path"),
-        };
-        // What looks like a path is offered first, so Enter uses it; a word is a search, so matches come first.
-        return /^~|[\\/:]/.test(typed) || known.length === 0 ? [use, ...known] : [...known, use];
-      }}
-      onPick={(option) => onChange(option.value ?? option.label)}
-      renderInput={(field, query, search) => (
-        <FolderInput {...field} suggest={false} value={query} onChange={search} />
-      )}
-    />
+    <>
+      <Picker
+        label={t("Folder")}
+        chip={value.trim() ? shortFolder(label) : t("Folder (optional)")}
+        chipTitle={
+          value.trim()
+            ? t("Works in {folder}", { folder: label })
+            : t("Choose a folder, or chat using your home folder")
+        }
+        icon={<FolderIcon />}
+        placeholder={t("Search, or type a path (~ is home)")}
+        current={label}
+        options={(query) => {
+          const typed = query.trim();
+          const known: PickerOption[] = folderOptions(workspace)
+            .map((option) => {
+              const shown = folderLabel(option.path, home);
+              return {
+                id: `${option.source}:${option.path}`,
+                value: shown,
+                label: option.name ?? (shown === "~" ? t("Home") : shortFolder(shown)),
+                ...(shown === "~" ? {} : { hint: shown }),
+                group: sourceLabel(option.source === "Home" ? "Recent" : option.source),
+              };
+            })
+            .filter((option) => !typed || matchesQuery(`${option.label} ${option.hint ?? "~"}`, typed));
+          const exact = known.some((option) => option.value?.toLowerCase() === typed.toLowerCase());
+          if (!typed || exact) return known;
+          const use: PickerOption = {
+            id: TYPED,
+            value: typed,
+            label: t("Use {path}", { path: typed }),
+            group: t("Type a path"),
+          };
+          // What looks like a path is offered first, so Enter uses it; a word is a search, so matches come first.
+          return /^~|[\\/:]/.test(typed) || known.length === 0 ? [use, ...known] : [...known, use];
+        }}
+        onPick={(option) => onChange(option.value ?? option.label)}
+        renderInput={(field, query, search) => (
+          <FolderInput {...field} suggest={false} value={query} onChange={search} />
+        )}
+      />
+      <GitChip folder={label} />
+    </>
   );
 }

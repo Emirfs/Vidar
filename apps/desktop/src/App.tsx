@@ -834,6 +834,23 @@ function Shell() {
         hint: project.path,
         run: () => openView({ page: "git", projectId: project.id }, here),
       });
+    // A repository found on the computer becomes a project as it opens: the Git client works on projects.
+    for (const path of owner ? (workspace?.suggestions ?? []) : [])
+      list.push({
+        id: `git-found-${path}`,
+        title: t("Git: {name}", {
+          name:
+            path
+              .replace(/[\\/]+$/, "")
+              .split(/[\\/]/)
+              .at(-1) ?? path,
+        }),
+        hint: path,
+        run: () =>
+          void request({ type: "project_add", path }).then((ack) => {
+            if (ack.ok && ack.createdId) openView({ page: "git", projectId: ack.createdId }, here);
+          }),
+      });
     for (const device of owner ? (workspace?.devices.list ?? []) : [])
       list.push(
         {

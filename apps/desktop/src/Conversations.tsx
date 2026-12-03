@@ -8,7 +8,7 @@ import type {
   WorkspaceState,
 } from "@vidar/protocol";
 import { isBusy } from "@vidar/protocol";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
 import { AsciiField, AsciiIntro } from "./AsciiIntro.tsx";
@@ -33,7 +33,7 @@ import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { dragViewProps, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
-import { forgetStart, pendingStart, startLike } from "./newStart.ts";
+import { forgetStart, leaveStart, pendingStart, startLike, takeLeftFolder } from "./newStart.ts";
 import { ChatPreview } from "./PreviewPane.tsx";
 import {
   AgentMessage,
@@ -912,6 +912,15 @@ export function NewConversation() {
   // Taken once: the next start screen opened another way begins as usual.
   useEffect(forgetStart, []);
   const [folder, setFolder] = useState(from?.folder ?? "");
+  // A split mounts this screen again at once: the folder chosen carries over (`leaveStart`). Taken in an
+  // effect, since the old screen's cleanup runs after this one renders but before its effects.
+  const folderNow = useRef(folder);
+  folderNow.current = folder;
+  useEffect(() => {
+    const kept = takeLeftFolder();
+    if (kept && !from?.folder) setFolder(kept);
+    return () => leaveStart(folderNow.current);
+  }, [from]);
   const initialModel = useMemo(() => {
     const last =
       from?.model ?? localStorage.getItem(LAST_CHAT_MODEL_KEY) ?? localStorage.getItem("vidar.lastModel");

@@ -21,3 +21,22 @@ export const pendingStart = (): StartFrom | undefined => next;
 export function forgetStart(): void {
   next = undefined;
 }
+
+/** How long after a start screen closes its folder is still offered to the one that replaces it. */
+const REMOUNT_MS = 2000;
+let left: { folder: string; at: number } | undefined;
+
+/**
+ * A start screen closes with a folder chosen. Splitting its pane (the Git chip opens the Git client
+ * beside it) mounts the screen again at once, and it should keep the folder.
+ */
+export function leaveStart(folder: string): void {
+  left = folder ? { folder, at: Date.now() } : undefined;
+}
+
+/** The folder a start screen that closed a moment ago had; taken once. */
+export function takeLeftFolder(): string | undefined {
+  const folder = left && Date.now() - left.at < REMOUNT_MS ? left.folder : undefined;
+  left = undefined;
+  return folder;
+}

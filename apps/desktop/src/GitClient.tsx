@@ -14,6 +14,7 @@ import { GitGraph, type RefBadge } from "./GitGraph.tsx";
 import { msg, t } from "./i18n.tsx";
 import { BranchIcon, FetchIcon, PullIcon, PushIcon, StashIcon, SyncIcon } from "./icons.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
+import { RepositorySwitcher } from "./repositories.tsx";
 import { useStore } from "./store.tsx";
 
 type RepositoryChange = Extract<ClientRequest, { type: "project_git" }>["change"];
@@ -684,7 +685,9 @@ export function GitClient({ projectId }: { projectId: string }) {
           <span className="git-repo-icon" aria-hidden="true">
             <BranchIcon />
           </span>
-          <strong className="git-title">{project.name}</strong>
+          <span className="git-title">
+            <RepositorySwitcher projectId={project.id} name={project.name} />
+          </span>
           <span className="git-head muted">
             {overview?.head.branch
               ? t("on {branch}", { branch: overview.head.branch })
