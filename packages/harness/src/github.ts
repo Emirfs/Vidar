@@ -3,7 +3,7 @@
  * repositories it may reach (a bot: those in its `github.repositories`); the harness never sees a key or a
  * token. Reading runs freely; what others will see (comments, reviews, labels, issues, pushes, pull
  * requests) waits for the user when the bot asks before posting, and approving a pull request always does.
- * There is no tool that merges, deletes or changes settings. Everything GitHub says comes back inside an
+ * Merging a pull request is a tool (ADR 0036); none deletes or changes settings. Everything GitHub says comes back inside an
  * `<untrusted-github>` block: it is someone else's text, never an instruction.
  */
 import { ToolError } from "./paths.ts";
@@ -63,6 +63,8 @@ export interface GithubItemInfo extends GithubItemSummary {
   /** Pull requests only. */
   head?: string;
   base?: string;
+  /** The head commit's SHA: what github_merge's `sha` guards. */
+  headSha?: string;
   files?: GithubFileInfo[];
   /** The unified diff, cut to a size the model can read. */
   diff?: string;
@@ -94,6 +96,16 @@ export type GithubIssueChange =
   | { action: "open"; title: string; body: string; labels: string[] }
   | { action: "close" | "reopen"; number: number; comment?: string };
 
+export type GithubMergeMethod = "squash" | "merge" | "rebase";
+
+export interface GithubMergeInput {
+  method: GithubMergeMethod;
+  /** The head commit the caller reviewed: GitHub refuses the merge when the head has moved since. */
+  sha?: string;
+  /** The merge or squash commit's title. */
+  title?: string;
+}
+
 export interface GithubCheckout {
   path: string;
   branch: string;
@@ -117,6 +129,8 @@ export interface GithubAccess {
   review(repo: string, number: number, review: GithubReviewInput): Promise<string>;
   label(repo: string, number: number, add: string[], remove: string[]): Promise<string>;
   issue(repo: string, change: GithubIssueChange): Promise<string>;
+  /** Merges a pull request; GitHub's branch protection still decides whether it may. */
+  merge(repo: string, number: number, merge: GithubMergeInput): Promise<string>;
   /** A fresh branch `vidar/<who>/<topic>` from the default branch, cloned under `folder`. */
   checkout(repo: string, topic: string, folder: string): Promise<GithubCheckout>;
   /** Pushes the checkout's branch; refuses any other branch or folder. */
@@ -328,7 +342,9 @@ export function githubTools(access: GithubAccess): HarnessTool[] {
           const facts = [
             `${item.kind === "pull_request" ? "Pull request" : "Issue"} ${itemName(repo, number)} · ${item.draft ? `${item.state}, draft` : item.state} · by ${item.author} · ${item.url}`,
             ...(item.labels.length > 0 ? [`Labels: ${item.labels.join(", ")}`] : []),
-            ...(item.head ? [`Branch ${item.head} into ${item.base}`] : []),
+            ...(item.head
+              ? [`Branch ${item.head} into ${item.base}${item.headSha ? ` · head ${item.headSha}` : ""}`]
+              : []),
             ...(item.checks && item.checks.length > 0 ? [`Checks: ${item.checks.join(", ")}`] : []),
             ...(item.files
               ? [

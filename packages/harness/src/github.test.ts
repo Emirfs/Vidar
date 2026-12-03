@@ -56,6 +56,10 @@ function fakeAccess(post: "ask" | "own" | "mode"): { access: GithubAccess; calls
       calls.push(`issue ${change.action}`);
       return "done";
     },
+    merge: async (repo, number, merge) => {
+      calls.push(`merge ${repo}#${number} ${merge.method} ${merge.sha ?? "-"} ${merge.title ?? "-"}`);
+      return "merged";
+    },
     checkout: async (repo, topic, folder) => {
       calls.push(`checkout ${repo} ${topic} ${folder}`);
       return { path: `${folder}/site`, branch: `vidar/ops/${topic}`, base: "main" };

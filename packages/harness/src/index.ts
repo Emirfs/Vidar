@@ -41,6 +41,8 @@ export {
   type GithubItemKind,
   type GithubItemSummary,
   type GithubListQuery,
+  type GithubMergeInput,
+  type GithubMergeMethod,
   type GithubRepoInfo,
   type GithubReviewEvent,
   type GithubReviewInput,
