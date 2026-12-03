@@ -56,6 +56,10 @@ function fakeAccess(post: "ask" | "own" | "mode"): { access: GithubAccess; calls
       calls.push(`issue ${change.action}`);
       return "done";
     },
+    merge: async (repo, number, merge) => {
+      calls.push(`merge ${repo}#${number} ${merge.method} ${merge.sha ?? "-"} ${merge.title ?? "-"}`);
+      return "merged";
+    },
     checkout: async (repo, topic, folder) => {
       calls.push(`checkout ${repo} ${topic} ${folder}`);
       return { path: `${folder}/site`, branch: `vidar/ops/${topic}`, base: "main" };
@@ -149,8 +153,52 @@ test("a checkout lands in the session's folder with a cleaned-up topic", async (
   ).rejects.toBeInstanceOf(ToolError);
 });
 
-test("there is no tool that merges or deletes", () => {
+test("merging asks like posting does, passes the reviewed head through, and is checked before it runs", async () => {
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  const asking = fakeAccess("ask");
+  const asked = await tool(asking.access, "github_merge").prepare({ repo: "octo/site", number: 5 }, context);
+  expect(asked.alwaysAsk).toBe(true);
+  expect(asked.tier ?? "exec").toBe("exec");
+  expect(asked.summary).toBe("Merge octo/site#5 as vidar-ops[bot] (squash)");
+  await asked.run();
+  expect(asking.calls).toEqual(["merge octo/site#5 squash - -"]);
+  const own = fakeAccess("own");
+  const free = await tool(own.access, "github_merge").prepare(
+    { repo: "octo/site", number: 5, method: "rebase", sha: sha.toUpperCase(), title: "Dark mode (#5)" },
+    context,
+  );
+  expect(free.alwaysAsk).toBeUndefined();
+  expect(free.summary).toContain("(rebase)");
+  expect(await free.run()).toEqual({ ok: true, output: "merged" });
+  expect(own.calls).toEqual([`merge octo/site#5 rebase ${sha} Dark mode (#5)`]);
+  const merge = tool(own.access, "github_merge");
+  for (const bad of [
+    { repo: "octo/site", number: 5, method: "fast-forward" },
+    { repo: "octo/site", number: 5, sha: "abc123" },
+    { repo: "not a repo", number: 5 },
+    { repo: "octo/site" },
+  ])
+    await expect(merge.prepare(bad, context)).rejects.toBeInstanceOf(ToolError);
+});
+
+test("a merge the service refuses fails with its reason: an unticked repository, or GitHub's own", async () => {
+  const { access } = fakeAccess("own");
+  access.merge = async (repo) => {
+    if (repo !== "octo/site") throw new Error(`${repo} is not one of your repositories. Yours: octo/site.`);
+    throw new Error('Merging octo/site#5 failed (HTTP 405): Required status check "check" is expected.');
+  };
+  const merge = tool(access, "github_merge");
+  await expect((await merge.prepare({ repo: "octo/firmware", number: 1 }, context)).run()).rejects.toThrow(
+    /not one of your repositories/,
+  );
+  await expect((await merge.prepare({ repo: "octo/site", number: 5 }, context)).run()).rejects.toThrow(
+    /Required status check "check" is expected/,
+  );
+});
+
+test("there is no tool that deletes", () => {
   const { access } = fakeAccess("own");
   const names = githubTools(access).map((t) => t.definition.name);
-  expect(names.some((n) => /merge|delete|remove/.test(n))).toBe(false);
+  expect(names).toContain("github_merge");
+  expect(names.some((n) => /delete|remove/.test(n))).toBe(false);
 });

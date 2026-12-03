@@ -52,11 +52,18 @@ with the `github` trigger, and the title or comment arrives fenced (see below).
 
 The `github` tools (`packages/harness/src/github.ts`) reach only the repositories ticked on the bot's page
 (`access(...)` checks each call). Reading is free. Commenting, reviewing, labelling, opening or closing an
-issue, pushing and opening a pull request wait for your approval unless you untick "Ask me before it
-posts"; approving a pull request always waits. A contribution is: `github_checkout` clones the repository
-into the bot's folder on a new `vidar/<handle>/<topic>` branch with the app's bot as commit author, the bot
-edits and commits, `github_push` pushes that branch and nothing else, and `github_pr` opens the pull
-request. No tool merges or deletes; people do that.
+issue, pushing, opening a pull request and merging one wait for your approval unless you untick "Ask me
+before it posts"; approving a pull request always waits. A contribution is: `github_checkout` clones the
+repository into the bot's folder on a new `vidar/<handle>/<topic>` branch with the app's bot as commit
+author, the bot edits and commits, `github_push` pushes that branch and nothing else, and `github_pr` opens
+the pull request.
+
+`github_merge` merges a pull request as the app (ADR 0036): `PUT /repos/{owner}/{repo}/pulls/{n}/merge`
+with `squash` (the default), `merge` or `rebase`. `github_read` shows the head SHA, and the bot passes it
+back as `sha`: if someone pushed after the review, GitHub answers 409 and nothing merges. Branch protection
+is still GitHub's: a required check that is missing or red comes back as GitHub's own 405 reason, and the
+bot reports it instead of working around it. No tool deletes a branch or a repository; a merged branch goes
+away only if the repository deletes head branches on its own.
 
 Everything that comes from GitHub (titles, descriptions, comments, diffs) is someone else's text. It comes
 back inside an `<untrusted-github>` block it cannot close (`untrustedGithub`), and the tools' rules tell the

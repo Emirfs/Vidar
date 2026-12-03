@@ -33,6 +33,7 @@ import {
   type Fetch,
   type Git,
   GithubClient,
+  GithubError,
   gitAuthEnv,
   type MadeApp,
   type RawInstallation,
@@ -657,6 +658,7 @@ export class GithubManager {
             ? `${pr.head.repo.full_name}:${pr.head.ref}`
             : pr.head.ref;
         info.base = pr.base.ref;
+        info.headSha = pr.head.sha;
         if (pr.draft) info.draft = true;
         info.files = files.map((f) => ({
           path: f.filename,
@@ -744,6 +746,30 @@ export class GithubManager {
           what: change.action === "close" ? "Closing" : "Reopening",
         });
         return `${change.action === "close" ? "Closed" : "Reopened"} ${repo}#${change.number}: ${done.html_url}`;
+      },
+      merge: async (repoName, number, merge) => {
+        const repo = allowed(repoName);
+        const done = await as<{ sha?: string }>(repo, `/repos/${repo}/pulls/${number}/merge`, {
+          method: "PUT",
+          body: {
+            merge_method: merge.method,
+            ...(merge.sha ? { sha: merge.sha } : {}),
+            ...(merge.title ? { commit_title: merge.title } : {}),
+          },
+          what: `Merging ${repo}#${number}`,
+        }).catch((error: unknown) => {
+          // GitHub's own reason (a required check, a missing review, a moved head) is the useful part.
+          if (error instanceof GithubError && error.status === 409)
+            throw new RequestError(
+              `${error.message} The head is not the commit you reviewed: read it again.`,
+            );
+          if (error instanceof GithubError && error.status === 405)
+            throw new RequestError(
+              `${error.message} GitHub will not merge it now (branch protection, checks or reviews).`,
+            );
+          throw error;
+        });
+        return `Merged ${repo}#${number} (${merge.method})${done?.sha ? ` as ${done.sha.slice(0, 7)}` : ""}: https://github.com/${repo}/pull/${number}`;
       },
       checkout: async (repoName, topic, folder) => {
         const repo = allowed(repoName);

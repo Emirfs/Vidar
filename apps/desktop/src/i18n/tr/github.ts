@@ -50,8 +50,8 @@ export const GITHUB: Readonly<Record<string, string>> = {
   "A new pull request, or one marked ready for review":
     "Yeni bir pull request ya da incelemeye hazır işaretlenen bir tane",
   "A new issue": "Yeni bir issue",
-  "Ask me before it posts (comments, reviews, labels, issues, pushes, pull requests)":
-    "Paylaşmadan önce bana sor (yorumlar, incelemeler, etiketler, issue'lar, push'lar, pull request'ler)",
-  "It acts as {login}, never as you. It never merges, and approving a pull request always waits for you.":
-    "{login} olarak çalışır, asla sizin olarak değil. Asla merge etmez; bir pull request'i onaylamak her zaman sizi bekler.",
+  "Ask me before it posts (comments, reviews, labels, issues, pushes, pull requests, merges)":
+    "Paylaşmadan önce bana sor (yorumlar, incelemeler, etiketler, issue'lar, push'lar, pull request'ler, merge'ler)",
+  "It acts as {login}, never as you. Approving a pull request always waits for you; a merge still needs GitHub's branch protection and required checks to pass.":
+    "{login} olarak çalışır, asla sizin olarak değil. Bir pull request'i onaylamak her zaman sizi bekler; bir merge için yine de GitHub'ın dal korumasından ve zorunlu kontrollerden geçmesi gerekir.",
 };

@@ -54,6 +54,8 @@ function fakeGithub(routes: Record<string, unknown>) {
       });
     if (key === undefined) return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
     const value = routes[key];
+    // A function answers with its own Response (an error status, or one that changes between calls).
+    if (typeof value === "function") return (value as () => Response)();
     return new Response(typeof value === "string" ? value : JSON.stringify(value), { status: 200 });
   };
   return { fetch, calls };
@@ -285,6 +287,50 @@ test("a bot reaches only its own repositories, and only where the app is install
       )
       .comment("someone/else", 1, "x"),
   ).rejects.toThrow(/not installed/);
+  manager.stop();
+});
+
+test("merging a pull request puts the method, the reviewed head and the title, and says GitHub's reason when it refuses", async () => {
+  let answer = () =>
+    new Response(
+      JSON.stringify({ sha: "abcdef1234567890", merged: true, message: "Pull Request successfully merged" }),
+    );
+  const { manager, calls } = await setUp({ "PUT /repos/octo/site/pulls/5/merge": () => answer() }, [], () =>
+    Date.now(),
+  );
+  const access = manager.access(
+    () => ["octo/site"],
+    () => "ask",
+    "reviewer",
+  );
+  const sha = "a".repeat(40);
+  expect(await access.merge("octo/site", 5, { method: "squash", sha, title: "Add dark mode (#5)" })).toBe(
+    "Merged octo/site#5 (squash) as abcdef1: https://github.com/octo/site/pull/5",
+  );
+  expect(calls.at(-1)).toEqual({
+    method: "PUT",
+    path: "/repos/octo/site/pulls/5/merge",
+    body: { merge_method: "squash", sha, commit_title: "Add dark mode (#5)" },
+  });
+  await access.merge("octo/site", 5, { method: "rebase" });
+  expect(calls.at(-1)?.body).toEqual({ merge_method: "rebase" });
+  answer = () =>
+    new Response(JSON.stringify({ message: 'Required status check "check" is expected.' }), { status: 405 });
+  await expect(access.merge("octo/site", 5, { method: "squash", sha })).rejects.toThrow(
+    /HTTP 405\): Required status check "check" is expected\. GitHub will not merge it now/,
+  );
+  answer = () =>
+    new Response(JSON.stringify({ message: "Head branch was modified. Review and try the merge again." }), {
+      status: 409,
+    });
+  await expect(access.merge("octo/site", 5, { method: "squash", sha })).rejects.toThrow(
+    /Head branch was modified.*not the commit you reviewed/,
+  );
+  const before = calls.length;
+  await expect(access.merge("octo/firmware", 1, { method: "squash" })).rejects.toThrow(
+    /not one of your repositories/,
+  );
+  expect(calls.length).toBe(before);
   manager.stop();
 });
 

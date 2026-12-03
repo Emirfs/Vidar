@@ -655,11 +655,11 @@ function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
                 checked={form.githubPost === "ask"}
                 onChange={(e) => setForm({ ...form, githubPost: e.target.checked ? "ask" : "own" })}
               />
-              {t("Ask me before it posts (comments, reviews, labels, issues, pushes, pull requests)")}
+              {t("Ask me before it posts (comments, reviews, labels, issues, pushes, pull requests, merges)")}
             </label>
             <span className="field-hint">
               {t(
-                "It acts as {login}, never as you. It never merges, and approving a pull request always waits for you.",
+                "It acts as {login}, never as you. Approving a pull request always waits for you; a merge still needs GitHub's branch protection and required checks to pass.",
                 { login: githubApp.botLogin },
               )}
             </span>
