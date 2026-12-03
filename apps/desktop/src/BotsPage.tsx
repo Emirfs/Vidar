@@ -1,12 +1,15 @@
 /**
- * Bots (ADR 0022): the user's named teammates. The left column is the team (leads first, their bots under
- * them); the right is the chosen bot: on or off, its goal, what it does now and why it woke, its job and
+ * Bots (ADR 0022): the user's named teammates. "At work" (ADR 0037) is every bot on one board, what each does
+ * now and how far it is, with its controls (`BotsAtWork.tsx`). "Team" is the list of bots (leads first, their
+ * bots under them) beside the chosen bot: on or off, its goal, what it does now and why it woke, its job and
  * settings, the cards handed to it, what the user taught it and the recipes it saved; the engineer also has its
  * repository (`BotRepository.tsx`).
  */
 import type { BotRole, BotState, BotView, GithubPost, GithubWake, ModelView } from "@vidar/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { BotRepository } from "./BotRepository.tsx";
+import { BotProgressLines, BotsAtWork } from "./BotsAtWork.tsx";
+import { botProgress } from "./botWork.ts";
 import { LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import {
   AgentTodo,
@@ -335,11 +338,12 @@ type BotTab =
 
 function BotControls({ bot }: { bot: BotView }) {
   const { request } = useStore();
-  const now = useNow(30_000);
+  const now = useNow(5_000);
   const [goal, setGoal] = useState("");
   const set = useAction((change: { enabled?: boolean; paused?: boolean; goal?: string | null }) =>
     request({ type: "bot_set", botId: bot.id, ...change }),
   );
+  const retry = useAction(() => request({ type: "bot_retry", botId: bot.id }));
   return (
     <div className="agent-controls">
       <div className="agent-controls-row">
@@ -372,6 +376,20 @@ function BotControls({ bot }: { bot: BotView }) {
           </span>
         )}
       </div>
+      <BotProgressLines progress={botProgress(bot, now)} />
+      {bot.failure && (
+        <div className="row-actions">
+          <button
+            type="button"
+            className="button button-primary button-small"
+            disabled={retry.busy}
+            onClick={() => void retry.trigger()}
+          >
+            {t("Retry now")}
+          </button>
+          {retry.error && <span className="inline-error">{retry.error}</span>}
+        </div>
+      )}
       {!bot.enabled && (
         <p className="field-hint">
           {t("While it is off, cards handed to it wait; messages from you or other agents still reach it.")}
@@ -914,7 +932,8 @@ export function BotsPage({ botId }: { botId: string | undefined }) {
   const { workspace, connection } = useStore();
   const { go } = useNav();
   const bots = workspace?.bots ?? [];
-  const selected = bots.find((b) => b.id === botId) ?? bots[0];
+  // No bot chosen: the board of every bot at work; a chosen one: the team beside its page.
+  const selected = botId ? (bots.find((b) => b.id === botId) ?? bots[0]) : undefined;
   return (
     <div className="canvas-inner bots-page">
       <div className="title-row">
@@ -938,9 +957,27 @@ export function BotsPage({ botId }: { botId: string | undefined }) {
       </div>
       <AddBots onCreated={(id) => go({ page: "bots", botId: id })} />
       {bots.length > 0 && (
+        <div className="segmented bots-view" role="radiogroup" aria-label={t("Bots view")}>
+          <label className="segment">
+            <input type="radio" name="bots-view" checked={!selected} onChange={() => go({ page: "bots" })} />
+            {t("At work")}
+          </label>
+          <label className="segment">
+            <input
+              type="radio"
+              name="bots-view"
+              checked={selected !== undefined}
+              onChange={() => go({ page: "bots", botId: (bots[0] as BotView).id })}
+            />
+            {t("Team")}
+          </label>
+        </div>
+      )}
+      {bots.length > 0 && !selected && <BotsAtWork bots={bots} />}
+      {bots.length > 0 && selected && (
         <div className="bots-layout">
-          <BotList bots={bots} selected={selected?.id} />
-          {selected && <BotDetail key={selected.id} bot={selected} bots={bots} />}
+          <BotList bots={bots} selected={selected.id} />
+          <BotDetail key={selected.id} bot={selected} bots={bots} />
         </div>
       )}
     </div>

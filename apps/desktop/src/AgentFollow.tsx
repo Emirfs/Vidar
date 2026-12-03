@@ -3,11 +3,15 @@
  * writes to another chat, run, device agent or bot (`agent_send`), it opens inside the conversation's own pane, like
  * the design does (`ChatDrawing` in CadPanel.tsx), so it is there again whenever the conversation is opened.
  * It lists each agent with its live status and the latest steps of its thread; related agents sit under one
- * heading (a bot under its lead, an agent under the one that wrote to it). Each card folds open, opens its
- * conversation in a pane beside, and the panel resizes, enlarges, hides and comes back.
+ * heading (a bot under its lead, an agent under the one that wrote to it). Each card says how far the agent
+ * is (ADR 0037): how long its turn has run, its plan step, about how long is left, or why it waits (a free
+ * turn, a retry after an error). Each card folds open, opens its conversation in a pane beside, and the panel
+ * resizes, enlarges, hides and comes back.
  */
 import type { PaneView, RunEvent, WorkspaceState } from "@vidar/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BotProgressLines } from "./BotsAtWork.tsx";
+import { botProgress, threadProgress } from "./botWork.ts";
 import { type ConversationRef, type TimelineItem, timelineOf } from "./DeviceAgentPanel.tsx";
 import {
   contactsOf,
@@ -99,6 +103,9 @@ const STATUS_LABEL: Record<string, string> = {
   paused: msg("paused"),
   slowed: msg("slowed"),
   off: msg("off"),
+  queued: msg("waiting for a turn"),
+  retrying: msg("retrying"),
+  stuck: msg("stopped"),
 };
 
 const BUSY = new Set(["thinking", "acting", "working", "starting", "waiting"]);
@@ -221,6 +228,15 @@ function FollowCard({
   const live = busy ? stream?.text || stream?.thinking : undefined;
   const last = steps.at(-1);
   const lastAt = last && last.at > entry.lastAt ? last.at : entry.lastAt;
+  // A bot (a device's agent is one too) says how far it is; another chat or run from its thread.
+  const bot =
+    entry.kind === "bot"
+      ? workspace?.bots.find((b) => b.id === entry.id)
+      : entry.kind === "device"
+        ? workspace?.bots.find((b) => b.deviceId === entry.id)
+        : undefined;
+  const progress = bot ? botProgress(bot, now) : threadProgress(items ?? [], busy, now);
+  const showProgress = progress !== undefined && (bot === undefined || progress.tone !== "idle");
   const summary = live
     ? live.slice(-160)
     : last
@@ -254,6 +270,11 @@ function FollowCard({
           <SplitRightIcon />
         </IconButton>
       </div>
+      {showProgress && (
+        <div className="follow-progress">
+          <BotProgressLines progress={progress} compact />
+        </div>
+      )}
       {!isOpen && (
         <p className="follow-now" data-live={live ? true : undefined}>
           {summary}

@@ -158,7 +158,7 @@ export const DEVICES: Readonly<Record<string, string>> = {
   // DeviceAgentPanel
   "Slowed down": "Yavaşlatıldı",
   "Waiting for the board to come online": "Kartın çevrimiçi olması bekleniyor",
-  "Waiting for a free turn": "Boş bir sıra bekliyor",
+  "Waiting for a free turn": "Çalışma sırası bekliyor",
   "Trying again after an error": "Hatadan sonra yeniden deneyecek",
   "Stopped after errors": "Hatalardan sonra durdu",
   "until {time}": "{time} saatine kadar",
