@@ -486,6 +486,18 @@ A device's colour and two-letter monogram (`DeviceAvatar`). The colour comes fro
 A device's own agent: since ADR 0032 a bot with the role `device` (its device bot), made with the device and removed with it. Its chat is the device's chat; besides what wakes any bot, its board's events wake it, and its goal steps and checks wait while the board is offline. It reports to the field technician. Runs in YOLO with full control of its board; slows down past 80 % of the plan's 5-hour window.
 _Avoid_: autopilot (that is the schedule timer); a second, separate kind of agent for devices (there is one: the bot)
 
+**Goal criteria**:
+What must be true for a bot's goal to be done, one line each; the bot ends the goal only with proof of each, and the goal then waits for the owner's review (ADR 0037). A goal without criteria has one, the goal itself.
+_Avoid_: acceptance criteria, definition of done
+
+**Goal review**:
+The state of a goal its bot proved and reported (`goalState: "review"`): no more goal steps until the owner approves it (done) or sends it back with a note (active again). **Stuck** is the state of a goal whose turns kept failing or that made no progress for 10 steps; the owner says go on.
+_Avoid_: pending approval, blocked
+
+**Goal template**:
+A goal with its criteria saved to start again on any device or bot; started from a template it is a **test run**, which closes by itself once every criterion is proven (ADR 0037).
+_Avoid_: test case, recipe (a recipe is a bot's saved way of doing a job)
+
 **Wake**:
 One time the service starts a device agent's or a bot's turn, and why (event, goal, interval, agent, card, phone, finding, schedule); stored as a `wake` event that heads a decision log entry.
 _Avoid_: tick, trigger run

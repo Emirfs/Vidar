@@ -34,6 +34,9 @@ Two more waits keep a goal from looping uselessly:
 - **Nothing to do yet:** The agent can say so itself with `device_goal` `op: "wait"` and a number of
   minutes. The next goal step comes after that wait, or sooner if a board event or a message arrives.
 
+A goal does not end when the agent says so: it needs proof of each criterion and your word, and a goal
+that keeps failing or makes no progress stops and asks you. "How does a goal end?" explains it.
+
 In the device's chat the device tools mean that device when they name none (`DeviceAccess.home`, set from
 the bot's `deviceId` in `server.ts`).
 
