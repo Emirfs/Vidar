@@ -36,6 +36,8 @@ import {
   OWNER_USER_ID,
   PROTOCOL_VERSION,
   type Preferences,
+  type ProtocolCommand,
+  type ProtocolField,
   parseFrame,
   type RunEvent,
   type ServiceMessage,
@@ -450,6 +452,7 @@ export function startService({
       ...(owner ? { claudeCodeSync: claudeCodeSync.settings() } : {}),
       agentGraph: owner ? agents.graph() : { nodes: [], edges: [] },
       bots: owner ? bots.list() : [],
+      goalTemplates: owner ? bots.templates() : [],
       designs: designs.visibleTo(actor),
       cad: solidcraft.view(),
       devServers: owner ? devServers.list() : [],
@@ -1398,6 +1401,11 @@ export function startService({
     writeNotes: (deviceId: string, text: string) => deviceAgents.writeNotes(deviceId, text),
     cards: (deviceId: string) => deviceAgents.cards(deviceId),
     saveCard: (deviceId: string, card: ProtocolCardInput) => deviceAgents.saveCard(deviceId, card),
+    saveFinding: (
+      deviceId: string,
+      cardId: string,
+      finding: { command: ProtocolCommand } | { field: ProtocolField },
+    ) => deviceAgents.saveFinding(deviceId, cardId, finding),
     // Device cameras on the network (ADR 0035 phase 5).
     feeds: {
       list: (deviceId: string) =>
@@ -1426,7 +1434,8 @@ export function startService({
       deviceAgents.home(deviceId);
       return deviceHomes.writeSheet(deviceId, path, sheets);
     },
-    finishGoal: (deviceId: string, summary: string) => deviceAgents.finishGoal(deviceId, summary),
+    finishGoal: (deviceId: string, summary: string, proof: { criterion: number; evidence: string }[]) =>
+      deviceAgents.finishGoal(deviceId, summary, proof),
     waitGoal: (deviceId: string, minutes: number, reason: string) =>
       deviceAgents.waitGoal(deviceId, minutes, reason),
     ...(home === undefined ? {} : { home }),
@@ -1746,6 +1755,7 @@ export function startService({
       learn: (botId, text) => {
         bots.learn(botId, text);
       },
+      reviewGoal: (botId, decision, note) => bots.reviewGoal(botId, decision, note),
     },
   };
   const telegram = new TelegramChannel({
@@ -2856,6 +2866,14 @@ export function startService({
         }
         return undefined;
       }
+      case "goal_review":
+        bots.reviewGoal(request.botId, request.decision, request.note);
+        return undefined;
+      case "goal_template_save":
+        return { createdId: bots.saveTemplate(request.template) };
+      case "goal_template_remove":
+        bots.removeTemplate(request.templateId);
+        return undefined;
       case "bot_remove":
         bots.remove(request.botId);
         return undefined;

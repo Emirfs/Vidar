@@ -21,9 +21,9 @@ import {
   useTimeline,
 } from "./DeviceAgentPanel.tsx";
 import { requestOpenDevice } from "./DevicesPage.tsx";
+import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { BotIcon } from "./icons.tsx";
-import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { PRIORITY_LABEL, TASK_STATUS_LABEL, timeAgo, useAction, useNow } from "./ui.tsx";
@@ -339,9 +339,14 @@ type BotTab =
 function BotControls({ bot }: { bot: BotView }) {
   const { request } = useStore();
   const now = useNow(5_000);
-  const [goal, setGoal] = useState("");
-  const set = useAction((change: { enabled?: boolean; paused?: boolean; goal?: string | null }) =>
-    request({ type: "bot_set", botId: bot.id, ...change }),
+  const set = useAction(
+    (change: {
+      enabled?: boolean;
+      paused?: boolean;
+      goal?: string | null;
+      criteria?: string[];
+      test?: boolean;
+    }) => request({ type: "bot_set", botId: bot.id, ...change }),
   );
   const retry = useAction(() => request({ type: "bot_retry", botId: bot.id }));
   return (
@@ -397,9 +402,8 @@ function BotControls({ bot }: { bot: BotView }) {
       )}
       {bot.goal && (
         <div className="agent-goal" data-state={bot.goalState}>
-          <span className="agent-goal-label">{bot.goalState === "done" ? t("Goal done") : t("Goal")}</span>
+          <span className="agent-goal-label">{goalLabel(bot)}</span>
           <span className="agent-goal-text">{bot.goal}</span>
-          {bot.goalSummary && <MarkdownText className="agent-goal-summary" text={bot.goalSummary} />}
           <button
             type="button"
             className="link-button"
@@ -408,26 +412,15 @@ function BotControls({ bot }: { bot: BotView }) {
           >
             {t("Clear")}
           </button>
+          <GoalReview botId={bot.id} goal={bot} />
         </div>
       )}
-      <form
-        className="agent-goal-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (goal.trim()) void set.trigger({ goal: goal.trim() }).then(() => setGoal(""));
-        }}
-      >
-        <input
-          type="text"
-          value={goal}
-          placeholder={bot.goal ? t("Give it a new goal…") : t("Give it a goal it works on until done")}
-          aria-label={t("Goal")}
-          onChange={(event) => setGoal(event.target.value)}
-        />
-        <button type="submit" className="button button-small" disabled={set.busy || !goal.trim()}>
-          {t("Start")}
-        </button>
-      </form>
+      <GoalForm
+        busy={set.busy}
+        submitLabel={t("Start")}
+        placeholder={bot.goal ? t("Give it a new goal…") : t("Give it a goal it works on until done")}
+        onStart={(start) => set.trigger(start)}
+      />
       {set.error && <p className="inline-error">{set.error}</p>}
     </div>
   );

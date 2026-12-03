@@ -26,7 +26,7 @@ import {
   PartSources,
   SimulationResult,
 } from "./boards.ts";
-import { Bot, BotDraft, BotView } from "./bots.ts";
+import { Bot, BotDraft, BotView, GoalCriteria, GoalTemplate } from "./bots.ts";
 import { AgentGraph, AgentStreamMessage } from "./canvas.ts";
 import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
 import {
@@ -223,7 +223,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 75;
+export const PROTOCOL_VERSION = 76;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -579,7 +579,25 @@ export const BotSet = request("bot_set", {
   /** Its GitHub work (ADR 0034); null takes the GitHub tools away. */
   github: BotGithub.nullable().optional(),
   goal: z.string().trim().min(1).max(4_000).nullable().optional(),
+  /** With a new goal: what it must reach (ADR 0038). */
+  criteria: GoalCriteria.optional(),
+  /** With a new goal: a test run, done by itself once every criterion is proven. */
+  test: z.boolean().optional(),
 });
+/**
+ * The owner's word on a goal in review or stuck (ADR 0038): approve closes one in review; back sends it to
+ * the bot again with the note (a stuck goal goes on).
+ */
+export const GoalReview = request("goal_review", {
+  botId: z.string(),
+  decision: z.enum(["approve", "back"]),
+  note: z.string().trim().max(4_000).optional(),
+});
+/** Saves a goal template (no `id`: a new one); the ack's `createdId` is its id. */
+export const GoalTemplateSave = request("goal_template_save", {
+  template: GoalTemplate.extend({ id: z.string().optional() }),
+});
+export const GoalTemplateRemove = request("goal_template_remove", { templateId: z.string() });
 /** Removes a bot; its chat, lessons and recipes stay readable in its folder, its cards lose it. */
 export const BotRemove = request("bot_remove", { botId: z.string() });
 /** Forgets one thing the user taught a bot. */
@@ -1029,6 +1047,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   BotCreate,
   BotTeamCreate,
   BotSet,
+  GoalReview,
+  GoalTemplateSave,
+  GoalTemplateRemove,
   BotRemove,
   BotLessonRemove,
   BotRetry,
@@ -1487,6 +1508,8 @@ export const WorkspaceState = z.object({
   agentGraph: AgentGraph,
   /** The owner's bots (ADR 0022), leads first; empty for others. */
   bots: z.array(BotView),
+  /** Goals saved to run again, as tests (ADR 0038); empty for others than the owner. */
+  goalTemplates: z.array(GoalTemplate),
   /** The engineer's repository and its CI and pull requests (phase 5); the owner's only. */
   engineering: EngineeringView,
   /** Sites, box identity cards, maintenance windows and incidents; the owner's only (others get them empty). */

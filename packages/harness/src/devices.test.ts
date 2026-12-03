@@ -165,3 +165,50 @@ test("a device's own agent means its own board when a tool names none", async ()
   // Without a home, two devices need a name.
   await expect(tool("device_status").prepare({}, context)).rejects.toThrow("Say which device");
 });
+
+test("protocol_card writes one finding at once, and says what is wrong with a bad one", async () => {
+  const saved: unknown[] = [];
+  const cardTool = deviceTools({
+    ...access,
+    cards: () => [],
+    saveCard: () => {
+      throw new Error("not used");
+    },
+    saveFinding: (deviceId, cardId, finding) => {
+      saved.push({ deviceId, cardId, finding });
+      return {
+        id: cardId,
+        deviceId,
+        title: "Bus",
+        examples: [],
+        commands: [{ name: "Power on", meaning: "On", status: "guess" }],
+        confidence: "guess",
+        updatedAt: "2026-12-03T00:00:00.000Z",
+      };
+    },
+  }).find((t) => t.definition.name === "protocol_card") as HarnessTool;
+  const call = await cardTool.prepare(
+    {
+      device: "test",
+      op: "command",
+      id: "c1",
+      command: { name: "Power on", meaning: "On", frame: "A5 01", status: "guess" },
+    },
+    context,
+  );
+  expect(call.summary).toBe('Test device (fa-00000001): command "Power on" (guess) on card c1');
+  expect((await call.run()).output).toBe("Saved to card c1: 1 commands, 0 fields, guess.");
+  expect(saved).toEqual([
+    {
+      deviceId: "fa-00000001",
+      cardId: "c1",
+      finding: { command: { name: "Power on", meaning: "On", frame: "A5 01", status: "guess" } },
+    },
+  ]);
+  await expect(
+    cardTool.prepare(
+      { device: "test", op: "field", id: "c1", field: { name: "Temp", status: "sure" } },
+      context,
+    ),
+  ).rejects.toThrow(/field\.byte: .*field\.values: .*field\.status/);
+});

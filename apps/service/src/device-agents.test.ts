@@ -9,7 +9,7 @@ import { DeviceAgents, OWNER_TALK_MS } from "./device-agents.ts";
 import { DeviceHomes } from "./device-homes.ts";
 
 type Quota = NonNullable<AccountView["quota"]>;
-const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
+const tick = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * A device agent over fakes: one device with a chat, a chat whose status the test drives. The agent is the
@@ -23,6 +23,8 @@ async function setup(
     clearChat?: (chatId: string) => void;
     eventGatherMs?: number;
     now?: () => number;
+    /** Collects what reaches the owner's inbox. */
+    inbox?: unknown[];
   } = {},
 ) {
   const db = openDatabase(":memory:");
@@ -53,7 +55,7 @@ async function setup(
       exists: (chatId) => chatId === "c1",
     },
     tasks: { views: () => [], set: () => {}, move: () => {}, isJira: () => false },
-    inbox: { add: () => {} },
+    inbox: { add: (item) => options.inbox?.push(item) },
     devices: {
       get: (id) => (id === device.id ? device : undefined),
       setChat: () => {},
@@ -152,14 +154,128 @@ test("a goal goes on turn after turn until the agent says it is done", async () 
   expect(sent[1]?.text).toContain("Go on with your goal");
 
   await turn("working");
-  expect(agents.finishGoal("fa-1", "Frames decoded: 38 bits.")).toBe(true);
+  expect(() => agents.finishGoal("fa-1", "Frames decoded: 38 bits.", [])).toThrow(
+    "Not done: no proof for 1. Decode the air conditioner's RF frames",
+  );
+  expect(
+    agents.finishGoal("fa-1", "Frames decoded: 38 bits.", [
+      { criterion: 1, evidence: "protocols/rf-remote.xlsx, 12 commands verified on the bus" },
+    ]),
+  ).toContain("went to the owner");
   await turn("idle");
+  // In review the goal sends no steps: the owner decides.
   expect(sent).toHaveLength(2);
   expect(agents.view("fa-1")).toMatchObject({
-    goalState: "done",
+    goalState: "review",
     goalSummary: "Frames decoded: 38 bits.",
+    goalProof: [
+      { criterion: "Decode the air conditioner's RF frames", evidence: expect.stringContaining("xlsx") },
+    ],
   });
-  expect(agents.finishGoal("fa-1", "again")).toBe(false);
+  expect(() => agents.finishGoal("fa-1", "again", [])).toThrow("no goal in progress");
+});
+
+test("a goal with criteria needs proof of each, goes to the owner with a report, and comes back with their note", async () => {
+  const inbox: { kind: string; tone: string; title: string; botId?: string }[] = [];
+  const { agents, bots, sent, turn } = await setup({ inbox });
+  await agents.set({
+    deviceId: "fa-1",
+    goal: "Decode the VRF bus",
+    criteria: ["Power on and off work from the board", "Set temperature works from the board"],
+  });
+  await tick();
+  expect(sent[0]?.text).toContain("1. Power on and off work from the board");
+  expect(sent[0]?.text).toContain("2. Set temperature works from the board");
+  await turn("working");
+  expect(() =>
+    agents.finishGoal("fa-1", "Half of it", [{ criterion: 1, evidence: "unit answered A5 81" }]),
+  ).toThrow("no proof for 2. Set temperature works from the board");
+  agents.finishGoal("fa-1", "Both work", [
+    { criterion: 1, evidence: "unit answered A5 81" },
+    { criterion: 2, evidence: "camera/0901.jpg shows 24" },
+  ]);
+  await turn("idle");
+  const view = agents.view("fa-1");
+  expect(view.goalState).toBe("review");
+  const report = readFileSync(view.goalReport as string, "utf8");
+  expect(report).toContain("2. Set temperature works from the board\n   Proof: camera/0901.jpg shows 24");
+  expect(inbox).toMatchObject([{ kind: "goal", tone: "waiting", botId: view.botId }]);
+
+  // Sent back: the goal is active again and the bot hears why.
+  bots.reviewGoal(view.botId as string, "back", "Fan speed is missing");
+  await tick();
+  expect(agents.view("fa-1")).toMatchObject({ goalState: "active", goalNote: "Fan speed is missing" });
+  expect(agents.view("fa-1").goalProof).toBeUndefined();
+  expect(sent.at(-1)?.text).toContain(
+    "The owner sent your goal back: it is not done yet. They wrote: Fan speed is missing",
+  );
+  expect(() => bots.reviewGoal(view.botId as string, "approve")).toThrow("no goal waiting for your review");
+
+  await turn("working");
+  agents.finishGoal("fa-1", "Fan speed too", [
+    { criterion: 1, evidence: "A5 81" },
+    { criterion: 2, evidence: "photo" },
+  ]);
+  await turn("idle");
+  bots.reviewGoal(view.botId as string, "approve");
+  expect(agents.view("fa-1").goalState).toBe("done");
+});
+
+test("a test run closes itself once every criterion is proven, and the same goal can run again", async () => {
+  const inbox: { kind: string; tone: string }[] = [];
+  const { agents, sent, turn } = await setup({ inbox });
+  const acceptance = { deviceId: "fa-1", goal: "Box acceptance test", criteria: ["STM answers"], test: true };
+  await agents.set(acceptance);
+  await tick();
+  await turn("working");
+  expect(agents.finishGoal("fa-1", "All good", [{ criterion: 1, evidence: "STM PING ok" }])).toContain(
+    "the test passed",
+  );
+  await turn("idle");
+  expect(agents.view("fa-1")).toMatchObject({ goalState: "done", goalTest: true });
+  expect(inbox).toMatchObject([{ kind: "goal", tone: "ok" }]);
+
+  const before = sent.length;
+  await agents.set(acceptance);
+  await tick();
+  expect(agents.view("fa-1")).toMatchObject({ goalState: "active" });
+  expect(agents.view("fa-1").goalProof).toBeUndefined();
+  expect(sent).toHaveLength(before + 1);
+});
+
+test("ten goal steps with no progress make the goal stuck", async () => {
+  const inbox: { kind: string; tone: string }[] = [];
+  const { agents, bots, sent, turn } = await setup({ inbox });
+  await agents.set({ deviceId: "fa-1", goal: "Find the checksum" });
+  await tick();
+  // Each step runs a tool (so it is not slowed as idle) but changes nothing the bot keeps.
+  for (let i = 0; i < 12 && agents.view("fa-1").goalState === "active"; i++) {
+    await turn("working");
+    bots.chatMessage("c1", {
+      seq: i,
+      at: new Date().toISOString(),
+      role: "event",
+      text: "",
+      event: { kind: "tool_call", callId: `t${i}`, name: "device_command", input: { cmd: "STM BUS STATS" } },
+    });
+    await turn("idle");
+    await tick(20);
+  }
+  expect(agents.view("fa-1")).toMatchObject({
+    goalState: "stuck",
+    goalNote: expect.stringContaining("No progress in 10"),
+  });
+  // The first wake and ten steps; the eleventh step found nothing new and stopped.
+  expect(sent).toHaveLength(11);
+  expect(inbox).toMatchObject([{ kind: "goal", tone: "warning" }]);
+
+  // Go on, with what to try: active again with a fresh count.
+  bots.reviewGoal(agents.view("fa-1").botId as string, "back", "Try the XOR of bytes 1 to 4");
+  await tick();
+  expect(agents.view("fa-1").goalState).toBe("active");
+  expect(sent.at(-1)?.text).toContain(
+    "The owner says go on with your goal. They wrote: Try the XOR of bytes 1 to 4",
+  );
 });
 
 test("past 80 % of the 5-hour window goal steps wait for the reset, while board events still wake it", async () => {
@@ -219,6 +335,53 @@ test("the notebook keeps revisions and cards are added and updated; removing the
   expect(() =>
     agents.saveCard("fa-1", { id: "nope", title: "x", confidence: "guess", examples: [] }),
   ).toThrow("No protocol card");
+
+  // A finding goes in at once as a guess; verified needs evidence; confirmed needs every command verified.
+  agents.saveFinding("fa-1", card.id, {
+    command: { name: "Power on", meaning: "Turns the unit on", frame: "52 AE C3", status: "guess" },
+  });
+  agents.saveFinding("fa-1", card.id, {
+    field: { byte: "2", name: "Temperature", values: "0xC3=24", unit: "°C", status: "guess" },
+  });
+  expect(agents.cards("fa-1")[0]).toMatchObject({
+    examples: ["52 AE C3", "52 AE C4"],
+    commands: [{ name: "Power on", status: "guess" }],
+    fields: [{ name: "Temperature" }],
+  });
+  expect(() =>
+    agents.saveFinding("fa-1", card.id, {
+      command: { name: "Power on", meaning: "Turns the unit on", status: "verified" },
+    }),
+  ).toThrow("Verified needs evidence");
+  expect(() =>
+    agents.saveCard("fa-1", { id: card.id, title: "RF remote", confidence: "confirmed", examples: [] }),
+  ).toThrow("still guesses: Power on");
+  agents.saveFinding("fa-1", card.id, {
+    command: {
+      name: "power on",
+      meaning: "Turns the unit on",
+      status: "verified",
+      evidence: [{ kind: "camera", detail: "camera/2026-12-03-1402.jpg shows it on" }],
+    },
+  });
+  // The same name replaces it, and the save that leaves the tables out keeps them.
+  const confirmed = agents.saveCard("fa-1", {
+    id: card.id,
+    title: "RF remote",
+    confidence: "confirmed",
+    examples: ["52 AE C3"],
+  });
+  expect(confirmed.commands).toHaveLength(1);
+  expect(confirmed.fields).toHaveLength(1);
+  expect(confirmed.confidence).toBe("confirmed");
+  // A new guess makes a confirmed card partial again.
+  const partial = agents.saveFinding("fa-1", card.id, {
+    command: { name: "Power off", meaning: "Turns the unit off", status: "guess" },
+  });
+  expect(partial.confidence).toBe("partial");
+  expect(() => agents.saveCard("fa-1", { title: "Bus", confidence: "confirmed", examples: [] })).toThrow(
+    "confirmed only with its commands",
+  );
 
   agents.forget("fa-1");
   expect(db.listProtocolCards("fa-1")).toEqual([]);

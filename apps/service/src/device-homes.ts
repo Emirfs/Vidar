@@ -23,9 +23,11 @@ import type {
   ChatMessage,
   DeviceEvent,
   DeviceInfo,
+  FindingEvidence,
   HomeFile,
   HomeFileContent,
   ProtocolCard,
+  ProtocolCommand,
 } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 import { type Cell, type Sheet, writeXlsx } from "./xlsx.ts";
@@ -274,16 +276,20 @@ export class DeviceHomes {
       const stem = `${slugOf(card.title) || "protocol"}-${card.id}`;
       keep.add(`${stem}.md`);
       keep.add(`${stem}.xlsx`);
+      keep.add(`${stem}.json`);
       writeFileSync(join(folder, `${stem}.md`), cardReport(card, label));
       writeFileSync(join(folder, `${stem}.xlsx`), writeXlsx(cardSheets(card)));
+      writeFileSync(join(folder, `${stem}.json`), jsonText(cardJson(card, label)));
     }
     // A retitled card leaves its old files behind: they end with its id.
     const ids = new Set(cards.map((card) => card.id));
     for (const name of readdirSync(folder)) {
-      const id = /-([^-]+)\.(md|xlsx)$/.exec(name)?.[1];
+      const id = /-([^-]+)\.(md|xlsx|json)$/.exec(name)?.[1];
       if (id && ids.has(id) && !keep.has(name)) rmSync(join(folder, name), { force: true });
     }
     writeFileSync(join(folder, "protocols.xlsx"), writeXlsx([indexSheet(cards)]));
+    const index = { format: PROTOCOL_JSON_FORMAT, protocols: cards.map((card) => cardJson(card, label)) };
+    writeFileSync(join(folder, "protocols.json"), jsonText(index));
   }
 
   /** Writes an `.xlsx` the bot made, inside its home (`reports/` unless the path says where). */
@@ -595,6 +601,20 @@ function journalText(message: ChatMessage, lastWake: string | undefined): string
   return "";
 }
 
+/** What one finding's evidence reads as in a cell or a table: "bus: A5 01 …; owner: it turned on". */
+function evidenceText(evidence: readonly FindingEvidence[] | undefined): string {
+  return (evidence ?? []).map((e) => `${e.kind}: ${e.detail}`).join("; ");
+}
+
+const DIRECTION: Record<NonNullable<ProtocolCommand["direction"]>, string> = {
+  to_unit: "board → unit",
+  from_unit: "unit → board",
+  both: "both",
+};
+
+/** A Markdown table cell: one line, its pipes escaped. */
+const mdCell = (text: string | undefined) => (text ?? "").replaceAll("|", "\\|").replaceAll("\n", " ");
+
 function cardReport(card: ProtocolCard, label: string): string {
   const facts: [string, string | undefined][] = [
     ["Medium", card.medium],
@@ -606,18 +626,38 @@ function cardReport(card: ProtocolCard, label: string): string {
     ["Confidence", card.confidence],
     ["Updated", card.updatedAt],
   ];
+  const commands = card.commands ?? [];
+  const fields = card.fields ?? [];
+  const commandTable =
+    commands.length > 0
+      ? `\n## Commands\n\n| Command | What it does | Direction | Frame | Parameters | Status | Evidence |\n| --- | --- | --- | --- | --- | --- | --- |\n${commands
+          .map(
+            (c) =>
+              `| ${mdCell(c.name)} | ${mdCell(c.meaning)} | ${c.direction ? DIRECTION[c.direction] : ""} | ${c.frame ? `\`${mdCell(c.frame)}\`` : ""} | ${mdCell(c.params)} | ${c.status} | ${mdCell(evidenceText(c.evidence))} |`,
+          )
+          .join("\n")}\n`
+      : "";
+  const fieldTable =
+    fields.length > 0
+      ? `\n## Fields\n\n| Byte | Bits | Field | Values and meaning | Unit | Status | Evidence |\n| --- | --- | --- | --- | --- | --- | --- |\n${fields
+          .map(
+            (f) =>
+              `| ${mdCell(f.byte)} | ${mdCell(f.bits)} | ${mdCell(f.name)} | ${mdCell(f.values)} | ${mdCell(f.unit)} | ${f.status} | ${mdCell(evidenceText(f.evidence))} |`,
+          )
+          .join("\n")}\n`
+      : "";
   return `# ${card.title}
 
-Protocol card \`${card.id}\` of ${label}, written by Vidar from the card (the sheet beside it has the same
-content, with each example frame split into bytes).
+Protocol card \`${card.id}\` of ${label}, written by Vidar from the card. The Excel sheet beside it has the same
+content, with each example frame split into bytes; the JSON file is the same card for software.
 
 | | |
 | --- | --- |
 ${facts
   .filter((row): row is [string, string] => Boolean(row[1]))
-  .map(([name, value]) => `| ${name} | ${value.replaceAll("|", "\\|").replaceAll("\n", " ")} |`)
+  .map(([name, value]) => `| ${name} | ${mdCell(value)} |`)
   .join("\n")}
-${card.layout ? `\n## Frame layout\n\n${card.layout}\n` : ""}${
+${commandTable}${fieldTable}${card.layout ? `\n## Frame layout\n\n${card.layout}\n` : ""}${
   card.examples.length > 0
     ? `\n## Examples\n\n${card.examples.map((example, i) => `${i + 1}. \`${example}\``).join("\n")}\n`
     : ""
@@ -639,6 +679,38 @@ function cardSheets(card: ProtocolCard): Sheet[] {
     ["Notes", card.notes],
     ["Updated", card.updatedAt],
   ];
+  const commands: Sheet = {
+    name: "Commands",
+    rows: [
+      ["Command", "What it does", "Direction", "Frame", "Parameters", "Status", "Evidence"],
+      ...(card.commands ?? []).map((c) => [
+        c.name,
+        c.meaning,
+        c.direction ? DIRECTION[c.direction] : null,
+        c.frame,
+        c.params,
+        c.status,
+        evidenceText(c.evidence),
+      ]),
+    ],
+    widths: [24, 50, 14, 40, 30, 10, 50],
+  };
+  const fields: Sheet = {
+    name: "Fields",
+    rows: [
+      ["Byte", "Bits", "Field", "Values and meaning", "Unit", "Status", "Evidence"],
+      ...(card.fields ?? []).map((f) => [
+        f.byte,
+        f.bits,
+        f.name,
+        f.values,
+        f.unit,
+        f.status,
+        evidenceText(f.evidence),
+      ]),
+    ],
+    widths: [8, 8, 24, 50, 8, 10, 50],
+  };
   const split = card.examples.map((example) => bytesOf(example));
   const width = Math.max(0, ...split.map((bytes) => bytes?.length ?? 0));
   const examples: Sheet = {
@@ -652,7 +724,30 @@ function cardSheets(card: ProtocolCard): Sheet[] {
     ],
     widths: [5, 50, 7, ...Array.from({ length: width }, () => 5)],
   };
-  return [{ name: "Card", rows: [["Field", "Value"], ...facts], widths: [16, 80] }, examples];
+  return [
+    { name: "Card", rows: [["Field", "Value"], ...facts], widths: [16, 80] },
+    commands,
+    fields,
+    examples,
+  ];
+}
+
+/** Pretty JSON with a closing newline. */
+const jsonText = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+
+/** The format name a card's JSON carries, so software can tell what it reads. */
+export const PROTOCOL_JSON_FORMAT = "vidar.protocol/1";
+
+/** A card as the JSON file software reads (ADR 0038): every table, empty ones as empty lists. */
+function cardJson(card: ProtocolCard, label: string) {
+  const { deviceId, ...rest } = card;
+  return {
+    format: PROTOCOL_JSON_FORMAT,
+    device: { id: deviceId, label },
+    ...rest,
+    commands: card.commands ?? [],
+    fields: card.fields ?? [],
+  };
 }
 
 function indexSheet(cards: ProtocolCard[]): Sheet {
@@ -668,6 +763,9 @@ function indexSheet(cards: ProtocolCard[]): Sheet {
         "Encoding",
         "Checksum",
         "Confidence",
+        "Commands",
+        "Verified",
+        "Fields",
         "Examples",
         "Updated",
         "Id",
@@ -681,6 +779,9 @@ function indexSheet(cards: ProtocolCard[]): Sheet {
         card.encoding,
         card.checksum,
         card.confidence,
+        card.commands?.length ?? 0,
+        card.commands?.filter((c) => c.status === "verified").length ?? 0,
+        card.fields?.length ?? 0,
         card.examples.length,
         card.updatedAt,
         card.id,

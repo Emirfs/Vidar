@@ -9733,6 +9733,105 @@ select option {
   min-width: 0;
 }
 
+.agent-goal[data-state="review"] .agent-goal-label,
+.dp-goal[data-state="review"] .dp-goal-label {
+  background: color-mix(in srgb, #f59e0b 20%, transparent);
+  color: color-mix(in srgb, #f59e0b 75%, var(--text));
+}
+
+.agent-goal[data-state="stuck"] .agent-goal-label,
+.dp-goal[data-state="stuck"] .dp-goal-label {
+  background: color-mix(in srgb, #ef4444 18%, transparent);
+  color: color-mix(in srgb, #ef4444 75%, var(--text));
+}
+
+/* A goal given with its criteria, as a test run or from a template (ADR 0038). */
+.goal-form {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.goal-form textarea,
+.goal-form select,
+.goal-review textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  font: inherit;
+}
+
+.goal-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.goal-form-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* A goal's outcome, and the owner's word while it waits for them. */
+.goal-review {
+  display: grid;
+  flex-basis: 100%;
+  gap: 6px;
+  min-width: 0;
+}
+
+.goal-review[data-state="review"],
+.goal-review[data-state="stuck"] {
+  padding: 8px 10px;
+  border: 1px solid var(--glass-line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+
+.goal-review-note,
+.goal-review-report {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.goal-review-summary {
+  color: var(--muted);
+}
+
+.goal-proof {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.goal-proof li {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.goal-proof-evidence {
+  color: var(--muted);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.goal-proof-evidence::before {
+  content: "✓ ";
+  color: #22c55e;
+}
+
+.goal-review-actions {
+  display: grid;
+  gap: 6px;
+}
+
 .agent-interval {
   display: inline-flex;
   align-items: center;
@@ -9989,6 +10088,50 @@ select option {
 
 .protocol-card dd {
   margin: 0;
+}
+
+/* A card's command and field tables (ADR 0038): they scroll sideways inside the card, never widen the pane. */
+.protocol-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.protocol-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(12px * var(--text-scale));
+}
+
+.protocol-table caption {
+  padding-bottom: 4px;
+  color: var(--muted);
+  font-size: calc(11.5px * var(--text-scale));
+  text-align: left;
+}
+
+.protocol-table th,
+.protocol-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--glass-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.protocol-table th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.protocol-table code {
+  white-space: nowrap;
+}
+
+.protocol-table tr[data-status="guess"] td:last-child {
+  color: #f59e0b;
+}
+
+.protocol-table tr[data-status="verified"] td:last-child {
+  color: #22c55e;
 }
 
 .protocol-layout,

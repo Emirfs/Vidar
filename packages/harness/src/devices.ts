@@ -23,7 +23,8 @@ import {
   WIFI_OPS,
   WIFI_READ_OPS,
 } from "@vidar/devices";
-import type { ProtocolCard } from "@vidar/protocol";
+import { type ProtocolCard, ProtocolCommand, ProtocolField } from "@vidar/protocol";
+import { GOAL_PROOF_SCHEMA, type GoalProofInput, goalProofArg } from "./goal-proof.ts";
 import { absolutePath, ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg, type ToolArgs } from "./tools.ts";
 
@@ -87,6 +88,12 @@ export interface DeviceAccess {
   cards?(deviceId: string): ProtocolCard[];
   /** Adds a card, or updates the one with `id`; returns it as stored. */
   saveCard?(deviceId: string, card: ProtocolCardInput): ProtocolCard;
+  /** Writes one command or field into a card at once (ADR 0038); returns the card as stored. */
+  saveFinding?(
+    deviceId: string,
+    cardId: string,
+    finding: { command: ProtocolCommand } | { field: ProtocolField },
+  ): ProtocolCard;
   /**
    * Writes an Excel workbook into the device's home folder (ADR 0035), `reports/` unless the path says
    * where; resolves with where it went.
@@ -100,7 +107,8 @@ export interface DeviceAccess {
     snapshot(deviceId: string, camera: number): Promise<string>;
   };
   /** Marks the device agent's goal done with its summary; false when it has no goal in progress. */
-  finishGoal?(deviceId: string, summary: string): boolean;
+  /** Every criterion needs proof; throws with what is still open (ADR 0038). Returns what the agent is told. */
+  finishGoal?(deviceId: string, summary: string, proof: GoalProofInput[]): string;
   /** Holds the goal's next step for `minutes` (the agent waits for something); false without a goal. */
   waitGoal?(deviceId: string, minutes: number, reason: string): boolean;
   /** The device whose own agent this session is: the device tools mean it when they name none. */
@@ -164,6 +172,28 @@ const deviceParameter = {
   type: "string",
   description: "The device's id, label or alias (see device_list). May be left out when there is only one.",
 } as const;
+
+/** A finding the model wrote, checked against its schema; the error says what to fix. */
+function parseFinding<T>(
+  schema: {
+    safeParse(
+      value: unknown,
+    ):
+      | { success: true; data: T }
+      | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
+  },
+  value: unknown,
+  name: string,
+): T {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  const issues = parsed.error.issues.map((issue) =>
+    issue.path.length > 0
+      ? `${name}.${issue.path.map(String).join(".")}: ${issue.message}`
+      : `${name}: ${issue.message}`,
+  );
+  throw new ToolError(issues.join("; "));
+}
 
 function resolve(access: DeviceAccess, args: ToolArgs): DeviceListing {
   const devices = access.list();
@@ -687,16 +717,65 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     },
   };
 
+  const evidenceSchema = {
+    type: "array",
+    description: "What shows it is true; needed for verified.",
+    items: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["bus", "camera", "owner", "other"] },
+        detail: {
+          type: "string",
+          description: "The unit's answer frame, the photo's path, the owner's words, the tool result.",
+        },
+      },
+      required: ["kind", "detail"],
+    },
+  };
+  const commandSchema = {
+    type: "object",
+    description: "One command: what it does and a frame that does it.",
+    properties: {
+      name: { type: "string", description: "Power on, Set temperature…" },
+      meaning: { type: "string", description: "What it does on the unit." },
+      direction: { type: "string", enum: ["to_unit", "from_unit", "both"] },
+      frame: { type: "string", description: "An example frame, as hex." },
+      params: { type: "string", description: "Its parameters and values: mode=cool, temp=24." },
+      status: { type: "string", enum: ["guess", "verified"] },
+      evidence: evidenceSchema,
+    },
+    required: ["name", "meaning", "status"],
+  };
+  const fieldSchema = {
+    type: "object",
+    description: "One field of the frame and what its values mean.",
+    properties: {
+      byte: { type: "string", description: "3, or a range 3-4." },
+      bits: { type: "string", description: "0-4; the whole byte when absent." },
+      name: { type: "string" },
+      values: { type: "string", description: "Its values and their meaning: 0x10=16 … 0x1E=30." },
+      unit: { type: "string" },
+      status: { type: "string", enum: ["guess", "verified"] },
+      evidence: evidenceSchema,
+    },
+    required: ["byte", "name", "values", "status"],
+  };
   const card: HarnessTool = {
     definition: {
       name: "protocol_card",
       description:
-        "The device's protocol cards: one per protocol you work out (an air conditioner's RF or IR frames, a bus), with what is known so far. op list returns them; op save adds a card, or updates the card with id. confidence: guess, partial or confirmed.",
+        "The device's protocol cards: one per protocol you work out (an air conditioner's RF or IR frames, a bus), with what is known so far, kept as Markdown, Excel and JSON in the device's protocols/ for the software that will use it. " +
+        "op list returns them. op save adds a card, or updates the card with id (commands and fields left out stay as they are). " +
+        "op command {id, command} and op field {id, field} write one finding into card id at once (the same name replaces it): write each one the moment you find it, as a guess, and save it again as verified once you have proof (the unit's answer on the bus, a camera photo, the owner's word) in evidence. " +
+        "Verified needs evidence; confidence confirmed needs commands that are all verified.",
       parameters: {
         type: "object",
         properties: {
           device: deviceParameter,
-          op: { type: "string", enum: ["list", "save"] },
+          op: { type: "string", enum: ["list", "save", "command", "field"] },
+          id: { type: "string", description: "command, field: the card's id." },
+          command: commandSchema,
+          field: fieldSchema,
           card: {
             type: "object",
             description: "save: the card; give id to update an existing one.",
@@ -711,6 +790,8 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
               layout: { type: "string", description: "The frame layout: fields, lengths, order." },
               checksum: { type: "string" },
               examples: { type: "array", items: { type: "string" }, description: "Captured frames." },
+              commands: { type: "array", items: commandSchema },
+              fields: { type: "array", items: fieldSchema },
               confidence: { type: "string", enum: ["guess", "partial", "confirmed"] },
               notes: { type: "string" },
             },
@@ -726,6 +807,8 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
       const device = resolve(access, args);
       const op = stringArg(args, "op");
       if (!access.cards || !access.saveCard) throw new ToolError("This session has no protocol cards.");
+      const failed = (error: unknown) =>
+        new ToolError(error instanceof Error ? error.message : String(error));
       if (op === "list") {
         const cards = access.cards;
         return {
@@ -733,7 +816,40 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
           run: async () => ({ ok: true, output: JSON.stringify(cards(device.id)) }),
         };
       }
-      if (op !== "save") throw new ToolError("op is list or save.");
+      if (op === "command" || op === "field") {
+        const cardId = stringArg(args, "id");
+        if (!access.saveFinding) throw new ToolError("This session cannot write findings.");
+        let finding: { command: ProtocolCommand } | { field: ProtocolField };
+        let label: string;
+        let status: string;
+        if (op === "command") {
+          const command = parseFinding<ProtocolCommand>(ProtocolCommand, args.command, "command");
+          finding = { command };
+          label = command.name;
+          status = command.status;
+        } else {
+          const field = parseFinding<ProtocolField>(ProtocolField, args.field, "field");
+          finding = { field };
+          label = field.name;
+          status = field.status;
+        }
+        const save = access.saveFinding;
+        return {
+          summary: `${named(device)}: ${op} "${label}" (${status}) on card ${cardId}`,
+          run: async () => {
+            try {
+              const saved = save(device.id, cardId, finding);
+              return {
+                ok: true,
+                output: `Saved to card ${saved.id}: ${saved.commands?.length ?? 0} commands, ${saved.fields?.length ?? 0} fields, ${saved.confidence}.`,
+              };
+            } catch (error) {
+              throw failed(error);
+            }
+          },
+        };
+      }
+      if (op !== "save") throw new ToolError("op is list, save, command or field.");
       const raw = args.card;
       if (typeof raw !== "object" || raw === null) throw new ToolError("card is required to save.");
       const input = raw as Record<string, unknown>;
@@ -762,6 +878,16 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
         const value = text(key);
         if (value) fields[key] = value;
       }
+      if (input.commands !== undefined) {
+        if (!Array.isArray(input.commands)) throw new ToolError("card.commands is a list.");
+        fields.commands = input.commands.map((c, i) =>
+          parseFinding(ProtocolCommand, c, `card.commands[${i}]`),
+        );
+      }
+      if (input.fields !== undefined) {
+        if (!Array.isArray(input.fields)) throw new ToolError("card.fields is a list.");
+        fields.fields = input.fields.map((f, i) => parseFinding(ProtocolField, f, `card.fields[${i}]`));
+      }
       const save = access.saveCard;
       return {
         summary: `${named(device)}: ${fields.id ? "update" : "add"} protocol card "${title}"`,
@@ -769,7 +895,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
           try {
             return { ok: true, output: JSON.stringify(save(device.id, fields)) };
           } catch (error) {
-            throw new ToolError(error instanceof Error ? error.message : String(error));
+            throw failed(error);
           }
         },
       };
@@ -780,7 +906,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     definition: {
       name: "device_goal",
       description:
-        "The device agent's goal. op done {summary}: the goal is finished (or cannot be done); until then you are woken again after each turn. " +
+        "The device agent's goal. op done {summary, proof}: every criterion is met, with proof for each; the owner reviews your report (a test run closes by itself). Until then you are woken again after each turn. When it cannot be done, keep it open and tell the owner why. " +
         "op wait {minutes, reason}: nothing to do for now (waiting for a measurement, for the user, for the board); the next goal step comes after that many minutes, or sooner on a board event or a message. " +
         "While the board is offline, goal steps wait for it by themselves: do not poll it.",
       parameters: {
@@ -789,6 +915,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
           device: deviceParameter,
           op: { type: "string", enum: ["done", "wait"], description: "done (default) or wait." },
           summary: { type: "string", description: "done: what you did and found." },
+          proof: GOAL_PROOF_SCHEMA,
           minutes: { type: "integer", description: "wait: how long until the next goal step." },
           reason: { type: "string", description: "wait: what you wait for." },
         },
@@ -819,14 +946,18 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
       }
       if (op !== "done") throw new ToolError("op is done or wait.");
       const summary = stringArg(args, "summary").trim();
+      const proof = goalProofArg(args);
       if (!access.finishGoal) throw new ToolError("This session has no device goals.");
       const finish = access.finishGoal;
       return {
         summary: `${named(device)}: goal done`,
-        run: async () =>
-          finish(device.id, summary)
-            ? { ok: true, output: "The goal is marked done; the agent stops working on it." }
-            : { ok: false, output: `${named(device)} has no goal in progress.` },
+        run: async () => {
+          try {
+            return { ok: true, output: finish(device.id, summary, proof) };
+          } catch (error) {
+            return { ok: false, output: error instanceof Error ? error.message : String(error) };
+          }
+        },
       };
     },
   };

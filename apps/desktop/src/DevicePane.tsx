@@ -28,6 +28,7 @@ import { DeviceOverview } from "./DeviceDetail.tsx";
 import { FaultChip, FaultList, StmTile } from "./DeviceFaults.tsx";
 import { DeviceAvatar, identityStyle, useDeviceHue } from "./DeviceIdentity.tsx";
 import { UsbPortPicker } from "./DeviceUsb.tsx";
+import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
@@ -635,17 +636,22 @@ function AgentNow({
   const now = useNow(30_000);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [goal, setGoal] = useState("");
-  const set = useAction((change: { enabled?: boolean; paused?: boolean; goal?: string | null }) =>
-    request({ type: "device_agent_set", deviceId: device.id, ...change }),
+  const set = useAction(
+    (change: {
+      enabled?: boolean;
+      paused?: boolean;
+      goal?: string | null;
+      criteria?: string[];
+      test?: boolean;
+    }) => request({ type: "device_agent_set", deviceId: device.id, ...change }),
   );
+  const waitsForYou = agent.goalState === "review" || agent.goalState === "stuck";
   const stop = useAction(() => request({ type: "chat_stop", chatId: device.chatId as string }));
   const activity = useActivity(device, items);
   const plan = latestPlan(items);
   const waits = agent.waitUntil !== undefined && Date.parse(agent.waitUntil) > now;
   const error = set.error ?? stop.error;
   const startEditing = () => {
-    setGoal(agent.goal ?? "");
     setEditing(true);
     setOpen(true);
   };
@@ -733,47 +739,18 @@ function AgentNow({
         </span>
       </div>
       {editing ? (
-        <form
-          className="dp-goal-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const text = goal.trim();
-            if (text) void set.trigger({ goal: text }).then(() => setEditing(false));
-          }}
-        >
-          <textarea
-            rows={2}
-            value={goal}
-            aria-label={t("Goal")}
-            placeholder={t("Give it a goal, e.g. work out the air conditioner's RF protocol")}
-            onChange={(event) => setGoal(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }
-              if (event.key === "Escape") setEditing(false);
-            }}
-          />
-          <span className="dp-goal-form-buttons">
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={() => setEditing(false)}
-            >
-              {t("Cancel")}
-            </button>
-            <button type="submit" className="button button-small" disabled={set.busy || !goal.trim()}>
-              {agent.goal ? t("Change the goal") : t("Start")}
-            </button>
-          </span>
-        </form>
+        <GoalForm
+          initial={agent}
+          busy={set.busy}
+          submitLabel={agent.goal ? t("Change the goal") : t("Start")}
+          placeholder={t("Give it a goal, e.g. work out the air conditioner's RF protocol")}
+          onStart={(start) => set.trigger(start).then(() => setEditing(false))}
+          onCancel={() => setEditing(false)}
+        />
       ) : (
         (agent.goal || open) && (
           <div className="dp-goal" data-state={agent.goal ? agent.goalState : undefined}>
-            <span className="dp-goal-label">
-              {agent.goal ? (agent.goalState === "done" ? t("Goal done") : t("Goal")) : t("No goal")}
-            </span>
+            <span className="dp-goal-label">{agent.goal ? goalLabel(agent) : t("No goal")}</span>
             <span className="dp-goal-text" title={agent.goalSummary ?? agent.goal}>
               {agent.goal ?? t("Give it one and it keeps working on its own.")}
             </span>
@@ -796,6 +773,9 @@ function AgentNow({
             )}
           </div>
         )
+      )}
+      {!editing && agent.goal && (waitsForYou || (open && (agent.goalProof || agent.goalCriteria))) && (
+        <GoalReview botId={agent.botId} goal={agent} />
       )}
       {open && device.chatId && <Plan items={plan} chatId={device.chatId} defaultOpen />}
       {error && (

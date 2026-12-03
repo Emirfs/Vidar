@@ -968,3 +968,25 @@ raised, the board set, an image for another board and a forged manifest refused,
 two fake boxes, both themes. Still to show with a powered STM: framed lines, an STM restart report, and
 the ESP replacing a hanging STM app by itself (see the firmware's commissioning notes). Learn note "How does
 a field box tell what is wrong with it?".
+
+## Built out of phase: goals end with proof, protocols are tables (added at the user's request; ADR 0038; real-board demo pending)
+
+Before the field boxes go out the owner reviewed whether a device's bot really finishes the job it is given.
+A bot closed its goal alone with no proof, a failed turn stopped a goal unseen, and a protocol card had no
+table of what each command does. Protocol 76, no schema change (bots and cards are JSON rows).
+
+1. ✓ Protocol cards: a command table and a field table, each finding a guess until it has evidence (the
+   unit's answer on the bus, a camera photo, the owner's word); `protocol_card` `op: "command"` and
+   `op: "field"` write one at once; a card is confirmed only with every command verified. Each card is
+   written as Markdown, Excel (Card, Commands, Fields, Examples) and JSON (`vidar.protocol/1`) in the
+   device's `protocols/`. The device bot's prompt says to write findings at once, prove them, search the
+   web and use the other boards. Learn note "How does a decoded protocol reach the software?".
+2. ✓ Goals: criteria, `done` refused without proof of each, a report in `reports/`, review by the owner
+   (Approve or Send back with a note) in the device pane, the Agent tab, the Bots page and on Telegram with
+   buttons; test runs close by themselves; goal templates. 10 goal steps with no progress make the goal stuck; the owner says go on
+   (failed turns are retried by the waker, ADR 0037). Learn note "How
+   does a goal end?".
+
+Checked with the tests (a Telegram end-to-end test included) and in a browser against a throwaway service
+with a fake MHI box whose scripted bot wrote a card and proved its goal. Still to show: a bench board's bot
+decoding a real unit's bus, writing its card as it goes, and a goal approved from the phone.

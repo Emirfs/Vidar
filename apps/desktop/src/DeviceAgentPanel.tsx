@@ -9,11 +9,13 @@ import type {
   DeviceAgentState,
   DeviceNotes,
   DeviceSummary,
+  FindingEvidence,
   ProtocolCard,
   RunEvent,
   StoredRunEvent,
 } from "@vidar/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
@@ -104,13 +106,14 @@ export function AgentStateBadge({ device }: { device: DeviceSummary }) {
 export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
   const { request } = useStore();
   const { agent } = device;
-  const [goal, setGoal] = useState("");
   const [interval, setIntervalText] = useState(agent.intervalMinutes ? String(agent.intervalMinutes) : "");
   const set = useAction(
     (change: {
       enabled?: boolean;
       paused?: boolean;
       goal?: string | null;
+      criteria?: string[];
+      test?: boolean;
       intervalMinutes?: number | null;
     }) => request({ type: "device_agent_set", deviceId: device.id, ...change }),
   );
@@ -144,9 +147,8 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
       </div>
       {agent.goal && (
         <div className="agent-goal" data-state={agent.goalState}>
-          <span className="agent-goal-label">{agent.goalState === "done" ? t("Goal done") : t("Goal")}</span>
+          <span className="agent-goal-label">{goalLabel(agent)}</span>
           <span className="agent-goal-text">{agent.goal}</span>
-          {agent.goalSummary && <MarkdownText className="agent-goal-summary" text={agent.goalSummary} />}
           <button
             type="button"
             className="link-button"
@@ -155,30 +157,19 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
           >
             {t("Clear")}
           </button>
+          <GoalReview botId={agent.botId} goal={agent} />
         </div>
       )}
-      <form
-        className="agent-goal-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (goal.trim()) void set.trigger({ goal: goal.trim() }).then(() => setGoal(""));
-        }}
-      >
-        <input
-          type="text"
-          value={goal}
-          placeholder={
-            agent.goal
-              ? t("Give it a new goal…")
-              : t("Give it a goal, e.g. work out the air conditioner's RF protocol")
-          }
-          aria-label={t("Goal")}
-          onChange={(event) => setGoal(event.target.value)}
-        />
-        <button type="submit" className="button button-small" disabled={set.busy || !goal.trim()}>
-          {t("Start")}
-        </button>
-      </form>
+      <GoalForm
+        busy={set.busy}
+        submitLabel={t("Start")}
+        placeholder={
+          agent.goal
+            ? t("Give it a new goal…")
+            : t("Give it a goal, e.g. work out the air conditioner's RF protocol")
+        }
+        onStart={(start) => set.trigger(start)}
+      />
       <label className="agent-interval">
         {t("Check the board every")}
         <input
@@ -453,6 +444,11 @@ export function DeviceNotebook({ device }: { device: DeviceSummary }) {
 }
 
 /** The protocols the device's agent worked out, as cards. */
+/** A finding's evidence as a tooltip: one line per piece ("bus: A5 01 …"). */
+function evidenceTitle(evidence: readonly FindingEvidence[] | undefined): string | undefined {
+  return evidence?.length ? evidence.map((e) => `${e.kind}: ${e.detail}`).join("\n") : undefined;
+}
+
 export function ProtocolCards({ device }: { device: DeviceSummary }) {
   const { request } = useStore();
   const [cards, setCards] = useState<readonly ProtocolCard[]>([]);
@@ -514,6 +510,76 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
                 </div>
               ))}
           </dl>
+          {card.commands && card.commands.length > 0 && (
+            <div className="protocol-table">
+              <table>
+                <caption>
+                  {t("Commands")} ·{" "}
+                  {t("{verified} of {total} verified", {
+                    verified: card.commands.filter((c) => c.status === "verified").length,
+                    total: card.commands.length,
+                  })}
+                </caption>
+                <thead>
+                  <tr>
+                    <th>{t("Command")}</th>
+                    <th>{t("What it does")}</th>
+                    <th>{t("Frame")}</th>
+                    <th>{t("Parameters")}</th>
+                    <th>{t("Status")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {card.commands.map((command) => (
+                    <tr key={command.name} data-status={command.status}>
+                      <td>{command.name}</td>
+                      <td>{command.meaning}</td>
+                      <td>
+                        <code>{command.frame}</code>
+                      </td>
+                      <td>{command.params}</td>
+                      <td title={evidenceTitle(command.evidence)}>
+                        {command.status === "verified" ? t("Verified") : t("Guess")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {card.fields && card.fields.length > 0 && (
+            <div className="protocol-table">
+              <table>
+                <caption>{t("Frame fields")}</caption>
+                <thead>
+                  <tr>
+                    <th>{t("Byte")}</th>
+                    <th>{t("Frame field")}</th>
+                    <th>{t("Values and meaning")}</th>
+                    <th>{t("Status")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {card.fields.map((field) => (
+                    <tr key={`${field.byte}:${field.name}`} data-status={field.status}>
+                      <td>
+                        {field.byte}
+                        {field.bits ? ` · ${field.bits}` : ""}
+                      </td>
+                      <td>
+                        {field.name}
+                        {field.unit ? ` (${field.unit})` : ""}
+                      </td>
+                      <td>{field.values}</td>
+                      <td title={evidenceTitle(field.evidence)}>
+                        {field.status === "verified" ? t("Verified") : t("Guess")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           {card.layout && <pre className="protocol-layout">{card.layout}</pre>}
           {card.examples.length > 0 && (
             <details>
