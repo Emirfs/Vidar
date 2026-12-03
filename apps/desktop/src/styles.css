@@ -12095,11 +12095,156 @@ select option {
   background: #fff;
 }
 
-.preview-stage[data-width="tablet"] .preview-frame,
-.preview-stage[data-width="phone"] .preview-frame {
-  flex: 0 0 auto;
-  border-inline: 1px solid var(--border);
-  box-shadow: var(--float-shadow);
+/* --- The page in a device, like an emulator: the app's window, a tablet or a phone, scaled whole --- */
+
+.preview-stage[data-device] {
+  align-items: safe center;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 9%, transparent) 1px, transparent 0) 0 0
+    / 16px 16px,
+    var(--paper-ground);
+}
+
+.preview-device-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.preview-device-slot {
+  position: relative;
+  flex: none;
+}
+
+.preview-device {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  transform-origin: 0 0;
+  overflow: hidden;
+  box-shadow:
+    0 24px 60px rgb(16 16 20 / 0.18),
+    0 4px 14px rgb(16 16 20 / 0.1);
+}
+
+.preview-device[data-kind="desktop"] {
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
+.preview-device[data-kind="tablet"],
+.preview-device[data-kind="phone"] {
+  padding: 12px;
+  border-radius: 30px;
+  background: #18181b;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.08),
+    0 24px 60px rgb(16 16 20 / 0.22),
+    0 4px 14px rgb(16 16 20 / 0.12);
+}
+
+.preview-device[data-kind="phone"] {
+  padding: 10px;
+  border-radius: 46px;
+}
+
+.preview-device-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 32px;
+  padding-left: 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--paper-raised);
+  color: var(--muted);
+  font-size: 12px;
+  user-select: none;
+}
+
+.preview-device-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Windows' caption buttons, drawn: they show the window, they do nothing. */
+.preview-device-controls {
+  display: flex;
+  height: 100%;
+}
+
+.preview-device-controls i {
+  position: relative;
+  width: 46px;
+  height: 100%;
+}
+
+.preview-device-controls i::before,
+.preview-device-controls i::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  content: "";
+}
+
+.preview-device-controls [data-control="minimize"]::before {
+  width: 10px;
+  border-top: 1px solid currentColor;
+  transform: translate(-50%, 0);
+}
+
+.preview-device-controls [data-control="maximize"]::before {
+  width: 9px;
+  height: 9px;
+  border: 1px solid currentColor;
+  border-radius: 1px;
+  transform: translate(-50%, -50%);
+}
+
+.preview-device-controls [data-control="close"]::before,
+.preview-device-controls [data-control="close"]::after {
+  width: 12px;
+  border-top: 1px solid currentColor;
+  transform: translate(-50%, 0) rotate(45deg);
+}
+
+.preview-device-controls [data-control="close"]::after {
+  transform: translate(-50%, 0) rotate(-45deg);
+}
+
+.preview-device-screen {
+  position: relative;
+  display: flex;
+  flex: none;
+  overflow: hidden;
+  background: #fff;
+}
+
+.preview-device[data-kind="tablet"] .preview-device-screen {
+  border-radius: 18px;
+}
+
+.preview-device[data-kind="phone"] .preview-device-screen {
+  border-radius: 36px;
+}
+
+.preview-device-screen .preview-frame {
+  width: 100%;
+  height: 100%;
+}
+
+.preview-device-caption {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: 18px;
 }
 
 .preview-empty {
@@ -12199,11 +12344,43 @@ select option {
 
 .preview-side {
   display: flex;
-  flex: 0 0 min(320px, 45%);
+  flex: 0 0 min(340px, 45%);
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--border);
   background: var(--paper);
+}
+
+.preview-side-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: 0 var(--space-2) 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.preview-side-head h2 {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.preview-side-head .icon-button,
+.preview-side-head button:last-child {
+  margin-left: auto;
+}
+
+.preview-side-count {
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--paper-pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+  font-size: var(--fs-small);
+  text-align: center;
 }
 
 .preview-pins {
@@ -12215,63 +12392,126 @@ select option {
 
 .preview-pins-empty {
   margin: 0;
-  padding: var(--space-4);
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
 }
 
 .preview-pin-list {
+  display: grid;
   flex: 1;
+  align-content: start;
+  gap: var(--space-2);
   margin: 0;
-  padding: var(--space-2);
+  padding: var(--space-3);
   overflow-x: hidden;
   overflow-y: auto;
   list-style: none;
 }
 
+/* A pin is a card: its number, state, element and delete on one line, then the note. */
 .preview-pin {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
   gap: var(--space-2);
-  padding: var(--space-2);
-  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-2) var(--space-3) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  transition: border-color 120ms ease;
+}
+
+.preview-pin:hover {
+  border-color: color-mix(in srgb, var(--text) 18%, transparent);
 }
 
 .preview-pin[data-selected="true"] {
-  background: var(--raised);
+  border-color: var(--signal);
+  box-shadow: 0 0 0 1px var(--signal);
+}
+
+.preview-pin-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.preview-pin-head .icon-button,
+.preview-pin-head > button:last-child {
+  flex: none;
+  margin-left: auto;
 }
 
 .preview-pin-n {
+  display: grid;
   flex: none;
-  width: 22px;
-  height: 22px;
+  place-items: center;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 2px solid var(--paper);
-  border-radius: 50% 50% 50% 2px;
+  border-radius: 50% 50% 50% 3px;
   background: #d97757;
   color: #fff;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1;
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
   cursor: pointer;
 }
 
+.preview-pin-status {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--paper-pill-warning-bg);
+  color: var(--pill-warning-ink);
+  font-size: var(--fs-small);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.preview-pin-status[data-status="sent"] {
+  background: var(--paper-pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+}
+
+.preview-pin-status[data-status="resolved"] {
+  background: color-mix(in srgb, var(--signal) 14%, transparent);
+  color: var(--signal);
+}
+
+.preview-pin-element {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .preview-pin-body {
   display: grid;
-  flex: 1;
-  gap: 2px;
+  gap: var(--space-2);
   min-width: 0;
+  padding-left: 32px;
 }
 
 .preview-pin-note {
+  width: 100%;
   min-height: 0;
-  padding: 2px 4px;
-  border-color: transparent;
-  background: transparent;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--paper-ground);
+  font: inherit;
+  line-height: 1.45;
   resize: vertical;
 }
 
-.preview-pin-note:hover,
 .preview-pin-note:focus {
-  border-color: var(--border);
+  border-color: var(--signal);
+  background: var(--paper);
+  outline: none;
 }
 
 .preview-pin-meta {
@@ -12284,13 +12524,18 @@ select option {
 }
 
 .preview-pins-foot {
-  justify-content: stretch;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
   padding: var(--space-3);
   border-top: 1px solid var(--border);
+  background: var(--paper);
 }
 
 .preview-pins-foot .button {
-  flex: 1;
+  justify-content: center;
+  width: 100%;
 }
 
 /* What the agent is doing in the previewed page (phase 2): a pill at the stage's foot. */
@@ -12570,18 +12815,6 @@ select option {
 }
 
 /* --- Preview: wider pages scaled to fit, recorded flows (ADR 0026, beyond the phases) --- */
-
-.preview-stage[data-width="desktop"] .preview-frame,
-.preview-stage[data-width="forced"] .preview-frame {
-  flex: 0 0 auto;
-  border-inline: 1px solid var(--border);
-  box-shadow: var(--float-shadow);
-}
-
-.preview-stage[data-scaled] {
-  /* A page scaled down to fit has nothing to scroll sideways. */
-  overflow-x: hidden;
-}
 
 .preview-recording {
   background: var(--raised);

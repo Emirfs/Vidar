@@ -3,9 +3,11 @@ import {
   artifactAddress,
   artifactOf,
   elementName,
+  fitDevice,
   hexOf,
   normalizeAddress,
   pageOf,
+  previewDevice,
   toProxy,
   toUpstream,
   tweaksOf,
@@ -82,4 +84,24 @@ test("typing into the same field again replaces the text recorded before", () =>
   // Another field, or the same one after a click, is a step of its own.
   expect(withStep(steps, { ...field, selector: "#email" })).toHaveLength(3);
   expect(withStep(withStep(steps, { op: "click", selector: "#save" }), field)).toHaveLength(4);
+});
+
+test("a device keeps its own viewport and is scaled whole to fit the stage", () => {
+  expect(previewDevice("full")).toBeUndefined();
+  expect(previewDevice("desktop")).toEqual({ kind: "desktop", width: 1280, height: 800 });
+  expect(previewDevice("phone")).toEqual({ kind: "phone", width: 390, height: 844 });
+  // A width the agent tries takes the nearest device's frame.
+  expect(previewDevice("desktop", 375)?.kind).toBe("phone");
+  expect(previewDevice("phone", 1440)).toEqual({ kind: "desktop", width: 1440, height: 800 });
+
+  const desktop = fitDevice({ kind: "desktop", width: 1280, height: 800 }, { width: 700, height: 2000 });
+  // Narrow stage: the width decides, and the height follows the device, not the stage.
+  expect(desktop.scale).toBeCloseTo(660 / 1282, 5);
+  const phone = fitDevice({ kind: "phone", width: 390, height: 844 }, { width: 2000, height: 600 });
+  // Short stage: the height decides.
+  expect(phone.scale).toBeCloseTo((600 - 40 - 26) / (844 + 20), 5);
+  // A stage larger than the device never scales it up.
+  expect(fitDevice({ kind: "tablet", width: 768, height: 1024 }, { width: 3000, height: 3000 }).scale).toBe(
+    1,
+  );
 });

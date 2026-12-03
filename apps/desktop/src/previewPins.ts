@@ -17,6 +17,65 @@ export const WIDTH_PX: Record<PreviewWidth, number | undefined> = {
   phone: 390,
 };
 
+/** A device the pane draws the page in, like an emulator: its kind (for its frame) and its viewport. */
+export interface PreviewDevice {
+  kind: Exclude<PreviewWidth, "full">;
+  width: number;
+  height: number;
+}
+
+/** The viewport each device width stands for: the desktop app's window, a tablet and a phone upright. */
+export const DEVICE_HEIGHT: Record<PreviewDevice["kind"], number> = {
+  desktop: 800,
+  tablet: 1024,
+  phone: 844,
+};
+
+/**
+ * The device to draw for a width choice, or for a width the agent tries (`forced`): undefined for the pane's
+ * own width. A tried width takes the frame and height of the nearest device.
+ */
+export function previewDevice(choice: PreviewWidth, forced?: number): PreviewDevice | undefined {
+  if (forced !== undefined) {
+    const kind = forced >= 1024 ? "desktop" : forced >= 600 ? "tablet" : "phone";
+    return { kind, width: forced, height: DEVICE_HEIGHT[kind] };
+  }
+  const width = WIDTH_PX[choice];
+  return choice === "full" || width === undefined
+    ? undefined
+    : { kind: choice, width, height: DEVICE_HEIGHT[choice] };
+}
+
+/** Room around the device on the stage, and under it for its caption. */
+export const STAGE_GAP = 20;
+export const CAPTION_HEIGHT = 26;
+/** What each device's frame adds around its viewport: a bezel on each side and a title bar on top. */
+export const DEVICE_CHROME: Record<PreviewDevice["kind"], { bezel: number; bar: number }> = {
+  desktop: { bezel: 1, bar: 32 },
+  tablet: { bezel: 12, bar: 0 },
+  phone: { bezel: 10, bar: 0 },
+};
+
+/**
+ * The device's frame size and the scale that fits it whole on a stage of `stage` pixels (never above 1), so
+ * the page keeps the device's shape instead of the pane's.
+ */
+export function fitDevice(
+  device: PreviewDevice,
+  stage: { width: number; height: number } | undefined,
+): { width: number; height: number; scale: number } {
+  const { bezel, bar } = DEVICE_CHROME[device.kind];
+  const width = device.width + 2 * bezel;
+  const height = device.height + 2 * bezel + bar;
+  if (!stage || stage.width <= 0 || stage.height <= 0) return { width, height, scale: 1 };
+  const room = {
+    width: Math.max(1, stage.width - 2 * STAGE_GAP),
+    height: Math.max(1, stage.height - 2 * STAGE_GAP - CAPTION_HEIGHT),
+  };
+  const scale = Math.min(1, room.width / width, room.height / height);
+  return { width, height, scale: Math.max(0.1, scale) };
+}
+
 /**
  * What was typed in the address bar, as an address: `5173` or `:5173` is that port on localhost, a bare host
  * gets `http://`. Undefined when it is no http(s) address.

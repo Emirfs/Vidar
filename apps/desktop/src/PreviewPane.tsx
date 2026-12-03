@@ -51,15 +51,17 @@ import {
   artifactAddress,
   artifactOf,
   elementName,
+  fitDevice,
   hexOf,
   normalizeAddress,
   type PickedElement,
+  type PreviewDevice,
   type PreviewWidth,
   pageOf,
+  previewDevice,
   toProxy,
   toUpstream,
   tweaksOf,
-  WIDTH_PX,
   withStep,
 } from "./previewPins.ts";
 import { servedRemotely } from "./pwa.ts";
@@ -79,7 +81,8 @@ interface PreviewSide {
 }
 
 const KEY = "vidar.preview.";
-const DEFAULT: PreviewSide = { open: false, ratio: 0.6, wide: false, width: "full" };
+// Desktop by default: the page lays out as in the app's own window, not at the pane's narrower width.
+const DEFAULT: PreviewSide = { open: false, ratio: 0.6, wide: false, width: "desktop" };
 const MIN_RATIO = 0.25;
 const MAX_RATIO = 0.85;
 const clamp = (ratio: number) => Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio));
@@ -1057,23 +1060,11 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
     return () => window.clearTimeout(timer);
   }, [status]);
 
-  const widthPx = forced ?? WIDTH_PX[side.width];
-  const scale = widthPx && stage && stage.width > 0 && widthPx > stage.width ? stage.width / widthPx : 1;
+  // Like an emulator: the page lays out at the device's own viewport and the whole device is scaled to fit.
+  const device = previewDevice(side.width, forced);
+  const fit = device ? fitDevice(device, stage) : undefined;
+  const scale = fit?.scale ?? 1;
   scaleRef.current = scale;
-  const frameStyle =
-    widthPx === undefined
-      ? undefined
-      : scale < 1 && stage
-        ? {
-            width: `${widthPx}px`,
-            height: `${stage.height / scale}px`,
-            transform: `scale(${scale})`,
-            transformOrigin: "0 0",
-            // The frame takes the room it is drawn in, not its unscaled size.
-            marginRight: `${-widthPx * (1 - scale)}px`,
-            marginBottom: `${-(stage.height / scale) * (1 - scale)}px`,
-          }
-        : { width: `${widthPx}px` };
 
   return (
     <div className="preview-pane">
@@ -1202,24 +1193,20 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
       )}
       {error && <p className="inline-error preview-error">{error}</p>}
       <div className="preview-body">
-        <div
-          ref={stageRef}
-          className="preview-stage"
-          data-width={forced ? "forced" : side.width}
-          data-scaled={scale < 1 || undefined}
-        >
+        <div ref={stageRef} className="preview-stage" data-device={loaded ? device?.kind : undefined}>
           {loaded ? (
-            <iframe
-              ref={frame}
-              key={loaded.src}
-              className="preview-frame"
-              title={current?.title || t("UI preview")}
-              src={loaded.src}
-              style={frameStyle}
-              allow="clipboard-read; clipboard-write; fullscreen"
-              {...(loaded.sandboxed ? { sandbox: "allow-scripts allow-modals allow-downloads" } : {})}
-              onLoad={() => postTo({ op: "hello" })}
-            />
+            <DeviceFrame device={device} fit={fit} title={current?.title || current?.url || ""}>
+              <iframe
+                ref={frame}
+                key={loaded.src}
+                className="preview-frame"
+                title={current?.title || t("UI preview")}
+                src={loaded.src}
+                allow="clipboard-read; clipboard-write; fullscreen"
+                {...(loaded.sandboxed ? { sandbox: "allow-scripts allow-modals allow-downloads" } : {})}
+                onLoad={() => postTo({ op: "hello" })}
+              />
+            </DeviceFrame>
           ) : (
             <form
               className="preview-empty"
@@ -1346,6 +1333,7 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
         )}
         {flowsOpen && !logsOpen && (
           <aside className="preview-side" aria-label={t("Flows")}>
+            <SideHead title={t("Flows")} count={flows.length} onClose={() => setFlowsOpen(false)} />
             <FlowList
               flows={flows}
               recording={recording}
@@ -1359,6 +1347,7 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
         )}
         {listOpen && !logsOpen && !flowsOpen && (
           <aside className="preview-side" aria-label={t("Pins")}>
+            <SideHead title={t("Pins")} count={pins.length} onClose={() => setListOpen(false)} />
             <PinList
               pins={pins}
               page={page}
@@ -1380,6 +1369,68 @@ function PreviewPane({ conversation, extra }: { conversation: string; extra: Rea
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * The page inside a device, as an emulator shows it: the desktop app's window with its title bar, or a tablet's
+ * or phone's bezel, at the device's viewport and scaled down whole to fit. The pane's own width has no frame.
+ */
+function DeviceFrame({
+  device,
+  fit,
+  title,
+  children,
+}: {
+  device: PreviewDevice | undefined;
+  fit: { width: number; height: number; scale: number } | undefined;
+  title: string;
+  children: ReactNode;
+}) {
+  if (!device || !fit) return children;
+  const { scale } = fit;
+  return (
+    <figure className="preview-device-wrap">
+      {/* The slot takes the scaled size, so the stage centres what it shows. */}
+      <div className="preview-device-slot" style={{ width: fit.width * scale, height: fit.height * scale }}>
+        <div
+          className="preview-device"
+          data-kind={device.kind}
+          style={{ width: fit.width, height: fit.height, transform: `scale(${scale})` }}
+        >
+          {device.kind === "desktop" && (
+            <div className="preview-device-bar" aria-hidden="true">
+              <span className="preview-device-title">{title}</span>
+              <span className="preview-device-controls">
+                <i data-control="minimize" />
+                <i data-control="maximize" />
+                <i data-control="close" />
+              </span>
+            </div>
+          )}
+          <div className="preview-device-screen" style={{ width: device.width, height: device.height }}>
+            {children}
+          </div>
+        </div>
+      </div>
+      <figcaption className="preview-device-caption num">
+        {device.width} × {device.height}
+        {scale < 1 ? ` · ${Math.round(scale * 100)}%` : ""}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** The head of a panel beside the page: its name, how many it holds and a button that hides it. */
+function SideHead({ title, count, onClose }: { title: string; count: number; onClose: () => void }) {
+  return (
+    <header className="preview-side-head">
+      <h2>{title}</h2>
+      {count > 0 && <span className="preview-side-count num">{count}</span>}
+      <IconButton label={t("Hide {panel}", { panel: title })} onClick={onClose}>
+        <CloseIcon />
+      </IconButton>
+    </header>
   );
 }
 
@@ -1431,14 +1482,25 @@ function PinList({
                 data-selected={pin.id === selected}
                 data-status={pin.status}
               >
-                <button
-                  type="button"
-                  className="preview-pin-n"
-                  title={elsewhere ? t("Go to its page") : t("Show it on the page")}
-                  onClick={() => onShow(pin)}
-                >
-                  {pin.status === "resolved" ? <CheckIcon /> : pin.n}
-                </button>
+                <div className="preview-pin-head">
+                  <button
+                    type="button"
+                    className="preview-pin-n"
+                    title={elsewhere ? t("Go to its page") : t("Show it on the page")}
+                    onClick={() => onShow(pin)}
+                  >
+                    {pin.status === "resolved" ? <CheckIcon /> : pin.n}
+                  </button>
+                  <span className="preview-pin-status" data-status={pin.status}>
+                    {t(STATUS_LABEL[pin.status])}
+                  </span>
+                  <code className="preview-pin-element" title={pin.element.selector}>
+                    {elementName(pin.element)}
+                  </code>
+                  <IconButton label={t("Delete pin {n}", { n: pin.n })} onClick={() => onDelete(pin)}>
+                    <CloseIcon />
+                  </IconButton>
+                </div>
                 <div className="preview-pin-body">
                   {pin.status === "open" ? (
                     <textarea
@@ -1472,20 +1534,16 @@ function PinList({
                       )}
                     </div>
                   )}
-                  <span className="preview-pin-meta muted">
-                    {t(STATUS_LABEL[pin.status])}
-                    {" · "}
-                    <code title={pin.element.selector}>{elementName(pin.element)}</code>
-                    {elsewhere
-                      ? ` · ${pin.page.startsWith("artifact:") ? pin.page : new URL(pin.page).pathname}`
-                      : missing.has(pin.id)
-                        ? ` · ${t("not on the page now")}`
-                        : ""}
-                  </span>
+                  {(elsewhere || missing.has(pin.id)) && (
+                    <span className="preview-pin-meta muted">
+                      {elsewhere
+                        ? pin.page.startsWith("artifact:")
+                          ? pin.page
+                          : `${new URL(pin.page).host}${new URL(pin.page).pathname}`
+                        : t("not on the page now")}
+                    </span>
+                  )}
                 </div>
-                <IconButton label={t("Delete pin {n}", { n: pin.n })} onClick={() => onDelete(pin)}>
-                  <CloseIcon />
-                </IconButton>
               </li>
             );
           })}
@@ -1894,6 +1952,7 @@ function LivePane({ conversation, extra }: { conversation: string; extra: ReactN
         </div>
         {listOpen && (
           <aside className="preview-side" aria-label={t("Pins")}>
+            <SideHead title={t("Pins")} count={pins.length} onClose={() => setListOpen(false)} />
             <PinList
               pins={pins}
               page={live ? pageOf(live.url) : undefined}

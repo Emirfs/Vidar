@@ -19,6 +19,7 @@ export const PREVIEW: Readonly<Record<string, string>> = {
   "Picking…": "Seçiliyor…",
   Pick: "Seç",
   Pins: "İğneler",
+  "Hide {panel}": "Gizle: {panel}",
   "Open in the browser": "Tarayıcıda aç",
   "Open the interface you are working on": "Üzerinde çalıştığın arayüzü aç",
   "Start its dev server, then type its address. You can use the page here, pick the places that should change and send them to the agent.":
