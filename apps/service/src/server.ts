@@ -92,11 +92,12 @@ import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
 import { Parts } from "./parts.ts";
 import { deleteProfile, listProfiles, RunControls, saveProfile } from "./profiles.ts";
-import { findRepositories, newProject, pathKey, projectFor, resolveFile, resolveFolder } from "./projects.ts";
+import { newProject, pathKey, projectFor, resolveFile, resolveFolder } from "./projects.ts";
 import { QuickActions } from "./quick-actions.ts";
 import { Reach } from "./reach.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
 import { changeRepository, inspectRepository } from "./repository.ts";
+import { RepositoryScanner } from "./repository-scan.ts";
 import { RolloutManager } from "./rollouts.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
@@ -123,8 +124,11 @@ export interface ServiceOptions {
   db: ServiceDatabase;
   version: string;
   engines: readonly Engine[];
-  /** Folders scanned for git repositories to suggest as projects. */
-  projectRoots: readonly string[];
+  /**
+   * Folders scanned for git repositories to offer in the folder pickers and as projects; undefined walks
+   * every local disk (`defaultScanRoots`).
+   */
+  projectRoots: readonly string[] | undefined;
   /** Accounts and model access for the Vidar engine and chats; metered by `ledger`. */
   llm: Llm;
   /** Where runs start when no folder is chosen: the user's home folder (a temp folder in tests). */
@@ -341,7 +345,12 @@ export function startService({
     ok: false,
     reason: "Checking…",
   }));
-  let repositories = findRepositories(projectRoots);
+  // The repositories found on this computer, from the last scan's file at once, walked again in the background.
+  const repositoryScanner = new RepositoryScanner({
+    roots: projectRoots,
+    cacheFile: projectRoots === undefined ? join(dataDir, "repositories.json") : undefined,
+    onChange: () => publishState(),
+  });
   /** What new runs and chats start with: sent to the gateways or not (`gateway_forward_default`). */
   let forwardByDefault = readForwardByDefault(db);
 
@@ -399,7 +408,7 @@ export function startService({
       preferences: preferencesOf(actor.userId),
       runs: runs.summaries(mine),
       engines: engineInfo,
-      suggestions: owner ? repositories.filter((path) => !taken.has(pathKey(path))) : [],
+      suggestions: owner ? repositoryScanner.repositories().filter((path) => !taken.has(pathKey(path))) : [],
       homeDir,
       recentFolders: db.recentFolders(RECENT_FOLDERS, mine),
       providers: providerViews(llm),
@@ -2200,7 +2209,6 @@ export function startService({
       case "project_add": {
         const project = newProject(request.path, db.listProjects());
         db.addProject(project);
-        repositories = findRepositories(projectRoots);
         machines.projectsChanged();
         publishState();
         return project.id;
@@ -3191,6 +3199,7 @@ export function startService({
 
   // Started once the server exists: both may publish frames at once.
   scheduler.start();
+  repositoryScanner.start();
   voice.start();
   remote.start();
   machines.start();
@@ -3258,6 +3267,7 @@ export function startService({
       };
     },
     stop: async () => {
+      repositoryScanner.stop();
       memorySelector.stop();
       distiller?.stop();
       consultations.stop();

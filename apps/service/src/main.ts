@@ -8,7 +8,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { openDatabase } from "./db.ts";
 import { defaultLogRoots, Ledger } from "./ledger.ts";
 import { cacheDir, prepareDataDir, setting } from "./paths.ts";
-import { projectRoots } from "./projects.ts";
+import { configuredProjectRoots } from "./projects.ts";
 import { type RunningService, startService } from "./server.ts";
 
 const { dir: dataDir, db: dbPath, moved } = prepareDataDir();
@@ -30,7 +30,7 @@ const service = startService({
   db,
   version: packageJson.version,
   engines: [createVidarEngine(llm, (run) => started?.runExtras(run) ?? {}), ...ENGINES],
-  projectRoots: projectRoots(),
+  projectRoots: configuredProjectRoots(),
   llm,
   homeDir: homedir(),
   dataDir,

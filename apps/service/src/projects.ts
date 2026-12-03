@@ -1,45 +1,17 @@
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, delimiter, join, resolve, sep } from "node:path";
+import { basename, delimiter, resolve, sep } from "node:path";
 import type { Project } from "@vidar/protocol";
 import { setting } from "./paths.ts";
 import { RequestError } from "./runs.ts";
 
 /**
- * Folders searched for git repositories to suggest as projects: `VIDAR_PROJECT_ROOTS`
- * (separated like PATH), else `~/GitHub`.
+ * Folders searched for git repositories to suggest, from `VIDAR_PROJECT_ROOTS` (separated like PATH).
+ * Undefined when it is not set: the scanner then walks every local disk (`defaultScanRoots`).
  */
-export function projectRoots(): string[] {
+export function configuredProjectRoots(): string[] | undefined {
   const configured = setting("PROJECT_ROOTS");
-  if (configured) return configured.split(delimiter).filter(Boolean);
-  return [join(homedir(), "GitHub")];
-}
-
-/** Git repositories at most `depth` levels below each root. Unreadable folders are skipped. */
-export function findRepositories(roots: readonly string[], depth = 2): string[] {
-  const found: string[] = [];
-  const walk = (dir: string, level: number) => {
-    let entries: string[];
-    try {
-      entries = readdirSync(dir);
-    } catch {
-      return;
-    }
-    if (entries.includes(".git")) {
-      found.push(dir);
-      return;
-    }
-    if (level >= depth) return;
-    for (const entry of entries) {
-      if (entry.startsWith(".") || entry === "node_modules") continue;
-      const child = join(dir, entry);
-      try {
-        if (statSync(child).isDirectory()) walk(child, level + 1);
-      } catch {}
-    }
-  };
-  for (const root of roots) if (existsSync(root)) walk(realpathSync.native(resolve(root)), 0);
-  return found.sort((a, b) => a.localeCompare(b));
+  return configured ? configured.split(delimiter).filter(Boolean) : undefined;
 }
 
 /** Comparison key for folder paths: Windows paths are case-insensitive, elsewhere two spellings are two folders. */
