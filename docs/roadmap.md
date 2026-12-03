@@ -682,6 +682,11 @@ field operations. It is built in seven phases, each shown to the user before the
    Exit criterion: with the app installed on a test repository, a new pull request wakes `@reviewer`,
    whose review appears on GitHub as the app after the owner approves it; `@contrib`, asked in a mention,
    opens a README pull request as the app.
+9. ✓ Bots take turns, go on after errors, and show how far they are (protocol 75, ADR 0037; added at the
+   user's request after bots kept hitting the rate limit and left work unfinished): two bots at once on
+   their own, failed turns retried when the account frees up instead of the next goal step, stuck bots
+   reported; Bots › At work with every bot's progress, approvals and controls; peers' progress and an
+   estimate in the agents panel beside a chat.
 
 The design, as planned:
 

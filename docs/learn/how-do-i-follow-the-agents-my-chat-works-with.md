@@ -24,6 +24,8 @@ as an `agent_message` event (`peer` says who the other side is). The panel (`Cha
 
 ## What a card shows
 
+- **How far it is** (ADR 0037): how long its turn has run, its plan step, about how long is left, or why it
+  waits (a free turn, a retry after an error). See "Why do my bots wait their turn?".
 - **Status:** the agent's word from the Agents canvas (`listening`, `thinking`, `working`…). While it is
   busy, the dot breathes and the card opens by itself.
 - **Latest steps:** `latestSteps` lists the last eight steps of its thread:
