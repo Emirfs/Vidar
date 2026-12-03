@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunEvent, RunStatus, Task, TaskView } from "@vidar/protocol";
+import { MAX_ATTEMPTS, retryDelay } from "./agent-waker.ts";
 import { BotManager, LESSONS_IN_PROMPT } from "./bots.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { NewInboxItem } from "./inbox.ts";
@@ -51,7 +52,14 @@ beforeEach(() => {
   statuses = new Map();
   tasks = new Map();
   inbox = [];
-  bots = new BotManager({
+  bots = makeBots();
+  bots.start();
+});
+
+/** A bot manager over the test's fakes; `extra` sets the turn gate and the retry wait. */
+function makeBots(extra: { maxTurns?: number; retryBaseMs?: number } = {}): BotManager {
+  return new BotManager({
+    ...extra,
     db,
     dataDir: dir,
     chats: {
@@ -96,8 +104,7 @@ beforeEach(() => {
     quotaOf: () => undefined,
     changed: () => {},
   });
-  bots.start();
-});
+}
 
 afterEach(() => {
   bots.stop();
@@ -330,4 +337,170 @@ test("a bot's prompt keeps the newest lessons; every lesson stays in LESSONS.md 
   const file = readFileSync(join(workspace, "LESSONS.md"), "utf8");
   expect(file).toContain("Lesson number 1.");
   expect(file).toContain(`Lesson number ${LESSONS_IN_PROMPT + 5}.`);
+});
+
+// Not flooding the accounts (ADR 0037).
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The chat reports an error, as the chat manager does when a model call fails. */
+function chatError(chatId: string, text: string): void {
+  bots.chatMessage(chatId, { seq: 0, at: new Date().toISOString(), role: "error", text });
+}
+
+function makeBot(handle: string, extra: { goal?: string } = {}): string {
+  const id = bots.create({
+    name: handle,
+    handle,
+    role: "custom",
+    job: "x",
+    instructions: "",
+    model: "fake/echo-1",
+  });
+  bots.set({ botId: id, enabled: true, ...extra });
+  return id;
+}
+
+test("a turn that stops on an error waits, then goes on where it stopped instead of taking the next goal step", async () => {
+  bots.stop();
+  bots = makeBots({ retryBaseMs: 20 });
+  bots.start();
+  const id = makeBot("reviewer", { goal: "Review the open pull requests." });
+  await flush();
+  expect(sent).toHaveLength(1);
+  chatError("chat-1", "503 Service Unavailable overloaded_error");
+  endTurn("chat-1");
+  await flush();
+  // No goal step two seconds later: it waits for the retry.
+  expect(sent).toHaveLength(1);
+  expect(bots.view(id)).toMatchObject({
+    state: "retrying",
+    failure: { kind: "provider", attempts: 1, gaveUp: false },
+  });
+  await wait(40);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.text).toContain("[Going on after an error] Your last turn stopped on an error (provider)");
+  expect(sent[1]?.text).toContain("Go on from where you stopped");
+  expect(recorded.at(-1)?.event).toMatchObject({ kind: "wake", trigger: "retry" });
+  // A turn that ends well clears the failure.
+  endTurn("chat-1");
+  await flush();
+  expect(bots.view(id).failure).toBeUndefined();
+});
+
+test("an answer after an error means the turn went on: no retry", async () => {
+  const id = makeBot("support");
+  await bots.phone(id, "Hello");
+  chatError("chat-1", "The summary for compaction came back empty; the conversation goes on uncompacted.");
+  bots.chatMessage("chat-1", { seq: 0, at: new Date().toISOString(), role: "assistant", text: "Hello!" });
+  endTurn("chat-1");
+  await flush();
+  expect(bots.view(id)).toMatchObject({ state: "listening" });
+  expect(bots.view(id).failure).toBeUndefined();
+});
+
+test("after too many failed turns, or a login error, a bot stops trying and the owner hears of it", async () => {
+  bots.stop();
+  bots = makeBots({ retryBaseMs: 1 });
+  bots.start();
+  const id = makeBot("mail");
+  await bots.phone(id, "Sort my mail.");
+  for (let n = 1; n <= MAX_ATTEMPTS + 1; n++) {
+    chatError("chat-1", "529 overloaded_error");
+    endTurn("chat-1");
+    await wait(n === MAX_ATTEMPTS + 1 ? 5 : 60);
+  }
+  expect(bots.view(id)).toMatchObject({ state: "stuck", failure: { kind: "provider", gaveUp: true } });
+  expect(inbox.at(-1)).toMatchObject({ kind: "task", tone: "failed", chatId: "chat-1" });
+  const before = sent.length;
+  // Its own initiative holds; the user's Retry starts it again.
+  saveCard(card({ botId: id, status: "todo" }));
+  await flush();
+  expect(sent).toHaveLength(before);
+  await bots.retry(id);
+  expect(sent).toHaveLength(before + 1);
+  expect(sent.at(-1)?.text).toContain("Check the north site");
+  expect(bots.view(id).failure).toBeUndefined();
+
+  // A login error is not retried at all.
+  chatError("chat-1", "401 Unauthorized: OAuth refresh failed");
+  endTurn("chat-1");
+  await flush();
+  expect(bots.view(id)).toMatchObject({ state: "stuck", failure: { kind: "auth", attempts: 1 } });
+  await expect(bots.retry(makeBot("other"))).rejects.toThrow("nothing to retry");
+});
+
+test("only so many bots work at once on their own; someone asking never waits", async () => {
+  bots.stop();
+  bots = makeBots({ maxTurns: 1 });
+  bots.start();
+  const a = makeBot("alpha");
+  const b = makeBot("beta");
+  const c = makeBot("gamma");
+  saveCard(card({ botId: a, status: "todo", title: "First" }));
+  await flush();
+  saveCard(card({ botId: b, status: "todo", title: "Second" }));
+  await flush();
+  expect(sent.map((s) => s.chatId)).toEqual(["chat-1"]);
+  expect(bots.view(b)).toMatchObject({ state: "queued", queuePosition: 1, pending: 1 });
+
+  // The user writes to the third bot: it goes at once.
+  await bots.phone(c, "Status?");
+  expect(sent.map((s) => s.chatId)).toEqual(["chat-1", "chat-3"]);
+
+  endTurn("chat-3");
+  await flush();
+  // Two were working; one ended, but alpha still works: beta waits.
+  expect(sent).toHaveLength(2);
+  endTurn("chat-1");
+  await flush();
+  expect(sent.map((s) => s.chatId)).toEqual(["chat-1", "chat-3", "chat-2"]);
+  expect(sent.at(-1)?.text).toContain("Second");
+  expect(bots.view(b).queuePosition).toBeUndefined();
+});
+
+test("a bot's turn shows what woke it, what it does and how far its plan is", async () => {
+  const id = makeBot("planner");
+  await bots.phone(id, "Plan it.");
+  const at = new Date().toISOString();
+  bots.chatMessage("chat-1", {
+    seq: 0,
+    at,
+    role: "event",
+    text: "",
+    event: {
+      kind: "todo",
+      items: [
+        { text: "Read", status: "done" },
+        { text: "Write", status: "in_progress" },
+        { text: "Check", status: "pending" },
+      ],
+    },
+  });
+  bots.chatMessage("chat-1", {
+    seq: 0,
+    at,
+    role: "event",
+    text: "",
+    event: { kind: "tool_call", callId: "1", name: "write", input: {}, step: "Write" },
+  });
+  expect(bots.view(id)).toMatchObject({
+    state: "acting",
+    turn: { trigger: "phone", doing: "write · Write", plan: { done: 1, total: 3, current: "Write" } },
+  });
+  endTurn("chat-1");
+  await flush();
+  expect(bots.view(id).turn).toBeUndefined();
+  expect(bots.view(id).typicalTurnMs).toBeGreaterThanOrEqual(0);
+});
+
+test("a limit's retry waits for the earliest account to free up", () => {
+  const now = Date.parse("2026-12-03T12:00:00.000Z");
+  const message =
+    'No anthropic account could take this request. Tried: "Personal" is limited, free in ~10 min (2026-12-03T12:10:00.000Z); "work" is limited, free in ~30 min (2026-12-03T12:30:00.000Z). The earliest frees up: "Personal", free in ~10 min (2026-12-03T12:10:00.000Z).';
+  expect(retryDelay("limit", message, 1, now)).toBe(10 * 60_000 + 30_000);
+  expect(retryDelay("limit", "429 Too Many Requests [the server asked to wait 30s]", 1, now)).toBe(60_000);
+  expect(retryDelay("limit", "429 Too Many Requests", 1, now)).toBe(5 * 60_000);
+  expect(retryDelay("provider", "503", 3, now)).toBe(4 * 60_000);
+  expect(retryDelay("timeout", "timed out", 20, now)).toBe(30 * 60_000);
 });

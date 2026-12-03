@@ -1191,10 +1191,9 @@ export function startService({
         scheduler.chatMessage(chatId, message);
         inbox.chatMessage(chatId, message);
         calls.chatMessage(chatId, message);
-        if (message.role === "event" && message.event) {
-          agents.event("chat", chatId, message.event);
-          bots.chatEvent(chatId, message.event);
-        }
+        if (message.role === "event" && message.event) agents.event("chat", chatId, message.event);
+        // A bot hears its chat's events, errors and answers: what it does now and how its turn ended.
+        bots.chatMessage(chatId, message);
       },
       thinking: (chatId, text) =>
         publish(
@@ -2859,6 +2858,9 @@ export function startService({
         return undefined;
       case "bot_lesson_remove":
         bots.forgetLesson(request.botId, request.lessonId);
+        return undefined;
+      case "bot_retry":
+        await bots.retry(request.botId);
         return undefined;
       case "device_notes_read":
         return { deviceNotes: deviceAgents.readNotes(request.deviceId, request.revision) };

@@ -357,6 +357,7 @@ export const FIELD: Readonly<Record<string, string>> = {
   "your phone": "telefonunuz",
   "a health check": "bir sağlık kontrolü",
   "a routine": "bir rutin",
+  "a retry after an error": "hatadan sonraki yeniden deneme",
   "Model for new bots": "Yeni botlar için model",
   "Set up the field operations team": "Saha operasyon ekibini kur",
   "Add a bot": "Bot ekle",
