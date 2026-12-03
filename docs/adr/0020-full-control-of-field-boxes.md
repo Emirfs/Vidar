@@ -1,14 +1,14 @@
 # Full control of field boxes: every request the old host had, firmware updates as jobs
 
-ADR 0017 connected cockpit to field-device's boards but left out OTA updates, Wi-Fi changes, STM
+ADR 0017 connected cockpit to the ESP32 field devices but left out OTA updates, Wi-Fi changes, STM
 bootloader updates, the camera and the arm. The owner asked for all of them: they had them in the old
-system (field-device's Python host tools and its Hermes MCP server, with no approval prompts). cockpit
+system (the device firmware repo's Python host tools and a Hermes MCP server, with no approval prompts). cockpit
 should show everything a board reports and send every request the firmware takes, without new firmware.
 
-## 1. cockpit drives the boards the way field-device's host tools do
+## 1. cockpit drives the boards the way the firmware's host tools do
 
-The update and camera flows in `packages/devices` (`updates.ts`, `camera.ts`) follow the Python host step by
-step (`the release tool`, `the STM release tool`, `the bootloader tool`, `the camera tool`), so a board sees the same
+The update and camera flows in `packages/devices` (`updates.ts`, `camera.ts`) follow the reference host
+tools step by step (ESP push, STM app push, STM bootloader update, camera fetch), so a board sees the same
 conversation whichever host drives it:
 
 - **ESP firmware:** `ota_begin` with the signed manifest, `ota_data` six 2 KB chunks at a time, `ota_end`,
@@ -26,14 +26,14 @@ conversation whichever host drives it:
 - **Wi-Fi, arm, OLED, OTA state:** plain requests (`device_request`, a union of the allowed ones in
   `packages/protocol`); raw `ota_*`, `stm_bl` lines and `stm_blu` unlocks are never accepted from a client.
 
-A board's kind (LG, MHI, Toshiba, RF, arm) comes from `devices.json`'s `board` (or its label, as
-`the board tool` decides) and can be set on the Devices page. It decides the firmware targets, the health
+A board's kind (one of the STM32 bus adapter apps, the RF board or the arm box) comes from `devices.json`'s
+`board` (or its label, as the host tools decide) and can be set on the Devices page. It decides the firmware targets, the health
 check and the commands the app offers. It lives in `esp_devices.info` with the last status read, so the
 database schema did not change.
 
 ## 2. Signed releases first; the signing key only when needed
 
-A firmware image is installed with its `.manifest.json` beside it (field-device's `releases`,
+A firmware image is installed with its `.manifest.json` beside it (a releases folder,
 found next to an imported `devices.json`), signed on the PC that built it. cockpit checks that the manifest
 describes the image and names this board's target; the board checks the signature. cockpit holds no private
 key for that.
@@ -41,14 +41,14 @@ key for that.
 The ECDSA P-256 signing key can also be imported into the OS credential store (`firmware:signing`, read
 once from a PEM file on the service's computer, never returned). Then cockpit signs images without a
 manifest, and it is required for bootloader updates, because a failed one must sign the backup to put it
-back. The signed text and signature format are `the signing tool`'s, checked against real releases.
+back. The signed text and signature format are the signing tool's, checked against real releases.
 
 ## 3. Updates are jobs, one per device
 
 An update runs in the service, not in a request: `device_firmware` starts it and returns; the device's
 `job` in `state` carries the stage and progress (at most every 400 ms while bytes flow), and a `firmware`
 event tells the device's chat and Telegram topic how it ended. `device_firmware_cancel` stops it at the
-next step. The last confirmed STM app is kept in `<data>/devices/<id>/` (field-device's own "good" record is
+next step. The last confirmed STM app is kept in `<data>/devices/<id>/` (the host tools' own "good" record is
 read, never written); bootloader backups and photos go there too.
 
 ## 4. Who may do what
