@@ -331,3 +331,22 @@ test("a bot's prompt keeps the newest lessons; every lesson stays in LESSONS.md 
   expect(file).toContain("Lesson number 1.");
   expect(file).toContain(`Lesson number ${LESSONS_IN_PROMPT + 5}.`);
 });
+
+test("a model picked in a bot's chat is the one its next wakes use", async () => {
+  const id = bots.create({
+    name: "Lead",
+    handle: "lead",
+    role: "lead",
+    job: "x",
+    instructions: "",
+    model: "fake/echo-1",
+  });
+  bots.followChatModel("chat-1", "fake/echo-2", "acct-2");
+  expect(bots.botOfChat("chat-1")).toMatchObject({ model: "fake/echo-2", accountId: "acct-2" });
+  await bots.phone(id, "How are the boxes?");
+  expect(sent.at(-1)?.model).toBe("fake/echo-2");
+  // A chat that is no bot's, or a send without a model, changes nothing.
+  bots.followChatModel("chat-9", "fake/echo-3", undefined);
+  bots.followChatModel("chat-1", undefined, undefined);
+  expect(bots.botOfChat("chat-1")?.model).toBe("fake/echo-2");
+});

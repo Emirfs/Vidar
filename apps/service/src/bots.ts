@@ -218,6 +218,18 @@ export class BotManager {
     return this.#byChat(chatId)?.bot;
   }
 
+  /**
+   * A person sent to a bot's chat with this model (and account): the bot keeps them for its next wakes.
+   * Without this every wake carried the bot's older model and undid the pick in the chat's composer.
+   */
+  followChatModel(chatId: string, model: string | undefined, accountId: string | undefined): void {
+    const row = this.#byChat(chatId);
+    if (!row || model === undefined) return;
+    const account = accountId === undefined ? row.bot.accountId : accountId || undefined;
+    if (row.bot.model === model && row.bot.accountId === account) return;
+    this.set({ botId: row.bot.id, model, ...(accountId === undefined ? {} : { accountId }) });
+  }
+
   /** The device bot of a device, if one was made. */
   botOfDevice(deviceId: string): Bot | undefined {
     for (const row of this.#rows.values()) if (row.bot.deviceId === deviceId) return row.bot;

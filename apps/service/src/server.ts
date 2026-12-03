@@ -2399,6 +2399,8 @@ export function startService({
             projectFor(resolveFolder(request.cwd ?? row.cwd ?? homeDir), db.listProjects())?.id,
           ),
         );
+        // A model picked in a bot's chat becomes the bot's: its wakes must not switch the chat back.
+        bots.followChatModel(request.chatId, request.model, request.accountId);
         await chats.send({ ...request, text });
         return undefined;
       }
