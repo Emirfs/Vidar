@@ -5,6 +5,7 @@
  * team has a lead that takes work, hands it to the others and reports to the user.
  */
 import { z } from "zod";
+import { FailureClass } from "./failures.ts";
 import { BotGithub } from "./github.ts";
 import { WakeTrigger } from "./runs.ts";
 
@@ -62,7 +63,11 @@ export const Bot = z.object({
 });
 export type Bot = z.infer<typeof Bot>;
 
-/** What a bot does now; `offline` only for a device bot whose board is silent. */
+/**
+ * What a bot does now; `offline` only for a device bot whose board is silent. `queued`: a wake waits for a free
+ * turn (only so many bots work at once); `retrying`: its last turn stopped on an error and it tries again at
+ * `failure.retryAt`; `stuck`: it stopped trying (`failure.gaveUp`) until someone wakes it.
+ */
 export const BotState = z.enum([
   "off",
   "listening",
@@ -72,6 +77,9 @@ export const BotState = z.enum([
   "paused",
   "slowed",
   "offline",
+  "queued",
+  "retrying",
+  "stuck",
 ]);
 export type BotState = z.infer<typeof BotState>;
 
@@ -92,6 +100,38 @@ export const BotSkill = z.object({
 });
 export type BotSkill = z.infer<typeof BotSkill>;
 
+/** The turn a bot works on now: what woke it, what it does, and how far its plan is. */
+export const BotTurn = z.object({
+  startedAt: z.iso.datetime(),
+  /** Omitted for a turn the user started by writing in its chat. */
+  trigger: WakeTrigger.optional(),
+  /** The tool it runs or ran last, with the plan step it was for ("github_read · Read the pull request"). */
+  doing: z.string().optional(),
+  /** Its plan (`todo`) in this turn: items done, all items, and the one in progress. */
+  plan: z
+    .object({
+      done: z.number().int().nonnegative(),
+      total: z.number().int().nonnegative(),
+      current: z.string().optional(),
+    })
+    .optional(),
+});
+export type BotTurn = z.infer<typeof BotTurn>;
+
+/** Why the bot's last turn stopped, and what the service does about it. */
+export const BotFailure = z.object({
+  kind: FailureClass,
+  message: z.string(),
+  at: z.iso.datetime(),
+  /** Turns in a row that stopped on an error. */
+  attempts: z.number().int().positive(),
+  /** When it goes on by itself; omitted once it gave up. */
+  retryAt: z.iso.datetime().optional(),
+  /** It stopped trying: an error that does not pass by itself, or too many in a row. */
+  gaveUp: z.boolean(),
+});
+export type BotFailure = z.infer<typeof BotFailure>;
+
 export const BotView = Bot.extend({
   /** Its conversation; created with the bot. */
   chatId: z.string().optional(),
@@ -102,6 +142,14 @@ export const BotView = Bot.extend({
   lastTrigger: WakeTrigger.optional(),
   /** Wakes waiting for its turn to end. */
   pending: z.number().int().nonnegative(),
+  /** The turn in progress. */
+  turn: BotTurn.optional(),
+  /** How long its recent turns took (the median), for an estimate of when this one ends. */
+  typicalTurnMs: z.number().int().nonnegative().optional(),
+  /** The last turn stopped on an error; cleared by the next turn that ends well. */
+  failure: BotFailure.optional(),
+  /** Its place among the bots waiting for a free turn, from 1, while `queued`. */
+  queuePosition: z.number().int().positive().optional(),
   /** Open board cards handed to it. */
   cards: z.number().int().nonnegative(),
   lessons: z.array(BotLesson),

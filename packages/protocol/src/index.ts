@@ -223,7 +223,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 74;
+export const PROTOCOL_VERSION = 75;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -584,6 +584,8 @@ export const BotSet = request("bot_set", {
 export const BotRemove = request("bot_remove", { botId: z.string() });
 /** Forgets one thing the user taught a bot. */
 export const BotLessonRemove = request("bot_lesson_remove", { botId: z.string(), lessonId: z.string() });
+/** A bot whose last turn stopped on an error goes on now instead of at its retry time (or after it gave up). */
+export const BotRetry = request("bot_retry", { botId: z.string() });
 /** Adds a site (no `id`) or replaces one; the ack's `createdId` is its id. */
 export const SiteSave = request("site_save", { site: SiteDraft });
 /** Removes a site; its boxes stay, without a site. */
@@ -1029,6 +1031,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   BotSet,
   BotRemove,
   BotLessonRemove,
+  BotRetry,
   SiteSave,
   SiteRemove,
   BoxProfileSet,

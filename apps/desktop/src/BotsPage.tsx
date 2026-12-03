@@ -44,6 +44,9 @@ export const STATE_LABEL: Record<BotState, string> = {
   paused: msg("Paused"),
   slowed: msg("Slowed down"),
   offline: msg("Waiting for the board to come online"),
+  queued: msg("Waiting for a free turn"),
+  retrying: msg("Trying again after an error"),
+  stuck: msg("Stopped after errors"),
 };
 
 export const TRIGGER_LABEL: Record<NonNullable<BotView["lastTrigger"]>, string> = {
@@ -56,6 +59,7 @@ export const TRIGGER_LABEL: Record<NonNullable<BotView["lastTrigger"]>, string> 
   finding: msg("a health check"),
   schedule: msg("a routine"),
   github: "GitHub",
+  retry: msg("a retry after an error"),
 };
 
 /** What can wake a bot on GitHub (ADR 0034), in the order the page lists them. */
