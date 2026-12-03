@@ -16,13 +16,13 @@ const KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => i));
 const DEVICE = "fa-0123abcd";
 
 /**
- * Produced by field-device's own `the reference implementation` (Python, `cryptography`) with this test key (bytes
+ * Produced by the reference implementation's `seal` (Python, `cryptography`) with this test key (bytes
  * 0..31), the nonce bytes 100..111 and `now=1767225600.123456`. The same inputs must give the same bytes.
  */
 const PYTHON_VECTOR =
   '{"v":1,"d":"fa-0123abcd","n":"ZGVmZ2hpamtsbW5v","c":"MzmqHwmMdKQcATKM+ElIni+mJDCpP6cz84T/ateBzCy202KyfTC3JpOcDFrfeOiGRy6o1hUsHV3KwJ/nhKH5/zi8vW30Zxl27h7PeSC9B9FWSioCl/W89OzFA/JXMTpztEClSFx/ikuFyu64uSEOb5pr4EU6itzpLrAODw=="}';
 
-test("sealing matches field-device's Python host byte for byte", () => {
+test("sealing matches the reference implementation byte for byte", () => {
   const nonce = Buffer.from(Array.from({ length: 12 }, (_, i) => 100 + i));
   const envelope = seal(
     KEY,

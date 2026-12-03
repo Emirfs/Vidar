@@ -1,10 +1,13 @@
 /**
- * What Vidar knows about field-device boards beyond the wire protocol: which STM32 board sits behind a
- * box (field-device's `host/the board tool`), the firmware targets each one accepts, how a healthy STM app
+ * What Vidar knows about ESP32 field devices beyond the wire protocol: which STM32 board sits behind a
+ * box (as the firmware's host tools decide it), the firmware targets each one accepts, how a healthy STM app
  * reports itself, and the commands a person can type, with what each does and whether it only reads.
  */
 
-/** The board behind a field box: an STM32 app (LG, MHI, Toshiba, the RF dev board) or the arm/camera box. */
+/**
+ * The board behind a field box: an STM32 bus adapter app, the RF dev board or the arm/camera box. The kind
+ * names are the firmware's own (its `board` values and manifest targets), so they stay as the firmware has them.
+ */
 export const BOARD_KINDS = ["lg", "mhi", "toshiba", "rf", "arm"] as const;
 export type BoardKind = (typeof BOARD_KINDS)[number];
 
@@ -25,7 +28,7 @@ export interface BoardProfile {
 export const BOARDS: Readonly<Record<BoardKind, BoardProfile>> = {
   lg: {
     kind: "lg",
-    title: "LG wired",
+    title: "Wired bus adapter",
     espTarget: "esp",
     appTarget: "stm-lg",
     stmDevice: "lg-wired-stm32",
@@ -33,7 +36,7 @@ export const BOARDS: Readonly<Record<BoardKind, BoardProfile>> = {
   },
   mhi: {
     kind: "mhi",
-    title: "MHI VRF",
+    title: "VRF bus adapter A",
     espTarget: "esp",
     appTarget: "stm-mhi",
     bootTarget: "stm-boot-mhi",
@@ -42,7 +45,7 @@ export const BOARDS: Readonly<Record<BoardKind, BoardProfile>> = {
   },
   toshiba: {
     kind: "toshiba",
-    title: "Toshiba VRF",
+    title: "VRF bus adapter B",
     espTarget: "esp",
     appTarget: "stm-toshiba",
     bootTarget: "stm-boot-toshiba",
@@ -60,7 +63,7 @@ export const BOARDS: Readonly<Record<BoardKind, BoardProfile>> = {
   arm: { kind: "arm", title: "Arm and camera", espTarget: "esp-arm" },
 };
 
-/** Older devices.json entries without `board` name it by their label, as field-device does. */
+/** Older devices.json entries without `board` name it by their label, as the firmware's host tools do. */
 const LABEL_BOARD: Record<string, BoardKind> = {
   "field-ai-box": "lg",
   "mhi-vrf-gateway": "mhi",
@@ -91,7 +94,7 @@ export interface CatalogCommand {
 const STM_BOARDS: readonly BoardKind[] = ["lg", "mhi", "toshiba", "rf"];
 const VRF: readonly BoardKind[] = ["mhi", "toshiba"];
 
-/** The commands of field-device's firmware (`allowed()` in `esp32/src/main.cpp` and the STM apps' parsers). */
+/** The commands of the device firmware (its ESP command allow-list and the STM apps' parsers). */
 export const COMMANDS: readonly CatalogCommand[] = [
   {
     syntax: "STATUS",
@@ -155,10 +158,10 @@ export const COMMANDS: readonly CatalogCommand[] = [
   { syntax: "STM BUS ARM <seconds>", summary: "Allow sending on the bus for 1-3600 s", reads: false },
   { syntax: "STM BUS DISARM", summary: "Stop allowing sends on the bus", reads: false },
   { syntax: "STM BUS SEND <hex>", summary: "Send one frame on the bus (needs ARM)", reads: false },
-  { syntax: "STM BUS MASTER STATUS", summary: "MHI master scheduler state", reads: true, boards: ["mhi"] },
+  { syntax: "STM BUS MASTER STATUS", summary: "Bus master scheduler state", reads: true, boards: ["mhi"] },
   {
     syntax: "STM BUS MASTER <ON|OFF|SET …|CLEAR …>",
-    summary: "Run or change the MHI master schedule",
+    summary: "Run or change the bus master schedule",
     reads: false,
     boards: ["mhi"],
   },
@@ -243,7 +246,7 @@ export interface FaultInfo {
 }
 
 /**
- * The box's own fault codes (field-device `esp32/src/faults.h`, `docs/fault-codes.md`). A code never changes
+ * The box's own fault codes, as the device firmware defines them. A code never changes
  * meaning; a new problem gets a new number.
  */
 export const FAULTS: Readonly<Record<string, FaultInfo>> = {

@@ -9,7 +9,7 @@ test("a devices.json entry names its board, or its label implies one", () => {
   expect(boardOf({ board: "nope", label: "something" })).toBeUndefined();
 });
 
-test("profiles carry the board tool's targets and health flags", () => {
+test("profiles carry the firmware's targets and health flags", () => {
   expect(BOARDS.mhi).toMatchObject({
     appTarget: "stm-mhi",
     bootTarget: "stm-boot-mhi",

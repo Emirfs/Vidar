@@ -1,7 +1,7 @@
 /**
  * Test doubles for the device protocol: a tiny MQTT broker on a local TCP port (exact topics, QoS 0) and a
  * fake board that speaks the firmware's side of the envelope. The board's crypto is written here again with
- * `node:crypto`, following the firmware (`seal`/`open_envelope` in field-device's `esp32/src/main.cpp`)
+ * `node:crypto`, following the firmware's own `seal`/`open_envelope`
  * rather than reusing `envelope.ts`, so a test that passes proves the two sides agree.
  */
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";

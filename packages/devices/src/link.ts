@@ -1,5 +1,5 @@
 /**
- * Vidar's side of device protocol v1, like field-device's `FieldCloud`: connections to every broker in the
+ * Vidar's side of device protocol v1, like the firmware's reference host: connections to every broker in the
  * list at once (a board sits on whichever broker it reached last and fails over by itself, so one broker
  * alone could silently lose it), each device's `up` topic subscribed on all of them, requests published on
  * all of them (the board's replay guard drops the duplicates), and replies and events accepted from any.
@@ -19,7 +19,7 @@ import {
 } from "./envelope.ts";
 import { type Broker, MqttClient, type MqttState } from "./mqtt.ts";
 
-/** The public brokers field-device's firmware and host use, in the firmware's order. */
+/** The public brokers the device firmware and its host use, in the firmware's order. */
 export const BROKERS: readonly Broker[] = [
   { host: "broker.emqx.io", port: 8883, tls: true },
   { host: "broker.hivemq.com", port: 8883, tls: true },

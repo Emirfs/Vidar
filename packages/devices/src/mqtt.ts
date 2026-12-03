@@ -2,7 +2,7 @@
  * A minimal MQTT 3.1.1 client: what the device protocol needs and nothing else. CONNECT with a clean session,
  * SUBSCRIBE/UNSUBSCRIBE and PUBLISH at QoS 0, PINGREQ every half keepalive, over TLS (the public brokers) or
  * plain TCP (the tests' fake broker). It keeps its connection by itself: when the link drops it reconnects
- * with a doubling backoff and subscribes again. Like field-device's `MiniMQTT`, it needs no library.
+ * with a doubling backoff and subscribes again. Like the reference host's client, it needs no library.
  */
 import { connect as connectTcp, type Socket } from "node:net";
 import { connect as connectTls } from "node:tls";

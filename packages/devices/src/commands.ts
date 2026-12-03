@@ -1,6 +1,6 @@
 /**
- * What a board accepts in a `cmd` request, as field-device's firmware decides it (`allowed()` in
- * `esp32/src/main.cpp`), and which of those only read. Vidar refuses anything else before it is sent, so
+ * What a board accepts in a `cmd` request, as the device firmware decides it (its command allow-list),
+ * and which of those only read. Vidar refuses anything else before it is sent, so
  * the agent learns at once instead of getting `not_allowed` back from the board.
  */
 
@@ -89,7 +89,7 @@ export function displayLine(text: string): string {
     .slice(0, DISPLAY_COLUMNS);
 }
 
-/** Folds case and Turkish letters, so "Klima", "klima" and "KLİMA" name the same device. */
+/** Folds case and Turkish letters, so "Işık", "ışık" and "IŞIK" name the same device. */
 export function nameKey(text: string): string {
   return [...text.trim()]
     .map((char) => FOLD[char] ?? char)

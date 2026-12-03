@@ -1,8 +1,7 @@
 /**
- * An in-memory field box for tests that follows field-device's firmware: `cmd` lines, the OLED, Wi-Fi, the
- * signed ESP OTA with its reboot and confirmation (`esp32/src/ota.h`), the STM bootloader bridge
- * (`stm_bl`, `esp32/src/stm_bridge.h`) and the bootloader gate (`STM BLU`, `esp32/src/stm_blu.h`), the
- * camera's chunk stream (`cam.h`) and the arm (`arm.h`). Use it as a `DeviceChannel` directly, or as
+ * An in-memory field box for tests that follows the device firmware: `cmd` lines, the OLED, Wi-Fi, the
+ * signed ESP OTA with its reboot and confirmation, the STM bootloader bridge (`stm_bl`) and the bootloader
+ * gate (`STM BLU`), the camera's chunk stream and the arm. Use it as a `DeviceChannel` directly, or as
  * `FakeDevice`'s `handle` to put it behind the MQTT fake.
  */
 import { BOARDS, type BoardKind, type BoardProfile } from "./fieldai.ts";
@@ -17,7 +16,7 @@ export interface FakeFieldBoxOptions {
   id?: string;
   espVersion?: string;
   stmVersion?: string;
-  /** The firmware signing key's public half; manifests are checked against it like `ota_signature_ok`. */
+  /** The firmware signing key's public half; manifests are checked against it like the firmware does. */
   publicKeyPem?: string;
   /** Milliseconds from `ota_end` to the `online` event of the new image. */
   rebootMs?: number;

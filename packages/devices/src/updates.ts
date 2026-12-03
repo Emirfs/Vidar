@@ -1,17 +1,17 @@
 /**
- * Firmware updates over the device link, step for step like field-device's host tools, so a board sees
+ * Firmware updates over the device link, step for step like the firmware's host tools, so a board sees
  * the same conversation whichever host drives it:
  *
- * - `pushEspFirmware` (`host/the release tool push`): `ota_begin` with the signed manifest (the board checks the
+ * - `pushEspFirmware`: `ota_begin` with the signed manifest (the board checks the
  *   signature before writing anything), `ota_data` chunks six at a time (the board writes them in order and
  *   reports where it is), `ota_end` (SHA-256, boot switch, reboot), then the `online` event and `ota_status`
  *   until the new version runs confirmed. The board rolls back by itself if the new image never reaches
  *   the cloud within five minutes.
- * - `pushStmApp` (`host/the STM release tool push`): the ESP bridges bootloader lines (`stm_bl`): enter, unlock with
+ * - `pushStmApp`: the ESP bridges bootloader lines (`stm_bl`): enter, unlock with
  *   the signed manifest, `BL SYNC`/`ERASE`/`W`/`COMMIT` in batches, `BL BOOT`, a health check through
  *   `STM STATUS` (device, version, its safety flag), `BL CONFIRM`, health again. If that fails and a last
  *   good image is known, it is put back the same way.
- * - `updateStmBootloader` (`host/the bootloader tool update`): a CRC-checked backup read first, then the new
+ * - `updateStmBootloader`: a CRC-checked backup read first, then the new
  *   bootloader staged, checked, flashed by the STM app itself (`STM BLU …` behind the ESP's signed gate),
  *   read back, write protection restored, and a boot test; a failure writes the backup back.
  */
@@ -407,7 +407,7 @@ async function bluInfo(flow: Flow, stage: string) {
   if (info.error === "unsupported_command")
     throw new UpdateError(
       stage,
-      "This STM app cannot update its bootloader (MHI 0.2.0 or the Toshiba app needed).",
+      "This STM app cannot update its bootloader (a newer STM app is needed).",
     );
   if (info.error === "not_allowed") throw new UpdateError(stage, "The ESP firmware is older than 0.6.5.");
   if (info.ok !== true) throw new UpdateError(stage, `STM BLU INFO -> ${JSON.stringify(info)}`, info);

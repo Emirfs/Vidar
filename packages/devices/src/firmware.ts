@@ -1,9 +1,8 @@
 /**
- * Signed firmware manifests, as field-device's `host/the signing tool` makes them and its firmware checks them
- * (`ota_signature_ok` in `esp32/src/ota.h`): ECDSA P-256 over SHA-256 of
- * `fieldai-fw|<target>|<version>|<size>|<sha256 hex>`, the signature DER in base64. A board holds only the
- * public key, so its AES key alone cannot flash it. Also the STM image checks the bootloaders apply
- * (`host/stm_boot.py`, `host/the bootloader tool`), done here before anything is sent.
+ * Signed firmware manifests, as the firmware's signing tool makes them and the device firmware checks them:
+ * ECDSA P-256 over SHA-256 of a fixed text (`signedText`: target, version, size and SHA-256 hex), the
+ * signature DER in base64. A board holds only the public key, so its AES key alone cannot flash it. Also the
+ * STM image checks the bootloaders apply, done here before anything is sent.
  */
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 
@@ -40,12 +39,12 @@ export function signingKey(pem: string) {
   return key;
 }
 
-/** The public half, as the boards compile it in (`fw_pubkey.h`). */
+/** The public half, as the boards compile it in. */
 export function publicPem(privatePem: string): string {
   return createPublicKey(signingKey(privatePem)).export({ type: "spki", format: "pem" }).toString();
 }
 
-/** A manifest for `image`, signed like `fw_sign.make_manifest`. */
+/** A manifest for `image`, signed like the firmware's signing tool does. */
 export function signManifest(
   privatePem: string,
   target: string,

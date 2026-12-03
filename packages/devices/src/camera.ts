@@ -1,5 +1,5 @@
 /**
- * A photo from the arm box's camera, as field-device's `host/the camera tool snapshot` fetches it: `cam snap`
+ * A photo from the arm box's camera, as the firmware's host tools fetch it: `cam snap`
  * answers with the frame's size, chunk count and SHA-256, then the board streams `chunk` bodies (base64
  * pieces under the request's id) paced through MQTT. Pieces lost on the way are asked for again with
  * `cam get`; the frame is accepted only when its size and SHA-256 match.
