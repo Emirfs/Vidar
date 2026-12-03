@@ -56,7 +56,7 @@ const ITEM_SWITCH: Record<InboxKind, keyof GatewayNotify | undefined> = {
   incident: "incidents",
   // A customer notice waits for the owner like an approval does.
   notice: "approvals",
-  // A goal waits for the owner like an approval does (ADR 0037).
+  // A goal waits for the owner like an approval does (ADR 0038).
   goal: "approvals",
   report: "reports",
   approval: undefined,
@@ -231,7 +231,7 @@ export interface GatewayBots {
   /** Wakes the bot with the owner's message; resolves with its chat. */
   phone(botId: string, text: string): Promise<string>;
   learn(botId: string, text: string): void;
-  /** The owner's word on a goal in review or stuck (ADR 0037). */
+  /** The owner's word on a goal in review or stuck (ADR 0038). */
   reviewGoal?(botId: string, decision: "approve" | "back", note?: string): void;
 }
 
@@ -263,7 +263,7 @@ export interface Picked {
 
 /**
  * An approval or question sent with choices, waiting for an answer; or a bot's goal waiting for the owner's
- * review (ADR 0037), whose target is the bot.
+ * review (ADR 0038), whose target is the bot.
  */
 interface Prompt {
   target: { kind: "run" | "chat" | "goal"; id: string };
@@ -721,7 +721,7 @@ export class Gateway {
   }
 
   /**
-   * A goal waits for the owner (ADR 0037): in review it gets Approve and Send back, stuck it gets Go on; a
+   * A goal waits for the owner (ADR 0038): in review it gets Approve and Send back, stuck it gets Go on; a
    * reply in own words sends it back (or on) with them.
    */
   #askGoal(item: InboxItem, botId: string): void {

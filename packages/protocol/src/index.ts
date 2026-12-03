@@ -579,13 +579,13 @@ export const BotSet = request("bot_set", {
   /** Its GitHub work (ADR 0034); null takes the GitHub tools away. */
   github: BotGithub.nullable().optional(),
   goal: z.string().trim().min(1).max(4_000).nullable().optional(),
-  /** With a new goal: what it must reach (ADR 0037). */
+  /** With a new goal: what it must reach (ADR 0038). */
   criteria: GoalCriteria.optional(),
   /** With a new goal: a test run, done by itself once every criterion is proven. */
   test: z.boolean().optional(),
 });
 /**
- * The owner's word on a goal in review or stuck (ADR 0037): approve closes one in review; back sends it to
+ * The owner's word on a goal in review or stuck (ADR 0038): approve closes one in review; back sends it to
  * the bot again with the note (a stuck goal goes on).
  */
 export const GoalReview = request("goal_review", {
@@ -602,6 +602,8 @@ export const GoalTemplateRemove = request("goal_template_remove", { templateId: 
 export const BotRemove = request("bot_remove", { botId: z.string() });
 /** Forgets one thing the user taught a bot. */
 export const BotLessonRemove = request("bot_lesson_remove", { botId: z.string(), lessonId: z.string() });
+/** A bot whose last turn stopped on an error goes on now instead of at its retry time (or after it gave up). */
+export const BotRetry = request("bot_retry", { botId: z.string() });
 /** Adds a site (no `id`) or replaces one; the ack's `createdId` is its id. */
 export const SiteSave = request("site_save", { site: SiteDraft });
 /** Removes a site; its boxes stay, without a site. */
@@ -1050,6 +1052,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   GoalTemplateRemove,
   BotRemove,
   BotLessonRemove,
+  BotRetry,
   SiteSave,
   SiteRemove,
   BoxProfileSet,
@@ -1505,7 +1508,7 @@ export const WorkspaceState = z.object({
   agentGraph: AgentGraph,
   /** The owner's bots (ADR 0022), leads first; empty for others. */
   bots: z.array(BotView),
-  /** Goals saved to run again, as tests (ADR 0037); empty for others than the owner. */
+  /** Goals saved to run again, as tests (ADR 0038); empty for others than the owner. */
   goalTemplates: z.array(GoalTemplate),
   /** The engineer's repository and its CI and pull requests (phase 5); the owner's only. */
   engineering: EngineeringView,

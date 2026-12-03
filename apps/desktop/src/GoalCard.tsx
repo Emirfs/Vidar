@@ -1,5 +1,5 @@
 /**
- * A bot's goal as the owner gives and reviews it (ADR 0037), shared by the device pane, the device's Agent
+ * A bot's goal as the owner gives and reviews it (ADR 0038), shared by the device pane, the device's Agent
  * tab and the Bots page. `GoalForm` gives a goal with what it must reach (its criteria), as a test run or not,
  * from a saved template or saved as one. `GoalReview` shows a goal that waits for the owner: the bot's
  * summary, each criterion with its proof and the report, and Approve and Send back (in review) or Go on

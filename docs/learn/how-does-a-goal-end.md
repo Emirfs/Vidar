@@ -1,7 +1,7 @@
 # How does a goal end?
 
 A bot, a device's bot included, works on its goal turn after turn (`AgentWaker` in
-`apps/service/src/agent-waker.ts`). Since ADR 0037 the bot cannot close the goal alone: it proves every
+`apps/service/src/agent-waker.ts`). Since ADR 0038 the bot cannot close the goal alone: it proves every
 criterion, you read its report and decide. A goal that cannot go on stops and asks you instead of spinning.
 
 ## The life of a goal
@@ -51,8 +51,8 @@ live in the service (`goal_template_save`, `state.goalTemplates`).
 
 ## When a goal cannot go on
 
-- **A failed turn** (a provider error, a limit) is tried again after 1, 5 and 15 minutes
-  (`GOAL_RETRY_MS`). When the fourth fails too, the goal is stuck.
+- **A failed turn** (a provider error, a limit) is the waker's own business (ADR 0037, "Why do my bots wait
+  their turn?"): it goes on once the account frees up, and after five failures the bot stops and asks you.
 - **No progress:** before each goal step the waker takes a fingerprint of the bot's plan, `MEMORY.md`,
   `NOTES.md` and the files in `protocols/`, `reports/`, `camera/` and `firmware/` (`BotManager.#progressOf`).
   After 10 steps in a row with the same fingerprint (`STALL_STEPS`), the goal is stuck.

@@ -31,6 +31,7 @@ import {
   type BotSkill,
   type BotState,
   type BotView,
+  type ChatMessage,
   type GoalProof,
   GoalTemplate,
   type Incident,
@@ -60,6 +61,7 @@ const TRIGGER_TITLE: Partial<Record<WakeTrigger, string>> = {
   finding: "Health check",
   schedule: "Routine",
   github: "GitHub",
+  retry: "Going on after an error",
 };
 /** Wakes that wait while the plan window is nearly spent: the bot's own initiative, not someone asking. */
 const SLOW_TRIGGERS: ReadonlySet<WakeTrigger> = new Set(["goal", "interval"]);
@@ -135,10 +137,12 @@ export interface BotDeps {
   changed(): void;
   now?: () => number;
   goalStepMs?: number;
-  /** The pauses after failed goal turns; tests shorten them. */
-  goalRetryMs?: readonly number[];
   /** How long board events gather before they wake a device bot (`EVENT_GATHER_MS`). */
   eventGatherMs?: number;
+  /** Bots working at once on their own initiative (`MAX_TURNS` in agent-waker.ts). */
+  maxTurns?: number;
+  /** The first wait after a failed turn (`RETRY_BASE_MS`). */
+  retryBaseMs?: number;
 }
 
 export class BotManager {
@@ -187,10 +191,26 @@ export class BotManager {
       stuck: (id, reason) => this.#stuck(id, reason),
       // A device bot starts most wakes from its home folder instead of its long conversation (ADR 0035).
       ...(deps.prepareWake ? { prepare: deps.prepareWake } : {}),
+      // It stopped trying after failed turns: the owner hears of it, with the chat to look at.
+      gaveUp: (id, failure) => {
+        const row = this.#rows.get(id);
+        if (!row) return;
+        this.deps.inbox.add(
+          {
+            kind: "task",
+            tone: "failed",
+            title: `${row.bot.name} stopped: its turns keep failing (${failure.kind})`,
+            detail: `${failure.message.slice(0, 300)}\nRetry it on the Bots page once the cause is fixed.`,
+            ...(row.chatId ? { chatId: row.chatId } : {}),
+          },
+          OWNER_USER_ID,
+        );
+      },
+      ...(deps.maxTurns !== undefined ? { maxTurns: deps.maxTurns } : {}),
+      ...(deps.retryBaseMs !== undefined ? { retryBaseMs: deps.retryBaseMs } : {}),
       changed: deps.changed,
       ...(deps.now ? { now: deps.now } : {}),
       ...(deps.goalStepMs !== undefined ? { goalStepMs: deps.goalStepMs } : {}),
-      ...(deps.goalRetryMs ? { goalRetryMs: deps.goalRetryMs } : {}),
     });
   }
 
@@ -696,9 +716,17 @@ export class BotManager {
     if (row) this.#waker.chatStatus(row.bot.id, status);
   }
 
-  chatEvent(chatId: string, event: RunEvent): void {
+  /** A message in a chat: a bot's own tells what it does now and whether its turn stopped on an error. */
+  chatMessage(chatId: string, message: ChatMessage): void {
     const row = this.#byChat(chatId);
-    if (row) this.#waker.chatEvent(row.bot.id, event);
+    if (row) this.#waker.chatMessage(row.bot.id, message);
+  }
+
+  /** `bot_retry`: a bot whose turn stopped on an error goes on now. */
+  async retry(botId: string): Promise<void> {
+    this.chatOf(botId);
+    if (!(await this.#waker.retryNow(botId)))
+      throw new RequestError("This bot's last turn did not stop on an error; there is nothing to retry.");
   }
 
   // Cards.
@@ -861,7 +889,7 @@ export class BotManager {
     this.deps.changed();
   }
 
-  // Goal (ADR 0037).
+  // Goal (ADR 0038).
 
   /**
    * The bot says its goal is done: every criterion needs its proof, or it is refused with what is still
@@ -1147,6 +1175,8 @@ export class BotManager {
       cards.length > 0
         ? `Cards handed to you: ${cards.map((c) => `"${c.title}" (${c.status})`).join(", ")}. The card tool lists and updates them.`
         : "No cards are handed to you right now.",
+      "",
+      "How you work: finish what a wake asks before you end the turn, or say in a card note (or to your lead) what blocks it. Never wait inside a shell command (sleep, polling loops): end your turn instead; with a goal, call bot_goal with op wait and the minutes. Your periodic check or the next wake brings you back. A tool you do not see in your list may be in a group: load_tools shows the groups.",
       ...(this.field ? ["", "The field now:", this.field.context()] : []),
     ].join("\n");
   }
@@ -1167,17 +1197,36 @@ export class BotManager {
     const { bot } = row;
     const slowed = this.#waker.slowedUntil(bot.id);
     const activity = this.#waker.activity(bot.id);
+    const failure = this.#waker.failure(bot.id);
+    const queuePosition = this.#waker.queuePosition(bot.id);
+    const turn = this.#waker.turn(bot.id);
+    const typicalTurnMs = this.#waker.typicalTurnMs(bot.id);
+    const resting: BotState = failure?.gaveUp
+      ? "stuck"
+      : failure?.retryAt !== undefined && Date.parse(failure.retryAt) > this.#now()
+        ? "retrying"
+        : queuePosition !== undefined
+          ? "queued"
+          : this.#offline(bot)
+            ? "offline"
+            : slowed !== undefined
+              ? "slowed"
+              : "listening";
     const state: BotState = !bot.enabled
-      ? (activity ?? "off")
+      ? (activity ?? (failure?.gaveUp ? "stuck" : "off"))
       : bot.paused
         ? "paused"
-        : (activity ?? (this.#offline(bot) ? "offline" : slowed !== undefined ? "slowed" : "listening"));
+        : (activity ?? resting);
     const last = this.#waker.last(bot.id);
     const waitUntil = this.#waker.waitUntil(bot.id);
     return {
       ...bot,
       ...(row.chatId ? { chatId: row.chatId } : {}),
       state,
+      ...(turn ? { turn } : {}),
+      ...(typicalTurnMs !== undefined ? { typicalTurnMs } : {}),
+      ...(failure ? { failure } : {}),
+      ...(queuePosition !== undefined ? { queuePosition } : {}),
       ...(slowed !== undefined ? { slowedUntil: new Date(slowed).toISOString() } : {}),
       ...(waitUntil !== undefined ? { waitUntil: new Date(waitUntil).toISOString() } : {}),
       ...(last ? { lastWakeAt: last.at, lastTrigger: last.trigger } : {}),

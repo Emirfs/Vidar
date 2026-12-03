@@ -25,7 +25,6 @@ async function setup(
     now?: () => number;
     /** Collects what reaches the owner's inbox. */
     inbox?: unknown[];
-    goalRetryMs?: readonly number[];
   } = {},
 ) {
   const db = openDatabase(":memory:");
@@ -61,7 +60,6 @@ async function setup(
       get: (id) => (id === device.id ? device : undefined),
       setChat: () => {},
     },
-    ...(options.goalRetryMs ? { goalRetryMs: options.goalRetryMs } : {}),
     quotaOf: () => quota,
     changed: () => {},
     goalStepMs: 5,
@@ -245,43 +243,21 @@ test("a test run closes itself once every criterion is proven, and the same goal
   expect(sent).toHaveLength(before + 1);
 });
 
-test("failed turns are tried again after pauses, then the goal is stuck and the owner is asked", async () => {
-  const inbox: { kind: string; tone: string; title: string }[] = [];
-  const { agents, bots, sent, turn } = await setup({ inbox, goalRetryMs: [5, 5, 5] });
-  await agents.set({ deviceId: "fa-1", goal: "Read the bus" });
-  await tick();
-  for (let i = 0; i < 3; i++) {
-    await turn("working");
-    await turn("failed");
-    await tick(20);
-  }
-  // The first wake and three retries.
-  expect(sent).toHaveLength(4);
-  await turn("working");
-  await turn("failed");
-  await tick(20);
-  expect(sent).toHaveLength(4);
-  expect(agents.view("fa-1")).toMatchObject({
-    goalState: "stuck",
-    goalNote: expect.stringContaining("failed 4 times"),
-  });
-  expect(inbox).toMatchObject([{ kind: "goal", tone: "warning" }]);
-
-  bots.reviewGoal(agents.view("fa-1").botId as string, "back", "The provider is back");
-  await tick();
-  expect(agents.view("fa-1").goalState).toBe("active");
-  expect(sent.at(-1)?.text).toContain(
-    "The owner says go on with your goal. They wrote: The provider is back",
-  );
-});
-
 test("ten goal steps with no progress make the goal stuck", async () => {
   const inbox: { kind: string; tone: string }[] = [];
-  const { agents, sent, turn } = await setup({ inbox });
+  const { agents, bots, sent, turn } = await setup({ inbox });
   await agents.set({ deviceId: "fa-1", goal: "Find the checksum" });
   await tick();
+  // Each step runs a tool (so it is not slowed as idle) but changes nothing the bot keeps.
   for (let i = 0; i < 12 && agents.view("fa-1").goalState === "active"; i++) {
     await turn("working");
+    bots.chatMessage("c1", {
+      seq: i,
+      at: new Date().toISOString(),
+      role: "event",
+      text: "",
+      event: { kind: "tool_call", callId: `t${i}`, name: "device_command", input: { cmd: "STM BUS STATS" } },
+    });
     await turn("idle");
     await tick(20);
   }
@@ -292,6 +268,14 @@ test("ten goal steps with no progress make the goal stuck", async () => {
   // The first wake and ten steps; the eleventh step found nothing new and stopped.
   expect(sent).toHaveLength(11);
   expect(inbox).toMatchObject([{ kind: "goal", tone: "warning" }]);
+
+  // Go on, with what to try: active again with a fresh count.
+  bots.reviewGoal(agents.view("fa-1").botId as string, "back", "Try the XOR of bytes 1 to 4");
+  await tick();
+  expect(agents.view("fa-1").goalState).toBe("active");
+  expect(sent.at(-1)?.text).toContain(
+    "The owner says go on with your goal. They wrote: Try the XOR of bytes 1 to 4",
+  );
 });
 
 test("past 80 % of the 5-hour window goal steps wait for the reset, while board events still wake it", async () => {

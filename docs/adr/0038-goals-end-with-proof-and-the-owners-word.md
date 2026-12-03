@@ -43,11 +43,12 @@ must be right. Device tools keep no approval floor (ADR 0020, ADR 0021); nothing
 
 ### A stuck goal asks the owner
 
-- **A failed turn is tried again** after 1, 5 and 15 minutes. When the third retry fails too, the goal is
-  **stuck** (`goalState: "stuck"`, `goalNote` says why).
+- **A failed turn** is ADR 0037's: it is tried again once the account frees up, and after five failures
+  the bot itself is stuck and `bot_retry` starts it again.
 - **No progress is noticed.** Each goal step compares a fingerprint of the bot's plan, `MEMORY.md`, its
   notebook and its protocol cards with the step before. After 10 steps in a row with no change, the goal is
-  stuck.
+  **stuck** (`goalState: "stuck"`, `goalNote` says why). ADR 0037 slows goal steps that call no tool; this
+  catches the bot that keeps calling tools and gets nowhere.
 - A stuck goal sends no steps and reaches the owner like a review (inbox, Telegram, the goal bar), with
   **Go on** (with an optional note) instead of Approve.
 

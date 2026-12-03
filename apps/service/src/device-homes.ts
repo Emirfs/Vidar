@@ -738,7 +738,7 @@ const jsonText = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 /** The format name a card's JSON carries, so software can tell what it reads. */
 export const PROTOCOL_JSON_FORMAT = "vidar.protocol/1";
 
-/** A card as the JSON file software reads (ADR 0037): every table, empty ones as empty lists. */
+/** A card as the JSON file software reads (ADR 0038): every table, empty ones as empty lists. */
 function cardJson(card: ProtocolCard, label: string) {
   const { deviceId, ...rest } = card;
   return {

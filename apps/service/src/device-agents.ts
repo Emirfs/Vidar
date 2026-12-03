@@ -50,7 +50,7 @@ export interface DeviceAgentDeps {
 }
 
 /**
- * How a device bot decodes a protocol (ADR 0037): the software that will drive the units is written from its
+ * How a device bot decodes a protocol (ADR 0038): the software that will drive the units is written from its
  * cards, so every finding goes into a card at once and is proven before it counts.
  */
 const DECODING_RULES = [
@@ -420,7 +420,7 @@ export class DeviceAgents {
   }
 
   /**
-   * Writes one command or one field into a card at once (ADR 0037): one with the same name (a field: the same
+   * Writes one command or one field into a card at once (ADR 0038): one with the same name (a field: the same
    * name and byte) is replaced, else it is added. A card that was confirmed falls back to partial when a guess
    * joins it.
    */
@@ -458,7 +458,7 @@ export class DeviceAgents {
 }
 
 /**
- * The rules of a card's tables (ADR 0037): a verified finding names its evidence, and a card is confirmed only
+ * The rules of a card's tables (ADR 0038): a verified finding names its evidence, and a card is confirmed only
  * when it has commands and every one of them is verified.
  */
 function checkFindings(

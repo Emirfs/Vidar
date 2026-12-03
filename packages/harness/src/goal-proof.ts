@@ -1,5 +1,5 @@
 /**
- * The proof a goal tool's `done` takes (ADR 0037): one entry per criterion of the goal, with what shows it is
+ * The proof a goal tool's `done` takes (ADR 0038): one entry per criterion of the goal, with what shows it is
  * met. The service refuses `done` while a criterion has none; this only reads what the model wrote.
  */
 import { ToolError } from "./paths.ts";

@@ -116,7 +116,7 @@ export const InboxItem = z.object({
   noticeId: z.string().optional(),
   /** A `report` item: the morning or weekly report. */
   reportId: z.string().optional(),
-  /** A `goal` item: the bot whose goal waits for the owner's review, or is stuck (ADR 0037). */
+  /** A `goal` item: the bot whose goal waits for the owner's review, or is stuck (ADR 0038). */
   botId: z.string().optional(),
   readAt: z.iso.datetime().optional(),
   /** Archived items leave the inbox; an answered approval is archived by itself. */

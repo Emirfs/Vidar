@@ -9745,7 +9745,7 @@ select option {
   color: color-mix(in srgb, #ef4444 75%, var(--text));
 }
 
-/* A goal given with its criteria, as a test run or from a template (ADR 0037). */
+/* A goal given with its criteria, as a test run or from a template (ADR 0038). */
 .goal-form {
   display: grid;
   gap: 6px;
@@ -10090,7 +10090,7 @@ select option {
   margin: 0;
 }
 
-/* A card's command and field tables (ADR 0037): they scroll sideways inside the card, never widen the pane. */
+/* A card's command and field tables (ADR 0038): they scroll sideways inside the card, never widen the pane. */
 .protocol-table {
   min-width: 0;
   overflow-x: auto;
@@ -10407,6 +10407,223 @@ select option {
 
 .bots-page .bots-add > .field {
   min-width: 240px;
+}
+
+/* Bots at work (ADR 0037): every bot on one board. */
+.bots-view {
+  align-self: flex-start;
+  margin-bottom: 12px;
+}
+
+.bots-at-work {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bots-at-work-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.bots-at-work-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.bots-at-work-summary [data-alert] {
+  color: var(--negative);
+  font-weight: 600;
+}
+
+.bots-at-work-empty {
+  margin: 8px 0;
+}
+
+.bot-work-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  align-items: start;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bot-work-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.bot-work-card[data-tone="busy"] {
+  border-color: color-mix(in srgb, var(--signal) 35%, var(--rule));
+}
+
+.bot-work-card[data-tone="error"] {
+  border-color: color-mix(in srgb, var(--negative) 40%, var(--rule));
+}
+
+.bot-work-card[data-tone="off"] {
+  opacity: 0.75;
+}
+
+.bot-work-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bot-work-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.bot-work-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-work-head .agent-state {
+  flex: none;
+  font-size: var(--fs-small);
+}
+
+.bot-work-why,
+.bot-work-goal,
+.bot-work-step,
+.bot-work-doing,
+.bot-work-line,
+.bot-work-problem {
+  margin: 0;
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.bot-work-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bot-work-line {
+  color: var(--text);
+  font-size: calc(13px * var(--text-scale));
+  font-weight: 500;
+}
+
+.bot-work-eta {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.bot-work-step {
+  color: var(--text);
+}
+
+.bot-work-doing code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+
+.bot-work-problem {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--paper-pill-negative-bg);
+  color: var(--pill-negative-ink);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+}
+
+.bot-work-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--raised);
+}
+
+.bot-work-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--signal);
+  transition: width 0.4s var(--ease);
+}
+
+.bot-work-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--paper-pill-warning-bg);
+  color: var(--pill-warning-ink);
+  font-size: var(--fs-small);
+}
+
+.bot-work-ask p {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+
+.bot-work-ask-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.bot-work-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bot-work-send {
+  display: flex;
+  gap: 6px;
+}
+
+.bot-work-send input {
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-state[data-state="queued"] .agent-state-dot {
+  background: #f59e0b;
+}
+
+.agent-state[data-state="retrying"] .agent-state-dot,
+.agent-state[data-state="stuck"] .agent-state-dot {
+  background: #ef4444;
+}
+
+/* A bot's progress inside a card of the agents panel beside a chat. */
+.follow-progress .bot-work-progress {
+  margin-top: 4px;
 }
 
 .bots-layout {

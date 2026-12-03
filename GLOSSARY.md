@@ -487,7 +487,7 @@ A device's own agent: since ADR 0032 a bot with the role `device` (its device bo
 _Avoid_: autopilot (that is the schedule timer); a second, separate kind of agent for devices (there is one: the bot)
 
 **Goal criteria**:
-What must be true for a bot's goal to be done, one line each; the bot ends the goal only with proof of each, and the goal then waits for the owner's review (ADR 0037). A goal without criteria has one, the goal itself.
+What must be true for a bot's goal to be done, one line each; the bot ends the goal only with proof of each, and the goal then waits for the owner's review (ADR 0038). A goal without criteria has one, the goal itself.
 _Avoid_: acceptance criteria, definition of done
 
 **Goal review**:
@@ -495,7 +495,7 @@ The state of a goal its bot proved and reported (`goalState: "review"`): no more
 _Avoid_: pending approval, blocked
 
 **Goal template**:
-A goal with its criteria saved to start again on any device or bot; started from a template it is a **test run**, which closes by itself once every criterion is proven (ADR 0037).
+A goal with its criteria saved to start again on any device or bot; started from a template it is a **test run**, which closes by itself once every criterion is proven (ADR 0038).
 _Avoid_: test case, recipe (a recipe is a bot's saved way of doing a job)
 
 **Wake**:
@@ -515,7 +515,7 @@ One living Markdown document per device that its agent keeps (`device_notes`), w
 _Avoid_: device notes file, log
 
 **Protocol card**:
-One protocol a device agent worked out (an air conditioner's RF frames, a bus), with its layout, checksum, captured frames, a **command table** (what each command does, an example frame) and a **field table** (each byte's meaning), and confidence (guess, partial, confirmed). Each command and field is a **finding**: written at once as a guess, verified only with evidence (ADR 0037). Written to the device's protocols/ as Markdown, Excel and JSON.
+One protocol a device agent worked out (an air conditioner's RF frames, a bus), with its layout, checksum, captured frames, a **command table** (what each command does, an example frame) and a **field table** (each byte's meaning), and confidence (guess, partial, confirmed). Each command and field is a **finding**: written at once as a guess, verified only with evidence (ADR 0038). Written to the device's protocols/ as Markdown, Excel and JSON.
 _Avoid_: protocol note, decoder
 
 **Agents canvas**:

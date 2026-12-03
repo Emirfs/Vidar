@@ -193,7 +193,7 @@ export const DeviceAgentView = z.object({
 });
 export type DeviceAgentView = z.infer<typeof DeviceAgentView>;
 
-/** How far a protocol finding is known: written at once as a guess, verified once it has proof (ADR 0037). */
+/** How far a protocol finding is known: written at once as a guess, verified once it has proof (ADR 0038). */
 export const FindingStatus = z.enum(["guess", "verified"]);
 export type FindingStatus = z.infer<typeof FindingStatus>;
 
@@ -253,11 +253,11 @@ export const ProtocolCard = z.object({
   checksum: z.string().max(400).optional(),
   /** Captured frames, as hex or the board's own text. */
   examples: z.array(z.string().max(1000)).max(50),
-  /** Its commands and what each does (ADR 0037); none on cards from before. */
+  /** Its commands and what each does (ADR 0038); none on cards from before. */
   commands: z.array(ProtocolCommand).max(200).optional(),
-  /** Its frame's fields and what their values mean (ADR 0037). */
+  /** Its frame's fields and what their values mean (ADR 0038). */
   fields: z.array(ProtocolField).max(200).optional(),
-  /** `confirmed` only with commands that are all verified (ADR 0037). */
+  /** `confirmed` only with commands that are all verified (ADR 0038). */
   confidence: z.enum(["guess", "partial", "confirmed"]),
   notes: z.string().max(8000).optional(),
   updatedAt: z.iso.datetime(),
@@ -287,7 +287,7 @@ export const DeviceAgentSet = request("device_agent_set", {
   enabled: z.boolean().optional(),
   paused: z.boolean().optional(),
   goal: z.string().trim().min(1).max(4000).nullable().optional(),
-  /** With a new goal: what it must reach (ADR 0037). */
+  /** With a new goal: what it must reach (ADR 0038). */
   criteria: GoalCriteria.optional(),
   /** With a new goal: a test run, done by itself once every criterion is proven. */
   test: z.boolean().optional(),

@@ -682,6 +682,11 @@ field operations. It is built in seven phases, each shown to the user before the
    Exit criterion: with the app installed on a test repository, a new pull request wakes `@reviewer`,
    whose review appears on GitHub as the app after the owner approves it; `@contrib`, asked in a mention,
    opens a README pull request as the app.
+9. ✓ Bots take turns, go on after errors, and show how far they are (protocol 75, ADR 0037; added at the
+   user's request after bots kept hitting the rate limit and left work unfinished): two bots at once on
+   their own, failed turns retried when the account frees up instead of the next goal step, stuck bots
+   reported; Bots › At work with every bot's progress, approvals and controls; peers' progress and an
+   estimate in the agents panel beside a chat.
 
 The design, as planned:
 
@@ -964,11 +969,11 @@ two fake boxes, both themes. Still to show with a powered STM: framed lines, an 
 the ESP replacing a hanging STM app by itself (see the firmware's commissioning notes). Learn note "How does
 a field box tell what is wrong with it?".
 
-## Built out of phase: goals end with proof, protocols are tables (added at the user's request; ADR 0037; real-board demo pending)
+## Built out of phase: goals end with proof, protocols are tables (added at the user's request; ADR 0038; real-board demo pending)
 
 Before the field boxes go out the owner reviewed whether a device's bot really finishes the job it is given.
 A bot closed its goal alone with no proof, a failed turn stopped a goal unseen, and a protocol card had no
-table of what each command does. Protocol 75 and 76, no schema change (bots and cards are JSON rows).
+table of what each command does. Protocol 76, no schema change (bots and cards are JSON rows).
 
 1. ✓ Protocol cards: a command table and a field table, each finding a guess until it has evidence (the
    unit's answer on the bus, a camera photo, the owner's word); `protocol_card` `op: "command"` and
@@ -978,8 +983,8 @@ table of what each command does. Protocol 75 and 76, no schema change (bots and 
    web and use the other boards. Learn note "How does a decoded protocol reach the software?".
 2. ✓ Goals: criteria, `done` refused without proof of each, a report in `reports/`, review by the owner
    (Approve or Send back with a note) in the device pane, the Agent tab, the Bots page and on Telegram with
-   buttons; test runs close by themselves; goal templates. A failed turn is tried again after 1, 5 and 15
-   minutes, and 10 goal steps with no progress make the goal stuck; the owner says go on. Learn note "How
+   buttons; test runs close by themselves; goal templates. 10 goal steps with no progress make the goal stuck; the owner says go on
+   (failed turns are retried by the waker, ADR 0037). Learn note "How
    does a goal end?".
 
 Checked with the tests (a Telegram end-to-end test included) and in a browser against a throwaway service

@@ -1,6 +1,6 @@
 # How does a decoded protocol reach the software?
 
-A device's bot keeps each protocol it works out on a **protocol card** (ADR 0021, ADR 0037). The software
+A device's bot keeps each protocol it works out on a **protocol card** (ADR 0021, ADR 0038). The software
 that will drive the units is written from these cards, so a card says not only what the frames look like but
 what each one does, and how sure the bot is of it.
 

@@ -88,7 +88,7 @@ export interface DeviceAccess {
   cards?(deviceId: string): ProtocolCard[];
   /** Adds a card, or updates the one with `id`; returns it as stored. */
   saveCard?(deviceId: string, card: ProtocolCardInput): ProtocolCard;
-  /** Writes one command or field into a card at once (ADR 0037); returns the card as stored. */
+  /** Writes one command or field into a card at once (ADR 0038); returns the card as stored. */
   saveFinding?(
     deviceId: string,
     cardId: string,
@@ -107,7 +107,7 @@ export interface DeviceAccess {
     snapshot(deviceId: string, camera: number): Promise<string>;
   };
   /** Marks the device agent's goal done with its summary; false when it has no goal in progress. */
-  /** Every criterion needs proof; throws with what is still open (ADR 0037). Returns what the agent is told. */
+  /** Every criterion needs proof; throws with what is still open (ADR 0038). Returns what the agent is told. */
   finishGoal?(deviceId: string, summary: string, proof: GoalProofInput[]): string;
   /** Holds the goal's next step for `minutes` (the agent waits for something); false without a goal. */
   waitGoal?(deviceId: string, minutes: number, reason: string): boolean;
