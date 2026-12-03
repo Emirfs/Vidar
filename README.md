@@ -121,6 +121,5 @@ rough edges.
 
 ## License
 
-[AGPL-3.0-only](LICENSE). Vidar is free software: you may use, change and share it under the terms of the
-GNU Affero General Public License version 3. If you run a changed version as a network service, you must
-offer its source to its users.
+[Apache-2.0](LICENSE). You may use, change and share Vidar, also commercially, as long as you keep the
+license and copyright notice.
