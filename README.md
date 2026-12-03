@@ -124,7 +124,9 @@ rough edges.
 ## Contributing
 
 Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the repo rules
-and how to send a change.
+and how to send a change. Pull requests are reviewed by Vidar itself: a reviewer bot
+(`vidar-reviewer[bot]`) reads each one, checks CI and merges or asks for changes; anything sensitive waits
+for the maintainer.
 
 ## License
 
