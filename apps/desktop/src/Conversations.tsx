@@ -696,7 +696,8 @@ function MessageView({
   }
 }
 
-function Conversation({ chat }: { chat: ChatSummary }) {
+/** A chat's thread and composer; `showPlan` false leaves the plan to the view around it (a device pane). */
+function Conversation({ chat, showPlan = true }: { chat: ChatSummary; showPlan?: boolean }) {
   const { chatMessages, drafts, openChat, workspace, request, onCallEvent } = useStore();
   const messages = chatMessages.get(chat.id);
   const draft = drafts.get(chat.id);
@@ -750,7 +751,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
               )
             }
           >
-            {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && (
+            {showPlan && !flowOpen && plan?.kind === "todo" && plan.items.length > 0 && (
               <Plan items={plan.items} chatId={chat.id} />
             )}
             <ThreadScroll
@@ -1006,7 +1007,7 @@ function useSeen() {
 }
 
 /** A chat in a pane; a chat that is gone (deleted, or past the list's limit) says so. */
-export function ChatPane({ chatId }: { chatId: string }) {
+export function ChatPane({ chatId, showPlan = true }: { chatId: string; showPlan?: boolean }) {
   const { workspace, openedChats, openChat } = useStore();
   const { go } = useNav();
   const listed = workspace?.chats.find((c) => c.id === chatId);
@@ -1015,7 +1016,7 @@ export function ChatPane({ chatId }: { chatId: string }) {
   useEffect(() => {
     if (workspace && !listed) openChat(chatId);
   }, [workspace, listed, chatId, openChat]);
-  if (chat) return <Conversation chat={chat} />;
+  if (chat) return <Conversation chat={chat} showPlan={showPlan} />;
   return (
     <div className="chat-start">
       <p className="chat-welcome muted">

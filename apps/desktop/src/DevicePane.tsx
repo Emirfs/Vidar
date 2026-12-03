@@ -3,25 +3,34 @@
  * grid (the device wall), so nothing needs a tab switch. A pane shows:
  * - its numbers with small charts (signal and whatever else its heartbeats count);
  * - the wire: MQTT events and the lines on its USB serial port, filtered or paused, with a line to send;
- * - its bot: state, live thinking and every step;
- * - its home folder: the memory, today's journal, protocols and files.
+ * - its bot above every tab: state, goal, pause and stop, and the plan the user edits;
+ * - its chat, the same thread and composer as the chat pane, to talk to the bot and step in;
+ * - the bot's steps: live thinking and every wake;
+ * - its status: the bot's latest word, the ESP and STM32 status read, the firmware update and recent events;
+ * - its home folder: the memory, the notebook, today's journal, protocols and files.
  */
-import type { DeviceEventRecord, DeviceSummary, HomeFile, HomeFileContent } from "@vidar/protocol";
+import type { DeviceEventRecord, DeviceSummary, HomeFile, HomeFileContent, TodoItem } from "@vidar/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ChatPane } from "./Conversations.tsx";
 import {
   AgentStateBadge,
   type ConversationRef,
   DecisionLog,
+  DeviceNotebook,
   LiveThinking,
   ProtocolCards,
+  readableJson,
+  type TimelineItem,
   useTimeline,
 } from "./DeviceAgentPanel.tsx";
 import { DeviceCameras } from "./DeviceCameras.tsx";
+import { DeviceOverview } from "./DeviceDetail.tsx";
 import { UsbPortPicker } from "./DeviceUsb.tsx";
-import { t } from "./i18n.tsx";
+import { locale, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
+import { Plan } from "./RunView.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
@@ -32,7 +41,7 @@ const CHART_MS = 6 * 60 * 60_000;
 const WIRE_SHOWN = 800;
 
 type WireSource = "all" | "mqtt" | "usb";
-type SideTab = "agent" | "memory" | "files" | "protocols" | "cameras";
+type SideTab = "chat" | "agent" | "status" | "memory" | "files" | "protocols" | "cameras";
 
 interface WireItem {
   key: string;
@@ -257,7 +266,7 @@ function Wire({ device }: { device: DeviceSummary }) {
   });
 
   return (
-    <section className="dp-wire" aria-label={t("Wire")}>
+    <section className="dp-wire" aria-label={t("The wire")}>
       <div className="dp-wire-bar">
         <div className="segmented" role="tablist">
           {(
@@ -401,6 +410,8 @@ function Memory({ device, stamp }: { device: DeviceSummary; stamp: unknown }) {
       ) : (
         <p className="muted">{memory.error ?? t("Nothing written yet.")}</p>
       )}
+      <h3>{t("Notebook")}</h3>
+      <DeviceNotebook device={device} />
       <h3>{t("Today's journal")}</h3>
       {tail ? (
         <MarkdownText text={tail} className="dp-markdown dp-journal" />
@@ -502,8 +513,269 @@ function Files({ device }: { device: DeviceSummary }) {
   );
 }
 
+/** The plan the agent keeps: its last `todo` in the chat. */
+function latestPlan(items: readonly TimelineItem[]): readonly TodoItem[] {
+  const todo = items.findLast((item) => item.event?.kind === "todo")?.event;
+  return todo?.kind === "todo" ? todo.items : [];
+}
+
+/**
+ * The agent at a glance, above every tab: its state, what it waits for, its goal (changed or cleared in
+ * place), pause and resume, stopping the turn it works on, and its plan, which the user edits.
+ */
+function AgentBar({ device, items }: { device: DeviceSummary; items: readonly TimelineItem[] }) {
+  const { request, workspace } = useStore();
+  const { agent } = device;
+  const chat = device.chatId ? workspace?.chats.find((c) => c.id === device.chatId) : undefined;
+  const busy = chat !== undefined && chat.status !== "idle";
+  const now = useNow(30_000);
+  const [editing, setEditing] = useState(false);
+  const [goal, setGoal] = useState("");
+  const set = useAction((change: { enabled?: boolean; paused?: boolean; goal?: string | null }) =>
+    request({ type: "device_agent_set", deviceId: device.id, ...change }),
+  );
+  const stop = useAction(() => request({ type: "chat_stop", chatId: device.chatId as string }));
+  const waits = agent.waitUntil !== undefined && Date.parse(agent.waitUntil) > now;
+  const error = set.error ?? stop.error;
+  return (
+    <section className="dp-agent-bar" aria-label={t("{name}'s agent", { name: device.label })}>
+      <div className="dp-agent-row">
+        <AgentStateBadge device={device} />
+        {waits && (
+          <span className="muted dp-agent-wait" title={agent.waitUntil}>
+            {t("next goal step at {time}", {
+              time: new Date(agent.waitUntil as string).toLocaleTimeString(locale(), {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            })}
+          </span>
+        )}
+        <span className="dp-agent-buttons">
+          {busy && (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              disabled={stop.busy}
+              onClick={() => void stop.trigger()}
+            >
+              {t("Stop the turn")}
+            </button>
+          )}
+          {agent.enabled ? (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              disabled={set.busy}
+              onClick={() => void set.trigger({ paused: !agent.paused })}
+            >
+              {agent.paused ? t("Resume") : t("Pause")}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button button-small"
+              disabled={set.busy}
+              onClick={() => void set.trigger({ enabled: true })}
+            >
+              {t("Turn on")}
+            </button>
+          )}
+        </span>
+      </div>
+      {editing ? (
+        <form
+          className="dp-goal-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const text = goal.trim();
+            if (text) void set.trigger({ goal: text }).then(() => setEditing(false));
+          }}
+        >
+          <textarea
+            rows={2}
+            value={goal}
+            aria-label={t("Goal")}
+            placeholder={t("Give it a goal, e.g. work out the air conditioner's RF protocol")}
+            onChange={(event) => setGoal(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+              if (event.key === "Escape") setEditing(false);
+            }}
+          />
+          <span className="dp-goal-form-buttons">
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => setEditing(false)}
+            >
+              {t("Cancel")}
+            </button>
+            <button type="submit" className="button button-small" disabled={set.busy || !goal.trim()}>
+              {agent.goal ? t("Change the goal") : t("Start")}
+            </button>
+          </span>
+        </form>
+      ) : (
+        <div className="dp-goal" data-state={agent.goal ? agent.goalState : undefined}>
+          <span className="dp-goal-label">
+            {agent.goal ? (agent.goalState === "done" ? t("Goal done") : t("Goal")) : t("No goal")}
+          </span>
+          <span className="dp-goal-text" title={agent.goalSummary ?? agent.goal}>
+            {agent.goal ?? t("Give it one and it keeps working on its own.")}
+          </span>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setGoal(agent.goal ?? "");
+              setEditing(true);
+            }}
+          >
+            {agent.goal ? t("Change") : t("Set a goal")}
+          </button>
+          {agent.goal && (
+            <button
+              type="button"
+              className="link-button"
+              disabled={set.busy}
+              onClick={() => void set.trigger({ goal: null })}
+            >
+              {t("Clear")}
+            </button>
+          )}
+        </div>
+      )}
+      {device.chatId && <Plan items={latestPlan(items)} chatId={device.chatId} />}
+      {error && (
+        <span className="inline-error" role="alert">
+          {error}
+        </span>
+      )}
+    </section>
+  );
+}
+
+/** The device's chat with its bot, in the pane: the same thread and composer as its own chat pane. */
+function DeviceChat({ device }: { device: DeviceSummary }) {
+  const { request } = useStore();
+  const start = useAction(() => request({ type: "device_chat", deviceId: device.id }));
+  if (device.chatId)
+    return (
+      <div className="dp-chat">
+        <ChatPane chatId={device.chatId} showPlan={false} />
+      </div>
+    );
+  return (
+    <div className="dp-side-body">
+      <p className="muted">{t("This device has no chat yet.")}</p>
+      <button
+        type="button"
+        className="button button-small"
+        disabled={start.busy}
+        onClick={() => void start.trigger()}
+      >
+        {t("Start its chat")}
+      </button>
+      {start.error && <p className="inline-error">{start.error}</p>}
+    </div>
+  );
+}
+
+/** The board's events of the last hours, heartbeats left out, newest first; each one's data opens in full. */
+function RecentEvents({ device }: { device: DeviceSummary }) {
+  const { request, deviceEvents } = useStore();
+  const [history, setHistory] = useState<readonly DeviceEventRecord[]>([]);
+  const now = useNow(30_000);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the record is read once per device.
+  useEffect(() => {
+    void request({ type: "device_events_list", deviceId: device.id, limit: 200 }).then((ack) => {
+      if (ack.ok) setHistory(ack.deviceEvents ?? []);
+    });
+  }, [device.id]);
+  const live = deviceEvents.get(device.id);
+  const events = useMemo(() => {
+    const seen = new Set<string>();
+    return [
+      ...history.map((r) => ({ at: r.at, name: r.name, data: r.data })),
+      ...(live ?? []).map((e) => ({ at: e.at, name: e.name, data: e.data })),
+    ]
+      .filter((e) => e.name !== "heartbeat")
+      .filter((e) => {
+        const id = `${e.at}|${e.name}`;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, 20);
+  }, [history, live]);
+  if (events.length === 0) return <p className="muted">{t("No events from the board yet.")}</p>;
+  return (
+    <ol className="dp-events">
+      {events.map((event) => {
+        const data = JSON.stringify(event.data) ?? "";
+        return (
+          <li key={`${event.at}|${event.name}`}>
+            <details>
+              <summary>
+                <span className="mono dp-event-name">{event.name}</span>
+                <code className="dp-event-data">{data.slice(0, 300)}</code>
+                <span className="muted dp-event-when">{timeAgo(event.at, now)}</span>
+              </summary>
+              <pre className="log-output">{readableJson(data)}</pre>
+            </details>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/**
+ * Everything known about the board in one place: the agent's latest word on it, its ESP and STM32 status,
+ * the firmware update running or last run, and its recent events.
+ */
+function DeviceStatus({ device, items }: { device: DeviceSummary; items: readonly TimelineItem[] }) {
+  const now = useNow(30_000);
+  const said = items.findLast((item) => item.role === "assistant" && item.text?.trim());
+  const job = device.job;
+  return (
+    <div className="dp-status">
+      <h3>{t("The agent's latest word")}</h3>
+      {said?.text ? (
+        <div className="dp-said">
+          <MarkdownText text={said.text} className="dp-markdown" />
+          <span className="muted">{timeAgo(said.at, now)}</span>
+        </div>
+      ) : (
+        <p className="muted">{t("It has not said anything yet.")}</p>
+      )}
+      <h3>{t("Board")}</h3>
+      <DeviceOverview device={device} />
+      {job && (
+        <>
+          <h3>{t("Firmware update")}</h3>
+          <p className="dp-job" data-state={job.state}>
+            <span className="mono">
+              {job.kind} {job.target} {job.version}
+            </span>{" "}
+            · {job.state} · {job.stage}
+            {job.error ? ` · ${job.error}` : ""}
+          </p>
+        </>
+      )}
+      <h3>{t("Recent events")}</h3>
+      <RecentEvents device={device} />
+    </div>
+  );
+}
+
 function Side({ device }: { device: DeviceSummary }) {
-  const [tab, setTab] = useState<SideTab>("agent");
+  const [tab, setTab] = useState<SideTab>("chat");
   const target = useMemo<ConversationRef | undefined>(
     () => (device.chatId ? { kind: "chat", id: device.chatId } : undefined),
     [device.chatId],
@@ -512,7 +784,9 @@ function Side({ device }: { device: DeviceSummary }) {
   // A new step of the bot may have changed its memory or journal.
   const stamp = items.length;
   const tabs: [SideTab, string][] = [
-    ["agent", t("Agent")],
+    ["chat", t("Chat")],
+    ["agent", t("Steps")],
+    ["status", device.info?.status?.stmError ? `${t("Status")} ●` : t("Status")],
     ["memory", t("Memory")],
     ["files", t("Files")],
     [
@@ -526,6 +800,7 @@ function Side({ device }: { device: DeviceSummary }) {
   ];
   return (
     <aside className="dp-side" aria-label={t("{name}'s agent and files", { name: device.label })}>
+      <AgentBar device={device} items={items} />
       <div className="segmented" role="tablist">
         {tabs.map(([id, label]) => (
           <label key={id} className="segment">
@@ -534,34 +809,40 @@ function Side({ device }: { device: DeviceSummary }) {
           </label>
         ))}
       </div>
-      <div className="dp-side-body">
-        {tab === "agent" && (
-          <>
-            <div className="dp-agent-state">
-              <AgentStateBadge device={device} />
-              {device.agent.goal && device.agent.goalState === "active" && (
-                <span className="muted" title={device.agent.goal}>
-                  {t("Goal: {goal}", { goal: device.agent.goal })}
-                </span>
-              )}
-            </div>
-            <LiveThinking target={target} />
-            <DecisionLog items={items} />
-          </>
-        )}
-        {tab === "memory" && device.home && <Memory device={device} stamp={stamp} />}
-        {tab === "files" && device.home && <Files device={device} />}
-        {(tab === "memory" || tab === "files") && !device.home && (
-          <p className="muted">{t("This device has no home folder yet.")}</p>
-        )}
-        {tab === "protocols" && <ProtocolCards device={device} />}
-        {tab === "cameras" && <DeviceCameras device={device} />}
-      </div>
+      {tab === "chat" ? (
+        <DeviceChat device={device} />
+      ) : (
+        <div className="dp-side-body">
+          {tab === "agent" && (
+            <>
+              <LiveThinking target={target} />
+              <DecisionLog items={items} />
+            </>
+          )}
+          {tab === "status" && <DeviceStatus device={device} items={items} />}
+          {tab === "memory" && device.home && <Memory device={device} stamp={stamp} />}
+          {tab === "memory" && !device.home && <DeviceNotebook device={device} />}
+          {tab === "files" && device.home && <Files device={device} />}
+          {tab === "files" && !device.home && (
+            <p className="muted">{t("This device has no home folder yet.")}</p>
+          )}
+          {tab === "protocols" && <ProtocolCards device={device} />}
+          {tab === "cameras" && <DeviceCameras device={device} />}
+        </div>
+      )}
     </aside>
   );
 }
 
-function Header({ device }: { device: DeviceSummary }) {
+function Header({
+  device,
+  wire,
+  onWire,
+}: {
+  device: DeviceSummary;
+  wire: boolean;
+  onWire: (shown: boolean) => void;
+}) {
   const { request } = useStore();
   const { open } = useNav();
   const chat = useAction(
@@ -590,6 +871,15 @@ function Header({ device }: { device: DeviceSummary }) {
           {device.serialOpen ? "" : ` · ${t("closed")}`}
         </span>
       )}
+      {device.info?.status?.stmError && (
+        <span
+          className="dp-chip"
+          data-warn
+          title={t("The STM32 did not answer: {error}", { error: device.info.status.stmError })}
+        >
+          {t("STM32 silent")}
+        </span>
+      )}
       {device.job && device.job.state === "running" && (
         <span className="dp-chip" data-on>
           {t("updating {stage}", { stage: device.job.stage })}
@@ -598,6 +888,15 @@ function Header({ device }: { device: DeviceSummary }) {
       )}
       <div className="dp-actions">
         {!device.port && <UsbPortPicker device={device} />}
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          aria-pressed={wire}
+          title={wire ? t("Hide the wire and give the agent the pane") : t("Show the wire beside the agent")}
+          onClick={() => onWire(!wire)}
+        >
+          {t("The wire")}
+        </button>
         <button
           type="button"
           className="button button-secondary button-small"
@@ -641,9 +940,31 @@ function Header({ device }: { device: DeviceSummary }) {
   );
 }
 
+/** Whether a device pane shows its wire, remembered per device in this browser. */
+function useWireShown(deviceId: string): [boolean, (shown: boolean) => void] {
+  const key = `vidar.devicePane.wire.${deviceId}`;
+  const [shown, setShown] = useState(() => {
+    try {
+      return localStorage.getItem(key) !== "hidden";
+    } catch {
+      return true;
+    }
+  });
+  const set = (next: boolean) => {
+    setShown(next);
+    try {
+      localStorage.setItem(key, next ? "shown" : "hidden");
+    } catch {
+      // A private window keeps the choice for this view only.
+    }
+  };
+  return [shown, set];
+}
+
 export function DevicePane({ deviceId }: { deviceId: string }) {
   const { workspace } = useStore();
   const device = workspace?.devices.list.find((d) => d.id === deviceId);
+  const [wire, setWire] = useWireShown(deviceId);
   if (!workspace) return null;
   if (!device)
     return (
@@ -653,10 +974,10 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
     );
   return (
     <div className="dp">
-      <Header device={device} />
+      <Header device={device} wire={wire} onWire={setWire} />
       <Telemetry device={device} />
-      <div className="dp-body">
-        <Wire device={device} />
+      <div className="dp-body" data-wire={wire ? undefined : "hidden"}>
+        {wire && <Wire device={device} />}
         <Side device={device} />
       </div>
     </div>

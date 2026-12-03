@@ -351,12 +351,8 @@ export function PlanEditor({
         <button type="button" className="button button-secondary button-small" onClick={onDone}>
           {t("Cancel")}
         </button>
-        <button
-          type="button"
-          className="button button-small"
-          disabled={save.busy}
-          onClick={() => void save.trigger()}
-        >
+        {/* The submit button lets Enter in a field submit the form: it adds the new step, or saves. */}
+        <button type="submit" className="button button-small" disabled={save.busy}>
           {t("Save plan")}
         </button>
       </div>

@@ -113,7 +113,8 @@ function useDeviceRequest(deviceId: string) {
   return { ...action, reply };
 }
 
-function Overview({ device }: { device: DeviceSummary }) {
+/** The board as it last reported: firmware, Wi-Fi, resets, the ESP and STM32 status read. */
+export function DeviceOverview({ device }: { device: DeviceSummary }) {
   const { request } = useStore();
   const now = useNow(15_000);
   const info = device.info;
@@ -1161,7 +1162,7 @@ export function DeviceDetail({ device }: { device: DeviceSummary }) {
       {current === "overview" && (
         <>
           <DeviceIdentityForm device={device} />
-          <Overview device={device} />
+          <DeviceOverview device={device} />
         </>
       )}
       {current === "history" && <BoxHistory deviceId={device.id} />}
