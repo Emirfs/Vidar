@@ -78,7 +78,8 @@ export interface HomeDevice {
   info?: DeviceInfo | undefined;
 }
 
-const BOARD_NAMES: Record<string, string> = {
+/** What each board kind is, in the words the home and the bot's briefing use. */
+export const BOARD_NAMES: Record<string, string> = {
   lg: "Wired bus adapter",
   mhi: "VRF bus adapter A",
   toshiba: "VRF bus adapter B",

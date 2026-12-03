@@ -475,8 +475,12 @@ An ESP device's own folder (ADR 0035), `Documents/Vidar/Devices/<name>` by defau
 _Avoid_: device folder (in code), workspace (that is any bot's folder), data folder (that is Vidar's own)
 
 **Device pane**:
-One device watched live in a pane of its own (ADR 0035): its numbers with small charts, the wire (MQTT events and the lines on its USB port), its bot's bar (state, goal, pause and stop, the plan), its chat, its bot's steps, its status, memory, files, protocols and cameras. Several sit side by side; **the device wall** is a tab of every device's pane in a grid ("Watch all").
+One device watched live in a pane of its own (ADR 0035): its numbers with small charts, the wire (MQTT events and the lines on its USB port), its bot's line (state, what it does now, a plan meter, pause and stop; goal and plan fold out), its chat, its bot's steps, its status, memory, files, protocols and cameras. Several sit side by side; **the device wall** is a tab of every device's pane in a grid ("Watch all").
+It lays out by its own size: roomy, glance (a pane of a wall) or tight.
 _Avoid_: device tab, dashboard, details (that is the Devices page's list view)
+
+**Device face**:
+A device's colour and two-letter monogram (`DeviceAvatar`). The colour comes from the order devices were added, so it never changes; the pane, its tab icon, its wire and its bot's line wear it. It beats with each message from the board, breathes while the bot works and goes grey offline.
 
 **Device agent**:
 A device's own agent: since ADR 0032 a bot with the role `device` (its device bot), made with the device and removed with it. Its chat is the device's chat; besides what wakes any bot, its board's events wake it, and its goal steps and checks wait while the board is offline. It reports to the field technician. Runs in YOLO with full control of its board; slows down past 80 % of the plan's 5-hour window.
