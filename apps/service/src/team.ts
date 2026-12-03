@@ -257,6 +257,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   bot_set: "owner",
   bot_remove: "owner",
   bot_lesson_remove: "owner",
+  bot_retry: "owner",
   site_save: "owner",
   site_remove: "owner",
   box_profile_set: "owner",
