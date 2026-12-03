@@ -9,8 +9,8 @@ import { request } from "./request.ts";
 import { WakeTrigger } from "./runs.ts";
 
 /**
- * The board behind a field box (field-device's `host/the board tool`): an STM32 app for LG, MHI or Toshiba
- * air conditioners or the Si4463 radio, or the arm and camera box. It decides the commands, the firmware
+ * The board behind a field box: an STM32 bus adapter app (`lg`, `mhi`, `toshiba`: the firmware's own kind
+ * names) or the Si4463 radio, or the arm and camera box. It decides the commands, the firmware
  * targets and the health check.
  */
 export const BoardKind = z.enum(["lg", "mhi", "toshiba", "rf", "arm"]);
@@ -28,7 +28,7 @@ export const DeviceStatusSnapshot = z.object({
 export type DeviceStatusSnapshot = z.infer<typeof DeviceStatusSnapshot>;
 
 /**
- * A fault the box reports itself (ESP 0.7.0+, field-device `docs/fault-codes.md`): F01 the STM is silent, F02 it
+ * A fault the box reports itself (recent ESP firmware): F01 the STM is silent, F02 it
  * sits in its bootloader, F03 restoring its last good app failed, F04 no good copy to restore, F05 its watchdog
  * restarted it, F06 corrupted UART lines, F07 the ESP does not know its board, F08 the STM app is for another
  * board, F09 the ESP rolled back, F10 the ESP crashed, F11 weak Wi-Fi. `packages/devices` has their titles.
@@ -318,7 +318,7 @@ export const DeviceAdd = request("device_add", {
   keyHex: z.string().trim(),
 });
 /**
- * Adds every device of a field-device `devices.json` on the service's computer; keys go straight to the
+ * Adds every device of a `devices.json` on the service's computer; keys go straight to the
  * credential store. The ack's `deviceIds` lists them. Only from the computer's own app.
  */
 export const DeviceImport = request("device_import", { path: z.string().trim().min(1) });
@@ -346,7 +346,7 @@ export const DeviceRefresh = request("device_refresh", { deviceId: z.string() })
 
 const armNumber = z.number().finite();
 /**
- * The requests a person sends a board besides command lines (field-device's firmware `dispatch()`): the
+ * The requests a person sends a board besides command lines (the device firmware's request types): the
  * OLED, Wi-Fi, the arm, the camera's state, the OTA slot and the ESP's last good STM image. Firmware
  * transfers and photos have their own requests.
  */

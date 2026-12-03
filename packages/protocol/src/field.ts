@@ -34,7 +34,7 @@ const LocalDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const BoxProfile = z.object({
   deviceId: z.string(),
   siteId: z.string().optional(),
-  /** The system it drives, e.g. "MHI VRF, outdoor unit 2". */
+  /** The system it drives, e.g. "rooftop unit 2". */
   system: z.string().max(200),
   /** The day it was installed. */
   installedAt: LocalDate.optional(),

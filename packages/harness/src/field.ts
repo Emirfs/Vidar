@@ -178,7 +178,7 @@ export function fieldTools(access: FieldAccess): HarnessTool[] {
           op: { type: "string", enum: ["get", "set"], description: "get (default) or set." },
           box: { type: "string", description: "The box's id, name or alias." },
           site: { type: "string", description: "set: the site's id or name, or empty for none." },
-          system: { type: "string", description: "set: what it drives, e.g. MHI VRF outdoor unit 2." },
+          system: { type: "string", description: "set: what it drives, e.g. rooftop unit 2." },
           installed_at: { type: "string", description: "set: YYYY-MM-DD, or empty for unknown." },
           notes: { type: "string" },
         },

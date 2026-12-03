@@ -73,7 +73,7 @@ export interface DeviceAccess {
   }): Promise<void>;
   job(deviceId: string): Record<string, unknown> | undefined;
   /**
-   * Adds or updates every device of a field-device `devices.json` at this absolute path; keys go straight
+   * Adds or updates every device of a `devices.json` at this absolute path; keys go straight
    * to the credential store. Resolves with the ids; rejects with a message for the model.
    */
   import?(path: string): Promise<string[]>;
@@ -137,7 +137,7 @@ export interface DeviceSheet {
 /** What an agent writes into a protocol card; the service adds the device, the time and a new id. */
 export type ProtocolCardInput = Omit<ProtocolCard, "deviceId" | "updatedAt" | "id"> & { id?: string };
 
-/** Where a field-device project keeps its devices.json, tried in this order inside a folder. */
+/** Where a device project keeps its devices.json, tried in this order inside a folder. */
 const DEVICES_FILES = ["devices.json", "private/devices.json", "server/devices.json", "config/devices.json"];
 
 /** The devices.json a path names: the file itself, or the first of `DEVICES_FILES` inside the folder. */
@@ -578,7 +578,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
       name: "device_add",
       description:
         "Add ESP devices to Vidar, so the other device_* tools reach them. " +
-        "op import {path}: every device of a field-device devices.json; path is the file or the project folder (its devices.json, private/devices.json … is found). Devices already added get their key and names updated; the keys go to the credential store and are never shown. " +
+        "op import {path}: every device of a devices.json; path is the file or the project folder (its devices.json, private/devices.json … is found). Devices already added get their key and names updated; the keys go to the credential store and are never shown. " +
         "op new {label, id?}: a new device with a random key for a board that has none yet; the key is returned once, to put into the board's firmware config.",
       parameters: {
         type: "object",
@@ -840,7 +840,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
         type: "object",
         properties: {
           device: deviceParameter,
-          path: { type: "string", description: "e.g. rf-frames.xlsx or protocols/mhi-timing.xlsx" },
+          path: { type: "string", description: "e.g. rf-frames.xlsx or protocols/bus-timing.xlsx" },
           sheets: {
             type: "array",
             items: {
