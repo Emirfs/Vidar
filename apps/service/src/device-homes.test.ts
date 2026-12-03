@@ -129,21 +129,81 @@ test("protocol cards become reports and sheets; a retitled card leaves no old fi
   homes.writeProtocols(box.id, box.label, [card()]);
   const folder = join(root, "test-device-rf", "protocols");
   expect(readdirSync(folder).sort()).toEqual([
+    "lab-rf-remote-c1a2b3c4.json",
     "lab-rf-remote-c1a2b3c4.md",
     "lab-rf-remote-c1a2b3c4.xlsx",
+    "protocols.json",
     "protocols.xlsx",
   ]);
   expect(readFileSync(join(folder, "lab-rf-remote-c1a2b3c4.md"), "utf8")).toContain("1. `AA 55 2C 0E`");
   const sheet = unzipSync(readFileSync(join(folder, "lab-rf-remote-c1a2b3c4.xlsx")));
-  const examples = new TextDecoder().decode(sheet["xl/worksheets/sheet2.xml"]);
+  // Sheets: Card, Commands, Fields, Examples.
+  const examples = new TextDecoder().decode(sheet["xl/worksheets/sheet4.xml"]);
   expect(examples).toContain(">B3<");
   expect(examples).toContain(">0F<");
   homes.writeProtocols(box.id, box.label, [card({ title: "Lab RF remote v2" })]);
   expect(readdirSync(folder).sort()).toEqual([
+    "lab-rf-remote-v2-c1a2b3c4.json",
     "lab-rf-remote-v2-c1a2b3c4.md",
     "lab-rf-remote-v2-c1a2b3c4.xlsx",
+    "protocols.json",
     "protocols.xlsx",
   ]);
+});
+
+test("a card's commands and fields reach the report, the sheet and the JSON for software", () => {
+  homes.ensure(box);
+  homes.writeProtocols(box.id, box.label, [
+    card({
+      commands: [
+        {
+          name: "Power on",
+          meaning: "Turns the unit on in its last mode",
+          direction: "to_unit",
+          frame: "A5 01 1A 03",
+          status: "verified",
+          evidence: [{ kind: "bus", detail: "unit answered A5 81 1A 03" }],
+        },
+        { name: "Set temperature", meaning: "Sets the target temperature", status: "guess" },
+      ],
+      fields: [
+        {
+          byte: "3",
+          bits: "0-4",
+          name: "Temperature",
+          values: "0x10=16 … 0x1E=30",
+          unit: "°C",
+          status: "guess",
+        },
+      ],
+    }),
+  ]);
+  const folder = join(root, "test-device-rf", "protocols");
+  const report = readFileSync(join(folder, "lab-rf-remote-c1a2b3c4.md"), "utf8");
+  expect(report).toContain(
+    "| Power on | Turns the unit on in its last mode | board → unit | `A5 01 1A 03` |",
+  );
+  expect(report).toContain("| verified | bus: unit answered A5 81 1A 03 |");
+  expect(report).toContain("| 3 | 0-4 | Temperature | 0x10=16 … 0x1E=30 | °C | guess |");
+  const sheet = unzipSync(readFileSync(join(folder, "lab-rf-remote-c1a2b3c4.xlsx")));
+  const commands = new TextDecoder().decode(sheet["xl/worksheets/sheet2.xml"]);
+  expect(commands).toContain("What it does");
+  expect(commands).toContain("Turns the unit on in its last mode");
+  const fields = new TextDecoder().decode(sheet["xl/worksheets/sheet3.xml"]);
+  expect(fields).toContain("0x10=16 … 0x1E=30");
+  const json = JSON.parse(readFileSync(join(folder, "lab-rf-remote-c1a2b3c4.json"), "utf8"));
+  expect(json).toMatchObject({
+    format: "vidar.protocol/1",
+    device: { id: box.id, label: box.label },
+    commands: [
+      { name: "Power on", status: "verified" },
+      { name: "Set temperature", status: "guess" },
+    ],
+    fields: [{ byte: "3", name: "Temperature" }],
+  });
+  expect(json.deviceId).toBeUndefined();
+  const index = JSON.parse(readFileSync(join(folder, "protocols.json"), "utf8"));
+  expect(index.protocols).toHaveLength(1);
 });
 
 test("the bot's sheets stay inside its home", () => {

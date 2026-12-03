@@ -9991,6 +9991,50 @@ select option {
   margin: 0;
 }
 
+/* A card's command and field tables (ADR 0037): they scroll sideways inside the card, never widen the pane. */
+.protocol-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.protocol-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: calc(12px * var(--text-scale));
+}
+
+.protocol-table caption {
+  padding-bottom: 4px;
+  color: var(--muted);
+  font-size: calc(11.5px * var(--text-scale));
+  text-align: left;
+}
+
+.protocol-table th,
+.protocol-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--glass-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.protocol-table th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.protocol-table code {
+  white-space: nowrap;
+}
+
+.protocol-table tr[data-status="guess"] td:last-child {
+  color: #f59e0b;
+}
+
+.protocol-table tr[data-status="verified"] td:last-child {
+  color: #22c55e;
+}
+
 .protocol-layout,
 .protocol-examples {
   margin: 0;

@@ -36,6 +36,8 @@ import {
   OWNER_USER_ID,
   PROTOCOL_VERSION,
   type Preferences,
+  type ProtocolCommand,
+  type ProtocolField,
   parseFrame,
   type RunEvent,
   type ServiceMessage,
@@ -1399,6 +1401,11 @@ export function startService({
     writeNotes: (deviceId: string, text: string) => deviceAgents.writeNotes(deviceId, text),
     cards: (deviceId: string) => deviceAgents.cards(deviceId),
     saveCard: (deviceId: string, card: ProtocolCardInput) => deviceAgents.saveCard(deviceId, card),
+    saveFinding: (
+      deviceId: string,
+      cardId: string,
+      finding: { command: ProtocolCommand } | { field: ProtocolField },
+    ) => deviceAgents.saveFinding(deviceId, cardId, finding),
     // Device cameras on the network (ADR 0035 phase 5).
     feeds: {
       list: (deviceId: string) =>

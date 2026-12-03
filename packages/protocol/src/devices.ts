@@ -187,6 +187,50 @@ export const DeviceAgentView = z.object({
 });
 export type DeviceAgentView = z.infer<typeof DeviceAgentView>;
 
+/** How far a protocol finding is known: written at once as a guess, verified once it has proof (ADR 0037). */
+export const FindingStatus = z.enum(["guess", "verified"]);
+export type FindingStatus = z.infer<typeof FindingStatus>;
+
+/** What shows a finding is true: the unit's answer on the bus, a camera photo, the owner's word, or else. */
+export const FindingEvidence = z.object({
+  kind: z.enum(["bus", "camera", "owner", "other"]),
+  /** The frame, the photo's path, the owner's words, the tool result. */
+  detail: z.string().trim().min(1).max(1000),
+});
+export type FindingEvidence = z.infer<typeof FindingEvidence>;
+
+/** One command of a protocol: what it does and a frame that does it. */
+export const ProtocolCommand = z.object({
+  /** "Power on", "Set temperature". */
+  name: z.string().trim().min(1).max(120),
+  /** What it does on the unit. */
+  meaning: z.string().max(1000),
+  /** to_unit: the board sends it · from_unit: the unit sends it · both. */
+  direction: z.enum(["to_unit", "from_unit", "both"]).optional(),
+  /** An example frame, as hex. */
+  frame: z.string().max(1000).optional(),
+  /** Its parameters and their values: "mode=cool, temp=24". */
+  params: z.string().max(1000).optional(),
+  status: FindingStatus,
+  evidence: z.array(FindingEvidence).max(10).optional(),
+});
+export type ProtocolCommand = z.infer<typeof ProtocolCommand>;
+
+/** One field of a protocol's frame: where it sits and what its values mean. */
+export const ProtocolField = z.object({
+  /** "3", or a range "3-4". */
+  byte: z.string().trim().min(1).max(20),
+  /** "0-4"; the whole byte when absent. */
+  bits: z.string().max(20).optional(),
+  name: z.string().trim().min(1).max(120),
+  /** Its values and what each means: "0x10=16 … 0x1E=30". */
+  values: z.string().max(2000),
+  unit: z.string().max(40).optional(),
+  status: FindingStatus,
+  evidence: z.array(FindingEvidence).max(10).optional(),
+});
+export type ProtocolField = z.infer<typeof ProtocolField>;
+
 /** One protocol the device's agent worked out (an air conditioner's RF frames, a bus): what it knows so far. */
 export const ProtocolCard = z.object({
   id: z.string(),
@@ -203,6 +247,11 @@ export const ProtocolCard = z.object({
   checksum: z.string().max(400).optional(),
   /** Captured frames, as hex or the board's own text. */
   examples: z.array(z.string().max(1000)).max(50),
+  /** Its commands and what each does (ADR 0037); none on cards from before. */
+  commands: z.array(ProtocolCommand).max(200).optional(),
+  /** Its frame's fields and what their values mean (ADR 0037). */
+  fields: z.array(ProtocolField).max(200).optional(),
+  /** `confirmed` only with commands that are all verified (ADR 0037). */
   confidence: z.enum(["guess", "partial", "confirmed"]),
   notes: z.string().max(8000).optional(),
   updatedAt: z.iso.datetime(),

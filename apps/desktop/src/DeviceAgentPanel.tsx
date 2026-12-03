@@ -9,6 +9,7 @@ import type {
   DeviceAgentState,
   DeviceNotes,
   DeviceSummary,
+  FindingEvidence,
   ProtocolCard,
   RunEvent,
   StoredRunEvent,
@@ -453,6 +454,11 @@ export function DeviceNotebook({ device }: { device: DeviceSummary }) {
 }
 
 /** The protocols the device's agent worked out, as cards. */
+/** A finding's evidence as a tooltip: one line per piece ("bus: A5 01 …"). */
+function evidenceTitle(evidence: readonly FindingEvidence[] | undefined): string | undefined {
+  return evidence?.length ? evidence.map((e) => `${e.kind}: ${e.detail}`).join("\n") : undefined;
+}
+
 export function ProtocolCards({ device }: { device: DeviceSummary }) {
   const { request } = useStore();
   const [cards, setCards] = useState<readonly ProtocolCard[]>([]);
@@ -514,6 +520,76 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
                 </div>
               ))}
           </dl>
+          {card.commands && card.commands.length > 0 && (
+            <div className="protocol-table">
+              <table>
+                <caption>
+                  {t("Commands")} ·{" "}
+                  {t("{verified} of {total} verified", {
+                    verified: card.commands.filter((c) => c.status === "verified").length,
+                    total: card.commands.length,
+                  })}
+                </caption>
+                <thead>
+                  <tr>
+                    <th>{t("Command")}</th>
+                    <th>{t("What it does")}</th>
+                    <th>{t("Frame")}</th>
+                    <th>{t("Parameters")}</th>
+                    <th>{t("Status")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {card.commands.map((command) => (
+                    <tr key={command.name} data-status={command.status}>
+                      <td>{command.name}</td>
+                      <td>{command.meaning}</td>
+                      <td>
+                        <code>{command.frame}</code>
+                      </td>
+                      <td>{command.params}</td>
+                      <td title={evidenceTitle(command.evidence)}>
+                        {command.status === "verified" ? t("Verified") : t("Guess")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {card.fields && card.fields.length > 0 && (
+            <div className="protocol-table">
+              <table>
+                <caption>{t("Frame fields")}</caption>
+                <thead>
+                  <tr>
+                    <th>{t("Byte")}</th>
+                    <th>{t("Frame field")}</th>
+                    <th>{t("Values and meaning")}</th>
+                    <th>{t("Status")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {card.fields.map((field) => (
+                    <tr key={`${field.byte}:${field.name}`} data-status={field.status}>
+                      <td>
+                        {field.byte}
+                        {field.bits ? ` · ${field.bits}` : ""}
+                      </td>
+                      <td>
+                        {field.name}
+                        {field.unit ? ` (${field.unit})` : ""}
+                      </td>
+                      <td>{field.values}</td>
+                      <td title={evidenceTitle(field.evidence)}>
+                        {field.status === "verified" ? t("Verified") : t("Guess")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           {card.layout && <pre className="protocol-layout">{card.layout}</pre>}
           {card.examples.length > 0 && (
             <details>

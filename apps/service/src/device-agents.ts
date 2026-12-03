@@ -19,6 +19,8 @@ import {
   type DeviceEvent,
   type DeviceSummary,
   type ProtocolCard,
+  type ProtocolCommand,
+  type ProtocolField,
 } from "@vidar/protocol";
 import type { BotManager } from "./bots.ts";
 import type { EspDeviceRow, ServiceDatabase } from "./db.ts";
@@ -46,6 +48,15 @@ export interface DeviceAgentDeps {
   changed(): void;
   now?: () => number;
 }
+
+/**
+ * How a device bot decodes a protocol (ADR 0037): the software that will drive the units is written from its
+ * cards, so every finding goes into a card at once and is proven before it counts.
+ */
+const DECODING_RULES = [
+  "Decoding a protocol: open a card for it (protocol_card save), then write every command and field you find into it at once (op command, op field) as a guess, with what it does on the unit. Prove it before you mark it verified: send it and see the unit answer on the bus, take a camera photo of the unit, or ask the owner. The card is confirmed only when every command is verified. The software that will drive these units is written from these cards (Excel and JSON in protocols/), so a wrong verified entry costs more than a guess.",
+  "Do not stop at what you know: search the web (web_search, fetch) for the unit's protocol, manuals and other people's captures, and use the other boards: the device tools take any device by name (one board listens while another sends), and agent_send asks their bots.",
+];
 
 /** How long after the owner wrote in a device's chat its wakes keep that conversation going. */
 export const OWNER_TALK_MS = 20 * 60_000;
@@ -319,8 +330,9 @@ export class DeviceAgents {
         ? `Your notebook (device_notes) has ${notes.text.length} characters, revision ${notes.revision}; read it before you work.`
         : "Your notebook (device_notes) is empty: start it as you learn.",
       cards.length > 0
-        ? `Protocol cards so far: ${cards.map((card) => `${card.title} (${card.confidence})`).join("; ")}.`
+        ? `Protocol cards so far: ${cards.map((card) => `${card.title} (${card.confidence}, ${card.commands?.filter((c) => c.status === "verified").length ?? 0} of ${card.commands?.length ?? 0} commands verified)`).join("; ")}.`
         : "No protocol cards yet.",
+      ...DECODING_RULES,
     ].join("\n");
   }
 
@@ -368,13 +380,21 @@ export class DeviceAgents {
     if (!this.deps.devices.get(deviceId)) throw new RequestError("This device was removed from Vidar.");
     const existing = input.id ? this.cards(deviceId).find((card) => card.id === input.id) : undefined;
     if (input.id && !existing) throw new RequestError(`No protocol card ${input.id} on this device.`);
+    // A save that leaves the tables out keeps the ones the card has.
+    const commands = input.commands ?? existing?.commands ?? [];
+    const fields = input.fields ?? existing?.fields ?? [];
+    checkFindings(commands, fields, input.confidence);
     const card: ProtocolCard = {
       ...input,
       id: existing?.id ?? crypto.randomUUID().slice(0, 8),
       deviceId,
       examples: input.examples.slice(0, 50),
+      ...(commands.length > 0 ? { commands } : {}),
+      ...(fields.length > 0 ? { fields } : {}),
       updatedAt: new Date(this.#now()).toISOString(),
     };
+    if (commands.length === 0) delete card.commands;
+    if (fields.length === 0) delete card.fields;
     this.deps.db.saveProtocolCard(card);
     // Its report and sheet in the device's home, and the index of them all (ADR 0035).
     const device = this.deps.devices.get(deviceId);
@@ -384,4 +404,72 @@ export class DeviceAgents {
     this.deps.changed();
     return card;
   }
+
+  /**
+   * Writes one command or one field into a card at once (ADR 0037): one with the same name (a field: the same
+   * name and byte) is replaced, else it is added. A card that was confirmed falls back to partial when a guess
+   * joins it.
+   */
+  saveFinding(
+    deviceId: string,
+    cardId: string,
+    finding: { command: ProtocolCommand } | { field: ProtocolField },
+  ): ProtocolCard {
+    const card = this.cards(deviceId).find((c) => c.id === cardId);
+    if (!card)
+      throw new RequestError(`No protocol card ${cardId} on this device; protocol_card list shows them.`);
+    const key = (text: string) => text.trim().toLowerCase();
+    let commands = card.commands ?? [];
+    let fields = card.fields ?? [];
+    let guess: boolean;
+    if ("command" in finding) {
+      const next = finding.command;
+      const at = commands.findIndex((c) => key(c.name) === key(next.name));
+      commands = at < 0 ? [...commands, next] : commands.map((c, i) => (i === at ? next : c));
+      guess = next.status !== "verified";
+    } else {
+      const next = finding.field;
+      const at = fields.findIndex((f) => key(f.name) === key(next.name) && key(f.byte) === key(next.byte));
+      fields = at < 0 ? [...fields, next] : fields.map((f, i) => (i === at ? next : f));
+      guess = next.status !== "verified";
+    }
+    const { deviceId: _device, updatedAt: _at, ...input } = card;
+    return this.saveCard(deviceId, {
+      ...input,
+      commands,
+      fields,
+      confidence: guess && card.confidence === "confirmed" ? "partial" : card.confidence,
+    });
+  }
+}
+
+/**
+ * The rules of a card's tables (ADR 0037): a verified finding names its evidence, and a card is confirmed only
+ * when it has commands and every one of them is verified.
+ */
+function checkFindings(
+  commands: readonly ProtocolCommand[],
+  fields: readonly ProtocolField[],
+  confidence: ProtocolCard["confidence"],
+): void {
+  const unproven = [
+    ...commands
+      .filter((c) => c.status === "verified" && !c.evidence?.length)
+      .map((c) => `command "${c.name}"`),
+    ...fields.filter((f) => f.status === "verified" && !f.evidence?.length).map((f) => `field "${f.name}"`),
+  ];
+  if (unproven.length > 0)
+    throw new RequestError(
+      `Verified needs evidence (the unit's answer on the bus, a camera photo, the owner's word): ${unproven.join(", ")}. Give its evidence, or keep it a guess.`,
+    );
+  if (confidence !== "confirmed") return;
+  if (commands.length === 0)
+    throw new RequestError(
+      "A card is confirmed only with its commands, each verified. Add them, or say partial.",
+    );
+  const guesses = commands.filter((c) => c.status !== "verified").map((c) => c.name);
+  if (guesses.length > 0)
+    throw new RequestError(
+      `A card is confirmed only when every command is verified; still guesses: ${guesses.join(", ")}. Say partial until then.`,
+    );
 }

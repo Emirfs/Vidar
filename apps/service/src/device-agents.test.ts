@@ -220,6 +220,53 @@ test("the notebook keeps revisions and cards are added and updated; removing the
     agents.saveCard("fa-1", { id: "nope", title: "x", confidence: "guess", examples: [] }),
   ).toThrow("No protocol card");
 
+  // A finding goes in at once as a guess; verified needs evidence; confirmed needs every command verified.
+  agents.saveFinding("fa-1", card.id, {
+    command: { name: "Power on", meaning: "Turns the unit on", frame: "52 AE C3", status: "guess" },
+  });
+  agents.saveFinding("fa-1", card.id, {
+    field: { byte: "2", name: "Temperature", values: "0xC3=24", unit: "°C", status: "guess" },
+  });
+  expect(agents.cards("fa-1")[0]).toMatchObject({
+    examples: ["52 AE C3", "52 AE C4"],
+    commands: [{ name: "Power on", status: "guess" }],
+    fields: [{ name: "Temperature" }],
+  });
+  expect(() =>
+    agents.saveFinding("fa-1", card.id, {
+      command: { name: "Power on", meaning: "Turns the unit on", status: "verified" },
+    }),
+  ).toThrow("Verified needs evidence");
+  expect(() =>
+    agents.saveCard("fa-1", { id: card.id, title: "RF remote", confidence: "confirmed", examples: [] }),
+  ).toThrow("still guesses: Power on");
+  agents.saveFinding("fa-1", card.id, {
+    command: {
+      name: "power on",
+      meaning: "Turns the unit on",
+      status: "verified",
+      evidence: [{ kind: "camera", detail: "camera/2026-12-03-1402.jpg shows it on" }],
+    },
+  });
+  // The same name replaces it, and the save that leaves the tables out keeps them.
+  const confirmed = agents.saveCard("fa-1", {
+    id: card.id,
+    title: "RF remote",
+    confidence: "confirmed",
+    examples: ["52 AE C3"],
+  });
+  expect(confirmed.commands).toHaveLength(1);
+  expect(confirmed.fields).toHaveLength(1);
+  expect(confirmed.confidence).toBe("confirmed");
+  // A new guess makes a confirmed card partial again.
+  const partial = agents.saveFinding("fa-1", card.id, {
+    command: { name: "Power off", meaning: "Turns the unit off", status: "guess" },
+  });
+  expect(partial.confidence).toBe("partial");
+  expect(() => agents.saveCard("fa-1", { title: "Bus", confidence: "confirmed", examples: [] })).toThrow(
+    "confirmed only with its commands",
+  );
+
   agents.forget("fa-1");
   expect(db.listProtocolCards("fa-1")).toEqual([]);
   expect(db.getDeviceNotes("fa-1")).toBeUndefined();

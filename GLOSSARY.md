@@ -503,7 +503,7 @@ One living Markdown document per device that its agent keeps (`device_notes`), w
 _Avoid_: device notes file, log
 
 **Protocol card**:
-One protocol a device agent worked out (an air conditioner's RF frames, a bus), with its layout, checksum, captured frames and confidence (guess, partial, confirmed).
+One protocol a device agent worked out (an air conditioner's RF frames, a bus), with its layout, checksum, captured frames, a **command table** (what each command does, an example frame) and a **field table** (each byte's meaning), and confidence (guess, partial, confirmed). Each command and field is a **finding**: written at once as a guess, verified only with evidence (ADR 0037). Written to the device's protocols/ as Markdown, Excel and JSON.
 _Avoid_: protocol note, decoder
 
 **Agents canvas**:
