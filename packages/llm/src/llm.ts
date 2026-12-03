@@ -25,6 +25,7 @@ import type {
   ProviderInfo,
   SecretStore,
 } from "./types.ts";
+import { BURST_WAIT_MS } from "./wire/http.ts";
 
 export interface LlmDeps {
   meta: AccountMetaStore;
@@ -49,6 +50,46 @@ interface Attempt {
    * event, so account state is recorded before `result()` resolves.
    */
   held: AssistantMessageEvent[];
+}
+
+/**
+ * Calls one subscription login takes at once before rotation prefers another usable account. Several bots
+ * calling on one login together draw short-term 429s even while its plan windows have room.
+ */
+export const PARALLEL_PER_ACCOUNT = 3;
+
+/** A plan report younger than this still says whether the account's windows have room. */
+const FRESH_QUOTA_MS = 15 * 60_000;
+
+/**
+ * The account's latest plan report, fresh and with every window below 100 %: a limit it hits now is a
+ * short-term request limit, not a spent plan.
+ */
+export function planHasRoom(account: Account, now: number): boolean {
+  const quota = account.quota;
+  if (!quota || quota.windows.length === 0 || now - Date.parse(quota.observedAt) > FRESH_QUOTA_MS)
+    return false;
+  return quota.windows.every((w) => w.usedPercent < 100);
+}
+
+/**
+ * A limit failure whose account still has room in its plan, and which the provider did not call a spent plan,
+ * locks the account only for a burst wait and says so.
+ */
+export function shortTermLimit(
+  failure: AccountFailure,
+  account: Account,
+  text: string,
+  now: number,
+): AccountFailure {
+  if (failure.kind !== "limit" || /plan limit reached/i.test(text) || !planHasRoom(account, now))
+    return failure;
+  if (!/(?<![a-z0-9])429(?![a-z0-9])|rate.?limit|too many requests/i.test(text)) return failure;
+  return {
+    kind: "limit",
+    reason: "hit a short-term request limit (its plan still has room)",
+    retryAfterMs: Math.min(failure.retryAfterMs, BURST_WAIT_MS),
+  };
 }
 
 function isLimited(account: Account, now: number): boolean {
@@ -109,6 +150,8 @@ export function createLlm(deps: LlmDeps): Llm {
   const locals = new Map<string, Provider>();
   const loginRevision = new Map<string, number>();
   const spreadNext = new Map<string, number>();
+  /** Calls each account is serving right now. */
+  const inFlight = new Map<string, number>();
   liftContradictedLocks(meta, Date.now());
 
   const accounts = () =>
@@ -317,6 +360,10 @@ export function createLlm(deps: LlmDeps): Llm {
     }
 
     let candidates = rotationOrder(provider, Date.now()).filter((a) => !request.skipAccounts?.has(a.id));
+    // A login already serving its share of calls goes after the others: the plan is spread before one login
+    // draws short-term 429s. The order among the idle and among the busy stays the rotation's.
+    const busy = (a: Account) => (inFlight.get(a.id) ?? 0) >= PARALLEL_PER_ACCOUNT;
+    candidates = [...candidates.filter((a) => !busy(a)), ...candidates.filter(busy)];
     if (accountId !== undefined) {
       const pinned = find(accountId);
       if (!pinned || pinned.provider !== provider) {
@@ -356,9 +403,21 @@ export function createLlm(deps: LlmDeps): Llm {
       const next = candidates[i + 1];
       // Set before streaming: forwarding the final event resolves `result()`, and `account()` must be known by then.
       setUsed(account);
-      const result = await attempt(account, modelId, request, out, next !== undefined || canFallBack);
+      inFlight.set(account.id, (inFlight.get(account.id) ?? 0) + 1);
+      let result: Attempt;
+      try {
+        result = await attempt(account, modelId, request, out, next !== undefined || canFallBack);
+      } finally {
+        const left = (inFlight.get(account.id) ?? 1) - 1;
+        if (left > 0) inFlight.set(account.id, left);
+        else inFlight.delete(account.id);
+      }
       const now = Date.now();
-      const failure = classifyFailure(result.message, now);
+      const classified = classifyFailure(result.message, now);
+      // The attempt recorded the account's plan report from the response, the refusal's included.
+      const failure = classified
+        ? shortTermLimit(classified, find(account.id) ?? account, result.message.errorMessage ?? "", now)
+        : undefined;
       const updated = failure ? recordFailure(account, failure, now) : account;
       if (!failure && result.message.stopReason !== "error" && account.limitedUntil) {
         meta.upsert({ ...account, limitedUntil: undefined });

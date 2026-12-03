@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { OAuthCredential } from "./credentials.ts";
 import { classifyFailure, DEFAULT_LIMIT_MS, OVERLOAD_LIMIT_MS } from "./failures.ts";
-import { createLlm } from "./llm.ts";
+import { createLlm, PARALLEL_PER_ACCOUNT, shortTermLimit } from "./llm.ts";
 import type { OAuthFlow } from "./logins/oauth.ts";
 import type { AssistantMessage, Context } from "./messages.ts";
+import type { Provider } from "./providers.ts";
 import { memorySecretStore } from "./secrets.ts";
 import { type ScriptedReply, scriptedAnswer, scriptedProvider, textBlock } from "./testing.ts";
 import type { Account, AccountMetaStore, Llm, LoginInteraction, RotationMode } from "./types.ts";
+import { BURST_WAIT_MS } from "./wire/http.ts";
 
 const MODEL = "faux/faux-1";
 const RATE_LIMIT =
@@ -611,5 +613,63 @@ describe("locks kept across a restart", () => {
     expect(until("room")).toBeUndefined();
     expect(until("spent")).toBeDefined();
     expect(until("unknown")).toBeDefined();
+  });
+});
+
+describe("several bots on one login", () => {
+  test("a login serving its share of calls lets the next call go to another account", async () => {
+    const { faux, meta, secrets } = setup();
+    const { promise: gate, resolve: open } = Promise.withResolvers<void>();
+    // Calls wait at the gate, so they are all in flight at once.
+    const slow: Provider = {
+      ...faux,
+      models: faux.models,
+      async *stream(call) {
+        await gate;
+        yield* faux.stream(call);
+      },
+    };
+    const llm = createLlm({ meta, secrets, providers: [slow] });
+    const a = await llm.addApiKey({ provider: "faux", label: "A", key: "key-a" });
+    const b = await llm.addApiKey({ provider: "faux", label: "B", key: "key-b" });
+    faux.setReplies(Array.from({ length: PARALLEL_PER_ACCOUNT + 1 }, answerWithKey));
+    const calls = Array.from({ length: PARALLEL_PER_ACCOUNT + 1 }, () => run(llm));
+    open();
+    const served = (await Promise.all(calls)).map((c) => c.account?.id);
+    expect(served.filter((id) => id === a.id)).toHaveLength(PARALLEL_PER_ACCOUNT);
+    expect(served.filter((id) => id === b.id)).toHaveLength(1);
+    // Once they are done, failover goes back to the first account.
+    faux.setReplies([answerWithKey()]);
+    expect((await run(llm)).account?.id).toBe(a.id);
+  });
+
+  test("a 429 while the plan has room locks the account for a burst wait, not 15 minutes", () => {
+    const now = Date.now();
+    const withQuota = (used: number, observedAt = new Date(now).toISOString()): Account => ({
+      id: "a",
+      provider: "faux",
+      label: "A",
+      kind: "oauth",
+      order: 0,
+      createdAt: new Date(now).toISOString(),
+      quota: {
+        observedAt,
+        windows: [
+          { minutes: 300, usedPercent: used },
+          { minutes: 10080, usedPercent: 30 },
+        ],
+      },
+    });
+    const failure = { kind: "limit" as const, reason: "hit its usage limit", retryAfterMs: DEFAULT_LIMIT_MS };
+    const short = shortTermLimit(failure, withQuota(40), RATE_LIMIT, now);
+    expect(short).toMatchObject({ kind: "limit", retryAfterMs: BURST_WAIT_MS });
+    if (short.kind === "limit") expect(short.reason).toContain("short-term");
+    // A spent plan, a stale report and the provider's own "plan limit reached" keep the long lock.
+    expect(shortTermLimit(failure, withQuota(100), RATE_LIMIT, now)).toBe(failure);
+    const stale = new Date(now - 3600_000).toISOString();
+    expect(shortTermLimit(failure, withQuota(40, stale), RATE_LIMIT, now)).toBe(failure);
+    expect(shortTermLimit(failure, withQuota(40), `${RATE_LIMIT} [plan limit reached: five_hour]`, now)).toBe(
+      failure,
+    );
   });
 });

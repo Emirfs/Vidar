@@ -17,3 +17,9 @@ A lock is stored with the account, so it survives a restart. When the service st
 The chosen account's, when the chat has one. Under Automatic it is the account that answered the chat's latest call: Vidar's engine names it in its `model` event (`accountId`), the service keeps it as `ChatSummary.answeredBy`, and the usage row reads that account's windows. Before, Automatic showed whichever account of the provider reported last, so a bot working on the other login moved the numbers of every chat. The bots' pacing (`quotaOf` in `server.ts`) reads the same account.
 
 A new chat that takes "the latest chat's model" (a device's chat, a device's bot, a gateway's first chat, a drafted Jira comment) takes only the model. The account chosen in one chat stays with that chat; the others use the provider's rotation, so one pick no longer pins every bot to the same login.
+
+## Why bots no longer crowd one login
+
+Under failover every call goes to the first usable account. When several bots call at once, that login draws short-term 429s although its plan has room. `serve` in `llm.ts` now counts the calls each account is serving: a login already serving `PARALLEL_PER_ACCOUNT` (3) goes after the provider's idle accounts, so the extra call takes the next one, and failover goes back to the first account once it is free. A chosen (pinned) account still goes first.
+
+A 429 that came without a wait or plan header used to lock the account for 15 minutes as "hit its usage limit". `shortTermLimit` looks at the account's plan report from the same response (or one under 15 minutes old): when every window is below 100 % and the provider did not say "plan limit reached", the lock is the 30-second burst wait and the chat's note says "hit a short-term request limit (its plan still has room)".
