@@ -1,6 +1,6 @@
 /**
  * ESP devices (ADR 0017): boards anywhere on the internet that reach Vidar through public MQTT brokers,
- * the same field-device boards Hermes talks to. Each row shows whether the board is live, what it said about
+ * the same ESP32 field devices Hermes talks to. Each row shows whether the board is live, what it said about
  * itself in its last `online` event and its Telegram topic; actions add, import, generate, rename and remove
  * devices and open a device's own chat. "Details" opens everything else about a board under its row
  * (`DeviceDetail.tsx`): status, commands, the OLED, Wi-Fi, camera, arm and firmware. Keys go to the service
@@ -24,9 +24,9 @@ const KEY_HEX = /^[0-9a-fA-F]{64}$/;
 const LIVENESS = new Set(["online", "offline", "heartbeat"]);
 const EVENTS_SHOWN = 8;
 const BOARD_NAMES: Record<string, string> = {
-  lg: msg("LG wired"),
-  mhi: msg("MHI VRF"),
-  toshiba: msg("Toshiba VRF"),
+  lg: msg("Wired bus adapter"),
+  mhi: msg("VRF bus adapter A"),
+  toshiba: msg("VRF bus adapter B"),
   rf: msg("RF board"),
   arm: msg("arm and camera"),
 };
@@ -183,7 +183,7 @@ function ImportForm({ onDone }: { onDone: () => void }) {
       }}
     >
       <label className="field">
-        <span className="field-label">{t("Path of a field-device devices.json on this computer")}</span>
+        <span className="field-label">{t("Path of a devices.json on this computer")}</span>
         <input
           value={path}
           placeholder="~/devices/devices.json"
@@ -632,7 +632,7 @@ export function DevicesPage() {
               <strong>{t("No device yet.")}</strong>
               <span className="muted">
                 {t(
-                  "An ESP device is a small board (an ESP32, like a field-device) at a site anywhere. It connects out to a public MQTT broker over the internet, and every message to and from it is encrypted with its own key, so no port or tunnel is needed. These are the same boards Hermes talks to; they need no new firmware. Add one with its id and key, or import the devices.json you already have.",
+                  "An ESP device is a small board (an ESP32) at a site anywhere. It connects out to a public MQTT broker over the internet, and every message to and from it is encrypted with its own key, so no port or tunnel is needed. These are the same boards Hermes talks to; they need no new firmware. Add one with its id and key, or import the devices.json you already have.",
                 )}
               </span>
               <div className="row-actions esp-empty-actions">

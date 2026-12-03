@@ -1,9 +1,9 @@
 /** Turkish for the devices area of the app and the Git client; see `../tr.ts`. */
 export const DEVICES: Readonly<Record<string, string>> = {
   // DevicesPage
-  "LG wired": "LG kablolu",
-  "MHI VRF": "MHI VRF",
-  "Toshiba VRF": "Toshiba VRF",
+  "Wired bus adapter": "Kablolu veri yolu adaptörü",
+  "VRF bus adapter A": "VRF veri yolu adaptörü A",
+  "VRF bus adapter B": "VRF veri yolu adaptörü B",
   "RF board": "RF kartı",
   "arm and camera": "kol ve kamera",
   "A computer was plugged into its USB port": "USB portuna bir bilgisayar takıldı",
@@ -18,8 +18,7 @@ export const DEVICES: Readonly<Record<string, string>> = {
     "Kartın hazırlandığı anahtar. Bu bilgisayarın kimlik bilgisi deposuna gider ve bir daha gösterilmez.",
   "Adding…": "Ekleniyor…",
   "Add device": "Cihaz ekle",
-  "Path of a field-device devices.json on this computer":
-    "Bu bilgisayardaki bir field-device devices.json dosyasının yolu",
+  "Path of a devices.json on this computer": "Bu bilgisayardaki bir devices.json dosyasının yolu",
   "Files are imported only from the app on the computer Vidar runs on.":
     "Dosyalar yalnızca Vidar'ın çalıştığı bilgisayardaki uygulamadan içe aktarılır.",
   "Every device in it is added or updated; its keys go straight to the credential store.":
@@ -143,8 +142,8 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Add devices": "Cihaz ekle",
   "No devices": "Cihaz yok",
   "No device yet.": "Henüz cihaz yok.",
-  "An ESP device is a small board (an ESP32, like a field-device) at a site anywhere. It connects out to a public MQTT broker over the internet, and every message to and from it is encrypted with its own key, so no port or tunnel is needed. These are the same boards Hermes talks to; they need no new firmware. Add one with its id and key, or import the devices.json you already have.":
-    "ESP cihazı, herhangi bir noktadaki küçük bir karttır (field-device gibi bir ESP32). İnternet üzerinden herkese açık bir MQTT aracısına kendisi bağlanır ve ona giden ve ondan gelen her ileti kendi anahtarıyla şifrelenir; bu yüzden port veya tünel gerekmez. Hermes'in konuştuğu kartların aynısıdır, yeni yazılım gerektirmez. Kimliği ve anahtarıyla bir tane ekleyin ya da elinizdeki devices.json dosyasını içe aktarın.",
+  "An ESP device is a small board (an ESP32) at a site anywhere. It connects out to a public MQTT broker over the internet, and every message to and from it is encrypted with its own key, so no port or tunnel is needed. These are the same boards Hermes talks to; they need no new firmware. Add one with its id and key, or import the devices.json you already have.":
+    "ESP cihazı, herhangi bir noktadaki küçük bir karttır (bir ESP32). İnternet üzerinden herkese açık bir MQTT aracısına kendisi bağlanır ve ona giden ve ondan gelen her ileti kendi anahtarıyla şifrelenir; bu yüzden port veya tünel gerekmez. Hermes'in konuştuğu kartların aynısıdır, yeni yazılım gerektirmez. Kimliği ve anahtarıyla bir tane ekleyin ya da elinizdeki devices.json dosyasını içe aktarın.",
   "Add a device": "Cihaz ekle",
   "Android phone": "Android telefon",
   "Android emulator": "Android emülatör",

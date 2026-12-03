@@ -86,7 +86,7 @@ export function DeviceIdentityForm({ device }: { device: DeviceSummary }) {
         <span className="field-label">{t("Drives")}</span>
         <input
           value={form.system}
-          placeholder={t("e.g. MHI VRF outdoor unit 2")}
+          placeholder={t("e.g. rooftop unit 2")}
           onChange={(e) => setForm({ ...form, system: e.target.value })}
         />
       </label>

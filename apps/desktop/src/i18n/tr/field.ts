@@ -39,7 +39,7 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Add site": "Nokta ekle",
   "Remove site": "Noktayı kaldır",
   "No site": "Nokta yok",
-  "e.g. MHI VRF outdoor unit 2": "örn. MHI VRF dış ünite 2",
+  "e.g. rooftop unit 2": "örn. çatı ünitesi 2",
   "Add a site": "Nokta ekle",
   "No devices yet: add them on the Devices page.": "Henüz cihaz yok: Cihazlar sayfasından ekleyin.",
   Drives: "Sürdüğü",

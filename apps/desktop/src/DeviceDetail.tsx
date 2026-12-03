@@ -31,9 +31,9 @@ import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
 const BOARD_TITLES: Record<BoardKind, string> = {
-  lg: msg("LG wired"),
-  mhi: msg("MHI VRF"),
-  toshiba: msg("Toshiba VRF"),
+  lg: msg("Wired bus adapter"),
+  mhi: msg("VRF bus adapter A"),
+  toshiba: msg("VRF bus adapter B"),
   rf: msg("RF (Si4463)"),
   arm: msg("Arm and camera"),
 };
