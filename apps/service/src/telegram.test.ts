@@ -399,3 +399,49 @@ test("/ack takes up a critical incident from the phone", async () => {
   await telegram.waitFor(sentTo(owner.id, (t) => t.startsWith("No open incident nope")));
   client.close();
 });
+
+test("a goal its bot proved reaches Telegram with Approve and Send back, and Approve closes it", async () => {
+  const client = await paired();
+  const botId = (
+    await client.request({
+      type: "bot_create",
+      bot: {
+        name: "Decoder",
+        handle: "decoder",
+        role: "custom",
+        job: "Decode protocols.",
+        instructions: "",
+        model: "fake/echo-1",
+      },
+    })
+  ).createdId as string;
+  model.script.push(
+    scriptedAnswer(
+      toolCallBlock(
+        "bot_goal",
+        { op: "done", summary: "Decoded.", proof: [{ criterion: 1, evidence: "protocols/bus.json" }] },
+        { id: "g1" },
+      ),
+    ),
+    scriptedAnswer("Reported."),
+  );
+  await client.request({
+    type: "bot_set",
+    botId,
+    goal: "Decode the bus",
+    criteria: ["Every command is in the card"],
+  });
+  const card = await telegram.waitFor(() =>
+    telegram.sentTo(owner.id).find((m) => m.text.startsWith("Decoder says its goal is done")),
+  );
+  expect(card.text).toContain("1. Every command is in the card\n   Proof: protocols/bus.json");
+  expect(card.keyboard[0]?.map((b) => b.text)).toEqual(["Approve", "Send back"]);
+  await client.next("state", (s) => s.state.bots.find((b) => b.id === botId)?.goalState === "review");
+
+  telegram.press(owner, card.messageId, card.keyboard[0]?.[0]?.callback_data ?? "");
+  await client.next("state", (s) => s.state.bots.find((b) => b.id === botId)?.goalState === "done");
+  expect((await telegram.waitFor(() => telegram.answered[0])).text).toBe("Approved");
+  await telegram.waitFor(() => (card.text.endsWith("Approved.") ? true : undefined));
+  expect(card.keyboard).toEqual([]);
+  client.close();
+});

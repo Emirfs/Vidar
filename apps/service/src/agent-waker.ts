@@ -4,7 +4,9 @@
  * reach it as one message once its turn ends, so turns never pile up. Turns run in YOLO: the agent's job is
  * its own to do. An agent with a goal goes on turn after turn until it says the goal is done (or asks to
  * wait). When the plan's 5-hour window passes 80 %, the "slow" triggers (goal steps, periodic checks) wait
- * for the window's reset; the others still wake it.
+ * for the window's reset; the others still wake it. A goal that cannot go on is stuck (ADR 0037): a failed
+ * turn is tried again after 1, 5 and 15 minutes, and 10 goal steps in a row with no progress stop it; either
+ * way the owner is asked.
  */
 import type { AccountView, RunEvent, RunStatus, WakeTrigger } from "@vidar/protocol";
 
@@ -16,6 +18,10 @@ export const GOAL_STEP_MS = 2_000;
 export const SLOW_AT_PERCENT = 80;
 /** How long to wait when the window's reset time is unknown. */
 const SLOW_RETRY_MS = 15 * 60_000;
+/** After a failed turn, the goal's next step waits this long; one more failure after the last is stuck. */
+export const GOAL_RETRY_MS = [60_000, 5 * 60_000, 15 * 60_000];
+/** Goal steps in a row with no progress after which the goal is stuck. */
+export const STALL_STEPS = 10;
 
 /** What the waker needs to know about one agent right now. */
 export interface WakeTarget {
@@ -53,12 +59,21 @@ export interface AgentWakerDeps {
    */
   prepare?(id: string, chatId: string): string | undefined;
   /** What a wake message ends with: its goal reminder. */
-  goalReminder?(goal: string): string;
+  goalReminder?(goal: string, id: string): string;
+  /**
+   * What the agent has made so far (its plan, its memory, its files), as a fingerprint compared before each
+   * goal step: the same one STALL_STEPS steps in a row is no progress. Undefined: never stalls.
+   */
+  progress?(id: string): string | undefined;
+  /** Its goal cannot go on (turns keep failing, no progress): the owner decides. */
+  stuck?(id: string, reason: string): void;
   /** The text of a goal step. */
   goalStep?: string;
   changed(): void;
   now?: () => number;
   goalStepMs?: number;
+  /** The pauses after failed turns (`GOAL_RETRY_MS`); tests shorten them. */
+  goalRetryMs?: readonly number[];
 }
 
 /** What one agent does in its turn right now. */
@@ -86,6 +101,10 @@ export class AgentWaker {
   /** The agent asked to wait: no goal step before this time. */
   readonly #goalWait = new Map<string, number>();
   readonly #last = new Map<string, { at: string; trigger: WakeTrigger }>();
+  /** Failed turns in a row while a goal is in progress. */
+  readonly #failures = new Map<string, number>();
+  /** The progress fingerprint at the last goal step, and how many steps since it last changed. */
+  readonly #progress = new Map<string, { print: string; still: number }>();
   readonly #now: () => number;
   readonly #goalStepMs: number;
 
@@ -105,7 +124,15 @@ export class AgentWaker {
   forget(id: string): void {
     clearInterval(this.#intervals.get(id));
     clearTimeout(this.#goalTimers.get(id));
-    for (const map of [this.#pending, this.#activity, this.#slowed, this.#last, this.#goalWait])
+    for (const map of [
+      this.#pending,
+      this.#activity,
+      this.#slowed,
+      this.#last,
+      this.#goalWait,
+      this.#failures,
+      this.#progress,
+    ])
       map.delete(id);
     this.#intervals.delete(id);
     this.#goalTimers.delete(id);
@@ -176,7 +203,7 @@ export class AgentWaker {
     this.#delivering.add(id);
     this.#last.set(id, { at: new Date(this.#now()).toISOString(), trigger: pending.trigger });
     this.deps.chats.record(chatId, { kind: "wake", trigger: pending.trigger, text });
-    const reminder = target.goal ? (this.deps.goalReminder ?? DEFAULT_REMINDER)(target.goal) : "";
+    const reminder = target.goal ? (this.deps.goalReminder ?? DEFAULT_REMINDER)(target.goal, id) : "";
     let brief: string | undefined;
     try {
       brief = this.deps.prepare?.(id, chatId);
@@ -210,8 +237,11 @@ export class AgentWaker {
     else {
       this.#delivering.delete(id);
       this.#activity.delete(id);
-      // A failed turn does not go on by itself: the next wake tries again.
-      if (status === "idle" || status === "done") this.resume(id);
+      if (status === "idle" || status === "done") {
+        this.#failures.delete(id);
+        this.resume(id);
+      } else if (status === "failed") this.#failed(id);
+      // A stopped or cut-off turn does not go on by itself: the next wake (or the service's start) does.
     }
     this.deps.changed();
   }
@@ -238,6 +268,7 @@ export class AgentWaker {
       setTimeout(() => {
         this.#goalTimers.delete(id);
         this.#goalWait.delete(id);
+        if (this.#stalled(id)) return;
         void this.wake(id, "goal", this.deps.goalStep ?? "Go on with your goal: take the next step.");
       }, delay),
     );
@@ -250,10 +281,46 @@ export class AgentWaker {
     this.deps.changed();
   }
 
-  /** The goal ended or changed: no step is due and no wait holds. */
+  /** The goal ended or changed: no step is due and no wait holds, and failures and stalls start over. */
   clearGoal(id: string): void {
     clearTimeout(this.#goalTimers.get(id));
     this.#goalWait.delete(id);
+    this.#failures.delete(id);
+    this.#progress.delete(id);
+  }
+
+  /** A turn failed: with a goal in progress its next step comes after a pause, until the retries run out. */
+  #failed(id: string): void {
+    const target = this.deps.target(id);
+    if (!target?.goal || !target.enabled || target.paused) return;
+    const failures = (this.#failures.get(id) ?? 0) + 1;
+    this.#failures.set(id, failures);
+    const pause = (this.deps.goalRetryMs ?? GOAL_RETRY_MS)[failures - 1];
+    if (pause !== undefined) {
+      this.scheduleGoal(id, pause);
+      return;
+    }
+    this.clearGoal(id);
+    this.deps.stuck?.(
+      id,
+      `Its turns failed ${failures} times in a row; each failure was tried again after a pause.`,
+    );
+  }
+
+  /** Before a goal step: true (and the goal is stuck) when the agent made no progress for STALL_STEPS steps. */
+  #stalled(id: string): boolean {
+    const print = this.deps.progress?.(id);
+    if (print === undefined) return false;
+    const last = this.#progress.get(id);
+    const still = last?.print === print ? last.still + 1 : 0;
+    this.#progress.set(id, { print, still });
+    if (still < STALL_STEPS) return false;
+    this.clearGoal(id);
+    this.deps.stuck?.(
+      id,
+      `No progress in ${STALL_STEPS} goal steps: its plan, memory, notebook and files stayed the same.`,
+    );
+    return true;
   }
 
   /** Stops the goal timer (an agent turned off or paused); the goal itself stays. */

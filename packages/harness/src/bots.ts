@@ -3,6 +3,7 @@
  * saves from finished work, and its goal. A bot is a chat the service wakes; these tools are what make it
  * work like a person holding a job instead of answering one message at a time.
  */
+import { GOAL_PROOF_SCHEMA, type GoalProofInput, goalProofArg } from "./goal-proof.ts";
 import { ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg } from "./tools.ts";
 
@@ -34,7 +35,8 @@ export interface BotAccess {
   /** Counts one use of a recipe and whether it worked. */
   skillUsed(name: string, worked: boolean): void;
   /** The goal is done (or cannot be done); false when there was none. */
-  finishGoal(summary: string): boolean;
+  /** Every criterion needs proof; throws with what is still open. Resolves with what the bot is told. */
+  finishGoal(summary: string, proof: GoalProofInput[]): string;
   /** Nothing to do for now: the next goal step waits `minutes`; false when there is no goal. */
   waitGoal(minutes: number): boolean;
 }
@@ -200,13 +202,14 @@ export function botTools(access: BotAccess): HarnessTool[] {
     definition: {
       name: "bot_goal",
       description:
-        "Your goal, when you have one. op done {summary}: it is finished (or cannot be done); until then you are woken again after each turn. " +
+        "Your goal, when you have one. op done {summary, proof}: every criterion is met, with proof for each; the owner reviews your report (a test run closes by itself). Until then you are woken again after each turn. When it cannot be done, keep it open and tell the owner why. " +
         "op wait {minutes, reason}: nothing to do for now (waiting for someone or something); the next goal step comes after that many minutes, or sooner when something wakes you.",
       parameters: {
         type: "object",
         properties: {
           op: { type: "string", enum: ["done", "wait"], description: "done (default) or wait." },
-          summary: { type: "string", description: "done: what you did and what is left." },
+          summary: { type: "string", description: "done: what you did and found, and what is left." },
+          proof: GOAL_PROOF_SCHEMA,
           minutes: { type: "integer", description: "wait: how long until the next goal step." },
           reason: { type: "string", description: "wait: what you wait for." },
         },
@@ -231,12 +234,16 @@ export function botTools(access: BotAccess): HarnessTool[] {
       }
       if (op !== "done") throw new ToolError("op is done or wait.");
       const summary = stringArg(args, "summary").trim();
+      const proof = goalProofArg(args);
       return {
         summary: "Goal done",
-        run: async () =>
-          access.finishGoal(summary)
-            ? { ok: true, output: "The goal is marked done." }
-            : { ok: false, output: "You have no goal in progress." },
+        run: async () => {
+          try {
+            return { ok: true, output: access.finishGoal(summary, proof) };
+          } catch (error) {
+            return { ok: false, output: error instanceof Error ? error.message : String(error) };
+          }
+        },
       };
     },
   };

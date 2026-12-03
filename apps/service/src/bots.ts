@@ -10,7 +10,15 @@
  * board is offline, and it goes when the device goes. It is a bot like the others in every other way: a lead
  * (the field technician), cards, lessons, recipes, incidents handed to it.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { type BotAccess, type BotCard, frontMatter } from "@vidar/harness";
 import {
@@ -23,6 +31,8 @@ import {
   type BotSkill,
   type BotState,
   type BotView,
+  type GoalProof,
+  GoalTemplate,
   type Incident,
   OWNER_USER_ID,
   type RunEvent,
@@ -125,6 +135,8 @@ export interface BotDeps {
   changed(): void;
   now?: () => number;
   goalStepMs?: number;
+  /** The pauses after failed goal turns; tests shorten them. */
+  goalRetryMs?: readonly number[];
   /** How long board events gather before they wake a device bot (`EVENT_GATHER_MS`). */
   eventGatherMs?: number;
 }
@@ -170,13 +182,15 @@ export class BotManager {
       quotaOf: deps.quotaOf,
       title: (trigger) => TRIGGER_TITLE[trigger] ?? trigger,
       slow: SLOW_TRIGGERS,
-      goalReminder: (goal) =>
-        `\n\nYour goal, until it is done: ${goal}\nWhen it is done (or cannot be done), call bot_goal with a summary; until then you go on after each turn.`,
+      goalReminder: (goal, id) => goalReminder(goal, this.#rows.get(id)?.bot.goalCriteria),
+      progress: (id) => this.#progressOf(id),
+      stuck: (id, reason) => this.#stuck(id, reason),
       // A device bot starts most wakes from its home folder instead of its long conversation (ADR 0035).
       ...(deps.prepareWake ? { prepare: deps.prepareWake } : {}),
       changed: deps.changed,
       ...(deps.now ? { now: deps.now } : {}),
       ...(deps.goalStepMs !== undefined ? { goalStepMs: deps.goalStepMs } : {}),
+      ...(deps.goalRetryMs ? { goalRetryMs: deps.goalRetryMs } : {}),
     });
   }
 
@@ -526,6 +540,8 @@ export class BotManager {
     mailAccounts?: string[];
     github?: BotGithub | null;
     goal?: string | null;
+    criteria?: string[];
+    test?: boolean;
   }): void {
     const row = this.#require(params.botId);
     const bot: Bot = { ...row.bot };
@@ -562,15 +578,18 @@ export class BotManager {
         wakes: [...new Set(params.github.wakes)],
         post: params.github.post,
       };
-    const newGoal = typeof params.goal === "string" && params.goal !== bot.goal;
+    // A goal that is not in progress starts again when given, even with the same words (a test run again).
+    const newGoal =
+      typeof params.goal === "string" && (params.goal !== bot.goal || bot.goalState !== "active");
     if (params.goal === null) {
-      delete bot.goal;
-      delete bot.goalState;
-      delete bot.goalSummary;
+      clearGoalFields(bot);
+      this.#waker.clearGoal(bot.id);
     } else if (typeof params.goal === "string") {
+      clearGoalFields(bot);
       bot.goal = params.goal;
       bot.goalState = "active";
-      delete bot.goalSummary;
+      if (params.criteria?.length) bot.goalCriteria = params.criteria;
+      if (params.test) bot.goalTest = true;
       this.#waker.clearGoal(bot.id);
       // Giving a goal is asking the bot to work: it turns on.
       if (params.enabled === undefined) bot.enabled = true;
@@ -842,15 +861,66 @@ export class BotManager {
     this.deps.changed();
   }
 
-  // Goal.
+  // Goal (ADR 0037).
 
-  finishGoal(botId: string, summary: string): boolean {
+  /**
+   * The bot says its goal is done: every criterion needs its proof, or it is refused with what is still
+   * open. A report goes to the bot's `reports/` and to the owner; the goal waits for the owner's review, or
+   * is done at once when it is a test run. Returns what the bot is told.
+   */
+  finishGoal(
+    botId: string,
+    summary: string,
+    proof: readonly { criterion: number; evidence: string }[],
+  ): string {
     const row = this.#rows.get(botId);
-    if (row?.bot.goalState !== "active") return false;
+    if (row?.bot.goalState !== "active" || !row.bot.goal)
+      throw new RequestError("You have no goal in progress.");
+    const criteria = criteriaOf(row.bot);
+    const proven: GoalProof[] = [];
+    const open: string[] = [];
+    for (const [index, criterion] of criteria.entries()) {
+      const evidence = proof
+        .filter((p) => p.criterion === index + 1)
+        .map((p) => p.evidence.trim())
+        .filter(Boolean)
+        .join("; ");
+      if (evidence) proven.push({ criterion, evidence });
+      else open.push(`${index + 1}. ${criterion}`);
+    }
+    if (open.length > 0)
+      throw new RequestError(
+        `Not done: no proof for ${open.join(" · ")}. Reach and prove each one (a bus frame, a photo, a file, a tool result, the owner's words), then call done again with proof for every criterion.`,
+      );
     this.#waker.clearGoal(botId);
-    row.bot = { ...row.bot, goalState: "done", goalSummary: summary };
+    const test = row.bot.goalTest === true;
+    const bot: Bot = {
+      ...row.bot,
+      goalState: test ? "done" : "review",
+      goalSummary: summary,
+      goalProof: proven,
+    };
+    delete bot.goalNote;
+    const report = this.#writeReport(bot);
+    if (report) bot.goalReport = report;
+    row.bot = bot;
     this.#save(row);
-    return true;
+    this.deps.inbox.add(
+      {
+        kind: "goal",
+        tone: test ? "ok" : "waiting",
+        title: test
+          ? `${bot.name} passed its test: ${excerptLine(bot.goal ?? "")}`
+          : `${bot.name} says its goal is done: ${excerptLine(bot.goal ?? "")}`,
+        detail: reportText(bot),
+        botId,
+        ...(row.chatId ? { chatId: row.chatId } : {}),
+      },
+      OWNER_USER_ID,
+    );
+    return test
+      ? "Every criterion is proven: the test passed and the goal is done. The report went to the owner."
+      : "Your report went to the owner, who approves the goal or sends it back. Stop working on it now; you are woken if it comes back.";
   }
 
   waitGoal(botId: string, minutes: number): boolean {
@@ -858,6 +928,132 @@ export class BotManager {
     if (row?.bot.goalState !== "active") return false;
     this.#waker.waitGoal(botId, minutes);
     return true;
+  }
+
+  /** `goal_review`: the owner approves a goal in review, or sends it (or a stuck one) back to the bot. */
+  reviewGoal(botId: string, decision: "approve" | "back", note?: string): void {
+    const row = this.#require(botId);
+    const bot: Bot = { ...row.bot };
+    if (decision === "approve") {
+      if (bot.goalState !== "review")
+        throw new RequestError(`${bot.name} has no goal waiting for your review.`);
+      bot.goalState = "done";
+      if (note) bot.goalNote = note;
+      row.bot = bot;
+      this.#save(row);
+      return;
+    }
+    if (bot.goalState !== "review" && bot.goalState !== "stuck")
+      throw new RequestError(`${bot.name} has no goal waiting for you.`);
+    const was = bot.goalState;
+    bot.goalState = "active";
+    for (const key of ["goalSummary", "goalProof", "goalReport", "goalNote"] as const) delete bot[key];
+    if (note) bot.goalNote = note;
+    row.bot = bot;
+    this.#save(row);
+    this.#waker.clearGoal(botId);
+    const said = note ? ` They wrote: ${note}` : "";
+    void this.#waker.wake(
+      botId,
+      "goal",
+      was === "review"
+        ? `The owner sent your goal back: it is not done yet.${said} Go on with it.`
+        : `The owner says go on with your goal.${said}`,
+      true,
+    );
+  }
+
+  // Goal templates: goals saved to run again as tests, kept in `ui_state`.
+
+  templates(): GoalTemplate[] {
+    const stored = this.deps.db.getUiValue(TEMPLATES_KEY);
+    const parsed = GoalTemplate.array().safeParse(stored ?? []);
+    return parsed.success ? parsed.data : [];
+  }
+
+  /** Adds a template (no id) or replaces the one with its id; returns its id. */
+  saveTemplate(template: Omit<GoalTemplate, "id"> & { id?: string }): string {
+    const list = this.templates();
+    if (template.id && !list.some((t) => t.id === template.id))
+      throw new RequestError("That goal template was removed.");
+    const id = template.id ?? crypto.randomUUID().slice(0, 8);
+    const next: GoalTemplate = { ...template, id };
+    this.deps.db.setUiValue(
+      TEMPLATES_KEY,
+      template.id ? list.map((t) => (t.id === id ? next : t)) : [...list, next],
+    );
+    this.deps.changed();
+    return id;
+  }
+
+  removeTemplate(templateId: string): void {
+    this.deps.db.setUiValue(
+      TEMPLATES_KEY,
+      this.templates().filter((t) => t.id !== templateId),
+    );
+    this.deps.changed();
+  }
+
+  /** The goal cannot go on (its turns keep failing, or no progress): it waits for the owner. */
+  #stuck(botId: string, reason: string): void {
+    const row = this.#rows.get(botId);
+    if (row?.bot.goalState !== "active") return;
+    row.bot = { ...row.bot, goalState: "stuck", goalNote: reason };
+    this.#save(row);
+    this.deps.inbox.add(
+      {
+        kind: "goal",
+        tone: "warning",
+        title: `${row.bot.name} is stuck on its goal: ${excerptLine(row.bot.goal ?? "")}`,
+        detail: `${reason}\n\nSay go on (with what to try) or change the goal.`,
+        botId,
+        ...(row.chatId ? { chatId: row.chatId } : {}),
+      },
+      OWNER_USER_ID,
+    );
+  }
+
+  /** What the bot has made so far: its plan, its memory and notebook, and the files of its folder's work. */
+  #progressOf(botId: string): string | undefined {
+    const row = this.#rows.get(botId);
+    if (!row) return undefined;
+    const parts: string[] = [];
+    if (row.chatId) {
+      const tail = this.deps.db.listChatMessagesTail(row.chatId, 200);
+      const plan = tail.findLast((m) => m.role === "event" && m.event?.kind === "todo");
+      parts.push(JSON.stringify(plan?.event ?? null));
+    }
+    const read = (file: string) => {
+      try {
+        return readFileSync(file, "utf8");
+      } catch {
+        return "";
+      }
+    };
+    const { workspace } = row.bot;
+    parts.push(read(join(workspace, "MEMORY.md")), read(join(workspace, "NOTES.md")));
+    // The bot's own work; journal/, events/ and serial/ are written by Vidar, so they do not count.
+    for (const folder of ["protocols", "reports", "camera", "firmware"]) {
+      try {
+        for (const name of readdirSync(join(workspace, folder)).sort())
+          parts.push(`${folder}/${name}:${statSync(join(workspace, folder, name)).mtimeMs}`);
+      } catch {}
+    }
+    return new Bun.CryptoHasher("sha256").update(parts.join("\n")).digest("hex");
+  }
+
+  /** The report of a goal its bot called done, in its folder's `reports/`; undefined when it could not be written. */
+  #writeReport(bot: Bot): string | undefined {
+    const stamp = new Date(this.#now()).toISOString().slice(0, 16).replace("T", "-").replace(":", "");
+    const file = join(bot.workspace, "reports", `goal-${stamp}.md`);
+    try {
+      mkdirSync(join(bot.workspace, "reports"), { recursive: true });
+      writeFileSync(file, `# Goal report: ${bot.name}\n\n${reportText(bot)}\n`, "utf8");
+      return file;
+    } catch (error) {
+      console.error(`The goal report of @${bot.handle} could not be written:`, error);
+      return undefined;
+    }
   }
 
   // What a bot's session gets.
@@ -874,7 +1070,7 @@ export class BotManager {
       },
       saveSkill: async (params) => this.saveSkill(botId, params),
       skillUsed: (name, worked) => this.skillUsed(botId, name, worked),
-      finishGoal: (summary) => this.finishGoal(botId, summary),
+      finishGoal: (summary, proof) => this.finishGoal(botId, summary, proof),
       waitGoal: (minutes) => this.waitGoal(botId, minutes),
     };
   }
@@ -1004,6 +1200,62 @@ export class BotManager {
     for (const bot of bots.filter((b) => !b.leadId || !this.#rows.has(b.leadId))) place(bot);
     return ordered.map((bot) => this.view(bot.id));
   }
+}
+
+/** Where the goal templates are kept in `ui_state`. */
+const TEMPLATES_KEY = "goal_templates";
+
+/** A goal's criteria: what the owner wrote, else the goal itself as the one criterion. */
+function criteriaOf(bot: Bot): string[] {
+  return bot.goalCriteria?.length ? bot.goalCriteria : [bot.goal ?? ""];
+}
+
+/** Forgets everything about the goal: its words, state, criteria and outcome. */
+function clearGoalFields(bot: Bot): void {
+  for (const key of [
+    "goal",
+    "goalState",
+    "goalCriteria",
+    "goalTest",
+    "goalSummary",
+    "goalProof",
+    "goalReport",
+    "goalNote",
+  ] as const)
+    delete bot[key];
+}
+
+/** What each wake with a goal ends with: the goal, its criteria, and how it ends. */
+function goalReminder(goal: string, criteria: readonly string[] | undefined): string {
+  const list = criteria?.length ? criteria : [goal];
+  return [
+    "",
+    "",
+    `Your goal, until it is done: ${goal}`,
+    "Done when (prove each one):",
+    ...list.map((criterion, index) => `${index + 1}. ${criterion}`),
+    "When every criterion is met, call bot_goal (or device_goal) op done with a summary and proof for each criterion (its number and what shows it: a bus frame, a photo in camera/, a file, a tool result, the owner's words). The owner reads your report and approves it or sends it back. Until then you go on after each turn; with nothing to do for now, use op wait.",
+  ].join("\n");
+}
+
+/** One line of at most 80 characters. */
+function excerptLine(text: string): string {
+  const line = text.replaceAll(/\s+/g, " ").trim();
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+}
+
+/** A goal's report: the goal, each criterion with its proof, and the bot's summary. */
+function reportText(bot: Bot): string {
+  return [
+    `Goal: ${bot.goal ?? ""}`,
+    ...(bot.goalTest ? ["(A test run: it closes itself once every criterion is proven.)"] : []),
+    "",
+    "Criteria and proof:",
+    ...(bot.goalProof ?? []).map((p, i) => `${i + 1}. ${p.criterion}\n   Proof: ${p.evidence}`),
+    "",
+    "Summary:",
+    bot.goalSummary ?? "",
+  ].join("\n");
 }
 
 /** A device bot's job: the device is its own; the fleet and its incidents are its lead's. */

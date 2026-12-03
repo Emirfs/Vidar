@@ -56,6 +56,8 @@ const ITEM_SWITCH: Record<InboxKind, keyof GatewayNotify | undefined> = {
   incident: "incidents",
   // A customer notice waits for the owner like an approval does.
   notice: "approvals",
+  // A goal waits for the owner like an approval does (ADR 0037).
+  goal: "approvals",
   report: "reports",
   approval: undefined,
 };
@@ -229,6 +231,8 @@ export interface GatewayBots {
   /** Wakes the bot with the owner's message; resolves with its chat. */
   phone(botId: string, text: string): Promise<string>;
   learn(botId: string, text: string): void;
+  /** The owner's word on a goal in review or stuck (ADR 0037). */
+  reviewGoal?(botId: string, decision: "approve" | "back", note?: string): void;
 }
 
 export interface GatewayOptions {
@@ -257,10 +261,13 @@ export interface Picked {
   expired(): Promise<void>;
 }
 
-/** An approval or question sent with choices, waiting for an answer. */
+/**
+ * An approval or question sent with choices, waiting for an answer; or a bot's goal waiting for the owner's
+ * review (ADR 0037), whose target is the bot.
+ */
 interface Prompt {
-  target: { kind: "run" | "chat"; id: string };
-  kind: "approval" | "question";
+  target: { kind: "run" | "chat" | "goal"; id: string };
+  kind: "approval" | "question" | "goal";
   itemId: string;
   options: string[];
   text: string;
@@ -476,6 +483,10 @@ export class Gateway {
     if (this.#options.device) return;
     const notify = ITEM_SWITCH[item.kind];
     if (notify === undefined || !this.#settings.notify[notify]) return;
+    if (item.kind === "goal" && item.botId && item.tone !== "ok" && this.#services.bots?.reviewGoal) {
+      this.#askGoal(item, item.botId);
+      return;
+    }
     const lines = [
       item.detail ? `${item.title}:\n\n${excerpt(item.detail, ANSWER_CHARS)}` : `${item.title}.`,
     ];
@@ -515,7 +526,10 @@ export class Gateway {
       }
       // A reply to a question that takes own words answers it.
       const prompt = [...this.#prompts.values()].find(
-        (p) => p.kind === "question" && message.replyTo !== undefined && p.messageId === message.replyTo,
+        (p) =>
+          (p.kind === "question" || p.kind === "goal") &&
+          message.replyTo !== undefined &&
+          p.messageId === message.replyTo,
       );
       if (prompt) {
         try {
@@ -706,6 +720,41 @@ export class Gateway {
     });
   }
 
+  /**
+   * A goal waits for the owner (ADR 0037): in review it gets Approve and Send back, stuck it gets Go on; a
+   * reply in own words sends it back (or on) with them.
+   */
+  #askGoal(item: InboxItem, botId: string): void {
+    const messenger = this.#options.messenger();
+    if (!messenger) return;
+    const review = item.tone === "waiting";
+    const token = crypto.randomUUID().slice(0, 8);
+    const reply = messenger.buttons ? "Reply to this message" : "Or quote this message";
+    const prompt: Prompt = {
+      target: { kind: "goal", id: botId },
+      kind: "goal",
+      itemId: item.id,
+      options: review ? ["Approve", "Send back"] : ["Go on"],
+      text: [
+        item.title,
+        item.detail ? excerpt(item.detail, ANSWER_CHARS) : "",
+        review ? `${reply} to send it back with what is missing.` : `${reply} to say what it should try.`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    };
+    this.#prompts.set(token, prompt);
+    this.#promptFor.set(`goal:${botId}:${item.id}`, token);
+    let text = prompt.text;
+    let choices: Choices | undefined;
+    if (messenger.buttons)
+      choices = [prompt.options.map((option, index) => ({ text: option, data: `${token}:${index}` }))];
+    else text += `\n\nReply ${prompt.options.map((option, index) => `${index + 1} = ${option}`).join(", ")}.`;
+    prompt.sent = this.send(text, choices ? { choices } : {}).then((ids) => {
+      prompt.messageId = ids.at(-1);
+    });
+  }
+
   /** On platforms without buttons, a bare number answers the quoted prompt, else the latest one. */
   async #numberedChoice(text: string, replyTo: string | undefined): Promise<boolean> {
     const messenger = this.#options.messenger();
@@ -725,6 +774,16 @@ export class Gateway {
   /** Answers a prompt with option `index`; returns what to tell the owner. */
   #choose(prompt: Prompt, index: number): string {
     const option = prompt.options[index] as string;
+    if (prompt.kind === "goal") {
+      const approve = prompt.options.length === 2 && index === 0;
+      try {
+        this.#answerGoal(prompt, approve ? "approve" : "back");
+        return approve ? "Approved" : prompt.options.length === 2 ? "Sent back" : "It goes on";
+      } catch (error) {
+        this.#settle(`goal:${prompt.target.id}:${prompt.itemId}`, errorText(error));
+        return excerpt(errorText(error), 180);
+      }
+    }
     try {
       this.#answerPrompt(prompt, prompt.kind === "approval" ? { allow: index === 0 } : { text: option });
       return prompt.kind === "question" ? `Answered: ${option}` : index === 0 ? "Allowed" : "Denied";
@@ -753,6 +812,14 @@ export class Gateway {
       });
   }
 
+  /** The owner's word on a goal; the message loses its buttons and says what was decided. */
+  #answerGoal(prompt: Prompt, decision: "approve" | "back", note?: string): void {
+    this.#services.bots?.reviewGoal?.(prompt.target.id, decision, note);
+    const outcome =
+      decision === "approve" ? "Approved." : note ? `Sent back: ${excerpt(note, 200)}` : "Sent back.";
+    this.#settle(`goal:${prompt.target.id}:${prompt.itemId}`, outcome);
+  }
+
   #settleAll(kind: "run" | "chat", id: string, outcome: string): void {
     for (const key of [...this.#promptFor.keys()])
       if (key.startsWith(`${kind}:${id}:`)) this.#settle(key, outcome);
@@ -760,6 +827,10 @@ export class Gateway {
 
   #answerPrompt(prompt: Prompt, answer: { allow: boolean } | { text: string }): void {
     const { target, itemId } = prompt;
+    if (target.kind === "goal") {
+      this.#answerGoal(prompt, "back", "text" in answer ? answer.text : undefined);
+      return;
+    }
     const { runs, chats } = this.#services;
     if ("allow" in answer) {
       if (target.kind === "run") runs.answer(target.id, itemId, { allow: answer.allow });

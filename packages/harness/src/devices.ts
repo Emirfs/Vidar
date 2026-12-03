@@ -24,6 +24,7 @@ import {
   WIFI_READ_OPS,
 } from "@vidar/devices";
 import { type ProtocolCard, ProtocolCommand, ProtocolField } from "@vidar/protocol";
+import { GOAL_PROOF_SCHEMA, type GoalProofInput, goalProofArg } from "./goal-proof.ts";
 import { absolutePath, ToolError } from "./paths.ts";
 import { type HarnessTool, optionalString, stringArg, type ToolArgs } from "./tools.ts";
 
@@ -106,7 +107,8 @@ export interface DeviceAccess {
     snapshot(deviceId: string, camera: number): Promise<string>;
   };
   /** Marks the device agent's goal done with its summary; false when it has no goal in progress. */
-  finishGoal?(deviceId: string, summary: string): boolean;
+  /** Every criterion needs proof; throws with what is still open (ADR 0037). Returns what the agent is told. */
+  finishGoal?(deviceId: string, summary: string, proof: GoalProofInput[]): string;
   /** Holds the goal's next step for `minutes` (the agent waits for something); false without a goal. */
   waitGoal?(deviceId: string, minutes: number, reason: string): boolean;
   /** The device whose own agent this session is: the device tools mean it when they name none. */
@@ -904,7 +906,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     definition: {
       name: "device_goal",
       description:
-        "The device agent's goal. op done {summary}: the goal is finished (or cannot be done); until then you are woken again after each turn. " +
+        "The device agent's goal. op done {summary, proof}: every criterion is met, with proof for each; the owner reviews your report (a test run closes by itself). Until then you are woken again after each turn. When it cannot be done, keep it open and tell the owner why. " +
         "op wait {minutes, reason}: nothing to do for now (waiting for a measurement, for the user, for the board); the next goal step comes after that many minutes, or sooner on a board event or a message. " +
         "While the board is offline, goal steps wait for it by themselves: do not poll it.",
       parameters: {
@@ -913,6 +915,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
           device: deviceParameter,
           op: { type: "string", enum: ["done", "wait"], description: "done (default) or wait." },
           summary: { type: "string", description: "done: what you did and found." },
+          proof: GOAL_PROOF_SCHEMA,
           minutes: { type: "integer", description: "wait: how long until the next goal step." },
           reason: { type: "string", description: "wait: what you wait for." },
         },
@@ -943,14 +946,18 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
       }
       if (op !== "done") throw new ToolError("op is done or wait.");
       const summary = stringArg(args, "summary").trim();
+      const proof = goalProofArg(args);
       if (!access.finishGoal) throw new ToolError("This session has no device goals.");
       const finish = access.finishGoal;
       return {
         summary: `${named(device)}: goal done`,
-        run: async () =>
-          finish(device.id, summary)
-            ? { ok: true, output: "The goal is marked done; the agent stops working on it." }
-            : { ok: false, output: `${named(device)} has no goal in progress.` },
+        run: async () => {
+          try {
+            return { ok: true, output: finish(device.id, summary, proof) };
+          } catch (error) {
+            return { ok: false, output: error instanceof Error ? error.message : String(error) };
+          }
+        },
       };
     },
   };

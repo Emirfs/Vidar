@@ -5,6 +5,7 @@
  * reported, never its key. Only the owner sees and controls devices.
  */
 import { z } from "zod";
+import { GoalCriteria, GoalProof, GoalState } from "./bots.ts";
 import { request } from "./request.ts";
 import { WakeTrigger } from "./runs.ts";
 
@@ -171,9 +172,14 @@ export const DeviceAgentView = z.object({
   state: DeviceAgentState,
   /** What it works on until it says it is done (`device_goal`). */
   goal: z.string().optional(),
-  goalState: z.enum(["active", "done"]).optional(),
+  goalState: GoalState.optional(),
+  goalCriteria: GoalCriteria.optional(),
+  goalTest: z.boolean().optional(),
   /** Its own words when it finished the goal. */
   goalSummary: z.string().optional(),
+  goalProof: z.array(GoalProof).optional(),
+  goalReport: z.string().optional(),
+  goalNote: z.string().optional(),
   /** Minutes between periodic checks; none when absent. */
   intervalMinutes: z.number().int().positive().optional(),
   slowedUntil: z.iso.datetime().optional(),
@@ -281,6 +287,10 @@ export const DeviceAgentSet = request("device_agent_set", {
   enabled: z.boolean().optional(),
   paused: z.boolean().optional(),
   goal: z.string().trim().min(1).max(4000).nullable().optional(),
+  /** With a new goal: what it must reach (ADR 0037). */
+  criteria: GoalCriteria.optional(),
+  /** With a new goal: a test run, done by itself once every criterion is proven. */
+  test: z.boolean().optional(),
   intervalMinutes: z.number().int().min(1).max(10_080).nullable().optional(),
 });
 /** The device notebook; with `revision`, that earlier version's text. The ack's `deviceNotes`. */

@@ -23,6 +23,33 @@ export const BotHandle = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,31}$/, "Use lowercase letters, digits and dashes (at most 32).");
 
+/**
+ * Where a goal stands (ADR 0037). active: the bot works on it, step after step · review: the bot proved every
+ * criterion and wrote its report; the owner approves it or sends it back · stuck: its turns kept failing, or
+ * 10 steps went by with no progress; the owner says go on · done: approved, or a test run that proved itself.
+ */
+export const GoalState = z.enum(["active", "review", "stuck", "done"]);
+export type GoalState = z.infer<typeof GoalState>;
+
+/** One criterion of a goal and what shows it is met. */
+export const GoalProof = z.object({ criterion: z.string(), evidence: z.string() });
+export type GoalProof = z.infer<typeof GoalProof>;
+
+/** What a goal must reach to be done: one line each. */
+export const GoalCriteria = z.array(z.string().trim().min(1).max(1_000)).max(20);
+
+/**
+ * A goal saved to run again (ADR 0037), e.g. "box acceptance test" after every firmware: its words and its
+ * criteria. Started from a template, a goal is a test run unless the owner says otherwise.
+ */
+export const GoalTemplate = z.object({
+  id: z.string(),
+  name: z.string().trim().min(1).max(120),
+  goal: z.string().trim().min(1).max(4_000),
+  criteria: GoalCriteria,
+});
+export type GoalTemplate = z.infer<typeof GoalTemplate>;
+
 /** A bot as the user set it up; the service keeps it as it is. */
 export const Bot = z.object({
   id: z.string(),
@@ -51,8 +78,19 @@ export const Bot = z.object({
   /** Its periodic check, in minutes; none when omitted. */
   intervalMinutes: z.number().int().min(1).max(10_080).optional(),
   goal: z.string().optional(),
-  goalState: z.enum(["active", "done"]).optional(),
+  goalState: GoalState.optional(),
+  /** What must be true for the goal to be done (ADR 0037); none: the goal itself is the one criterion. */
+  goalCriteria: GoalCriteria.optional(),
+  /** A test run: done by itself once every criterion is proven; the report still goes to the owner. */
+  goalTest: z.boolean().optional(),
+  /** The bot's own words when it called the goal done. */
   goalSummary: z.string().optional(),
+  /** Each criterion with what shows it, as the bot gave them at done. */
+  goalProof: z.array(GoalProof).optional(),
+  /** The report `done` wrote, a path in the bot's folder. */
+  goalReport: z.string().optional(),
+  /** Why it is stuck, or what the owner said when they sent it back. */
+  goalNote: z.string().optional(),
   /** The mail accounts it may use (ADR 0033); none when omitted. */
   mailAccounts: z.array(z.string()).optional(),
   /** Its GitHub work as Vidar's app (ADR 0034); none when omitted. */

@@ -9,7 +9,7 @@ import { DeviceAgents, OWNER_TALK_MS } from "./device-agents.ts";
 import { DeviceHomes } from "./device-homes.ts";
 
 type Quota = NonNullable<AccountView["quota"]>;
-const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
+const tick = (ms = 15) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * A device agent over fakes: one device with a chat, a chat whose status the test drives. The agent is the
@@ -23,6 +23,9 @@ async function setup(
     clearChat?: (chatId: string) => void;
     eventGatherMs?: number;
     now?: () => number;
+    /** Collects what reaches the owner's inbox. */
+    inbox?: unknown[];
+    goalRetryMs?: readonly number[];
   } = {},
 ) {
   const db = openDatabase(":memory:");
@@ -53,11 +56,12 @@ async function setup(
       exists: (chatId) => chatId === "c1",
     },
     tasks: { views: () => [], set: () => {}, move: () => {}, isJira: () => false },
-    inbox: { add: () => {} },
+    inbox: { add: (item) => options.inbox?.push(item) },
     devices: {
       get: (id) => (id === device.id ? device : undefined),
       setChat: () => {},
     },
+    ...(options.goalRetryMs ? { goalRetryMs: options.goalRetryMs } : {}),
     quotaOf: () => quota,
     changed: () => {},
     goalStepMs: 5,
@@ -152,14 +156,142 @@ test("a goal goes on turn after turn until the agent says it is done", async () 
   expect(sent[1]?.text).toContain("Go on with your goal");
 
   await turn("working");
-  expect(agents.finishGoal("fa-1", "Frames decoded: 38 bits.")).toBe(true);
+  expect(() => agents.finishGoal("fa-1", "Frames decoded: 38 bits.", [])).toThrow(
+    "Not done: no proof for 1. Decode the air conditioner's RF frames",
+  );
+  expect(
+    agents.finishGoal("fa-1", "Frames decoded: 38 bits.", [
+      { criterion: 1, evidence: "protocols/rf-remote.xlsx, 12 commands verified on the bus" },
+    ]),
+  ).toContain("went to the owner");
   await turn("idle");
+  // In review the goal sends no steps: the owner decides.
   expect(sent).toHaveLength(2);
   expect(agents.view("fa-1")).toMatchObject({
-    goalState: "done",
+    goalState: "review",
     goalSummary: "Frames decoded: 38 bits.",
+    goalProof: [
+      { criterion: "Decode the air conditioner's RF frames", evidence: expect.stringContaining("xlsx") },
+    ],
   });
-  expect(agents.finishGoal("fa-1", "again")).toBe(false);
+  expect(() => agents.finishGoal("fa-1", "again", [])).toThrow("no goal in progress");
+});
+
+test("a goal with criteria needs proof of each, goes to the owner with a report, and comes back with their note", async () => {
+  const inbox: { kind: string; tone: string; title: string; botId?: string }[] = [];
+  const { agents, bots, sent, turn } = await setup({ inbox });
+  await agents.set({
+    deviceId: "fa-1",
+    goal: "Decode the VRF bus",
+    criteria: ["Power on and off work from the board", "Set temperature works from the board"],
+  });
+  await tick();
+  expect(sent[0]?.text).toContain("1. Power on and off work from the board");
+  expect(sent[0]?.text).toContain("2. Set temperature works from the board");
+  await turn("working");
+  expect(() =>
+    agents.finishGoal("fa-1", "Half of it", [{ criterion: 1, evidence: "unit answered A5 81" }]),
+  ).toThrow("no proof for 2. Set temperature works from the board");
+  agents.finishGoal("fa-1", "Both work", [
+    { criterion: 1, evidence: "unit answered A5 81" },
+    { criterion: 2, evidence: "camera/0901.jpg shows 24" },
+  ]);
+  await turn("idle");
+  const view = agents.view("fa-1");
+  expect(view.goalState).toBe("review");
+  const report = readFileSync(view.goalReport as string, "utf8");
+  expect(report).toContain("2. Set temperature works from the board\n   Proof: camera/0901.jpg shows 24");
+  expect(inbox).toMatchObject([{ kind: "goal", tone: "waiting", botId: view.botId }]);
+
+  // Sent back: the goal is active again and the bot hears why.
+  bots.reviewGoal(view.botId as string, "back", "Fan speed is missing");
+  await tick();
+  expect(agents.view("fa-1")).toMatchObject({ goalState: "active", goalNote: "Fan speed is missing" });
+  expect(agents.view("fa-1").goalProof).toBeUndefined();
+  expect(sent.at(-1)?.text).toContain(
+    "The owner sent your goal back: it is not done yet. They wrote: Fan speed is missing",
+  );
+  expect(() => bots.reviewGoal(view.botId as string, "approve")).toThrow("no goal waiting for your review");
+
+  await turn("working");
+  agents.finishGoal("fa-1", "Fan speed too", [
+    { criterion: 1, evidence: "A5 81" },
+    { criterion: 2, evidence: "photo" },
+  ]);
+  await turn("idle");
+  bots.reviewGoal(view.botId as string, "approve");
+  expect(agents.view("fa-1").goalState).toBe("done");
+});
+
+test("a test run closes itself once every criterion is proven, and the same goal can run again", async () => {
+  const inbox: { kind: string; tone: string }[] = [];
+  const { agents, sent, turn } = await setup({ inbox });
+  const acceptance = { deviceId: "fa-1", goal: "Box acceptance test", criteria: ["STM answers"], test: true };
+  await agents.set(acceptance);
+  await tick();
+  await turn("working");
+  expect(agents.finishGoal("fa-1", "All good", [{ criterion: 1, evidence: "STM PING ok" }])).toContain(
+    "the test passed",
+  );
+  await turn("idle");
+  expect(agents.view("fa-1")).toMatchObject({ goalState: "done", goalTest: true });
+  expect(inbox).toMatchObject([{ kind: "goal", tone: "ok" }]);
+
+  const before = sent.length;
+  await agents.set(acceptance);
+  await tick();
+  expect(agents.view("fa-1")).toMatchObject({ goalState: "active" });
+  expect(agents.view("fa-1").goalProof).toBeUndefined();
+  expect(sent).toHaveLength(before + 1);
+});
+
+test("failed turns are tried again after pauses, then the goal is stuck and the owner is asked", async () => {
+  const inbox: { kind: string; tone: string; title: string }[] = [];
+  const { agents, bots, sent, turn } = await setup({ inbox, goalRetryMs: [5, 5, 5] });
+  await agents.set({ deviceId: "fa-1", goal: "Read the bus" });
+  await tick();
+  for (let i = 0; i < 3; i++) {
+    await turn("working");
+    await turn("failed");
+    await tick(20);
+  }
+  // The first wake and three retries.
+  expect(sent).toHaveLength(4);
+  await turn("working");
+  await turn("failed");
+  await tick(20);
+  expect(sent).toHaveLength(4);
+  expect(agents.view("fa-1")).toMatchObject({
+    goalState: "stuck",
+    goalNote: expect.stringContaining("failed 4 times"),
+  });
+  expect(inbox).toMatchObject([{ kind: "goal", tone: "warning" }]);
+
+  bots.reviewGoal(agents.view("fa-1").botId as string, "back", "The provider is back");
+  await tick();
+  expect(agents.view("fa-1").goalState).toBe("active");
+  expect(sent.at(-1)?.text).toContain(
+    "The owner says go on with your goal. They wrote: The provider is back",
+  );
+});
+
+test("ten goal steps with no progress make the goal stuck", async () => {
+  const inbox: { kind: string; tone: string }[] = [];
+  const { agents, sent, turn } = await setup({ inbox });
+  await agents.set({ deviceId: "fa-1", goal: "Find the checksum" });
+  await tick();
+  for (let i = 0; i < 12 && agents.view("fa-1").goalState === "active"; i++) {
+    await turn("working");
+    await turn("idle");
+    await tick(20);
+  }
+  expect(agents.view("fa-1")).toMatchObject({
+    goalState: "stuck",
+    goalNote: expect.stringContaining("No progress in 10"),
+  });
+  // The first wake and ten steps; the eleventh step found nothing new and stopped.
+  expect(sent).toHaveLength(11);
+  expect(inbox).toMatchObject([{ kind: "goal", tone: "warning" }]);
 });
 
 test("past 80 % of the 5-hour window goal steps wait for the reset, while board events still wake it", async () => {

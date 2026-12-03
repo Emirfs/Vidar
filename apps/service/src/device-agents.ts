@@ -232,11 +232,15 @@ export class DeviceAgents {
     enabled?: boolean;
     paused?: boolean;
     goal?: string | null;
+    criteria?: string[];
+    test?: boolean;
     intervalMinutes?: number | null;
   }): Promise<void> {
     const botId = await this.#botOf(params.deviceId);
     this.deps.bots.set({
       botId,
+      ...(params.criteria === undefined ? {} : { criteria: params.criteria }),
+      ...(params.test === undefined ? {} : { test: params.test }),
       ...(params.enabled === undefined ? {} : { enabled: params.enabled }),
       ...(params.paused === undefined ? {} : { paused: params.paused }),
       ...(params.goal === undefined ? {} : { goal: params.goal }),
@@ -267,9 +271,14 @@ export class DeviceAgents {
   }
 
   /** The agent says its goal is done (`device_goal`); false when it had none in progress. */
-  finishGoal(deviceId: string, summary: string): boolean {
+  finishGoal(
+    deviceId: string,
+    summary: string,
+    proof: readonly { criterion: number; evidence: string }[],
+  ): string {
     const bot = this.deps.bots.botOfDevice(deviceId);
-    return bot ? this.deps.bots.finishGoal(bot.id, summary) : false;
+    if (!bot) throw new RequestError("This device has no agent.");
+    return this.deps.bots.finishGoal(bot.id, summary, proof);
   }
 
   /**
@@ -295,6 +304,11 @@ export class DeviceAgents {
       ...(view.goal ? { goal: view.goal } : {}),
       ...(view.goalState ? { goalState: view.goalState } : {}),
       ...(view.goalSummary ? { goalSummary: view.goalSummary } : {}),
+      ...(view.goalCriteria ? { goalCriteria: view.goalCriteria } : {}),
+      ...(view.goalTest ? { goalTest: view.goalTest } : {}),
+      ...(view.goalProof ? { goalProof: view.goalProof } : {}),
+      ...(view.goalReport ? { goalReport: view.goalReport } : {}),
+      ...(view.goalNote ? { goalNote: view.goalNote } : {}),
       ...(view.intervalMinutes ? { intervalMinutes: view.intervalMinutes } : {}),
       ...(view.slowedUntil ? { slowedUntil: view.slowedUntil } : {}),
       ...(view.waitUntil ? { waitUntil: view.waitUntil } : {}),
