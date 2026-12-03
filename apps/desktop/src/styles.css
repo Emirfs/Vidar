@@ -16390,6 +16390,112 @@ select option {
   min-width: 40px;
 }
 
+/*
+ * One gutter for the whole pane: the face, the tiles, the faults, the tabs' first label, the thread and the
+ * composer all start on the same line and end on the same line. The tabs and the chat sit on the pane
+ * itself, not in a frame of their own; only the wire beside them keeps its dark panel.
+ */
+.dp,
+.dp[data-tier="glance"],
+.dp[data-tier="tight"] {
+  --dp-gutter: 14px;
+  padding: 10px var(--dp-gutter) 10px calc(var(--dp-gutter) + 2px);
+}
+
+.dp[data-tier="roomy"] {
+  --dp-gutter: 18px;
+  padding-top: 12px;
+}
+
+.dp-side {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.dp-tabs {
+  gap: 18px;
+  padding: 0;
+}
+
+.dp-tab {
+  padding: 6px 0 8px;
+  border-radius: 0;
+}
+
+.dp-tab:hover {
+  background: none;
+}
+
+.dp-tab[aria-selected="true"]::after {
+  right: 0;
+  left: 0;
+}
+
+.dp-side-body {
+  padding: 12px 0;
+}
+
+/* The chat reaches into the pane's right gutter, so its scrollbar sits there and the messages end on the
+   same line as the composer and everything above. */
+.dp-chat {
+  margin-right: calc(-1 * var(--dp-gutter) + 2px);
+}
+
+.dp-chat .chat-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.dp-chat .chat-thread {
+  max-width: none;
+  margin: 0;
+  padding: 12px 2px 16px 0;
+}
+
+.dp-chat .chat-composer {
+  width: auto;
+  max-width: none;
+  margin: 6px calc(var(--dp-gutter) - 2px) 0 0;
+}
+
+.dp-side > .dp-wire {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.dp[data-tier="glance"] .dp-tiles {
+  padding: 0;
+}
+
+/* The agent's line starts where the chips start: the text of "what it does" lines up under the state. */
+.dp-now-what {
+  padding: 2px 0;
+}
+
+.dp-now-what:hover {
+  background: none;
+}
+
+.dp-now-what:hover .dp-now-text {
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+}
+
+.dp-now[data-live] .dp-now-what {
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+
+.dp-now-toggle {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1;
+}
+
 /* A small pane (a wall of boards): the composer keeps one row, the text, its options, the model and Send,
    so the thread above it keeps room to read. The folder is the device's home and the usage shows on the
    status bar; the commands stay in the options and as /compact, /clear, /new. */
