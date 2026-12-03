@@ -4,7 +4,7 @@ import { memorySecretStore } from "@vidar/llm";
 import type { Bot } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { GITHUB_SECRET, GithubManager } from "./github.ts";
-import { appJwt, type Git, gitAuthEnv } from "./github-app.ts";
+import { appJwt, type Git, GithubClient, gitAuthEnv } from "./github-app.ts";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const PEM = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
@@ -32,6 +32,56 @@ test("a token reaches git only through the environment", () => {
   expect(env.GIT_CONFIG_VALUE_0).toBe(
     `AUTHORIZATION: basic ${Buffer.from("x-access-token:ghs_secret").toString("base64")}`,
   );
+});
+
+test("a computer whose clock runs ahead of GitHub's still signs in, by GitHub's clock", async () => {
+  const github = Date.parse("2026-12-03T12:11:44Z");
+  const local = github + 132_000; // this computer runs 132 s ahead
+  const issuedAt: number[] = [];
+  const fetch = async (_input: string, init?: RequestInit) => {
+    const auth = String(((init?.headers ?? {}) as Record<string, string>).authorization);
+    const payload = auth.replace("Bearer ", "").split(".")[1] as string;
+    const { iat } = JSON.parse(Buffer.from(payload, "base64url").toString()) as { iat: number };
+    issuedAt.push(iat);
+    const headers = { date: new Date(github).toUTCString(), "content-type": "application/json" };
+    // GitHub refuses a JWT issued after its own now.
+    if (iat * 1000 > github)
+      return new Response(
+        JSON.stringify({
+          message: "'Issued at' claim ('iat') must be an Integer representing a time in the past",
+        }),
+        { status: 401, headers },
+      );
+    return new Response(JSON.stringify({ id: 42, slug: "vidar-ops" }), { status: 200, headers });
+  };
+  const client = new GithubClient({ appId: 42, privateKey: PEM }, { fetch, now: () => local });
+  expect(await client.app<{ slug: string }>("/app", { what: "Reading the app" })).toMatchObject({
+    slug: "vidar-ops",
+  });
+  expect(issuedAt).toHaveLength(2);
+  expect(issuedAt[1]).toBe(github / 1000 - 60);
+  // The next call is dated right at once.
+  await client.app("/app", { what: "Reading the app" });
+  expect(issuedAt).toHaveLength(3);
+});
+
+test("a wrong key is still a refusal, not a retry loop", async () => {
+  let calls = 0;
+  const fetch = async () => {
+    calls++;
+    return new Response(JSON.stringify({ message: "A JSON web token could not be decoded" }), {
+      status: 401,
+      headers: { date: new Date(Date.parse("2026-12-03T12:00:00Z")).toUTCString() },
+    });
+  };
+  const client = new GithubClient(
+    { appId: 42, privateKey: PEM },
+    { fetch, now: () => Date.parse("2026-12-03T12:00:00Z") },
+  );
+  await expect(client.app("/app", { what: "Reading the app" })).rejects.toThrow(
+    "did not accept the app's key",
+  );
+  expect(calls).toBe(1);
 });
 
 /** A GitHub that answers from a table of `METHOD path` → body; records every call. */

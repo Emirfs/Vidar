@@ -10,6 +10,8 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const GIT_TIMEOUT_MS = 10 * 60_000;
 /** Installation tokens live an hour; one is replaced this long before it ends. */
 const TOKEN_MARGIN_MS = 5 * 60_000;
+/** A clock gap below this is GitHub's `Date` rounding and the way there and back, not a wrong clock. */
+const CLOCK_SLACK_MS = 10_000;
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -82,6 +84,8 @@ export class GithubClient {
   readonly #now: () => number;
   readonly #tokens = new Map<number, { token: string; until: number }>();
   readonly #minting = new Map<number, Promise<string>>();
+  /** GitHub's clock minus this computer's, from the `Date` of its last answer: a JWT is dated by GitHub's. */
+  #skew = 0;
 
   constructor(
     readonly key: AppKey,
@@ -104,6 +108,7 @@ export class GithubClient {
       ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
+    this.#learnClock(response);
     const text = await response.text();
     if (!response.ok) {
       let detail = "";
@@ -119,9 +124,29 @@ export class GithubClient {
     return text === "" ? undefined : JSON.parse(text);
   }
 
-  /** A call as the app itself: who it is, where it is installed. */
-  app<T>(path: string, call: GithubCall): Promise<T> {
-    return this.#call(`Bearer ${appJwt(this.key, this.#now())}`, path, call) as Promise<T>;
+  /** Keeps how far this computer's clock is from GitHub's; a `Date` has whole seconds, so small gaps stay 0. */
+  #learnClock(response: Response): void {
+    const at = Date.parse(response.headers?.get?.("date") ?? "");
+    if (Number.isNaN(at)) return;
+    const skew = at - this.#now();
+    this.#skew = Math.abs(skew) < CLOCK_SLACK_MS ? 0 : skew;
+  }
+
+  /**
+   * A call as the app itself: who it is, where it is installed. The JWT is dated by GitHub's clock as far
+   * as it is known; a refusal that came with a different clock is tried once more with it, so a computer
+   * whose clock runs minutes ahead or behind still works.
+   */
+  async app<T>(path: string, call: GithubCall): Promise<T> {
+    const send = () => this.#call(`Bearer ${appJwt(this.key, this.#now() + this.#skew)}`, path, call);
+    const before = this.#skew;
+    try {
+      return (await send()) as T;
+    } catch (error) {
+      if (error instanceof GithubError && error.status === 401 && this.#skew !== before)
+        return (await send()) as T;
+      throw error;
+    }
   }
 
   /** An installation's token, kept until shortly before it ends. */
@@ -135,7 +160,9 @@ export class GithubClient {
         { method: "POST", what: "Getting an installation token" },
       )
         .then(({ token, expires_at }) => {
-          this.#tokens.set(installationId, { token, until: Date.parse(expires_at) - TOKEN_MARGIN_MS });
+          // `expires_at` is GitHub's time: moved to this computer's clock before comparing with it.
+          const until = Date.parse(expires_at) - this.#skew - TOKEN_MARGIN_MS;
+          this.#tokens.set(installationId, { token, until });
           return token;
         })
         .finally(() => this.#minting.delete(installationId));
