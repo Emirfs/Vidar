@@ -58,6 +58,7 @@ export type ChatExtras = Pick<
   | "peers"
   | "jira"
   | "mail"
+  | "github"
   | "context"
   | "memory"
   | "agents"
@@ -658,6 +659,7 @@ export class ChatManager {
         ...(extras.peers ? { peers: extras.peers } : {}),
         ...(extras.jira ? { jira: extras.jira } : {}),
         ...(extras.mail ? { mail: extras.mail } : {}),
+        ...(extras.github ? { github: extras.github } : {}),
         ...(extras.memory ? { memory: extras.memory } : {}),
         ...(extras.agents ? { agents: extras.agents } : {}),
         ...(extras.vidar ? { vidar: extras.vidar } : {}),
