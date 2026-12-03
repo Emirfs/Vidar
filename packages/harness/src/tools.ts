@@ -34,6 +34,11 @@ export interface ToolContext {
   /** Aborted by `stop()`; long tools end early when it fires. */
   signal: AbortSignal;
   /**
+   * Aborted when the user steers the turn (the main agent's calls only). A tool that can wait without end
+   * (`shell`) ends early so the message reaches the model; the rest finish and the steer waits for them.
+   */
+  steered?: AbortSignal;
+  /**
    * Every tool calls this with the absolute path right before it creates, changes or deletes a file,
    * so the run can keep the old content for undo (checkpoints).
    */
@@ -109,8 +114,9 @@ export const shellTool: HarnessTool = {
     name: "shell",
     description:
       `Run a command in ${process.platform === "win32" ? "Windows PowerShell" : "sh"} in the project directory. ` +
-      "It runs until it ends or the user stops the turn; no input can be typed into it. Long output shows its " +
-      "head and tail and names a file with all of it. " +
+      "It runs until it ends, the user stops the turn or the user sends a message; no input can be typed into " +
+      "it. Do not wait in a loop for something that may never happen (polling a pull request, a deploy): " +
+      "check once and report. Long output shows its head and tail and names a file with all of it. " +
       "Use read, grep, glob and edit for files instead of shell commands. Needs the user's approval.",
     parameters: {
       type: "object",
@@ -120,7 +126,7 @@ export const shellTool: HarnessTool = {
     },
   },
   tier: "exec",
-  async prepare(args, { root, signal }) {
+  async prepare(args, { root, signal, steered }) {
     const command = stringArg(args, "command");
     if (command.trim() === "") throw new ToolError("command is empty.");
     return {
@@ -128,7 +134,7 @@ export const shellTool: HarnessTool = {
       async run() {
         const result = await runShell(command, {
           cwd: root,
-          signal,
+          signal: steered === undefined ? signal : AbortSignal.any([signal, steered]),
           outputLimit: SHELL_OUTPUT_CHARS,
           spill: true,
         });
@@ -137,7 +143,9 @@ export const shellTool: HarnessTool = {
         if (result.stdoutFile) parts.push(`[Full output: ${result.stdoutFile}; read it with ranges]`);
         if (result.stderr.trim() !== "") parts.push(`[stderr]\n${result.stderr.trimEnd()}`);
         if (result.stderrFile) parts.push(`[Full stderr: ${result.stderrFile}; read it with ranges]`);
-        if (result.aborted) parts.push("[Stopped by the user]");
+        if (result.aborted && !signal.aborted && steered?.aborted === true)
+          parts.push("[Stopped because the user sent a message; the output so far is above]");
+        else if (result.aborted) parts.push("[Stopped by the user]");
         else parts.push(`[Exit code ${result.exitCode}]`);
         return { ok: result.exitCode === 0, output: parts.join("\n") };
       },

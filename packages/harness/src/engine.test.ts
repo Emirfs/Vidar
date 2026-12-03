@@ -452,6 +452,43 @@ describe("Vidar engine", () => {
     expect(await processesWithMarker(marker)).toBe(0);
   }, 30_000);
 
+  test("a steer ends a shell command that would not end and reaches the model in the same turn", async () => {
+    await setup();
+    const marker = `vidar-test-${crypto.randomUUID()}`;
+    const script = "require('fs').writeFileSync('started.txt', '1'); setTimeout(() => {}, 60000)";
+    const command = `& '${process.execPath}' -e "${script}" ${marker}`;
+    const { handle, rec, requests } = startRun([
+      scriptedAnswer(
+        toolCallBlock(
+          "shell",
+          { command: process.platform === "win32" ? command : command.slice(2) },
+          { id: "s1" },
+        ),
+      ),
+      scriptedAnswer("Understood."),
+    ]);
+    await rec.next(isKind("approval"));
+    handle.answer("s1", { allow: true });
+    const started = join(project, "started.txt");
+    for (let tries = 0; !(await Bun.file(started).exists()); tries++) {
+      if (tries > 200) throw new Error("the shell command never started");
+      // Polls a real child process started by PowerShell/sh; nothing in-process signals its start.
+      await Bun.sleep(50);
+    }
+
+    const steering = Date.now();
+    handle.send("It did not comment.", undefined, { mode: "steer", id: "q1" });
+    await rec.next(isStatus("idle"));
+    expect(Date.now() - steering).toBeLessThan(10_000);
+    expect(await processesWithMarker(marker)).toBe(0);
+    const result = rec.events.flatMap((event) => (event.kind === "tool_result" ? [event.output] : []));
+    expect(result[0]).toContain("Stopped because the user sent a message");
+    const messages = requests[1]?.context.messages ?? [];
+    const last = messages.at(-1);
+    expect(last?.role === "user" && last.content).toBe("It did not comment.");
+    expect(statuses(rec.events)).toEqual(["starting", "working", "waiting", "working", "idle"]);
+  }, 30_000);
+
   test("a missing model fails the run with a clear message", async () => {
     await setup();
     const { rec } = startRun([], { model: null });

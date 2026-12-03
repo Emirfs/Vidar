@@ -33,6 +33,13 @@ still gets a result, `Skipped: the user sent a message.` (`SKIPPED_BY_STEER`), b
 an answer. Then the message is added to the conversation as a user message and the loop calls the model
 again: same turn, one checkpoint, one `idle` at the end.
 
+A shell command does not make a steer wait. Commands have no time limit, so one that waits for something
+that never happens (a loop polling a pull request) would hold the steer forever. A steer aborts
+`steer`, a signal the loop hands the main agent's tools as `ToolContext.steered`; the `shell` tool ends the
+command's whole process tree on it and answers with the output so far and
+`[Stopped because the user sent a message; …]`. Other tools finish first. Helpers are never steered, so
+their commands go on.
+
 A steer that arrives while the model writes its final answer continues the turn the same way. If the turn
 ends without reaching a tool boundary (the model call failed), the steer moves to the front of the inbox
 and starts the next turn.

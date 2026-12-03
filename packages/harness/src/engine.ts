@@ -340,6 +340,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const inbox: PendingMessage[] = [];
   /** Messages steering the current turn: they reach the model once the running tool call finishes. */
   const steering: PendingMessage[] = [];
+  /** Aborted when a steer arrives, so a command that would never end gives way to it (`ToolContext.steered`). */
+  let steer = new AbortController();
   /** Controls of the turn being worked on; without any, every change asks and thinking is the default. */
   let controls: TurnControls | undefined;
   /** Told to the model in front of the user's next message (e.g. that files were undone). */
@@ -358,6 +360,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     },
     beforeWrite: (path) => checkpoints.beforeWrite(path),
   };
+  /** The main agent's calls also hear steers; helpers are never steered. */
+  const mainToolContext: ToolContext = Object.create(toolContext, {
+    steered: {
+      get() {
+        // A fresh signal once the steers that fired the last one are delivered (or dropped).
+        if (steer.signal.aborted && steering.length === 0) steer = new AbortController();
+        return steer.signal;
+      },
+    },
+  });
   let model = session.model?.trim() ?? "";
   let accountId = session.accountId;
   /** This turn's model when its profile or a prewalk hand-off replaces the session's `model`. */
@@ -489,7 +501,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   ): Promise<ToolOutcome> => {
     try {
       const args: Record<string, unknown> = validateArguments(tool.definition, call);
-      const prepared = await tool.prepare(args, toolContext);
+      const prepared = await tool.prepare(args, agent.name === undefined ? mainToolContext : toolContext);
       const tier = prepared.tier ?? tool.tier;
       if (Object.hasOwn(FILE_CHANGE_TOOLS, tool.definition.name)) handOff();
       // Without controls (runs, gateways, schedules) every change asks, as before approval modes. A call
@@ -1548,8 +1560,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         driving = drive();
         return;
       }
-      // While working a steer waits for the running tool call; anything else for the turn's end.
-      (queue?.mode === "steer" ? steering : inbox).push(message);
+      // While working a steer waits for the running tool call (a shell command ends for it); anything else
+      // for the turn's end.
+      if (queue?.mode === "steer") {
+        steering.push(message);
+        steer.abort();
+      } else inbox.push(message);
     },
     unqueue(id) {
       for (const waiting of [steering, inbox]) {
