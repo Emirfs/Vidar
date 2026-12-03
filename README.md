@@ -2,6 +2,8 @@
 
 > Says nothing. Finishes everything.
 
+[![ci](https://github.com/Emirfs/Vidar/actions/workflows/ci.yml/badge.svg)](https://github.com/Emirfs/Vidar/actions/workflows/ci.yml) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 Vidar is a personal AI workspace. One always-on local service runs coding agents, chats, automations and
 chat gateways, and records every token they spend. You reach it from a desktop app, from your phone (PWA),
 and from Telegram or WhatsApp.
