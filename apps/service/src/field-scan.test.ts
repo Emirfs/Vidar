@@ -72,7 +72,7 @@ beforeEach(() => {
   scanner.setSettings({ enabled: true, dailyBackup: false });
   const release = (version: string): FirmwareRelease => ({
     kind: "esp",
-    target: "esp32-mhi",
+    target: "esp32-bus",
     version,
     size: 1,
     path: `/releases/esp-${version}.bin`,

@@ -61,7 +61,7 @@ let ran: string[][];
 let onReset: ((port: string) => void) | undefined;
 let hub: SerialHub;
 const devices = [
-  { id: "fa-1", label: "Klima" },
+  { id: "fa-1", label: "Lab" },
   { id: "fa-2", label: "Test kartı" },
 ];
 
@@ -167,8 +167,8 @@ test("a linked port is read into lines, the home's log and the windows; send and
   expect(link.resets).toBe(1);
   await tick(300);
   expect(published.flatMap((p) => p.lines.map((l) => l.text))).toContain("I (812) wifi: connected");
-  const day = readdirSync(join(root, "klima", "serial"))[0] as string;
-  const log = readFileSync(join(root, "klima", "serial", day), "utf8");
+  const day = readdirSync(join(root, "lab", "serial"))[0] as string;
+  const log = readFileSync(join(root, "lab", "serial", day), "utf8");
   expect(log).toContain("< I (812) wifi: connected");
   expect(log).toContain("> STATUS");
   expect(log).toContain("# Reset through the serial port.");
@@ -240,7 +240,7 @@ test("flashing closes the monitor, runs esptool, keeps a copy and reopens", asyn
     .map((l) => l.text);
   expect(notes).toContain("Flashing: 50 %");
   expect(notes).toContain("Flashed app.bin at 0x10000.");
-  expect(readdirSync(join(root, "klima", "firmware"))[0]).toEndWith("-0x10000-app.bin");
+  expect(readdirSync(join(root, "lab", "firmware"))[0]).toEndWith("-0x10000-app.bin");
   expect(hub.portOf("fa-1").open).toBe(true);
   expect(existsSync(image)).toBe(true);
 });

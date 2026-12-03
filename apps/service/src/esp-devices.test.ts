@@ -81,7 +81,7 @@ async function withDevice() {
   client.send(hello);
   expect((await client.next("state")).state.devices).toEqual({ list: [], brokers: [], signingKey: false });
   expect(
-    await client.request({ type: "device_add", deviceId: DEVICE, label: "Klima", keyHex: KEY_HEX }),
+    await client.request({ type: "device_add", deviceId: DEVICE, label: "Lab", keyHex: KEY_HEX }),
   ).toMatchObject({ ok: true });
   await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
   return client;
@@ -90,7 +90,7 @@ async function withDevice() {
 test("a device comes online, answers device_status, needs approval to change, and goes offline", async () => {
   const client = await withDevice();
   const added = await client.next("state", (s) => s.state.devices.list.length === 1);
-  expect(added.state.devices.list[0]).toMatchObject({ id: DEVICE, label: "Klima", online: false });
+  expect(added.state.devices.list[0]).toMatchObject({ id: DEVICE, label: "Lab", online: false });
   // The key is in the credential store only.
   expect(await secrets.get(keySecret(DEVICE))).toBe(KEY_HEX);
   expect(JSON.stringify(added)).not.toContain(KEY_HEX);
@@ -108,10 +108,10 @@ test("a device comes online, answers device_status, needs approval to change, an
 
   // The agent reads the device without asking.
   model.script.push(
-    scriptedAnswer(toolCallBlock("device_status", { device: "klima" }, { id: "s1" })),
+    scriptedAnswer(toolCallBlock("device_status", { device: "lab" }, { id: "s1" })),
     scriptedAnswer("It is fine."),
   );
-  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "How is Klima?" }))
+  const chatId = (await client.request({ type: "chat_create", model: "fake/echo-1", text: "How is Lab?" }))
     .createdId as string;
   const status = await client.next(
     "chat_message",
@@ -195,11 +195,11 @@ test("each device gets a Telegram topic whose messages go to the device's own ch
   // A chat exists, so the device's chat has a model to use; its answer is in before the script fills.
   await client.request({ type: "chat_create", model: "fake/echo-1", text: "hi" });
   await client.next("chat_message", (m) => m.message.role === "assistant");
-  await client.request({ type: "device_add", deviceId: DEVICE, label: "Klima", keyHex: KEY_HEX });
+  await client.request({ type: "device_add", deviceId: DEVICE, label: "Lab", keyHex: KEY_HEX });
 
   const threadId = await telegram.waitFor(() => [...telegram.topics.keys()][0]);
-  expect(telegram.topics.get(threadId)).toEqual({ chatId: owner.id, name: "📟 Klima" });
-  await telegram.waitFor(inThread(threadId, (t) => t.includes("This topic is Klima's chat")));
+  expect(telegram.topics.get(threadId)).toEqual({ chatId: owner.id, name: "📟 Lab" });
+  await telegram.waitFor(inThread(threadId, (t) => t.includes("This topic is Lab's chat")));
   const on = await client.next("state", (s) => s.state.devices.list[0]?.telegramTopic === true);
   expect(on.state.telegram.deviceTopics).toEqual({ state: "on" });
 
@@ -207,25 +207,25 @@ test("each device gets a Telegram topic whose messages go to the device's own ch
   await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
   const device = await board();
   device.event("online");
-  await telegram.waitFor(inThread(threadId, (t) => t.startsWith("✅ Klima is online")));
+  await telegram.waitFor(inThread(threadId, (t) => t.startsWith("✅ Lab is online")));
 
   // What the owner writes in the topic goes to the device's chat, whose agent knows the device.
   model.script.push(
     scriptedAnswer(toolCallBlock("device_status", {}, { id: "s1" })),
-    scriptedAnswer("Klima is fine."),
+    scriptedAnswer("Lab is fine."),
   );
   telegram.say(owner, "How is it?", { threadId });
-  await telegram.waitFor(inThread(threadId, (t) => t.includes("Klima is fine.")));
+  await telegram.waitFor(inThread(threadId, (t) => t.includes("Lab is fine.")));
   const linked = await client.next("state", (s) => s.state.devices.list[0]?.chatId !== undefined);
   const deviceChat = linked.state.devices.list[0]?.chatId as string;
-  expect(linked.state.chats.find((c) => c.id === deviceChat)?.title).toBe("📟 Klima");
+  expect(linked.state.chats.find((c) => c.id === deviceChat)?.title).toBe("📟 Lab");
   // The Devices page's "Open device chat" opens the same chat.
   expect(await client.request({ type: "device_chat", deviceId: DEVICE })).toMatchObject({
     ok: true,
     createdId: deviceChat,
   });
   const system = model.calls.at(-1)?.context.systemPrompt ?? "";
-  expect(system).toContain(`ESP device "Klima" (id ${DEVICE})`);
+  expect(system).toContain(`ESP device "Lab" (id ${DEVICE})`);
   expect(device.received.map((m) => m.cmd)).toEqual(["STATUS", "STM STATUS"]);
 
   // Its approvals come to the topic with buttons, not to the main conversation.
@@ -250,7 +250,7 @@ test("each device gets a Telegram topic whose messages go to the device's own ch
 
   // Going offline is told in the topic and noted in the device's chat.
   device.stop();
-  await telegram.waitFor(inThread(threadId, (t) => t.startsWith("⚠️ Klima is offline")));
+  await telegram.waitFor(inThread(threadId, (t) => t.startsWith("⚠️ Lab is offline")));
   client.send({ type: "chat_open", chatId: deviceChat, id: "h" });
   const history = await client.next("chat_history", (h) => h.chatId === deviceChat);
   expect(history.messages.some((m) => m.role === "note" && m.text.includes("offline"))).toBe(true);
@@ -260,7 +260,7 @@ test("each device gets a Telegram topic whose messages go to the device's own ch
 test("without the bot's threaded mode, device news goes to the main chat with the device's name", async () => {
   telegram.topicsEnabled = false;
   const client = await pairedClient();
-  await client.request({ type: "device_add", deviceId: DEVICE, label: "Klima", keyHex: KEY_HEX });
+  await client.request({ type: "device_add", deviceId: DEVICE, label: "Lab", keyHex: KEY_HEX });
   const unavailable = await client.next(
     "state",
     (s) => s.state.telegram.deviceTopics?.state === "unavailable",
@@ -270,7 +270,7 @@ test("without the bot's threaded mode, device news goes to the main chat with th
   await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
   const device = await board();
   device.event("online");
-  await telegram.waitFor(inThread(undefined, (t) => t.startsWith("[Klima] ✅ Klima is online")));
+  await telegram.waitFor(inThread(undefined, (t) => t.startsWith("[Lab] ✅ Lab is online")));
   client.close();
 });
 
@@ -282,8 +282,8 @@ test("devices are imported from a devices.json or generated, keys never leave th
   writeFileSync(
     file,
     JSON.stringify({
-      [DEVICE]: { key: KEY_HEX, label: "mhi", name: "Klima (MHI)", alias: "klima" },
-      "fa-0000cafe": { key: "22".repeat(32), label: "lg" },
+      [DEVICE]: { key: KEY_HEX, label: "gw-a", name: "Test device", alias: "test" },
+      "fa-0000cafe": { key: "22".repeat(32), label: "unit" },
     }),
   );
   expect(await client.request({ type: "device_import", path: file })).toMatchObject({
@@ -292,8 +292,8 @@ test("devices are imported from a devices.json or generated, keys never leave th
   });
   const imported = await client.next("state", (s) => s.state.devices.list.length === 2);
   expect(imported.state.devices.list.map((d) => [d.label, d.aliases])).toEqual([
-    ["Klima (MHI)", ["mhi", "klima"]],
-    ["lg", []],
+    ["Test device", ["gw-a", "test"]],
+    ["unit", []],
   ]);
   expect(await secrets.get(keySecret("fa-0000cafe"))).toBe("22".repeat(32));
 
@@ -324,7 +324,7 @@ test("devices are imported from a devices.json or generated, keys never leave th
     s.state.devices.list.some((d) => d.chatId === opened.createdId),
   );
   expect(empty.state.chats.find((c) => c.id === opened.createdId)).toMatchObject({
-    title: "📟 Klima (MHI)",
+    title: "📟 Test device",
     model: "fake/echo-1",
   });
   // Opening it empty calls no model.
@@ -338,7 +338,7 @@ test("devices are imported from a devices.json or generated, keys never leave th
   client.close();
 });
 
-/** A board behind the MQTT fake that behaves like field-device's firmware. */
+/** A board behind the MQTT fake that behaves like the device firmware. */
 async function fieldBox(id: string, key: Buffer, box: FakeFieldBox): Promise<FakeDevice> {
   const device = new FakeDevice({ id, key, broker: broker.broker, handle: (m, emit) => box.handle(m, emit) });
   boards.push(device);
@@ -357,7 +357,7 @@ test("a field box shows its board and status, answers requests and takes a photo
   writeFileSync(
     file,
     JSON.stringify({
-      [DEVICE]: { key: KEY_HEX, label: "mhi-vrf-gateway", name: "Klima (MHI)", board: "mhi" },
+      [DEVICE]: { key: KEY_HEX, label: "mhi-vrf-gateway", name: "Test device", board: "mhi" },
       [ARM]: { key: ARM_HEX, label: "field-arm", name: "Arm" },
     }),
   );
@@ -368,13 +368,13 @@ test("a field box shows its board and status, answers requests and takes a photo
   );
   expect(imported.state.devices.list.map((d) => [d.label, d.info?.board])).toEqual([
     ["Arm", "arm"],
-    ["Klima (MHI)", "mhi"],
+    ["Test device", "mhi"],
   ]);
   expect(imported.state.devices.releasesDir).toBe(join(dir, "fw_releases"));
   await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
 
-  const mhi = new FakeFieldBox({ board: "mhi", id: DEVICE });
-  await fieldBox(DEVICE, KEY, mhi);
+  const stmBox = new FakeFieldBox({ board: "mhi", id: DEVICE });
+  await fieldBox(DEVICE, KEY, stmBox);
   const refreshed = await client.request({ type: "device_refresh", deviceId: DEVICE });
   expect(refreshed.reply).toMatchObject({ esp: { version: "0.6.5" }, stm: { device: "mhi-vrf-stm32" } });
   const stored = await client.next("state", (s) =>
@@ -390,7 +390,7 @@ test("a field box shows its board and status, answers requests and takes a photo
     message: { type: "display", lines: ["Şantiye açık"], start: 3 },
   });
   expect(shown).toMatchObject({ ok: true, reply: { ok: true } });
-  expect(mhi.oled[3]).toBe("Santiye acik");
+  expect(stmBox.oled[3]).toBe("Santiye acik");
   const scan = await client.request({
     type: "device_request",
     deviceId: DEVICE,
@@ -400,7 +400,7 @@ test("a field box shows its board and status, answers requests and takes a photo
   // A raw firmware message is not one of the requests: the frame is refused before it reaches the board.
   client.send({ type: "device_request", id: "raw", deviceId: DEVICE, message: { type: "ota_begin" } });
   expect(await client.next("error")).toMatchObject({ code: "bad_frame" });
-  expect(mhi.received.some((m) => m.type === "ota_begin")).toBe(false);
+  expect(stmBox.received.some((m) => m.type === "ota_begin")).toBe(false);
 
   const arm = new FakeFieldBox({ board: "arm", id: ARM, dropChunks: [0] });
   await fieldBox(ARM, Buffer.from(ARM_HEX, "hex"), arm);
@@ -444,7 +444,7 @@ test("firmware goes up as a job with progress; the signing key is stored and nev
   const file = join(dir, "devices.json");
   writeFileSync(
     file,
-    JSON.stringify({ [DEVICE]: { key: KEY_HEX, label: "x", name: "Klima", board: "mhi" } }),
+    JSON.stringify({ [DEVICE]: { key: KEY_HEX, label: "x", name: "Lab", board: "mhi" } }),
   );
   await client.request({ type: "device_import", path: file });
   await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
@@ -519,11 +519,11 @@ test("a box's faults and STM watch facts are kept, explained, and Vidar tells it
   client.send(hello);
   await client.next("state");
   const file = join(dir, "devices.json");
-  writeFileSync(file, JSON.stringify({ [DEVICE]: { key: KEY_HEX, name: "Klima (MHI)", board: "mhi" } }));
+  writeFileSync(file, JSON.stringify({ [DEVICE]: { key: KEY_HEX, name: "Test device", board: "mhi" } }));
   await client.request({ type: "device_import", path: file });
   await until(() => broker.subscribers(`fieldai/${DEVICE}/up`) === 1);
-  const mhi = new FakeFieldBox({ board: "mhi", id: DEVICE, espVersion: "0.7.0" });
-  const device = await fieldBox(DEVICE, KEY, mhi);
+  const stmBox = new FakeFieldBox({ board: "mhi", id: DEVICE, espVersion: "0.7.0" });
+  const device = await fieldBox(DEVICE, KEY, stmBox);
 
   // Its STM is unpowered: it does not know its board yet and says so.
   device.event("online", {
@@ -531,7 +531,7 @@ test("a box's faults and STM watch facts are kept, explained, and Vidar tells it
     stm: { board: null, alive: false, frame: -1 },
     faults: ["F01", "F07"],
   });
-  await until(() => mhi.stmBoard === "mhi");
+  await until(() => stmBox.stmBoard === "mhi");
   device.event("fault", {
     fault: {
       code: "F01",
@@ -555,7 +555,7 @@ test("a box's faults and STM watch facts are kept, explained, and Vidar tells it
   device.event("heartbeat", { fw: "0.7.0", stm: { board: "mhi", alive: false }, faults: ["F01"] });
   device.event("heartbeat", { fw: "0.7.0", stm: { board: "mhi", alive: true }, faults: [] });
   await client.next("state", (s) => s.state.devices.list.some((d) => d.info?.faults?.length === 0));
-  expect(mhi.received.filter((m) => m.type === "stm_watch")).toHaveLength(1);
+  expect(stmBox.received.filter((m) => m.type === "stm_watch")).toHaveLength(1);
 
   const status = await client.request({
     type: "device_request",
@@ -569,27 +569,27 @@ test("a box's faults and STM watch facts are kept, explained, and Vidar tells it
 test("fault, STM restore and STM restart events read as plain lines", () => {
   const at = new Date().toISOString();
   expect(
-    deviceEventText("Klima", {
+    deviceEventText("Lab", {
       name: "fault",
       at,
       data: { fault: { code: "F01", name: "stm_silent", active: true, detail: "no answer for 90 s" } },
     }),
-  ).toStartWith("⚠️ Klima: F01 The STM32 does not answer (no answer for 90 s). Its supply");
+  ).toStartWith("⚠️ Lab: F01 The STM32 does not answer (no answer for 90 s). Its supply");
   expect(
-    deviceEventText("Klima", { name: "fault", at, data: { fault: { code: "F01", active: false } } }),
-  ).toBe("✅ Klima: F01 cleared (The STM32 does not answer).");
+    deviceEventText("Lab", { name: "fault", at, data: { fault: { code: "F01", active: false } } }),
+  ).toBe("✅ Lab: F01 cleared (The STM32 does not answer).");
   expect(
-    deviceEventText("Klima", {
+    deviceEventText("Lab", {
       name: "stm_recovery",
       at,
       data: { result: { ok: true, version: "0.3.0", ms: 41_200 } },
     }),
-  ).toBe("🔧 Klima: the ESP put the last good STM app 0.3.0 back by itself (41 s).");
+  ).toBe("🔧 Lab: the ESP put the last good STM app 0.3.0 back by itself (41 s).");
   expect(
-    deviceEventText("Klima", {
+    deviceEventText("Lab", {
       name: "stm_restarted",
       at,
       data: { cause: "watchdog", version: "0.3.0", by: "esp_nrst" },
     }),
-  ).toBe("↻ Klima: the STM app 0.3.0 restarted (watchdog, the ESP reset it).");
+  ).toBe("↻ Lab: the STM app 0.3.0 restarted (watchdog, the ESP reset it).");
 });

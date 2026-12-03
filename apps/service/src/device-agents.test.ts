@@ -29,7 +29,7 @@ async function setup(
   options.before?.(db);
   const device = {
     id: "fa-1",
-    label: "Klima",
+    label: "Lab",
     aliases: [],
     createdAt: "2026-11-27T00:00:00.000Z",
     online: true,
@@ -152,12 +152,12 @@ test("a goal goes on turn after turn until the agent says it is done", async () 
   expect(sent[1]?.text).toContain("Go on with your goal");
 
   await turn("working");
-  expect(agents.finishGoal("fa-1", "Frames decoded: MHI, 38 bits.")).toBe(true);
+  expect(agents.finishGoal("fa-1", "Frames decoded: 38 bits.")).toBe(true);
   await turn("idle");
   expect(sent).toHaveLength(2);
   expect(agents.view("fa-1")).toMatchObject({
     goalState: "done",
-    goalSummary: "Frames decoded: MHI, 38 bits.",
+    goalSummary: "Frames decoded: 38 bits.",
   });
   expect(agents.finishGoal("fa-1", "again")).toBe(false);
 });
@@ -199,16 +199,16 @@ test("a paused agent keeps what arrives and gets it once it is unpaused", async 
 test("the notebook keeps revisions and cards are added and updated; removing the device forgets them", async () => {
   const { agents, db } = await setup();
   expect(agents.notes("fa-1")).toEqual({ text: "", revision: 0 });
-  expect(agents.writeNotes("fa-1", "# Klima\nMHI frames are 38 bits.")).toBe(1);
-  expect(agents.writeNotes("fa-1", "# Klima\nMHI frames are 38 bits.")).toBe(1);
-  expect(agents.writeNotes("fa-1", "# Klima\nMHI frames are 38 bits. Checksum: sum of bytes.")).toBe(2);
-  expect(agents.readNotes("fa-1", 1).text).toBe("# Klima\nMHI frames are 38 bits.");
+  expect(agents.writeNotes("fa-1", "# Lab\nFrames are 38 bits.")).toBe(1);
+  expect(agents.writeNotes("fa-1", "# Lab\nFrames are 38 bits.")).toBe(1);
+  expect(agents.writeNotes("fa-1", "# Lab\nFrames are 38 bits. Checksum: sum of bytes.")).toBe(2);
+  expect(agents.readNotes("fa-1", 1).text).toBe("# Lab\nFrames are 38 bits.");
   expect(agents.readNotes("fa-1").versions.map((v) => v.revision)).toEqual([2, 1]);
 
-  const card = agents.saveCard("fa-1", { title: "MHI RF", confidence: "guess", examples: ["52 AE C3"] });
+  const card = agents.saveCard("fa-1", { title: "RF remote", confidence: "guess", examples: ["52 AE C3"] });
   agents.saveCard("fa-1", {
     id: card.id,
-    title: "MHI RF",
+    title: "RF remote",
     confidence: "partial",
     examples: ["52 AE C3", "52 AE C4"],
   });
@@ -266,8 +266,8 @@ test("the device's agent is a bot: listed with the bots, under the technician, g
   const bot = bots.botOfDevice("fa-1");
   expect(bot).toMatchObject({
     role: "device",
-    handle: "klima",
-    name: "Klima",
+    handle: "lab",
+    name: "Lab",
     deviceId: "fa-1",
     enabled: false,
   });
@@ -283,8 +283,8 @@ test("the device's agent is a bot: listed with the bots, under the technician, g
   const technician = bots.list().find((b) => b.role === "technician");
   expect(bots.botOfDevice("fa-1")?.leadId).toBe(technician?.id);
 
-  bots.deviceRenamed("fa-1", "Klima North");
-  expect(bots.botOfDevice("fa-1")).toMatchObject({ name: "Klima North", handle: "klima" });
+  bots.deviceRenamed("fa-1", "Lab North");
+  expect(bots.botOfDevice("fa-1")).toMatchObject({ name: "Lab North", handle: "lab" });
   agents.forget("fa-1");
   expect(bots.botOfDevice("fa-1")).toBeUndefined();
 });
@@ -320,7 +320,7 @@ test("a device's notebook, cards, memory and bot live in its home folder (ADR 00
     homes,
     before: (db) => db.addDeviceNotes("fa-1", "# Old notes", "2026-11-27T00:00:00.000Z"),
   });
-  const home = join(root, "klima");
+  const home = join(root, "lab");
   expect(readFileSync(join(home, "NOTES.md"), "utf8")).toBe("# Old notes");
   expect(bots.botOfDevice("fa-1")?.workspace).toBe(home);
   expect(agents.summary("fa-1").home).toBe(home);
@@ -356,7 +356,7 @@ async function homeSetup(now: number) {
     before: (db) =>
       db.insertChat({
         id: "c1",
-        title: "📟 Klima",
+        title: "📟 Lab",
         ownerUserId: OWNER_USER_ID,
         model: "fake/one",
         createdAt: "2026-12-02T08:00:00.000Z",

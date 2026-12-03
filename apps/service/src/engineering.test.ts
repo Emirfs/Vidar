@@ -164,7 +164,7 @@ test("a bot's pull request that is merged wakes the bot; other branches are not 
 test("with issues on, a lasting incident gets an issue without site details, closed when it is resolved", async () => {
   engineering.setSettings({ repository: "acme/fw", enabled: true, issues: true, issueAfterHours: 1 });
   const { incident } = field.open({
-    title: "Klima keeps restarting",
+    title: "Lab keeps restarting",
     severity: "warning",
     rule: "reboot_loop",
     evidence: "3 restarts in the last hour",
@@ -182,7 +182,7 @@ test("with issues on, a lasting incident gets an issue without site details, clo
     "-R",
     "acme/fw",
     "--title",
-    "[Vidar] Klima keeps restarting",
+    "[Vidar] Lab keeps restarting",
   ]);
   expect(create[8]).toContain("3 restarts in the last hour");
   expect(field.openIncidents()[0]?.issueUrl).toBe("https://github.com/acme/fw/issues/7");

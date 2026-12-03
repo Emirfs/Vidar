@@ -79,14 +79,14 @@ export interface HomeDevice {
 }
 
 const BOARD_NAMES: Record<string, string> = {
-  lg: "LG wired",
-  mhi: "MHI VRF",
-  toshiba: "Toshiba VRF",
+  lg: "Wired bus adapter",
+  mhi: "VRF bus adapter A",
+  toshiba: "VRF bus adapter B",
   rf: "RF board",
   arm: "arm and camera",
 };
 
-/** A folder name from a label: `Klima (MHI)` → `klima-mhi`, `Işık` → `isik`. */
+/** A folder name from a label: `Office box (RF)` → `office-box-rf`, `Işık` → `isik`. */
 export function slugOf(text: string): string {
   return text
     .replace(/[ıİ]/g, "i")

@@ -17,7 +17,7 @@ let assigned: { botId: string; incident: Incident }[];
 const devices: EspDeviceRow[] = [
   {
     id: "fa-1",
-    label: "Klima",
+    label: "Lab",
     aliases: ["ac"],
     createdAt: "2026-11-01T00:00:00.000Z",
     online: true,
@@ -79,9 +79,9 @@ test("a box's events are kept, heartbeats only as a sample every 15 minutes, the
 test("the same problem is counted again instead of opened twice, and getting worse reaches the inbox", () => {
   const access = field.access("@tech", "b-tech");
   const first = access.openIncident({
-    title: "Klima keeps dropping",
+    title: "Lab keeps dropping",
     severity: "warning",
-    box: "klima",
+    box: "lab",
     rule: "flapping",
   });
   expect(first.created).toBe(true);
@@ -89,13 +89,13 @@ test("the same problem is counted again instead of opened twice, and getting wor
     {
       kind: "incident",
       tone: "warning",
-      title: "Incident: Klima keeps dropping",
-      detail: "Klima",
+      title: "Incident: Lab keeps dropping",
+      detail: "Lab",
       incidentId: String(first.incident.id),
     },
   ]);
   const again = access.openIncident({
-    title: "Klima keeps dropping",
+    title: "Lab keeps dropping",
     severity: "critical",
     box: "ac",
     rule: "flapping",
@@ -105,7 +105,7 @@ test("the same problem is counted again instead of opened twice, and getting wor
   expect(again.incident).toMatchObject({ id: first.incident.id, count: 2, severity: "critical" });
   expect(inbox.at(-1)).toMatchObject({
     tone: "failed",
-    title: "Incident is critical now: Klima keeps dropping",
+    title: "Incident is critical now: Lab keeps dropping",
   });
   // Info is kept quietly.
   access.openIncident({ title: "Signal a bit low", severity: "info", box: "Test box" });
@@ -120,12 +120,12 @@ test("a box or site in maintenance raises nothing from the bots, but the owner c
     contact: "",
     notes: "",
   });
-  field.setBox({ deviceId: "fa-1", siteId, system: "MHI VRF" });
+  field.setBox({ deviceId: "fa-1", siteId, system: "rooftop unit" });
   const access = field.access("@tech", "b-tech");
   const window = access.startMaintenance("North plant", 2, "filter change");
   expect(window).toMatchObject({ title: "North plant", by: "@tech", target: { kind: "site", id: siteId } });
   expect(field.maintenanceOf({ deviceId: "fa-1" })?.reason).toBe("filter change");
-  expect(() => access.openIncident({ title: "Klima offline", severity: "warning", box: "Klima" })).toThrow(
+  expect(() => access.openIncident({ title: "Lab offline", severity: "warning", box: "Lab" })).toThrow(
     "North plant is in maintenance",
   );
   expect(
@@ -134,7 +134,7 @@ test("a box or site in maintenance raises nothing from the bots, but the owner c
   // The window ends by itself.
   now += 2 * 60 * 60_000 + 1;
   expect(field.maintenanceOf({ deviceId: "fa-1" })).toBeUndefined();
-  expect(access.openIncident({ title: "Klima offline", severity: "warning", box: "Klima" }).created).toBe(
+  expect(access.openIncident({ title: "Lab offline", severity: "warning", box: "Lab" }).created).toBe(
     true,
   );
 });
@@ -181,10 +181,10 @@ test("an incident handed to a bot wakes it, its log names who did what, and reso
 test("a box's card and site, its history through the tools, and removing a site", () => {
   const access = field.access("your agent");
   const site = access.saveSite({ name: "South depot", customer: "ACME", address: "Main st 1" });
-  access.setBox("Klima", { site: "south depot", system: "MHI VRF unit 2", installedAt: "2026-10-03" });
+  access.setBox("Lab", { site: "south depot", system: "rooftop unit 2", installedAt: "2026-10-03" });
   expect(access.box("ac")).toMatchObject({
-    name: "Klima",
-    identity: { siteId: site.id, system: "MHI VRF unit 2", installedAt: "2026-10-03" },
+    name: "Lab",
+    identity: { siteId: site.id, system: "rooftop unit 2", installedAt: "2026-10-03" },
     site: { name: "South depot" },
     maintenance: null,
     openIncidents: [],
@@ -192,7 +192,7 @@ test("a box's card and site, its history through the tools, and removing a site"
   field.record("fa-1", { name: "offline", at: at(), data: {} });
   now += 60_000;
   field.record("fa-1", { name: "online", at: at(), data: { returned: true } });
-  expect(access.history("Klima", { last: 10, names: ["offline"] }).map((r) => r.name)).toEqual(["offline"]);
+  expect(access.history("Lab", { last: 10, names: ["offline"] }).map((r) => r.name)).toEqual(["offline"]);
   expect(() => access.box("Nope")).toThrow('No box called "Nope"');
 
   field.removeSite(String(site.id));

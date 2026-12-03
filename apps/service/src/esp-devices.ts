@@ -1,6 +1,6 @@
 /**
  * ESP devices (ADR 0017): boards anywhere on the internet that Vidar reads and controls through public
- * MQTT brokers, speaking device protocol v1 (field-device's wire protocol, so existing boards need no new
+ * MQTT brokers, speaking device protocol v1 (the device firmware's wire protocol, so existing boards need no new
  * firmware). Not the phones and PCs paired for remote access, which are `Devices` in devices.ts.
  *
  * `DeviceManager` keeps the registry (`esp_devices`), each device's 32-byte key in the OS credential store
@@ -8,7 +8,7 @@
  * while at least one device exists. A device is online while an authenticated message from it arrived
  * within the last 150 s (boards send a heartbeat every 60 s); a watchdog notices the silence.
  *
- * Beyond command lines the owner reaches everything field-device's own host tools do: a full status read,
+ * Beyond command lines the owner reaches everything the firmware's own host tools do: a full status read,
  * the OLED, Wi-Fi, the arm, camera photos (saved under `<data>/devices/<id>/camera`) and firmware updates
  * of the ESP, the STM app and the STM bootloader (`@vidar/devices` updates), one at a time per device,
  * from signed releases or images signed with the imported firmware signing key (credential store
@@ -167,7 +167,7 @@ function cleanLabel(label: string): string {
 function checkId(id: string): string {
   const clean = id.trim();
   if (!DEVICE_ID.test(clean))
-    throw new RequestError("A device id is 1-32 letters, digits, - or _ (field-device boards: fa-xxxxxxxx).");
+    throw new RequestError("A device id is 1-32 letters, digits, - or _ (e.g. fa-xxxxxxxx).");
   return clean;
 }
 
@@ -482,7 +482,7 @@ export class DeviceManager {
   }
 
   /**
-   * Adds or updates every device of a field-device `devices.json` (`{ "<id>": { "key", "label", "name",
+   * Adds or updates every device of a `devices.json` (`{ "<id>": { "key", "label", "name",
    * "alias", "aliases" } }`). Everything is checked before anything is stored; errors name devices, never
    * keys. Returns the ids.
    */
@@ -537,7 +537,7 @@ export class DeviceManager {
         this.#db.saveEspDevice(row);
       }
     }
-    // field-device keeps its signed releases next to devices.json.
+    // A device project may keep its signed releases next to devices.json.
     const releases = join(dirname(file), "fw_releases");
     if (!this.#settings.releasesDir && existsSync(releases)) this.#saveSettings({ releasesDir: releases });
     this.#listener.changed();
@@ -786,7 +786,7 @@ export class DeviceManager {
     }
     if (manifest && manifest.target !== target)
       throw new RequestError(`This image is for ${manifest.target}; ${row.label} takes ${target}.`);
-    // An STM app carries its own version string, as the release tool checks: its health check looks for it.
+    // An STM app carries its own version string, as the host tools check: its health check looks for it.
     if (params.kind === "stm" && manifest && !Buffer.from(image).includes(Buffer.from(manifest.version)))
       throw new RequestError(`The version ${manifest.version} is not inside the image.`);
     const job: DeviceJob = {
@@ -897,7 +897,7 @@ export class DeviceManager {
     });
   }
 
-  /** The last STM app this device confirmed: Vidar's own copy, else field-device's record in the releases folder. */
+  /** The last STM app this device confirmed: Vidar's own copy, else the host tools' record in the releases folder. */
   #goodStm(deviceId: string, target: string): StmImage | undefined {
     const read = (bin: string, manifestFile: string): StmImage | undefined => {
       try {

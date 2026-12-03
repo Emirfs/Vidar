@@ -26,7 +26,7 @@ const sample = (ago: number, rssi: number): DeviceEventRecord => ({
 
 function box(fields: Partial<HealthBox> & { history?: DeviceEventRecord[] } = {}): HealthBox {
   const history = [...(fields.history ?? [])].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  return { id: "b1", label: "Klima", online: true, ...fields, history };
+  return { id: "b1", label: "Lab", online: true, ...fields, history };
 }
 const rules = (b: HealthBox) => boxFindings(b, settings, NOW).map((f) => `${f.rule}:${f.severity}`);
 
@@ -186,7 +186,7 @@ test("the box's own STM and board faults are one box_fault finding; its own repo
   } as DeviceInfo;
   const found = boxFindings(box({ info }), settings, NOW);
   expect(found.map((f) => `${f.rule}:${f.severity}`)).toEqual(["box_fault:critical"]);
-  expect(found[0]?.title).toBe("Klima: 2 faults: F01, F07");
+  expect(found[0]?.title).toBe("Lab: 2 faults: F01, F07");
   expect(found[0]?.evidence).toContain("F01 The STM32 does not answer (no answer for 90 s)");
   expect(rules(box({ info: { faults: [{ code: "F06", name: "stm_line_errors" }] } as DeviceInfo }))).toEqual([
     "box_fault:warning",
