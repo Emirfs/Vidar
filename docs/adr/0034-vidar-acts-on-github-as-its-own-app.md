@@ -36,7 +36,8 @@ bots) of the Bots phase.
     there with its usual tools; `github_push` pushes that branch; `github_pr` opens a pull request from
     it. A push never goes to another branch, never forces, and the token reaches `git` only through the
     environment of that one push.
-  - There is no tool that merges, deletes a branch or a repository, or changes settings.
+  - There is no tool that merges, deletes a branch or a repository, or changes settings. (ADR 0036 adds
+    `github_merge`; deleting and settings stay out.)
 - **Who reaches which repository.** The owner's chats and runs reach every repository the app is
   installed on. A bot reaches only those in its `github.repositories` (protocol 68, on its page). Team
   members reach none. An agent that changes a bot's repositories through `vidar_do` always asks.
