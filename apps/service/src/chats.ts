@@ -131,6 +131,8 @@ export class ChatManager {
   readonly #sessions = new Map<string, ChatSession>();
   /** Prompt tokens of each chat's latest agent call since the service started: how full its context is. */
   readonly #contextTokens = new Map<string, number>();
+  /** The account that answered each chat's latest model call (`ChatSummary.answeredBy`). */
+  readonly #answeredBy = new Map<string, string>();
   /** Where a chat was imported from (ADR 0025); set by the service once its imports exist. */
   importedOf: (chatId: string) => ChatImported | undefined = () => undefined;
   readonly #contextBreakdown = new Map<string, ContextBreakdown>();
@@ -509,10 +511,16 @@ export class ChatManager {
     };
   }
 
+  /** The account that answered the chat's latest model call since start, if any. */
+  answeredBy(chatId: string): string | undefined {
+    return this.#answeredBy.get(chatId);
+  }
+
   #summary(stored: ChatRow, { continuedIn, continuedFrom }: ChatLinks): ChatSummary {
     const session = this.#sessions.get(stored.id);
     const row = session?.row ?? stored;
     const contextTokens = this.#contextTokens.get(stored.id);
+    const answeredBy = this.#answeredBy.get(stored.id);
     const contextBreakdown = this.#contextBreakdown.get(stored.id);
     const imported = this.importedOf(stored.id);
     const after = continuedIn.get(stored.id);
@@ -520,6 +528,7 @@ export class ChatManager {
     return {
       ...row,
       ...(contextTokens === undefined ? {} : { contextTokens }),
+      ...(answeredBy === undefined ? {} : { answeredBy }),
       ...(contextBreakdown === undefined ? {} : { contextBreakdown }),
       ...(imported ? { imported } : {}),
       ...(after === undefined ? {} : { continuedIn: after }),
@@ -722,6 +731,10 @@ export class ChatManager {
         return;
       case "model":
         session.model = event.provider === undefined ? event.model : `${event.provider}/${event.model}`;
+        if (event.accountId !== undefined && this.#answeredBy.get(row.id) !== event.accountId) {
+          this.#answeredBy.set(row.id, event.accountId);
+          this.listener.changed();
+        }
         // A limit moved the turn to another account or model: say so where the user reads the answers.
         if (event.switched)
           this.#append(session, "note", event.reason ?? `Switched to ${session.model} after a limit.`);

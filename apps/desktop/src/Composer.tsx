@@ -470,6 +470,11 @@ export function Composer({
    * `model` is the engine's own model where there is no picker.
    */
   usage?: {
+    /**
+     * The account that answered the latest call: its windows are shown when no account is chosen, rather than
+     * whichever account of the provider (a bot's, say) reported last.
+     */
+    answeredBy?: string;
     contextTokens?: number;
     contextBreakdown?: ContextBreakdown;
     model?: string;
@@ -815,7 +820,9 @@ export function Composer({
             <UsageIndicator
               model={withModel ? model : usage.model}
               {...(usage.provider === undefined ? {} : { provider: usage.provider })}
-              {...(withModel && accountId ? { accountId } : {})}
+              {...((withModel && accountId) || usage.answeredBy
+                ? { accountId: (withModel && accountId) || usage.answeredBy }
+                : {})}
               {...(usage.contextTokens === undefined ? {} : { contextTokens: usage.contextTokens })}
               {...(usage.contextBreakdown === undefined ? {} : { contextBreakdown: usage.contextBreakdown })}
               {...(usage.spend === undefined ? {} : { spend: usage.spend })}

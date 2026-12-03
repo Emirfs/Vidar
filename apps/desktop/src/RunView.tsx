@@ -1245,6 +1245,7 @@ export function RunView({
   const runModel = models.find((m) => m.ref === run.model) ?? models.find((m) => m.id === run.model);
   const lastModel = runEvents?.findLast(({ event }) => event.kind === "model")?.event;
   const lastProvider = lastModel?.kind === "model" ? lastModel.provider : undefined;
+  const answeredBy = lastModel?.kind === "model" ? lastModel.accountId : undefined;
   const turnStart =
     runEvents?.findLast(({ event }) => event.kind === "message" && event.role === "user")?.at ??
     run.updatedAt;
@@ -1311,6 +1312,7 @@ export function RunView({
                     ...(run.contextBreakdown === undefined ? {} : { contextBreakdown: run.contextBreakdown }),
                     ...(run.model === undefined ? {} : { model: run.model }),
                     ...(lastProvider === undefined ? {} : { provider: lastProvider }),
+                    ...(answeredBy === undefined ? {} : { answeredBy }),
                   }}
                   busy={busy}
                   stop={{ type: "run_stop", runId: run.id }}

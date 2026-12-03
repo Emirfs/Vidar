@@ -11,3 +11,9 @@ The timestamp is the last observation, not the time the panel was opened. Values
 Anthropic sends `anthropic-ratelimit-unified-reset` on every subscription response, not only when the plan refuses a call. `wire/http.ts` therefore treats it as a wait only when `anthropic-ratelimit-unified-status` is `rejected`, and then names the spent window in the error (`[plan limit reached: seven_day]`). A 429 while the plan still says `allowed` is a short-term request limit, typical when several bots call on one login at once: the account is set aside for `BURST_WAIT_MS` (30 seconds), and a call with no other account to switch to sits the wait out instead of failing.
 
 A lock is stored with the account, so it survives a restart. When the service starts, `liftContradictedLocks` (`packages/llm/src/llm.ts`) lifts any lock whose account's last plan report shows room in every window: such a lock came from a short-term 429, not a spent plan. Signing in to the account again lifts its lock too.
+
+## Whose windows does the row under a chat show?
+
+The chosen account's, when the chat has one. Under Automatic it is the account that answered the chat's latest call: Vidar's engine names it in its `model` event (`accountId`), the service keeps it as `ChatSummary.answeredBy`, and the usage row reads that account's windows. Before, Automatic showed whichever account of the provider reported last, so a bot working on the other login moved the numbers of every chat. The bots' pacing (`quotaOf` in `server.ts`) reads the same account.
+
+A new chat that takes "the latest chat's model" (a device's chat, a device's bot, a gateway's first chat, a drafted Jira comment) takes only the model. The account chosen in one chat stays with that chat; the others use the provider's rotation, so one pick no longer pins every bot to the same login.

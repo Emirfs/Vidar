@@ -183,6 +183,8 @@ export const RunEvent = z.discriminatedUnion("kind", [
     reason: z.string().optional(),
     /** True when a limit moved the call to another account or to a fallback model; `reason` says which. */
     switched: z.boolean().optional(),
+    /** The account that answered (Vidar's own engine); its plan windows are the ones the call spent. */
+    accountId: z.string().optional(),
   }),
   z.object({ kind: z.literal("error"), message: z.string() }),
   /**

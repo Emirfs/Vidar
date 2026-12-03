@@ -672,6 +672,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         provider: message.provider,
         ...(reason === undefined ? {} : { reason }),
         ...(switches.length > 0 ? { switched: true } : {}),
+        ...(answering === undefined ? {} : { accountId: answering.id }),
       });
     }
     // What the model thought, kept for the decision log: helpers' too, tagged with their name.

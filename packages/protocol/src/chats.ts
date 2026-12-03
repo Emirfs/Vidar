@@ -57,6 +57,11 @@ export const ChatSummary = z.object({
   cacheReadTokens: z.number().int().nonnegative().optional(),
   /** Minutes its prompt cache is kept warm after each turn (`chat_keep_warm`); omitted or 0: off. */
   keepWarmMinutes: z.number().int().nonnegative().optional(),
+  /**
+   * The account that answered the agent's latest model call, also under rotation: the one whose 5-hour and
+   * weekly windows the chat spends. Omitted until one since start.
+   */
+  answeredBy: z.string().optional(),
   /** Prompt tokens of the agent's latest model call: how full its context is. Omitted until one since start. */
   contextTokens: z.number().int().nonnegative().optional(),
   /** Where the latest call's prompt tokens went (ADR 0028); omitted like `contextTokens`. */

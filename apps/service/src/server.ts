@@ -1149,10 +1149,10 @@ export function startService({
     // Its bot's chat is the device's chat (ADR 0032): the bot makes it with its own model and folder.
     const bot = text === undefined ? bots.botOfDevice(deviceId) : undefined;
     if (bot) return bots.chatOf(bot.id);
+    // Only the latest chat's model: its account was picked for that chat, and copying it would pin every
+    // device chat to one account instead of the provider's rotation.
     const latest = db.listChats(1, OWNER_USER_ID)[0];
-    const source = latest
-      ? { model: latest.model, accountId: latest.accountId }
-      : { model: (await llm.models())[0]?.ref, accountId: undefined };
+    const source = { model: latest?.model ?? (await llm.models())[0]?.ref, accountId: undefined };
     if (!source.model)
       throw new RequestError(
         "No model to use yet: add an account in Settings › Accounts, then open this chat again.",
@@ -1328,12 +1328,16 @@ export function startService({
     publish({ type: "chat_message", chatId, message }, chatVisible(chatId));
   claudeCodeSync.start();
 
-  /** The plan quota a chat spends: its pinned account's, else its provider's freshest snapshot. */
+  /**
+   * The plan quota a chat spends: its pinned account's, else the account that answered its last call, else its
+   * provider's freshest snapshot.
+   */
   const quotaOf = (chatId: string) => {
     const row = db.getChat(chatId);
     if (!row) return undefined;
     const accounts = llm.accounts();
-    if (row.accountId) return accounts.find((a) => a.id === row.accountId)?.quota;
+    const spends = row.accountId ?? chats.answeredBy(chatId);
+    if (spends) return accounts.find((a) => a.id === spends)?.quota;
     const provider = row.model.split("/")[0];
     return accounts
       .filter((a) => a.provider === provider && a.quota)
@@ -1357,9 +1361,10 @@ export function startService({
     modelFor: async (deviceId) => {
       const device = espDevices.get(deviceId);
       const own = device?.chatId ? db.getChat(device.chatId) : undefined;
-      const source = own ?? db.listChats(1, OWNER_USER_ID)[0];
-      if (source)
-        return { model: source.model, ...(source.accountId ? { accountId: source.accountId } : {}) };
+      if (own) return { model: own.model, ...(own.accountId ? { accountId: own.accountId } : {}) };
+      // Another chat's account was picked for that chat: the bot takes its model and the provider's rotation.
+      const latest = db.listChats(1, OWNER_USER_ID)[0];
+      if (latest) return { model: latest.model };
       const model = (await llm.models())[0]?.ref;
       return model ? { model } : undefined;
     },
@@ -1640,7 +1645,8 @@ export function startService({
     // names the model without its provider, so its `model` event says which).
     lastModel: () => {
       const chat = db.listChats(1, OWNER_USER_ID)[0];
-      if (chat) return { model: chat.model, ...(chat.accountId ? { accountId: chat.accountId } : {}) };
+      // The model only: the chat's account was picked for that chat; a drafted comment uses the rotation.
+      if (chat) return { model: chat.model };
       for (const run of runs.summaries()) {
         if (run.engine !== "vidar") continue;
         const used = db.listEvents(run.id).find((stored) => stored.event.kind === "model")?.event;

@@ -987,7 +987,11 @@ export class Gateway {
       if (device) {
         created = await device.startChat(text);
       } else {
-        const source = (settings.chatId ? db.getChat(settings.chatId) : undefined) ?? db.listChats(1)[0];
+        const own = settings.chatId ? db.getChat(settings.chatId) : undefined;
+        // The gateway's own earlier chat keeps its account; another chat's was picked for that chat only.
+        const latest = db.listChats(1)[0];
+        const source: { model: string; accountId?: string } | undefined =
+          own ?? (latest ? { model: latest.model } : undefined);
         if (!source) {
           await stream.reply.finish(
             "No model to use yet: start one chat in Vidar first, then this chat uses the same model.",

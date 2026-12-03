@@ -836,6 +836,7 @@ function Conversation({ chat }: { chat: ChatSummary }) {
               withControls
               profileFolder={folder}
               usage={{
+                ...(chat.answeredBy === undefined ? {} : { answeredBy: chat.answeredBy }),
                 ...(chat.contextTokens === undefined ? {} : { contextTokens: chat.contextTokens }),
                 ...(chat.contextBreakdown === undefined ? {} : { contextBreakdown: chat.contextBreakdown }),
                 spend: chat,
