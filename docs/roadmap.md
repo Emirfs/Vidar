@@ -931,3 +931,12 @@ five phases, each shown to the owner before the next:
 Exit criterion: both bench boards have homes; a protocol card written by a bot opens as an Excel sheet;
 after its chat is cleared a bot continues from `MEMORY.md`; both boards are watched side by side in panes
 with what they print on USB.
+
+## Done out of phase: repositories found on the computer (added at the user's request)
+
+The service walks every local fixed disk in the background (`RepositoryScanner`, kept in
+`repositories.json`, again every 30 minutes) instead of only `~/GitHub`, so the folder pickers list every
+git repository on the computer. A repository picked in the composer gets a Git chip that opens it in the
+Git client beside the chat; the Git client's title switches between repositories like Fork's list; found
+repositories open in the Git client from Settings › Projects and Ctrl+K too. No protocol change. Learn
+note "How does Vidar find the git repositories on my computer?".

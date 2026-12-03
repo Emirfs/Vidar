@@ -66,8 +66,12 @@ Vidar's own identity on GitHub: an app the owner makes in Settings › GitHub an
 _Avoid_: GitHub bot account, GitHub integration, the owner's gh login (that is the owner's own identity)
 
 **Git client**:
-The pane that works on a project's repository like Fork: branches, remotes, tags, stashes and worktrees on the side, the commit graph with the selected commit's files and diff, and the local changes with staging and commit. Its actions run real `git` on the service computer.
+The pane that works on a project's repository like Fork: branches, remotes, tags, stashes and worktrees on the side, the commit graph with the selected commit's files and diff, and the local changes with staging and commit. Its actions run real `git` on the service computer. The repository's name at its top switches to another project or found repository.
 _Avoid_: repository inspector (that is the older read-mostly page under Settings › Projects), git GUI
+
+**Found repository**:
+A git repository the service found by walking the computer's local disks in the background (`RepositoryScanner`), offered in the folder pickers under Repositories and under Settings › Projects without being added. Opening it in the Git client makes it a project.
+_Avoid_: suggestion (the protocol field's name), discovered project
 
 ## Agents
 

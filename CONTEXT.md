@@ -119,7 +119,7 @@ Prerequisites: Bun, plus Rust (rustup) and the MSVC Build Tools for the desktop 
 | `bun run dev:desktop` | Runs the UI inside the Tauri window (starts Vite itself; do not also run `dev:web`) |
 | `bun run build:desktop` | Builds the desktop app |
 | `bun run check` | Type check, Biome lint/format check, tests |
-| `bun run service` | Runs the service without reload (`VIDAR_PROJECT_ROOTS` sets the folders scanned for project suggestions; default `~/GitHub`) |
+| `bun run service` | Runs the service without reload (`VIDAR_PROJECT_ROOTS` sets the folders scanned for git repositories; default every local fixed disk, the home folder off Windows) |
 | `bun run service:autostart install \| uninstall \| status` | Starts the service hidden at Windows sign-in via a VBScript in the user's Startup folder; logs to `service.log` in the data folder |
 | `bun run vidar worker join <url> <code> [name] \| leave \| status` | Makes the service running on this computer a worker of the main service at `<url>` (its remote address), with the code from the main computer's Team page |
 

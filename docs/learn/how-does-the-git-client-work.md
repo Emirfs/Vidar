@@ -1,6 +1,6 @@
 # How does the Git client work?
 
-Open **Settings → Projects** and choose **Git** on a project, or press Ctrl+K and pick **Git: <project>**. The pane looks like Fork: refs on the left, the commit graph on the right with the selected commit under it, and **Local changes** for staging and committing. Only the owner can open it.
+Open **Settings → Projects** and choose **Git** on a project or a repository found on the computer, press Ctrl+K and pick **Git: <name>**, or pick a repository in the composer's folder chip and press the **Git** chip beside it. The name at the top switches to another repository. The pane looks like Fork: refs on the left, the commit graph on the right with the selected commit under it, and **Local changes** for staging and committing. Only the owner can open it.
 
 ## Reading
 
