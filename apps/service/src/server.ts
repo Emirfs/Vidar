@@ -1363,6 +1363,7 @@ export function startService({
     devices: espDevices,
     homes: deviceHomes,
     clearChat: (chatId) => chats.clear(chatId, { keepPlan: true }),
+    portOf: (deviceId) => serialHub.portOf(deviceId).port,
     get bots() {
       return bots;
     },

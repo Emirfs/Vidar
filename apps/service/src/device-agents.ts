@@ -22,7 +22,7 @@ import {
 } from "@vidar/protocol";
 import type { BotManager } from "./bots.ts";
 import type { EspDeviceRow, ServiceDatabase } from "./db.ts";
-import type { DeviceHomes } from "./device-homes.ts";
+import { BOARD_NAMES, type DeviceHomes } from "./device-homes.ts";
 import { RequestError } from "./runs.ts";
 
 export { GOAL_STEP_MS, SLOW_AT_PERCENT } from "./agent-waker.ts";
@@ -41,6 +41,8 @@ export interface DeviceAgentDeps {
   clearChat?(chatId: string): void;
   /** The model (and account) a new device bot uses: its device chat's, else the latest chat's, else any. */
   modelFor(deviceId: string): Promise<{ model: string; accountId?: string } | undefined>;
+  /** The serial port a device is linked to on this computer (`COM8`), if any. */
+  portOf?(deviceId: string): string | undefined;
   changed(): void;
   now?: () => number;
 }
@@ -137,7 +139,37 @@ export class DeviceAgents {
     }
     if (ownerAt !== undefined && this.#now() - ownerAt < OWNER_TALK_MS) return undefined;
     if (talked) this.deps.clearChat(chatId);
-    return homes.briefing(bot.deviceId);
+    const briefing = [this.identity(bot.deviceId), homes.briefing(bot.deviceId)].filter(Boolean);
+    return briefing.length > 0 ? briefing.join("\n\n") : undefined;
+  }
+
+  /**
+   * Who the device is, at the top of each wake that starts from its home: its name, its board, where it
+   * sits, what it drives, its USB port and the owner's notes (Field records' identity card). A bot that
+   * starts from a cleared conversation knows what it looks after before it reads its memory.
+   */
+  identity(deviceId: string): string | undefined {
+    const device = this.deps.devices.get(deviceId);
+    if (!device) return undefined;
+    const profile = this.deps.db.listBoxProfiles().find((p) => p.deviceId === deviceId);
+    const site = profile?.siteId ? this.deps.db.listSites().find((s) => s.id === profile.siteId) : undefined;
+    const kind = device.info?.board;
+    const port = this.deps.portOf?.(deviceId);
+    const notes = profile?.notes.replace(/\s+/g, " ").trim();
+    const lines = [
+      `You are ${device.label}${device.aliases.length > 0 ? ` (also called ${device.aliases.join(", ")})` : ""}, device:${device.id}.`,
+      kind && `Board: ${BOARD_NAMES[kind] ?? kind} (${kind}).`,
+      site && `Site: ${site.name}${site.customer ? `, ${site.customer}` : ""}.`,
+      profile?.system && `It drives: ${profile.system}.`,
+      profile?.installedAt && `Installed: ${profile.installedAt}.`,
+      port && `Its USB serial port on the service computer: ${port}.`,
+      notes && `The owner's notes about it: ${notes.length > 600 ? `${notes.slice(0, 600)}…` : notes}`,
+    ].filter(Boolean);
+    return [
+      "--- Who you are ---",
+      ...lines,
+      "What you check, try and change fits this board and the system it drives.",
+    ].join("\n");
   }
 
   /** The device's bot, made now when it has none; undefined while there is no model to give it. */

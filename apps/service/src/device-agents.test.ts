@@ -396,6 +396,36 @@ test("a device bot's wake clears its conversation and brings its home's memory (
   expect(agents.prepareWake("someone-else", "c1")).toBeUndefined();
 });
 
+test("a wake from the home starts with who the device is: its board, site, what it drives, the owner's notes", async () => {
+  const now = Date.parse("2026-12-02T12:00:00.000Z");
+  const { agents, db, botId } = await homeSetup(now);
+  db.saveSite({
+    id: "s1",
+    name: "North plant",
+    customer: "Acme",
+    address: "",
+    contact: "",
+    notes: "",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  });
+  db.saveBoxProfile({
+    deviceId: "fa-1",
+    siteId: "s1",
+    system: "rooftop unit 2",
+    notes: "Powered from the\nindoor unit.",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  });
+  const briefing = agents.prepareWake(botId, "c1") ?? "";
+  expect(briefing.startsWith("--- Who you are ---")).toBe(true);
+  expect(briefing).toContain("device:fa-1");
+  expect(briefing).toContain("Site: North plant, Acme.");
+  expect(briefing).toContain("It drives: rooftop unit 2.");
+  expect(briefing).toContain("The owner's notes about it: Powered from the indoor unit.");
+  // Its home's memory still follows.
+  expect(briefing).toContain("MEMORY.md:");
+});
+
 test("while the owner talks with a device bot its wakes keep the conversation", async () => {
   const now = Date.parse("2026-12-02T12:00:00.000Z");
   const { agents, db, cleared, botId } = await homeSetup(now);
