@@ -16297,6 +16297,15 @@ select option {
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--muted) 50%, transparent);
 }
 
+/* On a phone the head (a goal waiting for review, its proof) can fill the screen and leave the tabs a line:
+   there the whole pane scrolls, and the tabs below keep most of a screen of their own (ADR 0039). */
+@media (max-width: 640px) {
+  .dp {
+    overflow-y: auto;
+    grid-template-rows: auto auto minmax(75dvh, 1fr);
+  }
+}
+
 .dp[data-tier="glance"],
 .dp[data-tier="tight"] {
   gap: 6px;
