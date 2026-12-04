@@ -1515,6 +1515,7 @@ export function startService({
       record: (chatId, event) => chats.record(chatId, event),
       statusOf: (chatId) => chats.statusOf(chatId),
       exists: (chatId) => chats.exists(chatId),
+      setModel: (chatId, model, accountId) => chats.setModel(chatId, model, accountId),
     },
     tasks: {
       views: () => tasks.views(),

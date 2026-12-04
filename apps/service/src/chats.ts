@@ -456,6 +456,21 @@ export class ChatManager {
     return session?.status === "working" ? { messages, draft: session.draft } : { messages };
   }
 
+  /**
+   * The model (and account; "" is the provider's rotation) of the chat's next turns, without a message: a
+   * bot's chat follows its bot this way, so a wake never brings an older model back.
+   */
+  setModel(chatId: string, model: string, accountId: string): void {
+    checkModel(model);
+    const row = this.#row(chatId);
+    if (row.model === model && (row.accountId ?? "") === accountId) return;
+    row.model = model;
+    row.accountId = accountId || undefined;
+    this.#sessions.get(chatId)?.handle.setModel(row.model, row.accountId);
+    this.db.updateChat(row);
+    this.listener.changed();
+  }
+
   rename(chatId: string, title: string): void {
     const row = this.#row(chatId);
     row.title = title.trim().slice(0, 120);

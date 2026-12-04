@@ -420,6 +420,7 @@ export function Composer({
   onSend,
   onSent,
   onCall,
+  onModelPick,
   usage,
   commands,
 }: {
@@ -463,6 +464,11 @@ export function Composer({
   onSent?: (ack: Ack) => void;
   /** Starts a call with the agent (chats only). */
   onCall?: () => void;
+  /**
+   * Saves a model or account pick at once, not with the next message (a bot's chat: the bot's own wakes
+   * would otherwise bring its older model back).
+   */
+  onModelPick?: (choice: ModelChoice) => Request;
   /** Thinking and approval choices for the next turn (chats and Vidar's runs). */
   withControls?: boolean;
   /**
@@ -491,11 +497,15 @@ export function Composer({
 }) {
   const { request, models, workspace, agentProfiles, listProfiles } = useStore();
   const [text, setText] = useState("");
-  const [choice, setChoice] = useState<ModelChoice>();
+  const [choice, setPicked] = useState<ModelChoice>();
+  const setChoice = (next: ModelChoice) => {
+    setPicked(next);
+    if (onModelPick) void request(onModelPick(next)).catch(() => undefined);
+  };
   const model = choice?.model ?? initialModel;
   const accountId = choice?.accountId ?? initialAccountId;
   // Once the service reflects a choice, follow subsequent changes from other clients again.
-  if (choice && choice.model === initialModel && choice.accountId === initialAccountId) setChoice(undefined);
+  if (choice && choice.model === initialModel && choice.accountId === initialAccountId) setPicked(undefined);
   const [approvals, setApprovals] = useState<ApprovalMode>(rememberedApprovals);
   const [thinkingChoice, setThinkingChoice] = useState(rememberedThinking);
   const [profile, setProfile] = useState<string>();

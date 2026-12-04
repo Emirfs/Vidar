@@ -13,6 +13,7 @@ let db: ServiceDatabase;
 let bots: BotManager;
 let chatCount: number;
 let created: { title: string; cwd?: string; model: string; forward?: boolean }[];
+let modelSets: { chatId: string; model: string; accountId: string }[] = [];
 let sent: { chatId: string; text: string; model?: string; cwd?: string; approvals?: string }[];
 let recorded: { chatId: string; event: RunEvent }[];
 let statuses: Map<string, RunStatus>;
@@ -82,6 +83,7 @@ function makeBots(extra: { maxTurns?: number; retryBaseMs?: number } = {}): BotM
       record: (chatId, event) => recorded.push({ chatId, event }),
       statusOf: (chatId) => statuses.get(chatId),
       exists: () => true,
+      setModel: (chatId, model, accountId) => modelSets.push({ chatId, model, accountId }),
     },
     tasks: {
       views: () =>
@@ -356,6 +358,26 @@ test("a model picked in a bot's chat is the one its next wakes use", async () =>
   bots.followChatModel("chat-9", "fake/echo-3", undefined);
   bots.followChatModel("chat-1", undefined, undefined);
   expect(bots.botOfChat("chat-1")?.model).toBe("fake/echo-2");
+});
+
+test("a bot's new model or account reaches its chat at once, before any wake", async () => {
+  modelSets = [];
+  const id = bots.create({
+    name: "Lead",
+    handle: "lead",
+    role: "lead",
+    job: "x",
+    instructions: "",
+    model: "fake/echo-1",
+  });
+  const chatId = bots.chatOf(id);
+  bots.set({ botId: id, model: "fake/echo-2", accountId: "acct-2" });
+  expect(modelSets).toEqual([{ chatId, model: "fake/echo-2", accountId: "acct-2" }]);
+  // Back to the provider's rotation is a change too; the same model again is not.
+  bots.set({ botId: id, accountId: "" });
+  bots.set({ botId: id, model: "fake/echo-2", name: "Lead 2" });
+  expect(modelSets.at(-1)).toEqual({ chatId, model: "fake/echo-2", accountId: "" });
+  expect(modelSets).toHaveLength(2);
 });
 
 // Not flooding the accounts (ADR 0037).

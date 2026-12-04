@@ -80,10 +80,15 @@ journal.
 
 ## 5. The model you pick sticks
 
-A device bot keeps a model and an account of its own, and every wake goes out with them. When you pick
-another model in the pane's composer and send, `chat_send` calls `BotManager.followChatModel`
-(`apps/service/src/bots.ts`): the bot of that chat takes the model and account, so its next wake does
-not switch the chat back to the old one.
+A device bot keeps a model and an account of its own, and every wake goes out with them. The pick
+reaches the bot as soon as you make it, before you send anything: in a bot's chat the composer's model
+and account chips send `bot_set` (`onModelPick` in `apps/desktop/src/Composer.tsx`). `BotManager.set`
+(`apps/service/src/bots.ts`) then moves the chat too (`ChatManager.setModel`), so the chip and the next
+turn agree. Sending also hands the model over: `chat_send` calls `BotManager.followChatModel`.
+
+Without this a wake (a board event, a goal step) went out with the bot's older model. When the same turn
+also moved to another account after a limit, the model change looked like part of the account switch,
+but an account switch never changes the model.
 
 ## 6. The bot knows which board it is
 
