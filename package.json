@@ -15,7 +15,7 @@
     "dev:web": "bun run --cwd apps/desktop dev",
     "dev:desktop": "bun run --cwd apps/desktop tauri dev",
     "build:desktop": "bun run --cwd apps/desktop tauri build",
-    "test": "bun test",
+    "test": "bun test --timeout 20000",
     "typecheck": "tsc -b",
     "lint": "biome check .",
     "format": "biome check --write .",

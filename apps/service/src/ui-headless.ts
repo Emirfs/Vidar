@@ -22,6 +22,10 @@ const TAB_IDLE_MS = 15 * 60_000;
 const LOAD_MS = 20_000;
 /** How long the browser may take to start. */
 const START_MS = 20_000;
+/** What a browser that quit before naming its DevTools address is reported as; it is started again. */
+const ENDED_AT_START = "The headless browser ended as it started.";
+const START_ATTEMPTS = 3;
+const RESTART_PAUSE_MS = 500;
 /** The headless tabs' window, a laptop's. */
 export const HEADLESS_VIEWPORT = { width: 1280, height: 800 };
 
@@ -404,6 +408,20 @@ export class HeadlessPreviews {
       throw new RequestError(
         "No window of Vidar is open and no Edge or Chrome was found to work without one. Open Vidar, or set VIDAR_BROWSER to a Chromium browser.",
       );
+    // A browser that just ended can leave helper processes holding the profile for a moment; a new one
+    // then hands its work to them and quits at once. Waiting a little and starting again gets past that.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.#spawn(executable);
+      } catch (error) {
+        if (!(error instanceof RequestError) || error.message !== ENDED_AT_START || attempt >= START_ATTEMPTS)
+          throw error;
+        await Bun.sleep(RESTART_PAUSE_MS * attempt);
+      }
+    }
+  }
+
+  async #spawn(executable: string): Promise<{ process: Subprocess; cdp: Cdp }> {
     const child = Bun.spawn(
       [
         executable,
@@ -439,7 +457,7 @@ export class HeadlessPreviews {
           }
         }
         clearTimeout(timer);
-        reject(new RequestError("The headless browser ended as it started."));
+        reject(new RequestError(ENDED_AT_START));
       })();
     }).catch((error: unknown) => {
       child.kill();
