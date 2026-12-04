@@ -990,3 +990,35 @@ table of what each command does. Protocol 76, no schema change (bots and cards a
 Checked with the tests (a Telegram end-to-end test included) and in a browser against a throwaway service
 with a fake MHI box whose scripted bot wrote a card and proved its goal. Still to show: a bench board's bot
 decoding a real unit's bus, writing its card as it goes, and a goal approved from the phone.
+
+## Current: the phone app is the field channel (added at the user's request; ADR 0039)
+
+The owner reaches the field boxes from an Android phone, wherever they are, through Vidar's own app instead
+of Telegram; Hermes is retired. Protocol 77, schema v49.
+
+Exit criterion: with the phone on mobile data, a bench board goes offline, a notification arrives while the
+app is closed, a tap opens that device's pane, and a command sent from it reaches the board. This also
+shows F7's pending real-phone step.
+
+1. ✓ Web Push in the service: VAPID keys in the credential store, subscriptions per paired device, RFC 8291
+   encryption with WebCrypto (checked against the RFC's example), push services only; inbox items (with
+   quiet hours) and device news, by topic.
+2. ✓ The phone app: Settings › Workspace › Phone notifications turns push on, chooses topics, sends a test
+   and removes a phone (every window lists the user's phones); the service worker shows each message and a
+   tap opens its view (`/#open=` when the app was closed); a phone with push raises no page notifications.
+3. ✓ A phone pass over the device pane: on a phone the pane scrolls as one, so a goal waiting for review no
+   longer leaves the tabs a single line; goal review and a command on the wire checked at 375 px.
+4. Hermes retired: a script stops its gateway, cron jobs and autostart on the office PC; its crons' work
+   becomes device bot goals; the firmware repo's notes say Vidar is the host.
+5. ✓ Tailscale on the office PC and the phone (the company agreed), `tailscale serve` publishing the remote
+   listener inside the tailnet only.
+6. ✓ Learn note "How does a notification reach the phone while the app is closed?".
+
+Checked with the tests and in the Browser pane against a throwaway service reached through remote access
+(pairing, topics, remove, `#open=` taps, the device pane at phone width, a command answered by a fake
+board). The pane blocks service workers and notifications, so a real push is still to be seen on the phone.
+
+Checked on the owner's Android phone (2026-12-04) through Tailscale against a throwaway service from this
+branch with a fake board: pairing, push turned on, the test notification, and the fake board's offline
+notification arriving with the app closed, a tap opening that device's pane. Still to show: the same with a
+bench board on the real service after the merge, the phone on mobile data.

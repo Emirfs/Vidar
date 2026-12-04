@@ -234,6 +234,11 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   remote_pair: "owner",
   remote_revoke: "owner",
   remote_tunnel: "owner",
+  // Each user manages only their own phones' subscriptions.
+  push_subscribe: "read",
+  push_unsubscribe: "read",
+  push_topics: "read",
+  push_test: "read",
   team_invite: "owner",
   team_set_role: "owner",
   team_remove: "owner",

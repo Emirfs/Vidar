@@ -645,4 +645,27 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Recent memory changes": "Hafızadaki son değişiklikler",
   "Cards the agent keeps about you, your projects and your preferences: what it chose to remember, and what it distilled when a chat went quiet. It recalls them in later chats and runs, pinned cards and preferences at the start of each one, and is told never to store secrets. Undo or delete anything wrong.":
     "Ajanın sizin, projeleriniz ve tercihleriniz hakkında tuttuğu kartlar: hatırlamayı seçtikleri ve bir sohbet sessizleştiğinde damıttıkları. Bunları sonraki sohbet ve çalıştırmalarda hatırlar; sabit kartlar ve tercihler her birinin başında gelir. Ajana asla gizli bilgi saklamaması söylenir. Yanlış olanı geri alın ya da silin.",
+  // Phone notifications (Web Push, ADR 0039).
+  "Phone notifications": "Telefon bildirimleri",
+  "Even while the app is closed": "Uygulama kapalıyken de",
+  "Approvals, questions and goals that wait for me": "Beni bekleyen onaylar, sorular ve hedefler",
+  "Devices: online, offline, faults, firmware, incidents":
+    "Cihazlar: çevrimiçi, çevrimdışı, arızalar, firmware, olaylar",
+  "Results: tasks, schedules, reports, budgets": "Sonuçlar: görevler, zamanlamalar, raporlar, bütçeler",
+  "Turn them on from the phone: open Vidar there through remote access (Settings › Workspace on the phone).":
+    "Telefondan açın: Vidar'ı telefonda uzaktan erişimle açın (telefonda Ayarlar › Çalışma alanı).",
+  "Phone notifications need the HTTPS address (Tailscale or the Cloudflare tunnel).":
+    "Telefon bildirimleri HTTPS adresini ister (Tailscale ya da Cloudflare tüneli).",
+  "This browser cannot receive push notifications.": "Bu tarayıcı anlık bildirim alamıyor.",
+  "Could not turn them on: {error}": "Açılamadı: {error}",
+  "The app's service worker did not start. Close Vidar, open it again and try once more.":
+    "Uygulamanın service worker'ı başlamadı. Vidar'ı kapatıp yeniden açın ve bir kez daha deneyin.",
+  "Turn on for this phone": "Bu telefon için aç",
+  "No phone gets notifications yet.": "Henüz bildirim alan bir telefon yok.",
+  "this phone": "bu telefon",
+  "last delivered {time}": "son teslim {time}",
+  "nothing sent yet": "henüz bir şey gönderilmedi",
+  "Send test": "Test gönder",
+  "Sent through the phone browser's push service (Google's on Android), encrypted so only the phone can read them. Quiet hours hold back the inbox's news, except critical incidents. A tap opens the conversation, the device or the inbox.":
+    "Telefon tarayıcısının bildirim servisi üzerinden gider (Android'de Google'ınki); yalnızca telefonun okuyabileceği şekilde şifrelenir. Sessiz saatler, kritik olaylar dışında gelen kutusu haberlerini bekletir. Dokununca sohbet, cihaz ya da gelen kutusu açılır.",
 };

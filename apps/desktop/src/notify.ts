@@ -9,10 +9,11 @@
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as tauri from "@tauri-apps/plugin-notification";
-import type { PaneView } from "@vidar/protocol";
+import { PaneView } from "@vidar/protocol";
 import { useEffect, useRef } from "react";
 import { t } from "./i18n.tsx";
 import { type Notice, type NoticeEvent, noticesBetween, type Statuses, statusesOf } from "./notices.ts";
+import { pushOnHere } from "./push.ts";
 import { IN_TAURI } from "./shortcuts.ts";
 import { useStore } from "./store.tsx";
 
@@ -189,6 +190,27 @@ export async function sendTestNotification(sound: boolean): Promise<NotifyPermis
   return permission;
 }
 
+/** A view a push notification asked to open, from the service worker's message or the `#open=` address. */
+function viewOf(value: unknown): PaneView | undefined {
+  const parsed = PaneView.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** How long a page opened by a tap waits for its layout before it shows the view. */
+const OPEN_AFTER_START_MS = 300;
+
+/** The view in this page's `#open=…` address (a tap on a push while the app was closed), removed once read. */
+function takeOpenFromAddress(): PaneView | undefined {
+  const match = /^#open=(.+)$/.exec(window.location.hash);
+  if (!match) return undefined;
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  try {
+    return viewOf(JSON.parse(decodeURIComponent(match[1] ?? "")));
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Watches the workspace and raises notices while the window is hidden or unfocused. Mount once; `open`
  * shows a conversation, for a click on its notification.
@@ -204,6 +226,7 @@ export function useNotifications(
   const messagesRef = useRef(chatMessages);
   messagesRef.current = chatMessages;
   const seen = useRef<Statuses | undefined>(undefined);
+  const addressRead = useRef(false);
 
   useEffect(() => {
     opener = (view) => openRef.current(view);
@@ -218,8 +241,16 @@ export function useNotifications(
             })
             .catch(() => undefined)
         : undefined;
+    // A tap on a push message while the app is open: the service worker says which view (ADR 0039).
+    const onWorkerMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; view?: unknown } | null;
+      const view = data?.type === "vidar-open" ? viewOf(data.view) : undefined;
+      if (enabled && view) openRef.current(view);
+    };
+    navigator.serviceWorker?.addEventListener("message", onWorkerMessage);
     return () => {
       opener = undefined;
+      navigator.serviceWorker?.removeEventListener("message", onWorkerMessage);
       stopUnlock();
       void listening?.then((listener) => listener?.unregister());
     };
@@ -227,10 +258,20 @@ export function useNotifications(
 
   useEffect(() => {
     if (!workspace) return;
+    // Opened by a tap on a push message: once the workspace is here, show what it was about.
+    if (!addressRead.current && enabled) {
+      addressRead.current = true;
+      const view = takeOpenFromAddress();
+      // A moment later: the window adopts the service's layout after its first state, and opening must
+      // place the view in that layout's panes, not in the default layout it starts with.
+      if (view) window.setTimeout(() => openRef.current(view), OPEN_AFTER_START_MS);
+    }
     const notices = noticesBetween(seen.current, workspace, messagesRef.current);
     seen.current = statusesOf(workspace);
     // Only while the window is hidden or unfocused: an open window already shows what changed.
     if (!enabled || notices.length === 0 || (!document.hidden && document.hasFocus())) return;
+    // A phone that gets Web Push hears it from the service; the page would only say it twice.
+    if (pushOnHere(workspace.push)) return;
     const settings = loadNotifySettings();
     if (settings.enabled) void deliver(notices, settings).catch(() => {});
   }, [workspace, enabled]);

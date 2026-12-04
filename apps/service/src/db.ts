@@ -70,6 +70,7 @@ import {
 } from "./designs.ts";
 import { PARTS_MIGRATION, type PartStore, partStore } from "./parts.ts";
 import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
+import { PUSH_MIGRATION, type PushStore, pushStore } from "./push.ts";
 import { type ProjectRooms, projectRooms, ROOM_MIGRATION } from "./rooms.ts";
 import { UI_FLOWS_MIGRATION, type UiFlowStore, uiFlowStore } from "./ui-flows.ts";
 import { UI_PINS_MIGRATION, type UiPinStore, uiPinStore } from "./ui-pins.ts";
@@ -622,6 +623,8 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
      account TEXT NOT NULL,
      position INTEGER NOT NULL
    ) WITHOUT ROWID;`,
+  // 49: Web Push subscriptions of paired phones (ADR 0039), removed with their device.
+  PUSH_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -877,6 +880,8 @@ const toRunRow = (r: RunRecord): RunRow => ({
 export interface ServiceDatabase {
   readonly schemaVersion: number;
   readonly rooms: ProjectRooms;
+  /** Web Push subscriptions (ADR 0039). */
+  readonly push: PushStore;
   readonly pool: MemoryPool;
   readonly designs: DesignStore;
   readonly imports: ImportStore;
@@ -2127,6 +2132,7 @@ export function openDatabase(path: string): ServiceDatabase {
   return {
     schemaVersion: MIGRATIONS.length,
     rooms: projectRooms(db),
+    push: pushStore(db),
     pool: memoryPool(db),
     designs: designStore(db),
     imports: importStore(db),

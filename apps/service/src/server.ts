@@ -95,6 +95,7 @@ import { MemorySelector } from "./memory-selector.ts";
 import { Parts } from "./parts.ts";
 import { deleteProfile, listProfiles, RunControls, saveProfile } from "./profiles.ts";
 import { newProject, pathKey, projectFor, resolveFile, resolveFolder } from "./projects.ts";
+import { pushMessageOfItem, WebPush } from "./push.ts";
 import { QuickActions } from "./quick-actions.ts";
 import { Reach } from "./reach.ts";
 import { RemoteAccess, type RemoteOptions } from "./remote.ts";
@@ -435,6 +436,7 @@ export function startService({
       inbox: inbox.items(actor.userId),
       inboxUnread: inbox.unread(actor.userId),
       remote: remote.view(actor.local, mine),
+      push: push.view(actor.userId),
       team: { ...team.view(actor), roomRevision: roomRevisions.get(actor.userId) ?? 0, poolRevision },
       machines: owner ? machines.view(actor.local) : { list: [] },
       worker: owner ? worker.view() : { state: "off" },
@@ -1089,6 +1091,16 @@ export function startService({
       console.error(`Writing a device home (${what}) failed:`, error);
     }
   };
+  /** Web Push to paired phones (ADR 0039): the same news Telegram gets, while the phone app is closed. */
+  const push = new WebPush({
+    store: db.push,
+    secrets,
+    deviceName: (id) => db.listDevices().find((device) => device.id === id)?.name,
+    changed: publishState,
+  });
+  void push.start().catch((error: unknown) => {
+    console.error("Web Push could not load its key:", error);
+  });
   /** ESP devices (ADR 0017): owner-only, told to the owner's clients, the device's chat and its topic. */
   const espDevices = new DeviceManager({
     db,
@@ -1117,6 +1129,13 @@ export function startService({
         if (device.chatId && db.getChat(device.chatId) && !deviceAgents.view(deviceId).enabled)
           chats.note(device.chatId, text);
         void telegram.deviceNews(deviceId, device.label, text);
+        void push.notify(OWNER_USER_ID, {
+          topic: "devices",
+          title: device.label,
+          body: text,
+          tag: `device:${deviceId}`,
+          view: { page: "device", deviceId },
+        });
       },
       added: (deviceId) => {
         void telegram.syncTopics();
@@ -1466,8 +1485,11 @@ export function startService({
       changed: publishState,
       added: (item, userId) => {
         // Quiet hours hold back everything but critical incidents.
-        if (userId === OWNER_USER_ID && (reach?.pass(item) ?? true))
+        if (userId !== OWNER_USER_ID) void push.notify(userId, pushMessageOfItem(item));
+        else if (reach?.pass(item) ?? true) {
           for (const gateway of gateways()) gateway.inboxItem(item);
+          void push.notify(userId, pushMessageOfItem(item));
+        }
       },
     },
     ledger.budgets(),
@@ -2649,6 +2671,20 @@ export function startService({
         return undefined;
       case "remote_tunnel":
         remote.tunnel(request.on);
+        return undefined;
+      case "push_subscribe":
+        if (ws.data.deviceId === undefined)
+          throw new RequestError("Notifications on the phone need the app opened through remote access.");
+        push.subscribe(ws.data.deviceId, actor.userId, request);
+        return undefined;
+      case "push_unsubscribe":
+        push.unsubscribe(request.endpoint, actor.userId);
+        return undefined;
+      case "push_topics":
+        push.topics(request.endpoint, actor.userId, request.topics);
+        return undefined;
+      case "push_test":
+        await push.test(request.endpoint, actor.userId);
         return undefined;
       case "team_invite": {
         // Checked first, so no user is created that cannot pair a device.

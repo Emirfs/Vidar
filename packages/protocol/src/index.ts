@@ -163,6 +163,7 @@ import {
   UiPin,
   UiPinsMessage,
 } from "./previews.ts";
+import { PushSubscribe, PushTest, PushTopics, PushUnsubscribe, PushView } from "./push.ts";
 import { ReachSettings, ReachView, ReportKind } from "./reach.ts";
 import { CallEvent, RemoteView } from "./remote.ts";
 import { request } from "./request.ts";
@@ -212,6 +213,7 @@ export * from "./notes.ts";
 export * from "./pool.ts";
 export * from "./preferences.ts";
 export * from "./previews.ts";
+export * from "./push.ts";
 export * from "./quota-pacing.ts";
 export * from "./reach.ts";
 export * from "./remote.ts";
@@ -223,7 +225,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 76;
+export const PROTOCOL_VERSION = 77;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1114,6 +1116,10 @@ export const ClientMessage = z.discriminatedUnion("type", [
   RemotePair,
   RemoteRevoke,
   RemoteTunnel,
+  PushSubscribe,
+  PushUnsubscribe,
+  PushTopics,
+  PushTest,
   TeamInvite,
   TeamSetRole,
   TeamRemove,
@@ -1477,6 +1483,8 @@ export const WorkspaceState = z.object({
   /** Unread items still in the inbox, for the sidebar badge. */
   inboxUnread: z.number().int().nonnegative(),
   remote: RemoteView,
+  /** Web Push to the asker's phones (ADR 0039). */
+  push: PushView,
   /** Who this connection is, everyone on the team, and what the owner shares. */
   team: TeamView,
   /** Second PCs joined as workers. */
