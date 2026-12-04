@@ -1000,12 +1000,19 @@ Exit criterion: with the phone on mobile data, a bench board goes offline, a not
 app is closed, a tap opens that device's pane, and a command sent from it reaches the board. This also
 shows F7's pending real-phone step.
 
-1. Web Push in the service: VAPID keys in the credential store, subscriptions per paired device, RFC 8291
-   encryption with WebCrypto, push services only; inbox items (with quiet hours) and device news, by topic.
-2. The phone app: turn push on or off, choose topics, send a test; a tap opens the right view; no double
-   notifications. The desktop's Remote access page lists the phones with push.
-3. A phone pass over the device pane: goal review, commands and the camera on a narrow screen.
+1. ✓ Web Push in the service: VAPID keys in the credential store, subscriptions per paired device, RFC 8291
+   encryption with WebCrypto (checked against the RFC's example), push services only; inbox items (with
+   quiet hours) and device news, by topic.
+2. ✓ The phone app: Settings › Workspace › Phone notifications turns push on, chooses topics, sends a test
+   and removes a phone (every window lists the user's phones); the service worker shows each message and a
+   tap opens its view (`/#open=` when the app was closed); a phone with push raises no page notifications.
+3. ✓ A phone pass over the device pane: on a phone the pane scrolls as one, so a goal waiting for review no
+   longer leaves the tabs a single line; goal review and a command on the wire checked at 375 px.
 4. Hermes retired: a script stops its gateway, cron jobs and autostart on the office PC; its crons' work
    becomes device bot goals; the firmware repo's notes say Vidar is the host.
 5. Waiting on the company: Tailscale (or the Cloudflare tunnel) on the office PC, then the phone paired.
-6. Learn note "How does a notification reach the phone while the app is closed?".
+6. ✓ Learn note "How does a notification reach the phone while the app is closed?".
+
+Checked with the tests and in the Browser pane against a throwaway service reached through remote access
+(pairing, topics, remove, `#open=` taps, the device pane at phone width, a command answered by a fake
+board). The pane blocks service workers and notifications, so a real push is still to be seen on the phone.

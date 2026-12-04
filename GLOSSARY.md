@@ -324,6 +324,10 @@ _Avoid_: client (a client is any connection, the desktop app included), session,
 The long random secret a device got when it paired, sent with every request to remote access (a cookie in browsers).
 _Avoid_: API key, password
 
+**Phone notification**:
+A Web Push message the service sends a device's browser through its push service (Google's on Android), so it reaches the phone while the app is closed (ADR 0039). The device subscribes once from the phone app and chooses topics: waiting, devices, results. A tap opens the conversation, the device or the inbox.
+_Avoid_: push (alone; also a git push), alert, desktop notification (that one comes from an open window)
+
 **Tunnel**:
 A program that gives remote access an HTTPS address without opening the router: `tailscale serve` (private to the user's tailnet) or Cloudflare's quick tunnel (public, random address).
 _Avoid_: proxy, port forwarding

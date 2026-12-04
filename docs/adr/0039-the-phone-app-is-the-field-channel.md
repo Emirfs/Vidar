@@ -30,8 +30,8 @@ The boards keep talking to Vidar over MQTT. No firmware changes.
 The service sends standard Web Push (RFC 8030) to the browser's push service: Google's for Chrome on
 Android. Nothing is added to the board path and no Vidar server exists outside the office PC.
 
-- **Keys.** The service makes one VAPID key pair (ECDSA P-256, RFC 8292) the first time it is needed and
-  keeps the private key in the credential store (`push:vapid`). Clients get the public key in the state.
+- **Keys.** The service makes one VAPID key pair (ECDSA P-256, RFC 8292) on its first start and keeps the
+  private key in the credential store (`push:vapid`). Clients get the public key in the state.
 - **Subscriptions belong to a paired device.** Only a connection on the remote listener with a device token
   may subscribe, and the subscription is stored with that device (`push_subscriptions`, schema v49,
   removed with the device when it is revoked). The desktop app keeps its own notifications.
