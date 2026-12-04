@@ -707,6 +707,8 @@ function Conversation({ chat, showPlan = true }: { chat: ChatSummary; showPlan?:
   const events = useMemo(() => (messages ?? []).flatMap((m) => (m.event ? [m.event] : [])), [messages]);
   const index = useMemo(() => indexEvents(events), [events]);
   const plan = events.findLast((event) => event.kind === "todo");
+  // A bot's chat (a device's included): a model or account pick is the bot's at once.
+  const bot = workspace?.bots.find((b) => b.chatId === chat.id);
   // The flow's timeline: the event rows, plus the user's messages that start each turn.
   const flowEntries = useMemo(
     () =>
@@ -828,6 +830,16 @@ function Conversation({ chat, showPlan = true }: { chat: ChatSummary; showPlan?:
               key={chat.id}
               initialModel={chat.model}
               initialAccountId={chat.accountId ?? ""}
+              {...(bot
+                ? {
+                    onModelPick: ({ model, accountId }) => ({
+                      type: "bot_set",
+                      botId: bot.id,
+                      model,
+                      accountId,
+                    }),
+                  }
+                : {})}
               // Waiting on an approval or a question counts too: the agent's turn is not over.
               busy={chat.status !== "idle"}
               stop={{ type: "chat_stop", chatId: chat.id }}

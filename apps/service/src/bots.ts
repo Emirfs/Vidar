@@ -115,6 +115,8 @@ export interface BotDeps {
     record(chatId: string, event: RunEvent): void;
     statusOf(chatId: string): RunStatus | undefined;
     exists(chatId: string): boolean;
+    /** The chat's model and account ("" = rotation) for its next turns, without a message. */
+    setModel?(chatId: string, model: string, accountId: string): void;
   };
   tasks: {
     views(): TaskView[];
@@ -285,6 +287,13 @@ export class BotManager {
    * The bot's chat, made again when it was deleted. A device bot's chat is its device's: the one its Telegram
    * topic talks to, answered there (forwarded).
    */
+  /** The bot's chat when it has one already (its device's, for a device bot); none is made. */
+  #existingChat(row: BotRow): string | undefined {
+    const deviceChat = row.bot.deviceId ? this.deps.devices?.get(row.bot.deviceId)?.chatId : undefined;
+    if (deviceChat && this.deps.chats.exists(deviceChat)) return deviceChat;
+    return row.chatId && this.deps.chats.exists(row.chatId) ? row.chatId : undefined;
+  }
+
   chatOf(id: string): string {
     const row = this.#require(id);
     const { bot } = row;
@@ -614,8 +623,14 @@ export class BotManager {
       // Giving a goal is asking the bot to work: it turns on.
       if (params.enabled === undefined) bot.enabled = true;
     }
+    const modelMoved = bot.model !== row.bot.model || bot.accountId !== row.bot.accountId;
     row.bot = bot;
     this.#save(row);
+    // Its chat shows and uses the bot's model at once, not only from its next wake.
+    if (modelMoved) {
+      const chatId = this.#existingChat(row);
+      if (chatId) this.deps.chats.setModel?.(chatId, bot.model, bot.accountId ?? "");
+    }
     if (params.workspace !== undefined) this.#loadSkills(bot);
     this.#arm(bot);
     if (!bot.enabled || bot.paused) {
