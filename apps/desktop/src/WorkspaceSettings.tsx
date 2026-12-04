@@ -8,6 +8,7 @@ import { LayoutSettings } from "./LayoutSettings.tsx";
 import { MemorySettings } from "./MemorySettings.tsx";
 import { NotifySettings } from "./NotifySettings.tsx";
 import { ProfileSettings } from "./ProfileSettings.tsx";
+import { PushSettings } from "./PushSettings.tsx";
 import { QuickActionsSettings } from "./QuickActionsSettings.tsx";
 import { StatusWidgetSettings } from "./StatusWidgetSettings.tsx";
 import { useStore } from "./store.tsx";
@@ -31,6 +32,8 @@ export function WorkspaceSettings() {
       <QuickActionsSettings />
       {/* Notifications: this device's own, kept in localStorage. */}
       <NotifySettings />
+      {/* Phone notifications (Web Push): the user's phones, kept by the service. */}
+      <PushSettings />
       <LayoutSettings />
       {/* Listing profiles is for those who start chats and runs; viewers do neither. */}
       {role !== "viewer" && <ProfileSettings />}
