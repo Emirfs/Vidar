@@ -862,6 +862,40 @@ function PaneTree({
   );
 }
 
+/** On a phone a split tab shows one pane; a chip per pane switches to another (ADR 0039). */
+function PaneSwitcher({
+  tab,
+  panes,
+  current,
+  actions,
+}: {
+  tab: LayoutTab;
+  panes: readonly PaneLeaf[];
+  current: string;
+  actions: PaneActions;
+}) {
+  const { workspace } = useStore();
+  return (
+    <nav className="pane-switcher" aria-label={t("Panes in this tab")}>
+      {panes.map((leaf) => {
+        const info = describeView(leaf.view, workspace);
+        return (
+          <button
+            key={leaf.id}
+            type="button"
+            className="pane-switcher-item"
+            aria-pressed={leaf.id === current}
+            onClick={() => actions.focus(tab, leaf.id)}
+          >
+            {info.icon}
+            <span>{info.title}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 /** The focused tab's panes. A zoomed pane, or a narrow window, shows one pane at a time. */
 export function TabBody({ tab, actions, narrow }: { tab: LayoutTab; actions: PaneActions; narrow: boolean }) {
   const all = leaves(tab.root);
@@ -869,6 +903,9 @@ export function TabBody({ tab, actions, narrow }: { tab: LayoutTab; actions: Pan
     all.find((leaf) => leaf.id === tab.zoomed) ?? (narrow ? all.find((l) => l.id === tab.focus) : undefined);
   return (
     <div className="tab-body">
+      {solo && narrow && !tab.zoomed && all.length > 1 && (
+        <PaneSwitcher tab={tab} panes={all} current={solo.id} actions={actions} />
+      )}
       {solo ? (
         <Pane tab={tab} leaf={solo} actions={actions} single={all.length === 1 || !narrow} />
       ) : (
