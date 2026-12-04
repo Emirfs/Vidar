@@ -16299,12 +16299,15 @@ select option {
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--muted) 50%, transparent);
 }
 
-/* On a phone the head (a goal waiting for review, its proof) can fill the screen and leave the tabs a line:
-   there the whole pane scrolls, and the tabs below keep most of a screen of their own (ADR 0039). */
+/* On a phone the head (a goal waiting for review, its proof) can fill the screen and leave the tabs a line.
+   The head scrolls within a share of the screen instead, so the tabs below keep the rest, and a chat's
+   message box stays at the bottom of the screen. (Scrolling the whole pane put the box below the fold:
+   the thread scrolled inside and never brought it into view.) ADR 0039. */
 @media (max-width: 640px), (pointer: coarse) and (max-height: 600px) {
-  .dp {
+  .dp-id {
+    max-height: 34dvh;
     overflow-y: auto;
-    grid-template-rows: auto auto minmax(75dvh, 1fr);
+    overscroll-behavior: contain;
   }
 }
 
