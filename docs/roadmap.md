@@ -990,3 +990,22 @@ table of what each command does. Protocol 76, no schema change (bots and cards a
 Checked with the tests (a Telegram end-to-end test included) and in a browser against a throwaway service
 with a fake MHI box whose scripted bot wrote a card and proved its goal. Still to show: a bench board's bot
 decoding a real unit's bus, writing its card as it goes, and a goal approved from the phone.
+
+## Current: the phone app is the field channel (added at the user's request; ADR 0039)
+
+The owner reaches the field boxes from an Android phone, wherever they are, through Vidar's own app instead
+of Telegram; Hermes is retired. Protocol 77, schema v49.
+
+Exit criterion: with the phone on mobile data, a bench board goes offline, a notification arrives while the
+app is closed, a tap opens that device's pane, and a command sent from it reaches the board. This also
+shows F7's pending real-phone step.
+
+1. Web Push in the service: VAPID keys in the credential store, subscriptions per paired device, RFC 8291
+   encryption with WebCrypto, push services only; inbox items (with quiet hours) and device news, by topic.
+2. The phone app: turn push on or off, choose topics, send a test; a tap opens the right view; no double
+   notifications. The desktop's Remote access page lists the phones with push.
+3. A phone pass over the device pane: goal review, commands and the camera on a narrow screen.
+4. Hermes retired: a script stops its gateway, cron jobs and autostart on the office PC; its crons' work
+   becomes device bot goals; the firmware repo's notes say Vidar is the host.
+5. Waiting on the company: Tailscale (or the Cloudflare tunnel) on the office PC, then the phone paired.
+6. Learn note "How does a notification reach the phone while the app is closed?".
