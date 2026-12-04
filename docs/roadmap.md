@@ -1013,6 +1013,9 @@ shows F7's pending real-phone step.
 5. ✓ Tailscale on the office PC and the phone (the company agreed), `tailscale serve` publishing the remote
    listener inside the tailnet only.
 6. ✓ Learn note "How does a notification reach the phone while the app is closed?".
+7. ✓ Phone panes (from the owner's first day on the phone): a phone held sideways got the desktop layout
+   with two small panes side by side; a short touch screen now counts as narrow too, and a narrow window
+   shows a chip per pane of a split tab to switch between them.
 
 Checked with the tests and in the Browser pane against a throwaway service reached through remote access
 (pairing, topics, remove, `#open=` taps, the device pane at phone width, a command answered by a fake
