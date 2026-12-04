@@ -16,34 +16,34 @@
 [![Desktop: Tauri + React](https://img.shields.io/badge/Client-Tauri_%2B_React_%2B_PWA-171716?style=for-the-badge&logo=tauri&logoColor=f2efe8)](https://tauri.app)
 [![Languages: EN / TR](https://img.shields.io/badge/UI-English_%2F_T%C3%BCrk%C3%A7e-171716?style=for-the-badge)](#frosted-glass-themes--bilingual-ui)
 
-[🎬 30s Walkthrough Video](#-30-second-walkthrough-video) · [✨ Features](#-features) · [⌨️ Shortcuts](#-keyboard-shortcuts) · [🏗️ Architecture](#-architecture) · [🚀 Quick Start](#-quick-start)
+[🎬 45s Walkthrough Video](#-45-second-walkthrough-video) · [✨ Features](#-features) · [⌨️ Shortcuts](#-keyboard-shortcuts) · [🏗️ Architecture](#-architecture) · [🚀 Quick Start](#-quick-start)
 
 <br />
 
-<img src="docs/media/vidar-intro.gif" alt="Vidar start screen: living ASCII field responding to the pointer and frosted glass composer" width="100%" />
+<img src="docs/media/vidar-intro.gif" alt="Vidar start screen: animated ASCII fang-V logo, living ASCII field and frosted glass composer" width="100%" />
 
-<sub>Live start screen — drifting ASCII field reacting to the pointer, frosted glass composer, and swappable coding-agent engines.</sub>
+<sub>Live start screen — animated ASCII fang-V mark, drifting mist reacting to the pointer, frosted glass composer, and swappable coding-agent engines.</sub>
 
 </div>
 
 ---
 
-## 🎬 30-Second Walkthrough Video
+## 🎬 45-Second Walkthrough Video
 
-Click the preview below to open the **HD walkthrough video** ([`docs/media/vidar-walkthrough.mp4`](docs/media/vidar-walkthrough.mp4), 30s · 1.27 MB), covering the start screen, keyboard-first navigation, task board, bots, glass palettes and workspace panes:
+Click the preview below to watch the **HD walkthrough video** ([`docs/media/vidar-walkthrough.mp4`](docs/media/vidar-walkthrough.mp4), 45s · 1.54 MB), touring the start screen, point-and-click workspace navigation, Kanban board, bots, ESP32 devices, glass palettes and notebook:
 
 <div align="center">
 
-[![Watch the 30-second Vidar walkthrough video](docs/media/vidar-walkthrough-poster.png)](docs/media/vidar-walkthrough.mp4)
+[![Watch the 45-second Vidar walkthrough video](docs/media/vidar-walkthrough-poster.png)](docs/media/vidar-walkthrough.mp4)
 
 </div>
 
 | Step | Time | What it shows |
 | :--- | :--- | :--- |
-| **1. Start Screen & Composer** | `0:02 – 0:07` | Living ASCII field, pointer mist response, and starting a chat or coding-agent run |
-| **2. Command Palette (`Ctrl+K`)** | `0:07 – 0:13` | Jumping across Board, Bots, layouts and actions without touching the mouse |
-| **3. Glass Palettes & EN / TR** | `0:13 – 0:19` | Switching Light/Dark mode, Bone / Slate / Sand / Black glass palettes, and English ↔ Türkçe |
-| **4. All-in-One Workspace** | `0:19 – 0:27` | Kanban Board, split Markdown Notebook, Token Ledger, Schedules, CAD/PCB Designs and sidebar rail |
+| **1. Start Screen & Composer** | `0:02 – 0:08` | Animated ASCII fang-V logo, pointer mist response, and typing directly into the frosted glass composer |
+| **2. Board, Bots & Devices** | `0:08 – 0:18` | Navigating the Kanban Board, expanding Automation, inspecting Bot teams and ESP32 Devices |
+| **3. Glass Palettes & EN / TR** | `0:18 – 0:31` | Opening Settings → Appearance and switching Light/Dark, Bone / Slate / Sand / Black palettes and English ↔ Türkçe |
+| **4. All-in-One Workspace** | `0:31 – 0:42` | Token Spend, Schedules, split-view Markdown Notebook, CAD/PCB Designs and folding the sidebar rail |
 
 ---
 
@@ -55,12 +55,12 @@ Daily work with AI is spread across tools you cannot change: a terminal, several
 
 ## ✨ Visual Tour & Features
 
-### ⌨️ Keyboard-First Command Palette, Board & Agent Teams
+### 🧩 Task Board, Agent Teams & ESP32 Devices
 
-Press **`Ctrl+K`** (or `⌘K`) from anywhere to open pages, run quick actions, save multi-pane layouts or steer named bot teams. Tasks move from **Backlog → To do → In progress → Review → Done**, and starting a card puts the chosen engine (Claude Code, `omp`, or Vidar's own harness) directly to work.
+Move tasks from **Backlog → To do → In progress → Review → Done**, and starting a card puts the chosen engine (Claude Code, `omp`, or Vidar's own harness) directly to work. Under **Automation**, steer named **Bot** teams and monitor encrypted **ESP32 MQTT Devices** side by side.
 
 <div align="center">
-  <img src="docs/media/vidar-command-palette.gif" alt="Opening Vidar's Ctrl+K Command Palette to jump between the Kanban Board and Bot teams" width="100%" />
+  <img src="docs/media/vidar-navigation.gif" alt="Clicking through Vidar's Kanban Board, Automation menu, Bot teams, and ESP32 Devices" width="100%" />
 </div>
 
 ### 🎨 Frosted Glass Themes & Bilingual UI
