@@ -1010,9 +1010,15 @@ shows F7's pending real-phone step.
    longer leaves the tabs a single line; goal review and a command on the wire checked at 375 px.
 4. Hermes retired: a script stops its gateway, cron jobs and autostart on the office PC; its crons' work
    becomes device bot goals; the firmware repo's notes say Vidar is the host.
-5. Waiting on the company: Tailscale (or the Cloudflare tunnel) on the office PC, then the phone paired.
+5. ✓ Tailscale on the office PC and the phone (the company agreed), `tailscale serve` publishing the remote
+   listener inside the tailnet only.
 6. ✓ Learn note "How does a notification reach the phone while the app is closed?".
 
 Checked with the tests and in the Browser pane against a throwaway service reached through remote access
 (pairing, topics, remove, `#open=` taps, the device pane at phone width, a command answered by a fake
 board). The pane blocks service workers and notifications, so a real push is still to be seen on the phone.
+
+Checked on the owner's Android phone (2026-12-04) through Tailscale against a throwaway service from this
+branch with a fake board: pairing, push turned on, the test notification, and the fake board's offline
+notification arriving with the app closed, a tap opening that device's pane. Still to show: the same with a
+bench board on the real service after the merge, the phone on mobile data.
