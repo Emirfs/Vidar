@@ -317,6 +317,7 @@ export const SHELL: Readonly<Record<string, string>> = {
   "Drag to move this pane": "Bu bölmeyi taşımak için sürükleyin",
   "Hide raw engine output": "Ham motor çıktısını gizle",
   "Resize panes": "Bölmeleri yeniden boyutlandır",
+  "Panes in this tab": "Bu sekmedeki bölmeler",
   Tabs: "Sekmeler",
   Tab: "Sekme",
   "Close tab": "Sekmeyi kapat",

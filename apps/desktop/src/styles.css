@@ -1589,7 +1589,7 @@ h1 {
 }
 
 /* Dialogs follow the window; the same rows inside a page follow its pane (end of file). */
-@media (max-width: 860px) {
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
   .field-row {
     grid-template-columns: 1fr;
   }
@@ -3172,7 +3172,7 @@ h1 {
   margin-left: 6px;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
   .tabbar-actions,
   .status-hints,
   .statusbar .status-spacer + .status-item,
@@ -3191,13 +3191,15 @@ h1 {
   }
 }
 
-/* Phone and narrow windows: the sidebar folds into a 48px top bar. */
+/* Phone and narrow windows: the sidebar folds into a 48px top bar. A phone held sideways is wider than
+   860px but only a few hundred pixels tall, so a touch screen that short counts as narrow too (ADR 0039);
+   `useNarrow` in App.tsx asks the same question. */
 
 .topbar {
   display: none;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
   .shell {
     grid-template-columns: 1fr;
     grid-template-rows: 48px minmax(0, 1fr);
@@ -5320,7 +5322,7 @@ h1 {
  * Phone pass: on a narrow screen the app is one column, touch targets are larger, nothing needs a hover,
  * and the notch and home indicator are left free.
  */
-@media (max-width: 860px) {
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
   .shell {
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
       env(safe-area-inset-left);
@@ -7295,7 +7297,7 @@ h1 {
 }
 
 /* Collapsed: an icon rail. Labels, keys and the list step aside; a badge becomes a dot. */
-@media (min-width: 861px) {
+@media (min-width: 861px) and (not ((pointer: coarse) and (max-height: 600px))) {
   .shell[data-sidebar="closed"] .sidebar {
     align-items: center;
     padding: 10px 0 8px;
@@ -10633,7 +10635,7 @@ select option {
   align-items: start;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
   .bots-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -13415,7 +13417,7 @@ select option {
   overflow: visible;
 }
 
-@media (min-width: 861px) {
+@media (min-width: 861px) and (not ((pointer: coarse) and (max-height: 600px))) {
   .shell[data-sidebar="open"] {
     grid-template-columns: calc(var(--rail-width) + var(--sidebar-panel-width)) minmax(0, 1fr);
   }
@@ -14448,7 +14450,7 @@ select option {
   --sidebar-panel-width: 248px;
 }
 
-@media (min-width: 861px) {
+@media (min-width: 861px) and (not ((pointer: coarse) and (max-height: 600px))) {
   .shell[data-sidebar="open"] {
     grid-template-columns: var(--sidebar-panel-width) minmax(0, 1fr);
   }
@@ -14460,7 +14462,7 @@ select option {
 
 /* Narrow windows: the drawer is the open column (the rail would only repeat it), over the page on frosted
    glass. The rail layout's `position: relative` must not keep it in the flow, where it had no height. */
-@media (max-width: 860px) {
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
   .sidebar-rail {
     display: none;
   }
@@ -16299,7 +16301,7 @@ select option {
 
 /* On a phone the head (a goal waiting for review, its proof) can fill the screen and leave the tabs a line:
    there the whole pane scrolls, and the tabs below keep most of a screen of their own (ADR 0039). */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (max-height: 600px) {
   .dp {
     overflow-y: auto;
     grid-template-rows: auto auto minmax(75dvh, 1fr);
@@ -16915,4 +16917,44 @@ select option {
   .dp-ticker {
     animation: none;
   }
+}
+
+/* A narrow window shows one pane of a split tab at a time; these chips switch between them (ADR 0039). */
+.pane-switcher {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 2px 2px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pane-switcher-item {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  max-width: 60vw;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: calc(14px * var(--text-scale));
+}
+
+.pane-switcher-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-switcher-item[aria-pressed="true"] {
+  border-color: var(--accent, var(--border));
+  color: var(--text);
+}
+
+.tab-body:has(> .pane-switcher) {
+  flex-direction: column;
 }

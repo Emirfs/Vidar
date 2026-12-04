@@ -110,8 +110,11 @@ const activeTabStore: Pick<Storage, "getItem" | "setItem"> =
 const ACTIVE_TAB_KEY = "vidar.activeTab";
 const SIDEBAR_KEY = "vidar.sidebar";
 
+/** A narrow window, or a phone held sideways (short and touch); the stylesheet's narrow rules ask the same. */
+export const NARROW_QUERY = "(max-width: 860px), (pointer: coarse) and (max-height: 600px)";
+
 function useNarrow(): boolean {
-  const query = "(max-width: 860px)";
+  const query = NARROW_QUERY;
   const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
     const list = window.matchMedia(query);
