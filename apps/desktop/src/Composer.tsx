@@ -642,6 +642,14 @@ export function Composer({
         event.preventDefault();
         submit();
       }}
+      // A tap anywhere on the box that is not a control puts the cursor in the text: on a phone the
+      // one-line text field alone is a small target (ADR 0039).
+      onPointerUp={(event) => {
+        const hit = event.target as Element;
+        if (hit === textRef.current || hit.closest("button, a, input, select, textarea, label, [role]"))
+          return;
+        textRef.current?.focus();
+      }}
     >
       <ComposerAscii text={text} busy={busy} sent={sent} box={textRef} />
       {queue && queue.items.length > 0 && (

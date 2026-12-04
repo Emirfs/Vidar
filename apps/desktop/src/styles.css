@@ -16958,3 +16958,13 @@ select option {
 .tab-body:has(> .pane-switcher) {
   flex-direction: column;
 }
+
+/* On a phone the message box is at least a thumb tall and its text 16px, after every desktop size above
+   (the composer's own rules come later in this file and would win otherwise). ADR 0039. */
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
+  .chat-composer textarea,
+  .chat-start .chat-composer textarea {
+    min-height: 44px;
+    font-size: calc(16px * var(--text-scale));
+  }
+}
