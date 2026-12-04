@@ -658,6 +658,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Telefon bildirimleri HTTPS adresini ister (Tailscale ya da Cloudflare tüneli).",
   "This browser cannot receive push notifications.": "Bu tarayıcı anlık bildirim alamıyor.",
   "Could not turn them on: {error}": "Açılamadı: {error}",
+  "The app's service worker did not start. Close Vidar, open it again and try once more.":
+    "Uygulamanın service worker'ı başlamadı. Vidar'ı kapatıp yeniden açın ve bir kez daha deneyin.",
   "Turn on for this phone": "Bu telefon için aç",
   "No phone gets notifications yet.": "Henüz bildirim alan bir telefon yok.",
   "this phone": "bu telefon",

@@ -51,10 +51,13 @@ export function PushSettings() {
       const ack = await request({ type: "push_subscribe", ...sub, topics: [...PUSH_TOPICS] });
       if (!ack.ok) setError(ack.error ?? t("The request failed."));
     } catch (failure) {
+      const reason = failure instanceof Error ? failure.message : "";
       setError(
-        failure instanceof Error && failure.message === "denied"
+        reason === "denied"
           ? t("Notifications are blocked for Vidar; allow them in the browser's or the system's settings.")
-          : t("Could not turn them on: {error}", { error: String(failure) }),
+          : reason === "no-worker"
+            ? t("The app's service worker did not start. Close Vidar, open it again and try once more.")
+            : t("Could not turn them on: {error}", { error: String(failure) }),
       );
     } finally {
       setBusy(false);

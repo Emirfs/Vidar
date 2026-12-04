@@ -21,6 +21,9 @@ export function pushSupport(): PushSupport {
   return "ok";
 }
 
+/** How long turning push on waits for the app's service worker. */
+const WORKER_WAIT_MS = 10_000;
+
 /** The endpoint this browser subscribed with, remembered so the page knows the push is its own. */
 const ENDPOINT_KEY = "vidar.push.endpoint";
 
@@ -59,7 +62,13 @@ export interface BrowserSubscription {
 export async function subscribeHere(publicKey: string): Promise<BrowserSubscription> {
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("denied");
-  const registration = await navigator.serviceWorker.ready;
+  // `ready` never settles when the worker failed to install; say so instead of waiting for ever.
+  const registration = await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<never>((_, reject) =>
+      window.setTimeout(() => reject(new Error("no-worker")), WORKER_WAIT_MS),
+    ),
+  ]);
   const key = keyBytes(publicKey);
   let subscription = await registration.pushManager.getSubscription();
   if (subscription && !sameKey(subscription.options.applicationServerKey, key)) {
