@@ -8,8 +8,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Runs and chats that start by themselves at set times":
     "Belirlenen saatlerde kendiliğinden başlayan çalıştırmalar ve sohbetler",
   "Folders you work in, kept under a name": "Üzerinde çalıştığınız klasörler, bir adla saklanır",
-  "Quick actions, saved layouts, notifications and the status bar":
-    "Hızlı eylemler, kayıtlı düzenler, bildirimler ve durum çubuğu",
+  "Quick actions, saved layouts, plan reminders, notifications and the status bar":
+    "Hızlı eylemler, kayıtlı düzenler, plan hatırlatmaları, bildirimler ve durum çubuğu",
   "What the models cost, and the budgets that warn you": "Modellerin maliyeti ve sizi uyaran bütçeler",
   "Reach this computer's Vidar from your phone": "Bu bilgisayardaki Vidar'a telefonunuzdan ulaşın",
   "People who use this Vidar, and the PCs that work for it":

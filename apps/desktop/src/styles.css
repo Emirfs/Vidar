@@ -16977,3 +16977,13 @@ select option {
   background: color-mix(in srgb, #f59e0b 18%, transparent);
   color: color-mix(in srgb, #f59e0b 70%, var(--text));
 }
+
+/* Which steps were left is the point of the row: it wraps instead of cutting them off, on a phone too. */
+.thread-plan-reminder {
+  flex-wrap: wrap;
+}
+
+.thread-plan-reminder .thread-wake-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

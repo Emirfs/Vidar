@@ -71,7 +71,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     page: "workspace",
     group: "you",
     label: msg("Workspace"),
-    description: msg("Quick actions, saved layouts, notifications and the status bar"),
+    description: msg("Quick actions, saved layouts, plan reminders, notifications and the status bar"),
     icon: <SplitRightIcon />,
   },
   {
