@@ -33,7 +33,8 @@ export function Popover({
   width?: number;
   /** What the button shows. */
   trigger: ReactNode;
-  children: ReactNode;
+  /** The panel; as a function it gets `close`, for a choice in it that is done once made. */
+  children: ReactNode | ((close: () => void) => ReactNode);
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<Placement>();
@@ -96,7 +97,7 @@ export function Popover({
             className={["popover", panelClassName].filter(Boolean).join(" ")}
             style={at ? { ...at, width } : { visibility: "hidden" }}
           >
-            {children}
+            {typeof children === "function" ? children(() => setOpen(false)) : children}
           </div>,
           document.body,
         )}

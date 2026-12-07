@@ -48,8 +48,12 @@ Everything the keys do can be done with the mouse:
   The header's buttons stay clickable; a lone or zoomed pane has nowhere to go, so it does not drag.
 - **Double-click** a pane header to zoom it, again to restore; double-click the empty tab bar for a new tab
   (in the desktop window the tab bar is the title bar, so there a double click maximizes the window).
-- Pane headers carry split, zoom and close buttons; tabs close with their × or a middle click and are
-  reordered by dragging.
+- The split buttons sit once, at the right of the tab bar, and split the focused pane; the header's
+  right-click menu and Ctrl+D do the same. Pane headers carry zoom and close.
+- A pane header names what the pane shows, and for a conversation its project by name (`projectName` in
+  `ui.tsx`; a worktree adds its own name). The folder, model, tokens and cost show on hover. A lone pane
+  among several tabs leaves its name out on a computer screen, since its tab already says it.
+- Tabs close with their × or a middle click and are reordered by dragging.
 - **Drag a tab** out of the window for a window of its own, onto another window's tab bar to move it there,
   or onto a pane to put it beside that pane. Right-click a tab to pin it. See
   [How do tabs move between windows?](how-do-tabs-move-between-windows.md).

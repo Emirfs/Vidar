@@ -2892,6 +2892,13 @@ h1 {
   white-space: nowrap;
 }
 
+/* A lone pane while several tabs show: its tab already names it. A phone's tabs are too narrow to. */
+@media (min-width: 861px) {
+  .tabbar:not([data-single]) + .tab-body .pane[data-alone] > .pane-head > :is(.pane-icon, .pane-title) {
+    display: none;
+  }
+}
+
 .pane-actions {
   display: flex;
   gap: 1px;
@@ -8563,6 +8570,11 @@ fieldset.segmented {
   white-space: nowrap;
 }
 
+/* The cache keep-warm choice, in line with the rows above it. */
+.usage-keep-warm {
+  margin: 10px 6px 2px;
+}
+
 .usage-panel-foot {
   margin: 10px 6px 2px;
   padding-top: 8px;
@@ -8581,6 +8593,23 @@ fieldset.segmented {
 
 .stop-button:hover:not(:disabled) {
   background: var(--active);
+}
+
+/* A narrow box has no room for a stricter approval mode's name, so a dot on the ⋯ button stands for it. */
+@container composer (max-width: 560px) {
+  .composer-options-strict {
+    position: relative;
+  }
+  .composer-options-strict::after {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warning);
+    content: "";
+  }
 }
 
 @container composer (max-width: 560px) {
@@ -10359,26 +10388,63 @@ select option {
   min-width: 200px;
 }
 
-/* Conversation commands next to the options button: compact, clear, new chat. */
+/* The ⋯ menu's commands (compact, clear, new chat, call): a labelled row each, its typed form at the end. */
 .composer-commands {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
+  display: grid;
   gap: 2px;
-  min-width: 0;
-  margin: 0;
-  padding: 0 0 0 6px;
+  margin: 0 0 4px;
+  padding: 0 0 6px;
   border: 0;
-  border-left: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
 }
 
-.composer-commands .icon-button {
+.composer-command {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: calc(13px * var(--text-scale));
+  text-align: left;
+  cursor: pointer;
+}
+
+.composer-command svg {
+  flex: none;
   color: var(--muted);
 }
 
-.composer-commands .icon-button:hover:not(:disabled),
-.composer-commands .icon-button[aria-pressed="true"] {
-  color: var(--text);
+.composer-command kbd {
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: calc(11.5px * var(--text-scale));
+}
+
+.composer-command:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+:root[data-theme="dark"] .composer-command:hover:not(:disabled) {
+  background: var(--active);
+}
+
+.composer-command:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* The menu's usage numbers, under the pickers. */
+.composer-usage {
+  margin-top: 4px;
+  padding: 6px 4px 2px;
+  border-top: 1px solid var(--rule);
 }
 
 .composer-confirm {
@@ -12344,9 +12410,10 @@ select option {
 }
 
 /*
- * A narrow conversation (beside a design, or a small pane): the composer's bar takes two rows, the folder,
- * mode and commands on the first and usage, model and send on the second, so neither side runs under the
- * other.
+ * A narrow conversation (a phone, beside a design, a small pane): the folder and Git chips show only their
+ * icon (the pane header names the project, the tooltip the folder) and the model's name gets shorter, so
+ * the bar keeps one row. When it still does not fit, it wraps: the folder and ⋯ on the first row, model
+ * and Send on the second, so neither side runs under the other.
  */
 @container composer (max-width: 460px) {
   .chat-composer-bar {
@@ -12360,8 +12427,12 @@ select option {
   .composer-actions {
     margin-left: auto;
   }
+  .composer-side:first-child > .chip-picker:first-child .chip-label,
+  .git-chip .chip-label {
+    display: none;
+  }
   .composer-actions .chip-picker .chip-label {
-    max-width: 120px;
+    max-width: 96px;
   }
 }
 
@@ -16789,7 +16860,6 @@ select option {
 }
 
 .dp:not([data-tier="roomy"]) .dp-chat .composer-side:first-child > .chip-picker,
-.dp:not([data-tier="roomy"]) .dp-chat .composer-commands,
 .dp:not([data-tier="roomy"]) .dp-chat .usage-indicator {
   display: none;
 }

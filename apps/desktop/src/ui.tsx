@@ -123,6 +123,32 @@ export function runPlace(run: RunSummary, workspace: WorkspaceState | undefined)
   return project?.name ?? folderLabel(run.cwd, workspace?.homeDir);
 }
 
+/**
+ * A folder by its short name, for a pane's header: the project it belongs to when one holds it, else its
+ * last part. A git worktree of a project (`.claude/worktrees/<name>`) adds the worktree's name.
+ */
+export function projectName(path: string, workspace: WorkspaceState | undefined): string {
+  const windows = /^[a-z]:[\\/]/i.test(path);
+  const norm = (p: string) => {
+    const slashed = p.replace(/\\/g, "/").replace(/\/+$/, "");
+    return windows ? slashed.toLowerCase() : slashed;
+  };
+  const folder = norm(path);
+  const worktree = /^(.*)\/\.claude\/worktrees\/([^/]+)/.exec(path.replace(/\\/g, "/"));
+  const root = worktree ? norm(worktree[1] ?? "") : folder;
+  const project = workspace?.projects
+    .filter((p) => root === norm(p.path) || root.startsWith(`${norm(p.path)}/`))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+  const base =
+    project?.name ??
+    (worktree?.[1] ?? path)
+      .replace(/[\\/]+$/, "")
+      .split(/[\\/]/)
+      .at(-1) ??
+    path;
+  return worktree ? `${base} · ${worktree[2]}` : base || path;
+}
+
 /** A joined worker's name; runs and tasks without a machine are on this computer. */
 export function machineName(machineId: string | undefined, workspace: WorkspaceState | undefined): string {
   if (machineId === undefined) return t("This computer");
