@@ -1060,3 +1060,16 @@ Designs and Field show only once something is in them. The conversation list get
 pane instead of opening a new tab; Ctrl/⌘-click opens one. Every page stays one Ctrl+K away. No protocol
 change. Learn note "How does the sidebar stay short?". Checked in the Browser pane against a throwaway
 service with the owner's Claude Code chats imported, at desktop and phone width.
+
+## Done out of phase: a quieter message box and pane header (added at the user's request)
+
+The second step of simplifying the app. The message box showed ten controls; it now shows the four used on
+every message (folder, model, voice, Send) and one ⋯ button. The ⋯ menu holds compact, clear, new chat and
+the call as labelled rows with their typed form, then the account, thinking, approvals, profile and quick
+actions, then the usage numbers. The usage rings show beside the model only once the context or a plan
+window reaches 70%. A stricter approval mode than YOLO names itself on the ⋯ button.
+
+The pane header names a conversation's project instead of its full folder, with the folder, model, tokens and
+cost on hover. Its split buttons are gone: the tab bar already has them, as do the right-click menu and the
+keys. A lone pane among several tabs leaves out the name its tab already shows. No protocol change. Learn
+notes "What does the row under the message box show?" and "How do tabs and panes work?".

@@ -267,7 +267,9 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
     "Ajanın bu sohbetten hatırladıklarını temizleyin? Mesajlar ekranda kalır.",
   Clear: "Temizle",
   "Conversation options": "Sohbet seçenekleri",
-  "Account, thinking, approvals and profile": "Hesap, düşünme, onaylar ve profil",
+  "Commands, account, thinking, approvals and usage": "Komutlar, hesap, düşünme, onaylar ve kullanım",
+  Summarise: "Özetle",
+  Call: "Ara",
   "Conversation commands": "Sohbet komutları",
   "Summarising the conversation…": "Sohbet özetleniyor…",
   "Compact: summarise the conversation to free context (/compact)":

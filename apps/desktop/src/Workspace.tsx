@@ -99,6 +99,7 @@ import {
   formatCost,
   formatTokens,
   needsYou,
+  projectName,
   runPlace,
   STATUS_LABEL,
   StatusMark,
@@ -114,6 +115,8 @@ export interface ViewInfo {
   icon: ReactNode;
   status?: RunStatus;
   meta?: string;
+  /** The header line's tooltip, when `meta` is the short form of something longer. */
+  metaTitle?: string;
 }
 
 export function describeView(view: PaneView, workspace: WorkspaceState | undefined): ViewInfo {
@@ -134,7 +137,9 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
         title: chat.title,
         icon: <ChatIcon />,
         status: chat.status === "idle" ? undefined : chat.status,
-        meta: `${folderLabel(chat.cwd, workspace?.homeDir)} · ${chat.model} · ${t("{count} tokens", { count: formatTokens(chat.inputTokens + chat.outputTokens) })} · ${formatCost(chat)}`,
+        // The project's name only; the folder, model, tokens and cost on hover.
+        meta: projectName(chat.cwd, workspace),
+        metaTitle: `${folderLabel(chat.cwd, workspace?.homeDir)} · ${chat.model} · ${t("{count} tokens", { count: formatTokens(chat.inputTokens + chat.outputTokens) })} · ${formatCost(chat)}`,
       };
     }
     case "run": {
@@ -144,7 +149,8 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
         title: run.title,
         icon: <RunsIcon />,
         status: run.status,
-        meta: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}${run.model ? ` · ${run.model}` : ""} · ${t("{count} tokens", { count: formatTokens(run.inputTokens + run.outputTokens) })} · ${formatCost(run)}`,
+        meta: run.machineId === undefined ? projectName(run.cwd, workspace) : runPlace(run, workspace),
+        metaTitle: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}${run.model ? ` · ${run.model}` : ""} · ${t("{count} tokens", { count: formatTokens(run.inputTokens + run.outputTokens) })} · ${formatCost(run)}`,
       };
     }
     case "overview":
@@ -572,8 +578,6 @@ function Pane({
 
   const closeKeys = useShortcut("close-pane");
   const zoomKeys = useShortcut("zoom");
-  const splitRightKeys = useShortcut("split-right");
-  const splitDownKeys = useShortcut("split-down");
   const entries: MenuEntry[] = [
     {
       label: t("Split right"),
@@ -625,6 +629,8 @@ function Pane({
       tabIndex={-1}
       className="pane"
       data-focused={focused && !single ? "true" : undefined}
+      // A lone pane: with several tabs its name is already on its tab, so the header leaves it out.
+      data-alone={single && !zoomed ? "true" : undefined}
       data-dragging={dragging || undefined}
       aria-label={info.title}
       onDragOver={(event) => {
@@ -723,7 +729,11 @@ function Pane({
             {t(STATUS_LABEL[info.status])}
           </span>
         )}
-        {info.meta && <span className="pane-meta">{info.meta}</span>}
+        {info.meta && (
+          <span className="pane-meta" title={info.metaTitle}>
+            {info.meta}
+          </span>
+        )}
         <div className="pane-actions">
           {runId !== undefined && (
             <IconButton
@@ -738,20 +748,7 @@ function Pane({
           <FlowButton view={leaf.view} />
           <PreviewButton view={leaf.view} />
           <ForwardButton view={leaf.view} />
-          <IconButton
-            label={t("Split right")}
-            combo={splitRightKeys}
-            onClick={() => actions.split(tab, leaf.id, "row")}
-          >
-            <SplitRightIcon />
-          </IconButton>
-          <IconButton
-            label={t("Split down")}
-            combo={splitDownKeys}
-            onClick={() => actions.split(tab, leaf.id, "column")}
-          >
-            <SplitDownIcon />
-          </IconButton>
+          {/* Splitting lives once in the tab bar, the header's right-click menu and its keys. */}
           {multiple ? (
             <IconButton
               label={zoomed ? t("Restore panes") : t("Zoom pane")}

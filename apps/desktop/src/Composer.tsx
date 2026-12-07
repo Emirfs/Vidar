@@ -24,9 +24,9 @@ import {
   CompactIcon,
   EraserIcon,
   MicIcon,
+  MoreIcon,
   NewChatIcon,
   PhoneIcon,
-  SlidersIcon,
   SparkIcon,
   StopIcon,
 } from "./icons.tsx";
@@ -36,7 +36,7 @@ import { matchesQuery, Picker, type PickerOption } from "./Picker.tsx";
 import { Popover } from "./Popover.tsx";
 import { quotaSummary } from "./quota.ts";
 import { type Ack, type AgentProfiles, type Request, useStore } from "./store.tsx";
-import { UsageIndicator, type UsageSpend } from "./UsageMeter.tsx";
+import { UsageDetails, UsageIndicator, type UsageSpend } from "./UsageMeter.tsx";
 import { useAction } from "./ui.tsx";
 import { useRecorder } from "./voice.ts";
 
@@ -642,8 +642,29 @@ export function Composer({
     submit();
   }, [sendSoon]);
   const quickActions = workspace?.quickActions ?? [];
-  // Everything but the model sits behind one options button, so the bar stays one quiet row.
-  const hasOptions = withModel || withControls || profileFolder !== undefined || quickActions.length > 0;
+  // The bar shows the folder, the model, the microphone and Send; everything else sits behind one ⋯
+  // button, so it stays one quiet row. Each command there also works typed (/compact, /clear, /new).
+  const hasMenu =
+    withModel ||
+    withControls ||
+    profileFolder !== undefined ||
+    quickActions.length > 0 ||
+    commands !== undefined ||
+    onCall !== undefined ||
+    usage !== undefined;
+  const usageProps = usage && {
+    model: withModel ? model : usage.model,
+    ...(usage.provider === undefined ? {} : { provider: usage.provider }),
+    ...((withModel && accountId) || usage.answeredBy
+      ? { accountId: (withModel && accountId) || usage.answeredBy }
+      : {}),
+    ...(usage.contextTokens === undefined ? {} : { contextTokens: usage.contextTokens }),
+    ...(usage.contextBreakdown === undefined ? {} : { contextBreakdown: usage.contextBreakdown }),
+    ...(usage.spend === undefined ? {} : { spend: usage.spend }),
+    ...(usage.keepWarm === undefined ? {} : { keepWarm: usage.keepWarm }),
+  };
+  // Approvals other than the default (yolo) show on the button, so a stricter mode is never a surprise.
+  const approvalsShown = withControls && approvals !== "yolo";
 
   return (
     <form
@@ -735,85 +756,132 @@ export function Composer({
       <div className="chat-composer-bar">
         <div className="composer-side">
           {leading}
-          {hasOptions && (
+          {hasMenu && (
             <Popover
               label={t("Conversation options")}
-              title={t("Account, thinking, approvals and profile")}
-              className="composer-options-button"
+              title={t("Commands, account, thinking, approvals and usage")}
+              className={
+                approvalsShown ? "composer-options-button composer-options-strict" : "composer-options-button"
+              }
               panelClassName="composer-options"
+              width={320}
               trigger={
                 <>
-                  <SlidersIcon />
-                  {withControls && (
+                  <MoreIcon />
+                  {approvalsShown && (
                     <span>{t(APPROVAL_MODES.find((m) => m.id === approvals)?.label ?? approvals)}</span>
                   )}
                 </>
               }
             >
-              {withModel && <AccountPicker model={model} accountId={accountId} onChange={setChoice} />}
-              {withControls && (
-                <ControlPickers
-                  levels={levels}
-                  thinking={thinking}
-                  approvals={approvals}
-                  onThinking={(next) => {
-                    setThinkingChoice(next ?? "");
-                    rememberThinking(next);
-                  }}
-                  onApprovals={(next) => {
-                    setApprovals(next);
-                    rememberApprovals(next);
-                  }}
-                />
-              )}
-              {profileFolder !== undefined && (
-                <ProfilePicker
-                  listed={listed}
-                  problem={profiles && "error" in profiles ? profiles.error : undefined}
-                  profile={profile}
-                  onPick={pickProfile}
-                />
-              )}
-              {quickActions.length > 0 && (
-                <QuickActionPicker
-                  actions={quickActions}
-                  onPick={(action) => target.current.insert(action.text, false)}
-                />
+              {(close) => (
+                <>
+                  {(commands || onCall) && (
+                    <fieldset className="composer-commands">
+                      <legend className="visually-hidden">{t("Conversation commands")}</legend>
+                      {commands && (
+                        <>
+                          <button
+                            type="button"
+                            className="composer-command"
+                            title={t("Compact: summarise the conversation to free context (/compact)")}
+                            disabled={busy || command.busy}
+                            onClick={() => {
+                              runCommand("compact", false);
+                              close();
+                            }}
+                          >
+                            <CompactIcon />
+                            <span>
+                              {command.busy && !confirmClear
+                                ? t("Summarising the conversation…")
+                                : t("Summarise")}
+                            </span>
+                            <kbd>/compact</kbd>
+                          </button>
+                          <button
+                            type="button"
+                            className="composer-command"
+                            title={t("Clear: the agent starts fresh, the messages stay visible (/clear)")}
+                            disabled={busy || command.busy}
+                            onClick={() => {
+                              runCommand("clear", false);
+                              close();
+                            }}
+                          >
+                            <EraserIcon />
+                            <span>{t("Clear")}</span>
+                            <kbd>/clear</kbd>
+                          </button>
+                          <button
+                            type="button"
+                            className="composer-command"
+                            title={t("New conversation in this folder, with this model (/new)")}
+                            onClick={() => {
+                              close();
+                              runCommand("new", false);
+                            }}
+                          >
+                            <NewChatIcon />
+                            <span>{t("New conversation")}</span>
+                            <kbd>/new</kbd>
+                          </button>
+                        </>
+                      )}
+                      {onCall && (
+                        <button
+                          type="button"
+                          className="composer-command"
+                          title={t("Call: talk with the agent")}
+                          onClick={() => {
+                            close();
+                            onCall();
+                          }}
+                        >
+                          <PhoneIcon />
+                          <span>{t("Call")}</span>
+                        </button>
+                      )}
+                    </fieldset>
+                  )}
+                  {withModel && <AccountPicker model={model} accountId={accountId} onChange={setChoice} />}
+                  {withControls && (
+                    <ControlPickers
+                      levels={levels}
+                      thinking={thinking}
+                      approvals={approvals}
+                      onThinking={(next) => {
+                        setThinkingChoice(next ?? "");
+                        rememberThinking(next);
+                      }}
+                      onApprovals={(next) => {
+                        setApprovals(next);
+                        rememberApprovals(next);
+                      }}
+                    />
+                  )}
+                  {profileFolder !== undefined && (
+                    <ProfilePicker
+                      listed={listed}
+                      problem={profiles && "error" in profiles ? profiles.error : undefined}
+                      profile={profile}
+                      onPick={pickProfile}
+                    />
+                  )}
+                  {quickActions.length > 0 && (
+                    <QuickActionPicker
+                      actions={quickActions}
+                      onPick={(action) => target.current.insert(action.text, false)}
+                    />
+                  )}
+                  {usageProps && (
+                    <section className="composer-usage" aria-label={t("Usage")}>
+                      <UsageDetails {...usageProps} />
+                    </section>
+                  )}
+                </>
               )}
             </Popover>
-          )}
-          {commands && (
-            <fieldset className="composer-commands">
-              <legend className="visually-hidden">{t("Conversation commands")}</legend>
-              <IconButton
-                label={
-                  command.busy && !confirmClear
-                    ? t("Summarising the conversation…")
-                    : t("Compact: summarise the conversation to free context (/compact)")
-                }
-                tipSide="above"
-                disabled={busy || command.busy}
-                onClick={() => runCommand("compact", false)}
-              >
-                <CompactIcon />
-              </IconButton>
-              <IconButton
-                label={t("Clear: the agent starts fresh, the messages stay visible (/clear)")}
-                tipSide="above"
-                disabled={busy || command.busy}
-                pressed={confirmClear}
-                onClick={() => runCommand("clear", false)}
-              >
-                <EraserIcon />
-              </IconButton>
-              <IconButton
-                label={t("New conversation in this folder, with this model (/new)")}
-                tipSide="above"
-                onClick={() => runCommand("new", false)}
-              >
-                <NewChatIcon />
-              </IconButton>
-            </fieldset>
           )}
           {error && (
             <span className="inline-error" role="alert">
@@ -834,19 +902,8 @@ export function Composer({
           )}
         </div>
         <div className="composer-side composer-actions">
-          {usage && (
-            <UsageIndicator
-              model={withModel ? model : usage.model}
-              {...(usage.provider === undefined ? {} : { provider: usage.provider })}
-              {...((withModel && accountId) || usage.answeredBy
-                ? { accountId: (withModel && accountId) || usage.answeredBy }
-                : {})}
-              {...(usage.contextTokens === undefined ? {} : { contextTokens: usage.contextTokens })}
-              {...(usage.contextBreakdown === undefined ? {} : { contextBreakdown: usage.contextBreakdown })}
-              {...(usage.spend === undefined ? {} : { spend: usage.spend })}
-              {...(usage.keepWarm === undefined ? {} : { keepWarm: usage.keepWarm })}
-            />
-          )}
+          {/* The ring only once something nears its limit; the ⋯ menu always has the numbers. */}
+          {usageProps && <UsageIndicator {...usageProps} quiet />}
           {withModel && <ModelPicker model={model} accountId={accountId} onChange={setChoice} />}
           <IconButton
             label={recorder.state === "recording" ? t("Stop recording") : t("Speak instead of typing")}
@@ -860,11 +917,6 @@ export function Composer({
           >
             {recorder.state === "recording" ? <StopIcon /> : <MicIcon />}
           </IconButton>
-          {onCall && (
-            <IconButton label={t("Call: talk with the agent")} tipSide="above" onClick={onCall}>
-              <PhoneIcon />
-            </IconButton>
-          )}
           {busy && stop && (
             <IconButton
               label={t("Stop the agent's turn")}

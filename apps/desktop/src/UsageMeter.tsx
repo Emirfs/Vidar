@@ -213,21 +213,22 @@ function breakdownParts(b: ContextBreakdown | undefined): [string, number][] {
   return parts.filter(([, tokens]) => tokens > 0).sort((x, y) => y[1] - x[1]);
 }
 
+/** Usage this high (context or a plan window, in percent) shows beside the model; lower stays in the menu. */
+export const USAGE_SHOWN_AT = 70;
+
 /**
  * The usage at a glance, beside the model: a ring for the context and one for the shortest plan window
- * (the weekly one joins when it gets high). A click shows every number with its reset time.
+ * (the weekly one joins when it gets high). A click shows every number with its reset time. With `quiet`
+ * it shows only once something reaches {@link USAGE_SHOWN_AT}; the composer's menu has the details anyway.
  */
-export function UsageIndicator(props: UsageProps) {
-  const { rows, account, windowsKnown } = useUsage(props);
-  const { request } = useStore();
-  const { spend, keepWarm } = props;
-  const cached = spend?.cacheReadTokens ?? 0;
-  const parts = breakdownParts(props.contextBreakdown);
+export function UsageIndicator(props: UsageProps & { quiet?: boolean }) {
+  const { rows } = useUsage(props);
   const [context, ...windows] = rows;
-  const shown = windows.filter((row, index) => index === 0 || (row.percent ?? 0) >= 70);
+  const shown = windows.filter((row, index) => index === 0 || (row.percent ?? 0) >= USAGE_SHOWN_AT);
   const summary = rows.map(
     (row) => `${row.label} ${row.percent === undefined ? "—" : `${Math.round(row.percent)}%`}`,
   );
+  if (props.quiet && !rows.some((row) => (row.percent ?? 0) >= USAGE_SHOWN_AT)) return null;
   return (
     <Popover
       label={t("Usage")}
@@ -250,6 +251,20 @@ export function UsageIndicator(props: UsageProps) {
         </>
       }
     >
+      <UsageDetails {...props} />
+    </Popover>
+  );
+}
+
+/** Every usage number with its reset time, the spend here and the cache keep-warm choice. */
+export function UsageDetails(props: UsageProps) {
+  const { rows, account, windowsKnown } = useUsage(props);
+  const { request } = useStore();
+  const { spend, keepWarm } = props;
+  const cached = spend?.cacheReadTokens ?? 0;
+  const parts = breakdownParts(props.contextBreakdown);
+  return (
+    <>
       <ul className="usage-rows">
         {rows.map((row) => (
           <li key={row.key} data-stale={row.stale || undefined}>
@@ -320,7 +335,7 @@ export function UsageIndicator(props: UsageProps) {
               : t("{account} · an API key has no plan limits", { account: account.label })}
         </p>
       )}
-    </Popover>
+    </>
   );
 }
 

@@ -1,13 +1,22 @@
 # What does the row under the message box show?
 
-Under the text there is one row (`Composer.tsx`). On the left: the folder the agent works in, and an
-options button (sliders and the approval mode, e.g. YOLO) whose panel holds the account, thinking level,
-approval mode, agent profile and quick actions. On the right: the usage rings, the model, voice input and
-Send. Everything else stays out of sight until it is needed.
+Under the text there is one row (`Composer.tsx`) with four things you use on every message: the folder
+the agent works in on the left; the model, voice input and Send on the right. Stop joins Send while the
+agent works.
 
-The usage rings (`UsageIndicator` in `apps/desktop/src/UsageMeter.tsx`) show the context fill and the
-shortest plan window (5 hours); the weekly window joins them once it passes 70%. A ring turns amber at
-70% and red at 90%. A click opens every number with its reset time.
+Everything else sits behind one ⋯ button next to the folder. Its menu holds, top to bottom:
+
+- the conversation's commands: compact, clear, new chat, and a call where the conversation has one;
+- the account, thinking level, approval mode, agent profile and quick actions;
+- the usage numbers.
+
+The button stays a plain ⋯ while the approval mode is YOLO, the default. A stricter mode shows its name on
+it, so asking before every change never comes as a surprise.
+
+The usage rings (`UsageIndicator` in `apps/desktop/src/UsageMeter.tsx`) appear beside the model only once
+the context or a plan window reaches 70% (`USAGE_SHOWN_AT`). They show the context fill and the shortest
+plan window (5 hours); the weekly window joins them past 70%. A ring turns amber at 70% and red at 90%. A
+click opens every number with its reset time, the same numbers the ⋯ menu always shows (`UsageDetails`).
 
 ## Context
 Every model call reads the whole conversation, so the size of the agent's latest call is how full its
@@ -34,8 +43,8 @@ provider changes). For Vidar's own agent the model picker works mid-conversation
 with that model, any provider's. Claude Code and omp runs choose their own model, so they have no picker.
 
 ## Compact, clear and new chat
-A chat, and a run of Vidar's own agent on this computer, has three command buttons after the options
-button; typing `/compact`, `/clear` or `/new` alone in the box does the same (the composer catches it, so
+A chat, and a run of Vidar's own agent on this computer, has three commands at the top of the ⋯ menu,
+each with its typed form beside it; typing `/compact`, `/clear` or `/new` alone in the box does the same (the composer catches it, so
 the agent never gets that text). A run sends `run_compact` and `run_clear` instead. A run's agent is
 released after ten minutes at rest; the service then starts it again at rest from the stored conversation
 (`RunStart.idle`, no turn) to compact or clear it. Claude Code and omp keep their own conversation, so
