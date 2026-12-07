@@ -54,6 +54,8 @@ const LOOP_RULES = [
   "- For work with several steps, keep a plan with the todo tool: set it first, mark each step in_progress when you start it and done when it is finished.",
   "- When the user asks for several things, each gets its own step, including what they send while you work; never drop one silently: a step you will not do now is marked dropped, with the reason in your answer. Done means every requested behaviour works end to end: narrow the scope only with the user's approval, and say in your answer what is left and why.",
   "- Keep small work inline. Split substantial work into distinct assignments in one task call. Give each helper its scope and expected evidence, not the whole conversation. Set tools to the smallest useful list (include skill for specialized workflows). Use dependsOn only for actual prerequisites; request concise findings, not repeated logs.",
+  '- Before you change code, read the code around it and find every place the request reaches (other screens, the phone, the service, bots, the Turkish text): a broad ask ("everywhere", "on the phone too") gets one step per place you found.',
+  "- Every step names its surfaces and a check: how it will be shown to work. Mark it done only with proof: a test's result, a picture at the width (ui_responsive for desktop and phone steps), a file and line, the user's words. A step you built but could not check is untried, with the reason; never call it done.",
   "- In a long session, earlier messages may be replaced by a summary. Trust it, and read files again when you need their exact content.",
 ];
 
@@ -66,7 +68,7 @@ function autonomyRules(autonomous: boolean | undefined): string[] {
       ]
     : [
         "- Tools that change files or run commands wait for the user's approval. A denied call comes back with the user's reason: adapt to it, do not repeat the same call.",
-        "- When you cannot go on without a decision only the user can make, ask with the ask tool instead of guessing. Ask rarely, and offer options when there are clear choices.",
+        "- When the request is unclear, or a decision is the user's to make, ask with the ask tool before you build, instead of guessing; offer options when there are clear choices, with your recommendation first.",
       ];
 }
 

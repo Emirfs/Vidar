@@ -92,6 +92,12 @@ test("in YOLO the prompt tells the agent to go on without asking; otherwise to w
     expect(yolo).not.toContain("wait for the user's approval");
     const supervised = prompt("/work", now, { rules: [], skills: [] });
     expect(supervised).toContain("wait for the user's approval");
-    expect(supervised).toContain("ask with the ask tool instead of guessing");
+    expect(supervised).toContain("ask with the ask tool before you build, instead of guessing");
+    expect(supervised).not.toContain("Ask rarely");
+    // The gates' rules reach every agent (ADR 0041): one step per place, a check per step, proof for done.
+    for (const text of [yolo, supervised]) {
+      expect(text).toContain("gets one step per place you found");
+      expect(text).toContain("Mark it done only with proof");
+    }
   }
 });
