@@ -389,6 +389,30 @@ _Avoid_: tasks (a task is F5's unit of work)
 What the loop sends the agent when it tries to end a turn with open steps of its plan: the open steps, so it goes on with them. At most the owner's chosen number per message, one for a bot; never after an answer that asks the user something. The thread shows each one; Settings › Agent › Behaviour › Plan reminders also turns on the forced first plan of a new conversation.
 _Avoid_: todo nag, nudge (a nudge is the hidden mid-run note to update the plan)
 
+**Gate**:
+A check in the loop of Vidar's agent that a turn must pass, instead of a rule in its prompt (ADR 0041): steps with surfaces and checks, a read before the first change, plan mode, proof for done, and the completion review.
+_Avoid_: guardrail, policy, rule (a rule is text in the prompt)
+
+**Surface**:
+A place a plan step changes or shows up in: desktop, phone, service, bot, device, text, docs. A desktop or phone step needs a picture at that width before it is done.
+_Avoid_: area, platform, layer
+
+**Proof**:
+What shows that a plan step or a goal criterion works: a test result, a picture, a file and line, a tool result, the owner's words. `done` without it is refused.
+_Avoid_: evidence (in UI text), justification
+
+**Not tried** (`untried`):
+A plan step that was built but could not be checked, with the reason. It closes the step for plan reminders but never reads as done.
+_Avoid_: unverified, skipped, partial
+
+**Plan mode**:
+The approval mode in which Vidar's agent only reads, plans and asks, then waits for the owner's Approve before it changes anything.
+_Avoid_: dry run, read-only mode, preview mode
+
+**Completion review**:
+The model call at the end of a turn that compares the owner's messages with the plan and its proofs and turns what is missing into new open steps.
+_Avoid_: self-check, critique, advisor (the advisor judges calls before they run)
+
 **Artifact**:
 Something the agent made for the user to look at beside the conversation, as in Claude: a page, an SVG image, a Markdown document, a Mermaid diagram or a code file, made with its `artifact` tool. Calling it again with the same id makes the next version. Pages preview in a sandboxed document the service hosts.
 _Avoid_: attachment, output, file (a file is on disk; an artifact lives in the conversation)
@@ -548,6 +572,30 @@ _Avoid_: side chat, agent drawer, follow panel
 **Bot**:
 A named agent with a job that works in the user's place (ADR 0022): its own chat and folder, an `@handle`, a job description, woken by cards handed to it, the user's phone, other agents, its check and its goal. Runs in YOLO; its job says when it must ask. A device's agent is a bot too (role `device`, ADR 0032).
 _Avoid_: assistant, agent (in UI text for bots), worker (that is a second PC)
+
+**Tester**:
+The bot (role `tester`, `@tester`) that uses Vidar as its owner would, in the test Vidar and look-only on the real one, files findings and checks fixes; it never changes code itself (ADR 0042).
+_Avoid_: QA bot, test runner, monkey
+
+**Soul**:
+`soul.md` in the tester's folder: how the owner works, what they do in Vidar, what bothers them, drafted from their own history and approved by them. It stays on the owner's computer.
+_Avoid_: persona, profile (a profile is an agent profile), personality
+
+**Test Vidar**:
+A second service and web UI the tester runs from its own working copy at main, with its own data folder, port and sample data, where it may change anything.
+_Avoid_: staging, sandbox, test instance
+
+**Look-only**:
+A connection of the owner's that the service lets read but never change, used by the tester on the real Vidar; its layout stays on the connection.
+_Avoid_: viewer (a viewer is a team role that sees less), read mode
+
+**Journey**:
+Something the owner does in Vidar day to day, from the soul, kept as a recorded flow the tester plays.
+_Avoid_: scenario, test case, user story
+
+**Finding**:
+A problem the tester saw, with the page, the width, the journey and pictures before and after; one card per finding, found again by its fingerprint instead of filed twice.
+_Avoid_: bug report, issue (an issue is GitHub's), incident (an incident is the field's)
 
 **Job description**:
 What a bot owns, what it does on its own and when it must ask; the first part of its prompt, edited on the Bots page.
