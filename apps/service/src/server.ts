@@ -93,6 +93,7 @@ import { Memories } from "./memory.ts";
 import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
 import { Parts } from "./parts.ts";
+import { PlanReminders } from "./plan-reminders.ts";
 import { deleteProfile, listProfiles, RunControls, saveProfile } from "./profiles.ts";
 import { newProject, pathKey, projectFor, resolveFile, resolveFolder } from "./projects.ts";
 import { pushMessageOfItem, WebPush } from "./push.ts";
@@ -491,6 +492,7 @@ export function startService({
             rollouts: [],
           },
       ...(widget ? { statusWidget: widget } : {}),
+      ...(owner ? { planReminders: planReminders.get() } : {}),
     };
   };
   const logins = new LoginRelay(llm);
@@ -1040,6 +1042,7 @@ export function startService({
   const consultations = new Consultations(llm);
   const quickActions = new QuickActions(db, publishState);
   const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
+  const planReminders = new PlanReminders(db);
   const machines = new Machines(db, publishState, consultations, machinesOptions);
   const runControls = new RunControls(db, homeDir);
 
@@ -1351,6 +1354,7 @@ export function startService({
           : {}),
       };
     },
+    () => planReminders.get(),
   );
   chats.importedOf = (chatId) => chatImports.imported(chatId);
   // A Claude Code session followed live shows its new messages in open threads as they come in.
@@ -2563,6 +2567,10 @@ export function startService({
       case "status_widget_set":
         statusWidget.set(request);
         return undefined;
+      case "plan_reminders_set":
+        planReminders.set(request);
+        publishState();
+        return undefined;
       case "preferences_set":
         db.setPreferences(actor.userId, request.preferences);
         preferences.set(actor.userId, request.preferences);
@@ -3327,6 +3335,7 @@ export function startService({
         // A run starts with its core tools; device, field, Jira, agent and app tools load on demand (ADR 0028).
         toolGroups: [],
         archive: databaseArchive(db),
+        planReminders: () => planReminders.get(),
       };
     },
     stop: async () => {

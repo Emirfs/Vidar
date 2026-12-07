@@ -10,6 +10,7 @@ import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
 import { createVidarEngine, SKIPPED_BY_STEER } from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
 import type { JiraAccess } from "./jira.ts";
+import { STEER_TO_PLAN } from "./plan-reminders.ts";
 
 type Step = AssistantMessage | ((request: CallRequest) => AssistantMessage | Promise<AssistantMessage>);
 
@@ -485,7 +486,8 @@ describe("Vidar engine", () => {
     expect(result[0]).toContain("Stopped because the user sent a message");
     const messages = requests[1]?.context.messages ?? [];
     const last = messages.at(-1);
-    expect(last?.role === "user" && last.content).toBe("It did not comment.");
+    // The steer reaches the model with a note to add what it asks for to the plan.
+    expect(last?.role === "user" && last.content).toBe(`It did not comment.\n\n${STEER_TO_PLAN}`);
     expect(statuses(rec.events)).toEqual(["starting", "working", "waiting", "working", "idle"]);
   }, 30_000);
 
@@ -971,7 +973,7 @@ describe("message queue and parallel reads", () => {
     // One turn: the steer went into the same turn, which then ended once.
     expect(statuses(rec.events)).toEqual(["starting", "working", "idle"]);
     const messages = requests[1]?.context.messages ?? [];
-    expect(userTexts(messages).at(-1)).toBe("Use gamma instead.");
+    expect(userTexts(messages).at(-1)).toBe(`Use gamma instead.\n\n${STEER_TO_PLAN}`);
     const skipped = messages.find(
       (message): message is ToolResultMessage => message.role === "toolResult" && message.toolCallId === "w1",
     );

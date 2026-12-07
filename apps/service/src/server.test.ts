@@ -556,6 +556,27 @@ test("a run starts without a project, in the home folder by default, and joins a
   client.close();
 });
 
+test("the owner's plan reminders are in the state, change from the app, and shape the next chat's first turn", async () => {
+  const client = await connect();
+  client.send(hello);
+  expect((await client.next("state")).state.planReminders).toEqual({
+    enabled: false,
+    max: 3,
+    firstPlan: false,
+  });
+  expect(
+    await client.request({ type: "plan_reminders_set", enabled: true, max: 2, firstPlan: true }),
+  ).toMatchObject({ ok: true });
+  const changed = await client.next("state", (s) => s.state.planReminders?.enabled === true);
+  expect(changed.state.planReminders).toEqual({ enabled: true, max: 2, firstPlan: true });
+  expect(db.getUiValue("plan_reminders")).toEqual({ enabled: true, max: 2, firstPlan: true });
+  // A chat's agent reads them at its turn: the first message must start with a plan.
+  await client.request({ type: "chat_create", model: "fake/echo-1", text: "Add a login page." });
+  await client.next("chat_message", (m) => m.message.role === "assistant");
+  expect(calls.at(-1)?.context.toolChoice).toBe("todo");
+  client.close();
+});
+
 test("a chat answers, continues with its whole history, survives reopening, and can be renamed and deleted", async () => {
   const client = await connect();
   client.send(hello);

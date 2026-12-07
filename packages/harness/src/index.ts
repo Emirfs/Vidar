@@ -65,6 +65,7 @@ export {
 } from "./mail.ts";
 export { memoryTool } from "./memory.ts";
 export type { BoardAccess, BoardExportFormat, BoardInfo, BoardPictureView, BoardState } from "./pcb.ts";
+export { DEFAULT_PLAN_REMINDERS, PLAN_REMINDERS_MAX, type PlanReminderSettings } from "./plan-reminders.ts";
 export {
   findProfile,
   formatProfile,

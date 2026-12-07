@@ -166,6 +166,11 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
+/** For tests about something else: no plan reminders, no forced first plan. */
+const noReminders: Partial<ChatStart> = {
+  planReminders: () => ({ enabled: false, max: 3, firstPlan: false }),
+};
+
 function openChat(
   steps: (AssistantMessage | Hang)[],
   history: ChatHistoryItem[] = [],
@@ -419,11 +424,15 @@ test("compact on request summarises everything before the latest message, and re
 });
 
 test("clear drops the conversation, plan and notes; the next message starts fresh and so does replay", async () => {
-  const { handle, store, requests } = openChat([
-    scriptedAnswer(toolCallBlock("notes", { action: "write", text: "Goal: old." }, { id: "n1" })),
-    scriptedAnswer("Noted."),
-    scriptedAnswer("Fresh answer."),
-  ]);
+  const { handle, store, requests } = openChat(
+    [
+      scriptedAnswer(toolCallBlock("notes", { action: "write", text: "Goal: old." }, { id: "n1" })),
+      scriptedAnswer("Noted."),
+      scriptedAnswer("Fresh answer."),
+    ],
+    [],
+    noReminders,
+  );
   handle.send("Remember: old.");
   await store.idle(2);
 
@@ -442,12 +451,16 @@ test("clear drops the conversation, plan and notes; the next message starts fres
 });
 
 test("the user's plan replaces the agent's, is told before the next message, and the todo tool goes on from it", async () => {
-  const { handle, store, requests } = openChat([
-    scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Read the board" }, { text: "Old step" }] })),
-    scriptedAnswer("Planned."),
-    scriptedAnswer(toolCallBlock("todo", { mark: [{ item: 2, status: "done" }] })),
-    scriptedAnswer("Done with step 2."),
-  ]);
+  const { handle, store, requests } = openChat(
+    [
+      scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Read the board" }, { text: "Old step" }] })),
+      scriptedAnswer("Planned."),
+      scriptedAnswer(toolCallBlock("todo", { mark: [{ item: 2, status: "done" }] })),
+      scriptedAnswer("Done with step 2."),
+    ],
+    [],
+    noReminders,
+  );
   handle.send("Plan it.");
   await store.idle(2);
 
@@ -476,11 +489,15 @@ test("the user's plan replaces the agent's, is told before the next message, and
 });
 
 test("a clear that keeps the plan brings it back to the model with the next message", async () => {
-  const { handle, store, requests } = openChat([
-    scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Read the board", status: "in_progress" }] })),
-    scriptedAnswer("Planned."),
-    scriptedAnswer("Going on."),
-  ]);
+  const { handle, store, requests } = openChat(
+    [
+      scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Read the board", status: "in_progress" }] })),
+      scriptedAnswer("Planned."),
+      scriptedAnswer("Going on."),
+    ],
+    [],
+    noReminders,
+  );
   handle.send("Plan it.");
   await store.idle(2);
   const plans = () => store.events.filter((event) => event.kind === "todo").length;
@@ -916,4 +933,69 @@ test("the fixed memory block comes back after a clear and after a compaction", a
   const after = userText(requests[5]?.context.messages[0]);
   expect(after).toContain("summarised");
   expect(after).toContain(block);
+});
+
+test("a turn that ends with open steps is reminded and goes on until the plan is done", async () => {
+  const { handle, store, requests } = openChat(
+    [
+      scriptedAnswer(
+        toolCallBlock("todo", { items: [{ text: "Fix the footer" }, { text: "Add the login page" }] }),
+      ),
+      scriptedAnswer(toolCallBlock("todo", { mark: [{ item: 1, status: "done" }] })),
+      scriptedAnswer("The footer is fixed."),
+      // The reminder names the step that was left; the agent goes on with it.
+      scriptedAnswer(toolCallBlock("todo", { mark: [{ item: 2, status: "done" }] })),
+      scriptedAnswer("Both are done."),
+    ],
+    [],
+    { planReminders: () => ({ enabled: true, max: 3, firstPlan: false }) },
+  );
+  handle.send("Fix the footer and add a login page.");
+  await store.idle(2);
+
+  expect(store.events.filter((event) => event.kind === "plan_reminder")).toEqual([
+    { kind: "plan_reminder", open: ["Add the login page"], attempt: 1, max: 3 },
+  ]);
+  const reminded = userText(requests[3]?.context.messages.at(-1));
+  expect(reminded).toContain("You stopped with 1 open step(s) in your plan:\n2. Add the login page");
+  expect(requests).toHaveLength(5);
+  // One turn: the reminder went on in it.
+  expect(store.events.filter((event) => event.kind === "status" && event.status === "idle")).toHaveLength(2);
+});
+
+test("an answer that asks the user something ends the turn even with open steps", async () => {
+  const { handle, store, requests } = openChat(
+    [
+      scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Flash the board" }] })),
+      scriptedAnswer("Hangi kartı önce güncelleyeyim, Mitsubishi mi Toshiba mı?"),
+    ],
+    [],
+    { planReminders: () => ({ enabled: true, max: 3, firstPlan: false }) },
+  );
+  handle.send("Update the firmware.");
+  await store.idle(2);
+  expect(store.events.some((event) => event.kind === "plan_reminder")).toBe(false);
+  expect(requests).toHaveLength(2);
+});
+
+test("the first message of a chat forces a plan; a question or a later message does not", async () => {
+  const first = openChat([
+    scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Add the login page", status: "done" }] })),
+    scriptedAnswer("Done."),
+    scriptedAnswer("Sure."),
+  ]);
+  first.handle.send("Add a login page.");
+  await first.store.idle(2);
+  expect(first.requests[0]?.context.toolChoice).toBe("todo");
+  expect(userText(first.requests[0]?.context.messages.at(-1))).toContain("You MUST call todo first");
+  // Only the first model call of the turn is forced.
+  expect(first.requests[1]?.context.toolChoice).toBeUndefined();
+  first.handle.send("Also make the button blue.");
+  await first.store.idle(3);
+  expect(first.requests[2]?.context.toolChoice).toBeUndefined();
+
+  const asking = openChat([scriptedAnswer("It is a Bun service.")]);
+  asking.handle.send("What does this repo do?");
+  await asking.store.idle(2);
+  expect(asking.requests[0]?.context.toolChoice).toBeUndefined();
 });

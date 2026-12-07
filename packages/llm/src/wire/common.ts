@@ -245,3 +245,13 @@ export function outputBudget(model: ModelSpec, context: Context): number {
   const available = Math.max(MIN_OUTPUT_TOKENS, Math.min(model.maxTokens, room));
   return context.outputTokenLimit === undefined ? available : Math.min(available, context.outputTokenLimit);
 }
+
+/**
+ * The tool `context.toolChoice` forces, when the request can carry it: the tool must be offered, and thinking
+ * fields that refuse a forced tool (Anthropic's `thinking`, DeepSeek's) leave the call unforced.
+ */
+export function forcedTool(context: Context, thinking: Record<string, unknown>): string | undefined {
+  const name = context.toolChoice;
+  if (name === undefined || !(context.tools ?? []).some((tool) => tool.name === name)) return undefined;
+  return "thinking" in thinking ? undefined : name;
+}

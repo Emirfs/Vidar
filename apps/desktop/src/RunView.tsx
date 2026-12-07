@@ -200,18 +200,25 @@ function ApprovalCard({
   );
 }
 
-const PLAN_MARK: Record<TodoItem["status"], string> = { pending: "○", in_progress: "◐", done: "●" };
+const PLAN_MARK: Record<TodoItem["status"], string> = {
+  pending: "○",
+  in_progress: "◐",
+  done: "●",
+  dropped: "⊘",
+};
 const PLAN_LABEL: Record<TodoItem["status"], string> = {
   pending: msg("Not started"),
   in_progress: msg("In progress"),
   done: msg("Done"),
+  dropped: msg("Dropped"),
 };
 
 /** The next status a click on a step's mark gives it. */
 const NEXT_STATUS: Record<TodoItem["status"], TodoItem["status"]> = {
   pending: "in_progress",
   in_progress: "done",
-  done: "pending",
+  done: "dropped",
+  dropped: "pending",
 };
 
 /**
@@ -377,6 +384,8 @@ export function Plan({
   const [open, setOpen] = useState(defaultOpen);
   const [editing, setEditing] = useState(false);
   const done = items.filter((item) => item.status === "done").length;
+  // A dropped step is closed: the agent said why it left it, so it no longer counts as work ahead.
+  const dropped = items.filter((item) => item.status === "dropped").length;
   const current =
     items.find((item) => item.status === "in_progress") ?? items.find((item) => item.status === "pending");
   return (
@@ -393,6 +402,7 @@ export function Plan({
         <strong>{t("Plan")}</strong>
         <span className="muted">
           {items.length === 0 ? t("none yet") : t("{done} of {total} done", { done, total: items.length })}
+          {dropped > 0 && ` · ${plural(dropped, "{count} dropped", "{count} dropped")}`}
         </span>
         {!open && !editing && current && (
           <span className="plan-current" data-status={current.status}>
@@ -414,7 +424,10 @@ export function Plan({
         )}
         {items.length > 0 && (
           <span className="plan-progress" aria-hidden="true">
-            <span className="plan-progress-fill" style={{ width: `${(done / items.length) * 100}%` }} />
+            <span
+              className="plan-progress-fill"
+              style={{ width: `${((done + dropped) / items.length) * 100}%` }}
+            />
           </span>
         )}
       </summary>
@@ -879,6 +892,7 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   thinking: true,
   wake: true,
   agent_message: true,
+  plan_reminder: true,
 };
 
 const ADVICE_LABEL: Record<Of<"advice">["level"], string> = {
@@ -938,6 +952,19 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
             {t(WAKE_LABEL[event.trigger])}
           </span>
           <span className="thread-wake-text">{event.text}</span>
+        </div>
+      );
+    case "plan_reminder":
+      // The agent tried to stop with steps of its plan open; the loop sent it back to them.
+      return (
+        <div className="thread-wake thread-plan-reminder">
+          <span className="log-trigger" data-trigger="plan">
+            {t("Plan reminder {attempt}/{max}", { attempt: event.attempt, max: event.max })}
+          </span>
+          <span className="thread-wake-text" title={event.open.join("\n")}>
+            {plural(event.open.length, "{count} step still open", "{count} steps still open")}:{" "}
+            {event.open.join(" · ")}
+          </span>
         </div>
       );
     case "agent_message":

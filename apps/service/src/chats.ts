@@ -4,6 +4,7 @@ import {
   type ChatStart,
   type CompactOutcome,
   type ConversationChange,
+  type PlanReminderSettings,
   startChat,
   type TurnControls,
 } from "@vidar/harness";
@@ -149,6 +150,8 @@ export class ChatManager {
     private readonly forwardByDefault: () => boolean,
     /** Device tools and context for a chat's agent, decided when it starts (ADR 0017). */
     private readonly extras: (row: ChatRow) => ChatExtras = () => ({}),
+    /** The owner's plan reminder settings, read by every chat's agent at each turn; the defaults when not given. */
+    private readonly planReminders?: () => PlanReminderSettings,
   ) {}
 
   /**
@@ -687,6 +690,7 @@ export class ChatManager {
         archive: databaseArchive(this.db),
         ...(extras.noHandover ? {} : { handover: async (text: string) => this.handover(row.id, text) }),
         ...(row.keepWarmMinutes ? { keepWarmMs: row.keepWarmMinutes * 60_000 } : {}),
+        ...(this.planReminders ? { planReminders: this.planReminders } : {}),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {

@@ -6,8 +6,13 @@ import type { TodoItem } from "@vidar/protocol";
 import { ToolError } from "./paths.ts";
 import type { HarnessTool } from "./tools.ts";
 
-const STATUSES = ["pending", "in_progress", "done"] as const;
-const MARK: Record<TodoItem["status"], string> = { pending: "[ ]", in_progress: "[~]", done: "[x]" };
+const STATUSES = ["pending", "in_progress", "done", "dropped"] as const;
+const MARK: Record<TodoItem["status"], string> = {
+  pending: "[ ]",
+  in_progress: "[~]",
+  done: "[x]",
+  dropped: "[-]",
+};
 
 /** The list as the model reads it back. */
 export function renderTodo(items: readonly TodoItem[]): string {
@@ -32,7 +37,8 @@ export function createTodo(onChange: (items: readonly TodoItem[]) => void): Todo
       name: "todo",
       description:
         "Keep your plan for the current work. items replaces the whole list; mark changes the status of " +
-        "items by number (1 is the first). The user sees the plan. Returns the plan as it is now.",
+        "items by number (1 is the first). dropped marks a step you will not do now: say why in your answer. " +
+        "The user sees the plan. Returns the plan as it is now.",
       parameters: {
         type: "object",
         properties: {

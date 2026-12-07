@@ -72,6 +72,13 @@ import { type Notebook, notesSection, notesTool } from "./notes.ts";
 import { ToolError } from "./paths.ts";
 import { PCB_RULES, pcbTools } from "./pcb.ts";
 import {
+  DEFAULT_PLAN_REMINDERS,
+  PlanGuard,
+  type PlanReminderSettings,
+  STEER_TO_PLAN,
+  sessionPlanSettings,
+} from "./plan-reminders.ts";
+import {
   chatPrompt,
   consultPrompt,
   helperPrompt,
@@ -209,6 +216,12 @@ export interface AgentStart {
   handover?: Handover;
   /** Turns the session had before (a run resumed after its agent was released): turns count on from there. */
   turns?: number;
+  /**
+   * The user's plan reminder settings (`plan-reminders.ts`), read at each turn so a change applies to the
+   * next one; `DEFAULT_PLAN_REMINDERS` when not given. A bot gets at most one reminder and no forced first
+   * plan (each wake would pay for it); a consultation gets none.
+   */
+  planReminders?: () => PlanReminderSettings;
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -294,6 +307,8 @@ interface PendingMessage {
   text: string;
   controls?: TurnControls;
   id?: string;
+  /** Written by the loop, not the user (the user's plan edit): not a new request to add to the plan. */
+  fromLoop?: boolean;
 }
 
 function truncate(text: string, limit: number): string {
@@ -340,6 +355,14 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   const inbox: PendingMessage[] = [];
   /** Messages steering the current turn: they reach the model once the running tool call finishes. */
   const steering: PendingMessage[] = [];
+  /** The plan reminder settings for this session now: a bot's capped, a consultation's off. */
+  const planSettings = (): PlanReminderSettings =>
+    sessionPlanSettings(session.planReminders?.() ?? DEFAULT_PLAN_REMINDERS, {
+      consult: session.mode === "consult",
+      bot: session.bot !== undefined,
+    });
+  /** A tool the next model call of the main agent must call: `todo` for a forced first plan. */
+  let forceTool: string | undefined;
   /** Aborted when a steer arrives, so a command that would never end gives way to it (`ToolContext.steered`). */
   let steer = new AbortController();
   /** Controls of the turn being worked on; without any, every change asks and thinking is the default. */
@@ -906,7 +929,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // A steer that changes the approval mode changes it for the rest of this turn's calls.
       if (message.controls?.approvals !== undefined && message.controls.approvals !== controls?.approvals)
         controls = { ...controls, approvals: message.controls.approvals };
-      keep(agent, { role: "user", content: withNotices(message.text), timestamp: Date.now() });
+      // What the user adds mid-turn joins the plan instead of passing as a side note (omp steers the same way).
+      const text =
+        planSettings().enabled && message.fromLoop !== true
+          ? `${message.text}\n\n${STEER_TO_PLAN}`
+          : message.text;
+      keep(agent, { role: "user", content: withNotices(text), timestamp: Date.now() });
     }
     return true;
   };
@@ -977,6 +1005,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         if (halted()) return undefined;
       }
       const live = agent.name === undefined;
+      // The forced first plan applies to the first model call of its turn only.
+      const forced = live ? forceTool : undefined;
+      if (live) forceTool = undefined;
       const message = await callModel(
         agent,
         {
@@ -984,6 +1015,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           messages: [...agent.messages],
           tools: agent.tools.map((tool) => tool.definition),
           ...(controls?.thinking === undefined ? {} : { thinking: controls.thinking }),
+          ...(forced === undefined ? {} : { toolChoice: forced }),
         },
         live,
       );
@@ -1014,6 +1046,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         }
         // A message the user sent while the model answered goes on in the same turn.
         if (steerable && deliverSteering(agent)) continue;
+        // Steps of the plan still open: the turn goes on with a reminder (omp's stop-time todo reminder).
+        const reminder = steerable && !halted() ? planGuard.stop(todo.items(), text) : undefined;
+        if (reminder !== undefined) {
+          emit({ kind: "plan_reminder", open: reminder.open, attempt: reminder.attempt, max: reminder.max });
+          keep(agent, { role: "user", content: reminder.text, timestamp: Date.now() });
+          continue;
+        }
         return text;
       }
       const blockers = await consultAdvisor(agent, toolCalls);
@@ -1047,9 +1086,19 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           ),
         );
         // Results go back in the order the model asked for them, whichever finished first.
-        for (const result of results) keep(agent, result);
+        for (const [position, result] of results.entries()) {
+          keep(agent, result);
+          const call = batch[position];
+          if (steerable && call !== undefined) {
+            const tier = toolOf(agent, call.name)?.tier;
+            planGuard.onToolResult(call.name, !result.isError && tier !== undefined && tier !== "read");
+          }
+        }
         if (halted()) return undefined;
       }
+      // A long stretch of changes without a plan update: a hidden nudge to keep the plan current.
+      const nudge = steerable ? planGuard.nudge(todo.items()) : undefined;
+      if (nudge !== undefined) keep(agent, { role: "user", content: nudge, timestamp: Date.now() });
       // Only the main agent has the rewind tool; a helper's turn must not take its pending report.
       const folded = agent.name === undefined ? rewindReport : undefined;
       if (agent.name === undefined) rewindReport = undefined;
@@ -1154,8 +1203,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     },
   };
 
-  const todo = createTodo((items) => emit({ kind: "todo", items: [...items] }));
   const consulting = session.mode === "consult";
+  const planGuard = new PlanGuard(planSettings);
+  const todo = createTodo((items) => {
+    planGuard.onPlanChanged();
+    emit({ kind: "todo", items: [...items] });
+  });
   /** Tool groups the session may use besides its core tools (ADR 0028), in a fixed order. */
   const groups: readonly ToolGroup[] = consulting
     ? []
@@ -1501,7 +1554,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           if (!loaded.ok) throw new Error(loaded.output);
           notices.push(`User-invoked workflow /${name}:\n${loaded.output}`);
         }
-        const content = withNotices(text);
+        planGuard.resetCycle();
+        const firstMessage = !main.messages.some((message) => message.role === "user");
+        const firstPlan = consulting ? undefined : planGuard.firstPlan(text, firstMessage, todo.items());
+        if (firstPlan !== undefined) forceTool = "todo";
+        const content = withNotices(firstPlan === undefined ? text : `${text}\n\n${firstPlan}`);
         // A turn stopped mid-tools (or a replayed history) may leave calls without results.
         main.messages = closeOpenToolCalls(main.messages);
         if (next.id !== undefined && !stopping && !ended) sink.delivered?.(next.id);
@@ -1687,7 +1744,7 @@ ${renderTodo(todo.items())}`);
       const told = `[The user changed your plan in the app. Work from it now; keep it up to date with the todo tool.]
 ${renderTodo(todo.items())}`;
       if (status === "idle") notices.push(told);
-      else steering.push({ text: told });
+      else steering.push({ text: told, fromLoop: true });
     },
     async stop() {
       if (ended || stopping) {
@@ -1737,6 +1794,7 @@ export type RunExtras = Pick<
   | "toolGroups"
   | "archive"
   | "vidar"
+  | "planReminders"
 >;
 
 /**
@@ -1768,6 +1826,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
         toolGroups,
         archive,
         vidar,
+        planReminders,
       } = extras?.(run) ?? {};
       return startAgent(
         llm,
@@ -1794,6 +1853,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
           ...(ui === undefined ? {} : { ui }),
           ...(toolGroups === undefined ? {} : { toolGroups }),
           ...(archive === undefined ? {} : { archive }),
+          ...(planReminders === undefined ? {} : { planReminders }),
         },
         {
           emit: (event) => sink.emit(event),

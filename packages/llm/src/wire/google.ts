@@ -10,6 +10,7 @@ import type { AssistantMessageEvent, Message } from "../messages.ts";
 import { thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
+  forcedTool,
   json,
   num,
   outputBudget,
@@ -85,6 +86,8 @@ function convertMessage(message: Message, request: WireRequest): Content | undef
 /** The request body. Exported for tests. */
 export function geminiBody(request: WireRequest): Record<string, unknown> {
   const { context, model } = request;
+  const thinking = thinkingFields(request.provider, model, context.thinking, model.maxTokens);
+  const forced = forcedTool(context, thinking);
   const contents: Content[] = [];
   for (const message of cleanHistory(context.messages)) {
     const content = convertMessage(message, request);
@@ -111,9 +114,12 @@ export function geminiBody(request: WireRequest): Record<string, unknown> {
           ],
         }
       : {}),
+    ...(forced === undefined
+      ? {}
+      : { toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: [forced] } } }),
     generationConfig: {
       maxOutputTokens: outputBudget(model, context),
-      ...thinkingFields(request.provider, model, context.thinking, model.maxTokens),
+      ...thinking,
     },
   };
 }
