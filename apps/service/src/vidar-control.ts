@@ -77,6 +77,10 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "plan_reminders_set",
     "How the agent is held to its plan is the user's to change in the app (Settings › Workspace › Plan reminders); an agent never loosens it for itself.",
   ] as const,
+  [
+    "gates_set",
+    "The checks the agent has to pass are the user's to change in the app (Settings › Workspace › Gates); an agent never loosens them for itself.",
+  ] as const,
   ...[
     "raw_watch",
     "call_start",

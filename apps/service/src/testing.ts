@@ -54,10 +54,14 @@ export function startTestService(
     serialSystem?: ServiceOptions["serialSystem"];
     /** Keeps the owner's plan reminders as stored; without it they start off, so scripted turns stay as written. */
     planReminders?: boolean;
+    /** Keeps the owner's gates (ADR 0041) as stored; without it they start off, so scripted turns stay as written. */
+    gates?: boolean;
   } = {},
 ): { service: RunningService; ledger: Ledger } {
   if (!options.planReminders && db.getUiValue("plan_reminders") === undefined)
     db.setUiValue("plan_reminders", { enabled: false, max: 3, firstPlan: false });
+  if (!options.gates && db.getUiValue("gates") === undefined)
+    db.setUiValue("gates", { checks: false, readFirst: false, proof: false, review: false });
   const accounts = fakeLlm(model);
   const ledger = new Ledger(db, accounts, [
     { kind: "claude-code", root: join(dir, "claude") },

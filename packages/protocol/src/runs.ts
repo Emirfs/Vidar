@@ -58,11 +58,25 @@ export const BUSY_STATUSES: readonly RunStatus[] = ["starting", "working", "wait
 
 export const isBusy = (status: RunStatus): boolean => BUSY_STATUSES.includes(status);
 
-/** One step of the agent's plan (the Vidar engine's `todo` tool). */
+/**
+ * One step of the agent's plan (the Vidar engine's `todo` tool). The gates (ADR 0041) add what the step
+ * touches, how it will be checked and what showed it works.
+ */
 export const TodoItem = z.object({
   text: z.string(),
-  /** dropped: the agent will not do the step now and says why in its answer. */
-  status: z.enum(["pending", "in_progress", "done", "dropped"]),
+  /**
+   * dropped: the agent will not do the step now and says why. untried: built but not checked (no window,
+   * no board, the installed app behind main), with the reason; closed, but never done.
+   */
+  status: z.enum(["pending", "in_progress", "done", "dropped", "untried"]),
+  /** Where the step changes or shows up: desktop, phone, service, bot, device, text, docs or a free word. */
+  surfaces: z.array(z.string().max(40)).max(10).optional(),
+  /** How the step will be shown to work. */
+  check: z.string().max(500).optional(),
+  /** What showed it works, given with `done`. */
+  proof: z.string().max(2_000).optional(),
+  /** Why a step is untried or dropped. */
+  reason: z.string().max(1_000).optional(),
 });
 export type TodoItem = z.infer<typeof TodoItem>;
 
@@ -220,6 +234,26 @@ export const RunEvent = z.discriminatedUnion("kind", [
     attempt: z.number().int().positive(),
     max: z.number().int().positive(),
   }),
+  /**
+   * The completion review (ADR 0041 §5): before the turn ended, a model compared the plan with the owner's
+   * messages. Each gap became an open step and the turn went on; none means nothing was missing. `error`:
+   * the review could not run and the turn ended without it.
+   */
+  z.object({
+    kind: z.literal("review"),
+    gaps: z.array(
+      z.object({
+        /** missing: an ask no step covers; unproven: a step's proof does not show it; place: a place a broad ask names. */
+        kind: z.enum(["missing", "unproven", "place"]),
+        text: z.string(),
+        /** The step it reopened (unproven), from 1. */
+        step: z.number().int().positive().optional(),
+      }),
+    ),
+    error: z.string().optional(),
+  }),
+  /** The plan as one owner message left it, step by step with proof or reason: the turn's report (ADR 0041 §4). */
+  z.object({ kind: z.literal("plan_report"), items: z.array(TodoItem) }),
   /**
    * The run is blocked until the user answers: one of `options`, or own words when `allowText`. `set` is
    * there when the agent asked several questions at once: each is answered on its own.

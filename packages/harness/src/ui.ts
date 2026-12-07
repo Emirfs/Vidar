@@ -132,7 +132,15 @@ const describeTarget = (t: Pick<UiCall, "ref" | "selector" | "text">) =>
   t.ref ? t.ref : t.selector ? t.selector : `"${t.text}"`;
 
 /** The ui_* tools of a conversation. `emit` opens the pane beside it (a `preview` event). */
-export function uiTools(access: UiAccess, emit: (event: RunEvent) => void): HarnessTool[] {
+/**
+ * `pictured` hears the viewport width (CSS px) of every picture of the whole page the agent takes, so the
+ * proof gate knows which widths were seen (ADR 0041 §4).
+ */
+export function uiTools(
+  access: UiAccess,
+  emit: (event: RunEvent) => void,
+  pictured?: (width: number) => void,
+): HarnessTool[] {
   /** The address opened last: the pane is asked to show it again when no window holds the preview. */
   let lastUrl: string | undefined;
   /** When the app was last asked to show the page: with no window, not again for every step. */
@@ -279,6 +287,11 @@ export function uiTools(access: UiAccess, emit: (event: RunEvent) => void): Harn
             const image =
               typeof shot.image === "string" ? /^data:(image\/[a-z]+);base64,(.+)$/.exec(shot.image) : null;
             if (!image?.[1] || !image[2]) return { ok: false, output: "No picture came back." };
+            if (pictured) {
+              // The width the page was laid out at, for the proof gate; a page that cannot say is not counted.
+              const measured = record(await inPane({ op: "layout" }).catch(() => ({})));
+              if (typeof measured.width === "number") pictured(measured.width);
+            }
             return {
               ok: true,
               output: pageText({ url: shot.url, title: shot.title, note: shot.note }),
@@ -329,7 +342,10 @@ export function uiTools(access: UiAccess, emit: (event: RunEvent) => void): Harn
                   typeof shot.image === "string"
                     ? /^data:(image\/[a-z]+);base64,(.+)$/.exec(shot.image)
                     : null;
-                if (image?.[1] && image[2]) images.push({ mimeType: image[1], data: image[2] });
+                if (image?.[1] && image[2]) {
+                  images.push({ mimeType: image[1], data: image[2] });
+                  pictured?.(typeof measured.width === "number" ? measured.width : width);
+                }
               }
             } finally {
               await inPane({ op: "viewport" }).catch(() => undefined);

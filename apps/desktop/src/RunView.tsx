@@ -205,21 +205,66 @@ const PLAN_MARK: Record<TodoItem["status"], string> = {
   in_progress: "◐",
   done: "●",
   dropped: "⊘",
+  untried: "◌",
 };
 const PLAN_LABEL: Record<TodoItem["status"], string> = {
   pending: msg("Not started"),
   in_progress: msg("In progress"),
   done: msg("Done"),
   dropped: msg("Dropped"),
+  untried: msg("Not tried"),
 };
 
 /** The next status a click on a step's mark gives it. */
 const NEXT_STATUS: Record<TodoItem["status"], TodoItem["status"]> = {
   pending: "in_progress",
   in_progress: "done",
-  done: "dropped",
+  done: "untried",
+  untried: "dropped",
   dropped: "pending",
 };
+
+/** The surfaces the gates name (ADR 0041); a free word shows as written. */
+const SURFACE_LABEL: Record<string, string> = {
+  desktop: msg("Desktop"),
+  phone: msg("Phone"),
+  service: msg("Service"),
+  bot: msg("Bot"),
+  device: msg("Device"),
+  text: msg("Text"),
+  docs: msg("Docs"),
+};
+
+/** What a step carries besides its text: where it shows up, and its check, proof or reason. */
+function PlanMeta({ item }: { item: TodoItem }) {
+  const surfaces = item.surfaces ?? [];
+  const [label, note] =
+    item.status === "done" && item.proof
+      ? [t("Proof"), item.proof]
+      : (item.status === "untried" || item.status === "dropped") && item.reason
+        ? [item.status === "untried" ? t("Not tried") : t("Why"), item.reason]
+        : item.check
+          ? [t("How to check"), item.check]
+          : [undefined, undefined];
+  if (surfaces.length === 0 && note === undefined) return null;
+  return (
+    <span className="plan-meta">
+      {surfaces.map((surface) => {
+        const known = SURFACE_LABEL[surface];
+        return (
+          <span key={surface} className="plan-surface">
+            {known ? t(known) : surface}
+          </span>
+        );
+      })}
+      {note !== undefined && (
+        <span className="plan-note" title={note}>
+          <span className="plan-note-label">{label}:</span> {note}
+        </span>
+      )}
+    </span>
+  );
+}
 
 /**
  * The user's version of the plan, edited in place: a step's text, its status (a click on its mark), its
@@ -246,7 +291,8 @@ export function PlanEditor({
         chatId,
         items: steps
           .filter((step) => step.text.trim())
-          .map(({ text, status }) => ({ text: text.trim(), status })),
+          // A step keeps what the agent gave it (surfaces, check, proof, reason) besides what the user changed.
+          .map(({ key: _key, ...step }) => ({ ...step, text: step.text.trim() })),
       }),
     onDone,
   );
@@ -386,6 +432,8 @@ export function Plan({
   const done = items.filter((item) => item.status === "done").length;
   // A dropped step is closed: the agent said why it left it, so it no longer counts as work ahead.
   const dropped = items.filter((item) => item.status === "dropped").length;
+  // A step that was built but not checked is closed too, but never counts as done.
+  const untried = items.filter((item) => item.status === "untried").length;
   const current =
     items.find((item) => item.status === "in_progress") ?? items.find((item) => item.status === "pending");
   return (
@@ -403,6 +451,7 @@ export function Plan({
         <span className="muted">
           {items.length === 0 ? t("none yet") : t("{done} of {total} done", { done, total: items.length })}
           {dropped > 0 && ` · ${plural(dropped, "{count} dropped", "{count} dropped")}`}
+          {untried > 0 && ` · ${plural(untried, "{count} not tried", "{count} not tried")}`}
         </span>
         {!open && !editing && current && (
           <span className="plan-current" data-status={current.status}>
@@ -426,7 +475,7 @@ export function Plan({
           <span className="plan-progress" aria-hidden="true">
             <span
               className="plan-progress-fill"
-              style={{ width: `${((done + dropped) / items.length) * 100}%` }}
+              style={{ width: `${((done + dropped + untried) / items.length) * 100}%` }}
             />
           </span>
         )}
@@ -441,7 +490,10 @@ export function Plan({
               <span className="plan-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
                 {PLAN_MARK[item.status]}
               </span>
-              <span>{item.text}</span>
+              <span className="plan-step">
+                <span className="plan-text">{item.text}</span>
+                <PlanMeta item={item} />
+              </span>
             </li>
           ))}
         </ol>
@@ -893,7 +945,86 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   wake: true,
   agent_message: true,
   plan_reminder: true,
+  review: true,
+  plan_report: true,
 };
+
+const GAP_LABEL: Record<Of<"review">["gaps"][number]["kind"], string> = {
+  missing: msg("Missing"),
+  place: msg("Left out"),
+  unproven: msg("Unproven"),
+};
+
+/** The completion review (ADR 0041 §5): what it found missing, that nothing was, or that it could not run. */
+function ReviewCard({ review }: { review: Of<"review"> }) {
+  const text =
+    review.error !== undefined
+      ? t("Could not run: {reason}", { reason: review.error })
+      : review.gaps.length === 0
+        ? t("Nothing missing")
+        : plural(
+            review.gaps.length,
+            "{count} gap, now open in the plan",
+            "{count} gaps, now open in the plan",
+          );
+  const state = review.error !== undefined ? "failed" : review.gaps.length > 0 ? "gaps" : "ok";
+  return (
+    <div className="thread-wake thread-review" data-state={state}>
+      <span className="log-trigger" data-trigger="plan">
+        {t("Completion review")}
+      </span>
+      <span className="thread-wake-text">{text}</span>
+      {review.gaps.length > 0 && (
+        <ul className="review-gaps">
+          {review.gaps.map((gap, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the gaps of one review never change.
+            <li key={index} data-kind={gap.kind}>
+              <strong>
+                {gap.kind === "unproven" && gap.step !== undefined
+                  ? t("Step {n} unproven", { n: gap.step })
+                  : t(GAP_LABEL[gap.kind])}
+              </strong>{" "}
+              {gap.text}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** The plan as one message left it, step by step with its proof or reason: the turn's report (ADR 0041 §4). */
+function PlanReport({ items }: { items: readonly TodoItem[] }) {
+  const count = (status: TodoItem["status"]) => items.filter((item) => item.status === status).length;
+  const open = count("pending") + count("in_progress");
+  return (
+    <section className="plan-report" aria-label={t("Plan report")}>
+      <div className="plan-report-head">
+        <strong>{t("Plan report")}</strong>
+        <span className="muted">
+          {t("{done} of {total} done", { done: count("done"), total: items.length })}
+          {count("untried") > 0 && ` · ${plural(count("untried"), "{count} not tried", "{count} not tried")}`}
+          {count("dropped") > 0 && ` · ${plural(count("dropped"), "{count} dropped", "{count} dropped")}`}
+          {open > 0 && ` · ${plural(open, "{count} still open", "{count} still open")}`}
+        </span>
+      </div>
+      <ol className="plan-report-list">
+        {items.map((item, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a plan step is identified by its position.
+          <li key={index} className="plan-item" data-status={item.status}>
+            <span className="plan-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
+              {PLAN_MARK[item.status]}
+            </span>
+            <span className="plan-step">
+              <span className="plan-text">{item.text}</span>
+              <PlanMeta item={item} />
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
 
 const ADVICE_LABEL: Record<Of<"advice">["level"], string> = {
   nit: msg("Nit"),
@@ -967,6 +1098,10 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
           </span>
         </div>
       );
+    case "review":
+      return <ReviewCard review={event} />;
+    case "plan_report":
+      return <PlanReport items={event.items} />;
     case "agent_message":
       return (
         <div className="thread-agent-message" data-direction={event.direction}>

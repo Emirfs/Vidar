@@ -95,6 +95,23 @@ export type PlanRemindersView = z.infer<typeof PlanRemindersView>;
 export const PlanRemindersSet = request("plan_reminders_set", PlanRemindersView.shape);
 
 /**
+ * Gates (ADR 0041): checks Vidar's agent has to pass. `checks`: every plan step says how it will be checked;
+ * `readFirst`: a file change waits for a read near it; `proof`: done needs proof, and a picture at the width
+ * for desktop and phone steps; `review`: a model compares the plan with the owner's messages before a turn
+ * ends. All on until the owner turns one off; an agent cannot loosen them.
+ */
+export const GatesView = z.object({
+  checks: z.boolean(),
+  readFirst: z.boolean(),
+  proof: z.boolean(),
+  review: z.boolean(),
+});
+export type GatesView = z.infer<typeof GatesView>;
+
+/** Owner only. Applies at once to every conversation of Vidar's agent. */
+export const GatesSet = request("gates_set", GatesView.shape);
+
+/**
  * A helper agent (`task` tool) of a run or chat. Finished helpers stay listed for a short while so the
  * list can fade them out, then disappear.
  */

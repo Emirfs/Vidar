@@ -696,4 +696,22 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Telegram, WhatsApp, Jira, posta, GitHub, uzaktan erişim ve içe aktarma, tek sayfada",
   "How agents plan and remember, the profiles they start with, and the prompts you save.":
     "Ajanların nasıl plan yapıp hatırladığı, başladıkları profiller ve kaydettiğiniz istemler.",
+  // Gates (ADR 0041).
+  Gates: "Kapılar",
+  "{on} of {total} on": "{total} kapıdan {on} açık",
+  "Checks Vidar's agent has to pass in chats, runs and bots, instead of rules it may forget. Applies at once.":
+    "Vidar ajanının sohbetlerde, çalıştırmalarda ve botlarda geçmesi gereken denetimler; unutabileceği kurallar yerine. Hemen geçerli olur.",
+  "Every step of a plan says how it will be checked": "Planın her adımı nasıl deneneceğini söylesin",
+  "A plan step without a check is refused, and the agent names one: a test, a picture at a width, a file.":
+    "Denetimi olmayan plan adımı reddedilir; ajan bir tane yazar: bir test, bir genişlikte ekran görüntüsü, bir dosya.",
+  "Read before changing a file": "Dosyayı değiştirmeden önce oku",
+  "A change waits until the agent has read the file or searched its folder in this conversation.":
+    "Ajan bu konuşmada dosyayı okuyana ya da klasöründe arama yapana kadar değişiklik bekler.",
+  "Done only with proof": "Kanıt olmadan bitti sayılmasın",
+  "A step is done only with what shows it works. A desktop or phone step needs a picture of the page at that width first; a step that could not be checked is marked not tried.":
+    "Bir adım ancak çalıştığını gösteren kanıtla biter. Masaüstü ya da telefon adımı için önce sayfanın o genişlikte ekran görüntüsü gerekir; denenemeyen adım denenmedi olarak işaretlenir.",
+  "Review the plan against your messages before the turn ends":
+    "Tur bitmeden planı mesajlarınızla karşılaştır",
+  "One more model call compares your words with the finished plan. What is missing becomes an open step, at most twice per message.":
+    "Bir model çağrısı daha sözlerinizi biten planla karşılaştırır. Eksik kalan şey açık adım olur; mesaj başına en fazla iki kez.",
 };

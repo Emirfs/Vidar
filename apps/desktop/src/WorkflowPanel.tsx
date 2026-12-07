@@ -310,12 +310,14 @@ const PLAN_MARK: Record<TodoItem["status"], string> = {
   in_progress: "◐",
   done: "●",
   dropped: "⊘",
+  untried: "◌",
 };
 const PLAN_LABEL: Record<TodoItem["status"], string> = {
   pending: msg("Not started"),
   in_progress: msg("In progress"),
   done: msg("Done"),
   dropped: msg("Dropped"),
+  untried: msg("Not tried"),
 };
 
 function CallRow({

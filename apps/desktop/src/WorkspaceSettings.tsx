@@ -5,6 +5,7 @@
  */
 
 import { AppearancePage } from "./AppearancePage.tsx";
+import { GatesSettings } from "./GatesSettings.tsx";
 import { t } from "./i18n.tsx";
 import { LayoutSettings } from "./LayoutSettings.tsx";
 import { MemorySettings } from "./MemorySettings.tsx";
@@ -16,7 +17,7 @@ import { QuickActionsSettings } from "./QuickActionsSettings.tsx";
 import { StatusWidgetSettings } from "./StatusWidgetSettings.tsx";
 import { useStore } from "./store.tsx";
 
-/** How agents work for you: plan reminders, profiles, memory and saved prompts. */
+/** How agents work for you: plan reminders, gates, profiles, memory and saved prompts. */
 export function WorkspaceSettings() {
   const { workspace } = useStore();
   const role = workspace?.team.me.role ?? "owner";
@@ -33,6 +34,8 @@ export function WorkspaceSettings() {
       </div>
       {/* How every conversation's agent is held to its plan: the owner's to choose. */}
       {owner && <PlanRemindersSettings />}
+      {/* The checks every turn of the agent has to pass (ADR 0041): the owner's to choose. */}
+      {owner && <GatesSettings />}
       {/* Listing profiles is for those who start chats and runs; viewers do neither. */}
       {role !== "viewer" && <ProfileSettings />}
       <MemorySettings />

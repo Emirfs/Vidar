@@ -131,3 +131,45 @@ test("a layout with nothing wrong reads as one line", () => {
     layoutText(768, { width: 768, height: 1024, scrollWidth: 768, overflow: [], cut: [], small: [] }),
   ).toBe("At 768 px (768×1024 viewport):\n- Nothing overflows sideways.");
 });
+
+test("every whole-page picture reports the width the page was laid out at, for the proof gate", async () => {
+  const widths: number[] = [];
+  const calls: UiCall[] = [];
+  const access: UiAccess = {
+    holds: () => true,
+    call: async (call) => {
+      calls.push(call);
+      if (call.op === "screenshot")
+        return { url: "http://localhost:5173/", image: "data:image/png;base64,AAAA" };
+      if (call.op === "layout") {
+        const width = calls.findLast((c) => c.op === "viewport")?.width ?? 1180;
+        return {
+          url: "http://localhost:5173/",
+          width,
+          height: 800,
+          scrollWidth: width,
+          overflow: [],
+          cut: [],
+          small: [],
+        };
+      }
+      return {};
+    },
+    pins: async () => "",
+    resolve: async () => [],
+  };
+  const tools = new Map(
+    uiTools(
+      access,
+      () => {},
+      (width) => widths.push(width),
+    ).map((t) => [t.definition.name, t]),
+  );
+  const run = async (name: string, args: Record<string, unknown> = {}) =>
+    (await (tools.get(name) as HarnessTool).prepare(args, context)).run();
+  await run("ui_responsive", { widths: [375, 1280] });
+  await run("ui_responsive", { widths: [768], pictures: false });
+  calls.length = 0;
+  await run("ui_screenshot");
+  expect(widths).toEqual([375, 1280, 1180]);
+});

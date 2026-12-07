@@ -73,7 +73,9 @@ import { type Notebook, notesSection, notesTool } from "./notes.ts";
 import { ToolError } from "./paths.ts";
 import { PCB_RULES, pcbTools } from "./pcb.ts";
 import {
+  awaitingAnswer,
   DEFAULT_PLAN_REMINDERS,
+  isOpenStep,
   PlanGuard,
   type PlanReminderSettings,
   STEER_TO_PLAN,
@@ -89,6 +91,7 @@ import {
 } from "./prompt.ts";
 import { askTool, type Question } from "./questions.ts";
 import { RereadGuard } from "./reread.ts";
+import { reviewCompletion } from "./review.ts";
 import { rewindTool, rewoundMessages } from "./rewind.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
 import { createTodo, renderTodo } from "./todo.ts";
@@ -124,6 +127,8 @@ const FILE_CHANGE_TOOLS: Record<string, true> = { edit: true, write: true, delet
  * Read-tier tools that still run one at a time: they ask the user (ask), change the session's state
  * (todo, notes, rewind, cd), start helpers (task) or may turn into a write when prepared (memory).
  */
+/** Completion reviews per owner message at most (ADR 0041 §5), so a review cannot keep a turn going. */
+const REVIEWS_PER_MESSAGE = 2;
 const SEQUENTIAL_READS: Record<string, true> = {
   ask: true,
   todo: true,
@@ -372,6 +377,17 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     session.mode === "consult" ? NO_GATES : (session.gates?.() ?? DEFAULT_GATES);
   /** What the session read while it is still in its context: a file change waits for a read near it. */
   const research = new ResearchTrail();
+  /**
+   * The work of one owner message (ADR 0041): their words (the message and steers), the files changed, the
+   * widths the page was pictured at, whether the plan changed and how often the completion review ran.
+   */
+  let cycle = {
+    asks: [] as string[],
+    changed: [] as string[],
+    pictured: [] as number[],
+    planned: false,
+    reviews: 0,
+  };
   /** A tool the next model call of the main agent must call: `todo` for a forced first plan. */
   let forceTool: string | undefined;
   /**
@@ -582,6 +598,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       if (abort.signal.aborted) return { ok: false, output: stoppedOutput() };
       const outcome = await prepared.run();
       research.record(name, args, cwd, outcome.ok);
+      if (outcome.ok && Object.hasOwn(FILE_CHANGE_TOOLS, name))
+        for (const target of changeTargets(name, args))
+          if (cycle.changed.length < 200 && !cycle.changed.includes(target)) cycle.changed.push(target);
       return outcome;
     } catch (error) {
       // Unexpected failures (I/O, validation) go back to the model too: it can often recover.
@@ -977,6 +996,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // A steer that changes the approval mode changes it for the rest of this turn's calls.
       if (message.controls?.approvals !== undefined && message.controls.approvals !== controls?.approvals)
         controls = { ...controls, approvals: message.controls.approvals };
+      if (message.fromLoop !== true) cycle.asks.push(message.text);
       // What the user adds mid-turn joins the plan instead of passing as a side note (omp steers the same way).
       const text =
         planSettings().enabled && message.fromLoop !== true
@@ -1099,6 +1119,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         if (reminder !== undefined) {
           emit({ kind: "plan_reminder", open: reminder.open, attempt: reminder.attempt, max: reminder.max });
           keep(agent, { role: "user", content: reminder.text, timestamp: Date.now() });
+          continue;
+        }
+        // The plan is closed: the completion review compares it with what the owner asked (ADR 0041 §5).
+        const gaps = steerable && !halted() ? await completionReview(text) : undefined;
+        if (gaps !== undefined) {
+          keep(agent, { role: "user", content: gaps, timestamp: Date.now() });
           continue;
         }
         return text;
@@ -1254,10 +1280,69 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
 
   const consulting = session.mode === "consult";
   const planGuard = new PlanGuard(planSettings);
-  const todo = createTodo((items) => {
-    planGuard.onPlanChanged();
-    emit({ kind: "todo", items: [...items] });
-  });
+  const todo = createTodo(
+    (items) => {
+      planGuard.onPlanChanged();
+      if (items.length > 0) cycle.planned = true;
+      emit({ kind: "todo", items: [...items] });
+    },
+    {
+      checks: () => gates().checks,
+      proof: () => gates().proof,
+      pictured: () => cycle.pictured,
+    },
+  );
+
+  /**
+   * The completion review (ADR 0041 §5): once the plan of this message is closed, a model compares it with the
+   * owner's words. Its gaps become open steps and the returned reminder sends the agent back to them;
+   * undefined lets the turn end. At most `REVIEWS_PER_MESSAGE` times per owner message.
+   */
+  const completionReview = async (answer: string): Promise<string | undefined> => {
+    if (!gates().review || consulting || !cycle.planned || cycle.reviews >= REVIEWS_PER_MESSAGE)
+      return undefined;
+    const items = todo.items();
+    if (items.length === 0 || items.some(isOpenStep) || awaitingAnswer(answer)) return undefined;
+    cycle.reviews++;
+    const reviewer = controls?.profile?.advisor ?? turnModel ?? model;
+    const { gaps, error } = await reviewCompletion({
+      llm,
+      model: reviewer,
+      sessionId: session.sessionId,
+      asks: cycle.asks,
+      plan: items,
+      changed: cycle.changed,
+      signal: abort.signal,
+    });
+    if (halted()) return undefined;
+    if (error !== undefined) {
+      emit({ kind: "review", gaps: [], error: `${reviewer}: ${error.replace(/\.+$/, "")}` });
+      return undefined;
+    }
+    emit({ kind: "review", gaps });
+    if (gaps.length === 0) return undefined;
+    let next = [...items];
+    for (const gap of gaps) {
+      const step = gap.step === undefined ? undefined : next[gap.step - 1];
+      if (gap.kind === "unproven" && step !== undefined) {
+        const { proof: _proof, ...rest } = step;
+        next = next.with((gap.step ?? 1) - 1, { ...rest, status: "in_progress" });
+      } else next.push({ text: gap.text, status: "pending" });
+    }
+    todo.set(next);
+    const lines = gaps.map((gap) =>
+      gap.kind === "unproven" ? `- Step ${gap.step}: ${gap.text}` : `- ${gap.text}`,
+    );
+    return [
+      "<system-reminder>",
+      "The completion review compared your plan with what the user asked and found:",
+      ...lines,
+      "",
+      "They are open steps of your plan now. Work on them and prove them, or mark one untried or dropped with the reason. Give each new step a check.",
+      "</system-reminder>",
+    ].join("\n");
+  };
+
   /** Tool groups the session may use besides its core tools (ADR 0028), in a fixed order. */
   const groups: readonly ToolGroup[] = consulting
     ? []
@@ -1363,7 +1448,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
               group(
                 "ui",
                 "web pages in the preview pane: open, look, click, type, pins, widths, recorded flows, dev servers",
-                uiTools(session.ui, emit),
+                uiTools(session.ui, emit, (width) => {
+                  if (cycle.pictured.length < 50) cycle.pictured.push(width);
+                }),
                 UI_RULES,
               ),
             ]
@@ -1604,6 +1691,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           notices.push(`User-invoked workflow /${name}:\n${loaded.output}`);
         }
         planGuard.resetCycle();
+        cycle = { asks: [text], changed: [], pictured: [], planned: false, reviews: 0 };
         const firstMessage = !main.messages.some((message) => message.role === "user");
         const firstPlan = consulting ? undefined : planGuard.firstPlan(text, firstMessage, todo.items());
         if (firstPlan !== undefined && !toolChoiceRefused) forceTool = "todo";
@@ -1614,6 +1702,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         keep(main, { role: "user", content, timestamp: Date.now() });
         try {
           await runTurn(main);
+          // The plan as this message left it, with proof or reason per step: the turn's report (ADR 0041 §4).
+          if (cycle.planned && !halted() && todo.items().length > 0)
+            emit({ kind: "plan_report", items: [...todo.items()] });
         } finally {
           // A profile's model and a prewalk hand-off last one turn; setModel's choice is the default.
           turnModel = undefined;

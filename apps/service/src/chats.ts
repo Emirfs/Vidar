@@ -4,6 +4,7 @@ import {
   type ChatStart,
   type CompactOutcome,
   type ConversationChange,
+  type GateSettings,
   type PlanReminderSettings,
   startChat,
   type TurnControls,
@@ -152,6 +153,8 @@ export class ChatManager {
     private readonly extras: (row: ChatRow) => ChatExtras = () => ({}),
     /** The owner's plan reminder settings, read by every chat's agent at each turn; the defaults when not given. */
     private readonly planReminders?: () => PlanReminderSettings,
+    /** The owner's gate settings (ADR 0041), read by every chat's agent at each check; all on when not given. */
+    private readonly gates?: () => GateSettings,
   ) {}
 
   /**
@@ -691,6 +694,7 @@ export class ChatManager {
         ...(extras.noHandover ? {} : { handover: async (text: string) => this.handover(row.id, text) }),
         ...(row.keepWarmMinutes ? { keepWarmMs: row.keepWarmMinutes * 60_000 } : {}),
         ...(this.planReminders ? { planReminders: this.planReminders } : {}),
+        ...(this.gates ? { gates: this.gates } : {}),
         ...((context ?? extras.context) ? { context: context ?? extras.context } : {}),
       },
       {

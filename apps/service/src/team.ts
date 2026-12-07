@@ -350,6 +350,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   status_widget_set: "owner",
   // How every conversation's agent is held to its plan.
   plan_reminders_set: "owner",
+  // The checks every conversation's agent has to pass (ADR 0041).
+  gates_set: "owner",
   // They write and remove files on this computer, in any folder.
   agent_profile_save: "owner",
   agent_profile_delete: "owner",
