@@ -32,6 +32,7 @@ import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
 import {
   ChevronIcon,
   ChipIcon,
+  CloseIcon,
   CubeIcon,
   DocIcon,
   InboxIcon,
@@ -560,6 +561,7 @@ function Shell() {
         update((current) => mergeTab(current, fromTabId, tab.id, targetId, edge));
         selectTab(tab.id);
       },
+      openMenu: () => setMenuOpen(true),
     }),
     [navFor, update, selectTab],
   );
@@ -1420,14 +1422,25 @@ function Shell() {
                 >
                   <SearchIcon />
                 </IconButton>
-                <IconButton
-                  label={t("Collapse sidebar")}
-                  combo={combosFor("sidebar", preferences.shortcuts)[0]}
-                  onClick={toggleSidebar}
-                  className="panel-collapse"
-                >
-                  <SidebarIcon />
-                </IconButton>
+                {/* On a phone the menu covers the screen, and this closes it. */}
+                {narrow ? (
+                  <IconButton
+                    label={t("Close menu")}
+                    onClick={() => setMenuOpen(false)}
+                    className="panel-collapse"
+                  >
+                    <CloseIcon />
+                  </IconButton>
+                ) : (
+                  <IconButton
+                    label={t("Collapse sidebar")}
+                    combo={combosFor("sidebar", preferences.shortcuts)[0]}
+                    onClick={toggleSidebar}
+                    className="panel-collapse"
+                  >
+                    <SidebarIcon />
+                  </IconButton>
+                )}
               </div>
               <button
                 type="button"

@@ -1091,3 +1091,14 @@ Connections is a new page kind (protocol 79). It shows every connection on one p
 with their state, the rest one line each with Add. Each page keeps its page kind, so stored layouts, links
 and Ctrl+K keep working. A focused pane now takes only its message box, and the Quick actions form waits
 behind a button. Learn note "How are the settings grouped?".
+
+## Done out of phase: the phone gets the whole screen (added at the user's request)
+
+The fourth step of simplifying the app. On a phone the top bar (Vidar's name and ☰) and the tab strip,
+whose tabs read "Çalış…", are gone. The pane fills the screen under its own header, whose ← opens the menu.
+The menu covers the screen with its own close button. The places sit in one row of chips above the
+conversations, and a conversation row keeps only its ⋯.
+
+The desktop app in a narrow window keeps its title bar, since its window buttons live there. The ~100 px
+gap below the app in the first review came from the browser's phone emulation scaling the screen down; the
+app fills the screen. No protocol change. Learn note "How does Vidar fit a phone?".

@@ -351,4 +351,6 @@ export const SHELL: Readonly<Record<string, string>> = {
   Offline: "Çevrimdışı",
   Details: "Ayrıntılar",
   Now: "Şimdi",
+  "Places and conversations": "Yerler ve sohbetler",
+  "Close menu": "Menüyü kapat",
 };

@@ -32,6 +32,7 @@ import {
   AppearanceIcon,
   ArtifactIcon,
   AutopilotIcon,
+  BackIcon,
   BoardIcon,
   BotIcon,
   BranchIcon,
@@ -503,6 +504,8 @@ export interface PaneActions {
   move(tab: LayoutTab, paneId: string, targetId: string, edge: DropEdge): void;
   /** Moves a whole tab dragged from the tab bar beside a pane of this tab (the middle counts as right). */
   mergeTab(tab: LayoutTab, fromTabId: string, targetId: string, edge: DropEdge): void;
+  /** Opens the menu of places and conversations: a phone's way back from a pane, which has no tab bar. */
+  openMenu(): void;
 }
 
 /**
@@ -726,6 +729,10 @@ function Pane({
           if (multiple && !(event.target as HTMLElement).closest("button")) actions.zoom(tab, leaf.id);
         }}
       >
+        {/* A phone has no tab bar or top bar: this arrow goes back to the places and conversations. */}
+        <IconButton label={t("Places and conversations")} className="pane-menu" onClick={actions.openMenu}>
+          <BackIcon />
+        </IconButton>
         <span className="pane-icon">{info.icon}</span>
         <span className="pane-title">{info.title}</span>
         {info.status && (

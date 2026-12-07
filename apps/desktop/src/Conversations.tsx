@@ -96,7 +96,12 @@ function RowButtons({ view, entries }: { view: PaneView; entries: MenuEntry[] })
   const menu = useMenu();
   return (
     <div className="chat-item-actions">
-      <IconButton label={t("Open on the right")} combo="shift+click" onClick={() => open(view, "right")}>
+      <IconButton
+        label={t("Open on the right")}
+        combo="shift+click"
+        className="chat-open-beside"
+        onClick={() => open(view, "right")}
+      >
         <SplitRightIcon />
       </IconButton>
       <IconButton label={t("More")} onClick={(event) => menu.below(event, entries)}>
