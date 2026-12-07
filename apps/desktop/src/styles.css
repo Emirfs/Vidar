@@ -3481,9 +3481,18 @@ h1 {
   transform: none;
 }
 
-.plan summary > strong,
-.plan summary > .muted {
+.plan summary > strong {
   flex: none;
+}
+
+/* The counts may grow long (done, dropped, not tried): on a narrow pane the bar gives way first, then the
+   counts end in an ellipsis, so nothing reaches past the plan's edge. */
+.plan summary > .muted {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .plan-current {
@@ -3495,13 +3504,26 @@ h1 {
 }
 
 .plan-progress {
-  flex: none;
+  flex: 0 100 64px;
+  min-width: 0;
   width: 64px;
   height: 4px;
   margin-left: auto;
   overflow: hidden;
   border-radius: 2px;
   background: color-mix(in srgb, var(--muted) 22%, transparent);
+}
+
+/* A phone has no room for the bar beside the counts, which say the same in words; the counts wrap
+   instead of being cut, since which steps were not tried is the point (Turkish runs longer). */
+@media (max-width: 480px) {
+  .plan-progress {
+    display: none;
+  }
+
+  .plan summary > .muted {
+    white-space: normal;
+  }
 }
 
 .plan-progress-fill {
