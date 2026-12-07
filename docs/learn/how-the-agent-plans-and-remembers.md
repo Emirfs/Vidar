@@ -33,7 +33,8 @@ The `todo` tool holds the model's plan: `items` replaces the list, `mark` change
 list. The run view shows the latest one pinned above the timeline, so you see at a glance where the
 agent is. The tool also returns the list to the model, which keeps it honest about what is done. The loop
 does not let the agent end a turn with steps still open: see "Why does the agent not stop with steps of
-its plan left?".
+its plan left?". Each step also names where it shows up and how it will be checked, and becomes done only
+with proof: see "How does the agent move through its gates?".
 
 ## 3. Questions (`questions.ts`)
 

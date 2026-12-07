@@ -89,7 +89,9 @@ ADR brings that idea to every turn of Vidar's agent. The rules move out of the p
   from the final plan, not from the model's prose:
   - each step with its status;
   - its proof, or the reason it is `untried` or `dropped`;
-  - pictures shown as thumbnails.
+  - the pictures the proof names, by width. The pictures themselves are not stored with the run's events
+    (a tool result keeps text only), so the card does not show them. The tester bot (ADR 0042) stores the
+    pictures it takes and shows them on its findings.
 
   The owner reads results per item without trusting a summary.
 
@@ -103,10 +105,12 @@ ADR brings that idea to every turn of Vidar's agent. The rules move out of the p
     - asks that no step covers;
     - steps whose proof does not show what the step says;
     - places a broad ask names that the plan left out.
-- **What happens to the gaps.** Each gap becomes a new open step, and the turn goes on. This counts toward
-  the plan reminders' limit for the message, so the review cannot loop. A `review` event in the timeline
+- **What happens to the gaps.** Each gap becomes a new open step (an unproven step is reopened), and the
+  turn goes on with a reminder that lists them. A `review` event in the timeline
   says what was found, or that nothing was.
-- **Limits.** The review runs at most twice per owner message. A review that fails (no account, a garbled
+- **Limits.** The review runs at most twice per owner message, so it cannot keep a turn going. It runs
+  only when the plan changed during the message and every step is closed, and never after an answer that
+  asks the owner something. A review that fails (no account, a garbled
   answer) lets the turn end and says so, as the advisor does (`advisor.ts`).
 
 ### 6. Settings and who may loosen them
