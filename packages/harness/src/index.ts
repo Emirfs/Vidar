@@ -30,6 +30,7 @@ export {
 } from "./engine.ts";
 export type { FieldAccess } from "./field.ts";
 export { type Archive, openArchive } from "./files/archive.ts";
+export { DEFAULT_GATES, DESKTOP_MIN_WIDTH, type GateSettings, PHONE_MAX_WIDTH, SURFACES } from "./gates.ts";
 export {
   GITHUB_LIST_MAX,
   type GithubAccess,

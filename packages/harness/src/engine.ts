@@ -63,6 +63,7 @@ import {
 import { DEVICE_RULES, type DeviceAccess, deviceTools } from "./devices.ts";
 import { cdTool } from "./directory.ts";
 import { FIELD_RULES, type FieldAccess, fieldTools } from "./field.ts";
+import { changeTargets, DEFAULT_GATES, type GateSettings, NO_GATES, ResearchTrail } from "./gates.ts";
 import { GITHUB_RULES, type GithubAccess, githubTools } from "./github.ts";
 import { HANDOVER_NUDGE, type Handover, handoverThreshold, handoverTool } from "./handover.ts";
 import { JIRA_RULES, type JiraAccess, jiraTools } from "./jira.ts";
@@ -222,6 +223,11 @@ export interface AgentStart {
    * plan (each wake would pay for it); a consultation gets none.
    */
   planReminders?: () => PlanReminderSettings;
+  /**
+   * The owner's gate settings (`gates.ts`, ADR 0041), read at each check so a change applies at once;
+   * `DEFAULT_GATES` when not given. A consultation passes no gates.
+   */
+  gates?: () => GateSettings;
 }
 
 /** A change to the main agent's conversation, reported so a chat can store it and replay it later. */
@@ -361,6 +367,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       consult: session.mode === "consult",
       bot: session.bot !== undefined,
     });
+  /** The gates this session passes now (ADR 0041): none for a consultation. */
+  const gates = (): GateSettings =>
+    session.mode === "consult" ? NO_GATES : (session.gates?.() ?? DEFAULT_GATES);
+  /** What the session read while it is still in its context: a file change waits for a read near it. */
+  const research = new ResearchTrail();
   /** A tool the next model call of the main agent must call: `todo` for a forced first plan. */
   let forceTool: string | undefined;
   /**
@@ -535,7 +546,18 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const args: Record<string, unknown> = validateArguments(tool.definition, call);
       const prepared = await tool.prepare(args, agent.name === undefined ? mainToolContext : toolContext);
       const tier = prepared.tier ?? tool.tier;
-      if (Object.hasOwn(FILE_CHANGE_TOOLS, tool.definition.name)) handOff();
+      const name = tool.definition.name;
+      if (Object.hasOwn(FILE_CHANGE_TOOLS, name)) {
+        // Read first (ADR 0041 §2): a move needs a read near what it moves, not near where it lands.
+        if (gates().readFirst) {
+          const targets = changeTargets(name, args);
+          for (const target of name === "move" ? targets.slice(0, 1) : targets) {
+            const refusal = research.refusal(target, cwd);
+            if (refusal !== undefined) return { ok: false, output: refusal };
+          }
+        }
+        handOff();
+      }
       // Without controls (runs, gateways, schedules) every change asks, as before approval modes. A call
       // that says `alwaysAsk` (a Jira comment) waits in every mode, like one the advisor objects to.
       if (
@@ -558,7 +580,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         }
       }
       if (abort.signal.aborted) return { ok: false, output: stoppedOutput() };
-      return await prepared.run();
+      const outcome = await prepared.run();
+      research.record(name, args, cwd, outcome.ok);
+      return outcome;
     } catch (error) {
       // Unexpected failures (I/O, validation) go back to the model too: it can often recover.
       return {
@@ -882,6 +906,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       if (pruned !== undefined && tokens - pruned.removedChars / 4 < enough) {
         agent.messages = pruned.messages;
         agent.reads.reset();
+        if (agent.name === undefined) research.reset();
         if (agent.name === undefined) cached = undefined;
         if (agent.name === undefined)
           sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
@@ -920,6 +945,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       userWords: userWords(older),
     });
     agent.reads.reset();
+    if (agent.name === undefined) research.reset();
     if (agent.name === undefined) cached = undefined;
     if (agent.name === undefined) sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
     emit({
@@ -1142,6 +1168,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       if (rewound !== undefined) {
         agent.messages = rewound.messages;
         agent.reads.reset();
+        research.reset();
         // The exploration that filled the context is gone; a compaction it called for is not needed.
         agent.compactFrom = undefined;
         sink.conversation?.({ kind: "compacted", messages: [...agent.messages] });
@@ -1747,6 +1774,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       disarm();
       main.messages = [];
       main.reads.reset();
+      research.reset();
       main.compactFrom = undefined;
       lastPromptTokens = undefined;
       // A cleared conversation starts like a new one: with the fixed memory block.
@@ -1817,6 +1845,7 @@ export type RunExtras = Pick<
   | "archive"
   | "vidar"
   | "planReminders"
+  | "gates"
 >;
 
 /**
@@ -1849,6 +1878,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
         archive,
         vidar,
         planReminders,
+        gates,
       } = extras?.(run) ?? {};
       return startAgent(
         llm,
@@ -1876,6 +1906,7 @@ export function createVidarEngine(llm: Llm, extras?: (run: RunStart) => RunExtra
           ...(toolGroups === undefined ? {} : { toolGroups }),
           ...(archive === undefined ? {} : { archive }),
           ...(planReminders === undefined ? {} : { planReminders }),
+          ...(gates === undefined ? {} : { gates }),
         },
         {
           emit: (event) => sink.emit(event),

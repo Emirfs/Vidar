@@ -9,6 +9,7 @@ import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
 import { createVidarEngine, SKIPPED_BY_STEER } from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
+import { DEFAULT_GATES, type GateSettings, NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
 import { STEER_TO_PLAN } from "./plan-reminders.ts";
 
@@ -118,11 +119,16 @@ afterEach(async () => {
   await rm(join(project, ".."), { recursive: true, force: true });
 });
 
-function startRun(steps: Step[], options: { account?: () => Account; model?: string | null } = {}) {
+/** Gates (ADR 0041) are off unless a test asks for them: most scripts here write without reading first. */
+function startRun(
+  steps: Step[],
+  options: { account?: () => Account; model?: string | null; gates?: GateSettings } = {},
+) {
   const { llm, requests } = fakeLlm(steps, options.account);
   const rec = recorder();
   const model = options.model === null ? undefined : (options.model ?? "faux/faux-1");
-  const handle = createVidarEngine(llm).start(
+  const gates = options.gates ?? NO_GATES;
+  const handle = createVidarEngine(llm, () => ({ gates: () => gates })).start(
     { runId: "run-1", cwd: project, prompt: "Change beta", ...(model === undefined ? {} : { model }) },
     rec.sink,
   );
@@ -219,6 +225,27 @@ describe("Vidar engine", () => {
     expect(
       requests.every((request) => request.sessionId === "run-1" && request.model === "faux/faux-1"),
     ).toBe(true);
+  });
+
+  test("read first: a write before any read is refused unasked; after a read of its folder it asks", async () => {
+    await setup();
+    const { handle, rec, requests } = startRun(
+      [
+        scriptedAnswer(toolCallBlock("write", { path: "new.txt", content: "x\n" }, { id: "w1" })),
+        scriptedAnswer(toolCallBlock("glob", { pattern: "*.txt" }, { id: "g1" })),
+        scriptedAnswer(toolCallBlock("write", { path: "new.txt", content: "x\n" }, { id: "w2" })),
+        scriptedAnswer("Wrote it."),
+      ],
+      { gates: DEFAULT_GATES },
+    );
+    expect(await rec.next(isKind("approval"))).toMatchObject({ approvalId: "w2", tool: "write" });
+    const refused = lastToolResult(requests[1]?.context.messages ?? []);
+    expect(refused.isError).toBe(true);
+    expect(resultText(refused)).toContain("read-first gate");
+    handle.answer("w2", { allow: true });
+    await rec.next(isStatus("idle"));
+    expect(rec.events.filter(isKind("approval"))).toHaveLength(1);
+    expect(await readFile(join(project, "new.txt"), "utf8")).toBe("x\n");
   });
 
   test("deny leaves the file untouched and the model sees the user's reason", async () => {
