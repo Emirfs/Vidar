@@ -227,7 +227,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 78;
+export const PROTOCOL_VERSION = 79;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;

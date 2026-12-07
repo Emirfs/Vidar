@@ -1,6 +1,5 @@
 /** Turkish for bringing Claude conversations in (`ClaudeImportPage.tsx`, imported chats, ADR 0025). */
 export const IMPORTS: Readonly<Record<string, string>> = {
-  "Your conversations from Claude, brought into Vidar": "Claude'daki sohbetleriniz, Vidar'a taşınmış",
   "Bring your Claude conversations in": "Claude sohbetlerinizi içe aktarın",
   "Bring the conversations you had in Claude into Vidar, with their dates, artifacts and attached documents. They stay yours and can go on here with any model.":
     "Claude'da yaptığınız sohbetleri tarihleri, çıktıları ve ekli belgeleriyle Vidar'a taşıyın. Sohbetler yalnızca sizin olur ve burada istediğiniz modelle sürebilir.",

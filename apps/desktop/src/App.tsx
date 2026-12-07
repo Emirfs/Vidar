@@ -32,6 +32,7 @@ import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
 import {
   ChevronIcon,
   ChipIcon,
+  CloseIcon,
   CubeIcon,
   DocIcon,
   InboxIcon,
@@ -78,7 +79,7 @@ import { EscalationAlert } from "./OperationsPage.tsx";
 import { PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
-import { isSettingsPage, settingsSections, settingsView } from "./Settings.tsx";
+import { isSettingsPage, settingsPages, settingsView } from "./Settings.tsx";
 import { combosFor, IN_TAURI, SHORTCUTS, type ShortcutId, shortcutCapture } from "./shortcuts.ts";
 import { ServiceProvider, useStore } from "./store.tsx";
 import { TaskDialog } from "./TaskDialog.tsx";
@@ -560,6 +561,7 @@ function Shell() {
         update((current) => mergeTab(current, fromTabId, tab.id, targetId, edge));
         selectTab(tab.id);
       },
+      openMenu: () => setMenuOpen(true),
     }),
     [navFor, update, selectTab],
   );
@@ -724,7 +726,7 @@ function Shell() {
         title: t("Open {label}", { label: t(PLACES[item.view(owner).page]?.label ?? item.label) }),
         run: () => openView(item.view(owner), here),
       });
-    for (const { page, label } of settingsSections(owner))
+    for (const { page, label } of settingsPages(owner))
       list.push({
         id: `go-${page}`,
         title: t("Open {label}", { label: t(label) }),
@@ -1420,14 +1422,25 @@ function Shell() {
                 >
                   <SearchIcon />
                 </IconButton>
-                <IconButton
-                  label={t("Collapse sidebar")}
-                  combo={combosFor("sidebar", preferences.shortcuts)[0]}
-                  onClick={toggleSidebar}
-                  className="panel-collapse"
-                >
-                  <SidebarIcon />
-                </IconButton>
+                {/* On a phone the menu covers the screen, and this closes it. */}
+                {narrow ? (
+                  <IconButton
+                    label={t("Close menu")}
+                    onClick={() => setMenuOpen(false)}
+                    className="panel-collapse"
+                  >
+                    <CloseIcon />
+                  </IconButton>
+                ) : (
+                  <IconButton
+                    label={t("Collapse sidebar")}
+                    combo={combosFor("sidebar", preferences.shortcuts)[0]}
+                    onClick={toggleSidebar}
+                    className="panel-collapse"
+                  >
+                    <SidebarIcon />
+                  </IconButton>
+                )}
               </div>
               <button
                 type="button"

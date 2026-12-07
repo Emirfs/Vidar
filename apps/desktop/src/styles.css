@@ -14755,9 +14755,9 @@ select option {
 }
 
 /* ==========================================================================================================
- * Settings: the sections under a few headings, one line each (what a section is for is its tooltip and its
- * page's own title line). In a narrow pane the list is one row of chips that scrolls sideways instead of a
- * wall of wrapped chips. Layered last.
+ * Settings: six sections, one line each (what a section is for is its tooltip and its page's own title
+ * line). In a narrow pane the list is one row of chips that scrolls sideways instead of a wall of wrapped
+ * chips. Layered last.
  * ======================================================================================================== */
 .settings {
   grid-template-columns: 200px minmax(0, 1fr);
@@ -14770,19 +14770,6 @@ select option {
   color: var(--text);
   font-size: var(--fs-section);
   font-weight: 600;
-}
-
-.settings-group + .settings-group {
-  margin-top: 12px;
-}
-
-.settings-group-label {
-  margin: 0 0 2px;
-  padding: 0 10px;
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: 500;
-  letter-spacing: 0.02em;
 }
 
 .settings-item {
@@ -14810,6 +14797,100 @@ select option {
   font-weight: 500;
 }
 
+/* A section's pages as tabs over the open one (Agent: accounts, behaviour, schedules). */
+.settings-tabs {
+  margin: 0 0 16px;
+}
+
+/* A connection's page: the way back to the list of them. */
+.settings-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.settings-back:hover {
+  color: var(--text);
+}
+
+/* Settings › Connections: one row per connection, those in use with their state, the rest with Add. */
+.connection-list {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connection-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+button.connection-row {
+  cursor: pointer;
+}
+
+button.connection-row:hover {
+  background: var(--raised);
+}
+
+.connection-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--raised);
+  color: var(--muted);
+}
+
+.connection-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.connection-label {
+  font-weight: 500;
+}
+
+.connection-description {
+  overflow: hidden;
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connection-status {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.connection-status[data-problem="true"] {
+  color: var(--warning);
+}
+
+.connection-row-off .connection-label {
+  color: var(--muted);
+}
+
 @container pane (max-width: 760px) {
   .settings {
     grid-template-columns: minmax(0, 1fr);
@@ -14823,16 +14904,6 @@ select option {
     padding: 0 2px 4px;
     overflow-x: auto;
     scrollbar-width: thin;
-  }
-
-  .settings-group,
-  .settings-group + .settings-group {
-    display: contents;
-    margin: 0;
-  }
-
-  .settings-group-label {
-    display: none;
   }
 
   .settings-list {
@@ -16954,4 +17025,75 @@ select option {
   color: var(--muted);
   text-decoration: line-through;
   font-style: italic;
+}
+
+/* ==========================================================================================================
+ * A phone: no top bar and no tab bar, so the pane fills the screen under its own header, whose ← opens the
+ * menu. The menu covers the screen with its own name and close button, the places sit in one row above the
+ * conversations, and a conversation row keeps only its ⋯ (a phone has no room to open one beside another).
+ * Layered last.
+ * ======================================================================================================== */
+.pane-menu {
+  display: none;
+}
+
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
+  .shell {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  /* In the desktop app the tab bar is the window's title bar with its buttons, so a narrow window keeps it. */
+  .topbar,
+  .tabbar:not([data-window]) {
+    display: none;
+  }
+
+  .pane-head > .pane-menu {
+    display: inline-grid;
+    margin-left: -8px;
+  }
+
+  .pane-head > .pane-icon {
+    display: none;
+  }
+
+  .shell[data-sidebar] .sidebar[data-open="true"] {
+    inset: 0;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  }
+
+  .shell:has(.tabbar[data-window]) .sidebar[data-open="true"] {
+    top: 40px;
+  }
+
+  .sidebar-panel-head {
+    justify-content: flex-start;
+  }
+
+  .sidebar-panel-head > :first-child {
+    display: block;
+  }
+
+  .sidebar-panel-head .panel-collapse {
+    display: inline-grid;
+  }
+
+  .sidebar-places {
+    flex-direction: row;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sidebar-places .nav-item {
+    flex: none;
+    width: auto;
+    padding: 0 12px 0 10px;
+    border-radius: 999px;
+    background: var(--raised);
+  }
+
+  .chat-open-beside {
+    display: none;
+  }
 }

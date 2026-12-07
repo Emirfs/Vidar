@@ -1,7 +1,7 @@
 # How do quick actions work?
 
 A quick action is a prompt you saved under a title, so you do not type it again: "Review the diff",
-"Write the commit message", "Summarise this file". You add them in Settings › Workspace.
+"Write the commit message", "Summarise this file". You add them in Settings › Agent › Behaviour.
 
 ## Using one
 - In any message box, the **Quick actions** chip lists them; picking one puts its text into the box,

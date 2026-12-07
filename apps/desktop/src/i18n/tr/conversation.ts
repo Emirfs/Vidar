@@ -218,10 +218,11 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Everything runs without asking": "Her şey sormadan çalışır",
   "Insert quick action": "Hızlı eylem ekle",
   "Quick actions": "Hızlı eylemler",
-  "Insert a saved prompt (Settings › Workspace)": "Kayıtlı bir istem ekle (Ayarlar › Çalışma alanı)",
+  "Insert a saved prompt (Settings › Agent › Behaviour)":
+    "Kayıtlı bir istem ekle (Ayarlar › Ajan › Davranış)",
   "Search quick actions": "Hızlı eylemlerde ara",
-  "No quick action matches. Add them in Settings › Workspace.":
-    "Eşleşen hızlı eylem yok. Ayarlar › Çalışma alanı bölümünden ekleyin.",
+  "No quick action matches. Add them in Settings › Agent › Behaviour.":
+    "Eşleşen hızlı eylem yok. Ayarlar › Ajan › Davranış bölümünden ekleyin.",
   "Needs login": "Giriş gerekli",
   "Rate-limited": "Hız sınırında",
   "{model} (unavailable)": "{model} (kullanılamıyor)",
@@ -255,7 +256,7 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Not in this folder": "Bu klasörde yok",
   "Files with problems": "Sorunlu dosyalar",
   "Manage profiles…": "Profilleri yönet…",
-  "Settings › Workspace": "Ayarlar › Çalışma alanı",
+  "Settings › Agent › Behaviour": "Ayarlar › Ajan › Davranış",
   Settings: "Ayarlar",
   "Waiting for the agent": "Ajan bekleniyor",
   "Reaches the agent once its running tool call finishes": "Çalışan araç çağrısı bitince ajana ulaşır",

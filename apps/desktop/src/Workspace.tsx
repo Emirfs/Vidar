@@ -7,12 +7,12 @@ import { isBusy } from "@vidar/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { AgentCanvas } from "./AgentCanvas.tsx";
-import { AppearancePage } from "./AppearancePage.tsx";
 import { ArtifactsPage } from "./Artifacts.tsx";
 import { BoardPage } from "./BoardPage.tsx";
 import { BotsPage } from "./BotsPage.tsx";
 import { DesignPane } from "./CadPanel.tsx";
 import { ClaudeImportPage } from "./ClaudeImportPage.tsx";
+import { ConnectionsPage } from "./ConnectionsPage.tsx";
 import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
 import { DesignsPage } from "./DesignsPage.tsx";
 import { CameraPane } from "./DeviceCameras.tsx";
@@ -32,6 +32,7 @@ import {
   AppearanceIcon,
   ArtifactIcon,
   AutopilotIcon,
+  BackIcon,
   BoardIcon,
   BotIcon,
   BranchIcon,
@@ -107,7 +108,7 @@ import {
 } from "./ui.tsx";
 import { WindowControls } from "./WindowControls.tsx";
 import { FlowButton } from "./WorkflowPanel.tsx";
-import { WorkspaceSettings } from "./WorkspaceSettings.tsx";
+import { AppearanceSettings, WorkspaceSettings } from "./WorkspaceSettings.tsx";
 
 /** How a pane presents itself in its header and in the tab bar. */
 export interface ViewInfo {
@@ -167,6 +168,8 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
       return { title: "Schedules", icon: <AutopilotIcon /> };
     case "gateways":
       return { title: "Telegram & WhatsApp", icon: <GatewayIcon /> };
+    case "connections":
+      return { title: "Connections", icon: <GatewayIcon /> };
     case "jira":
       return { title: "Jira", icon: <JiraIcon /> };
     case "mail":
@@ -321,6 +324,8 @@ function SettingsBody({ page }: { page: SettingsPage }) {
   const body =
     page === "accounts" ? (
       <AccountsPage />
+    ) : page === "connections" ? (
+      <ConnectionsPage />
     ) : page === "gateways" ? (
       <GatewaysPage />
     ) : page === "jira" ? (
@@ -340,7 +345,7 @@ function SettingsBody({ page }: { page: SettingsPage }) {
     ) : page === "workspace" ? (
       <WorkspaceSettings />
     ) : page === "appearance" ? (
-      <AppearancePage />
+      <AppearanceSettings />
     ) : page === "import" ? (
       <ClaudeImportPage />
     ) : (
@@ -367,6 +372,7 @@ function PaneBody({
 }) {
   switch (view.page) {
     case "accounts":
+    case "connections":
     case "gateways":
     case "jira":
     case "mail":
@@ -498,6 +504,8 @@ export interface PaneActions {
   move(tab: LayoutTab, paneId: string, targetId: string, edge: DropEdge): void;
   /** Moves a whole tab dragged from the tab bar beside a pane of this tab (the middle counts as right). */
   mergeTab(tab: LayoutTab, fromTabId: string, targetId: string, edge: DropEdge): void;
+  /** Opens the menu of places and conversations: a phone's way back from a pane, which has no tab bar. */
+  openMenu(): void;
 }
 
 /**
@@ -619,7 +627,7 @@ function Pane({
     const pane = ref.current;
     if (!focused || !pane || pane.contains(document.activeElement)) return;
     if (document.activeElement?.closest("[role=dialog], .palette")) return;
-    const field = pane.querySelector<HTMLElement>(".pane-body textarea:not([disabled])");
+    const field = pane.querySelector<HTMLElement>(".pane-body textarea[data-composer]:not([disabled])");
     (field ?? pane).focus({ preventScroll: true });
   }, [focused, viewKey]);
 
@@ -721,6 +729,10 @@ function Pane({
           if (multiple && !(event.target as HTMLElement).closest("button")) actions.zoom(tab, leaf.id);
         }}
       >
+        {/* A phone has no tab bar or top bar: this arrow goes back to the places and conversations. */}
+        <IconButton label={t("Places and conversations")} className="pane-menu" onClick={actions.openMenu}>
+          <BackIcon />
+        </IconButton>
         <span className="pane-icon">{info.icon}</span>
         <span className="pane-title">{info.title}</span>
         {info.status && (

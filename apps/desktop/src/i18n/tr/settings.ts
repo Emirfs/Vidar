@@ -1,21 +1,13 @@
 /** Turkish for the settings area of the app; see `../tr.ts`. */
 export const SETTINGS: Readonly<Record<string, string>> = {
-  "Model providers Vidar's own agent and chats use":
-    "Vidar'ın kendi ajanı ve sohbetlerinin kullandığı model sağlayıcıları",
   "Answer approvals and chat with Vidar from your messaging apps":
     "Onayları yanıtlayın ve Vidar ile mesajlaşma uygulamalarınızdan sohbet edin",
   "Issues assigned to you, as tasks on the board": "Size atanan kayıtlar, panoda görev olarak",
-  "Runs and chats that start by themselves at set times":
-    "Belirlenen saatlerde kendiliğinden başlayan çalıştırmalar ve sohbetler",
   "Folders you work in, kept under a name": "Üzerinde çalıştığınız klasörler, bir adla saklanır",
-  "Quick actions, saved layouts, plan reminders, notifications and the status bar":
-    "Hızlı eylemler, kayıtlı düzenler, plan hatırlatmaları, bildirimler ve durum çubuğu",
   "What the models cost, and the budgets that warn you": "Modellerin maliyeti ve sizi uyaran bütçeler",
   "Reach this computer's Vidar from your phone": "Bu bilgisayardaki Vidar'a telefonunuzdan ulaşın",
   "People who use this Vidar, and the PCs that work for it":
     "Bu Vidar'ı kullanan kişiler ve onun için çalışan bilgisayarlar",
-  "Theme, text size, reading width, fonts and shortcuts, for you only":
-    "Tema, yazı boyutu, okuma genişliği, yazı tipleri ve kısayollar, yalnızca sizin için",
   "Settings sections": "Ayar bölümleri",
   "Follow the system": "Sistemi izle",
   Light: "Açık",
@@ -439,10 +431,7 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "QR code that pairs a device of {name}": "{name} kişisinin bir cihazını eşleştiren QR kodu",
   "For one device of {name}, until {time}.": "{name} kişisinin tek bir cihazı için, {time} saatine kadar.",
   People: "Kişiler",
-  "For you": "Size özel",
-  "Models and cost": "Modeller ve maliyet",
   Connections: "Bağlantılar",
-  Work: "Çalışma",
   "You are {name}, {role}": "Siz {name} olarak, {role} rolündesiniz",
   everything: "her şey",
   "Role of {name}": "{name} rolü",
@@ -559,8 +548,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Search repositories": "Depolarda ara",
   "No repository matches.": "Eşleşen depo yok.",
   "Found on this computer": "Bu bilgisayarda bulunanlar",
-  "Saved prompts, saved layouts, agent profiles, the agent's memory and plan reminders, notifications and the status bar.":
-    "Kayıtlı istemler, kayıtlı düzenler, ajan profilleri, ajanın hafızası ve plan hatırlatmaları, bildirimler ve durum çubuğu.",
   "Plan reminders": "Plan hatırlatmaları",
   "Send the agent back when it stops with steps of its plan still open":
     "Ajan planında açık adım varken durursa onu işe geri gönder",
@@ -662,8 +649,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Devices: online, offline, faults, firmware, incidents":
     "Cihazlar: çevrimiçi, çevrimdışı, arızalar, firmware, olaylar",
   "Results: tasks, schedules, reports, budgets": "Sonuçlar: görevler, zamanlamalar, raporlar, bütçeler",
-  "Turn them on from the phone: open Vidar there through remote access (Settings › Workspace on the phone).":
-    "Telefondan açın: Vidar'ı telefonda uzaktan erişimle açın (telefonda Ayarlar › Çalışma alanı).",
+  "Turn them on from the phone: open Vidar there through remote access (Settings › Appearance on the phone).":
+    "Telefondan açın: Vidar'ı telefonda uzaktan erişimle açın (telefonda Ayarlar › Görünüm).",
   "Phone notifications need the HTTPS address (Tailscale or the Cloudflare tunnel).":
     "Telefon bildirimleri HTTPS adresini ister (Tailscale ya da Cloudflare tüneli).",
   "This browser cannot receive push notifications.": "Bu tarayıcı anlık bildirim alamıyor.",
@@ -678,4 +665,35 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Send test": "Test gönder",
   "Sent through the phone browser's push service (Google's on Android), encrypted so only the phone can read them. Quiet hours hold back the inbox's news, except critical incidents. A tap opens the conversation, the device or the inbox.":
     "Telefon tarayıcısının bildirim servisi üzerinden gider (Android'de Google'ınki); yalnızca telefonun okuyabileceği şekilde şifrelenir. Sessiz saatler, kritik olaylar dışında gelen kutusu haberlerini bekletir. Dokununca sohbet, cihaz ya da gelen kutusu açılır.",
+  "{names}: needs a look": "{names}: bakılması gerekiyor",
+  "Needs a look": "Bakılması gerekiyor",
+  "Your conversations from Claude and Claude Code, brought into Vidar":
+    "Claude ve Claude Code sohbetleriniz, Vidar'a getirilir",
+  "Claude Code kept in sync": "Claude Code eşitleniyor",
+  "Everything Vidar can connect to. Each one is optional; Vidar works with none of them.":
+    "Vidar'ın bağlanabildiği her şey. Hepsi isteğe bağlı; Vidar hiçbiri olmadan da çalışır.",
+  "None set up yet": "Henüz hiçbiri kurulmadı",
+  "{count} mailbox": "{count} posta kutusu",
+  "{count} mailboxes": "{count} posta kutusu",
+  "{count} installation": "{count} kurulum",
+  "{count} installations": "{count} kurulum",
+  "Agent behaviour": "Ajan davranışı",
+  "How agents plan, remember and start": "Ajanlar nasıl plan yapar, hatırlar ve başlar",
+  "How agents work for you: plan reminders, agent profiles, what they remember, and the prompts you save as quick actions.":
+    "Ajanların sizin için nasıl çalıştığı: plan hatırlatmaları, ajan profilleri, hatırladıkları ve hızlı eylem olarak kaydettiğiniz istemler.",
+  "Everything Vidar connects to": "Vidar'ın bağlandığı her şey",
+  "Everything Vidar can connect to, on one page: those in use first, the rest one line each with a button to add it. Every one is optional.":
+    "Vidar'ın bağlanabildiği her şey tek sayfada: kullanılanlar üstte, diğerleri ekleme düğmesiyle birer satır. Hepsi isteğe bağlı.",
+  "Language, theme, layouts and notifications": "Dil, tema, yerleşimler ve bildirimler",
+  "Language, theme, colours, text size and keyboard shortcuts follow you to every device. Below them: saved layouts, the status bar and notifications.":
+    "Dil, tema, renkler, yazı boyutu ve klavye kısayolları her cihazda sizinle gelir. Altlarında: kayıtlı yerleşimler, durum çubuğu ve bildirimler.",
+  "Language, theme, text size, shortcuts, layouts, the status bar and notifications":
+    "Dil, tema, yazı boyutu, kısayollar, yerleşimler, durum çubuğu ve bildirimler",
+  "Model accounts, how agents plan and remember, and work that starts on a timer":
+    "Model hesapları, ajanların nasıl plan yapıp hatırladığı ve zamanlanmış işler",
+  Behaviour: "Davranış",
+  "Telegram, WhatsApp, Jira, mail, GitHub, remote access and imports, on one page":
+    "Telegram, WhatsApp, Jira, posta, GitHub, uzaktan erişim ve içe aktarma, tek sayfada",
+  "How agents plan and remember, the profiles they start with, and the prompts you save.":
+    "Ajanların nasıl plan yapıp hatırladığı, başladıkları profiller ve kaydettiğiniz istemler.",
 };

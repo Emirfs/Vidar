@@ -2,7 +2,7 @@
 
 An **agent profile** is a saved way of working for Vidar's own agent: extra instructions plus a few
 settings (model, approval mode, thinking, which tools, an advisor and a prewalk
-model). You make one in Settings › Workspace › Agent profiles (or write its file by hand) and
+model). You make one in Settings › Agent › Behaviour › Agent profiles (or write its file by hand) and
 pick it in the composer's **Profile** chip; the next messages of that chat, or every turn of a Vidar run
 started with it, use it.
 
@@ -58,10 +58,10 @@ per folder.
 
 Picking a profile also sets the composer's approval mode and thinking from it, so you see what the turn
 will do and can still change them. "None" goes back to what this device prefers. The owner's picker ends
-with "Manage profiles…", which opens Settings › Workspace.
+with "Manage profiles…", which opens Settings › Agent › Behaviour.
 
 ## 4. Making and changing them in the app
-Settings › Workspace › Agent profiles (`apps/desktop/src/ProfileSettings.tsx`) shows either **yours** or
+Settings › Agent › Behaviour › Agent profiles (`apps/desktop/src/ProfileSettings.tsx`) shows either **yours** or
 **a folder's own** profiles, and for the owner an editor: name, description, model, advisor and prewalk
 (any model of your accounts, or a typed `provider/model`), approvals, thinking, tool checkboxes (none
 checked means every tool), max calls, and the instructions.

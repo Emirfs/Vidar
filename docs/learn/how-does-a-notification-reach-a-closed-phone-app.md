@@ -7,7 +7,7 @@ app use that same connection. This note follows one message, a board going offli
 the phone's screen (ADR 0039).
 
 ## 1. The phone subscribes once
-On the phone, Settings › Workspace › **Turn on for this phone** (`apps/desktop/src/PushSettings.tsx`) asks
+On the phone, Settings › Appearance › **Turn on for this phone** (`apps/desktop/src/PushSettings.tsx`) asks
 for the notification permission, then calls `pushManager.subscribe` (`apps/desktop/src/push.ts`) with the
 service's **VAPID public key**. Chrome asks Google for a mailbox and gets back:
 
