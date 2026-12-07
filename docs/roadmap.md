@@ -1041,3 +1041,22 @@ Checked with the tests, and end to end in the Browser pane against a throwaway s
 with a scripted local model: the first call carried `tool_choice: todo`, the agent stopped after one of two
 steps, the reminder named the open step, the agent finished it, and the thread showed "Plan reminder 1/3"
 (desktop and phone width). Still to see: the same with a real model on the real service after the merge.
+
+## Done out of phase: a sidebar of places in use (added at the user's request)
+
+The first step of simplifying the app, from screenshots of every main screen at desktop and phone width and
+the owner's real usage (no field site, no bot on, two designs, 61 imported chats). The sidebar lost its
+headings and its foldable Automation group. It now holds at most six places:
+
+- Tasks: the inbox and the board.
+- Devices: the devices, the bots and the agent map.
+- Memory: the memory, the notebook and the artifacts.
+- Designs.
+- Field.
+- Settings, behind the profile button.
+
+Designs and Field show only once something is in them. The conversation list gets the room this frees: about
+13 chats on a laptop screen instead of 5, and 10 on a phone instead of 7. A sidebar click takes the focused
+pane instead of opening a new tab; Ctrl/⌘-click opens one. Every page stays one Ctrl+K away. No protocol
+change. Learn note "How does the sidebar stay short?". Checked in the Browser pane against a throwaway
+service with the owner's Claude Code chats imported, at desktop and phone width.

@@ -21,8 +21,10 @@ export interface Place {
  * the others as tabs above it (`PlaceTabs`), so related views do not each need a sidebar item of their own.
  */
 export const PLACE_FAMILIES: readonly (readonly PaneView["page"][])[] = [
+  ["inbox", "board"],
+  ["devices", "bots", "agents"],
+  ["memory", "notebook", "artifacts"],
   ["designs", "parts"],
-  ["bots", "agents"],
   ["operations", "field"],
 ];
 

@@ -9,7 +9,7 @@ import type {
   Task,
   WorkspaceState,
 } from "@vidar/protocol";
-import { isBusy, MAX_TABS } from "@vidar/protocol";
+import { isBusy } from "@vidar/protocol";
 import {
   Fragment,
   type ReactNode,
@@ -30,16 +30,12 @@ import { onOpenFiles } from "./desktop.ts";
 import { FileDrop } from "./FileDrop.tsx";
 import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
 import {
-  ArtifactIcon,
-  BoardIcon,
-  BotIcon,
   ChevronIcon,
   ChipIcon,
   CubeIcon,
   DocIcon,
   InboxIcon,
   MenuIcon,
-  NotebookIcon,
   OperationsIcon,
   PlusIcon,
   SearchIcon,
@@ -238,43 +234,29 @@ function LanguageScope({ children }: { children: ReactNode }) {
   return <Fragment key={wanted}>{children}</Fragment>;
 }
 
-/** Pages reached from Ctrl+K and the status bar rather than the sidebar. */
+/**
+ * Pages reached from Ctrl+K, the status bar or their place's tabs (`PLACE_FAMILIES`) rather than a sidebar
+ * item of their own.
+ */
 const OTHER_PAGES = [
   { page: "overview", label: msg("Overview") },
   { page: "runs", label: msg("Runs") },
+  { page: "board", label: msg("Board") },
+  { page: "notebook", label: msg("Notebook") },
+  { page: "artifacts", label: msg("Artifacts") },
+  { page: "bots", label: msg("Bots"), ownerOnly: true },
+  { page: "agents", label: msg("Agent map"), ownerOnly: true },
 ] as const;
 
 /**
- * The sidebar's places under the conversation list. Kept short on purpose; adding one is one entry here.
- * `view` is what a click opens; `current` tells whether the focused pane shows it.
+ * The sidebar's places above the conversation list, at most six and in the order they are used: each
+ * opens the first page of its family and shows the others as tabs. A place with nothing in it yet (no
+ * design, no field site) stays out of the sidebar until it has something or is open; Ctrl+K reaches every
+ * page all the same. `view` is what a click opens; `current` tells whether the focused pane shows it.
  */
-/**
- * The sidebar's groups under Inbox: everyday work first, then the owner's automation (bots, devices and
- * the field), which folds away. Each item's name and tooltip come from `PLACES`.
- */
-const NAV_GROUPS = [
-  { id: "work", label: msg("Your work"), foldable: false },
-  { id: "automation", label: msg("Automation"), foldable: true },
-] as const;
-type NavGroup = "top" | (typeof NAV_GROUPS)[number]["id"];
-const FOLDED_KEY = "vidar.sidebar.folded";
-/** The order inside each group: the places used most first. */
-const NAV_ORDER = [
-  "inbox",
-  "board",
-  "notebook",
-  "artifacts",
-  "designs",
-  "memory",
-  "bots",
-  "devices",
-  "operations",
-];
-
 const NAV_ITEMS: {
   id: string;
   label: string;
-  group: NavGroup;
   icon: ReactNode;
   view: (owner: boolean) => PaneView;
   current: (view: PaneView) => boolean;
@@ -282,89 +264,59 @@ const NAV_ITEMS: {
   badge?: (workspace: WorkspaceState | undefined) => number;
   /** Shown to the owner only, like the owner's settings sections. */
   ownerOnly?: true;
+  /** Whether the place has anything in it yet; without it the place always shows. */
+  inUse?: (workspace: WorkspaceState | undefined) => boolean;
 }[] = [
   {
-    id: "inbox",
-    group: "top",
-    label: msg("Inbox"),
+    id: "work",
+    label: msg("Tasks"),
     icon: <InboxIcon />,
     view: () => ({ page: "inbox" }),
-    current: (view) => view.page === "inbox",
+    current: (view) => view.page === "inbox" || view.page === "board" || view.page === "task",
     badge: (workspace) => workspace?.inboxUnread ?? 0,
   },
   {
-    id: "artifacts",
-    group: "work",
-    label: msg("Artifacts"),
-    icon: <ArtifactIcon />,
-    view: () => ({ page: "artifacts" }),
-    current: (view) => view.page === "artifacts",
+    id: "devices",
+    label: msg("Devices"),
+    icon: <ChipIcon />,
+    view: () => ({ page: "devices" }),
+    current: (view) =>
+      view.page === "devices" ||
+      view.page === "device" ||
+      view.page === "camera" ||
+      view.page === "bots" ||
+      view.page === "agents",
+    ownerOnly: true,
+  },
+  {
+    id: "memory",
+    label: msg("Memory"),
+    icon: <DocIcon />,
+    view: () => ({ page: "memory" }),
+    current: (view) => view.page === "memory" || view.page === "notebook" || view.page === "artifacts",
   },
   {
     id: "designs",
-    group: "work",
     label: msg("Designs"),
     icon: <CubeIcon />,
     view: () => ({ page: "designs" }),
     current: (view) => view.page === "designs" || view.page === "design" || view.page === "parts",
-  },
-
-  {
-    id: "notebook",
-    group: "work",
-    label: msg("Notebook"),
-    icon: <NotebookIcon />,
-    view: () => ({ page: "notebook" }),
-    current: (view) => view.page === "notebook",
-  },
-  {
-    id: "memory",
-    group: "work",
-    label: msg("Memory"),
-    icon: <DocIcon />,
-    view: () => ({ page: "memory" }),
-    current: (view) => view.page === "memory",
-  },
-  {
-    id: "board",
-    group: "work",
-    label: msg("Board"),
-    icon: <BoardIcon />,
-    view: () => ({ page: "board" }),
-    current: (view) => view.page === "board" || view.page === "task",
-  },
-  {
-    id: "devices",
-    group: "automation",
-    label: msg("Devices"),
-    icon: <ChipIcon />,
-    view: () => ({ page: "devices" }),
-    current: (view) => view.page === "devices" || view.page === "device" || view.page === "camera",
-    ownerOnly: true,
-  },
-
-  {
-    id: "bots",
-    group: "automation",
-    label: msg("Bots"),
-    icon: <BotIcon />,
-    view: () => ({ page: "bots" }),
-    current: (view) => view.page === "bots" || view.page === "agents",
-    ownerOnly: true,
+    inUse: (workspace) => (workspace?.designs.length ?? 0) > 0,
   },
   {
     id: "operations",
-    group: "automation",
     label: msg("Field"),
     icon: <OperationsIcon />,
     view: () => ({ page: "operations" }),
     current: (view) => view.page === "operations" || view.page === "field",
     ownerOnly: true,
+    inUse: (workspace) => {
+      const field = workspace?.field;
+      return field !== undefined && field.sites.length + field.boxes.length + field.incidents.length > 0;
+    },
   },
-
   {
     id: "settings",
-    group: "top",
     label: msg("Settings"),
     icon: <SettingsIcon />,
     view: settingsView,
@@ -459,24 +411,6 @@ function Shell() {
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
   const [activeTabId, setActiveTabId] = useState(() => activeTabStore.getItem(ACTIVE_TAB_KEY) ?? "");
   const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR_KEY) !== "closed");
-  /** Sidebar groups folded away; Automation starts folded so the everyday places stand out. */
-  const [foldedGroups, setFoldedGroups] = useState<string[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "null");
-      return Array.isArray(saved)
-        ? saved.filter((id): id is string => typeof id === "string")
-        : ["automation"];
-    } catch {
-      return ["automation"];
-    }
-  });
-  const toggleGroup = useCallback((id: string) => {
-    setFoldedGroups((folded) => {
-      const next = folded.includes(id) ? folded.filter((g) => g !== id) : [...folded, id];
-      localStorage.setItem(FOLDED_KEY, JSON.stringify(next));
-      return next;
-    });
-  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newRunFor, setNewRunFor] = useState<{ cwd?: string }>();
@@ -778,7 +712,7 @@ function Shell() {
     const list: Command[] = bindings
       .filter((b) => b.id !== "palette")
       .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
-    for (const { page, label } of OTHER_PAGES)
+    for (const { page, label } of OTHER_PAGES.filter((other) => owner || !("ownerOnly" in other)))
       list.push({
         id: `go-${page}`,
         title: t("Open {label}", { label: t(label) }),
@@ -1323,10 +1257,10 @@ function Shell() {
   }, []);
 
   /**
-   * What a click in the sidebar opens goes into a tab of its own, as a link opened in a new browser tab:
-   * a page or conversation already open anywhere is shown where it is (in another window too), and a tab
-   * still on the start screen gives way to it. Ctrl or Shift with the click and the menus' places work as
-   * everywhere else; a narrow window (the phone) keeps one tab and shows it there.
+   * What a click in the sidebar opens takes the focused pane's place, like a link in a browser: tabs pile up
+   * only when asked for. A page or conversation already open anywhere is shown where it is (in another window
+   * too). Ctrl/⌘ with the click opens a new tab and Shift a pane to the right, as everywhere else; a narrow
+   * window (the phone) keeps one tab and shows it there.
    */
   const openFromSidebar = useCallback(
     (
@@ -1347,14 +1281,14 @@ function Shell() {
         showTab(existing.tabId);
         return;
       }
-      const startScreen = focused.view.page === "new" && panes.length === 1 && mine.includes(activeTab);
-      if (startScreen || layout.tabs.length >= MAX_TABS) {
-        update((current) => setView(current, activeTab.id, focused.id, view));
+      // A tab another window holds is not this window's to change: the view gets a tab of its own here.
+      if (!mine.includes(activeTab)) {
+        openTab(view);
         return;
       }
-      openTab(view);
+      update((current) => setView(current, activeTab.id, focused.id, view));
     },
-    [narrow, openView, here, layout, update, showTab, focused, panes.length, mine, activeTab, openTab],
+    [narrow, openView, here, layout, update, showTab, focused, mine, activeTab, openTab],
   );
   /** The sidebar's own navigation: the conversation list opens through it. */
   const sidebarNav = useMemo<Nav>(
@@ -1362,8 +1296,12 @@ function Shell() {
     [focusedNav, openFromSidebar],
   );
 
-  const navItems = NAV_ITEMS.filter((nav) => (owner || !nav.ownerOnly) && nav.id !== "settings").sort(
-    (a, b) => NAV_ORDER.indexOf(a.id) - NAV_ORDER.indexOf(b.id),
+  // Settings sit behind the profile button at the bottom; a place not in use yet shows only while open.
+  const navItems = NAV_ITEMS.filter(
+    (nav) =>
+      (owner || !nav.ownerOnly) &&
+      nav.id !== "settings" &&
+      (nav.inUse === undefined || nav.inUse(workspace) || nav.current(focused.view)),
   );
   const navButton = (item: (typeof NAV_ITEMS)[number]) => {
     const count = item.badge?.(workspace) ?? 0;
@@ -1390,43 +1328,8 @@ function Shell() {
     );
   };
 
-  /** Every place, in its groups; the rail shows them as icons, the open sidebar with their names. */
-  const places = (
-    <>
-      {navItems.filter((item) => item.group === "top").map(navButton)}
-      {NAV_GROUPS.map((group) => {
-        const items = navItems.filter((item) => item.group === group.id);
-        if (items.length === 0) return null;
-        // A folded group still shows while one of its pages is open.
-        const folded =
-          group.foldable &&
-          foldedGroups.includes(group.id) &&
-          !items.some((item) => item.current(focused.view));
-        return (
-          <div key={group.id} className="nav-group">
-            {group.foldable ? (
-              <button
-                type="button"
-                className="rail-rule rail-rule-toggle"
-                title={t(group.label)}
-                aria-label={t(group.label)}
-                aria-expanded={!folded}
-                onClick={() => toggleGroup(group.id)}
-              >
-                <span className="nav-group-name">{t(group.label)}</span>
-                <span className="nav-group-chevron" data-folded={folded}>
-                  <ChevronIcon />
-                </span>
-              </button>
-            ) : (
-              <hr className="rail-rule" aria-label={t(group.label)} />
-            )}
-            {!folded && items.map(navButton)}
-          </div>
-        );
-      })}
-    </>
-  );
+  /** Every place, in one short list; the rail shows them as icons, the open sidebar with their names. */
+  const places = <>{navItems.map(navButton)}</>;
   const profile = (
     <ProfileButton
       name={workspace?.team.me.name ?? t("You")}
