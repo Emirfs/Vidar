@@ -529,6 +529,14 @@ _Avoid_: device notes file, log
 One protocol a device agent worked out (an air conditioner's RF frames, a bus), with its layout, checksum, captured frames, a **command table** (what each command does, an example frame) and a **field table** (each byte's meaning), and confidence (guess, partial, confirmed). Each command and field is a **finding**: written at once as a guess, verified only with evidence (ADR 0038). Written to the device's protocols/ as Markdown, Excel and JSON.
 _Avoid_: protocol note, decoder
 
+**Labeling run**:
+One remote key matched to the bus frames it causes, on a listener box (ADR 0040): someone picks the key before pressing it, presses it once, then picks what the air conditioner's screen shows. The box keeps, per **frame family** (a frame's first two bytes and its length), the last clean frame before the press and the first different one after it, with the changed bytes (the **live hint**). Driven from the box's own page, the Labeling tab or `device_label`; finished runs land in the device home's `labels/labels.jsonl`.
+_Avoid_: tagging, key event, label (alone: a device's label is its name)
+
+**Box's own network**:
+The Wi-Fi network an ESP device opens itself (`FIELD-AI-xxxx`, ESP 0.8.0) for 10 minutes after power-on, on a 3 s BOOT press, on `ap_open` and whenever no saved network is reachable. Its page (`192.168.4.1`) adds Wi-Fi networks and runs labeling without Vidar.
+_Avoid_: setup portal (its old name), hotspot (that is the phone's)
+
 **Agents canvas**:
 The Agents page: every agent at work as a card and what passes between them as arrows, with an inspector for live thinking, the decision log, the plan, the notebook and the cards.
 _Avoid_: agent map, graph view
