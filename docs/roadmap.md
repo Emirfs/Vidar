@@ -1102,3 +1102,51 @@ conversations, and a conversation row keeps only its ⋯.
 The desktop app in a narrow window keeps its title bar, since its window buttons live there. The ~100 px
 gap below the app in the first review came from the browser's phone emulation scaling the screen down; the
 app fills the screen. No protocol change. Learn note "How does Vidar fit a phone?".
+
+## Current: agent gates and the tester bot (added at the user's request; ADR 0041, ADR 0042)
+
+The owner cannot catch every bug alone, and Vidar's agent still starts without research, drops parts of a
+request and says "done" without checking. Two linked pieces:
+
+- Vidar's agent works through gates.
+- A tester bot with a `soul.md` drawn from the owner's history uses Vidar like them and files what is
+  wrong as cards with pictures.
+
+Each step below is its own pull request, checked in the app before the next starts.
+
+1. ✓ ADR 0041, ADR 0042, this section, glossary.
+2. Gates in `packages/harness` (ADR 0041):
+   - plan steps with `surfaces` and `check`;
+   - read before the first change;
+   - `done` with proof, pictures for desktop and phone steps, and the `untried` status;
+   - the completion review;
+   - the report card built from the plan;
+   - the prompt without "Ask rarely";
+   - Settings › Workspace › Gates.
+
+   Learn notes.
+3. Plan mode: the `plan` approval mode, Approve and Change on the plan, and the owner's default.
+4. The test Vidar and look-only connections (ADR 0042 §3):
+   - `VIDAR_DATA_DIR`/`VIDAR_PORT` for a second service;
+   - the seed;
+   - `tester_env`;
+   - read-only connections through the preview proxy.
+5. The soul: `soul_draft` from imported Claude Code sessions, memories, chats and lessons; the tester's
+   page with the draft, edit and approve.
+6. The tester bot:
+   - the `tester` role and `bot_tester_create`;
+   - journeys as recorded flows;
+   - rounds on its check, merges and `@tester`;
+   - findings with pictures and fingerprints;
+   - cards with Play;
+   - the daily cap and the spend shown.
+7. The fix loop:
+   - Approve on a finding starts a gated run in a `fix/finding-<id>` worktree that opens a pull request;
+   - the `merge` wake;
+   - the tester checks the fix and closes the card with before and after.
+
+Exit criterion: in the installed app with real models, the tester finds a real interface problem at phone
+width in the test Vidar and opens one card with its picture. Seen again, the problem adds no second card.
+The owner approves it, Vidar's agent fixes it through its gates (a plan with checks, proof per step, the
+review) and opens a pull request. After the merge the tester plays the journey again and closes the card
+with before and after pictures. A look-only round of the real Vidar runs the same day and changes nothing.
