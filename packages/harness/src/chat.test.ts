@@ -999,3 +999,24 @@ test("the first message of a chat forces a plan; a question or a later message d
   await asking.store.idle(2);
   expect(asking.requests[0]?.context.toolChoice).toBeUndefined();
 });
+
+test("a model that refuses a forced tool choice gets the same call again without it, and no error", async () => {
+  const refused = scriptedAnswer([], {
+    stopReason: "error",
+    errorMessage:
+      '400 Bad Request {"type":"error","error":{"type":"invalid_request_error","message":"tool_choice: type \\"tool\\" and \\"any\\" are not supported for this model."}}',
+  });
+  const { handle, store, requests } = openChat([
+    refused,
+    scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Add the login page", status: "done" }] })),
+    scriptedAnswer("Done."),
+  ]);
+  handle.send("Add a login page.");
+  await store.idle(2);
+  expect(requests[0]?.context.toolChoice).toBe("todo");
+  // The retry carries the same messages, with the plan rule, but forces nothing.
+  expect(requests[1]?.context.toolChoice).toBeUndefined();
+  expect(userText(requests[1]?.context.messages.at(-1))).toContain("You MUST call todo first");
+  expect(JSON.stringify(store.events)).not.toContain("tool_choice");
+  expect(store.events.some((event) => event.kind === "message" && event.text === "Done.")).toBe(true);
+});
