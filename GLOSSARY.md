@@ -406,7 +406,7 @@ A plan step that was built but could not be checked, with the reason. It closes 
 _Avoid_: unverified, skipped, partial
 
 **Plan mode**:
-The approval mode in which Vidar's agent only reads, plans and asks, then waits for the owner's Approve before it changes anything.
+The approval mode (Plan first in the message box) in which Vidar's agent only reads, plans and asks, and ends its turn with a proposed plan; nothing changes until the owner approves it, choosing the mode the work then runs in.
 _Avoid_: dry run, read-only mode, preview mode
 
 **Completion review**:

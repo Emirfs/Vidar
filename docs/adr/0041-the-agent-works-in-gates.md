@@ -65,7 +65,13 @@ ADR brings that idea to every turn of Vidar's agent. The rules move out of the p
   - **Approve** (`chat_plan_approve`, and `run_plan_approve` for runs) sends "Approved" as the next
     message. It switches the conversation to the mode chosen with it, `write` or `yolo`.
   - **Change** opens the message box with the plan quoted.
-- **The default.** The owner's default approval mode for new chats may be `plan` (Settings › Workspace).
+- **The default.** The message box remembers the mode last picked on each device, so picking Plan first
+  makes it that device's default. Approving switches only that conversation's box to the mode picked, so
+  the next message does not plan again.
+- **Claude Code runs** refuse every change in plan mode with the same reason; their questions still reach
+  the owner.
+- **No agent approves.** `chat_plan_approve` and `run_plan_approve` are on `vidar_do`'s never list, like
+  answering an approval.
 - **Bots never use plan mode.** A bot works a job (ADR 0022), and a card handed to it after the owner
   approved it is already approved.
 
@@ -127,7 +133,7 @@ ADR brings that idea to every turn of Vidar's agent. The rules move out of the p
 
 - **A protocol bump.** It covers:
   - `TodoItem.surfaces`, `.check` and `.proof`, and the `untried` status;
-  - the `plan` approval mode, `chat_plan_approve` and `run_plan_approve`;
+  - the `plan` approval mode, `plan_proposed`, `chat_plan_approve` and `run_plan_approve`;
   - the `review` event and the gates settings.
 
   Every client changes in the same commit, and the installed app needs a rebuild.

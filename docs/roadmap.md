@@ -1137,7 +1137,24 @@ Each step below is its own pull request, checked in the app before the next star
 
    The phone check found the plan's counts pushing its bar off the edge, and that is fixed. Still to see:
    the gates with a real model on the installed app after the merge and rebuild.
-3. Plan mode: the `plan` approval mode, Approve and Change on the plan, and the owner's default.
+3. ✓ Plan mode (protocol 82):
+   - the `plan` approval mode, in the message box as Plan first;
+   - changes refused in a plan-mode turn, with no reminder and no review;
+   - the Proposed plan card with Then build in, Approve and Change;
+   - `chat_plan_approve`/`run_plan_approve`, which no agent may send;
+   - Claude Code refusing changes in plan mode.
+
+   The device's default is the mode its message box remembers. Learn note "How does plan mode work?".
+
+   Checked with the tests, and in the Browser pane against a throwaway service with a scripted chat
+   created in plan mode, at 1280 px and 375 px, in English and Turkish:
+   - the agent's write was refused;
+   - Change quoted the plan in the message box;
+   - Approve in Write sent the app's words;
+   - the agent built and the box switched to Write;
+   - the review and the report followed.
+
+   The phone check moved Approve and Change into one group.
 4. The test Vidar and look-only connections (ADR 0042 §3):
    - `VIDAR_DATA_DIR`/`VIDAR_PORT` for a second service;
    - the seed;
