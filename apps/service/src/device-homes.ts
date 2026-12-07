@@ -1,8 +1,8 @@
 /**
  * Device homes (ADR 0035): every ESP device has a folder of its own under a root (`Documents/Vidar/Devices`
  * by default) that holds what Vidar and the device's bot know and did on it. The service writes who the board
- * is (`README.md`), every board event (`events/<day>.jsonl`), a journal of every wake and tool call
- * (`journal/<day>.md`) and a report and sheet per protocol card (`protocols/`); the bot keeps its working
+ * is (`README.md`), every board event (`events/<day>.jsonl`), every key labeling run once
+ * (`labels/labels.jsonl`), a journal of every wake and tool call (`journal/<day>.md`) and a report and sheet per protocol card (`protocols/`); the bot keeps its working
  * memory (`MEMORY.md`) and notebook (`NOTES.md`) and writes reports. The files are the memory: a bot whose
  * chat was summarised or cleared still finds where it stopped. Each home carries `.vidar/device.json` with
  * the device's id, so a home is found by id whatever its folder is called; nothing about homes is in SQLite.
@@ -65,7 +65,16 @@ const TEXT_EXTENSIONS = new Set([
   "",
 ]);
 /** Folders every home has. */
-export const HOME_FOLDERS = ["journal", "events", "protocols", "reports", "camera", "serial", "firmware"];
+export const HOME_FOLDERS = [
+  "journal",
+  "events",
+  "labels",
+  "protocols",
+  "reports",
+  "camera",
+  "serial",
+  "firmware",
+];
 /** What one journal line keeps of a tool call's input, and of an answer. */
 const INPUT_CHARS = 200;
 const ANSWER_CHARS = 4000;
@@ -103,6 +112,9 @@ export function slugOf(text: string): string {
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
+/** One labeling run, the same however often the box sends it: its number, boot and time since boot. */
+const labelKey = (run: Record<string, unknown>) =>
+  `${String(run.n)}/${String(run.boot)}/${String(run.up_ms)}`;
 const dayOf = (at: Date) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 const timeOf = (at: Date) => `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
 const oneLine = (text: string, chars: number) => {
@@ -133,6 +145,8 @@ export class DeviceHomes {
   readonly #readmes = new Map<string, string>();
   /** The last wake's text per device, so the prompt the wake sends is not journaled twice. */
   readonly #lastWake = new Map<string, string>();
+  /** The labeling runs already in each home's `labels/labels.jsonl`, read once. */
+  readonly #labels = new Map<string, Set<string>>();
 
   constructor(options: { root: string; now?: () => Date }) {
     this.root = options.root;
@@ -226,6 +240,39 @@ export class DeviceHomes {
     if (!folder) return;
     const line = JSON.stringify({ at: event.at, name: event.name, ...event.data });
     appendFileSync(join(folder, "events", `${dayOf(new Date(event.at))}.jsonl`), `${line}\n`);
+  }
+
+  /**
+   * Appends a finished key labeling run (a `label` event, ESP 0.8.0) to `labels/labels.jsonl`, once: a box
+   * sends its offline backlog later, and may send a run again when the cloud drops before its ack.
+   */
+  label(deviceId: string, event: DeviceEvent): void {
+    const folder = this.pathOf(deviceId);
+    if (!folder || event.name !== "label") return;
+    const file = join(folder, "labels", "labels.jsonl");
+    let seen = this.#labels.get(deviceId);
+    if (!seen) {
+      seen = new Set();
+      try {
+        for (const line of readFileSync(file, "utf8").split("\n")) {
+          if (!line.trim()) continue;
+          try {
+            seen.add(labelKey(JSON.parse(line) as Record<string, unknown>));
+          } catch {
+            // A torn line: skipped.
+          }
+        }
+      } catch {
+        // No labels yet.
+      }
+      this.#labels.set(deviceId, seen);
+    }
+    const { fw: _fw, uptime_ms: _uptime, backlog: _backlog, ...run } = event.data;
+    const key = labelKey(run);
+    if (seen.has(key)) return;
+    seen.add(key);
+    mkdirSync(join(folder, "labels"), { recursive: true });
+    appendFileSync(file, `${JSON.stringify({ at: event.at, ...run })}\n`);
   }
 
   /** Appends one message of the device's chat to today's journal: wakes, the owner's words, tool calls, answers. */

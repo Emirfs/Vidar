@@ -1117,6 +1117,7 @@ export function startService({
         serialHub.deviceEvent(deviceId, event);
         inHome("event", () => {
           deviceHomes.event(deviceId, event);
+          deviceHomes.label(deviceId, event);
           const row = event.name === "online" ? espDevices.get(deviceId) : undefined;
           if (row) deviceHomes.describe(row);
         });
