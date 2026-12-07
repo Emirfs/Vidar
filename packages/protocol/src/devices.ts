@@ -418,8 +418,11 @@ export const DeviceRequestMessage = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("wifi"),
-    /** list, scan; use (switch to a saved network), add (save one; the password never comes back), ap (the setup portal's password). */
-    op: z.enum(["list", "scan", "use", "add", "ap"]),
+    /**
+     * list, scan; use (switch to a saved network), add (save one; the password never comes back), forget,
+     * ap (the password of the box's own network), ap_open (also opens that network for 10 minutes; ESP 0.8.0).
+     */
+    op: z.enum(["list", "scan", "use", "add", "forget", "ap", "ap_open"]),
     ssid: z.string().min(1).max(32).optional(),
     pass: z.string().max(63).optional(),
   }),
@@ -455,6 +458,18 @@ export const DeviceRequestMessage = z.discriminatedUnion("type", [
     hi: armNumber.optional(),
     on: z.boolean().optional(),
     name: z.string().max(15).optional(),
+  }),
+  z.object({
+    type: z.literal("label"),
+    /**
+     * Key labeling (ESP 0.8.0): press {key} before the remote's key is pressed, value {value} for what the AC's
+     * screen shows, cancel; state reads the open run and the last one; log {after, limit} reads stored runs.
+     */
+    op: z.enum(["state", "press", "value", "cancel", "log"]),
+    key: z.string().min(1).max(16).optional(),
+    value: z.string().min(1).max(24).optional(),
+    after: z.number().int().min(0).optional(),
+    limit: z.number().int().min(1).max(5).optional(),
   }),
   z.object({ type: z.literal("cam"), op: z.literal("info") }),
   z.object({ type: z.literal("ota_status") }),

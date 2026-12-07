@@ -221,10 +221,41 @@ export const ARM_OPS = [
 ] as const;
 export type ArmOp = (typeof ARM_OPS)[number];
 
-/** Wi-Fi requests (`{"type":"wifi","op":…}`): `use` and `add` change the board, `ap` reveals its portal password. */
-export const WIFI_OPS = ["list", "scan", "use", "add", "ap"] as const;
+/**
+ * Wi-Fi requests (`{"type":"wifi","op":…}`): `use`, `add` and `forget` change the board, `ap` reveals the
+ * password of the box's own network and `ap_open` (ESP 0.8.0) also opens that network for 10 minutes.
+ */
+export const WIFI_OPS = ["list", "scan", "use", "add", "forget", "ap", "ap_open"] as const;
 export type WifiOp = (typeof WIFI_OPS)[number];
 export const WIFI_READ_OPS: readonly string[] = ["list", "scan"];
+
+/**
+ * Key labeling (ESP 0.8.0, `{"type":"label","op":…}`): someone picks the remote key they are about to press,
+ * presses it, then picks what the air conditioner's screen shows; the box keeps the bus frames around the
+ * press. `state` and `log` only read; `press`, `value` and `cancel` drive the run (nothing goes on the bus).
+ */
+export const LABEL_OPS = ["state", "press", "value", "cancel", "log"] as const;
+export type LabelOp = (typeof LABEL_OPS)[number];
+/** The screen value meaning "nothing changed on the screen". */
+export const LABEL_NONE = "none";
+const ON_OFF = ["on", "off"] as const;
+const TEMPS = Array.from({ length: 15 }, (_, i) => String(16 + i));
+/**
+ * The keys of an air conditioner's remote, any brand, with the screen values each may lead to. The same ids
+ * are on the box's own page (esp32/src/local_web.h in field-ai-box): change both together.
+ */
+export const LABEL_KEYS: readonly { key: string; values: readonly string[] }[] = [
+  { key: "power", values: ON_OFF },
+  { key: "temp_up", values: TEMPS },
+  { key: "temp_down", values: TEMPS },
+  { key: "mode", values: ["cool", "heat", "fan", "dry", "auto"] },
+  { key: "fan", values: ["low", "mid", "high", "auto"] },
+  { key: "swing", values: ["moving", "fixed"] },
+  { key: "turbo", values: ON_OFF },
+  { key: "sleep", values: ON_OFF },
+  { key: "timer", values: ON_OFF },
+  { key: "other", values: ["pressed"] },
+];
 
 /** Camera resolutions the firmware takes. */
 export const CAMERA_RESOLUTIONS = ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA"] as const;

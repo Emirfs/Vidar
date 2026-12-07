@@ -18,6 +18,9 @@ import {
   FAULTS,
   isAllowedCommand,
   isReadOnlyCommand,
+  LABEL_KEYS,
+  LABEL_NONE,
+  LABEL_OPS,
   nameKey,
   STM_WATCH_OPS,
   WIFI_OPS,
@@ -360,7 +363,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     definition: {
       name: "device_wifi",
       description:
-        "A device's Wi-Fi. op: list (saved networks, current, signal) and scan (visible networks) only read; use <ssid> switches to a saved network (the board falls back to the others if it fails), add <ssid> <pass> saves a network, ap returns its setup portal's name and password. use, add and ap need the user's approval.",
+        "A device's Wi-Fi. op: list (saved networks, current, signal) and scan (visible networks) only read; use <ssid> switches to a saved network (the board falls back to the others if it fails), add <ssid> <pass> saves a network, forget <ssid> drops a saved one, ap returns the name and password of the box's own network, ap_open (ESP 0.8.0) also opens that network for 10 minutes so someone at the box can join it and use its page. All but list and scan need the user's approval.",
       parameters: {
         type: "object",
         properties: {
@@ -384,7 +387,8 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
       if (!(WIFI_OPS as readonly string[]).includes(op))
         throw new ToolError(`op is one of ${WIFI_OPS.join(", ")}.`);
       const ssid = optionalString(args, "ssid");
-      if ((op === "use" || op === "add") && !ssid) throw new ToolError(`${op} needs an ssid.`);
+      if ((op === "use" || op === "add" || op === "forget") && !ssid)
+        throw new ToolError(`${op} needs an ssid.`);
       const message: DeviceMessage = { type: "wifi", op, ...(ssid ? { ssid } : {}) };
       if (op === "add") message.pass = optionalString(args, "pass") ?? "";
       return {
@@ -392,6 +396,58 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
         tier: WIFI_READ_OPS.includes(op) ? "read" : "exec",
         run: async () => {
           const reply = await ask(access, device, message, op === "scan" ? 20_000 : COMMAND_TIMEOUT_MS);
+          return { ok: reply.ok === true, output: JSON.stringify(reply) };
+        },
+      };
+    },
+  };
+
+  const label: HarnessTool = {
+    definition: {
+      name: "device_label",
+      description:
+        "Key labeling on a listener box (ESP 0.8.0): matches a key of the air conditioner's remote to the bus frames it causes. " +
+        "op press <key> opens a run before the key is pressed; then ask the owner (with `ask`, options as buttons) to press that key once and what the AC's screen shows; op value <value> records the answer. " +
+        "The box watches the bus for 35 s after the press and closes the run itself; it keeps, per frame family (first two bytes + length), the last clean frame before and the first different one after, with the changed bytes. " +
+        "op state reads the open run (its live hint) and the last finished one; op log <after> reads stored runs; op cancel drops the open run. Nothing is sent on the bus. " +
+        `Keys and their screen values: ${LABEL_KEYS.map((k) => `${k.key} (${k.values.join("/")})`).join("; ")}; any key may also get "${LABEL_NONE}" (no change on the screen). ` +
+        "Finished runs, the ones made on the box's own page too, land in your home's labels/labels.jsonl.",
+      parameters: {
+        type: "object",
+        properties: {
+          device: deviceParameter,
+          op: { type: "string", enum: [...LABEL_OPS] },
+          key: { type: "string", enum: LABEL_KEYS.map((k) => k.key) },
+          value: { type: "string", maxLength: 24 },
+          after: { type: "integer", minimum: 0, description: "For log: runs numbered after this one." },
+        },
+        required: ["op"],
+        additionalProperties: false,
+      },
+    },
+    tier: "read",
+    async prepare(args) {
+      const device = resolve(access, args);
+      const op = stringArg(args, "op");
+      if (!(LABEL_OPS as readonly string[]).includes(op))
+        throw new ToolError(`op is one of ${LABEL_OPS.join(", ")}.`);
+      const key = optionalString(args, "key");
+      const value = optionalString(args, "value");
+      if (op === "press" && !LABEL_KEYS.some((k) => k.key === key))
+        throw new ToolError(`press needs a key: ${LABEL_KEYS.map((k) => k.key).join(", ")}.`);
+      if (op === "value" && !value) throw new ToolError("value needs the value the screen shows.");
+      const message: DeviceMessage = { type: "label", op };
+      if (op === "press") message.key = key;
+      if (op === "value") message.value = value;
+      if (op === "log") {
+        message.after = typeof args.after === "number" ? Math.max(0, Math.floor(args.after)) : 0;
+        message.limit = 3;
+      }
+      return {
+        summary: `${named(device)} labeling: ${op}${key ? ` ${key}` : ""}${value ? ` ${value}` : ""}`,
+        tier: "read",
+        run: async () => {
+          const reply = await ask(access, device, message, op === "press" ? 20_000 : COMMAND_TIMEOUT_MS);
           return { ok: reply.ok === true, output: JSON.stringify(reply) };
         },
       };
@@ -1242,6 +1298,7 @@ export function deviceTools(access: DeviceAccess): HarnessTool[] {
     command,
     display,
     wifi,
+    label,
     watch,
     arm,
     camera,

@@ -44,7 +44,7 @@ test("folder names come from labels, Turkish letters included", () => {
 test("a home is made with its folders, README and memory, and found again by id", () => {
   const home = homes.ensure(box);
   expect(home).toBe(join(root, "test-device-rf"));
-  for (const sub of ["journal", "events", "protocols", "reports", "camera", "serial", "firmware"])
+  for (const sub of ["journal", "events", "labels", "protocols", "reports", "camera", "serial", "firmware"])
     expect(existsSync(join(home, sub))).toBe(true);
   expect(readFileSync(join(home, "README.md"), "utf8")).toContain("`fa-12345678`");
   expect(readFileSync(join(home, "README.md"), "utf8")).toContain("| Firmware | 0.6.5 |");
@@ -80,6 +80,25 @@ test("events go to the day's JSON lines file", () => {
     .split("\n");
   expect(lines.map((line) => JSON.parse(line).name)).toEqual(["heartbeat", "online"]);
   expect(JSON.parse(lines[0] as string).rssi).toBe(-66);
+});
+
+test("a labeling run lands in labels/labels.jsonl once, however often the box sends it", () => {
+  const home = homes.ensure(box);
+  const run = { n: 3, key: "temp_up", value: "24", status: "done", boot: 7, up_ms: 51_000, fams: [] };
+  const at = "2026-12-07T10:00:00.000Z";
+  homes.label(box.id, { name: "label", at, data: { ...run, fw: "0.8.0", uptime_ms: 90_000, backlog: 2 } });
+  homes.label(box.id, { name: "label", at, data: { ...run, fw: "0.8.0", uptime_ms: 95_000, backlog: 0 } });
+  homes.label(box.id, { name: "heartbeat", at, data: { rssi: -60 } });
+  // A fresh index reads what is there already and still writes each run once.
+  const again = new DeviceHomes({ root });
+  again.ensure(box);
+  again.label(box.id, { name: "label", at, data: run });
+  again.label(box.id, { name: "label", at, data: { ...run, n: 4, up_ms: 80_000 } });
+  const lines = readFileSync(join(home, "labels", "labels.jsonl"), "utf8")
+    .trim()
+    .split("\n");
+  expect(lines.map((line) => JSON.parse(line).n)).toEqual([3, 4]);
+  expect(JSON.parse(lines[0] ?? "{}")).toEqual({ at, ...run });
 });
 
 test("the journal keeps wakes, tool calls, failures and answers, not the wake's prompt twice", () => {

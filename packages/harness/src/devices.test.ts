@@ -84,6 +84,25 @@ test("Wi-Fi lists run freely; switching, adding and the portal password ask firs
   await expect(wifi.prepare({ device: "test", op: "use" }, context)).rejects.toThrow("needs an ssid");
 });
 
+test("labeling runs freely: a press names a known key, a value the screen, a log asks from a number", async () => {
+  sent.length = 0;
+  const label = tool("device_label");
+  const press = await label.prepare({ device: "test", op: "press", key: "temp_up" }, context);
+  expect(press.tier).toBe("read");
+  await press.run();
+  await (await label.prepare({ device: "test", op: "value", value: "24" }, context)).run();
+  await (await label.prepare({ device: "test", op: "log", after: 2 }, context)).run();
+  expect(sent.map((s) => s.message)).toEqual([
+    { type: "label", op: "press", key: "temp_up" },
+    { type: "label", op: "value", value: "24" },
+    { type: "label", op: "log", after: 2, limit: 3 },
+  ]);
+  await expect(label.prepare({ device: "test", op: "press", key: "dance" }, context)).rejects.toThrow(
+    "needs a key",
+  );
+  await expect(label.prepare({ device: "test", op: "value" }, context)).rejects.toThrow("needs the value");
+});
+
 test("the arm's status reads freely, any motion asks first", async () => {
   sent.length = 0;
   const arm = tool("device_arm");

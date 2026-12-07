@@ -25,6 +25,7 @@ import type {
 import { useEffect, useState } from "react";
 import { DeviceAgentPanel } from "./DeviceAgentPanel.tsx";
 import { DeviceIdentityForm } from "./DeviceIdentity.tsx";
+import { DeviceLabeling } from "./DeviceLabeling.tsx";
 import { locale, msg, t } from "./i18n.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
@@ -57,7 +58,17 @@ const IDF_RESET: Record<number, string> = {
 };
 const RESOLUTIONS = ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA"] as const;
 
-type Tab = "agent" | "overview" | "history" | "commands" | "display" | "wifi" | "camera" | "arm" | "firmware";
+type Tab =
+  | "agent"
+  | "overview"
+  | "history"
+  | "label"
+  | "commands"
+  | "display"
+  | "wifi"
+  | "camera"
+  | "arm"
+  | "firmware";
 
 function ErrorLine({ error }: { error: string | undefined }) {
   return error ? (
@@ -407,6 +418,14 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
         >
           {t("Setup portal password")}
         </button>
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          disabled={wifi.busy}
+          onClick={() => void wifi.trigger({ type: "wifi", op: "ap_open" })}
+        >
+          {t("Open the box's network")}
+        </button>
         <ErrorLine error={wifi.error} />
       </div>
       {reply && (
@@ -444,6 +463,17 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
                 onClick={() => void wifi.trigger({ type: "wifi", op: "use", ssid })}
               >
                 {ssid === reply?.current ? t("In use") : t("Use this one")}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={wifi.busy}
+                onClick={() => {
+                  if (window.confirm(t("Forget {ssid} on the box?", { ssid })))
+                    void wifi.trigger({ type: "wifi", op: "forget", ssid });
+                }}
+              >
+                {t("Forget")}
               </button>
             </li>
           ))}
@@ -1128,6 +1158,7 @@ export function DeviceDetail({ device }: { device: DeviceSummary }) {
     ],
     ["overview", t("Overview")],
     ["history", t("History")],
+    ...(board === "arm" ? [] : ([["label", t("Labeling")]] as [Tab, string][])),
     ["commands", t("Commands")],
     ...(board === "arm" ? [] : ([["display", t("Display")]] as [Tab, string][])),
     ["wifi", t("Wi-Fi")],
@@ -1166,6 +1197,7 @@ export function DeviceDetail({ device }: { device: DeviceSummary }) {
         </>
       )}
       {current === "history" && <BoxHistory deviceId={device.id} />}
+      {current === "label" && <DeviceLabeling device={device} />}
       {current === "commands" && <CommandBox device={device} />}
       {current === "display" && <DisplayForm device={device} />}
       {current === "wifi" && <WifiPanel device={device} />}

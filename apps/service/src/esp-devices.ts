@@ -285,6 +285,8 @@ function requestTimeout(message: DeviceRequestMessage): number {
   if (message.type === "arm" && message.op === "scan") return 30_000;
   if (message.type === "wifi" && message.op === "scan") return 20_000;
   if (message.type === "stm_watch" && message.op === "restore") return 120_000;
+  // A press reads up to 16 pages of the STM's frame ring before it answers.
+  if (message.type === "label" && message.op === "press") return 20_000;
   return COMMAND_TIMEOUT_MS;
 }
 
