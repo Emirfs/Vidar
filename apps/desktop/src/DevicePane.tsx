@@ -27,6 +27,7 @@ import { DeviceCameras } from "./DeviceCameras.tsx";
 import { DeviceOverview } from "./DeviceDetail.tsx";
 import { FaultChip, FaultList, StmTile } from "./DeviceFaults.tsx";
 import { DeviceAvatar, identityStyle, useDeviceHue } from "./DeviceIdentity.tsx";
+import { DeviceLabeling } from "./DeviceLabeling.tsx";
 import { UsbPortPicker } from "./DeviceUsb.tsx";
 import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, t } from "./i18n.tsx";
@@ -55,7 +56,7 @@ const CHART_MS = 6 * 60 * 60_000;
 const WIRE_SHOWN = 800;
 
 type WireSource = "all" | "mqtt" | "usb";
-type SideTab = "chat" | "wire" | "agent" | "status" | "memory" | "files" | "protocols" | "cameras";
+type SideTab = "chat" | "wire" | "label" | "agent" | "status" | "memory" | "files" | "protocols" | "cameras";
 
 interface WireItem {
   key: string;
@@ -927,6 +928,7 @@ function Side({
   const tabs: [SideTab, string][] = [
     ["chat", t("Chat")],
     ...(wireTab ? ([["wire", t("Wire")]] as [SideTab, string][]) : []),
+    ...(device.info?.board === "arm" ? [] : ([["label", t("Labeling")]] as [SideTab, string][])),
     ["agent", t("Steps")],
     ["status", device.info?.status?.stmError || faults > 0 ? `${t("Status")} ●` : t("Status")],
     ["memory", t("Memory")],
@@ -969,6 +971,7 @@ function Side({
               <DecisionLog items={items} />
             </>
           )}
+          {shown === "label" && <DeviceLabeling device={device} />}
           {shown === "status" && <DeviceStatus device={device} items={items} />}
           {shown === "memory" && device.home && <Memory device={device} stamp={stamp} />}
           {shown === "memory" && !device.home && <DeviceNotebook device={device} />}
