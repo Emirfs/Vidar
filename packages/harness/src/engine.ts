@@ -363,6 +363,15 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
     });
   /** A tool the next model call of the main agent must call: `todo` for a forced first plan. */
   let forceTool: string | undefined;
+  /**
+   * The provider refused a forced tool choice. Some models never take one, thinking or not (Claude Opus
+   * 5.5 answers 400 "tool_choice … not supported for this model"), so later turns of this session do not
+   * force either; the plan rule still reaches the model in the message.
+   */
+  let toolChoiceRefused = false;
+  /** The call carried a forced tool choice and its error names it: worth one more try without it. */
+  const refusedToolChoice = (context: Context, error: string): boolean =>
+    context.toolChoice !== undefined && /tool_choice/i.test(error);
   /** Aborted when a steer arrives, so a command that would never end gives way to it (`ToolContext.steered`). */
   let steer = new AbortController();
   /** Controls of the turn being worked on; without any, every change asks and thinking is the default. */
@@ -653,6 +662,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
    * One model call with `context`; undefined when it failed (reported) or the session stops. `live`
    * marks the main agent's answer, whose text streams to the sink.
    */
+  /** The same call once more without its forced tool choice, which the provider refused. */
+  const callUnforced = (
+    agent: Agent,
+    context: Context,
+    live: boolean,
+  ): Promise<AssistantMessage | undefined> => {
+    toolChoiceRefused = true;
+    const { toolChoice: _refused, ...unforced } = context;
+    return callModel(agent, unforced, live);
+  };
   const callModel = async (
     agent: Agent,
     context: Context,
@@ -692,6 +711,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       // The abort wins even if the provider ignores the signal, so stop() never waits on the network.
       message = await Promise.race([call.result(), aborted]);
     } catch (error) {
+      if (!signal.aborted && refusedToolChoice(context, errorMessage(error)))
+        return callUnforced(agent, context, live);
       if (!signal.aborted) report(agent, `The model call failed: ${errorMessage(error)}`);
       return undefined;
     } finally {
@@ -744,6 +765,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       });
     }
     if (message.stopReason === "error") {
+      if (refusedToolChoice(context, message.errorMessage ?? "")) return callUnforced(agent, context, live);
       report(agent, message.errorMessage ?? "The model call failed.");
       return undefined;
     }
@@ -1557,7 +1579,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         planGuard.resetCycle();
         const firstMessage = !main.messages.some((message) => message.role === "user");
         const firstPlan = consulting ? undefined : planGuard.firstPlan(text, firstMessage, todo.items());
-        if (firstPlan !== undefined) forceTool = "todo";
+        if (firstPlan !== undefined && !toolChoiceRefused) forceTool = "todo";
         const content = withNotices(firstPlan === undefined ? text : `${text}\n\n${firstPlan}`);
         // A turn stopped mid-tools (or a replayed history) may leave calls without results.
         main.messages = closeOpenToolCalls(main.messages);
