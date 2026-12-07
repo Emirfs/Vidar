@@ -221,6 +221,9 @@ const CLOSE_REVOKED = 4003;
  * service. Programs send no Origin and are let in, as before. A Set, not an object: the Origin header is
  * untrusted and must never match an inherited property name.
  */
+/** The message an approved plan sends when the app gave no words of its own (ADR 0041 §3). */
+const PLAN_APPROVED = "The plan is approved. Go ahead with it, step by step, and prove each step.";
+
 const LOCAL_ORIGINS = new Set([
   "tauri://localhost",
   "http://tauri.localhost",
@@ -2323,6 +2326,13 @@ export function startService({
         runs.send(request.runId, request.text, request.mode);
         return undefined;
       }
+      case "run_plan_approve": {
+        const run = db.getRun(request.runId);
+        if (!run) throw new RequestError("This conversation no longer exists.");
+        await runControls.update(run, { approvals: request.approvals });
+        runs.send(request.runId, request.text ?? PLAN_APPROVED);
+        return undefined;
+      }
       case "run_unqueue":
         runs.unqueue(request.runId, request.queuedId);
         return undefined;
@@ -2443,6 +2453,15 @@ export function startService({
         // A model picked in a bot's chat becomes the bot's: its wakes must not switch the chat back.
         bots.followChatModel(request.chatId, request.model, request.accountId);
         await chats.send({ ...request, text });
+        return undefined;
+      }
+      case "chat_plan_approve": {
+        if (!db.getChat(request.chatId)) throw new RequestError("This chat no longer exists.");
+        await chats.send({
+          chatId: request.chatId,
+          text: request.text ?? PLAN_APPROVED,
+          controls: { approvals: request.approvals },
+        });
         return undefined;
       }
       case "chat_unqueue":

@@ -833,6 +833,7 @@ function Conversation({ chat, showPlan = true }: { chat: ChatSummary; showPlan?:
             />
             <Composer
               key={chat.id}
+              conversation={`chat:${chat.id}`}
               initialModel={chat.model}
               initialAccountId={chat.accountId ?? ""}
               {...(bot

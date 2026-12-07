@@ -28,7 +28,7 @@ import {
 } from "./boards.ts";
 import { Bot, BotDraft, BotView, GoalCriteria, GoalTemplate } from "./bots.ts";
 import { AgentGraph, AgentStreamMessage } from "./canvas.ts";
-import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
+import { BuildMode, ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
 import {
   GatesSet,
   GatesView,
@@ -229,7 +229,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 81;
+export const PROTOCOL_VERSION = 82;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -545,6 +545,22 @@ export const ChatClear = request("chat_clear", { chatId: z.string() });
 export const ChatPlanSet = request("chat_plan_set", {
   chatId: z.string(),
   items: z.array(TodoItem.extend({ text: z.string().trim().min(1).max(500) })).max(100),
+});
+/**
+ * The owner approves the plan a plan-mode turn proposed (ADR 0041 §3): the chat gets `text` (the app's words
+ * in the owner's language; an English line when left out) as the next message, in `approvals`, and works on
+ * the plan. Approvals are the owner's: an agent never sends this.
+ */
+export const ChatPlanApprove = request("chat_plan_approve", {
+  chatId: z.string(),
+  approvals: BuildMode,
+  text: z.string().trim().min(1).max(500).optional(),
+});
+/** `chat_plan_approve` for a run of Vidar's own agent; the run keeps `approvals` from then on. */
+export const RunPlanApprove = request("run_plan_approve", {
+  runId: z.string(),
+  approvals: BuildMode,
+  text: z.string().trim().min(1).max(500).optional(),
 });
 /** `chat_compact` for a run of Vidar's own agent on this computer; a released agent wakes at rest first. */
 export const RunCompact = request("run_compact", { runId: z.string() });
@@ -1013,6 +1029,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("test_hosts", {}),
   RunStart,
   RunSend,
+  RunPlanApprove,
   RunUnqueue,
   RunAnswer,
   RunStop,
@@ -1048,6 +1065,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatCompact,
   ChatClear,
   ChatPlanSet,
+  ChatPlanApprove,
   RunCompact,
   RunClear,
   BotCreate,

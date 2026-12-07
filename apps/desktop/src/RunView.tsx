@@ -1,4 +1,5 @@
 import {
+  type BuildMode,
   type ChatSummary,
   classifyFailure,
   FAILURE_FIX,
@@ -21,7 +22,7 @@ import {
   useShownArtifact,
 } from "./Artifacts.tsx";
 import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
-import { Composer } from "./Composer.tsx";
+import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, plural, t } from "./i18n.tsx";
 import { ChevronIcon, CodeIcon, DocIcon, EditIcon, SearchIcon, TerminalIcon } from "./icons.tsx";
@@ -857,6 +858,8 @@ export interface EventIndex {
   artifacts: Map<string, ArtifactEvent[]>;
   /** Questions the agent asked at once, by set id, in order: the first one's card shows them all. */
   questionSets: ReadonlyMap<string, readonly Of<"question">[]>;
+  /** The latest plan a plan-mode turn proposed, while the agent has not started on anything since. */
+  openProposal?: Of<"plan_proposed">;
 }
 
 export function indexEvents(events: Iterable<RunEvent>): EventIndex {
@@ -871,7 +874,12 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
   let asked: string[] = [];
   const artifacts = new Map<string, ArtifactEvent[]>();
   const questionSets = new Map<string, Of<"question">[]>();
+  let openProposal: Of<"plan_proposed"> | undefined;
   for (const event of events) {
+    // A proposal is open until the agent works again: approved, changed or answered in another way.
+    if (event.kind === "plan_proposed") openProposal = event;
+    else if (event.kind === "tool_call" || event.kind === "todo" || event.kind === "plan_report")
+      openProposal = undefined;
     if (event.kind === "artifact")
       artifacts.set(event.artifactId, [...(artifacts.get(event.artifactId) ?? []), event]);
     if (event.kind === "helper_batch") {
@@ -913,6 +921,7 @@ export function indexEvents(events: Iterable<RunEvent>): EventIndex {
     passed,
     artifacts,
     questionSets,
+    ...(openProposal ? { openProposal } : {}),
   };
 }
 
@@ -947,7 +956,119 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   plan_reminder: true,
   review: true,
   plan_report: true,
+  plan_proposed: true,
 };
+
+/** What an approved plan runs in: the modes that build, YOLO first as the app's default. */
+const BUILD_MODES: { id: BuildMode; label: string }[] = [
+  { id: "yolo", label: "YOLO" },
+  { id: "write", label: msg("Write") },
+  { id: "always-ask", label: msg("Always ask") },
+];
+
+/**
+ * A plan a plan-mode turn proposed (ADR 0041 §3): nothing changed yet. While it is the open proposal and the
+ * agent rests, Approve sends it on in the mode picked here (the conversation's message box follows), and
+ * Change puts the plan in the message box to say what should change.
+ */
+function PlanProposal({ host, event, open }: { host: CardHost; event: Of<"plan_proposed">; open: boolean }) {
+  const { request } = useStore();
+  const remembered = rememberedApprovals();
+  const [mode, setMode] = useState<BuildMode>(remembered === "plan" ? "yolo" : remembered);
+  const conversation = host.kind === "chat" ? `chat:${host.chat.id}` : `run:${host.run.id}`;
+  const approve = useAction(
+    () =>
+      request(
+        host.kind === "chat"
+          ? {
+              type: "chat_plan_approve",
+              chatId: host.chat.id,
+              approvals: mode,
+              text: t("Plan approved. Go ahead."),
+            }
+          : {
+              type: "run_plan_approve",
+              runId: host.run.id,
+              approvals: mode,
+              text: t("Plan approved. Go ahead."),
+            },
+      ),
+    () => composerFor(conversation)?.approvals(mode),
+  );
+  const change = () => {
+    const quoted = event.items.map((item, index) => `> ${index + 1}. ${item.text}`).join("\n");
+    composerFor(conversation)?.insert(`${t("Change the plan:")}\n${quoted}\n\n`, false);
+  };
+  const live = open && atRest(host);
+  return (
+    <section className="plan-report plan-proposal" aria-label={t("Proposed plan")}>
+      <div className="plan-report-head">
+        <strong>{t("Proposed plan")}</strong>
+        <span className="muted">
+          {plural(event.items.length, "{count} step", "{count} steps")} · {t("nothing changed yet")}
+        </span>
+      </div>
+      <PlanSteps items={event.items} />
+      {live && (
+        <div className="plan-proposal-actions">
+          <label className="plan-proposal-mode">
+            <span className="muted">{t("Then build in")}</span>
+            <select
+              value={mode}
+              disabled={approve.busy}
+              onChange={(e) => setMode(e.target.value as BuildMode)}
+            >
+              {BUILD_MODES.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.id === "yolo" ? option.label : t(option.label)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {/* The two answers stay side by side when a phone wraps the row. */}
+          <span className="plan-proposal-buttons">
+            <button
+              type="button"
+              className="button button-small"
+              disabled={approve.busy}
+              onClick={() => void approve.trigger()}
+            >
+              {t("Approve")}
+            </button>
+            <button type="button" className="button button-secondary button-small" onClick={change}>
+              {t("Change")}
+            </button>
+          </span>
+          {approve.error && (
+            <span className="inline-error" role="alert">
+              {approve.error}
+            </span>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** A plan's steps with their marks and what each carries, as the report and a proposal show them. */
+function PlanSteps({ items }: { items: readonly TodoItem[] }) {
+  return (
+    <ol className="plan-report-list">
+      {items.map((item, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a plan step is identified by its position.
+        <li key={index} className="plan-item" data-status={item.status}>
+          <span className="plan-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
+            {PLAN_MARK[item.status]}
+          </span>
+          <span className="plan-step">
+            <span className="plan-text">{item.text}</span>
+            <PlanMeta item={item} />
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 const GAP_LABEL: Record<Of<"review">["gaps"][number]["kind"], string> = {
   missing: msg("Missing"),
@@ -1008,20 +1129,7 @@ function PlanReport({ items }: { items: readonly TodoItem[] }) {
           {open > 0 && ` · ${plural(open, "{count} still open", "{count} still open")}`}
         </span>
       </div>
-      <ol className="plan-report-list">
-        {items.map((item, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: a plan step is identified by its position.
-          <li key={index} className="plan-item" data-status={item.status}>
-            <span className="plan-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
-              {PLAN_MARK[item.status]}
-            </span>
-            <span className="plan-step">
-              <span className="plan-text">{item.text}</span>
-              <PlanMeta item={item} />
-            </span>
-          </li>
-        ))}
-      </ol>
+      <PlanSteps items={items} />
     </section>
   );
 }
@@ -1102,6 +1210,8 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
       return <ReviewCard review={event} />;
     case "plan_report":
       return <PlanReport items={event.items} />;
+    case "plan_proposed":
+      return <PlanProposal host={host} event={event} open={index.openProposal === event} />;
     case "agent_message":
       return (
         <div className="thread-agent-message" data-direction={event.direction}>
@@ -1655,6 +1765,7 @@ export function RunView({
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
                 <Composer
                   key={run.id}
+                  conversation={`run:${run.id}`}
                   // Vidar's own agent can go on with any provider's model from the next message.
                   withModel={controlled}
                   initialModel={controlled ? (run.modelRef ?? runModel?.ref ?? "") : ""}

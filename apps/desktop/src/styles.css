@@ -3639,6 +3639,34 @@ h1 {
   list-style: none;
 }
 
+.plan-proposal {
+  border-color: color-mix(in srgb, var(--signal) 45%, var(--border));
+}
+
+.plan-proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.plan-proposal-mode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+}
+
+.plan-proposal-mode > span {
+  white-space: nowrap;
+}
+
+.plan-proposal-buttons {
+  display: flex;
+  gap: 8px;
+}
+
 .thread-review {
   flex-wrap: wrap;
 }

@@ -70,7 +70,7 @@ const NEVER: ReadonlyMap<string, string> = new Map([
         "Who and what may reach this computer (pairing, remote access, the team, joined computers, commands the app runs by itself) is the user's to change in the app.",
       ] as const,
   ),
-  ...["chat_answer", "run_answer", "notice_decide"].map(
+  ...["chat_answer", "run_answer", "notice_decide", "chat_plan_approve", "run_plan_approve"].map(
     (type) => [type, "Approvals and decisions are the user's: an agent never answers one for them."] as const,
   ),
   [

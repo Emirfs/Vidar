@@ -60,11 +60,12 @@ export type ToolTier = "read" | "write" | "exec";
 
 /**
  * omp's approval modes: always-ask runs only reads unasked, write adds file changes, yolo runs everything
- * but the calls that say `PreparedCall.alwaysAsk`, which the loop asks about in every mode.
+ * but the calls that say `PreparedCall.alwaysAsk`, which the loop asks about in every mode. Plan mode refuses
+ * changes before this is asked (`engine.ts`); where it does not apply (a bot), it asks like always-ask.
  */
 export function needsApproval(tier: ToolTier, mode: ApprovalMode): boolean {
   if (tier === "read" || mode === "yolo") return false;
-  return mode === "always-ask" || tier === "exec";
+  return mode === "always-ask" || mode === "plan" || tier === "exec";
 }
 
 /** A tool call that passed every check that changes nothing; `run` does the work. */

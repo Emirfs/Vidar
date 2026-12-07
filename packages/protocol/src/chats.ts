@@ -18,9 +18,16 @@ export type ChatStatus = z.infer<typeof ChatStatus>;
 export const ThinkingEffort = z.enum(["low", "medium", "high"]);
 export type ThinkingEffort = z.infer<typeof ThinkingEffort>;
 
-/** omp's `tools.approvalMode` values, with the same meaning (see `needsApproval` in the harness). */
-export const ApprovalMode = z.enum(["always-ask", "write", "yolo"]);
+/**
+ * omp's `tools.approvalMode` values, with the same meaning (see `needsApproval` in the harness), and `plan`
+ * (ADR 0041 §3): the agent only reads, plans and asks, and nothing changes until the owner approves its plan.
+ */
+export const ApprovalMode = z.enum(["plan", "always-ask", "write", "yolo"]);
 export type ApprovalMode = z.infer<typeof ApprovalMode>;
+
+/** The modes a plan can be approved into: any but plan itself. */
+export const BuildMode = z.enum(["always-ask", "write", "yolo"]);
+export type BuildMode = z.infer<typeof BuildMode>;
 
 /** Applies to one submitted turn, never to gateway, voice or scheduled follow-ups. */
 export const ChatControls = z.object({

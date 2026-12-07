@@ -465,4 +465,14 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "{count} gap, now open in the plan": "{count} eksik, planda açık adım oldu",
   "{count} gaps, now open in the plan": "{count} eksik, planda açık adım oldu",
   "{count} still open": "{count} hâlâ açık",
+  // Plan mode (ADR 0041 §3).
+  "Plan first": "Önce plan",
+  "Reads and plans; nothing changes until you approve the plan":
+    "Okur ve plan yapar; siz planı onaylayana kadar hiçbir şey değişmez",
+  "Plan approved. Go ahead.": "Plan onaylandı. Devam et.",
+  "Change the plan:": "Planı şöyle değiştir:",
+  "Proposed plan": "Önerilen plan",
+  "nothing changed yet": "henüz hiçbir şey değişmedi",
+  "Then build in": "Sonra şu modda yap",
+  "{count} step": "{count} adım",
 };

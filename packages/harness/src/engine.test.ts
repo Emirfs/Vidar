@@ -7,7 +7,7 @@ import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMe
 import { scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
 import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
-import { createVidarEngine, SKIPPED_BY_STEER } from "./engine.ts";
+import { createVidarEngine, PLAN_MODE_REFUSAL, SKIPPED_BY_STEER } from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
 import { DEFAULT_GATES, type GateSettings, NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
@@ -284,6 +284,47 @@ describe("Vidar engine", () => {
       ],
     });
     expect(requests).toHaveLength(7);
+  });
+
+  test("plan mode: reads run, a change is refused unasked, the open plan is proposed; approved, it builds", async () => {
+    await setup();
+    const { llm, requests } = fakeLlm([
+      scriptedAnswer(toolCallBlock("read", { path: "note.txt" }, { id: "r1" })),
+      scriptedAnswer(toolCallBlock("write", { path: "note.txt", content: "x\n" }, { id: "w1" })),
+      scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Change beta", check: "read it back" }] })),
+      scriptedAnswer("Plan: change beta. Approve it to go on."),
+      // Approved in YOLO: the same plan, now built.
+      scriptedAnswer(
+        toolCallBlock("write", { path: "note.txt", content: "alpha\nBETA\ngamma\n" }, { id: "w2" }),
+      ),
+      scriptedAnswer(toolCallBlock("todo", { mark: [{ item: 1, status: "done", proof: "wrote BETA" }] })),
+      scriptedAnswer("Done."),
+      scriptedAnswer('{"gaps": []}'),
+    ]);
+    const rec = recorder();
+    const handle = createVidarEngine(llm, () => ({
+      gates: () => DEFAULT_GATES,
+      controls: { approvals: "plan" },
+    })).start({ runId: "run-1", cwd: project, prompt: "Change beta", model: "faux/faux-1" }, rec.sink);
+    handles.push(handle);
+    await rec.next(isStatus("idle"));
+    expect(rec.events.filter(isKind("approval"))).toEqual([]);
+    const refused = lastToolResult(requests[2]?.context.messages ?? []);
+    expect(resultText(refused)).toBe(PLAN_MODE_REFUSAL);
+    expect(await readFile(join(project, "note.txt"), "utf8")).toBe("alpha\nbeta\ngamma\n");
+    // No plan reminder and no review for a plan left open on purpose: it is proposed instead.
+    expect(rec.events.filter(isKind("plan_reminder"))).toEqual([]);
+    expect(rec.events.filter(isKind("review"))).toEqual([]);
+    expect(rec.events.findLast(isKind("plan_proposed"))).toEqual({
+      kind: "plan_proposed",
+      items: [{ text: "Change beta", status: "pending", check: "read it back" }],
+    });
+    expect(requests[0]?.context.systemPrompt).toContain("The user chose plan mode");
+    const from = rec.events.length;
+    handle.send?.("Plan approved. Go ahead.", { approvals: "yolo" });
+    await rec.next(isKind("plan_report"), from);
+    expect(await readFile(join(project, "note.txt"), "utf8")).toBe("alpha\nBETA\ngamma\n");
+    expect(requests[4]?.context.systemPrompt).not.toContain("The user chose plan mode");
   });
 
   test("a review that cannot run lets the turn end and says why", async () => {

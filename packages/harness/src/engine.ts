@@ -127,6 +127,10 @@ const FILE_CHANGE_TOOLS: Record<string, true> = { edit: true, write: true, delet
  * Read-tier tools that still run one at a time: they ask the user (ask), change the session's state
  * (todo, notes, rewind, cd), start helpers (task) or may turn into a write when prepared (memory).
  */
+/** What a change in plan mode gets back instead of running (ADR 0041 §3). */
+export const PLAN_MODE_REFUSAL =
+  "Plan mode: nothing changes until the user approves your plan. Read and search, write the plan with the todo tool (surfaces and a check for each step), ask what is open, and end your turn.";
+
 /** Completion reviews per owner message at most (ADR 0041 §5), so a review cannot keep a turn going. */
 const REVIEWS_PER_MESSAGE = 2;
 const SEQUENTIAL_READS: Record<string, true> = {
@@ -372,6 +376,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       consult: session.mode === "consult",
       bot: session.bot !== undefined,
     });
+  /** Plan mode (ADR 0041 §3): this turn only reads, plans and asks. A bot works its job and never plans so. */
+  const planning = (): boolean =>
+    controls?.approvals === "plan" && session.bot === undefined && session.mode !== "consult";
   /** The gates this session passes now (ADR 0041): none for a consultation. */
   const gates = (): GateSettings =>
     session.mode === "consult" ? NO_GATES : (session.gates?.() ?? DEFAULT_GATES);
@@ -563,6 +570,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       const prepared = await tool.prepare(args, agent.name === undefined ? mainToolContext : toolContext);
       const tier = prepared.tier ?? tool.tier;
       const name = tool.definition.name;
+      if (planning() && tier !== "read") return { ok: false, output: PLAN_MODE_REFUSAL };
       if (Object.hasOwn(FILE_CHANGE_TOOLS, name)) {
         // Read first (ADR 0041 §2): a move needs a read near what it moves, not near where it lands.
         if (gates().readFirst) {
@@ -1115,14 +1123,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         // A message the user sent while the model answered goes on in the same turn.
         if (steerable && deliverSteering(agent)) continue;
         // Steps of the plan still open: the turn goes on with a reminder (omp's stop-time todo reminder).
-        const reminder = steerable && !halted() ? planGuard.stop(todo.items(), text) : undefined;
+        // A plan-mode turn ends with its plan open on purpose: the owner approves it first.
+        const reminder =
+          steerable && !halted() && !planning() ? planGuard.stop(todo.items(), text) : undefined;
         if (reminder !== undefined) {
           emit({ kind: "plan_reminder", open: reminder.open, attempt: reminder.attempt, max: reminder.max });
           keep(agent, { role: "user", content: reminder.text, timestamp: Date.now() });
           continue;
         }
         // The plan is closed: the completion review compares it with what the owner asked (ADR 0041 §5).
-        const gaps = steerable && !halted() ? await completionReview(text) : undefined;
+        const gaps = steerable && !halted() && !planning() ? await completionReview(text) : undefined;
         if (gaps !== undefined) {
           keep(agent, { role: "user", content: gaps, timestamp: Date.now() });
           continue;
@@ -1682,7 +1692,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
       for (let next = inbox.shift(); next !== undefined && !halted(); next = inbox.shift()) {
         turn++;
         controls = next.controls ?? session.controls;
-        startTurn({ ...context, autonomous: controls?.approvals === "yolo" }, controls?.profile);
+        startTurn(
+          { ...context, autonomous: controls?.approvals === "yolo", planning: planning() },
+          controls?.profile,
+        );
         const { text } = next;
         const name = consulting ? undefined : /^\/([a-z\d][\w-]*)(?:\s|$)/i.exec(text)?.[1];
         if (name && manualSkills.some((skill) => skill.name === name)) {
@@ -1703,8 +1716,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         try {
           await runTurn(main);
           // The plan as this message left it, with proof or reason per step: the turn's report (ADR 0041 §4).
+          // In plan mode the plan is a proposal the owner approves (ADR 0041 §3).
           if (cycle.planned && !halted() && todo.items().length > 0)
-            emit({ kind: "plan_report", items: [...todo.items()] });
+            emit({ kind: planning() ? "plan_proposed" : "plan_report", items: [...todo.items()] });
         } finally {
           // A profile's model and a prewalk hand-off last one turn; setModel's choice is the default.
           turnModel = undefined;
