@@ -80,6 +80,21 @@ export const StatusWidgetSet = request("status_widget_set", {
 });
 
 /**
+ * Plan reminders (adapted from omp's todo reminders): Vidar's agent may not end a turn with open plan steps
+ * without being reminded, at most `max` times per message (a bot at most once); with `firstPlan` the first
+ * message of a conversation starts with a plan covering the whole request.
+ */
+export const PlanRemindersView = z.object({
+  enabled: z.boolean(),
+  max: z.number().int().min(1).max(5),
+  firstPlan: z.boolean(),
+});
+export type PlanRemindersView = z.infer<typeof PlanRemindersView>;
+
+/** Owner only. Applies from the next turn of every conversation of Vidar's agent. */
+export const PlanRemindersSet = request("plan_reminders_set", PlanRemindersView.shape);
+
+/**
  * A helper agent (`task` tool) of a run or chat. Finished helpers stay listed for a short while so the
  * list can fade them out, then disappear.
  */

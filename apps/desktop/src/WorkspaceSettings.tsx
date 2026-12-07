@@ -7,6 +7,7 @@ import { t } from "./i18n.tsx";
 import { LayoutSettings } from "./LayoutSettings.tsx";
 import { MemorySettings } from "./MemorySettings.tsx";
 import { NotifySettings } from "./NotifySettings.tsx";
+import { PlanRemindersSettings } from "./PlanRemindersSettings.tsx";
 import { ProfileSettings } from "./ProfileSettings.tsx";
 import { PushSettings } from "./PushSettings.tsx";
 import { QuickActionsSettings } from "./QuickActionsSettings.tsx";
@@ -24,7 +25,7 @@ export function WorkspaceSettings() {
           <h1>{t("Workspace")}</h1>
           <p className="title-line">
             {t(
-              "Saved prompts, saved layouts, agent profiles, the agent's memory, notifications and the status bar.",
+              "Saved prompts, saved layouts, agent profiles, the agent's memory and plan reminders, notifications and the status bar.",
             )}
           </p>
         </div>
@@ -38,6 +39,8 @@ export function WorkspaceSettings() {
       {/* Listing profiles is for those who start chats and runs; viewers do neither. */}
       {role !== "viewer" && <ProfileSettings />}
       <MemorySettings />
+      {/* How every conversation's agent is held to its plan: the owner's to choose. */}
+      {owner && <PlanRemindersSettings />}
       {/* The status bar command runs on the service's computer, so only its owner sets it. */}
       {owner && <StatusWidgetSettings />}
     </div>

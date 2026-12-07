@@ -559,8 +559,18 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Search repositories": "Depolarda ara",
   "No repository matches.": "Eşleşen depo yok.",
   "Found on this computer": "Bu bilgisayarda bulunanlar",
-  "Saved prompts, saved layouts, agent profiles, the agent's memory, notifications and the status bar.":
-    "Kayıtlı istemler, kayıtlı düzenler, ajan profilleri, ajanın hafızası, bildirimler ve durum çubuğu.",
+  "Saved prompts, saved layouts, agent profiles, the agent's memory and plan reminders, notifications and the status bar.":
+    "Kayıtlı istemler, kayıtlı düzenler, ajan profilleri, ajanın hafızası ve plan hatırlatmaları, bildirimler ve durum çubuğu.",
+  "Plan reminders": "Plan hatırlatmaları",
+  "Send the agent back when it stops with steps of its plan still open":
+    "Ajan planında açık adım varken durursa onu işe geri gönder",
+  "At most, per message": "Mesaj başına en fazla",
+  "{count} reminder": "{count} hatırlatma",
+  "{count} reminders": "{count} hatırlatma",
+  "Start every new conversation with a plan that covers the whole request":
+    "Her yeni sohbet, isteğin tamamını kapsayan bir planla başlasın",
+  "Taken from omp. A question to you ends the turn without a reminder. Bots and device agents get at most one reminder and no forced plan, so their wakes stay cheap. Applies from the next message.":
+    "omp'den alındı. Ajan sana bir soru sorarsa tur hatırlatma olmadan biter. Botlar ve cihaz ajanları en fazla bir hatırlatma alır ve plan zorunlu değildir, böylece uyanışları ucuz kalır. Bir sonraki mesajdan itibaren geçerlidir.",
   "This file is not JSON.": "Bu dosya JSON değil.",
   "This file holds no Vidar layout.": "Bu dosyada Vidar düzeni yok.",
   "Imported layout": "İçe aktarılan düzen",

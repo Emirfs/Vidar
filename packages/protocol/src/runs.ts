@@ -210,6 +210,16 @@ export const RunEvent = z.discriminatedUnion("kind", [
   /** The agent's whole plan after it changed. The latest one is the current plan. */
   z.object({ kind: z.literal("todo"), items: z.array(TodoItem) }),
   /**
+   * The agent tried to end its turn with `open` steps of its plan; the loop reminded it and the turn goes on.
+   * `attempt` of at most `max` reminders for this user message.
+   */
+  z.object({
+    kind: z.literal("plan_reminder"),
+    open: z.array(z.string()),
+    attempt: z.number().int().positive(),
+    max: z.number().int().positive(),
+  }),
+  /**
    * The run is blocked until the user answers: one of `options`, or own words when `allowText`. `set` is
    * there when the agent asked several questions at once: each is answered on its own.
    */

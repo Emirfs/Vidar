@@ -35,6 +35,13 @@ test("each request type is read, change, ask or never", () => {
   });
 });
 
+test("an agent never loosens the plan reminders that hold it to its plan", () => {
+  expect(control.kindOf({ type: "plan_reminders_set" })).toMatchObject({
+    kind: "never",
+    reason: expect.stringContaining("Plan reminders"),
+  });
+});
+
 test("an agent never ends, clears or rewinds its own conversation", () => {
   expect(control.kindOf({ type: "chat_delete", chatId: "me" }).kind).toBe("never");
   expect(control.kindOf({ type: "chat_clear", chatId: "me" }).kind).toBe("never");

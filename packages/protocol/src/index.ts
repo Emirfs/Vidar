@@ -39,6 +39,8 @@ import {
   LayoutTemplateMessage,
   LayoutTemplateSave,
   LayoutTemplateView,
+  PlanRemindersSet,
+  PlanRemindersView,
   QuickAction,
   QuickActionDelete,
   QuickActionSave,
@@ -225,7 +227,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 77;
+export const PROTOCOL_VERSION = 78;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1183,6 +1185,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   LayoutTemplateExport,
   LayoutSnapshotRestore,
   StatusWidgetSet,
+  PlanRemindersSet,
   AgentProfilesList,
   AgentProfileSave,
   AgentProfileDelete,
@@ -1506,6 +1509,8 @@ export const WorkspaceState = z.object({
   layoutSnapshots: z.array(LayoutSnapshotView),
   /** The owner's status bar command; absent for everyone else and while it is off. */
   statusWidget: StatusWidgetView.optional(),
+  /** The owner's plan reminder settings; absent for everyone else. */
+  planReminders: PlanRemindersView.optional(),
   /** What the agent remembers for the caller, newest change first. */
   memories: z.array(MemoryView),
   /** The caller's latest memory changes, newest first, with undo (ADR 0028). */

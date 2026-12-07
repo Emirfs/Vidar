@@ -16971,3 +16971,9 @@ select option {
     font-size: calc(16px * var(--text-scale));
   }
 }
+
+/* A plan reminder: the agent tried to stop with open steps and was sent back to them. */
+.log-trigger[data-trigger="plan"] {
+  background: color-mix(in srgb, #f59e0b 18%, transparent);
+  color: color-mix(in srgb, #f59e0b 70%, var(--text));
+}

@@ -348,6 +348,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   github_settings_set: "owner",
   // It runs a command on this computer every interval.
   status_widget_set: "owner",
+  // How every conversation's agent is held to its plan.
+  plan_reminders_set: "owner",
   // They write and remove files on this computer, in any folder.
   agent_profile_save: "owner",
   agent_profile_delete: "owner",

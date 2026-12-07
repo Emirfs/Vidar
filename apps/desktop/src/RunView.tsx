@@ -879,6 +879,7 @@ export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {
   thinking: true,
   wake: true,
   agent_message: true,
+  plan_reminder: true,
 };
 
 const ADVICE_LABEL: Record<Of<"advice">["level"], string> = {
@@ -938,6 +939,19 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
             {t(WAKE_LABEL[event.trigger])}
           </span>
           <span className="thread-wake-text">{event.text}</span>
+        </div>
+      );
+    case "plan_reminder":
+      // The agent tried to stop with steps of its plan open; the loop sent it back to them.
+      return (
+        <div className="thread-wake thread-plan-reminder">
+          <span className="log-trigger" data-trigger="plan">
+            {t("Plan reminder {attempt}/{max}", { attempt: event.attempt, max: event.max })}
+          </span>
+          <span className="thread-wake-text" title={event.open.join("\n")}>
+            {plural(event.open.length, "{count} step still open", "{count} steps still open")}:{" "}
+            {event.open.join(" · ")}
+          </span>
         </div>
       );
     case "agent_message":

@@ -17,6 +17,7 @@ import type { GithubAccess } from "./github.ts";
 import type { Handover } from "./handover.ts";
 import type { JiraAccess } from "./jira.ts";
 import type { MailAccess } from "./mail.ts";
+import type { PlanReminderSettings } from "./plan-reminders.ts";
 import type { ToolGroupName } from "./tool-groups.ts";
 import type { MemoryAccess } from "./turn.ts";
 import type { UiAccess } from "./ui.ts";
@@ -67,6 +68,8 @@ export interface ChatStart {
   handover?: Handover;
   /** Keeps the chat's prompt cache warm for this long after each turn (`AgentHandle.keepWarm`). */
   keepWarmMs?: number;
+  /** The user's plan reminder settings, read at each turn (`AgentStart.planReminders`). */
+  planReminders?: () => PlanReminderSettings;
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
@@ -98,6 +101,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.archive ? { archive: chat.archive } : {}),
       ...(chat.handover ? { handover: chat.handover } : {}),
       ...(chat.keepWarmMs ? { keepWarmMs: chat.keepWarmMs } : {}),
+      ...(chat.planReminders ? { planReminders: chat.planReminders } : {}),
       ...(notes === undefined ? {} : { notes }),
     },
     sink,
