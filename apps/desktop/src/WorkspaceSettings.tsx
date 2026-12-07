@@ -1,8 +1,10 @@
 /**
- * Settings › Workspace: how this workspace feels to use. Each section is its own component and panel, so
- * adding one is one line here.
+ * Two settings pages made of panels, each its own component, so adding one is one line here:
+ * Settings › Agent › Behaviour (`WorkspaceSettings`, page kind `workspace`) and Settings › Appearance
+ * (`AppearanceSettings`).
  */
 
+import { AppearancePage } from "./AppearancePage.tsx";
 import { t } from "./i18n.tsx";
 import { LayoutSettings } from "./LayoutSettings.tsx";
 import { MemorySettings } from "./MemorySettings.tsx";
@@ -14,6 +16,7 @@ import { QuickActionsSettings } from "./QuickActionsSettings.tsx";
 import { StatusWidgetSettings } from "./StatusWidgetSettings.tsx";
 import { useStore } from "./store.tsx";
 
+/** How agents work for you: plan reminders, profiles, memory and saved prompts. */
 export function WorkspaceSettings() {
   const { workspace } = useStore();
   const role = workspace?.team.me.role ?? "owner";
@@ -22,27 +25,36 @@ export function WorkspaceSettings() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>{t("Workspace")}</h1>
+          <h1>{t("Agent behaviour")}</h1>
           <p className="title-line">
-            {t(
-              "Saved prompts, saved layouts, agent profiles, the agent's memory and plan reminders, notifications and the status bar.",
-            )}
+            {t("How agents plan and remember, the profiles they start with, and the prompts you save.")}
           </p>
         </div>
       </div>
+      {/* How every conversation's agent is held to its plan: the owner's to choose. */}
+      {owner && <PlanRemindersSettings />}
+      {/* Listing profiles is for those who start chats and runs; viewers do neither. */}
+      {role !== "viewer" && <ProfileSettings />}
+      <MemorySettings />
       <QuickActionsSettings />
+    </div>
+  );
+}
+
+/** How the app looks and tells you things: appearance, layouts, the status bar and notifications. */
+export function AppearanceSettings() {
+  const { workspace } = useStore();
+  const owner = (workspace?.team.me.role ?? "owner") === "owner";
+  return (
+    <div className="canvas-inner">
+      <AppearancePage />
+      <LayoutSettings />
+      {/* The status bar command runs on the service's computer, so only its owner sets it. */}
+      {owner && <StatusWidgetSettings />}
       {/* Notifications: this device's own, kept in localStorage. */}
       <NotifySettings />
       {/* Phone notifications (Web Push): the user's phones, kept by the service. */}
       <PushSettings />
-      <LayoutSettings />
-      {/* Listing profiles is for those who start chats and runs; viewers do neither. */}
-      {role !== "viewer" && <ProfileSettings />}
-      <MemorySettings />
-      {/* How every conversation's agent is held to its plan: the owner's to choose. */}
-      {owner && <PlanRemindersSettings />}
-      {/* The status bar command runs on the service's computer, so only its owner sets it. */}
-      {owner && <StatusWidgetSettings />}
     </div>
   );
 }

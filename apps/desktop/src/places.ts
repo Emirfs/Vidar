@@ -192,9 +192,18 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
     about: msg("The people who use this Vidar with you, and what each of them may do."),
   },
   workspace: {
-    label: msg("Workspace"),
-    hint: msg("How agents and the app behave"),
-    about: msg("How agents and the app behave for you: memory, notifications, quick actions and the layout."),
+    label: msg("Agent behaviour"),
+    hint: msg("How agents plan, remember and start"),
+    about: msg(
+      "How agents work for you: plan reminders, agent profiles, what they remember, and the prompts you save as quick actions.",
+    ),
+  },
+  connections: {
+    label: msg("Connections"),
+    hint: msg("Everything Vidar connects to"),
+    about: msg(
+      "Everything Vidar can connect to, on one page: those in use first, the rest one line each with a button to add it. Every one is optional.",
+    ),
   },
   import: {
     label: msg("Import"),
@@ -205,9 +214,9 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
   },
   appearance: {
     label: msg("Appearance"),
-    hint: msg("Language, theme, text size and shortcuts"),
+    hint: msg("Language, theme, layouts and notifications"),
     about: msg(
-      "Language, theme, colours, text size and keyboard shortcuts. These follow you to every device.",
+      "Language, theme, colours, text size and keyboard shortcuts follow you to every device. Below them: saved layouts, the status bar and notifications.",
     ),
   },
 };

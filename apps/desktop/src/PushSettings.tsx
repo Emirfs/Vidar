@@ -17,7 +17,7 @@ const TOPIC_LABEL: Record<PushTopic, string> = {
 
 const SUPPORT_HINT: Record<Exclude<ReturnType<typeof pushSupport>, "ok">, string> = {
   local: msg(
-    "Turn them on from the phone: open Vidar there through remote access (Settings › Workspace on the phone).",
+    "Turn them on from the phone: open Vidar there through remote access (Settings › Appearance on the phone).",
   ),
   insecure: msg("Phone notifications need the HTTPS address (Tailscale or the Cloudflare tunnel)."),
   unsupported: msg("This browser cannot receive push notifications."),

@@ -113,12 +113,5 @@ export const PLACES: Readonly<Record<string, string>> = {
   "Who else uses this Vidar": "Bu Vidar'ı başka kimler kullanıyor",
   "The people who use this Vidar with you, and what each of them may do.":
     "Bu Vidar'ı sizinle birlikte kullanan kişiler ve her birinin neler yapabileceği.",
-  Workspace: "Çalışma alanı",
-  "How agents and the app behave": "Ajanların ve uygulamanın davranışı",
-  "How agents and the app behave for you: memory, notifications, quick actions and the layout.":
-    "Ajanların ve uygulamanın sizin için nasıl davrandığı: hafıza, bildirimler, hızlı eylemler ve yerleşim.",
   Appearance: "Görünüm",
-  "Language, theme, text size and shortcuts": "Dil, tema, yazı boyutu ve kısayollar",
-  "Language, theme, colours, text size and keyboard shortcuts. These follow you to every device.":
-    "Dil, tema, renkler, yazı boyutu ve klavye kısayolları. Bu seçimler sizi her cihazda takip eder.",
 };

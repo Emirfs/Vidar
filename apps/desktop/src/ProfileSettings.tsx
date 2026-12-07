@@ -1,5 +1,5 @@
 /**
- * Settings › Workspace › Agent profiles (F10): the user's profiles (`~/.vidar/agents/`, offered in every
+ * Settings › Agent › Behaviour › Agent profiles (F10): the user's profiles (`~/.vidar/agents/`, offered in every
  * folder) or one folder's own (`<folder>/.vidar/agents/`), the files there that are not valid profiles,
  * and, for the owner, an editor that creates, changes and deletes them. The service writes the files
  * (`agent_profile_save`/`agent_profile_delete`) and answers with the folder's fresh `agent_profiles`.

@@ -29,6 +29,8 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("appearance") }),
   /** Settings › Import: the asker's conversations from Claude brought in (ADR 0025). */
   z.object({ page: z.literal("import") }),
+  /** Settings › Connections: every connection on one page, those in use first. */
+  z.object({ page: z.literal("connections") }),
   /** ESP devices (ADR 0017); the owner's. */
   z.object({ page: z.literal("devices") }),
   /** One device, watched live: numbers, the wire, its bot's steps, memory and files (ADR 0035 phase 4). */

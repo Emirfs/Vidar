@@ -1073,3 +1073,21 @@ The pane header names a conversation's project instead of its full folder, with 
 cost on hover. Its split buttons are gone: the tab bar already has them, as do the right-click menu and the
 keys. A lone pane among several tabs leaves out the name its tab already shows. No protocol change. Learn
 notes "What does the row under the message box show?" and "How do tabs and panes work?".
+
+## Done out of phase: six settings sections (added at the user's request)
+
+The third step of simplifying the app. Settings had 13 sections under five headings. Its Workspace page
+stacked eight panels and opened with the cursor in an empty Quick actions form. Settings now has six
+sections:
+
+- Appearance: with layouts, the status bar and notifications.
+- Agent: Accounts, Behaviour and Schedules as tabs.
+- Spend.
+- Projects.
+- Connections.
+- Team.
+
+Connections is a new page kind (protocol 79). It shows every connection on one page: those in use on top
+with their state, the rest one line each with Add. Each page keeps its page kind, so stored layouts, links
+and Ctrl+K keep working. A focused pane now takes only its message box, and the Quick actions form waits
+behind a button. Learn note "How are the settings grouped?".

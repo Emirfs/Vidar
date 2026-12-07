@@ -61,7 +61,7 @@ they are not new requests.
 
 ## 5. Who gets what
 
-The owner sets all of this in Settings › Workspace › Plan reminders: on or off, at most 1-5 reminders, and
+The owner sets all of this in Settings › Agent › Behaviour › Plan reminders: on or off, at most 1-5 reminders, and
 the first plan. The service keeps the setting in `ui_state` (`apps/service/src/plan-reminders.ts`). Every
 chat and run reads it at each turn (`AgentStart.planReminders`), so a change applies from the next message.
 `sessionPlanSettings` narrows it per session:

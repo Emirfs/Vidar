@@ -111,8 +111,11 @@ The tabs and the tree of panes in each; kept by the service and shared by every 
 _Avoid_: session, arrangement
 
 **Settings**:
-The one place for what is set up once and changed rarely: Accounts, Telegram & WhatsApp (the gateways page), Jira, Mail accounts, GitHub, Schedules, Projects, Spend, Remote access, Team, Workspace, Appearance. Each is a settings section: still its own page in the layout, shown beside the list of sections.
+The one place for what is set up once and changed rarely, in six sections: Appearance (with layouts, the status bar and notifications), Agent (Accounts, Behaviour, Schedules as tabs), Spend, Projects, Connections and Team. Each settings page is still its own page in the layout, shown beside the six sections.
 _Avoid_: options, admin; preferences (those are one user's own look and keys, the Appearance section)
+
+**Connections**:
+The settings page that lists everything Vidar can connect to (Telegram & WhatsApp, Jira, mail, GitHub, remote access, imports from Claude): those in use first with how they are doing, the rest one line each with Add. Each opens its own page; every one is optional.
 
 **Preferences**:
 One user's own look and keys: theme, text size, density, reading width, accent, fonts and shortcut overrides. Each value is chosen from a fixed list. The service keeps them for each user, and the user changes them in Settings → Appearance. They can be exported, imported and reset.
@@ -179,7 +182,7 @@ The agent folding the exploration of the current turn into a short report it kee
 _Avoid_: undo (undo puts files back), compaction (compaction summarises older turns)
 
 **Memory**:
-One user's cards that last across all chats and runs (ADR 0028), in `memory_items`: what the agent keeps with its `memory` tool, what the distillation writes after a conversation goes quiet, and what the user writes on the memory page. One store and one search for all of them; every change is logged and can be undone in Settings › Workspace › Agent memory.
+One user's cards that last across all chats and runs (ADR 0028), in `memory_items`: what the agent keeps with its `memory` tool, what the distillation writes after a conversation goes quiet, and what the user writes on the memory page. One store and one search for all of them; every change is logged and can be undone in Settings › Agent › Behaviour › Agent memory.
 _Avoid_: notes (notes belong to one conversation), knowledge base
 
 **Memory card**:
@@ -383,7 +386,7 @@ The todo list a run's agent keeps for its current work; shown pinned in the run 
 _Avoid_: tasks (a task is F5's unit of work)
 
 **Plan reminder**:
-What the loop sends the agent when it tries to end a turn with open steps of its plan: the open steps, so it goes on with them. At most the owner's chosen number per message, one for a bot; never after an answer that asks the user something. The thread shows each one; Settings › Workspace › Plan reminders also turns on the forced first plan of a new conversation.
+What the loop sends the agent when it tries to end a turn with open steps of its plan: the open steps, so it goes on with them. At most the owner's chosen number per message, one for a bot; never after an answer that asks the user something. The thread shows each one; Settings › Agent › Behaviour › Plan reminders also turns on the forced first plan of a new conversation.
 _Avoid_: todo nag, nudge (a nudge is the hidden mid-run note to update the plan)
 
 **Artifact**:

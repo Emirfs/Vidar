@@ -118,7 +118,7 @@ const COMMAND = /^\/(compact|clear|new)$/i;
 /** Joins inserted text to a draft, on a line of its own when the draft has text already. */
 const joined = (draft: string, text: string) => (draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text);
 
-/** Quick actions (Settings › Workspace) in the composer's bar: picking one inserts its text. */
+/** Quick actions (Settings › Agent › Behaviour) in the composer's bar: picking one inserts its text. */
 function QuickActionPicker({
   actions,
   onPick,
@@ -130,10 +130,10 @@ function QuickActionPicker({
     <Picker
       label={t("Insert quick action")}
       chip={t("Quick actions")}
-      chipTitle={t("Insert a saved prompt (Settings › Workspace)")}
+      chipTitle={t("Insert a saved prompt (Settings › Agent › Behaviour)")}
       icon={<SparkIcon />}
       placeholder={t("Search quick actions")}
-      emptyMessage={t("No quick action matches. Add them in Settings › Workspace.")}
+      emptyMessage={t("No quick action matches. Add them in Settings › Agent › Behaviour.")}
       options={(query) =>
         actions
           .map((a) => ({ id: a.id, label: a.title, hint: a.text.slice(0, 60), group: t("Quick actions") }))
@@ -325,12 +325,12 @@ export function ControlPickers({
 /** How long the folder must stay as typed before its profiles are asked for. */
 const PROFILE_LIST_DELAY_MS = 300;
 
-/** The Profile picker's option that opens Settings › Workspace, where the owner edits profiles. */
+/** The Profile picker's option that opens Settings › Agent › Behaviour, where the owner edits profiles. */
 const MANAGE = "manage";
 
 /**
  * The agent profile for the next turns: "None" or one of the folder's profiles. Files that are not valid
- * profiles are listed, disabled, with why; the owner also gets "Manage profiles…" (Settings › Workspace).
+ * profiles are listed, disabled, with why; the owner also gets "Manage profiles…" (Settings › Agent › Behaviour).
  */
 function ProfilePicker({
   listed,
@@ -392,7 +392,7 @@ function ProfilePicker({
           shown.push({
             id: MANAGE,
             label: t("Manage profiles…"),
-            hint: t("Settings › Workspace"),
+            hint: t("Settings › Agent › Behaviour"),
             group: t("Settings"),
           });
         return shown;

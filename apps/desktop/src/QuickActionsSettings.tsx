@@ -55,10 +55,13 @@ function QuickActionRow({ action, onEdit }: { action: QuickAction; onEdit?: () =
 export function QuickActionsSettings() {
   const { workspace, request } = useStore();
   const [editing, setEditing] = useState<string>();
+  /** The form is open: a new quick action is being typed, or one is being edited. */
+  const [formOpen, setFormOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [shared, setShared] = useState(false);
   const reset = () => {
+    setFormOpen(false);
     setEditing(undefined);
     setTitle("");
     setText("");
@@ -99,6 +102,7 @@ export function QuickActionsSettings() {
               action={action}
               onEdit={() => {
                 setEditing(action.id);
+                setFormOpen(true);
                 setTitle(action.title);
                 setText(action.text);
                 setShared(action.shared);
@@ -108,7 +112,15 @@ export function QuickActionsSettings() {
           ))}
         </ul>
       )}
-      {canEdit && (
+      {/* The form waits behind a button, so an empty list is one line and nothing takes the keyboard. */}
+      {canEdit && !formOpen && (
+        <div className="row-actions">
+          <button type="button" className="button button-secondary" onClick={() => setFormOpen(true)}>
+            {t("Add quick action")}
+          </button>
+        </div>
+      )}
+      {canEdit && formOpen && (
         <form
           className="dialog-form quick-action-form"
           onSubmit={(event) => {
@@ -145,11 +157,9 @@ export function QuickActionsSettings() {
             <button type="submit" className="button button-primary" disabled={!ready || save.busy}>
               {editing ? t("Save changes") : t("Add quick action")}
             </button>
-            {editing && (
-              <button type="button" className="button button-secondary" onClick={reset}>
-                {t("Cancel")}
-              </button>
-            )}
+            <button type="button" className="button button-secondary" onClick={reset}>
+              {t("Cancel")}
+            </button>
           </div>
           {save.error && (
             <p className="inline-error" role="alert">

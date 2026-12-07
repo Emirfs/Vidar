@@ -48,7 +48,7 @@ The same UI runs in three places, and each has its own way to reach the system:
 - **Anywhere else** nothing happens.
 
 Either way the system must allow it once. A browser asks only after a click, so Vidar asks when you turn
-notifications on or press **Send test notification** in Settings › Workspace.
+notifications on or press **Send test notification** in Settings › Appearance.
 
 ## 4. The chime
 The sound is not a file: `chime()` makes it with Web Audio, two soft sine tones (A5, then E6 a moment
@@ -64,6 +64,6 @@ number and remembers which conversation it belongs to; the plugin reports the cl
 click is not reported, it simply does nothing.
 
 ## Try it
-1. Open Settings › Workspace and press **Send test notification**: a notification and the chime.
+1. Open Settings › Appearance and press **Send test notification**: a notification and the chime.
 2. Start a chat that will ask for an approval (approvals "Always ask"), then switch to another window. When
    the agent asks, the notification names the chat and the tool; click it to answer.

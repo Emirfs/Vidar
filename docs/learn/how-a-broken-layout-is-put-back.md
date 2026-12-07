@@ -18,7 +18,7 @@ restore can itself be undone from the same list, and the restored layout is stil
 changes come before the five minutes are up.
 
 ## Saved layouts: your own names
-"Save current layout" (Settings › Workspace, or type a name in Ctrl+K) sends `layout_template_save`; the
+"Save current layout" (Settings › Appearance, or type a name in Ctrl+K) sends `layout_template_save`; the
 service stores a copy under that name, replacing one with the same name. `layout_template_apply` makes
 it your layout. **Export** asks the service for the template (`layout_template_export`); it answers this
 window only with a `layout_template` message, and the store (`apps/desktop/src/store.tsx`) downloads it as

@@ -1,7 +1,7 @@
 # How does the status bar command run?
 
 The status bar can show one line from a command of your choice: the current git branch, the next
-calendar event, a server's health. You set it in Settings › Workspace › Status bar command.
+calendar event, a server's health. You set it in Settings › Appearance › Status bar command.
 
 ## The service runs it, not the window
 `StatusWidget` in `apps/service/src/status-widget.ts` keeps the command and the interval (5 seconds to an
