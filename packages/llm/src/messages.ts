@@ -105,6 +105,12 @@ export interface Context {
   systemPrompt?: string;
   messages: Message[];
   tools?: Tool[];
+  /**
+   * The name of one of `tools` the answer must call. Sent where the protocol can force a tool; dropped (the
+   * call goes on unforced) when thinking is on for Anthropic's Messages API or DeepSeek, which refuse both
+   * at once.
+   */
+  toolChoice?: string;
   /** Optional application ceiling including reasoning tokens. */
   outputTokenLimit?: number;
   /** Private inputs must not be reposted to a location other than the selected endpoint. */

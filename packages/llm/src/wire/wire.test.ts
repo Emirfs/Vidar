@@ -935,3 +935,54 @@ describe("thinking effort", () => {
     ).toBeUndefined();
   });
 });
+
+describe("forced tool", () => {
+  const forcing = (
+    api: WireApi,
+    provider = "test",
+    extra: Partial<Context> = {},
+    overrides: Partial<ModelSpec> = {},
+  ) =>
+    request(api, {
+      provider,
+      model: model(api, overrides),
+      context: { ...userContext(), toolChoice: "read", ...extra },
+    });
+
+  test("each wire names the tool the answer must call", () => {
+    expect(anthropicBody(forcing("anthropic-messages")).tool_choice).toEqual({ type: "tool", name: "read" });
+    expect(completionsBody(forcing("openai-completions")).tool_choice).toEqual({
+      type: "function",
+      function: { name: "read" },
+    });
+    expect(responsesBody(forcing("openai-responses")).tool_choice).toEqual({
+      type: "function",
+      name: "read",
+    });
+    expect(geminiBody(forcing("google-generative-ai")).toolConfig).toEqual({
+      functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["read"] },
+    });
+  });
+
+  test("a Claude subscription forces the tool under Claude Code's spelling", () => {
+    const body = anthropicBody({ ...forcing("anthropic-messages"), claudeCode: true });
+    expect(body.tool_choice).toEqual({ type: "tool", name: "Read" });
+  });
+
+  test("a tool that is not offered, or thinking that refuses a forced tool, leaves the call unforced", () => {
+    expect(
+      anthropicBody(forcing("anthropic-messages", "test", { toolChoice: "write" })).tool_choice,
+    ).toBeUndefined();
+    const thinking = forcing(
+      "anthropic-messages",
+      "anthropic",
+      { thinking: "medium" },
+      { id: "claude-opus-5" },
+    );
+    expect(anthropicBody(thinking)).toMatchObject({ thinking: { type: "adaptive" } });
+    expect(anthropicBody(thinking).tool_choice).toBeUndefined();
+    // OpenAI's reasoning models take a forced tool.
+    const reasoning = forcing("openai-responses", "openai", { thinking: "medium" }, { id: "gpt-5.4" });
+    expect(responsesBody(reasoning).tool_choice).toEqual({ type: "function", name: "read" });
+  });
+});

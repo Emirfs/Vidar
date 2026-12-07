@@ -6,6 +6,7 @@ import type { AssistantMessageEvent, Message, Tool } from "../messages.ts";
 import { thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
+  forcedTool,
   json,
   num,
   outputBudget,
@@ -160,14 +161,19 @@ export function anthropicBody(request: AnthropicRequest): Record<string, unknown
   if (lastTool) lastTool.cache_control = cache;
 
   const maxTokens = outputBudget(model, context);
+  const thinking = thinkingFields(request.provider, model, context.thinking, maxTokens);
+  const forced = forcedTool(context, thinking);
   return {
     model: model.id,
     max_tokens: maxTokens,
-    ...thinkingFields(request.provider, model, context.thinking, maxTokens),
+    ...thinking,
     stream: true,
     ...(system.length > 0 ? { system } : {}),
     messages: turns,
     ...(tools.length > 0 ? { tools } : {}),
+    ...(forced === undefined
+      ? {}
+      : { tool_choice: { type: "tool", name: wireToolName(forced, request.claudeCode === true) } }),
   };
 }
 
