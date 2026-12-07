@@ -12309,29 +12309,6 @@ select option {
   }
 }
 
-/* The sidebar's groups (NAV_GROUPS in App.tsx); Automation folds away. */
-.nav-group-toggle {
-  width: 100%;
-  justify-content: space-between;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  text-align: start;
-}
-
-.nav-group-toggle:hover {
-  color: var(--text);
-}
-
-.nav-group-chevron {
-  display: inline-flex;
-  transition: transform 120ms ease;
-}
-
-.nav-group-chevron[data-folded="true"] {
-  transform: rotate(-90deg);
-}
-
 /* What a page is for (PageIntro.tsx), above the page until "Got it". */
 .page-intro {
   display: flex;
@@ -13473,15 +13450,6 @@ select option {
   scrollbar-width: none;
 }
 
-.sidebar-rail .nav-group {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: 100%;
-}
-
 .sidebar-rail .sidebar-label {
   display: none;
 }
@@ -13499,36 +13467,6 @@ select option {
   border-radius: 50%;
   background: var(--clay);
   font-size: 0;
-}
-
-.rail-rule {
-  display: block;
-  flex: none;
-  width: 22px;
-  height: 1px;
-  margin: 7px 0;
-  border: 0;
-  background: var(--border);
-}
-
-/* Automation's fold: a short line with a chevron, the line's tooltip naming the group. */
-.rail-rule-toggle {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 18px;
-  margin: 4px 0;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.rail-rule-toggle:hover {
-  background: var(--raised);
-  color: var(--text);
 }
 
 .sidebar-rail .profile-button {
@@ -14526,12 +14464,6 @@ select option {
   border-bottom: 1px solid var(--glass-line);
 }
 
-.sidebar-places .nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
 .sidebar-places .nav-item {
   gap: 10px;
   height: 30px;
@@ -14561,47 +14493,6 @@ select option {
 
 .sidebar-places .nav-badge {
   margin-left: auto;
-}
-
-/* "Your work" needs no heading; a hairline sets it apart from the Inbox. */
-.sidebar-places hr.rail-rule {
-  width: auto;
-  margin: 4px 8px;
-  background: var(--glass-line);
-}
-
-/* Automation folds under its name, like a section of the list. */
-.sidebar-places .rail-rule-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  height: 26px;
-  margin: 6px 0 1px;
-  padding: 0 8px 0 9px;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-.sidebar-rail .nav-group-name {
-  display: none;
-}
-
-.nav-group-chevron {
-  display: grid;
-  transition: transform 160ms var(--ease);
-}
-
-.nav-group-chevron[data-folded="true"] {
-  transform: rotate(-90deg);
-}
-
-.nav-group-chevron svg {
-  width: 13px;
-  height: 13px;
 }
 
 /* The conversations take what is left; you sit at the bottom. Long titles end in an ellipsis, never a

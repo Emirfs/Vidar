@@ -758,8 +758,8 @@ A page reached from the sidebar or Ctrl+K (Inbox, Board, Designs, Bots…), with
 _Avoid_: section, screen, module
 
 **Place family**:
-Places that share one sidebar item and show each other as tabs at the top of the pane (`PLACE_FAMILIES`): Designs and Parts, Bots and the agent map, the field overview and the field records (the sidebar's Field).
-_Avoid_: sub-page, group (the sidebar's headings)
+Places that share one sidebar item and show each other as tabs at the top of the pane (`PLACE_FAMILIES`): the inbox and the board (the sidebar's Tasks), the devices, the bots and the agent map, the memory, the notebook and the artifacts, Designs and Parts, the field overview and the field records (the sidebar's Field).
+_Avoid_: sub-page, group
 
 **Imported chat**:
 A chat brought in from Claude's data export (ADR 0025) or from a Claude Code session on this computer (ADR 0029), with its messages at their original dates; it is the importer's own and goes on in Vidar like any chat.
