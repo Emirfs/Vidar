@@ -382,6 +382,10 @@ _Avoid_: interrupt (in UI text), cancel
 The todo list a run's agent keeps for its current work; shown pinned in the run view, or in the Flow panel while that is open. In a chat the user can edit it (`chat_plan_set`) and the agent works from their version; a device bot's wake clears its conversation but keeps its plan.
 _Avoid_: tasks (a task is F5's unit of work)
 
+**Plan reminder**:
+What the loop sends the agent when it tries to end a turn with open steps of its plan: the open steps, so it goes on with them (adapted from omp). At most the owner's chosen number per message, one for a bot; never after an answer that asks the user something. The thread shows each one; Settings › Workspace › Plan reminders also turns on the forced first plan of a new conversation.
+_Avoid_: todo nag, nudge (a nudge is the hidden mid-run note to update the plan)
+
 **Artifact**:
 Something the agent made for the user to look at beside the conversation, as in Claude: a page, an SVG image, a Markdown document, a Mermaid diagram or a code file, made with its `artifact` tool. Calling it again with the same id makes the next version. Pages preview in a sandboxed document the service hosts.
 _Avoid_: attachment, output, file (a file is on disk; an artifact lives in the conversation)

@@ -1025,3 +1025,19 @@ Checked on the owner's Android phone (2026-12-04) through Tailscale against a th
 branch with a fake board: pairing, push turned on, the test notification, and the fake board's offline
 notification arriving with the app closed, a tap opening that device's pane. Still to show: the same with a
 bench board on the real service after the merge, the phone on mobile data.
+
+## Done out of phase: plan reminders from omp (added at the user's request)
+
+An audit of two weeks of requests found the tail of multi-part asks dropped: the agent ended turns with
+open plan steps, and messages sent while it worked passed as side notes. omp's todo tracker is adapted
+(`packages/harness/src/plan-reminders.ts`): a turn that ends with open steps is reminded and goes on (at
+most 3 per message, a bot 1, never after a question to the user), 12 changes without a plan update bring a
+hidden nudge, a steer is told to join the plan, and the first message of a conversation must start with a
+plan, forced through the provider's tool choice (`Context.toolChoice`) where it allows. Settings ›
+Workspace › Plan reminders (`plan_reminders_set`, protocol 78); an agent cannot loosen it. Learn note
+"Why does the agent not stop with steps of its plan left?".
+
+Checked with the tests, and end to end in the Browser pane against a throwaway service from this branch
+with a scripted local model: the first call carried `tool_choice: todo`, the agent stopped after one of two
+steps, the reminder named the open step, the agent finished it, and the thread showed "Plan reminder 1/3"
+(desktop and phone width). Still to see: the same with a real model on the real service after the merge.
