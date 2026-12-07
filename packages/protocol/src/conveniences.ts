@@ -80,7 +80,7 @@ export const StatusWidgetSet = request("status_widget_set", {
 });
 
 /**
- * Plan reminders (adapted from omp's todo reminders): Vidar's agent may not end a turn with open plan steps
+ * Plan reminders: Vidar's agent may not end a turn with open plan steps
  * without being reminded, at most `max` times per message (a bot at most once); with `firstPlan` the first
  * message of a conversation starts with a plan covering the whole request.
  */

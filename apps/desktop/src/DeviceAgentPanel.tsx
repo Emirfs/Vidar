@@ -234,7 +234,13 @@ export function AgentTodo({ items }: { items: readonly TimelineItem[] }) {
         // biome-ignore lint/suspicious/noArrayIndexKey: a plan is replaced whole; positions are its identity.
         <li key={index} data-status={item.status}>
           <span className="agent-todo-mark" aria-hidden="true">
-            {item.status === "done" ? "✓" : item.status === "in_progress" ? "◐" : "○"}
+            {item.status === "done"
+              ? "✓"
+              : item.status === "dropped"
+                ? "⊘"
+                : item.status === "in_progress"
+                  ? "◐"
+                  : "○"}
           </span>
           {item.text}
         </li>

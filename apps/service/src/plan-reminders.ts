@@ -1,6 +1,5 @@
 /**
- * The owner's plan reminder settings for Vidar's agent (`@vidar/harness` `plan-reminders.ts`, adapted from
- * omp): on, at most 3 reminders and a forced first plan until changed. Kept as a `ui_state` value; every
+ * The owner's plan reminder settings for Vidar's agent (`@vidar/harness` `plan-reminders.ts`): on, at most 3 reminders and a forced first plan until changed. Kept as a `ui_state` value; every
  * chat and run reads them at each turn, so a change applies to the next turn without a restart.
  */
 import { DEFAULT_PLAN_REMINDERS, PLAN_REMINDERS_MAX, type PlanReminderSettings } from "@vidar/harness";

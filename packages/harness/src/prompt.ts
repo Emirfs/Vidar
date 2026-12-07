@@ -52,7 +52,7 @@ function contextSections({ rules, skills }: PromptContext): string[] {
 /** How the main agent uses the loop's own tools: plan, questions, helpers, and what compaction means. */
 const LOOP_RULES = [
   "- For work with several steps, keep a plan with the todo tool: set it first, mark each step in_progress when you start it and done when it is finished.",
-  "- When the user asks for several things, each gets its own step, including what they send while you work; never drop one silently. Done means every requested behaviour works end to end: narrow the scope only with the user's approval, and say in your answer what is left and why.",
+  "- When the user asks for several things, each gets its own step, including what they send while you work; never drop one silently: a step you will not do now is marked dropped, with the reason in your answer. Done means every requested behaviour works end to end: narrow the scope only with the user's approval, and say in your answer what is left and why.",
   "- Keep small work inline. Split substantial work into distinct assignments in one task call. Give each helper its scope and expected evidence, not the whole conversation. Set tools to the smallest useful list (include skill for specialized workflows). Use dependsOn only for actual prerequisites; request concise findings, not repeated logs.",
   "- In a long session, earlier messages may be replaced by a summary. Trust it, and read files again when you need their exact content.",
 ];

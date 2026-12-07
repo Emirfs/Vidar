@@ -569,8 +569,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "{count} reminders": "{count} hatırlatma",
   "Start every new conversation with a plan that covers the whole request":
     "Her yeni sohbet, isteğin tamamını kapsayan bir planla başlasın",
-  "Taken from omp. A question to you ends the turn without a reminder. Bots and device agents get at most one reminder and no forced plan, so their wakes stay cheap. Applies from the next message.":
-    "omp'den alındı. Ajan sana bir soru sorarsa tur hatırlatma olmadan biter. Botlar ve cihaz ajanları en fazla bir hatırlatma alır ve plan zorunlu değildir, böylece uyanışları ucuz kalır. Bir sonraki mesajdan itibaren geçerlidir.",
+  "A question to you ends the turn without a reminder. A step the agent will not do now is marked dropped, with the reason in its answer. Bots and device agents get at most one reminder and no forced plan, so their wakes stay cheap. Applies from the next message.":
+    "Ajan sana bir soru sorarsa tur hatırlatma olmadan biter. Ajanın şimdi yapmayacağı bir adım, nedeni cevabında yazılarak ertelendi diye işaretlenir. Botlar ve cihaz ajanları en fazla bir hatırlatma alır ve plan zorunlu değildir, böylece uyanışları ucuz kalır. Bir sonraki mesajdan itibaren geçerlidir.",
   "This file is not JSON.": "Bu dosya JSON değil.",
   "This file holds no Vidar layout.": "Bu dosyada Vidar düzeni yok.",
   "Imported layout": "İçe aktarılan düzen",

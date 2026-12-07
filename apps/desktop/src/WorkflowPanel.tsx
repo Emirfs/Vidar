@@ -305,11 +305,17 @@ function Duration({ since, until, live }: { since: string; until: string | undef
   );
 }
 
-const PLAN_MARK: Record<TodoItem["status"], string> = { pending: "○", in_progress: "◐", done: "●" };
+const PLAN_MARK: Record<TodoItem["status"], string> = {
+  pending: "○",
+  in_progress: "◐",
+  done: "●",
+  dropped: "⊘",
+};
 const PLAN_LABEL: Record<TodoItem["status"], string> = {
   pending: msg("Not started"),
   in_progress: msg("In progress"),
   done: msg("Done"),
+  dropped: msg("Dropped"),
 };
 
 function CallRow({

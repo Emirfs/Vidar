@@ -10,14 +10,14 @@
  * - After 12 tool calls that changed something without a plan update, a hidden nudge asks the agent to mark
  *   what it finished; at most twice until the plan changes.
  * - With `firstPlan`, the first message of a conversation must start with a `todo` call that covers the
- *   whole request (omp's `todo.eager: always`); the loop also forces the tool where the provider allows.
+ *   whole request; the loop also forces the tool where the provider allows.
  */
 import type { TodoItem } from "@vidar/protocol";
 
 export interface PlanReminderSettings {
   /** Off: no reminder, no nudge and no forced first plan. */
   enabled: boolean;
-  /** Reminders at most per user message when the agent stops with open steps (omp: 3). */
+  /** Reminders at most per user message when the agent stops with open steps. */
   max: number;
   /** The first message of a conversation starts with a plan covering the whole request. */
   firstPlan: boolean;
@@ -38,9 +38,9 @@ export function sessionPlanSettings(
   return session.bot ? { ...chosen, max: Math.min(chosen.max, 1), firstPlan: false } : chosen;
 }
 
-/** Changes without a plan update before a nudge (omp's `MID_RUN_NUDGE_MUTATION_THRESHOLD`). */
+/** Changes without a plan update before a nudge. */
 const NUDGE_AFTER = 12;
-/** Unanswered nudges before going quiet until the plan changes (omp's `capped` mode). */
+/** Unanswered nudges before going quiet until the plan changes. */
 const NUDGES_PER_CYCLE = 2;
 
 /** What the loop does when the agent stopped with open steps. */
@@ -53,7 +53,8 @@ export interface StopReminder {
   max: number;
 }
 
-const isOpen = (item: TodoItem): boolean => item.status !== "done";
+/** Done and dropped steps are closed; a dropped one was told to the user with its reason. */
+const isOpen = (item: TodoItem): boolean => item.status === "pending" || item.status === "in_progress";
 
 /**
  * The reminder and nudge budgets of one session; `settings` is read at each decision, so a change in the
@@ -113,7 +114,7 @@ export class PlanGuard {
       `You stopped with ${open.length} open step(s) in your plan:`,
       list,
       "",
-      "Continue working on them, or mark them done with the todo tool if they are finished. If one cannot be done, say why in your answer and ask the user how to go on; never drop it silently.",
+      "Continue working on them, or mark them done with the todo tool if they are finished. If one cannot or should not be done now, mark it dropped and say why in your answer; never leave it silently.",
       `(Reminder ${this.#reminders}/${max})`,
       "</system-reminder>",
     ].join("\n");
@@ -138,7 +139,7 @@ export class PlanGuard {
   /**
    * The instruction that makes the first message of a conversation start with a plan, or undefined: only with
    * `firstPlan`, before any earlier user message, while the plan is empty, and not for a plain question or
-   * exclamation (omp's rule).
+   * exclamation.
    */
   firstPlan(text: string, firstMessage: boolean, items: readonly TodoItem[]): string | undefined {
     const settings = this.#settings();
@@ -149,7 +150,7 @@ export class PlanGuard {
   }
 }
 
-/** Adapted from omp's `eager-todo.md` (forced) for Vidar's `todo` tool. */
+/** Makes the first model call of a conversation set the plan. */
 export const FIRST_PLAN = [
   "<system-reminder>",
   "Before substantive work, set a plan.",
@@ -164,7 +165,7 @@ export const FIRST_PLAN = [
 export const STEER_TO_PLAN =
   "[Sent while you were working. If it asks for something new, add it to your plan with the todo tool before you go on; do not drop anything it asks for.]";
 
-// Whether an answer hands control back to the user: omp's `isAwaitingUserAnswer`, with Turkish added.
+// Whether an answer hands control back to the user, with Turkish added.
 
 const MARKDOWN_PROMPT_PREFIX_RE = /^(?:>\s*)?(?:(?:[-*+]|\d+[.)])\s+)*/;
 const PROMPT_LABEL_RE = /^(?:q(?:uestion)?|ask|soru)\s*\d*\s*[:.)-]\s*/i;
@@ -185,7 +186,7 @@ const LEADING_CONNECTIVE_RE =
 const TURKISH_CUE_RE =
   /(?:onaylarsan|onaylarsanız|haber ver|söyle(?:yin)?|bildir(?:in)?|seç(?:in)?|karar ver)\b[^.?!]*$/iu;
 const SENTENCE_BREAK_RE = /(?<=[.!?…])\s+|(?<=[。！？])/;
-/** A "?"-terminated line with any non-ASCII letter is real prose (omp #7803); Turkish has ç, ğ, ı, ö, ş, ü. */
+/** A "?"-terminated line with any non-ASCII letter is real prose; Turkish has ç, ğ, ı, ö, ş, ü. */
 const NON_ASCII_TEXT_RE = /[\u0080-\u{10FFFF}]/u;
 /**
  * Turkish questions that may be plain ASCII: a yes/no particle ("Devam edeyim mi?"), a question word
@@ -232,7 +233,7 @@ function isResponseCueLine(line: string): boolean {
   return USER_RESPONSE_CUE_RE.test(candidate) || TURKISH_CUE_RE.test(candidate);
 }
 
-/** How a closing span hands control back, strongest first (omp's `ClosingAsk`). */
+/** How a closing span hands control back, strongest first. */
 type ClosingAsk = "none" | "question" | "request" | "cue";
 
 function askOf(span: string): ClosingAsk {

@@ -1026,10 +1026,10 @@ branch with a fake board: pairing, push turned on, the test notification, and th
 notification arriving with the app closed, a tap opening that device's pane. Still to show: the same with a
 bench board on the real service after the merge, the phone on mobile data.
 
-## Done out of phase: plan reminders from omp (added at the user's request)
+## Done out of phase: plan reminders (added at the user's request)
 
 An audit of two weeks of requests found the tail of multi-part asks dropped: the agent ended turns with
-open plan steps, and messages sent while it worked passed as side notes. omp's todo tracker is adapted
+open plan steps, and messages sent while it worked passed as side notes. Plan reminders
 (`packages/harness/src/plan-reminders.ts`): a turn that ends with open steps is reminded and goes on (at
 most 3 per message, a bot 1, never after a question to the user), 12 changes without a plan update bring a
 hidden nudge, a steer is told to join the plan, and the first message of a conversation must start with a

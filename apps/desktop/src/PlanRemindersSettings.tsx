@@ -1,5 +1,5 @@
 /**
- * Plan reminders (owner only), adapted from omp: Vidar's agent may not end a turn with open steps of its plan
+ * Plan reminders (owner only): Vidar's agent may not end a turn with open steps of its plan
  * without being sent back to them, and a new conversation can start with a plan that covers the whole
  * request. The service keeps the setting; every conversation reads it at its next turn.
  */
@@ -62,7 +62,7 @@ export function PlanRemindersSettings() {
         </label>
         <span className="field-hint">
           {t(
-            "Taken from omp. A question to you ends the turn without a reminder. Bots and device agents get at most one reminder and no forced plan, so their wakes stay cheap. Applies from the next message.",
+            "A question to you ends the turn without a reminder. A step the agent will not do now is marked dropped, with the reason in its answer. Bots and device agents get at most one reminder and no forced plan, so their wakes stay cheap. Applies from the next message.",
           )}
         </span>
       </fieldset>

@@ -32,9 +32,11 @@ describe("stop reminder", () => {
     expect(reminder?.text).toContain("(Reminder 1/3)");
   });
 
-  test("a finished or empty plan lets the turn end", () => {
+  test("a finished or empty plan lets the turn end; a dropped step counts as closed", () => {
     const { planGuard } = guard();
     expect(planGuard.stop(plan("done", "done"), "All done.")).toBeUndefined();
+    expect(planGuard.stop(plan("done", "dropped"), "The login page waits for the design.")).toBeUndefined();
+    expect(planGuard.stop(plan("dropped", "pending"), "Stop.")?.open).toEqual(["Step 2"]);
     expect(planGuard.stop([], "Hello.")).toBeUndefined();
   });
 

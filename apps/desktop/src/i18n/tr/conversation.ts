@@ -117,6 +117,8 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "{h} h {m} min": "{h} sa {m} dk",
   "Not started": "Başlamadı",
   "In progress": "Sürüyor",
+  Dropped: "Ertelendi",
+  "{count} dropped": "{count} ertelendi",
   "show it in the conversation": "sohbette göster",
   "Needs you": "Sizi bekliyor",
   "Waiting for you": "Sizi bekliyor",

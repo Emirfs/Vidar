@@ -2,8 +2,7 @@
 
 A request with several parts ("fix the footer and add a login page") used to lose its tail. The model did
 the first part, wrote "The footer is fixed." and ended the turn. A message sent while it worked was read
-as a side note. omp had solved this long ago, so Vidar takes its rules over (omp's todo tracker, MIT
-licence). They live in `packages/harness/src/plan-reminders.ts` and are applied by the loop in `engine.ts`.
+as a side note. The rules below fix that. They live in `packages/harness/src/plan-reminders.ts` and are applied by the loop in `engine.ts`.
 
 ## 1. The plan comes first
 
@@ -28,13 +27,17 @@ If steps are still `pending` or `in_progress`, the loop does three things:
 - gives the model a message listing the open steps by their number in the plan,
 - lets the turn go on.
 
+A step the agent will not do now is marked `dropped` and the reason goes in its answer. The plan shows it
+crossed out as dropped, and it counts as closed, so no reminder is sent for it. That way nothing is left
+silently.
+
 The reminder has three guards against looping:
 
 - **A budget.** At most `max` reminders per user message (3 unless changed). A new message starts over.
 - **Progress.** A reminder that brought no tool call is not sent again. A model that keeps answering with
   nothing to do is not nagged.
 - **Questions.** If the answer ends by asking you something, the turn ends as before: your reply is the
-  next step. `awaitingAnswer` copies omp's checks:
+  next step. `awaitingAnswer` looks for:
   - a closing question,
   - a list of options with a question,
   - "let me know…" style asks.

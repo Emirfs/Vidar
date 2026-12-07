@@ -200,18 +200,25 @@ function ApprovalCard({
   );
 }
 
-const PLAN_MARK: Record<TodoItem["status"], string> = { pending: "○", in_progress: "◐", done: "●" };
+const PLAN_MARK: Record<TodoItem["status"], string> = {
+  pending: "○",
+  in_progress: "◐",
+  done: "●",
+  dropped: "⊘",
+};
 const PLAN_LABEL: Record<TodoItem["status"], string> = {
   pending: msg("Not started"),
   in_progress: msg("In progress"),
   done: msg("Done"),
+  dropped: msg("Dropped"),
 };
 
 /** The next status a click on a step's mark gives it. */
 const NEXT_STATUS: Record<TodoItem["status"], TodoItem["status"]> = {
   pending: "in_progress",
   in_progress: "done",
-  done: "pending",
+  done: "dropped",
+  dropped: "pending",
 };
 
 /**
@@ -377,6 +384,8 @@ export function Plan({
   const [open, setOpen] = useState(defaultOpen);
   const [editing, setEditing] = useState(false);
   const done = items.filter((item) => item.status === "done").length;
+  // A dropped step is closed: the agent said why it left it, so it no longer counts as work ahead.
+  const dropped = items.filter((item) => item.status === "dropped").length;
   const current =
     items.find((item) => item.status === "in_progress") ?? items.find((item) => item.status === "pending");
   return (
@@ -393,6 +402,7 @@ export function Plan({
         <strong>{t("Plan")}</strong>
         <span className="muted">
           {items.length === 0 ? t("none yet") : t("{done} of {total} done", { done, total: items.length })}
+          {dropped > 0 && ` · ${plural(dropped, "{count} dropped", "{count} dropped")}`}
         </span>
         {!open && !editing && current && (
           <span className="plan-current" data-status={current.status}>
@@ -414,7 +424,10 @@ export function Plan({
         )}
         {items.length > 0 && (
           <span className="plan-progress" aria-hidden="true">
-            <span className="plan-progress-fill" style={{ width: `${(done / items.length) * 100}%` }} />
+            <span
+              className="plan-progress-fill"
+              style={{ width: `${((done + dropped) / items.length) * 100}%` }}
+            />
           </span>
         )}
       </summary>

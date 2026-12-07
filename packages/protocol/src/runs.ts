@@ -61,7 +61,8 @@ export const isBusy = (status: RunStatus): boolean => BUSY_STATUSES.includes(sta
 /** One step of the agent's plan (the Vidar engine's `todo` tool). */
 export const TodoItem = z.object({
   text: z.string(),
-  status: z.enum(["pending", "in_progress", "done"]),
+  /** dropped: the agent will not do the step now and says why in its answer. */
+  status: z.enum(["pending", "in_progress", "done", "dropped"]),
 });
 export type TodoItem = z.infer<typeof TodoItem>;
 

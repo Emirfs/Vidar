@@ -16987,3 +16987,10 @@ select option {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* A dropped step: left on purpose, with the reason in the agent's answer. */
+.plan-item[data-status="dropped"] {
+  color: var(--muted);
+  text-decoration: line-through;
+  font-style: italic;
+}
