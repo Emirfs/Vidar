@@ -8,8 +8,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Runs and chats that start by themselves at set times":
     "Belirlenen saatlerde kendiliğinden başlayan çalıştırmalar ve sohbetler",
   "Folders you work in, kept under a name": "Üzerinde çalıştığınız klasörler, bir adla saklanır",
-  "Quick actions, saved layouts, notifications and the status bar":
-    "Hızlı eylemler, kayıtlı düzenler, bildirimler ve durum çubuğu",
+  "Quick actions, saved layouts, plan reminders, notifications and the status bar":
+    "Hızlı eylemler, kayıtlı düzenler, plan hatırlatmaları, bildirimler ve durum çubuğu",
   "What the models cost, and the budgets that warn you": "Modellerin maliyeti ve sizi uyaran bütçeler",
   "Reach this computer's Vidar from your phone": "Bu bilgisayardaki Vidar'a telefonunuzdan ulaşın",
   "People who use this Vidar, and the PCs that work for it":
@@ -559,8 +559,18 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Search repositories": "Depolarda ara",
   "No repository matches.": "Eşleşen depo yok.",
   "Found on this computer": "Bu bilgisayarda bulunanlar",
-  "Saved prompts, saved layouts, agent profiles, the agent's memory, notifications and the status bar.":
-    "Kayıtlı istemler, kayıtlı düzenler, ajan profilleri, ajanın hafızası, bildirimler ve durum çubuğu.",
+  "Saved prompts, saved layouts, agent profiles, the agent's memory and plan reminders, notifications and the status bar.":
+    "Kayıtlı istemler, kayıtlı düzenler, ajan profilleri, ajanın hafızası ve plan hatırlatmaları, bildirimler ve durum çubuğu.",
+  "Plan reminders": "Plan hatırlatmaları",
+  "Send the agent back when it stops with steps of its plan still open":
+    "Ajan planında açık adım varken durursa onu işe geri gönder",
+  "At most, per message": "Mesaj başına en fazla",
+  "{count} reminder": "{count} hatırlatma",
+  "{count} reminders": "{count} hatırlatma",
+  "Start every new conversation with a plan that covers the whole request":
+    "Her yeni sohbet, isteğin tamamını kapsayan bir planla başlasın",
+  "A question to you ends the turn without a reminder. A step the agent will not do now is marked dropped, with the reason in its answer. Bots and device agents get at most one reminder and no forced plan, so their wakes stay cheap. Applies from the next message.":
+    "Ajan sana bir soru sorarsa tur hatırlatma olmadan biter. Ajanın şimdi yapmayacağı bir adım, nedeni cevabında yazılarak ertelendi diye işaretlenir. Botlar ve cihaz ajanları en fazla bir hatırlatma alır ve plan zorunlu değildir, böylece uyanışları ucuz kalır. Bir sonraki mesajdan itibaren geçerlidir.",
   "This file is not JSON.": "Bu dosya JSON değil.",
   "This file holds no Vidar layout.": "Bu dosyada Vidar düzeni yok.",
   "Imported layout": "İçe aktarılan düzen",

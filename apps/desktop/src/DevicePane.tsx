@@ -593,7 +593,7 @@ function useActivity(device: DeviceSummary, items: readonly TimelineItem[]): Act
 function PlanMeter({ plan, onOpen }: { plan: readonly TodoItem[]; onOpen: () => void }) {
   const done = plan.filter((step) => step.status === "done").length;
   const current =
-    plan.find((step) => step.status === "in_progress") ?? plan.find((step) => step.status !== "done");
+    plan.find((step) => step.status === "in_progress") ?? plan.find((step) => step.status === "pending");
   return (
     <button
       type="button"

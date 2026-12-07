@@ -73,6 +73,10 @@ const NEVER: ReadonlyMap<string, string> = new Map([
   ...["chat_answer", "run_answer", "notice_decide"].map(
     (type) => [type, "Approvals and decisions are the user's: an agent never answers one for them."] as const,
   ),
+  [
+    "plan_reminders_set",
+    "How the agent is held to its plan is the user's to change in the app (Settings › Workspace › Plan reminders); an agent never loosens it for itself.",
+  ] as const,
   ...[
     "raw_watch",
     "call_start",

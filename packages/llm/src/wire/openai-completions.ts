@@ -7,6 +7,7 @@ import type { AssistantMessageEvent, Message } from "../messages.ts";
 import { thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
+  forcedTool,
   json,
   num,
   outputBudget,
@@ -107,13 +108,16 @@ function convertMessages(messages: readonly Message[], request: CompletionsReque
 /** The request body. Exported for tests. */
 export function completionsBody(request: CompletionsRequest): Record<string, unknown> {
   const { context, model } = request;
+  const thinking = thinkingFields(request.provider, model, context.thinking, model.maxTokens);
+  const forced = forcedTool(context, thinking);
   return {
     model: model.id,
     messages: convertMessages(cleanHistory(context.messages), request),
     stream: true,
     stream_options: { include_usage: true },
     max_tokens: outputBudget(model, context),
-    ...thinkingFields(request.provider, model, context.thinking, model.maxTokens),
+    ...thinking,
+    ...(forced === undefined ? {} : { tool_choice: { type: "function", function: { name: forced } } }),
     ...(context.tools && context.tools.length > 0
       ? {
           tools: context.tools.map((tool) => ({

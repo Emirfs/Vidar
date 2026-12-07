@@ -61,7 +61,8 @@ export const isBusy = (status: RunStatus): boolean => BUSY_STATUSES.includes(sta
 /** One step of the agent's plan (the Vidar engine's `todo` tool). */
 export const TodoItem = z.object({
   text: z.string(),
-  status: z.enum(["pending", "in_progress", "done"]),
+  /** dropped: the agent will not do the step now and says why in its answer. */
+  status: z.enum(["pending", "in_progress", "done", "dropped"]),
 });
 export type TodoItem = z.infer<typeof TodoItem>;
 
@@ -209,6 +210,16 @@ export const RunEvent = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("preview"), url: z.string().min(1).max(4_000) }),
   /** The agent's whole plan after it changed. The latest one is the current plan. */
   z.object({ kind: z.literal("todo"), items: z.array(TodoItem) }),
+  /**
+   * The agent tried to end its turn with `open` steps of its plan; the loop reminded it and the turn goes on.
+   * `attempt` of at most `max` reminders for this user message.
+   */
+  z.object({
+    kind: z.literal("plan_reminder"),
+    open: z.array(z.string()),
+    attempt: z.number().int().positive(),
+    max: z.number().int().positive(),
+  }),
   /**
    * The run is blocked until the user answers: one of `options`, or own words when `allowText`. `set` is
    * there when the agent asked several questions at once: each is answered on its own.

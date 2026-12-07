@@ -9,6 +9,7 @@ import type { AssistantMessageEvent, Message } from "../messages.ts";
 import { thinkingFields } from "../thinking.ts";
 import {
   cleanHistory,
+  forcedTool,
   json,
   num,
   record,
@@ -97,6 +98,8 @@ function convertMessages(messages: readonly Message[], request: WireRequest): It
 /** The request body. Exported for tests. */
 export function responsesBody(request: WireRequest): Record<string, unknown> {
   const { context, model } = request;
+  const thinking = thinkingFields(request.provider, model, context.thinking, model.maxTokens);
+  const forced = forcedTool(context, thinking);
   return {
     model: model.id,
     input: convertMessages(cleanHistory(context.messages), request),
@@ -108,7 +111,8 @@ export function responsesBody(request: WireRequest): Record<string, unknown> {
       : { max_output_tokens: Math.min(model.maxTokens, context.outputTokenLimit) }),
     prompt_cache_key: request.sessionId.slice(0, 64),
     ...(model.reasoning ? { include: ["reasoning.encrypted_content"] } : {}),
-    ...thinkingFields(request.provider, model, context.thinking, model.maxTokens),
+    ...thinking,
+    ...(forced === undefined ? {} : { tool_choice: { type: "function", name: forced } }),
     ...(context.tools && context.tools.length > 0
       ? {
           tools: context.tools.map((tool) => ({
