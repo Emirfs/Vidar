@@ -79,6 +79,12 @@ export {
   TOOL_NAMES,
 } from "./profiles.ts";
 export { runShell, type ShellResult } from "./shell.ts";
+export type {
+  FindingInput,
+  FindingPictureData,
+  TesterAccess,
+  TesterEnvOp,
+} from "./tester.ts";
 export type { ToolGroupName } from "./tool-groups.ts";
 export type {
   Advice,

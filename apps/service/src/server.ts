@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Engine, RunStart } from "@vidar/engines";
@@ -13,6 +13,7 @@ import type {
   MemoryItem,
   ProtocolCardInput,
   RunExtras,
+  TesterAccess,
   UiAccess,
 } from "@vidar/harness";
 import type { Llm, SecretStore } from "@vidar/llm";
@@ -79,6 +80,7 @@ import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp
 import { BY_USER, FieldManager } from "./field.ts";
 import { FieldOps } from "./field-ops.ts";
 import { FieldScanner } from "./field-scan.ts";
+import { FINDING_PATH, type Finding, Findings } from "./findings.ts";
 import { Gates } from "./gates.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { GitOperations, readGit } from "./git.ts";
@@ -115,6 +117,8 @@ import { type Actor, LOCAL_OWNER, lookOnlyRefusal, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
 import { detectTestHosts } from "./test-hosts.ts";
 import { Tester } from "./tester.ts";
+import { testerExec } from "./tester-env.ts";
+import { fixPrompt, WATCH_MINUTES, watchMain } from "./tester-watch.ts";
 import { flowsText, outcomeText, runFlow, UiFlows } from "./ui-flows.ts";
 import { HeadlessPreviews } from "./ui-headless.ts";
 import { pinsText, UiPins, fixMessage as uiFixMessage } from "./ui-pins.ts";
@@ -510,7 +514,14 @@ export function startService({
             rollouts: [],
           },
       ...(widget ? { statusWidget: widget } : {}),
-      ...(owner ? { planReminders: planReminders.get(), gates: gates.get(), tester: tester.view() } : {}),
+      ...(owner
+        ? {
+            planReminders: planReminders.get(),
+            gates: gates.get(),
+            tester: tester.view(),
+            findings: findings.views(),
+          }
+        : {}),
     };
   };
   const logins = new LoginRelay(llm);
@@ -1307,6 +1318,7 @@ export function startService({
             bot.deviceId ? { kind: "device", id: bot.deviceId } : { kind: "bot", id: bot.id },
           ),
           bot: bots.access(bot.id),
+          ...(bot.role === "tester" ? { tester: testerAccess() } : {}),
           field: field.access(`@${bot.handle}`, bot.id),
           context: bot.deviceId
             ? [
@@ -1319,6 +1331,7 @@ export function startService({
           // accounts starts with the mail tools too (ADR 0033).
           toolGroups: [
             "bot",
+            ...(bot.role === "tester" ? (["tester", "ui"] as const) : []),
             "field",
             "devices",
             "agents",
@@ -1567,11 +1580,97 @@ export function startService({
     quotaOf,
     changed: publishState,
   });
+  /** The tester's findings (ADR 0042 §5–6): a card each, pictures in its folder, the fix loop. */
+  const findings = new Findings({
+    store: db.findings,
+    folder: join(dataDir, "tester", "findings"),
+    tasks: {
+      set: (task, _schedule, ownerUserId) => tasks.set(task, undefined, ownerUserId),
+      get: (taskId) => tasks.views().find((view) => view.task.id === taskId)?.task,
+      move: (taskId, status) => tasks.move(taskId, status),
+    },
+    inbox: ({ title, detail, taskId }) =>
+      void inbox.add({ kind: "task", tone: "waiting", title, detail, taskId }, OWNER_USER_ID),
+    tester: () => {
+      const bot = bots.tester();
+      return bot
+        ? {
+            id: bot.id,
+            model: bot.model,
+            ...(bot.accountId ? { accountId: bot.accountId } : {}),
+            chatId: bots.chatOf(bot.id),
+          }
+        : undefined;
+    },
+    learn: (botId, text) => void bots.learn(botId, text),
+    startFix: (finding) => startFix(finding),
+    changed: publishState,
+    repo: () => {
+      const repo = tester.settings().repo;
+      return repo && existsSync(repo) ? repo : undefined;
+    },
+    ownerUserId: OWNER_USER_ID,
+  });
+
+  /**
+   * An approved finding's fix (ADR 0042 §6): a worktree of the repository on `fix/finding-<id>` from
+   * origin/main, and a run of Vidar's agent in it, in YOLO with the gates on, linked to the finding's card.
+   */
+  const startFix = async (finding: Finding): Promise<{ runId: string; branch: string }> => {
+    const repo = tester.settings().repo;
+    if (!repo || !existsSync(repo))
+      throw new RequestError("Set the Vidar repository folder on the tester's page first.");
+    const bot = bots.tester();
+    if (!bot) throw new RequestError("There is no tester to take the model from.");
+    const branch = `fix/finding-${finding.id.slice(2)}`;
+    const folder = join(dataDir, "fixes", finding.id);
+    await testerExec(["git", "fetch", "origin"], { cwd: repo });
+    const added = await testerExec(["git", "worktree", "add", "-B", branch, folder, "origin/main"], {
+      cwd: repo,
+    });
+    if (added.code !== 0)
+      throw new RequestError(`git worktree add: ${(added.stderr || added.stdout).trim()}`);
+    const params = {
+      engine: "vidar" as const,
+      cwd: folder,
+      prompt: fixPrompt(finding, branch, join(dataDir, "tester", "findings", finding.id)),
+      model: bot.model,
+      ...(bot.accountId ? { accountId: bot.accountId } : {}),
+      ownerUserId: OWNER_USER_ID,
+    };
+    const pinned = await runControls.pin(params, { approvals: "yolo" });
+    const runId = finding.taskId
+      ? tasks.startQuiet(finding.taskId, { ...params, ...pinned })
+      : runs.start({ ...params, ...pinned });
+    if (finding.taskId) tasks.move(finding.taskId, "in_progress");
+    return { runId, branch };
+  };
+
   tasks.onCard = (task, before) => {
     engineering.cardSaved(task, before);
     fieldOps.cardSaved(task, before);
     bots.cardChanged(task, before);
+    findings.cardMoved(task, before);
   };
+
+  /** The tester's watch on main (ADR 0042 §6): merged fixes are marked fixed and the tester is woken. */
+  const testerWatch = setInterval(
+    () =>
+      void watchMain({
+        exec: testerExec,
+        repo: () => tester.settings().repo || undefined,
+        active: () => bots.tester()?.enabled === true,
+        seen: () => db.getUiValue("tester_main") as string | undefined,
+        remember: (head) => db.setUiValue("tester_main", head),
+        fixing: () => findings.fixing(),
+        merged: (id) => findings.merged(id),
+        wake: (text) => {
+          const bot = bots.tester();
+          if (bot) bots.merged(bot.id, text);
+        },
+      }).catch((error: unknown) => console.warn("tester watch:", error)),
+    WATCH_MINUTES * 60_000,
+  );
 
   /** Session-end distillation (ADR 0028, M2): quiet chats and runs become memory cards. */
   const runText = (event: RunEvent): string | undefined =>
@@ -1918,6 +2017,40 @@ export function startService({
       lessons,
     };
   };
+
+  /** The tester's tools (ADR 0042): its test Vidar, the look-only page and its findings. */
+  const testerAccess = (): TesterAccess => ({
+    async env(op) {
+      if (op === "look") {
+        const lookUrl = tester.view().lookUrl;
+        return lookUrl
+          ? `The owner's real Vidar, look-only: ${lookUrl} (open it with ui_open; nothing there can change).`
+          : "The look-only page needs the built web app: bun run --cwd apps/desktop build in Vidar's folder.";
+      }
+      if (op === "update") {
+        const update = await tester.env.update();
+        const head = tester.env.view();
+        return update.moved
+          ? [
+              `Moved to ${update.to?.slice(0, 7)}; ${head.state === "on" ? `running at ${head.webUrl}` : "not running"}. Changed files:`,
+              ...update.changed.slice(0, 60).map((f) => `- ${f}`),
+            ].join("\n")
+          : "Already at the newest main.";
+      }
+      if (op === "start") await tester.env.start();
+      else if (op === "stop") await tester.env.stop();
+      else if (op === "reset") await tester.env.reset();
+      const view = tester.env.view();
+      if (view.state === "failed")
+        return `The test Vidar failed: ${view.error ?? "see its output"}\n${view.log.slice(-10).join("\n")}`;
+      return view.state === "on"
+        ? `The test Vidar runs at ${view.webUrl} (main at ${view.head ?? "?"}, sample data, fake model). Open it with ui_open.`
+        : `The test Vidar is ${view.state}.`;
+    },
+    file: async (input, pictures) => findings.file(input, pictures),
+    list: async (state) => findings.list(state),
+    verify: async (id, fixed, note, pictures) => findings.verify(id, fixed, note, pictures),
+  });
 
   /** Runs one request for `actor`; returns the id of what it created, or what a voice or doc request answers. */
   const handle = async (
@@ -2670,6 +2803,9 @@ export function startService({
           bots.set({ botId: testerBot.id, intervalMinutes: settings.everyMinutes });
         return undefined;
       }
+      case "finding_decide":
+        await findings.decide(request.findingId, request.decision, request.note);
+        return undefined;
       case "bot_tester_create":
         return bots.createTester(request.model, request.accountId, tester.settings().everyMinutes);
       case "soul_draft": {
@@ -3356,7 +3492,12 @@ export function startService({
     artifacts: (pathname) => artifactPreviews.serve(pathname, "'self'"),
     // Device cameras are the owner's, like the devices.
     cameras: (pathname, userId, signal) =>
-      userId === OWNER_USER_ID ? cameraFeeds.serve(pathname, signal) : undefined,
+      userId === OWNER_USER_ID
+        ? (cameraFeeds.serve(pathname, signal) ??
+          (pathname.startsWith(FINDING_PATH)
+            ? Promise.resolve(findings.serve(pathname) as Response)
+            : undefined))
+        : undefined,
     webhook: { path: () => whatsapp.webhookPath(), handle: (request) => whatsapp.handleWebhook(request) },
     changed: publishState,
     options: remoteOptions ?? {},
@@ -3382,6 +3523,9 @@ export function startService({
       // A device camera in the app's <img>: a picture load carries no Origin, and the token is the key.
       const camera = cameraFeeds.serve(pathname, request.signal);
       if (camera) return camera;
+      // A finding's picture in the app's <img>: a picture load carries no Origin, and the token is the key.
+      const findingPicture = findings.serve(pathname);
+      if (findingPicture) return findingPicture;
       // The look-only page (ADR 0042 §3B): its token is the key, and its socket may only read.
       if (lookPages.isSocket(pathname)) {
         const look = {
@@ -3495,6 +3639,7 @@ export function startService({
       await headlessUi.stop();
       await devServers.stopAll();
       await tester.env.close();
+      clearInterval(testerWatch);
       await headless.stop();
       logins.cancelAll();
       gitOperations.cancelAll();

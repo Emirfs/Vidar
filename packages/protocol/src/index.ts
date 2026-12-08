@@ -190,6 +190,8 @@ import { InvitedRole, TeamView } from "./team.ts";
 import { TestHost } from "./test-hosts.ts";
 import {
   BotTesterCreate,
+  FindingDecide,
+  FindingView,
   SoulDraft,
   SoulSave,
   TesterEnvRequest,
@@ -1221,6 +1223,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   BotTesterCreate,
   SoulDraft,
   SoulSave,
+  FindingDecide,
   AgentProfilesList,
   AgentProfileSave,
   AgentProfileDelete,
@@ -1550,6 +1553,8 @@ export const WorkspaceState = z.object({
   gates: GatesView.optional(),
   /** The tester bot's test Vidar and settings (ADR 0042); absent for everyone else. */
   tester: TesterView.optional(),
+  /** The tester's findings, newest seen first (ADR 0042 §5); absent for everyone else. */
+  findings: z.array(FindingView).optional(),
   /** What the agent remembers for the caller, newest change first. */
   memories: z.array(MemoryView),
   /** The caller's latest memory changes, newest first, with undo (ADR 0028). */

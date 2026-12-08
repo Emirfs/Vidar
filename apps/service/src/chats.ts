@@ -65,6 +65,7 @@ export type ChatExtras = Pick<
   | "memory"
   | "agents"
   | "bot"
+  | "tester"
   | "field"
   | "cad"
   | "ui"
@@ -685,6 +686,7 @@ export class ChatManager {
         ...(extras.agents ? { agents: extras.agents } : {}),
         ...(extras.vidar ? { vidar: extras.vidar } : {}),
         ...(extras.bot ? { bot: extras.bot } : {}),
+        ...(extras.tester ? { tester: extras.tester } : {}),
         ...(extras.field ? { field: extras.field } : {}),
         ...(extras.cad ? { cad: extras.cad } : {}),
         ...(extras.ui ? { ui: extras.ui } : {}),

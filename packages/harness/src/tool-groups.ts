@@ -19,6 +19,7 @@ export type ToolGroupName =
   | "github"
   | "agents"
   | "bot"
+  | "tester"
   | "peers"
   | "cad"
   | "pcb"

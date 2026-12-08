@@ -94,6 +94,7 @@ import { RereadGuard } from "./reread.ts";
 import { reviewCompletion } from "./review.ts";
 import { rewindTool, rewoundMessages } from "./rewind.ts";
 import { type HelperTask, taskTool } from "./subagents.ts";
+import { TESTER_RULES, type TesterAccess, testerTools } from "./tester.ts";
 import { createTodo, renderTodo } from "./todo.ts";
 import {
   CALL_TOOL,
@@ -192,6 +193,8 @@ export interface AgentStart {
   vidar?: VidarControl;
   /** The session is a bot (ADR 0022): its cards, lessons, recipes and goal, through the bot tools. */
   bot?: BotAccess;
+  /** The session is the tester bot (ADR 0042): its test Vidar and its findings, through the tester tools. */
+  tester?: TesterAccess;
   /** Sites, boxes, their history, incidents and maintenance (ADR 0022), through the field tools. */
   field?: FieldAccess;
   /** The user's Jira issues, offered through jira_issue and jira_comment (ADR 0019). */
@@ -1422,6 +1425,16 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           : []),
         ...(session.bot
           ? [group("bot", "this bot's cards, lessons, recipes and goal", botTools(session.bot), BOT_RULES)]
+          : []),
+        ...(session.tester
+          ? [
+              group(
+                "tester",
+                "the tester's test Vidar, the look-only address of the real one, and findings",
+                testerTools(session.tester, session.ui),
+                TESTER_RULES,
+              ),
+            ]
           : []),
         ...(session.field
           ? [

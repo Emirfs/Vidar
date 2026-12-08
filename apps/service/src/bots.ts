@@ -755,6 +755,11 @@ export class BotManager {
     if (this.#rows.has(botId)) void this.#waker.wake(botId, "github", text);
   }
 
+  /** main moved (ADR 0042 §6): the tester looks again and verifies the fixes that landed. */
+  merged(botId: string, text: string): void {
+    if (this.#rows.has(botId)) void this.#waker.wake(botId, "merge", text);
+  }
+
   /** A scheduled job for the bot (a report to write); one that is off is not woken. */
   schedule(botId: string, text: string): void {
     if (this.#rows.has(botId)) void this.#waker.wake(botId, "schedule", text);

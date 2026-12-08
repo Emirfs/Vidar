@@ -387,6 +387,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // soul.md is drafted from the owner's whole history; only the owner sees and writes it.
   soul_draft: "owner",
   soul_save: "owner",
+  // Approving starts a run on the owner's repository; rejecting teaches the tester.
+  finding_decide: "owner",
   // They write and remove files on this computer, in any folder.
   agent_profile_save: "owner",
   agent_profile_delete: "owner",

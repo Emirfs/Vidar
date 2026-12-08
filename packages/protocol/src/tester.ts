@@ -84,3 +84,66 @@ export const TesterSettingsSet = request("tester_settings_set", TesterSettings.s
  * `origin/main` (`update`).
  */
 export const TesterEnvRequest = request("tester_env", { op: z.enum(["start", "stop", "reset", "update"]) });
+
+/**
+ * A finding's life (ADR 0042 §5–6): open → approved (the owner) → fixing (a run works on it) → fixed (its pull
+ * request merged) → verified (the tester played it again). rejected: the owner said it is not a problem.
+ */
+export const FindingState = z.enum(["open", "approved", "fixing", "fixed", "verified", "rejected"]);
+export type FindingState = z.infer<typeof FindingState>;
+
+/** What kind of problem: layout (overflow, cut text, small targets), error, text, speed, flow (a dead end), other. */
+export const FindingKind = z.enum(["layout", "error", "text", "speed", "flow", "other"]);
+export type FindingKind = z.infer<typeof FindingKind>;
+
+/** A picture of a finding at one width, before or after its fix; `url` is on the service. */
+export const FindingPicture = z.object({
+  width: z.number().int().positive(),
+  when: z.enum(["before", "after"]),
+  url: z.string(),
+});
+export type FindingPicture = z.infer<typeof FindingPicture>;
+
+/** A problem the tester saw (ADR 0042 §5). One card per finding; seen again, it only counts. */
+export const FindingView = z.object({
+  id: z.string(),
+  title: z.string(),
+  /** What is wrong. */
+  what: z.string(),
+  /** What the owner would expect instead. */
+  expected: z.string(),
+  kind: FindingKind,
+  /** In the test Vidar, or look-only on the real one. */
+  place: z.enum(["test", "real"]),
+  /** The page's address. */
+  page: z.string(),
+  widths: z.array(z.number().int().positive()),
+  /** The recorded flow that reaches it, by name, in the tester's conversation. */
+  journey: z.string().optional(),
+  /** The tester's conversation, whose flows play the journey. */
+  conversation: z.string().optional(),
+  state: FindingState,
+  /** How often it was seen. */
+  count: z.number().int().positive(),
+  firstSeen: z.iso.datetime(),
+  lastSeen: z.iso.datetime(),
+  /** Its board card. */
+  taskId: z.string().optional(),
+  /** The run fixing it, and its branch. */
+  runId: z.string().optional(),
+  branch: z.string().optional(),
+  /** The owner's or the tester's last word on it. */
+  note: z.string().optional(),
+  pictures: z.array(FindingPicture),
+});
+export type FindingView = z.infer<typeof FindingView>;
+
+/**
+ * The owner's decision on a finding (owner only): `approve` starts a run of Vidar's agent that fixes it on a
+ * branch of its own and opens a pull request; `reject` closes it, and the tester learns it is not a problem.
+ */
+export const FindingDecide = request("finding_decide", {
+  findingId: z.string(),
+  decision: z.enum(["approve", "reject"]),
+  note: z.string().trim().max(2_000).optional(),
+});
