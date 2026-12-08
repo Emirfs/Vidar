@@ -11,6 +11,8 @@ passes under the codename adds more to move.
   tears the wolf apart and survives into the new world. The product line: "Says nothing. Finishes
   everything." It was picked from niche mythological names over Fenrir, Surtr and Garm; the name is little
   used by other software.
+  - *Update, 2026-12-08:* the owner dropped the product line. The README and the repository description now
+    say why Vidar exists instead: to learn how AI agents work and to automate the owner's own workflows.
 - In prose and the UI it is **Vidar**; in code, paths, keys and ids it is **vidar**. The brand (mark,
   wordmark, colors) is in `docs/brand/`.
 - ADRs and spike notes before this one keep `cockpit`: they record what was decided at the time.

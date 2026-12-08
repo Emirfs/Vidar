@@ -2,7 +2,7 @@
 
 Vidar is the final name that replaces the codename `cockpit`. In Norse myth Vidar is the silent god: at
 Ragnarök he steps on Fenrir's lower jaw with his thick shoe, tears the wolf's jaws apart and survives into
-the new world. The product line that goes with it: **Says nothing. Finishes everything.**
+the new world.
 
 ## Mark: the fang V
 
