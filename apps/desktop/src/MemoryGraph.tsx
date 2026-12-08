@@ -6,7 +6,7 @@
  */
 import type { MemoryView } from "@vidar/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { locale, t } from "./i18n.tsx";
+import { locale, msg, t } from "./i18n.tsx";
 import {
   buildGraph,
   DEFAULT_OPTIONS,
@@ -21,6 +21,18 @@ import {
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction } from "./ui.tsx";
 import "./memory-graph.css";
+
+/** The graph's colours and what each means, in the legend under it. */
+const LEGEND = [
+  ["fact", msg("Fact")],
+  ["decision", msg("Decision")],
+  ["preference", msg("Preference")],
+  ["lesson", msg("Lesson")],
+  ["project", msg("Project")],
+  ["task", msg("Task")],
+  ["log", msg("Log")],
+  ["tag", msg("Tag")],
+] as const;
 
 /** The colours the canvas reads from the theme (CSS custom properties), once per draw. */
 interface Palette {
@@ -333,16 +345,12 @@ export function MemoryGraph({
         )}
       </div>
       <ul className="memory-graph-legend muted" aria-label={t("Colours")}>
-        {(["fact", "decision", "preference", "lesson", "project", "task", "log"] as const).map((kind) => (
+        {LEGEND.map(([kind, label]) => (
           <li key={kind}>
             <span className={`memory-graph-swatch memory-graph-swatch-${kind}`} aria-hidden="true" />
-            {t(kind)}
+            {t(label)}
           </li>
         ))}
-        <li>
-          <span className="memory-graph-swatch memory-graph-swatch-tag" aria-hidden="true" />
-          {t("tag")}
-        </li>
       </ul>
     </div>
   );

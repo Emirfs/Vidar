@@ -15,7 +15,7 @@ import {
   LiveThinking,
   useTimeline,
 } from "./DeviceAgentPanel.tsx";
-import { msg, t } from "./i18n.tsx";
+import { msg, percent, t } from "./i18n.tsx";
 import { AgentIcon, BotIcon, ChatIcon, ChipIcon, CloseIcon, RunsIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
@@ -356,7 +356,7 @@ export function AgentCanvas() {
               −
             </IconButton>
             <button type="button" className="link-button" onClick={() => setZoom(1)}>
-              {Math.round(zoom * 100)}%
+              {percent(Math.round(zoom * 100))}
             </button>
             <IconButton label={t("Zoom in")} onClick={() => setZoom((z) => Math.min(1.6, z + 0.1))}>
               +
@@ -368,7 +368,7 @@ export function AgentCanvas() {
             <AgentIcon />
             <p>
               {t(
-                "No agent is at work. Add an ESP device and turn its agent on, or ask a chat to work with another agent (agent_send): they appear here as they work.",
+                "No agent is at work. Add an ESP device and turn its agent on, or ask a chat to work with another agent: they appear here as they work.",
               )}
             </p>
           </div>

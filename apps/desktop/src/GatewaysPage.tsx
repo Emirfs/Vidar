@@ -18,7 +18,7 @@ import {
 } from "@vidar/protocol";
 import { useState } from "react";
 import { formatClock } from "./format.ts";
-import { msg, t } from "./i18n.tsx";
+import { msg, percent, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 import { playAudio } from "./voice.ts";
@@ -669,7 +669,9 @@ function SpeechToText({ voice }: { voice: VoiceView }) {
         <div className="download-line">
           <span>{t("Downloading {step}…", { step: t(STEP_LABEL[stt.step ?? ""] ?? stt.step ?? "") })}</span>
           <progress max={1} {...(stt.progress === undefined ? {} : { value: stt.progress })} />
-          {stt.progress !== undefined && <span className="muted">{Math.round(stt.progress * 100)}%</span>}
+          {stt.progress !== undefined && (
+            <span className="muted">{percent(Math.round(stt.progress * 100))}</span>
+          )}
         </div>
       ) : (
         <p className="field-hint">

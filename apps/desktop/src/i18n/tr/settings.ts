@@ -445,10 +445,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Inviting…": "Davet ediliyor…",
   Invite: "Davet et",
   "Shared with members": "Üyelerle paylaşıldı",
-  "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the":
-    "Claude Code ve omp bu bilgisayarın kendi oturumlarını kullanır. Üyeler bunları yalnızca burada paylaştığınızda başlatabilir. Vidar'ın kendi motoru hesapları kullanır: her birini şu sayfada paylaşın:",
-  "page. Members' spend shows by person on the Spend page, where each person can have a daily budget.":
-    "sayfası. Üyelerin harcaması Harcama sayfasında kişiye göre görünür; orada her kişiye günlük bir bütçe verilebilir.",
   Machines: "Makineler",
   "{online} of {total} online": "{total} makineden {online} çevrimiçi",
   "A second PC with Vidar can run work for this one. It connects out to remote access (through the tunnel too, no open port on it), tells which engines and folders it has, and runs the runs and tasks you start on it; their events and approvals show here. When it goes offline, its live runs are marked interrupted.":
@@ -714,4 +710,11 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Tur bitmeden planı mesajlarınızla karşılaştır",
   "One more model call compares your words with the finished plan. What is missing becomes an open step, at most twice per message.":
     "Bir model çağrısı daha sözlerinizi biten planla karşılaştırır. Eksik kalan şey açık adım olur; mesaj başına en fazla iki kez.",
+  "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the Accounts page. Members' spend shows by person on the Spend page, where each person can have a daily budget.":
+    "Claude Code ve omp bu bilgisayarın kendi oturumlarını kullanır. Üyeler bunları yalnızca burada paylaştığınızda başlatabilir. Vidar'ın kendi motoru hesapları kullanır: her birini Hesaplar sayfasında paylaşın. Üyelerin harcaması Harcama sayfasında kişiye göre görünür; orada her kişiye günlük bir bütçe verilebilir.",
+  "Open remote access": "Uzaktan erişimi aç",
+  "Open Accounts": "Hesapları aç",
+  // Font names stay as they are.
+  Geist: "Geist",
+  "Geist Mono": "Geist Mono",
 };

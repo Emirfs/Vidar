@@ -1,6 +1,6 @@
 import { isBusy, type ServiceStatus, type TelegramState, type WhatsAppState } from "@vidar/protocol";
 import { formatClock, formatDuration } from "./format.ts";
-import { msg, plural, t } from "./i18n.tsx";
+import { msg, percent, plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { SERVICE_URL } from "./pwa.ts";
 import { RunRow } from "./RunsPage.tsx";
@@ -194,7 +194,7 @@ export function Overview() {
                 : budgets
                     .map(
                       (b) =>
-                        `${budgetScopeLabel(b.budget, workspace)} ${Math.round((b.spentUsd / b.budget.dailyUsd) * 100)}%`,
+                        `${budgetScopeLabel(b.budget, workspace)} ${percent(Math.round((b.spentUsd / b.budget.dailyUsd) * 100))}`,
                     )
                     .join(" · ")}
             </dd>

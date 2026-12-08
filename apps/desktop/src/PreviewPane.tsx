@@ -34,7 +34,7 @@ import {
 import { previewPage, serviceHttp } from "./Artifacts.tsx";
 import { rememberedApprovals } from "./Composer.tsx";
 import { captureBox } from "./desktop.ts";
-import { msg, plural, t } from "./i18n.tsx";
+import { msg, percent, plural, t } from "./i18n.tsx";
 import {
   BackIcon,
   CheckIcon,
@@ -1415,7 +1415,7 @@ function DeviceFrame({
       </div>
       <figcaption className="preview-device-caption num">
         {device.width} × {device.height}
-        {scale < 1 ? ` · ${Math.round(scale * 100)}%` : ""}
+        {scale < 1 ? ` · ${percent(Math.round(scale * 100))}` : ""}
       </figcaption>
     </figure>
   );

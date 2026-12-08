@@ -5,7 +5,7 @@
  */
 import type { AccountView, ContextBreakdown, ModelView } from "@vidar/protocol";
 import { shortFolder } from "./FolderInput.tsx";
-import { locale, msg, t } from "./i18n.tsx";
+import { locale, msg, percent, t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 import { isStale, windowLabel } from "./quota.ts";
@@ -185,7 +185,7 @@ function useUsage({ model, provider, accountId, contextTokens }: UsageProps) {
             ? t("{hours}h", { hours: w.minutes / 60 })
             : t("{minutes}m", { minutes: w.minutes }),
       percent: w.usedPercent,
-      value: `${stale ? "~" : ""}${Math.round(w.usedPercent)}%`,
+      value: `${stale ? "~" : ""}${percent(Math.round(w.usedPercent))}`,
       detail: `${w.resetAt ? t("Resets {when}", { when: resetText(w.resetAt, now) }) : t("Reset unknown")}${stale ? t(" · last reported a while ago") : ""}`,
       stale,
     });
@@ -226,7 +226,7 @@ export function UsageIndicator(props: UsageProps & { quiet?: boolean }) {
   const [context, ...windows] = rows;
   const shown = windows.filter((row, index) => index === 0 || (row.percent ?? 0) >= USAGE_SHOWN_AT);
   const summary = rows.map(
-    (row) => `${row.label} ${row.percent === undefined ? "—" : `${Math.round(row.percent)}%`}`,
+    (row) => `${row.label} ${row.percent === undefined ? "—" : percent(Math.round(row.percent))}`,
   );
   if (props.quiet && !rows.some((row) => (row.percent ?? 0) >= USAGE_SHOWN_AT)) return null;
   return (
@@ -239,7 +239,7 @@ export function UsageIndicator(props: UsageProps & { quiet?: boolean }) {
       trigger={
         <>
           <Ring percent={context?.percent} />
-          <span className="num">{context?.percent === undefined ? "—" : `${context.percent}%`}</span>
+          <span className="num">{context?.percent === undefined ? "—" : percent(context.percent)}</span>
           {shown.map((row) => (
             <span key={row.key} className="usage-indicator-window" data-stale={row.stale || undefined}>
               <Ring percent={row.percent} />
@@ -271,7 +271,7 @@ export function UsageDetails(props: UsageProps) {
             <div className="usage-row-head">
               <span className="usage-row-label">{row.label}</span>
               <span className="num">
-                {row.percent === undefined ? row.value : `${Math.round(row.percent)}%`}
+                {row.percent === undefined ? row.value : percent(Math.round(row.percent))}
                 {row.key === "context" && row.percent !== undefined && (
                   <span className="muted"> · {row.value}</span>
                 )}

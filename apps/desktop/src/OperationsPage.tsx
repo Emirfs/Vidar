@@ -17,7 +17,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { STATE_LABEL, TRIGGER_LABEL } from "./BotsPage.tsx";
 import { SEVERITY_LABEL, STATUS_LABEL } from "./FieldPage.tsx";
-import { locale, msg, plural, t } from "./i18n.tsx";
+import { locale, msg, percent, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { ROLLOUT_STATUS_LABEL } from "./Rollouts.tsx";
@@ -307,7 +307,7 @@ function UptimeChart({ report }: { report: Report }) {
             <span className="ops-bar-track">
               <span className="ops-bar" style={{ width: `${Math.max(1, b.uptimePercent ?? 0)}%` }} />
             </span>
-            <span className="ops-bar-value">{b.uptimePercent}%</span>
+            <span className="ops-bar-value">{percent(b.uptimePercent ?? 0)}</span>
           </li>
         ))}
       </ul>
@@ -347,7 +347,7 @@ function ReportDetail({ report }: { report: Report }) {
               {facts.sites.map((s) => (
                 <tr key={`site:${s.siteId}`}>
                   <th scope="row">{t("Site: {name}", { name: s.name })}</th>
-                  <td>{s.uptimePercent === undefined ? "–" : `${s.uptimePercent}%`}</td>
+                  <td>{s.uptimePercent === undefined ? "–" : percent(s.uptimePercent)}</td>
                   <td>{s.incidents}</td>
                   <td>–</td>
                 </tr>
@@ -355,7 +355,7 @@ function ReportDetail({ report }: { report: Report }) {
               {facts.boxes.map((b) => (
                 <tr key={b.deviceId}>
                   <th scope="row">{b.label}</th>
-                  <td>{b.uptimePercent === undefined ? "–" : `${b.uptimePercent}%`}</td>
+                  <td>{b.uptimePercent === undefined ? "–" : percent(b.uptimePercent)}</td>
                   <td>{b.incidents}</td>
                   <td>{b.restarts}</td>
                 </tr>
