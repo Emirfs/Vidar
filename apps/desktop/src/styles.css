@@ -5581,8 +5581,20 @@ h1 {
     min-height: 40px;
   }
 
+  /* Under an answer on a touch screen: buttons big enough to hit, apart from each other. */
   .chat-msg-meta {
     opacity: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chat-msg-meta .link-button {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    text-decoration: none;
   }
 
   .chat-item-actions {
@@ -17481,4 +17493,32 @@ button.connection-row:hover {
 
 .finding-decide .field-hint {
   margin: 0;
+}
+
+/* The Team page's first step while remote access is off: what to do, and the button that does it. */
+.team-first-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-2) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--paper-raised);
+}
+
+.team-first-step p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.team-sharing-accounts {
+  margin-top: var(--space-3);
+}
+
+/* The map's zoom reset is as tall as the buttons beside it, so it is as easy to hit. */
+.agent-canvas-zoom .link-button {
+  min-height: 28px;
+  padding: 0 6px;
 }

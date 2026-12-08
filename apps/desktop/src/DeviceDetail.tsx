@@ -26,7 +26,7 @@ import { useEffect, useState } from "react";
 import { DeviceAgentPanel } from "./DeviceAgentPanel.tsx";
 import { DeviceIdentityForm } from "./DeviceIdentity.tsx";
 import { DeviceLabeling } from "./DeviceLabeling.tsx";
-import { locale, msg, t } from "./i18n.tsx";
+import { percent as formatPercent, locale, msg, t } from "./i18n.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
@@ -811,7 +811,7 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
             </strong>
             <span className="muted">
               {job.state === "running"
-                ? `${job.stage}${percent === undefined ? "" : ` ${percent}%`}`
+                ? `${job.stage}${percent === undefined ? "" : ` ${formatPercent(percent)}`}`
                 : job.state}
             </span>
             {running && (

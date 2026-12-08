@@ -58,9 +58,25 @@ export const msg = (text: string): string => text;
 /** Each language by its own name, as a language picker shows it. */
 export const LANGUAGE_NAMES: Record<Language, string> = { en: "English", tr: "Türkçe" };
 
-/** The text in the current language. */
+/** Texts already reported as missing from the catalog, once each. */
+const missing = new Set<string>();
+
+/**
+ * The text in the current language. A text the catalog lacks shows in English and is reported once in the
+ * console: the tester bot reads the console, so text shown through a variable (`t(kind)`) is caught too.
+ */
 export function t(text: string, vars?: Readonly<Record<string, string | number>>): string {
-  return fill(CATALOGS[current][text] ?? text, vars);
+  const translated = CATALOGS[current][text];
+  if (translated === undefined && current !== "en" && text.trim() !== "" && !missing.has(text)) {
+    missing.add(text);
+    console.warn(`Missing ${LANGUAGE_NAMES[current]} text: "${text}"`);
+  }
+  return fill(translated ?? text, vars);
+}
+
+/** A percentage as the language writes it: "45%" in English, "%45" in Turkish. */
+export function percent(value: number): string {
+  return current === "tr" ? `%${value}` : `${value}%`;
 }
 
 /** One of two texts by a count, each with `{count}` in it: `plural(n, "{count} file", "{count} files")`. */

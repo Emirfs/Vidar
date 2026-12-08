@@ -1,5 +1,5 @@
 import type { AccountView } from "@vidar/protocol";
-import { locale, t } from "./i18n.tsx";
+import { locale, percent, t } from "./i18n.tsx";
 
 type PlanQuota = NonNullable<AccountView["quota"]>;
 type QuotaWindow = PlanQuota["windows"][number];
@@ -29,7 +29,10 @@ export function quotaSummary(quota: PlanQuota | undefined, now: number): string 
   if (!quota || quota.windows.length === 0) return undefined;
   return [...quota.windows]
     .sort((a, b) => a.minutes - b.minutes)
-    .map((w) => `${shortLabel(w.minutes)} ${isStale(quota, w, now) ? "~" : ""}${Math.round(w.usedPercent)}%`)
+    .map(
+      (w) =>
+        `${shortLabel(w.minutes)} ${isStale(quota, w, now) ? "~" : ""}${percent(Math.round(w.usedPercent))}`,
+    )
     .join(" · ");
 }
 

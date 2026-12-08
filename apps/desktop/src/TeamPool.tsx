@@ -52,8 +52,9 @@ export function TeamPool({ workspace }: { workspace: WorkspaceState }) {
         {t(
           "Memories a teammate offered and the owner approved. Each item is a copy of one revision with its author and source.",
         )}{" "}
-        {t("In a non-forwarded chat,")} <code>/recall</code>{" "}
-        {t("also finds the approved items you may read.")}
+        {t("In a chat that is not forwarded, /recall also finds the approved items you may read.")
+          .split("/recall")
+          .flatMap((part, i) => (i === 0 ? [part] : [<code key={part}>/recall</code>, part]))}
       </p>
       <form
         className="repo-controls"

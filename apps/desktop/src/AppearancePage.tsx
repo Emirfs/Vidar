@@ -41,12 +41,12 @@ const LABELS = {
     wide: msg("Wide (about 92)"),
   },
   uiFont: {
-    geist: "Geist",
+    geist: msg("Geist"),
     system: msg("System"),
     legible: msg("Extra legible (Verdana)"),
     serif: msg("Serif"),
   },
-  codeFont: { geist: "Geist Mono", system: msg("System monospace") },
+  codeFont: { geist: msg("Geist Mono"), system: msg("System monospace") },
 } as const;
 
 /** The combo a key press makes, as `keys.tsx` writes it; undefined while only modifiers are down. */

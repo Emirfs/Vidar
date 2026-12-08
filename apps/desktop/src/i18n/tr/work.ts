@@ -202,8 +202,6 @@ export const WORK: Readonly<Record<string, string>> = {
   "Team memory pool": "Ekip hafıza havuzu",
   "Memories a teammate offered and the owner approved. Each item is a copy of one revision with its author and source.":
     "Bir ekip arkadaşının sunduğu ve sahibin onayladığı hafızalar. Her öğe, yazarı ve kaynağıyla bir revizyonun kopyasıdır.",
-  "In a non-forwarded chat,": "İletilmeyen bir sohbette",
-  "also finds the approved items you may read.": "okuma iznim olan onaylı öğeleri de bulur.",
   "Search team pool": "Ekip havuzunda ara",
   "No matching items.": "Eşleşen öğe yok.",
   "Nothing in the team pool yet.": "Ekip havuzunda henüz bir şey yok.",
@@ -307,7 +305,12 @@ export const WORK: Readonly<Record<string, string>> = {
   "Re-centre": "Ortala",
   "Graph of {count} memory cards linked by the tags they share. Drag to move, scroll to zoom, click a card to read it.":
     "Paylaştıkları etiketlerle bağlı {count} hafıza kartının grafiği. Taşımak için sürükleyin, yakınlaştırmak için kaydırın, okumak için bir karta tıklayın.",
-  tag: "etiket",
   "Memory card": "Hafıza kartı",
   "read {count} times": "{count} kez okundu",
+  "In a chat that is not forwarded, /recall also finds the approved items you may read.":
+    "İletilmeyen bir sohbette /recall, okuma izniniz olan onaylı öğeleri de bulur.",
+  Decision: "Karar",
+  Preference: "Tercih",
+  Lesson: "Ders",
+  Tag: "Etiket",
 };

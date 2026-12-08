@@ -203,12 +203,16 @@ function InviteSection({ workspace }: { workspace: WorkspaceState }) {
         )}
       </p>
       {!listening && (
-        <p className="pairing-code">
-          {t("Turn remote access on first.")}{" "}
-          <button type="button" className="link-button" onClick={() => nav.go({ page: "remote" })}>
-            {t("Remote access")}
+        <div className="team-first-step">
+          <p>{t("Turn remote access on first.")}</p>
+          <button
+            type="button"
+            className="button button-primary button-small"
+            onClick={() => nav.go({ page: "remote" })}
+          >
+            {t("Open remote access")}
           </button>
-        </p>
+        </div>
       )}
       <form
         className="remote-form"
@@ -264,13 +268,7 @@ function SharingSection({ workspace }: { workspace: WorkspaceState }) {
       </div>
       <p className="field-hint">
         {t(
-          "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the",
-        )}{" "}
-        <button type="button" className="link-button" onClick={() => nav.go({ page: "accounts" })}>
-          {t("Accounts")}
-        </button>{" "}
-        {t(
-          "page. Members' spend shows by person on the Spend page, where each person can have a daily budget.",
+          "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the Accounts page. Members' spend shows by person on the Spend page, where each person can have a daily budget.",
         )}
       </p>
       {(["claude", "omp"] as const).map((engine) => (
@@ -289,6 +287,15 @@ function SharingSection({ workspace }: { workspace: WorkspaceState }) {
         </label>
       ))}
       <ErrorLine error={share.error} />
+      <div className="row-actions team-sharing-accounts">
+        <button
+          type="button"
+          className="button button-secondary button-small"
+          onClick={() => nav.go({ page: "accounts" })}
+        >
+          {t("Open Accounts")}
+        </button>
+      </div>
     </section>
   );
 }

@@ -162,8 +162,8 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   Agents: "Ajanlar",
   "Every agent at work and what passes between them. Device agents work on their own; turn one on from its card.":
     "Çalışan her ajan ve aralarında geçenler. Cihaz ajanları kendi başına çalışır; birini kartından açın.",
-  "No agent is at work. Add an ESP device and turn its agent on, or ask a chat to work with another agent (agent_send): they appear here as they work.":
-    "Çalışan ajan yok. Bir ESP cihazı ekleyip ajanını açın ya da bir sohbetten başka bir ajanla çalışmasını isteyin (agent_send): çalıştıkça burada görünürler.",
+  "No agent is at work. Add an ESP device and turn its agent on, or ask a chat to work with another agent: they appear here as they work.":
+    "Çalışan ajan yok. Bir ESP cihazı ekleyip ajanını açın ya da bir sohbetten başka bir ajanla çalışmasını isteyin: çalıştıkça burada görünürler.",
   "Zoom out": "Uzaklaştır",
   "Zoom in": "Yakınlaştır",
   "{title} in detail": "{title} ayrıntıları",
