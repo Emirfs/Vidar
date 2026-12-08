@@ -5057,7 +5057,7 @@ h1 {
 
 .label-keys {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 104px), 1fr));
   gap: var(--space-2);
 }
 
@@ -5118,7 +5118,7 @@ h1 {
 /* Facts as label/value pairs that wrap into as many columns as fit. */
 .esp-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   column-gap: var(--space-4);
   margin: 0;
 }
@@ -6323,7 +6323,7 @@ h1 {
 
 .profile-tools {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
   gap: 6px 12px;
 }
 
@@ -7909,7 +7909,7 @@ h1 {
 
 .artifact-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: 14px;
   margin: 0;
   padding: 0;
@@ -10335,7 +10335,7 @@ select option {
 
 .protocol-card dl {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
   gap: 6px 14px;
   margin: 0;
 }
@@ -10613,7 +10613,7 @@ select option {
 }
 
 .account-rename input {
-  min-width: 200px;
+  min-width: min(100%, 200px);
 }
 
 /* The ⋯ menu's commands (compact, clear, new chat, call): a labelled row each, its typed form at the end. */
@@ -10702,7 +10702,7 @@ select option {
 }
 
 .bots-page .bots-add > .field {
-  min-width: 240px;
+  min-width: min(100%, 240px);
 }
 
 /* Bots at work (ADR 0037): every bot on one board. */
@@ -10745,7 +10745,7 @@ select option {
 
 .bot-work-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   align-items: start;
   gap: 12px;
   margin: 0;
@@ -11046,7 +11046,7 @@ select option {
 
 .bots-form {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: 10px 14px;
   width: 100%;
 }
@@ -11210,7 +11210,7 @@ select option {
 }
 
 .incident-controls .field {
-  min-width: 220px;
+  min-width: min(100%, 220px);
 }
 
 .incident-note {
@@ -11256,7 +11256,7 @@ select option {
 
 .field-sites {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: 10px;
   margin: 0;
   padding: 0;
@@ -11478,7 +11478,7 @@ select option {
 
 .ops-counters {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr));
   gap: 10px;
 }
 
@@ -11509,7 +11509,7 @@ select option {
 
 .ops-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 12px;
   align-items: start;
 }
@@ -11528,7 +11528,7 @@ select option {
 
 .ops-boxes {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -14958,11 +14958,21 @@ select option {
   }
 }
 
-@container pane (max-width: 720px) {
+/* The page's own gutters follow the pane body (`sheet`): a container query cannot style its container, so
+   `.pane-page`, which is the `pane` container, never matched a `pane` query. */
+@container sheet (max-width: 720px) {
   .pane-page {
     padding: 14px 16px 28px;
   }
+}
 
+@container sheet (max-width: 420px) {
+  .pane-page {
+    padding: 12px 10px 24px;
+  }
+}
+
+@container pane (max-width: 720px) {
   .pane-page h1,
   :root[data-palette="bone"] .pane-page .page-hero h1 {
     font-size: calc(16px * var(--text-scale));
@@ -15127,6 +15137,32 @@ button.connection-row:hover {
 
 .connection-row-off .connection-label {
   color: var(--muted);
+}
+
+.connection-row > .button {
+  flex: none;
+}
+
+/* A narrow pane: the name and what it does take the whole row; its button or state goes under them, lined
+   up with the text, so neither is squeezed to a word per line or pushed out of the card. */
+@container pane (max-width: 480px) {
+  .connection-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .connection-text {
+    flex: 1 1 calc(100% - 44px);
+  }
+
+  .connection-description {
+    white-space: normal;
+  }
+
+  .connection-row > .button,
+  .connection-status {
+    margin-left: 44px;
+  }
 }
 
 @container pane (max-width: 760px) {
@@ -15349,7 +15385,7 @@ button.connection-row:hover {
 
 .dp-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr));
   gap: var(--space-2);
 }
 
@@ -15630,7 +15666,7 @@ button.connection-row:hover {
 
 .cam-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: var(--space-2);
 }
 
@@ -15734,7 +15770,7 @@ button.connection-row:hover {
 
 .cam-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 72px), 1fr));
   gap: var(--space-1);
   margin: 0;
   padding: 0;
@@ -15955,7 +15991,7 @@ button.connection-row:hover {
 /* One fact a row in a small pane, two or more as it widens; a value never shares its line with the next
    fact's label. */
 .dp-status .esp-facts {
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
 }
 
 .dp-status .esp-fact {
@@ -16848,7 +16884,7 @@ button.connection-row:hover {
 }
 
 .dp-tiles {
-  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr));
   grid-template-rows: auto;
   grid-auto-rows: 0;
   row-gap: 0;
@@ -16990,6 +17026,14 @@ button.connection-row:hover {
 
 .dp-tabs::-webkit-scrollbar {
   display: none;
+}
+
+/* A narrow device pane (three or four side by side): the tabs that do not fit go to a second row, so every
+   one, Cameras included, stays in sight and in reach. A row that only scrolled hid them with no sign. */
+.dp-tabs {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  overflow-x: visible;
 }
 
 .dp-tab {
@@ -17174,6 +17218,29 @@ button.connection-row:hover {
 .dp:not([data-tier="roomy"]) .dp-chat .chat-composer-bar {
   flex-wrap: nowrap;
   min-width: 0;
+}
+
+/* In one row, the model's name gives way first, cut with "…"; the microphone and Send always show. */
+.dp:not([data-tier="roomy"]) .dp-chat .composer-actions {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.dp:not([data-tier="roomy"]) .dp-chat .composer-actions .chip-picker {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.dp:not([data-tier="roomy"]) .dp-chat .composer-actions .chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dp:not([data-tier="roomy"]) .dp-chat .composer-actions .mic-button,
+.dp:not([data-tier="roomy"]) .dp-chat .composer-actions .send-button {
+  flex: none;
 }
 
 .dp:not([data-tier="roomy"]) .dp-chat .composer-side:first-child > .chip-picker,
@@ -17530,4 +17597,69 @@ button.connection-row:hover {
 .agent-canvas-zoom .link-button {
   min-height: 28px;
   padding: 0 6px;
+}
+
+/* --- Narrow panes (three or four side by side on a wide window) -------------------------------------- */
+/* What a narrow window does by @media, a narrow pane does by its own width too: the layout follows the
+   pane a page is in, not the window around it. */
+@container pane (max-width: 640px) {
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+
+  .ops-reports {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container pane (max-width: 720px) {
+  .bots-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container pane (max-width: 480px) {
+  .plan-progress {
+    display: none;
+  }
+
+  .plan summary > .muted {
+    white-space: normal;
+  }
+}
+
+/* The agent map in a narrow pane (it sits in the pane body, `sheet`): its intro takes the whole width, the
+   zoom goes under it, and its gutters step down. */
+@container sheet (max-width: 480px) {
+  .agent-canvas-main {
+    padding-inline: 10px;
+  }
+
+  .agent-canvas-head {
+    flex-wrap: wrap;
+  }
+
+  .agent-canvas-head > div:first-child {
+    flex: 1 1 100%;
+  }
+
+  /* A narrower card: the name may take two lines rather than be cut, beside a smaller icon. */
+  .agent-card:not([data-kind="helper"]) {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .agent-card:not([data-kind="helper"]) .agent-card-icon {
+    width: 26px;
+    height: 26px;
+  }
+
+  .agent-card:not([data-kind="helper"]) .agent-card-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
 }
