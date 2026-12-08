@@ -50,6 +50,8 @@ export const TesterView = z.object({
   lookUrl: z.string().optional(),
   /** Rounds run today, toward `settings.dailyRounds`. */
   roundsToday: z.number().int().nonnegative(),
+  /** Why its check would not start a round now: outside its hours, or the daily cap is reached. */
+  waiting: z.enum(["hours", "cap"]).optional(),
 });
 export type TesterView = z.infer<typeof TesterView>;
 
@@ -75,6 +77,12 @@ export const SoulSave = request("soul_save", {
   text: z.string().trim().min(1).max(30_000),
   approve: z.boolean(),
 });
+
+/**
+ * Owner only: the tester starts a round now, whatever the hour (it counts toward the day). Turning the
+ * tester on starts its first round too.
+ */
+export const TesterRound = request("tester_round", {});
 
 /** Owner only. Applies from the tester's next round. */
 export const TesterSettingsSet = request("tester_settings_set", TesterSettings.shape);
@@ -140,10 +148,12 @@ export type FindingView = z.infer<typeof FindingView>;
 
 /**
  * The owner's decision on a finding (owner only): `approve` starts a run of Vidar's agent that fixes it on a
- * branch of its own and opens a pull request; `reject` closes it, and the tester learns it is not a problem.
+ * branch of its own and opens a pull request; `reject` closes it, and the tester learns it is not a problem;
+ * `fixed` says it was fixed outside the fix loop (by hand, in another pull request): it is `fixed`, its card
+ * goes to Review, and the tester checks it on its next round, as after a merged fix.
  */
 export const FindingDecide = request("finding_decide", {
   findingId: z.string(),
-  decision: z.enum(["approve", "reject"]),
+  decision: z.enum(["approve", "reject", "fixed"]),
   note: z.string().trim().max(2_000).optional(),
 });

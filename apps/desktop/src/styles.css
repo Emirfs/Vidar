@@ -17354,6 +17354,15 @@ button.connection-row:hover {
   font-size: 0.85rem;
 }
 
+/* Buttons on the tester's tabs keep their label on one line; the row wraps instead. */
+.bot-detail .bots-form .row-actions {
+  flex-wrap: wrap;
+}
+
+.bot-detail .bots-form .row-actions .button {
+  white-space: nowrap;
+}
+
 .tester-soul-state,
 .tester-env-state {
   margin: 0;

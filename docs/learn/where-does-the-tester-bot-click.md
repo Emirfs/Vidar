@@ -49,6 +49,18 @@ So a confused bot cannot change your data even if it tries: the refusal comes fr
 
 ## When it goes
 
-The tester's check runs only between the hours set on its page, every so many minutes, and at most so many
-rounds a day (`Tester.takeRound` in `tester.ts`). A merge to main or your message wakes it anyway, but still
-counts toward the day.
+- **When you turn it on**, its first round starts at once (`testerRound` in `bots.ts`).
+- **Run a round now**, on its Test Vidar tab, starts another whenever you like (`tester_round`).
+- **Its check** runs only between the hours set on its page, every so many minutes, and at most so many
+  rounds a day (`Tester.takeRound` in `tester.ts`). The tab says when the check is waiting, and why: outside
+  its hours, or the day's rounds are used up.
+- **After a restart** the check keeps its pace. The next one comes an interval after the last round (at least
+  a minute away), not a whole interval after the service started (`#arm` in `bots.ts`).
+- **A merge to main or your message** wakes it anyway; these rounds count toward the day too.
+
+A wake runs in YOLO (`agent-waker.ts`), so starting the test Vidar does not wait for an Allow.
+
+## Its browser
+
+The tester's `ui_*` tools always use the service's headless browser (`uiAccessFor(..., { headless: true })`
+in `server.ts`), never your preview pane. A round in the background does not take over your window.

@@ -383,6 +383,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   // The tester bot's test Vidar and settings (ADR 0042): processes on this computer.
   tester_settings_set: "owner",
   tester_env: "owner",
+  tester_round: "owner",
   bot_tester_create: "owner",
   // soul.md is drafted from the owner's whole history; only the owner sees and writes it.
   soul_draft: "owner",

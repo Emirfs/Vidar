@@ -57,6 +57,13 @@ export class Tester {
     return this.#deps.now?.() ?? new Date();
   }
 
+  /** When the last round started (ms), across restarts. */
+  lastRoundAt(): number | undefined {
+    const stored = this.#db.getUiValue(ROUNDS_KEY) as { at?: string } | undefined;
+    const at = stored?.at ? Date.parse(stored.at) : Number.NaN;
+    return Number.isNaN(at) ? undefined : at;
+  }
+
   /** Rounds run today. */
   roundsToday(): number {
     const stored = this.#db.getUiValue(ROUNDS_KEY) as { day?: string; count?: number } | undefined;
@@ -78,18 +85,29 @@ export class Tester {
       if (count >= dailyRounds)
         return { ok: false, why: `the daily cap of ${dailyRounds} rounds is reached` };
     }
-    this.#db.setUiValue(ROUNDS_KEY, { day: today(now), count: count + 1 });
+    this.#db.setUiValue(ROUNDS_KEY, { day: today(now), count: count + 1, at: now.toISOString() });
     this.#deps.changed();
     return { ok: true };
   }
 
+  /** Why a check would not start a round now, without counting one. */
+  waiting(): "hours" | "cap" | undefined {
+    const { fromHour, toHour, dailyRounds } = this.#settings;
+    const hour = this.#now().getHours();
+    if (hour < fromHour || hour >= toHour) return "hours";
+    if (this.roundsToday() >= dailyRounds) return "cap";
+    return undefined;
+  }
+
   view(): TesterView {
     const lookUrl = this.#deps.lookUrl();
+    const waiting = this.waiting();
     return {
       settings: this.settings(),
       env: this.env.view(),
       ...(lookUrl ? { lookUrl } : {}),
       roundsToday: this.roundsToday(),
+      ...(waiting ? { waiting } : {}),
     };
   }
 }

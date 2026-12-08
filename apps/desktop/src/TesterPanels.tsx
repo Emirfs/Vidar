@@ -19,7 +19,7 @@ export const FINDING_STATE_LABEL: Record<FindingState, string> = {
   open: msg("Waiting for you"),
   approved: msg("Approved"),
   fixing: msg("Being fixed"),
-  fixed: msg("Merged, to check"),
+  fixed: msg("Fixed, to check"),
   verified: msg("Fixed"),
   rejected: msg("Not a problem"),
 };
@@ -114,9 +114,10 @@ const ENV_STATE_LABEL = {
   failed: msg("Failed"),
 } as const;
 
-export function TesterSetup() {
+export function TesterSetup({ bot }: { bot: BotView }) {
   const { request, workspace } = useStore();
   const view = workspace?.tester;
+  const round = useAction(() => request({ type: "tester_round" }));
   const [draft, setDraft] = useState<Partial<TesterSettings>>({});
   const save = useAction(
     (settings: TesterSettings) => request({ type: "tester_settings_set", ...settings }),
@@ -147,6 +148,28 @@ export function TesterSetup() {
   return (
     <>
       <section className="bots-form">
+        {bot.enabled && view.waiting && (
+          <p className="field-hint bots-form-wide tester-waiting">
+            {view.waiting === "hours"
+              ? t("Its check waits: it is outside its hours ({from}:00–{to}:00).", {
+                  from: view.settings.fromHour,
+                  to: view.settings.toHour,
+                })
+              : t("Its check waits: today's rounds are used up.")}
+          </p>
+        )}
+        <div className="row-actions bots-form-wide">
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={round.busy || !bot.enabled}
+            title={bot.enabled ? undefined : t("Turn the tester on first")}
+            onClick={() => void round.trigger()}
+          >
+            {t("Run a round now")}
+          </button>
+          {round.error && <span className="inline-error">{round.error}</span>}
+        </div>
         <p className="field-hint bots-form-wide">
           {t(
             "The tester runs a test Vidar of its own from a working copy of Vidar's repository at origin/main, with sample data and a fake model, and changes things there. Your own Vidar it only looks at, through a page that cannot change anything.",
@@ -316,7 +339,7 @@ export function FindingPanel({ findingId }: { findingId: string }) {
   const [note, setNote] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const decide = useAction(
-    (decision: "approve" | "reject") =>
+    (decision: "approve" | "reject" | "fixed") =>
       request({
         type: "finding_decide",
         findingId,
@@ -455,6 +478,14 @@ export function FindingPanel({ findingId }: { findingId: string }) {
                 <button type="button" className="button button-secondary" onClick={() => setRejecting(true)}>
                   {t("Not a problem…")}
                 </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={decide.busy}
+                  onClick={() => void decide.trigger("fixed")}
+                >
+                  {t("Fixed by hand")}
+                </button>
               </>
             )}
           </div>
@@ -462,6 +493,9 @@ export function FindingPanel({ findingId }: { findingId: string }) {
             <p className="field-hint">
               {t(
                 "Approving starts Vidar's agent on a branch of its own from main; it opens a pull request and never merges it. After you merge, the tester checks it again and adds the after pictures.",
+              )}{" "}
+              {t(
+                "Fixed it another way? Mark it fixed by hand once the fix is on main: the tester checks it on its next round.",
               )}
             </p>
           )}
