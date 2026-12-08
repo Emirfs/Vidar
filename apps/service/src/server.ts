@@ -79,6 +79,7 @@ import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp
 import { BY_USER, FieldManager } from "./field.ts";
 import { FieldOps } from "./field-ops.ts";
 import { FieldScanner } from "./field-scan.ts";
+import { Gates } from "./gates.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { GitOperations, readGit } from "./git.ts";
 import { GithubManager } from "./github.ts";
@@ -492,7 +493,7 @@ export function startService({
             rollouts: [],
           },
       ...(widget ? { statusWidget: widget } : {}),
-      ...(owner ? { planReminders: planReminders.get() } : {}),
+      ...(owner ? { planReminders: planReminders.get(), gates: gates.get() } : {}),
     };
   };
   const logins = new LoginRelay(llm);
@@ -1043,6 +1044,7 @@ export function startService({
   const quickActions = new QuickActions(db, publishState);
   const statusWidget = new StatusWidget({ db, cwd: homeDir, changed: publishState });
   const planReminders = new PlanReminders(db);
+  const gates = new Gates(db);
   const machines = new Machines(db, publishState, consultations, machinesOptions);
   const runControls = new RunControls(db, homeDir);
 
@@ -1356,6 +1358,7 @@ export function startService({
       };
     },
     () => planReminders.get(),
+    () => gates.get(),
   );
   chats.importedOf = (chatId) => chatImports.imported(chatId);
   // A Claude Code session followed live shows its new messages in open threads as they come in.
@@ -2572,6 +2575,10 @@ export function startService({
         planReminders.set(request);
         publishState();
         return undefined;
+      case "gates_set":
+        gates.set(request);
+        publishState();
+        return undefined;
       case "preferences_set":
         db.setPreferences(actor.userId, request.preferences);
         preferences.set(actor.userId, request.preferences);
@@ -3337,6 +3344,7 @@ export function startService({
         toolGroups: [],
         archive: databaseArchive(db),
         planReminders: () => planReminders.get(),
+        gates: () => gates.get(),
       };
     },
     stop: async () => {

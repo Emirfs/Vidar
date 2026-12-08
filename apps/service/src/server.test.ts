@@ -577,6 +577,29 @@ test("the owner's plan reminders are in the state, change from the app, and shap
   client.close();
 });
 
+test("the owner's gates are in the state, change from the app, and hold the next chat's agent", async () => {
+  const client = await connect();
+  client.send(hello);
+  const off = { checks: false, readFirst: false, proof: false, review: false };
+  expect((await client.next("state")).state.gates).toEqual(off);
+  const on = { checks: true, readFirst: true, proof: true, review: false };
+  expect(await client.request({ type: "gates_set", ...on })).toMatchObject({ ok: true });
+  const changed = await client.next("state", (s) => s.state.gates?.checks === true);
+  expect(changed.state.gates).toEqual(on);
+  expect(db.getUiValue("gates")).toEqual(on);
+  // A chat's agent reads them at its next check: a plan step without a check is refused.
+  script.push(
+    scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Add a login page" }] })),
+    scriptedAnswer("Planned."),
+  );
+  await client.request({ type: "chat_create", model: "fake/echo-1", text: "Add a login page." });
+  await client.next("chat_message", (m) => m.message.role === "assistant");
+  const refused = calls.at(-1)?.context.messages.at(-1);
+  expect(refused?.role).toBe("toolResult");
+  expect(JSON.stringify(refused)).toContain("has no check");
+  client.close();
+});
+
 test("a chat answers, continues with its whole history, survives reopening, and can be renamed and deleted", async () => {
   const client = await connect();
   client.send(hello);

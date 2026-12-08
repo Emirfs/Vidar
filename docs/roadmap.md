@@ -1115,16 +1115,28 @@ request and says "done" without checking. Two linked pieces:
 Each step below is its own pull request, checked in the app before the next starts.
 
 1. ✓ ADR 0041, ADR 0042, this section, glossary.
-2. Gates in `packages/harness` (ADR 0041):
+2. ✓ Gates in `packages/harness` (ADR 0041), protocol 81:
    - plan steps with `surfaces` and `check`;
    - read before the first change;
    - `done` with proof, pictures for desktop and phone steps, and the `untried` status;
    - the completion review;
    - the report card built from the plan;
    - the prompt without "Ask rarely";
-   - Settings › Workspace › Gates.
+   - Settings › Agent behaviour › Gates.
 
-   Learn notes.
+   Learn notes "How does the agent move through its gates?" and "Why did the agent mark a step not
+   tried?".
+
+   Checked with the tests, and in the Browser pane against a throwaway service from the branch with a
+   scripted model, at 1280 px and 375 px, in English and Turkish:
+   - a done without a picture was refused and said why;
+   - steps went untried with their reasons;
+   - the review opened a left-out place, then found nothing missing;
+   - the report card listed proof and reasons;
+   - the Gates switches changed the stored setting.
+
+   The phone check found the plan's counts pushing its bar off the edge, and that is fixed. Still to see:
+   the gates with a real model on the installed app after the merge and rebuild.
 3. Plan mode: the `plan` approval mode, Approve and Change on the plan, and the owner's default.
 4. The test Vidar and look-only connections (ADR 0042 §3):
    - `VIDAR_DATA_DIR`/`VIDAR_PORT` for a second service;

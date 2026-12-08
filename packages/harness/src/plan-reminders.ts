@@ -53,8 +53,10 @@ export interface StopReminder {
   max: number;
 }
 
-/** Done and dropped steps are closed; a dropped one was told to the user with its reason. */
-const isOpen = (item: TodoItem): boolean => item.status === "pending" || item.status === "in_progress";
+/** Done, dropped and untried steps are closed; a dropped or untried one carries its reason for the user. */
+export const isOpenStep = (item: TodoItem): boolean =>
+  item.status === "pending" || item.status === "in_progress";
+const isOpen = isOpenStep;
 
 /**
  * The reminder and nudge budgets of one session; `settings` is read at each decision, so a change in the
@@ -156,7 +158,7 @@ export const FIRST_PLAN = [
   "Before substantive work, set a plan.",
   "You MUST call todo first in this turn, with items that cover the entire request, from investigation through implementation and verification, not just the next step.",
   "Give every separate thing the user asked for its own step, so that none of them is lost.",
-  "Each step is a concise, specific label of 5-10 words.",
+  "Each step is a concise, specific label of 5-10 words, with its surfaces (desktop, phone, service, bot, device, text, docs) and a check: how it will be shown to work.",
   "After todo succeeds, continue the request in the same turn. Call todo again only when the state of a step changes.",
   "</system-reminder>",
 ].join("\n");

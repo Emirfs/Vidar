@@ -19,6 +19,7 @@ import { type ChatStart, startChat } from "./chat.ts";
 import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation.ts";
 import type { DeviceAccess } from "./devices.ts";
 import type { AgentHandle, ConversationChange } from "./engine.ts";
+import { NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
 import type { AgentProfile, MemoryAccess } from "./turn.ts";
 
@@ -180,7 +181,8 @@ function openChat(
   const store = chatStore();
   const handle = startChat(
     llm,
-    { chatId: "chat-1", cwd: folder, model: "faux/faux-1", history, ...extra },
+    // Gates (ADR 0041) are off unless a test is about them: the scripts here write without reading first.
+    { chatId: "chat-1", cwd: folder, model: "faux/faux-1", history, gates: () => NO_GATES, ...extra },
     store.sink,
   );
   handles.push(handle);

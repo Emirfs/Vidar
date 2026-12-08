@@ -13,6 +13,7 @@ import { type ChatHistoryItem, notesFrom, toModelMessages } from "./conversation
 import type { DeviceAccess } from "./devices.ts";
 import { type AgentHandle, type AgentSink, startAgent } from "./engine.ts";
 import type { FieldAccess } from "./field.ts";
+import type { GateSettings } from "./gates.ts";
 import type { GithubAccess } from "./github.ts";
 import type { Handover } from "./handover.ts";
 import type { JiraAccess } from "./jira.ts";
@@ -70,6 +71,8 @@ export interface ChatStart {
   keepWarmMs?: number;
   /** The user's plan reminder settings, read at each turn (`AgentStart.planReminders`). */
   planReminders?: () => PlanReminderSettings;
+  /** The owner's gate settings, read at each check (`AgentStart.gates`, ADR 0041). */
+  gates?: () => GateSettings;
 }
 
 /** Starts a chat's session, idle and holding its history; each `send` is one turn of the agent. */
@@ -102,6 +105,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.handover ? { handover: chat.handover } : {}),
       ...(chat.keepWarmMs ? { keepWarmMs: chat.keepWarmMs } : {}),
       ...(chat.planReminders ? { planReminders: chat.planReminders } : {}),
+      ...(chat.gates ? { gates: chat.gates } : {}),
       ...(notes === undefined ? {} : { notes }),
     },
     sink,

@@ -42,6 +42,13 @@ test("an agent never loosens the plan reminders that hold it to its plan", () =>
   });
 });
 
+test("an agent never loosens the gates it has to pass", () => {
+  expect(control.kindOf({ type: "gates_set" })).toMatchObject({
+    kind: "never",
+    reason: expect.stringContaining("Gates"),
+  });
+});
+
 test("an agent never ends, clears or rewinds its own conversation", () => {
   expect(control.kindOf({ type: "chat_delete", chatId: "me" }).kind).toBe("never");
   expect(control.kindOf({ type: "chat_clear", chatId: "me" }).kind).toBe("never");

@@ -3481,9 +3481,18 @@ h1 {
   transform: none;
 }
 
-.plan summary > strong,
-.plan summary > .muted {
+.plan summary > strong {
   flex: none;
+}
+
+/* The counts may grow long (done, dropped, not tried): on a narrow pane the bar gives way first, then the
+   counts end in an ellipsis, so nothing reaches past the plan's edge. */
+.plan summary > .muted {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .plan-current {
@@ -3495,13 +3504,26 @@ h1 {
 }
 
 .plan-progress {
-  flex: none;
+  flex: 0 100 64px;
+  min-width: 0;
   width: 64px;
   height: 4px;
   margin-left: auto;
   overflow: hidden;
   border-radius: 2px;
   background: color-mix(in srgb, var(--muted) 22%, transparent);
+}
+
+/* A phone has no room for the bar beside the counts, which say the same in words; the counts wrap
+   instead of being cut, since which steps were not tried is the point (Turkish runs longer). */
+@media (max-width: 480px) {
+  .plan-progress {
+    display: none;
+  }
+
+  .plan summary > .muted {
+    white-space: normal;
+  }
 }
 
 .plan-progress-fill {
@@ -3541,7 +3563,101 @@ h1 {
 
 .plan-item[data-status="done"] {
   color: var(--muted);
+}
+
+/* Only the step's own words are struck through; its proof stays readable. */
+.plan-item[data-status="done"] .plan-text {
   text-decoration: line-through;
+}
+
+.plan-step {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Where a step shows up, and its check, proof or reason (ADR 0041). */
+.plan-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  font-size: var(--fs-small);
+  font-weight: 400;
+  font-style: normal;
+  color: var(--muted);
+}
+
+.plan-surface {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  line-height: 1.5;
+}
+
+.plan-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plan-note-label {
+  font-weight: 600;
+}
+
+/* Built, not checked: closed, but never done. */
+.plan-item[data-status="untried"] .plan-mark,
+.plan-item[data-status="untried"] .plan-note-label {
+  color: var(--warning);
+}
+
+.gate-row {
+  display: grid;
+  gap: 2px;
+}
+
+.plan-report {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.plan-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+
+.plan-report-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thread-review {
+  flex-wrap: wrap;
+}
+
+.thread-review .thread-wake-text {
+  white-space: normal;
+}
+
+.thread-review[data-state="failed"] .thread-wake-text {
+  color: var(--warning);
+}
+
+.review-gaps {
+  flex-basis: 100%;
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
 }
 
 .plan-edit {
@@ -17100,11 +17216,14 @@ button.connection-row:hover {
   overflow-wrap: anywhere;
 }
 
-/* A dropped step: left on purpose, with the reason in the agent's answer. */
+/* A dropped step: left on purpose, with the reason beside it. */
 .plan-item[data-status="dropped"] {
   color: var(--muted);
-  text-decoration: line-through;
   font-style: italic;
+}
+
+.plan-item[data-status="dropped"] .plan-text {
+  text-decoration: line-through;
 }
 
 /* ==========================================================================================================

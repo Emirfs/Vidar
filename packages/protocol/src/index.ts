@@ -30,6 +30,8 @@ import { Bot, BotDraft, BotView, GoalCriteria, GoalTemplate } from "./bots.ts";
 import { AgentGraph, AgentStreamMessage } from "./canvas.ts";
 import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
 import {
+  GatesSet,
+  GatesView,
   HelperView,
   LayoutSnapshotRestore,
   LayoutSnapshotView,
@@ -227,7 +229,7 @@ export * from "./team.ts";
 export * from "./test-hosts.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 80;
+export const PROTOCOL_VERSION = 81;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1186,6 +1188,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   LayoutSnapshotRestore,
   StatusWidgetSet,
   PlanRemindersSet,
+  GatesSet,
   AgentProfilesList,
   AgentProfileSave,
   AgentProfileDelete,
@@ -1511,6 +1514,8 @@ export const WorkspaceState = z.object({
   statusWidget: StatusWidgetView.optional(),
   /** The owner's plan reminder settings; absent for everyone else. */
   planReminders: PlanRemindersView.optional(),
+  /** The owner's gate settings (ADR 0041); absent for everyone else. */
+  gates: GatesView.optional(),
   /** What the agent remembers for the caller, newest change first. */
   memories: z.array(MemoryView),
   /** The caller's latest memory changes, newest first, with undo (ADR 0028). */

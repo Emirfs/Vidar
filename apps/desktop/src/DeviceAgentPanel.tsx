@@ -238,9 +238,11 @@ export function AgentTodo({ items }: { items: readonly TimelineItem[] }) {
               ? "✓"
               : item.status === "dropped"
                 ? "⊘"
-                : item.status === "in_progress"
-                  ? "◐"
-                  : "○"}
+                : item.status === "untried"
+                  ? "◌"
+                  : item.status === "in_progress"
+                    ? "◐"
+                    : "○"}
           </span>
           {item.text}
         </li>

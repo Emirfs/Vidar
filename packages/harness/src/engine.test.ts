@@ -9,8 +9,10 @@ import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
 import { createVidarEngine, SKIPPED_BY_STEER } from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
+import { DEFAULT_GATES, type GateSettings, NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
 import { STEER_TO_PLAN } from "./plan-reminders.ts";
+import { REVIEW_SYSTEM_PROMPT } from "./review.ts";
 
 type Step = AssistantMessage | ((request: CallRequest) => AssistantMessage | Promise<AssistantMessage>);
 
@@ -118,11 +120,16 @@ afterEach(async () => {
   await rm(join(project, ".."), { recursive: true, force: true });
 });
 
-function startRun(steps: Step[], options: { account?: () => Account; model?: string | null } = {}) {
+/** Gates (ADR 0041) are off unless a test asks for them: most scripts here write without reading first. */
+function startRun(
+  steps: Step[],
+  options: { account?: () => Account; model?: string | null; gates?: GateSettings } = {},
+) {
   const { llm, requests } = fakeLlm(steps, options.account);
   const rec = recorder();
   const model = options.model === null ? undefined : (options.model ?? "faux/faux-1");
-  const handle = createVidarEngine(llm).start(
+  const gates = options.gates ?? NO_GATES;
+  const handle = createVidarEngine(llm, () => ({ gates: () => gates })).start(
     { runId: "run-1", cwd: project, prompt: "Change beta", ...(model === undefined ? {} : { model }) },
     rec.sink,
   );
@@ -219,6 +226,83 @@ describe("Vidar engine", () => {
     expect(
       requests.every((request) => request.sessionId === "run-1" && request.model === "faux/faux-1"),
     ).toBe(true);
+  });
+
+  test("read first: a write before any read is refused unasked; after a read of its folder it asks", async () => {
+    await setup();
+    const { handle, rec, requests } = startRun(
+      [
+        scriptedAnswer(toolCallBlock("write", { path: "new.txt", content: "x\n" }, { id: "w1" })),
+        scriptedAnswer(toolCallBlock("glob", { pattern: "*.txt" }, { id: "g1" })),
+        scriptedAnswer(toolCallBlock("write", { path: "new.txt", content: "x\n" }, { id: "w2" })),
+        scriptedAnswer("Wrote it."),
+      ],
+      { gates: DEFAULT_GATES },
+    );
+    expect(await rec.next(isKind("approval"))).toMatchObject({ approvalId: "w2", tool: "write" });
+    const refused = lastToolResult(requests[1]?.context.messages ?? []);
+    expect(refused.isError).toBe(true);
+    expect(resultText(refused)).toContain("read-first gate");
+    handle.answer("w2", { allow: true });
+    await rec.next(isStatus("idle"));
+    expect(rec.events.filter(isKind("approval"))).toHaveLength(1);
+    expect(await readFile(join(project, "new.txt"), "utf8")).toBe("x\n");
+  });
+
+  test("the completion review turns a gap into an open step, the turn goes on, and the plan is reported", async () => {
+    await setup();
+    const { rec, requests } = startRun(
+      [
+        scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Change beta", check: "read it back" }] })),
+        scriptedAnswer(
+          toolCallBlock("todo", { mark: [{ item: 1, status: "done", proof: "read shows BETA" }] }),
+        ),
+        scriptedAnswer("Done."),
+        scriptedAnswer('{"gaps": [{"kind": "missing", "text": "Change gamma too"}]}'),
+        scriptedAnswer(toolCallBlock("todo", { mark: [{ item: 2, status: "untried", reason: "no time" }] })),
+        scriptedAnswer("Gamma is left untried."),
+        scriptedAnswer('{"gaps": []}'),
+      ],
+      { gates: DEFAULT_GATES },
+    );
+    await rec.next(isStatus("idle"));
+    const review = requests[3];
+    expect(review?.context.systemPrompt).toBe(REVIEW_SYSTEM_PROMPT);
+    expect(review?.context.messages[0]?.content).toContain("## The owner's messages\n\n### 1\nChange beta");
+    expect(review?.context.messages[0]?.content).toContain("1. [done] Change beta");
+    // The gap went back to the agent as a reminder and became step 2.
+    expect(requests[4]?.context.messages.at(-1)?.content).toContain("- Change gamma too");
+    expect(rec.events.filter(isKind("review"))).toEqual([
+      { kind: "review", gaps: [{ kind: "missing", text: "Change gamma too" }] },
+      { kind: "review", gaps: [] },
+    ]);
+    expect(rec.events.findLast(isKind("plan_report"))).toEqual({
+      kind: "plan_report",
+      items: [
+        { text: "Change beta", status: "done", check: "read it back", proof: "read shows BETA" },
+        { text: "Change gamma too", status: "untried", reason: "no time" },
+      ],
+    });
+    expect(requests).toHaveLength(7);
+  });
+
+  test("a review that cannot run lets the turn end and says why", async () => {
+    await setup();
+    const { rec } = startRun(
+      [
+        scriptedAnswer(toolCallBlock("todo", { items: [{ text: "Look", status: "done", proof: "seen" }] })),
+        scriptedAnswer("Done."),
+        scriptedAnswer("I think it is fine."),
+      ],
+      { gates: DEFAULT_GATES },
+    );
+    await rec.next(isStatus("idle"));
+    expect(rec.events.find(isKind("review"))).toEqual({
+      kind: "review",
+      gaps: [],
+      error: "faux/faux-1: its answer was not the JSON asked for",
+    });
+    expect(rec.events.at(-2)).toMatchObject({ kind: "plan_report" });
   });
 
   test("deny leaves the file untouched and the model sees the user's reason", async () => {
@@ -934,7 +1018,7 @@ describe("message queue and parallel reads", () => {
     const { llm, requests } = fakeLlm(steps);
     const rec = recorder();
     const delivered: { id: string; after: number }[] = [];
-    const handle = createVidarEngine(llm, () => ({ jira })).start(
+    const handle = createVidarEngine(llm, () => ({ jira, gates: () => NO_GATES })).start(
       { runId: "run-1", cwd: project, prompt: "Look at ABC-1", model: "faux/faux-1" },
       { ...rec.sink, delivered: (id) => delivered.push({ id, after: rec.events.length }) },
     );
