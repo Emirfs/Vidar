@@ -6,8 +6,6 @@
   <img src="docs/brand/vidar-wordmark.svg" alt="Vidar" width="260">
 </picture>
 
-### *Says nothing. Finishes everything.*
-
 **A personal, always-on AI workspace.** One local Bun service runs coding agents, chats, bots, automations, encrypted ESP32 devices, CAD/PCB tools and chat gateways — and counts every token they spend.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Emirfs/Vidar/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Emirfs/Vidar/actions/workflows/ci.yml)
@@ -48,6 +46,16 @@ Click the preview below to watch the **HD walkthrough video** ([`docs/media/vida
 ---
 
 ## 💡 Why Vidar?
+
+**Why I'm building it.** I want to understand how AI agents really work (the loop, tools, memory, planning, approvals) by building one myself, and to hand my own daily work to it:
+
+- **Learning to fish:** until now I used big, well-made agent systems: [Hermes Agent](https://github.com/NousResearch/hermes-agent), [omp](https://github.com/can1357/oh-my-pi), [opencode](https://github.com/anomalyco/opencode), [Tern](https://stencil.so/tern) and [herdr](https://github.com/herdrdev/herdr). They brought me the fish; with Vidar I'm learning to fish. What Vidar takes from each is credited in [Sources](docs/product.md#sources).
+- **Field devices:** the ESP32 boxes in the field report to Vidar. Device agents and bots watch them, update their firmware and open incidents when something breaks.
+- **Hardware:** CAD and PCB tools sit beside the chat, so a board can be designed in the same place it is discussed.
+- **On the go:** the phone app and the Telegram/WhatsApp gateways let me ask, approve and get answers from anywhere.
+- **Testing itself:** a tester bot uses Vidar the way I do and files what is wrong, with pictures.
+
+Every part comes with a plain-language note in [`docs/learn/`](docs/learn/) explaining how it works.
 
 Daily work with AI is spread across tools you cannot change: a terminal, several coding agents, a messaging bot, a token tracker. **Vidar owns the shell, the data model and the extension points**, and treats coding agents as swappable engines. Runs render as structured messages, tool calls and approval cards — never raw terminal noise — and keep running even when every window is closed.
 

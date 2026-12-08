@@ -75,5 +75,5 @@ the default view. The Git client follows Fork's look; the notebook reads like a 
 | Baileys                     | MIT                              | WhatsApp Web adapter                                                         |
 | Multica                     | Apache-2.0 with extra conditions | **Ideas only** (task → run → engine, autopilot, inbox); see ADR 0004         |
 | opencode (anomalyco/opencode) | MIT                            | Ideas for F11: ACP engine, MCP client, agent profiles, rule-based permissions |
-| Tern (Stencil; tern.build)  | Not verified (closed beta)       | **Ideas only**: notifications, Mermaid, browser pane, live blocks, git panel  |
+| Tern (Stencil; stencil.so/tern) | Not verified (closed beta)       | **Ideas only**: notifications, Mermaid, browser pane, live blocks, git panel  |
 | SolidCraft (tangency-labs/solidcraft) | MIT or Apache-2.0; name, logo and icons under its brand licence | The CAD pane: its web editor and command-line program, downloaded from its releases and checked, never vendored; its modeling guides (ADR 0023) |
