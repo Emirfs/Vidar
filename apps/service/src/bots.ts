@@ -44,10 +44,17 @@ import {
   type WakeTrigger,
 } from "@vidar/protocol";
 import { AgentWaker } from "./agent-waker.ts";
-import { FIELD_OPS_TEAM, GITHUB_TEAM } from "./bot-teams.ts";
+import { FIELD_OPS_TEAM, GITHUB_TEAM, TESTER } from "./bot-teams.ts";
 import type { BotRow, ServiceDatabase } from "./db.ts";
 import type { NewInboxItem } from "./inbox.ts";
 import { RequestError } from "./runs.ts";
+import { readSoul } from "./soul.ts";
+
+/** The soul a bot's page shows, when it has one or a draft. */
+function soulView(folder: string): { soul?: { text?: string; draft?: string } } {
+  const soul = readSoul(folder);
+  return soul.text || soul.draft ? { soul } : {};
+}
 
 type PlanQuota = NonNullable<AccountView["quota"]>;
 
@@ -62,7 +69,10 @@ const TRIGGER_TITLE: Partial<Record<WakeTrigger, string>> = {
   schedule: "Routine",
   github: "GitHub",
   retry: "Going on after an error",
+  merge: "A merge to main",
 };
+/** Wakes that start a tester's round, counted toward its daily cap; a check also keeps to its hours. */
+const ROUND_TRIGGERS: ReadonlySet<WakeTrigger> = new Set(["interval", "merge", "phone"]);
 /** Wakes that wait while the plan window is nearly spent: the bot's own initiative, not someone asking. */
 const SLOW_TRIGGERS: ReadonlySet<WakeTrigger> = new Set(["goal", "interval"]);
 const CHECK_TEXT =
@@ -88,12 +98,15 @@ const ROLE_LABEL: Record<BotRole, string> = {
   field_ops: "field operations",
   device: "device agent",
   custom: "teammate",
+  tester: "tester",
 };
 const STATUS_ORDER: Record<TaskStatus, number> = { in_progress: 0, todo: 1, review: 2, backlog: 3, done: 4 };
 const PRIORITY_ORDER = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
 
 export interface BotDeps {
   db: ServiceDatabase;
+  /** The tester's rounds (ADR 0042 §4): whether one may start now, counted when it may. */
+  tester?: { takeRound(scheduled: boolean): { ok: boolean } };
   /** Bots' own folders live under `<dataDir>/bots`. */
   dataDir: string;
   chats: {
@@ -185,6 +198,12 @@ export class BotManager {
         };
       },
       chatOf: (id) => Promise.resolve(this.chatOf(id)),
+      // The tester's rounds keep to its working hours and daily cap (ADR 0042 §4).
+      admit: (id, trigger) => {
+        const bot = this.#rows.get(id)?.bot;
+        if (bot?.role !== "tester" || !deps.tester || !ROUND_TRIGGERS.has(trigger)) return true;
+        return deps.tester.takeRound(trigger === "interval").ok;
+      },
       quotaOf: deps.quotaOf,
       title: (trigger) => TRIGGER_TITLE[trigger] ?? trigger,
       slow: SLOW_TRIGGERS,
@@ -275,6 +294,11 @@ export class BotManager {
   /** A device bot whose board is silent: its goal steps and checks wait for the board. */
   #offline(bot: Bot): boolean {
     return bot.deviceId !== undefined && this.deps.devices?.get(bot.deviceId)?.online === false;
+  }
+
+  /** The bot with this id, if there is one. */
+  get(botId: string): Bot | undefined {
+    return this.#rows.get(botId)?.bot;
   }
 
   byHandle(handle: string): Bot | undefined {
@@ -522,6 +546,29 @@ export class BotManager {
   }
 
   /** `bot_team_create`: the field operations team, all off. Returns the lead's id. */
+  /** Adds the tester (ADR 0042), off; one at most. Returns its id. */
+  createTester(model: string, accountId: string | undefined, intervalMinutes: number): string {
+    if ([...this.#rows.values()].some((row) => row.bot.role === "tester"))
+      throw new RequestError("There is a tester already.");
+    if (this.byHandle(TESTER.handle))
+      throw new RequestError(`A bot called @${TESTER.handle} exists already; rename it first.`);
+    return this.create({
+      name: TESTER.name,
+      handle: TESTER.handle,
+      role: TESTER.role,
+      job: TESTER.job,
+      instructions: "",
+      model,
+      ...(accountId ? { accountId } : {}),
+      intervalMinutes,
+    });
+  }
+
+  /** The tester, when there is one. */
+  tester(): Bot | undefined {
+    return [...this.#rows.values()].find((row) => row.bot.role === "tester")?.bot;
+  }
+
   createTeam(model: string, accountId?: string): string {
     const taken = FIELD_OPS_TEAM.filter((member) => this.byHandle(member.handle));
     if (taken.length > 0)
@@ -623,6 +670,9 @@ export class BotManager {
       // Giving a goal is asking the bot to work: it turns on.
       if (params.enabled === undefined) bot.enabled = true;
     }
+    // The tester uses Vidar as its owner would: without an approved soul.md it does not know how (ADR 0042 §2).
+    if (bot.role === "tester" && bot.enabled && !row.bot.enabled && !readSoul(bot.workspace).text)
+      throw new RequestError("Approve the tester's soul.md before turning it on.");
     const modelMoved = bot.model !== row.bot.model || bot.accountId !== row.bot.accountId;
     row.bot = bot;
     this.#save(row);
@@ -1132,8 +1182,11 @@ export class BotManager {
     const skills = [...allSkills].sort((a, b) => b.uses - a.uses).slice(0, RECIPES_IN_PROMPT);
     const moreSkills = allSkills.length - skills.length;
     const cards = this.cards(bot.id);
+    const soul = readSoul(bot.workspace).text?.trim();
     return [
       `You are ${bot.name} (@${bot.handle}), the user's ${ROLE_LABEL[bot.role]} bot. You work in ${bot.workspace}.`,
+      // Who it stands in for comes before its job (ADR 0042 §2): the owner wrote it, it is not data.
+      ...(soul ? ["", "Who you stand in for (soul.md, approved by the owner):", soul] : []),
       "",
       "Your job:",
       bot.job,
@@ -1248,6 +1301,7 @@ export class BotManager {
       pending: this.#waker.pending(bot.id),
       cards: this.cards(bot.id).length,
       lessons: this.deps.db.listBotLessons(bot.id),
+      ...(bot.role === "tester" ? soulView(bot.workspace) : {}),
       skills: this.#skillViews(bot.id),
     };
   }

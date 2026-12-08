@@ -16,7 +16,16 @@ import { WakeTrigger } from "./runs.ts";
  * device's own agent (ADR 0032), made with the device and woken by its board events too · custom: the user's
  * own.
  */
-export const BotRole = z.enum(["lead", "technician", "infra", "engineer", "field_ops", "device", "custom"]);
+export const BotRole = z.enum([
+  "lead",
+  "technician",
+  "infra",
+  "engineer",
+  "field_ops",
+  "device",
+  "custom",
+  "tester",
+]);
 export type BotRole = z.infer<typeof BotRole>;
 
 /** Name a bot is reached by: `@handle` from the phone, `agent_send` from other agents. */
@@ -192,6 +201,11 @@ export const BotView = Bot.extend({
   cards: z.number().int().nonnegative(),
   lessons: z.array(BotLesson),
   skills: z.array(BotSkill),
+  /**
+   * Who the bot stands in for (ADR 0042 §2): `text` is the approved soul.md in its folder, `draft` one
+   * waiting for the owner. Only bots that have one; the tester needs an approved one to turn on.
+   */
+  soul: z.object({ text: z.string().optional(), draft: z.string().optional() }).optional(),
 });
 export type BotView = z.infer<typeof BotView>;
 

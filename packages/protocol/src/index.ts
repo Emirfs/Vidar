@@ -188,7 +188,14 @@ import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 import { InvitedRole, TeamView } from "./team.ts";
 import { TestHost } from "./test-hosts.ts";
-import { TesterEnvRequest, TesterSettingsSet, TesterView } from "./tester.ts";
+import {
+  BotTesterCreate,
+  SoulDraft,
+  SoulSave,
+  TesterEnvRequest,
+  TesterSettingsSet,
+  TesterView,
+} from "./tester.ts";
 
 export * from "./agents.ts";
 export * from "./artifacts.ts";
@@ -1211,6 +1218,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   GatesSet,
   TesterSettingsSet,
   TesterEnvRequest,
+  BotTesterCreate,
+  SoulDraft,
+  SoulSave,
   AgentProfilesList,
   AgentProfileSave,
   AgentProfileDelete,

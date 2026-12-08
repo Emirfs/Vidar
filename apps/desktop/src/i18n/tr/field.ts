@@ -358,6 +358,8 @@ export const FIELD: Readonly<Record<string, string>> = {
   "a health check": "bir sağlık kontrolü",
   "a routine": "bir rutin",
   "a retry after an error": "hatadan sonraki yeniden deneme",
+  "a merge to main": "main'e bir birleştirme",
+  Tester: "Test botu",
   "Model for new bots": "Yeni botlar için model",
   "Set up the field operations team": "Saha operasyon ekibini kur",
   "Add a bot": "Bot ekle",

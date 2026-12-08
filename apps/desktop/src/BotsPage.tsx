@@ -36,6 +36,7 @@ const ROLE_LABEL: Record<BotRole, string> = {
   field_ops: msg("Field operations"),
   device: msg("Device agent"),
   custom: msg("Custom"),
+  tester: msg("Tester"),
 };
 
 export const STATE_LABEL: Record<BotState, string> = {
@@ -63,6 +64,7 @@ export const TRIGGER_LABEL: Record<NonNullable<BotView["lastTrigger"]>, string> 
   schedule: msg("a routine"),
   github: "GitHub",
   retry: msg("a retry after an error"),
+  merge: msg("a merge to main"),
 };
 
 /** What can wake a bot on GitHub (ADR 0034), in the order the page lists them. */

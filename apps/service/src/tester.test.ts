@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { scriptedAnswer } from "@vidar/llm/testing";
 import { PROTOCOL_VERSION } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { seedIfEmpty } from "./seed.ts";
@@ -244,4 +245,46 @@ test("the look-only page carries its socket, and that socket reads the owner's s
   });
   look.close();
   owner.close();
+});
+
+test("the tester is added off, turns on only with an approved soul.md, and its soul is drafted from history", async () => {
+  const dir = temp();
+  const db = openDatabase(":memory:");
+  const model: FakeModel = { calls: [], script: [] };
+  const { service: running } = startTestService(db, dir, model, {});
+  stops.push(() => running.stop());
+  const client = await connect(running.port);
+  client.send(hello);
+  await client.next("state");
+  await client.request({ type: "chat_create", model: "fake/echo-1", text: "Telefonda da düzgün görünsün." });
+  const created = await client.request({ type: "bot_tester_create", model: "fake/echo-1" });
+  expect(created).toMatchObject({ ok: true });
+  const botId = created.createdId as string;
+  expect(await client.request({ type: "bot_tester_create", model: "fake/echo-1" })).toMatchObject({
+    ok: false,
+    error: "There is a tester already.",
+  });
+  expect(await client.request({ type: "bot_set", botId, enabled: true })).toMatchObject({
+    ok: false,
+    error: "Approve the tester's soul.md before turning it on.",
+  });
+
+  model.script.push(scriptedAnswer("# Who I stand in for\n\nWants the phone to work too."));
+  expect(await client.request({ type: "soul_draft", botId })).toMatchObject({ ok: true });
+  const drafted = await client.next("state", (s) => s.state.bots.some((b) => b.soul?.draft !== undefined));
+  expect(drafted.state.bots.find((b) => b.id === botId)?.soul).toEqual({
+    draft: "# Who I stand in for\n\nWants the phone to work too.",
+  });
+  // The draft was made from the owner's own words.
+  expect(JSON.stringify(model.calls.at(-1)?.context.messages)).toContain("Telefonda da düzgün görünsün.");
+
+  expect(
+    await client.request({ type: "soul_save", botId, text: "# Mine\n\nPhone first.", approve: true }),
+  ).toMatchObject({
+    ok: true,
+  });
+  expect(await client.request({ type: "bot_set", botId, enabled: true })).toMatchObject({ ok: true });
+  const on = await client.next("state", (s) => s.state.bots.some((b) => b.id === botId && b.enabled));
+  expect(on.state.bots.find((b) => b.id === botId)?.soul).toEqual({ text: "# Mine\n\nPhone first." });
+  client.close();
 });

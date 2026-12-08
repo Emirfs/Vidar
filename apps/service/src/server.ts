@@ -108,6 +108,7 @@ import { RolloutManager } from "./rollouts.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { adoptDownloads, CAD_PATH, SolidCraft } from "./solidcraft.ts";
+import { draftSoul, type SoulSources, writeSoul } from "./soul.ts";
 import { StatusWidget } from "./status-widget.ts";
 import { TaskManager } from "./tasks.ts";
 import { type Actor, LOCAL_OWNER, lookOnlyRefusal, Team } from "./team.ts";
@@ -1541,6 +1542,7 @@ export function startService({
   const bots: BotManager = new BotManager({
     db,
     dataDir,
+    tester,
     // A device bot's wake starts from its home folder, its conversation cleared (ADR 0035).
     prepareWake: (botId, chatId) => deviceAgents.prepareWake(botId, chatId),
     chats: {
@@ -1882,6 +1884,40 @@ export function startService({
     engineInfo = info;
     publishState();
   });
+
+  /**
+   * What the tester's soul.md is drafted from (ADR 0042 §2): the user's prompts in imported Claude Code
+   * sessions, their own messages in Vidar's chats (bots' chats left out), their memory's preferences and
+   * lessons, and what they taught the bots. Newest first.
+   */
+  const soulSources = (userId: string): SoulSources => {
+    const botChats = new Set(db.listBots().flatMap((row) => (row.chatId ? [row.chatId] : [])));
+    const claudeCode: string[] = [];
+    const own: string[] = [];
+    for (const chat of db.listChats(500, userId)) {
+      if (botChats.has(chat.id)) continue;
+      const imported = chatImports.imported(chat.id)?.source;
+      if (imported !== undefined && imported !== "claude-code") continue;
+      const said = db
+        .listChatMessages(chat.id)
+        .filter((message) => message.role === "user" && message.text.trim() !== "")
+        .map((message) => message.text)
+        .reverse();
+      (imported === "claude-code" ? claudeCode : own).push(...said);
+    }
+    const memoriesOf = (kind: "preference" | "lesson") =>
+      memories.recall(userId, "", 200, { kind }).map((item) => `${item.title ?? ""}: ${item.text}`);
+    const lessons = db
+      .listBots()
+      .flatMap((row) => db.listBotLessons(row.bot.id).map((lesson) => lesson.text))
+      .reverse();
+    return {
+      claudeCode,
+      chats: own,
+      memories: [...memoriesOf("preference"), ...memoriesOf("lesson")],
+      lessons,
+    };
+  };
 
   /** Runs one request for `actor`; returns the id of what it created, or what a voice or doc request answers. */
   const handle = async (
@@ -2628,6 +2664,27 @@ export function startService({
       case "tester_settings_set": {
         const { type: _type, id: _id, ...settings } = request;
         tester.setSettings(settings);
+        // The check period is the tester bot's own.
+        const testerBot = bots.tester();
+        if (testerBot && testerBot.intervalMinutes !== settings.everyMinutes)
+          bots.set({ botId: testerBot.id, intervalMinutes: settings.everyMinutes });
+        return undefined;
+      }
+      case "bot_tester_create":
+        return bots.createTester(request.model, request.accountId, tester.settings().everyMinutes);
+      case "soul_draft": {
+        const bot = bots.get(request.botId);
+        if (!bot) throw new RequestError("This bot no longer exists.");
+        const text = await draftSoul(llm, bot.model, bot.accountId, soulSources(actor.userId));
+        writeSoul(bot.workspace, text, false);
+        publishState();
+        return undefined;
+      }
+      case "soul_save": {
+        const bot = bots.get(request.botId);
+        if (!bot) throw new RequestError("This bot no longer exists.");
+        writeSoul(bot.workspace, request.text, request.approve);
+        publishState();
         return undefined;
       }
       case "tester_env": {

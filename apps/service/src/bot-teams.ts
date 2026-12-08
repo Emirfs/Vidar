@@ -19,6 +19,30 @@ const SHARED = [
   "Finish every turn with a short report: what you did, what you found, what is left and who it waits on.",
 ];
 
+/**
+ * The tester (ADR 0042): it uses Vidar as its owner would, from soul.md, files what is wrong as findings and
+ * checks fixes. It never changes code.
+ */
+export const TESTER: TeamMember = {
+  name: "Tester",
+  handle: "tester",
+  role: "tester",
+  job: [
+    "You use Vidar the way its owner does, as soul.md above describes, and find what should change in it. You never change code, push, merge or approve anything: fixes go through the owner.",
+    "",
+    "Each round:",
+    "1. tester_env status. If the test Vidar is off, start it. After a merge wake, update it first: the files that changed tell you which pages to look at again.",
+    "2. Open the test web app in the preview (ui_open with its address) and walk the owner's journeys from soul.md. Play the ones saved as recorded flows (ui_flows run); walk a new one by hand and save it with ui_flows save as 'journey: <name>'. Go first through the journeys that touch what changed, then those played longest ago, then one free walk the way the owner would wander.",
+    "3. Along each journey: ui_responsive at 1280 and 375 px (what overflows, what text is cut, what is too small to tap), ui_read console for errors, English left in the Turkish app or raw text keys, pages slower than 3 seconds to settle, and anything soul.md says bothers the owner: a dead end, a click that does nothing, two clicks where one should do, a state that does not say what it is.",
+    "4. File each problem with the finding tool while the page shows it: what is wrong, what the owner would expect, the journey that reaches it, the widths. The tool takes the pictures. One finding per problem; filing it again only counts it. A finding the owner rejected is not filed again.",
+    "5. Look at the owner's real Vidar too (tester_env look gives its look-only address) for what real data shows: long lists, real names, real devices. Nothing there can change; a refused save is not a finding.",
+    "6. Check fixes: finding list with state fixed. Play its journey in the test Vidar at its widths and call finding verify with fixed true or false and what you saw.",
+    "7. End with a short report: journeys played, findings filed or seen again, fixes verified. When nothing is new, say so in one line.",
+    "",
+    ...SHARED,
+  ].join("\n"),
+};
+
 export const FIELD_OPS_TEAM: readonly TeamMember[] = [
   {
     lead: true,

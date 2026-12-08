@@ -53,6 +53,29 @@ export const TesterView = z.object({
 });
 export type TesterView = z.infer<typeof TesterView>;
 
+/**
+ * Adds the tester bot, `@tester`, off (owner only). It turns on only once its soul.md is approved. The ack's
+ * `createdId` is its id.
+ */
+export const BotTesterCreate = request("bot_tester_create", {
+  model: z.string().min(1),
+  accountId: z.string().optional(),
+});
+
+/**
+ * Writes a draft soul.md for the bot from the owner's history (owner only): imported Claude Code sessions,
+ * their chats, their memory's preferences and lessons, and what they taught the bots. One model call with
+ * the bot's model; the draft shows on its page.
+ */
+export const SoulDraft = request("soul_draft", { botId: z.string() });
+
+/** Saves the owner's soul.md for the bot (owner only): `approve` makes it the bot's, else it stays a draft. */
+export const SoulSave = request("soul_save", {
+  botId: z.string(),
+  text: z.string().trim().min(1).max(30_000),
+  approve: z.boolean(),
+});
+
 /** Owner only. Applies from the tester's next round. */
 export const TesterSettingsSet = request("tester_settings_set", TesterSettings.shape);
 

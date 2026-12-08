@@ -938,6 +938,7 @@ const WAKE_LABEL: Record<Of<"wake">["trigger"], string> = {
   schedule: msg("Routine"),
   github: "GitHub",
   retry: msg("Going on after an error"),
+  merge: msg("A merge to main"),
 };
 
 export const CARD_EVENTS: Partial<Record<RunEvent["kind"], true>> = {

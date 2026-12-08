@@ -120,6 +120,8 @@ export const WakeTrigger = z.enum([
   "github",
   /** The bot's last turn stopped on an error (a limit, a provider failure): it goes on where it stopped. */
   "retry",
+  /** main moved (ADR 0042 §6): the tester looks at what changed and checks the fixes that landed. */
+  "merge",
 ]);
 export type WakeTrigger = z.infer<typeof WakeTrigger>;
 

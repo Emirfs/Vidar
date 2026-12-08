@@ -337,6 +337,7 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Message from your phone": "Telefonunuzdan mesaj",
   "Health check found something": "Sağlık kontrolü bir şey buldu",
   "Going on after an error": "Hatadan sonra devam ediyor",
+  "A merge to main": "main'e birleştirme",
   Routine: "Rutin",
   Nit: "Küçük not",
   Concern: "Endişe",
