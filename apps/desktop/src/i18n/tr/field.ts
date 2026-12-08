@@ -552,4 +552,9 @@ export const FIELD: Readonly<Record<string, string>> = {
     "Onaylayınca Vidar'ın ajanı main'den açılan kendi dalında çalışmaya başlar; bir pull request açar ama hiçbir zaman birleştirmez. Siz birleştirdikten sonra test botu yeniden kontrol eder ve sonraki görüntüleri ekler.",
   "Approve the fix: when its run's turn ends, the result lands here and in the inbox.":
     "Düzeltmeyi onaylayın: çalışmasının turu bitince sonuç buraya ve gelen kutusuna düşer.",
+  "Its check waits: it is outside its hours ({from}:00–{to}:00).":
+    "Kontrolü bekliyor: çalışma saatlerinin dışında ({from}:00–{to}:00).",
+  "Its check waits: today's rounds are used up.": "Kontrolü bekliyor: bugünün turları doldu.",
+  "Turn the tester on first": "Önce test botunu açın",
+  "Run a round now": "Şimdi bir tur yap",
 };

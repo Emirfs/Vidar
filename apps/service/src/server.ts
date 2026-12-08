@@ -969,9 +969,11 @@ export function startService({
    * pane is a design's live session; with no pane, the headless browser. A conversation already worked on
    * headless goes on there until a pane takes it over.
    */
-  const uiAccessFor = (conversation: string): UiAccess => ({
-    holds: () => uiRelay.held(conversation),
+  const uiAccessFor = (conversation: string, options: { headless?: boolean } = {}): UiAccess => ({
+    holds: () => !options.headless && uiRelay.held(conversation),
     call: async (call, signal) => {
+      // A bot working in the background (the tester) never takes over the owner's pane.
+      if (options.headless) return headlessUi.call(conversation, call);
       if (uiRelay.held(conversation)) return inPane(conversation, call);
       if (headlessUi.active(conversation)) return headlessUi.call(conversation, call);
       if (hasWindow(OWNER_USER_ID)) {
@@ -1002,7 +1004,7 @@ export function startService({
             `No flow named "${name}"${names.length > 0 ? `; the flows are ${names.join(", ")}` : ""}.`,
           );
         }
-        const access = uiAccessFor(conversation);
+        const access = uiAccessFor(conversation, options);
         const outcome = await runFlow(flow, (call) => access.call(call, signal), signal);
         return { ok: !outcome.failed, text: outcomeText(flow, outcome) };
       },
@@ -1300,7 +1302,7 @@ export function startService({
       // Every chat's agent can work the app in its owner's name, within that person's rights (ADR 0031).
       const vidar = vidarFor({ kind: "chat", id: row.id }, () => chats.ownerOf(row.id));
       if (row.ownerUserId !== OWNER_USER_ID) return { memory, cad, vidar, toolGroups: ["vidar"] };
-      const ui = uiAccessFor(`chat:${row.id}`);
+      const ui = uiAccessFor(`chat:${row.id}`, { headless: bots.botOfChat(row.id)?.role === "tester" });
       const device = espDevices.count === 0 ? undefined : espDevices.deviceOfChat(row.id);
       const linked = machines.peers().length > 0 || worker.peers().length > 0;
       // A bot's chat is that bot (ADR 0022): its tools, its job in the prompt, and it writes in its own name.
@@ -2824,6 +2826,9 @@ export function startService({
         publishState();
         return undefined;
       }
+      case "tester_round":
+        bots.testerRound();
+        return undefined;
       case "tester_env": {
         if (request.op === "start") await tester.env.start();
         else if (request.op === "stop") await tester.env.stop();

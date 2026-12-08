@@ -201,5 +201,11 @@ Where the build differs from the decision above:
   merged` for fixes in progress. It is not part of `EngineeringManager`.
 - **A finding's card cannot be started directly.** `task_start` on it is refused; its fix starts only by
   approving it. An edit through the card dialog keeps the card's `findingId`; a client cannot set one.
+- **Rounds (protocol 84):**
+  - turning the tester on starts its first round at once;
+  - **Run a round now** (`tester_round`, owner only) starts one at any hour;
+  - after a restart, the check keeps its pace from the last round;
+  - the page says why the check waits (`TesterView.waiting`).
+- **The tester's browser** is always the headless one: its rounds never take over the owner's preview pane.
 - **Not built yet:** a **Play** button on the card (the journey shows as text; the tester plays it with its
   `ui_flows` tool), and the tester's spend per day on its page.

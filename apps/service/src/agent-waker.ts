@@ -244,14 +244,30 @@ export class AgentWaker {
     if (this.#running.delete(id)) this.#next();
   }
 
-  /** A periodic wake every `minutes` (undefined: none) with `trigger` and `text`. */
-  every(id: string, minutes: number | undefined, trigger: WakeTrigger, text: string): void {
+  /**
+   * A periodic wake every `minutes` (undefined: none) with `trigger` and `text`; the first after `firstMs`
+   * when given (a pace kept across restarts), else after one interval.
+   */
+  every(id: string, minutes: number | undefined, trigger: WakeTrigger, text: string, firstMs?: number): void {
     clearInterval(this.#intervals.get(id));
     this.#intervals.delete(id);
     if (minutes === undefined || !this.deps.target(id)?.enabled) return;
+    const repeat = () =>
+      this.#intervals.set(
+        id,
+        setInterval(() => void this.wake(id, trigger, text), minutes * 60_000),
+      );
+    if (firstMs === undefined) {
+      repeat();
+      return;
+    }
+    // A timeout and an interval clear the same way, so `forget` and `stop` stop either.
     this.#intervals.set(
       id,
-      setInterval(() => void this.wake(id, trigger, text), minutes * 60_000),
+      setTimeout(() => {
+        void this.wake(id, trigger, text);
+        repeat();
+      }, firstMs) as unknown as ReturnType<typeof setInterval>,
     );
   }
 

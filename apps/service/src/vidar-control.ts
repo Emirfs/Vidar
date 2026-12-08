@@ -85,6 +85,10 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "How the agent is held to its plan is the user's to change in the app (Settings › Workspace › Plan reminders); an agent never loosens it for itself.",
   ] as const,
   [
+    "tester_round",
+    "A round of the tester is the user's to start in the app (the tester's page), as it counts toward the day; an agent writes to @tester instead.",
+  ] as const,
+  [
     "tester_settings_set",
     "The tester's working hours, daily cap and repository are the user's to set in the app (the tester's page); an agent never changes them.",
   ] as const,

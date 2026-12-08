@@ -106,7 +106,7 @@ const PRIORITY_ORDER = { urgent: 0, high: 1, normal: 2, low: 3 } as const;
 export interface BotDeps {
   db: ServiceDatabase;
   /** The tester's rounds (ADR 0042 §4): whether one may start now, counted when it may. */
-  tester?: { takeRound(scheduled: boolean): { ok: boolean } };
+  tester?: { takeRound(scheduled: boolean): { ok: boolean }; lastRoundAt?(): number | undefined };
   /** Bots' own folders live under `<dataDir>/bots`. */
   dataDir: string;
   chats: {
@@ -695,7 +695,28 @@ export class BotManager {
       for (const incident of this.field?.assigned(bot.id) ?? [])
         void this.#waker.wake(bot.id, "finding", incidentText(incident));
       this.#waker.resume(bot.id);
+      // Turned on, the tester starts at once rather than an interval later.
+      if (bot.role === "tester" && params.enabled === true) this.testerRound(true);
     }
+  }
+
+  /**
+   * A round of the tester now, whatever the hour; it counts toward the day. `first`: the one that starts when
+   * it is turned on.
+   */
+  testerRound(first = false): void {
+    const bot = this.tester();
+    if (!bot) throw new RequestError("There is no tester yet: add it on the Bots page.");
+    if (!bot.enabled) throw new RequestError("Turn the tester on first.");
+    this.deps.tester?.takeRound(false);
+    void this.#waker.wake(
+      bot.id,
+      "interval",
+      first
+        ? "You were just turned on: do your first round now."
+        : "The owner asked for a round now: do one.",
+      true,
+    );
   }
 
   /** `bot_remove`: its chat stays readable; its cards and team members are let go. */
@@ -723,7 +744,20 @@ export class BotManager {
   }
 
   #arm(bot: Bot): void {
-    this.#waker.every(bot.id, bot.intervalMinutes, "interval", bot.deviceId ? DEVICE_CHECK_TEXT : CHECK_TEXT);
+    // The tester's check keeps its pace across restarts: the next one is an interval after its last round
+    // (at least a minute away), not a whole interval after the service started.
+    const last = bot.role === "tester" ? this.deps.tester?.lastRoundAt?.() : undefined;
+    const first =
+      last !== undefined && bot.intervalMinutes !== undefined
+        ? Math.max(60_000, last + bot.intervalMinutes * 60_000 - this.#now())
+        : undefined;
+    this.#waker.every(
+      bot.id,
+      bot.intervalMinutes,
+      "interval",
+      bot.deviceId ? DEVICE_CHECK_TEXT : CHECK_TEXT,
+      first,
+    );
   }
 
   // Triggers.

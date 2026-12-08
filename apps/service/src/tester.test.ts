@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { scriptedAnswer } from "@vidar/llm/testing";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
 import { PROTOCOL_VERSION } from "@vidar/protocol";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import { seedIfEmpty } from "./seed.ts";
@@ -155,8 +155,13 @@ test("a check runs only in working hours and under the daily cap; a merge or a m
   expect(noon.takeRound(true)).toEqual({ ok: true });
   expect(noon.roundsToday()).toBe(2);
   expect(noon.takeRound(true)).toEqual({ ok: false, why: "the daily cap of 2 rounds is reached" });
+  expect(noon.waiting()).toBe("cap");
+  expect(evening.waiting()).toBe("hours");
+  expect(noon.lastRoundAt()).toBe(new Date(2026, 11, 8, 12, 0).getTime());
   // The next day starts again.
-  expect(tester(db, new Date(2026, 11, 9, 10, 0)).takeRound(true)).toEqual({ ok: true });
+  const tomorrow = tester(db, new Date(2026, 11, 9, 10, 0));
+  expect(tomorrow.waiting()).toBeUndefined();
+  expect(tomorrow.takeRound(true)).toEqual({ ok: true });
 });
 
 function service(options: { loopbackOrigins?: boolean; webRoot?: string } = {}) {
@@ -286,5 +291,44 @@ test("the tester is added off, turns on only with an approved soul.md, and its s
   expect(await client.request({ type: "bot_set", botId, enabled: true })).toMatchObject({ ok: true });
   const on = await client.next("state", (s) => s.state.bots.some((b) => b.id === botId && b.enabled));
   expect(on.state.bots.find((b) => b.id === botId)?.soul).toEqual({ text: "# Mine\n\nPhone first." });
+  client.close();
+});
+
+test("turned on, the tester starts a round at once (its check would wait an interval); Run a round now starts another", async () => {
+  const dir = temp();
+  const db = openDatabase(":memory:");
+  const model: FakeModel = { calls: [], script: [] };
+  const { service: running } = startTestService(db, dir, model, {});
+  stops.push(() => running.stop());
+  const client = await connect(running.port);
+  client.send(hello);
+  await client.next("state");
+  const created = await client.request({ type: "bot_tester_create", model: "fake/echo-1" });
+  const botId = created.createdId as string;
+  expect(await client.request({ type: "tester_round" })).toMatchObject({
+    ok: false,
+    error: "Turn the tester on first.",
+  });
+  await client.request({ type: "soul_save", botId, text: "# Me\n\nPhone first.", approve: true });
+
+  // Its first step starts a program (tier exec): a wake runs in YOLO, so it does not wait for an Allow.
+  model.script.push(
+    scriptedAnswer(toolCallBlock("tester_env", { op: "start" })),
+    scriptedAnswer("Round done: the test Vidar needs its repository folder."),
+  );
+  expect(await client.request({ type: "bot_set", botId, enabled: true })).toMatchObject({ ok: true });
+  const done = await client.next("state", (s) => s.state.tester?.roundsToday === 1);
+  expect(done.state.tester?.roundsToday).toBe(1);
+  for (let i = 0; i < 250 && model.calls.length < 2; i++) await Bun.sleep(20);
+  const first = JSON.stringify(model.calls[0]?.context.messages);
+  expect(first).toContain("You were just turned on: do your first round now.");
+  // The tool ran (and said what is missing) instead of asking.
+  expect(JSON.stringify(model.calls[1]?.context.messages)).toContain("repository");
+
+  model.script.push(scriptedAnswer("Nothing new."));
+  expect(await client.request({ type: "tester_round" })).toMatchObject({ ok: true });
+  await client.next("state", (s) => s.state.tester?.roundsToday === 2);
+  for (let i = 0; i < 250 && model.calls.length < 3; i++) await Bun.sleep(20);
+  expect(JSON.stringify(model.calls[2]?.context.messages)).toContain("The owner asked for a round now");
   client.close();
 });

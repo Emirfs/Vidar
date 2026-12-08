@@ -952,7 +952,7 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       {tab === "recipes" && <BotRecipes bot={bot} />}
       {tab === "repository" && <BotRepository bot={bot} />}
       {tab === "soul" && <TesterSoul bot={bot} />}
-      {tab === "tester" && <TesterSetup />}
+      {tab === "tester" && <TesterSetup bot={bot} />}
       {tab === "findings" && <TesterFindings />}
       {tab === "notebook" && device && <DeviceNotebook device={device} />}
       {tab === "protocols" && device && <ProtocolCards device={device} />}

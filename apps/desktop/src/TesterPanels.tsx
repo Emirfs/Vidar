@@ -114,9 +114,10 @@ const ENV_STATE_LABEL = {
   failed: msg("Failed"),
 } as const;
 
-export function TesterSetup() {
+export function TesterSetup({ bot }: { bot: BotView }) {
   const { request, workspace } = useStore();
   const view = workspace?.tester;
+  const round = useAction(() => request({ type: "tester_round" }));
   const [draft, setDraft] = useState<Partial<TesterSettings>>({});
   const save = useAction(
     (settings: TesterSettings) => request({ type: "tester_settings_set", ...settings }),
@@ -147,6 +148,28 @@ export function TesterSetup() {
   return (
     <>
       <section className="bots-form">
+        {bot.enabled && view.waiting && (
+          <p className="field-hint bots-form-wide tester-waiting">
+            {view.waiting === "hours"
+              ? t("Its check waits: it is outside its hours ({from}:00–{to}:00).", {
+                  from: view.settings.fromHour,
+                  to: view.settings.toHour,
+                })
+              : t("Its check waits: today's rounds are used up.")}
+          </p>
+        )}
+        <div className="row-actions bots-form-wide">
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={round.busy || !bot.enabled}
+            title={bot.enabled ? undefined : t("Turn the tester on first")}
+            onClick={() => void round.trigger()}
+          >
+            {t("Run a round now")}
+          </button>
+          {round.error && <span className="inline-error">{round.error}</span>}
+        </div>
         <p className="field-hint bots-form-wide">
           {t(
             "The tester runs a test Vidar of its own from a working copy of Vidar's repository at origin/main, with sample data and a fake model, and changes things there. Your own Vidar it only looks at, through a page that cannot change anything.",

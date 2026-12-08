@@ -195,6 +195,7 @@ import {
   SoulDraft,
   SoulSave,
   TesterEnvRequest,
+  TesterRound,
   TesterSettingsSet,
   TesterView,
 } from "./tester.ts";
@@ -240,7 +241,7 @@ export * from "./test-hosts.ts";
 export * from "./tester.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 83;
+export const PROTOCOL_VERSION = 84;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1220,6 +1221,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   GatesSet,
   TesterSettingsSet,
   TesterEnvRequest,
+  TesterRound,
   BotTesterCreate,
   SoulDraft,
   SoulSave,
