@@ -405,3 +405,17 @@ test("over the socket: findings are in the state, their pictures load with the t
     await service.stop();
   }
 });
+
+test("fixed by hand, a finding waits for the tester like a merged fix; only an open one can be marked", async () => {
+  const { findings, moves, fixes } = setup();
+  findings.file(input, pictures(375));
+  const view = findings.views()[0];
+  const id = view?.id as string;
+  await findings.decide(id, "fixed", "PR #36");
+  expect(findings.views()[0]).toMatchObject({ state: "fixed", note: "PR #36" });
+  expect(moves.at(-1)).toEqual([view?.taskId as string, "review"]);
+  expect(fixes).toHaveLength(0);
+  expect(findings.list("fixed")).toContain(`${id} [fixed]`);
+  await expect(findings.decide(id, "fixed")).rejects.toThrow("only an open one can be marked fixed");
+  expect(findings.verify(id, true, "Fits now.", pictures(375))).toBe(`${id} verified; its card is done.`);
+});

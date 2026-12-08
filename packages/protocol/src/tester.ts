@@ -148,10 +148,12 @@ export type FindingView = z.infer<typeof FindingView>;
 
 /**
  * The owner's decision on a finding (owner only): `approve` starts a run of Vidar's agent that fixes it on a
- * branch of its own and opens a pull request; `reject` closes it, and the tester learns it is not a problem.
+ * branch of its own and opens a pull request; `reject` closes it, and the tester learns it is not a problem;
+ * `fixed` says it was fixed outside the fix loop (by hand, in another pull request): it is `fixed`, its card
+ * goes to Review, and the tester checks it on its next round, as after a merged fix.
  */
 export const FindingDecide = request("finding_decide", {
   findingId: z.string(),
-  decision: z.enum(["approve", "reject"]),
+  decision: z.enum(["approve", "reject", "fixed"]),
   note: z.string().trim().max(2_000).optional(),
 });

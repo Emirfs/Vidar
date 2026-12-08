@@ -19,7 +19,7 @@ export const FINDING_STATE_LABEL: Record<FindingState, string> = {
   open: msg("Waiting for you"),
   approved: msg("Approved"),
   fixing: msg("Being fixed"),
-  fixed: msg("Merged, to check"),
+  fixed: msg("Fixed, to check"),
   verified: msg("Fixed"),
   rejected: msg("Not a problem"),
 };
@@ -339,7 +339,7 @@ export function FindingPanel({ findingId }: { findingId: string }) {
   const [note, setNote] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const decide = useAction(
-    (decision: "approve" | "reject") =>
+    (decision: "approve" | "reject" | "fixed") =>
       request({
         type: "finding_decide",
         findingId,
@@ -478,6 +478,14 @@ export function FindingPanel({ findingId }: { findingId: string }) {
                 <button type="button" className="button button-secondary" onClick={() => setRejecting(true)}>
                   {t("Not a problem…")}
                 </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={decide.busy}
+                  onClick={() => void decide.trigger("fixed")}
+                >
+                  {t("Fixed by hand")}
+                </button>
               </>
             )}
           </div>
@@ -485,6 +493,9 @@ export function FindingPanel({ findingId }: { findingId: string }) {
             <p className="field-hint">
               {t(
                 "Approving starts Vidar's agent on a branch of its own from main; it opens a pull request and never merges it. After you merge, the tester checks it again and adds the after pictures.",
+              )}{" "}
+              {t(
+                "Fixed it another way? Mark it fixed by hand once the fix is on main: the tester checks it on its next round.",
               )}
             </p>
           )}

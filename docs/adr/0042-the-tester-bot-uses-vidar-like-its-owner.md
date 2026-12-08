@@ -206,6 +206,8 @@ Where the build differs from the decision above:
   - **Run a round now** (`tester_round`, owner only) starts one at any hour;
   - after a restart, the check keeps its pace from the last round;
   - the page says why the check waits (`TesterView.waiting`).
+- **Fixed by hand** (`finding_decide` with `fixed`): a finding fixed outside the fix loop becomes `fixed`
+  with its card in Review, and the tester checks it on its next round.
 - **The tester's browser** is always the headless one: its rounds never take over the owner's preview pane.
 - **Not built yet:** a **Play** button on the card (the journey shows as text; the tester plays it with its
   `ui_flows` tool), and the tester's spend per day on its page.

@@ -249,9 +249,19 @@ export class Findings {
   }
 
   /** The owner's decision. */
-  async decide(id: string, decision: "approve" | "reject", note?: string): Promise<void> {
+  async decide(id: string, decision: "approve" | "reject" | "fixed", note?: string): Promise<void> {
     const finding = this.#deps.store.get(id);
     if (!finding) throw new RequestError("This finding no longer exists.");
+    if (decision === "fixed") {
+      // Fixed outside the fix loop: the tester checks it as it would a merged fix.
+      if (finding.state !== "open" && finding.state !== "approved")
+        throw new RequestError(`This finding is ${finding.state}; only an open one can be marked fixed.`);
+      // The note is the owner's own words, if any: the state says the rest, in the app's language.
+      const { note: _earlier, ...rest } = finding;
+      this.#save({ ...rest, state: "fixed", ...(note ? { note } : {}) });
+      if (finding.taskId) this.#deps.tasks.move(finding.taskId, "review");
+      return;
+    }
     if (decision === "reject") {
       this.#save({ ...finding, state: "rejected", ...(note ? { note } : {}) });
       if (finding.taskId) this.#deps.tasks.move(finding.taskId, "done");

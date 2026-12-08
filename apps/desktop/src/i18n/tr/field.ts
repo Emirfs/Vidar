@@ -495,7 +495,7 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Test Vidar": "Test Vidar'ı",
   "Findings ({count})": "Bulgular ({count})",
   Findings: "Bulgular",
-  "Merged, to check": "Birleştirildi, kontrol bekliyor",
+  "Fixed, to check": "Düzeltildi, kontrol bekliyor",
   "Not a problem": "Sorun değil",
   Speed: "Hız",
   "soul.md is who the tester stands in for: how you use Vidar, what you expect, what bothers you. Draft it from your history (your chats, imported sessions, memory and what you taught the bots), read it, change what is wrong and approve it. The tester turns on only with an approved one; it stays on this computer.":
@@ -557,4 +557,7 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Its check waits: today's rounds are used up.": "Kontrolü bekliyor: bugünün turları doldu.",
   "Turn the tester on first": "Önce test botunu açın",
   "Run a round now": "Şimdi bir tur yap",
+  "Fixed by hand": "Elle düzeltildi",
+  "Fixed it another way? Mark it fixed by hand once the fix is on main: the tester checks it on its next round.":
+    "Başka bir yoldan mı düzelttiniz? Düzeltme main'e girince elle düzeltildi olarak işaretleyin: test botu bir sonraki turunda kontrol eder.",
 };
