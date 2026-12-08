@@ -35,6 +35,8 @@ export const Task = z.object({
    * and writes what it did. Its runs are the bot's turns, not runs of the card's engine.
    */
   botId: z.string().optional(),
+  /** The tester's finding the card is for (ADR 0042 §5): the card shows its pictures and the decision. */
+  findingId: z.string().optional(),
   status: TaskStatus,
   priority: TaskPriority,
   labels: z.array(z.string().trim().min(1).max(40)).max(20),

@@ -32,6 +32,7 @@ tools: [read, glob, grep]
 Review the change the user names. Point out bugs first, then risks.`;
 
 const APPROVAL_LABEL: Record<ApprovalMode, string> = {
+  plan: msg("Plan first"),
   "always-ask": msg("Always ask"),
   write: msg("Write"),
   yolo: "YOLO",

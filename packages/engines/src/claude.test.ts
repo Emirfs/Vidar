@@ -7,6 +7,7 @@ import {
   claudePermission,
   createClaudeEngine,
   DECIDE_YOURSELF,
+  PLAN_MODE_TEXT,
   type QueryFunction,
   truncate,
 } from "./claude.ts";
@@ -285,5 +286,11 @@ describe("approval modes in Claude Code", () => {
     expect(claudePermission("Bash", "write")).toEqual({ behavior: "ask" });
     expect(claudePermission("Edit", "always-ask")).toEqual({ behavior: "ask" });
     expect(claudePermission("Edit", undefined)).toEqual({ behavior: "ask" });
+  });
+
+  test("plan mode refuses every change with why, and still lets the agent ask the user", () => {
+    expect(claudePermission("Edit", "plan")).toEqual({ behavior: "deny", message: PLAN_MODE_TEXT });
+    expect(claudePermission("Bash", "plan")).toEqual({ behavior: "deny", message: PLAN_MODE_TEXT });
+    expect(claudePermission("AskUserQuestion", "plan")).toEqual({ behavior: "ask" });
   });
 });

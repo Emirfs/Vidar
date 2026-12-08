@@ -81,7 +81,7 @@ interface Server {
  * Ends a process and, on Windows, the programs it started (a package manager runs node, node runs vite).
  * The tree goes first: killing the shell before `taskkill` walks it would leave the server running alone.
  */
-async function stopTree(child: Bun.Subprocess): Promise<void> {
+export async function stopTree(child: Bun.Subprocess): Promise<void> {
   if (process.platform === "win32") {
     const taskkill = Bun.spawn(["taskkill", "/pid", String(child.pid), "/t", "/f"], {
       stdin: "ignore",

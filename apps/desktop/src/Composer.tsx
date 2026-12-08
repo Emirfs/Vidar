@@ -67,8 +67,13 @@ export function rememberThinking(level: ThinkingEffort | undefined): void {
   else localStorage.removeItem(THINKING_KEY);
 }
 
-/** omp's approval modes, in omp's order from strictest. */
+/** omp's approval modes, in omp's order from strictest, after plan mode (ADR 0041 §3). */
 const APPROVAL_MODES: { id: ApprovalMode; label: string; hint: string }[] = [
+  {
+    id: "plan",
+    label: msg("Plan first"),
+    hint: msg("Reads and plans; nothing changes until you approve the plan"),
+  },
   { id: "always-ask", label: msg("Always ask"), hint: msg("Reads run; every change and command asks") },
   { id: "write", label: msg("Write"), hint: msg("File changes run; commands, devices and Jira ask") },
   { id: "yolo", label: "YOLO", hint: msg("Everything runs without asking") },
@@ -82,6 +87,15 @@ interface ModelChoice {
 /** A composer on screen, as the palette reaches it. */
 export interface ComposerTarget {
   insert(text: string, send: boolean): void;
+  /** Switches this box's approval mode for its conversation, without making it the device's default. */
+  approvals(mode: ApprovalMode): void;
+}
+/** The message box of each conversation on screen (`chat:<id>`, `run:<id>`), for an approved plan. */
+const byConversation = new Map<string, ComposerTarget>();
+
+/** The message box of `conversation` (`chat:<id>` or `run:<id>`) when it is on screen. */
+export function composerFor(conversation: string): ComposerTarget | undefined {
+  return byConversation.get(conversation);
 }
 /** Composers on screen, the one focused last first. */
 const composers: ComposerTarget[] = [];
@@ -406,6 +420,7 @@ function ProfilePicker({
 }
 
 export function Composer({
+  conversation,
   initialModel = "",
   initialAccountId = "",
   withModel = true,
@@ -471,6 +486,8 @@ export function Composer({
   onModelPick?: (choice: ModelChoice) => Request;
   /** Thinking and approval choices for the next turn (chats and Vidar's runs). */
   withControls?: boolean;
+  /** `chat:<id>` or `run:<id>`: an approved plan switches this box to the mode it was approved in. */
+  conversation?: string;
   /**
    * Shows the conversation's usage under the box: context fill and the plan's 5-hour and weekly windows.
    * `model` is the engine's own model where there is no picker.
@@ -583,7 +600,16 @@ export function Composer({
       if (andSend) setSendSoon(true);
       textRef.current?.focus();
     },
+    approvals: (mode) => setApprovals(mode),
   });
+  useEffect(() => {
+    if (conversation === undefined) return;
+    const self = target.current;
+    byConversation.set(conversation, self);
+    return () => {
+      if (byConversation.get(conversation) === self) byConversation.delete(conversation);
+    };
+  }, [conversation]);
   useEffect(() => {
     const self = target.current;
     composers.push(self);

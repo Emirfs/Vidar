@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Engine, RunStart } from "@vidar/engines";
@@ -13,6 +13,7 @@ import type {
   MemoryItem,
   ProtocolCardInput,
   RunExtras,
+  TesterAccess,
   UiAccess,
 } from "@vidar/harness";
 import type { Llm, SecretStore } from "@vidar/llm";
@@ -79,6 +80,7 @@ import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp
 import { BY_USER, FieldManager } from "./field.ts";
 import { FieldOps } from "./field-ops.ts";
 import { FieldScanner } from "./field-scan.ts";
+import { FINDING_PATH, type Finding, Findings } from "./findings.ts";
 import { Gates } from "./gates.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
 import { GitOperations, readGit } from "./git.ts";
@@ -88,6 +90,7 @@ import { InfraScanner } from "./infra-health.ts";
 import { JiraManager, type JiraManagerOptions } from "./jira.ts";
 import { Layouts } from "./layouts.ts";
 import type { Ledger } from "./ledger.ts";
+import { LookPages } from "./look.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { MailManager } from "./mail.ts";
 import { Memories } from "./memory.ts";
@@ -107,11 +110,15 @@ import { RolloutManager } from "./rollouts.ts";
 import { RequestError, RunManager, type RunManagerOptions } from "./runs.ts";
 import { Scheduler } from "./scheduler.ts";
 import { adoptDownloads, CAD_PATH, SolidCraft } from "./solidcraft.ts";
+import { draftSoul, type SoulSources, writeSoul } from "./soul.ts";
 import { StatusWidget } from "./status-widget.ts";
 import { TaskManager } from "./tasks.ts";
-import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
+import { type Actor, LOCAL_OWNER, lookOnlyRefusal, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
 import { detectTestHosts } from "./test-hosts.ts";
+import { Tester } from "./tester.ts";
+import { testerExec } from "./tester-env.ts";
+import { fixPrompt, WATCH_MINUTES, watchMain } from "./tester-watch.ts";
 import { flowsText, outcomeText, runFlow, UiFlows } from "./ui-flows.ts";
 import { HeadlessPreviews } from "./ui-headless.ts";
 import { pinsText, UiPins, fixMessage as uiFixMessage } from "./ui-pins.ts";
@@ -126,6 +133,11 @@ import { MAIN_PEER, WorkerLink } from "./worker.ts";
 export interface ServiceOptions {
   /** 0 picks a free port (tests). */
   port: number;
+  /**
+   * Any page on this computer may connect (`http://127.0.0.1:*`, `http://localhost:*`): a test Vidar the
+   * tester bot runs (ADR 0042 §3A), whose web app is on a port of its own. Never for the owner's service.
+   */
+  loopbackOrigins?: boolean;
   db: ServiceDatabase;
   version: string;
   engines: readonly Engine[];
@@ -194,6 +206,8 @@ export interface Connection {
   userId?: string;
   /** A joined worker's socket on the remote listener (ADR 0016); it speaks the worker protocol only. */
   workerId?: string;
+  /** The look-only page's socket (ADR 0042 §3B): the owner's view, but only requests that read. */
+  lookOnly?: boolean;
 }
 
 /** How many recent run folders the state offers to the folder picker. */
@@ -221,6 +235,12 @@ const CLOSE_REVOKED = 4003;
  * service. Programs send no Origin and are let in, as before. A Set, not an object: the Origin header is
  * untrusted and must never match an inherited property name.
  */
+/** The message an approved plan sends when the app gave no words of its own (ADR 0041 §3). */
+const PLAN_APPROVED = "The plan is approved. Go ahead with it, step by step, and prove each step.";
+
+/** A page served from this computer, any port. */
+const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
+
 const LOCAL_ORIGINS = new Set([
   "tauri://localhost",
   "http://tauri.localhost",
@@ -251,6 +271,7 @@ export function startService({
   devices: devicesOptions,
   runs: runsOptions,
   jira: jiraOptions,
+  loopbackOrigins = false,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   const memorySelector = new MemorySelector(db, ledger);
@@ -493,7 +514,14 @@ export function startService({
             rollouts: [],
           },
       ...(widget ? { statusWidget: widget } : {}),
-      ...(owner ? { planReminders: planReminders.get(), gates: gates.get() } : {}),
+      ...(owner
+        ? {
+            planReminders: planReminders.get(),
+            gates: gates.get(),
+            tester: tester.view(),
+            findings: findings.views(),
+          }
+        : {}),
     };
   };
   const logins = new LoginRelay(llm);
@@ -876,6 +904,16 @@ export function startService({
 
   /** Pages of artifacts, kept in memory for the app's preview iframes (`/artifacts/<token>`). */
   const artifactPreviews = new ArtifactPreviews();
+  /** The built web app, look-only, for the tester bot (ADR 0042 §3B). */
+  const lookPages = new LookPages(remoteOptions?.webRoot ?? join(import.meta.dir, "../../desktop/dist"));
+  /** The tester bot's test Vidar, settings and rounds (ADR 0042). */
+  const tester = new Tester({
+    db,
+    folder: join(dataDir, "tester"),
+    changed: () => publishState(),
+    lookUrl: () =>
+      lookPages.available && server.port !== undefined ? lookPages.url(server.port) : undefined,
+  });
   /** Web interfaces shown in the preview pane, each origin through a loopback proxy with the bridge (ADR 0026). */
   const uiPreviews = new UiPreviews(
     [...LOCAL_ORIGINS],
@@ -1280,6 +1318,7 @@ export function startService({
             bot.deviceId ? { kind: "device", id: bot.deviceId } : { kind: "bot", id: bot.id },
           ),
           bot: bots.access(bot.id),
+          ...(bot.role === "tester" ? { tester: testerAccess() } : {}),
           field: field.access(`@${bot.handle}`, bot.id),
           context: bot.deviceId
             ? [
@@ -1292,6 +1331,7 @@ export function startService({
           // accounts starts with the mail tools too (ADR 0033).
           toolGroups: [
             "bot",
+            ...(bot.role === "tester" ? (["tester", "ui"] as const) : []),
             "field",
             "devices",
             "agents",
@@ -1515,6 +1555,7 @@ export function startService({
   const bots: BotManager = new BotManager({
     db,
     dataDir,
+    tester,
     // A device bot's wake starts from its home folder, its conversation cleared (ADR 0035).
     prepareWake: (botId, chatId) => deviceAgents.prepareWake(botId, chatId),
     chats: {
@@ -1539,11 +1580,97 @@ export function startService({
     quotaOf,
     changed: publishState,
   });
+  /** The tester's findings (ADR 0042 §5–6): a card each, pictures in its folder, the fix loop. */
+  const findings = new Findings({
+    store: db.findings,
+    folder: join(dataDir, "tester", "findings"),
+    tasks: {
+      set: (task, _schedule, ownerUserId) => tasks.set(task, undefined, ownerUserId),
+      get: (taskId) => tasks.views().find((view) => view.task.id === taskId)?.task,
+      move: (taskId, status) => tasks.move(taskId, status),
+    },
+    inbox: ({ title, detail, taskId }) =>
+      void inbox.add({ kind: "task", tone: "waiting", title, detail, taskId }, OWNER_USER_ID),
+    tester: () => {
+      const bot = bots.tester();
+      return bot
+        ? {
+            id: bot.id,
+            model: bot.model,
+            ...(bot.accountId ? { accountId: bot.accountId } : {}),
+            chatId: bots.chatOf(bot.id),
+          }
+        : undefined;
+    },
+    learn: (botId, text) => void bots.learn(botId, text),
+    startFix: (finding) => startFix(finding),
+    changed: publishState,
+    repo: () => {
+      const repo = tester.settings().repo;
+      return repo && existsSync(repo) ? repo : undefined;
+    },
+    ownerUserId: OWNER_USER_ID,
+  });
+
+  /**
+   * An approved finding's fix (ADR 0042 §6): a worktree of the repository on `fix/finding-<id>` from
+   * origin/main, and a run of Vidar's agent in it, in YOLO with the gates on, linked to the finding's card.
+   */
+  const startFix = async (finding: Finding): Promise<{ runId: string; branch: string }> => {
+    const repo = tester.settings().repo;
+    if (!repo || !existsSync(repo))
+      throw new RequestError("Set the Vidar repository folder on the tester's page first.");
+    const bot = bots.tester();
+    if (!bot) throw new RequestError("There is no tester to take the model from.");
+    const branch = `fix/finding-${finding.id.slice(2)}`;
+    const folder = join(dataDir, "fixes", finding.id);
+    await testerExec(["git", "fetch", "origin"], { cwd: repo });
+    const added = await testerExec(["git", "worktree", "add", "-B", branch, folder, "origin/main"], {
+      cwd: repo,
+    });
+    if (added.code !== 0)
+      throw new RequestError(`git worktree add: ${(added.stderr || added.stdout).trim()}`);
+    const params = {
+      engine: "vidar" as const,
+      cwd: folder,
+      prompt: fixPrompt(finding, branch, join(dataDir, "tester", "findings", finding.id)),
+      model: bot.model,
+      ...(bot.accountId ? { accountId: bot.accountId } : {}),
+      ownerUserId: OWNER_USER_ID,
+    };
+    const pinned = await runControls.pin(params, { approvals: "yolo" });
+    const runId = finding.taskId
+      ? tasks.startQuiet(finding.taskId, { ...params, ...pinned })
+      : runs.start({ ...params, ...pinned });
+    if (finding.taskId) tasks.move(finding.taskId, "in_progress");
+    return { runId, branch };
+  };
+
   tasks.onCard = (task, before) => {
     engineering.cardSaved(task, before);
     fieldOps.cardSaved(task, before);
     bots.cardChanged(task, before);
+    findings.cardMoved(task, before);
   };
+
+  /** The tester's watch on main (ADR 0042 §6): merged fixes are marked fixed and the tester is woken. */
+  const testerWatch = setInterval(
+    () =>
+      void watchMain({
+        exec: testerExec,
+        repo: () => tester.settings().repo || undefined,
+        active: () => bots.tester()?.enabled === true,
+        seen: () => db.getUiValue("tester_main") as string | undefined,
+        remember: (head) => db.setUiValue("tester_main", head),
+        fixing: () => findings.fixing(),
+        merged: (id) => findings.merged(id),
+        wake: (text) => {
+          const bot = bots.tester();
+          if (bot) bots.merged(bot.id, text);
+        },
+      }).catch((error: unknown) => console.warn("tester watch:", error)),
+    WATCH_MINUTES * 60_000,
+  );
 
   /** Session-end distillation (ADR 0028, M2): quiet chats and runs become memory cards. */
   const runText = (event: RunEvent): string | undefined =>
@@ -1857,6 +1984,74 @@ export function startService({
     publishState();
   });
 
+  /**
+   * What the tester's soul.md is drafted from (ADR 0042 §2): the user's prompts in imported Claude Code
+   * sessions, their own messages in Vidar's chats (bots' chats left out), their memory's preferences and
+   * lessons, and what they taught the bots. Newest first.
+   */
+  const soulSources = (userId: string): SoulSources => {
+    const botChats = new Set(db.listBots().flatMap((row) => (row.chatId ? [row.chatId] : [])));
+    const claudeCode: string[] = [];
+    const own: string[] = [];
+    for (const chat of db.listChats(500, userId)) {
+      if (botChats.has(chat.id)) continue;
+      const imported = chatImports.imported(chat.id)?.source;
+      if (imported !== undefined && imported !== "claude-code") continue;
+      const said = db
+        .listChatMessages(chat.id)
+        .filter((message) => message.role === "user" && message.text.trim() !== "")
+        .map((message) => message.text)
+        .reverse();
+      (imported === "claude-code" ? claudeCode : own).push(...said);
+    }
+    const memoriesOf = (kind: "preference" | "lesson") =>
+      memories.recall(userId, "", 200, { kind }).map((item) => `${item.title ?? ""}: ${item.text}`);
+    const lessons = db
+      .listBots()
+      .flatMap((row) => db.listBotLessons(row.bot.id).map((lesson) => lesson.text))
+      .reverse();
+    return {
+      claudeCode,
+      chats: own,
+      memories: [...memoriesOf("preference"), ...memoriesOf("lesson")],
+      lessons,
+    };
+  };
+
+  /** The tester's tools (ADR 0042): its test Vidar, the look-only page and its findings. */
+  const testerAccess = (): TesterAccess => ({
+    async env(op) {
+      if (op === "look") {
+        const lookUrl = tester.view().lookUrl;
+        return lookUrl
+          ? `The owner's real Vidar, look-only: ${lookUrl} (open it with ui_open; nothing there can change).`
+          : "The look-only page needs the built web app: bun run --cwd apps/desktop build in Vidar's folder.";
+      }
+      if (op === "update") {
+        const update = await tester.env.update();
+        const head = tester.env.view();
+        return update.moved
+          ? [
+              `Moved to ${update.to?.slice(0, 7)}; ${head.state === "on" ? `running at ${head.webUrl}` : "not running"}. Changed files:`,
+              ...update.changed.slice(0, 60).map((f) => `- ${f}`),
+            ].join("\n")
+          : "Already at the newest main.";
+      }
+      if (op === "start") await tester.env.start();
+      else if (op === "stop") await tester.env.stop();
+      else if (op === "reset") await tester.env.reset();
+      const view = tester.env.view();
+      if (view.state === "failed")
+        return `The test Vidar failed: ${view.error ?? "see its output"}\n${view.log.slice(-10).join("\n")}`;
+      return view.state === "on"
+        ? `The test Vidar runs at ${view.webUrl} (main at ${view.head ?? "?"}, sample data, fake model). Open it with ui_open.`
+        : `The test Vidar is ${view.state}.`;
+    },
+    file: async (input, pictures) => findings.file(input, pictures),
+    list: async (state) => findings.list(state),
+    verify: async (id, fixed, note, pictures) => findings.verify(id, fixed, note, pictures),
+  });
+
   /** Runs one request for `actor`; returns the id of what it created, or what a voice or doc request answers. */
   const handle = async (
     ws: ServerWebSocket<Connection>,
@@ -1864,6 +2059,10 @@ export function startService({
     request: ClientRequest,
   ): Promise<string | Omit<Ack, "type" | "id" | "ok" | "error"> | undefined> => {
     team.authorize(actor, request);
+    if (ws.data.lookOnly) {
+      const refused = lookOnlyRefusal(request.type);
+      if (refused !== undefined) throw new RequestError(refused);
+    }
     switch (request.type) {
       case "test_hosts":
         return { testHosts: await detectTestHosts() };
@@ -2323,6 +2522,13 @@ export function startService({
         runs.send(request.runId, request.text, request.mode);
         return undefined;
       }
+      case "run_plan_approve": {
+        const run = db.getRun(request.runId);
+        if (!run) throw new RequestError("This conversation no longer exists.");
+        await runControls.update(run, { approvals: request.approvals });
+        runs.send(request.runId, request.text ?? PLAN_APPROVED);
+        return undefined;
+      }
       case "run_unqueue":
         runs.unqueue(request.runId, request.queuedId);
         return undefined;
@@ -2443,6 +2649,15 @@ export function startService({
         // A model picked in a bot's chat becomes the bot's: its wakes must not switch the chat back.
         bots.followChatModel(request.chatId, request.model, request.accountId);
         await chats.send({ ...request, text });
+        return undefined;
+      }
+      case "chat_plan_approve": {
+        if (!db.getChat(request.chatId)) throw new RequestError("This chat no longer exists.");
+        await chats.send({
+          chatId: request.chatId,
+          text: request.text ?? PLAN_APPROVED,
+          controls: { approvals: request.approvals },
+        });
         return undefined;
       }
       case "chat_unqueue":
@@ -2579,6 +2794,45 @@ export function startService({
         gates.set(request);
         publishState();
         return undefined;
+      case "tester_settings_set": {
+        const { type: _type, id: _id, ...settings } = request;
+        tester.setSettings(settings);
+        // The check period is the tester bot's own.
+        const testerBot = bots.tester();
+        if (testerBot && testerBot.intervalMinutes !== settings.everyMinutes)
+          bots.set({ botId: testerBot.id, intervalMinutes: settings.everyMinutes });
+        return undefined;
+      }
+      case "finding_decide":
+        await findings.decide(request.findingId, request.decision, request.note);
+        // Approved: the fix's run, to open beside the card.
+        return request.decision === "approve" ? findings.runOf(request.findingId) : undefined;
+      case "bot_tester_create":
+        return bots.createTester(request.model, request.accountId, tester.settings().everyMinutes);
+      case "soul_draft": {
+        const bot = bots.get(request.botId);
+        if (!bot) throw new RequestError("This bot no longer exists.");
+        const text = await draftSoul(llm, bot.model, bot.accountId, soulSources(actor.userId));
+        writeSoul(bot.workspace, text, false);
+        publishState();
+        return undefined;
+      }
+      case "soul_save": {
+        const bot = bots.get(request.botId);
+        if (!bot) throw new RequestError("This bot no longer exists.");
+        writeSoul(bot.workspace, request.text, request.approve);
+        publishState();
+        return undefined;
+      }
+      case "tester_env": {
+        if (request.op === "start") await tester.env.start();
+        else if (request.op === "stop") await tester.env.stop();
+        else if (request.op === "reset") await tester.env.reset();
+        else await tester.env.update();
+        const env = tester.env.view();
+        if (env.state === "failed") throw new RequestError(env.error ?? "The test Vidar could not start.");
+        return undefined;
+      }
       case "preferences_set":
         db.setPreferences(actor.userId, request.preferences);
         preferences.set(actor.userId, request.preferences);
@@ -2651,9 +2905,13 @@ export function startService({
         return undefined;
       case "schedule_run_now":
         return scheduler.runNow(request.scheduleId);
-      case "task_set":
-        tasks.set(request.task, undefined, actor.userId);
+      case "task_set": {
+        // Only the tester's findings link a card to a finding; an edit keeps the link the card has.
+        const { findingId: _given, ...task } = request.task;
+        const linked = tasks.views().find((view) => view.task.id === task.id)?.task.findingId;
+        tasks.set(linked ? { ...task, findingId: linked } : task, undefined, actor.userId);
         return undefined;
+      }
       case "task_move":
         tasks.move(request.taskId, request.status);
         return undefined;
@@ -2661,6 +2919,11 @@ export function startService({
         tasks.remove(request.taskId);
         return undefined;
       case "task_start":
+        // A finding's card is started by approving its fix: on a branch of its own, with the tester checking it.
+        if (db.getTask(request.taskId)?.task.findingId)
+          throw new RequestError(
+            "Approve the finding's fix on its card instead: it runs on a branch of its own.",
+          );
         // A card handed to a bot is the bot's to work on: Start wakes it instead of starting a run.
         if (db.getTask(request.taskId)?.task.botId) {
           await bots.takeCard(request.taskId);
@@ -3239,7 +3502,12 @@ export function startService({
     artifacts: (pathname) => artifactPreviews.serve(pathname, "'self'"),
     // Device cameras are the owner's, like the devices.
     cameras: (pathname, userId, signal) =>
-      userId === OWNER_USER_ID ? cameraFeeds.serve(pathname, signal) : undefined,
+      userId === OWNER_USER_ID
+        ? (cameraFeeds.serve(pathname, signal) ??
+          (pathname.startsWith(FINDING_PATH)
+            ? Promise.resolve(findings.serve(pathname) as Response)
+            : undefined))
+        : undefined,
     webhook: { path: () => whatsapp.webhookPath(), handle: (request) => whatsapp.handleWebhook(request) },
     changed: publishState,
     options: remoteOptions ?? {},
@@ -3249,7 +3517,7 @@ export function startService({
     // Loopback, unauthenticated: the computer's own app. Devices reach the service through `remote`.
     hostname: "127.0.0.1",
     port,
-    fetch(request, server) {
+    async fetch(request, server) {
       const { pathname } = new URL(request.url);
       // Meta's webhook for the WhatsApp Cloud API; it reaches this loopback address through a tunnel.
       if (pathname === whatsapp.webhookPath()) return whatsapp.handleWebhook(request);
@@ -3265,9 +3533,31 @@ export function startService({
       // A device camera in the app's <img>: a picture load carries no Origin, and the token is the key.
       const camera = cameraFeeds.serve(pathname, request.signal);
       if (camera) return camera;
+      // A finding's picture in the app's <img>: a picture load carries no Origin, and the token is the key.
+      const findingPicture = findings.serve(pathname);
+      if (findingPicture) return findingPicture;
+      // The look-only page (ADR 0042 §3B): its token is the key, and its socket may only read.
+      if (lookPages.isSocket(pathname)) {
+        const look = {
+          greeted: false,
+          rawRuns: new Set<string>(),
+          logins: new Set<string>(),
+          lookOnly: true,
+        };
+        if (server.upgrade(request, { data: look })) return undefined;
+        return new Response("Connect over WebSocket.", { status: 426 });
+      }
+      const looked = await lookPages.serve(request, pathname);
+      if (looked) return looked;
       const origin = request.headers.get("origin");
-      // Vidar's own dev UI shown in a preview pane (phase 4) is the app too: its proxy may connect.
-      if (origin !== null && !LOCAL_ORIGINS.has(origin) && !uiPreviews.originsOf(LOCAL_ORIGINS).has(origin))
+      // Vidar's own dev UI shown in a preview pane (phase 4) is the app too: its proxy may connect. A test
+      // Vidar (ADR 0042 §3A) lets in any page on this computer: its data is sample data.
+      if (
+        origin !== null &&
+        !LOCAL_ORIGINS.has(origin) &&
+        !uiPreviews.originsOf(LOCAL_ORIGINS).has(origin) &&
+        !(loopbackOrigins && LOOPBACK_ORIGIN.test(origin))
+      )
         return new Response("This page may not connect to Vidar.", { status: 403 });
       if (server.upgrade(request, { data: { greeted: false, rawRuns: new Set(), logins: new Set() } }))
         return undefined;
@@ -3358,6 +3648,8 @@ export function startService({
       uiRelay.stop();
       await headlessUi.stop();
       await devServers.stopAll();
+      await tester.env.close();
+      clearInterval(testerWatch);
       await headless.stop();
       logins.cancelAll();
       gitOperations.cancelAll();

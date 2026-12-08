@@ -19,6 +19,7 @@ import type { Handover } from "./handover.ts";
 import type { JiraAccess } from "./jira.ts";
 import type { MailAccess } from "./mail.ts";
 import type { PlanReminderSettings } from "./plan-reminders.ts";
+import type { TesterAccess } from "./tester.ts";
 import type { ToolGroupName } from "./tool-groups.ts";
 import type { MemoryAccess } from "./turn.ts";
 import type { UiAccess } from "./ui.ts";
@@ -55,6 +56,8 @@ export interface ChatStart {
   vidar?: VidarControl;
   /** The chat is a bot (ADR 0022): its cards, lessons, recipes and goal, for the bot tools. */
   bot?: BotAccess;
+  /** The tester bot's test Vidar and findings (ADR 0042). */
+  tester?: TesterAccess;
   /** Sites, boxes, their history, incidents and maintenance, for the field tools; owner only. */
   field?: FieldAccess;
   /** Designs and the CAD pane that holds them (ADR 0023), for the cad_* tools. */
@@ -97,6 +100,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.agents ? { agents: chat.agents } : {}),
       ...(chat.vidar ? { vidar: chat.vidar } : {}),
       ...(chat.bot ? { bot: chat.bot } : {}),
+      ...(chat.tester ? { tester: chat.tester } : {}),
       ...(chat.field ? { field: chat.field } : {}),
       ...(chat.cad ? { cad: chat.cad } : {}),
       ...(chat.ui ? { ui: chat.ui } : {}),

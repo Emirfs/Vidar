@@ -120,6 +120,8 @@ export const WakeTrigger = z.enum([
   "github",
   /** The bot's last turn stopped on an error (a limit, a provider failure): it goes on where it stopped. */
   "retry",
+  /** main moved (ADR 0042 §6): the tester looks at what changed and checks the fixes that landed. */
+  "merge",
 ]);
 export type WakeTrigger = z.infer<typeof WakeTrigger>;
 
@@ -254,6 +256,11 @@ export const RunEvent = z.discriminatedUnion("kind", [
   }),
   /** The plan as one owner message left it, step by step with proof or reason: the turn's report (ADR 0041 §4). */
   z.object({ kind: z.literal("plan_report"), items: z.array(TodoItem) }),
+  /**
+   * A turn in plan mode ended with this plan (ADR 0041 §3): nothing was changed, and the owner approves it
+   * (`chat_plan_approve`, `run_plan_approve`) or asks for changes.
+   */
+  z.object({ kind: z.literal("plan_proposed"), items: z.array(TodoItem) }),
   /**
    * The run is blocked until the user answers: one of `options`, or own words when `allowText`. `set` is
    * there when the agent asked several questions at once: each is answered on its own.

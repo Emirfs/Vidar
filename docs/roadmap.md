@@ -1137,25 +1137,60 @@ Each step below is its own pull request, checked in the app before the next star
 
    The phone check found the plan's counts pushing its bar off the edge, and that is fixed. Still to see:
    the gates with a real model on the installed app after the merge and rebuild.
-3. Plan mode: the `plan` approval mode, Approve and Change on the plan, and the owner's default.
-4. The test Vidar and look-only connections (ADR 0042 §3):
-   - `VIDAR_DATA_DIR`/`VIDAR_PORT` for a second service;
-   - the seed;
-   - `tester_env`;
-   - read-only connections through the preview proxy.
-5. The soul: `soul_draft` from imported Claude Code sessions, memories, chats and lessons; the tester's
-   page with the draft, edit and approve.
-6. The tester bot:
-   - the `tester` role and `bot_tester_create`;
-   - journeys as recorded flows;
-   - rounds on its check, merges and `@tester`;
-   - findings with pictures and fingerprints;
-   - cards with Play;
-   - the daily cap and the spend shown.
-7. The fix loop:
-   - Approve on a finding starts a gated run in a `fix/finding-<id>` worktree that opens a pull request;
-   - the `merge` wake;
-   - the tester checks the fix and closes the card with before and after.
+3. ✓ Plan mode (protocol 82):
+   - the `plan` approval mode, in the message box as Plan first;
+   - changes refused in a plan-mode turn, with no reminder and no review;
+   - the Proposed plan card with Then build in, Approve and Change;
+   - `chat_plan_approve`/`run_plan_approve`, which no agent may send;
+   - Claude Code refusing changes in plan mode.
+
+   The device's default is the mode its message box remembers. Learn note "How does plan mode work?".
+
+   Checked with the tests, and in the Browser pane against a throwaway service with a scripted chat
+   created in plan mode, at 1280 px and 375 px, in English and Turkish:
+   - the agent's write was refused;
+   - Change quoted the plan in the message box;
+   - Approve in Write sent the app's words;
+   - the agent built and the box switched to Write;
+   - the review and the report followed.
+
+   The phone check moved Approve and Change into one group.
+4. ✓ The test Vidar and look-only (ADR 0042 §3), protocol 83:
+   - `TesterEnv` runs a second service and web app from a `bot/tester` worktree at `origin/main`, with its
+     own data folder, ports, seed and the fake model; start, stop, reset and update (`tester_env`);
+   - the look-only page `/look/<token>/`, whose socket reads but is refused every change;
+   - the tester's settings: repository, hours, check, daily cap.
+5. ✓ The soul: `soul_draft` from imported Claude Code sessions, own chats, memory preferences and lessons,
+   and the bots' lessons, with secrets, e-mail addresses and phone numbers left out; `soul_save` as draft or
+   approved; the tester turns on only with an approved soul.
+6. ✓ The tester bot:
+   - the `tester` role, `bot_tester_create` and its job;
+   - rounds on its check within hours and the daily cap, merges and `@tester`;
+   - the `finding` tool, which takes its own pictures at each width; findings with fingerprints (migration
+     50), one card each, counted when seen again, never filed again once rejected.
+
+   Not built: a Play button on the card (the journey shows as text), and the spend per day on its page.
+7. ✓ The fix loop:
+   - Approve on a finding (or moving its card to To do) starts Vidar's agent as the card's run in a
+     `fix/finding-<id>` worktree from `origin/main`, YOLO with the gates, told to open a pull request and
+     never merge it; a finding's card cannot be started any other way;
+   - the merge watch every 10 minutes marks merged fixes and wakes the tester with `merge`;
+   - `finding verify` adds after pictures, closes the card, or sends it back to Backlog.
+
+   Learn notes "Where does the tester bot click?", "What is the tester's soul?" and "What happens to a
+   finding?".
+
+   Steps 4–7 checked with the tests (a real git repository for the fix branch and run, the look-only socket
+   refusing changes, the watch, the tools' pictures), and in the Browser pane against a throwaway service
+   from the branch with planted findings and drawn pictures, at 1280 px and 375 px, in English and Turkish:
+   - the soul draft approved, the settings saved, the findings listed with fixed and rejected on demand;
+   - a finding's card with before and after pictures served by token, and Not a problem with a note
+     closing the card and teaching the tester.
+
+   The check found bot tab labels breaking in two, the card repeating the finding with raw markdown, and a
+   plain Start that would skip the approval; all fixed. Approve was tried in the tests only, so as not to
+   make a branch in the real repository. Not tried: the test Vidar's processes for real, a real model
+   drafting the soul, and the tester's rounds with a real model.
 
 Exit criterion: in the installed app with real models, the tester finds a real interface problem at phone
 width in the test Vidar and opens one card with its picture. Seen again, the problem adds no second card.

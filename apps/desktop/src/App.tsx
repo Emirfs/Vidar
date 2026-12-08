@@ -78,6 +78,7 @@ import { useNotifications } from "./notify.ts";
 import { EscalationAlert } from "./OperationsPage.tsx";
 import { PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
+import { lookSocket } from "./pwa.ts";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsPages, settingsView } from "./Settings.tsx";
 import { combosFor, IN_TAURI, SHORTCUTS, type ShortcutId, shortcutCapture } from "./shortcuts.ts";
@@ -132,11 +133,17 @@ function useSharedLayout(): [Layout, (change: (layout: Layout) => Layout) => voi
   const [layout, setLayout] = useState<Layout>(defaultLayout);
   const version = useRef(0);
   const pending = useRef(false);
+  /** The look-only page (ADR 0042 §3B) takes the owner's layout once and then keeps its own. */
+  const adopted = useRef(false);
   const serverLayout = workspace?.layout;
   const connected = workspace !== undefined;
 
   useEffect(() => {
     if (!connected || pending.current) return;
+    if (lookSocket !== undefined) {
+      if (adopted.current || serverLayout === undefined) return;
+      adopted.current = true;
+    }
     if (serverLayout === undefined) {
       // A fresh service: ours becomes the workspace's first layout.
       pending.current = true;
@@ -151,6 +158,11 @@ function useSharedLayout(): [Layout, (change: (layout: Layout) => Layout) => voi
 
   useEffect(() => {
     if (!pending.current) return;
+    // A look-only page may not change the owner's layout: its tabs stay in this page.
+    if (lookSocket !== undefined) {
+      pending.current = false;
+      return;
+    }
     const sent = version.current;
     const timer = window.setTimeout(() => {
       void request({ type: "layout_set", layout }).then(() => {

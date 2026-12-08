@@ -81,6 +81,8 @@ export function TaskDialog({
     ...(machineId ? { machineId } : {}),
     ...(assigneeId ? { assigneeId } : {}),
     ...(bot ? { botId: bot.id } : {}),
+    // A finding's card stays its finding's (ADR 0042).
+    ...(task?.findingId ? { findingId: task.findingId } : {}),
   });
 
   const save = useAction(() => request({ type: "task_set", task: build() }), onClose);

@@ -406,7 +406,7 @@ A plan step that was built but could not be checked, with the reason. It closes 
 _Avoid_: unverified, skipped, partial
 
 **Plan mode**:
-The approval mode in which Vidar's agent only reads, plans and asks, then waits for the owner's Approve before it changes anything.
+The approval mode (Plan first in the message box) in which Vidar's agent only reads, plans and asks, and ends its turn with a proposed plan; nothing changes until the owner approves it, choosing the mode the work then runs in.
 _Avoid_: dry run, read-only mode, preview mode
 
 **Completion review**:
@@ -586,7 +586,7 @@ A second service and web UI the tester runs from its own working copy at main, w
 _Avoid_: staging, sandbox, test instance
 
 **Look-only**:
-A connection of the owner's that the service lets read but never change, used by the tester on the real Vidar; its layout stays on the connection.
+A connection of the owner's, from the look-only page `/look/<token>/`, that the service lets read but never change; the tester uses it on the real Vidar, and its layout stays on the connection.
 _Avoid_: viewer (a viewer is a team role that sees less), read mode
 
 **Journey**:

@@ -12,6 +12,7 @@ import { JiraKey } from "./jira.tsx";
 import { useNav } from "./nav.tsx";
 import { matchesQuery, Picker } from "./Picker.tsx";
 import { useStore } from "./store.tsx";
+import { FindingPanel } from "./TesterPanels.tsx";
 import {
   ENGINE_LABEL,
   folderLabel,
@@ -110,15 +111,18 @@ export function TaskPage({ taskId }: { taskId: string }) {
           >
             {t("Delete")}
           </button>
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={start.busy || working}
-            title={working ? t("Its run is still working") : undefined}
-            onClick={() => void start.trigger()}
-          >
-            {view.runs.length > 0 ? t("Start again") : t("Start")}
-          </button>
+          {/* A finding's card is started by approving its fix, on a branch of its own (ADR 0042). */}
+          {!task.findingId && (
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={start.busy || working}
+              title={working ? t("Its run is still working") : undefined}
+              onClick={() => void start.trigger()}
+            >
+              {view.runs.length > 0 ? t("Start again") : t("Start")}
+            </button>
+          )}
         </div>
       </div>
       {error && (
@@ -171,12 +175,15 @@ export function TaskPage({ taskId }: { taskId: string }) {
             {schedule ? ` ${t("by the schedule {name}", { name: schedule.name })}` : ""}
           </dd>
         </dl>
-        {!jira && (
+        {/* A finding's card shows its finding below; its description is for the fix run. */}
+        {!jira && !task.findingId && (
           <p className="task-description">
             {task.description || <span className="muted">{t("No description.")}</span>}
           </p>
         )}
       </section>
+
+      {task.findingId && <FindingPanel findingId={task.findingId} />}
 
       {jira && <JiraIssuePanel taskId={taskId} jira={jira} runs={view.runs} fallback={task.description} />}
 
@@ -186,9 +193,13 @@ export function TaskPage({ taskId }: { taskId: string }) {
         </div>
         {results.length === 0 ? (
           <p className="muted empty-line">
-            {view.runs.length === 0
-              ? t("Start the task: when its run's turn ends, the result lands here and in the inbox.")
-              : t("No result yet.")}
+            {view.runs.length > 0
+              ? t("No result yet.")
+              : task.findingId
+                ? workspace.findings?.find((f) => f.id === task.findingId)?.state !== "open"
+                  ? t("No result yet.")
+                  : t("Approve the fix: when its run's turn ends, the result lands here and in the inbox.")
+                : t("Start the task: when its run's turn ends, the result lands here and in the inbox.")}
           </p>
         ) : (
           <ul className="inbox-list">

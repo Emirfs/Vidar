@@ -28,7 +28,7 @@ import {
 } from "./boards.ts";
 import { Bot, BotDraft, BotView, GoalCriteria, GoalTemplate } from "./bots.ts";
 import { AgentGraph, AgentStreamMessage } from "./canvas.ts";
-import { ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
+import { BuildMode, ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
 import {
   GatesSet,
   GatesView,
@@ -188,6 +188,16 @@ import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 import { InvitedRole, TeamView } from "./team.ts";
 import { TestHost } from "./test-hosts.ts";
+import {
+  BotTesterCreate,
+  FindingDecide,
+  FindingView,
+  SoulDraft,
+  SoulSave,
+  TesterEnvRequest,
+  TesterSettingsSet,
+  TesterView,
+} from "./tester.ts";
 
 export * from "./agents.ts";
 export * from "./artifacts.ts";
@@ -227,9 +237,10 @@ export * from "./schedules.ts";
 export * from "./tasks.ts";
 export * from "./team.ts";
 export * from "./test-hosts.ts";
+export * from "./tester.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 81;
+export const PROTOCOL_VERSION = 83;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -545,6 +556,22 @@ export const ChatClear = request("chat_clear", { chatId: z.string() });
 export const ChatPlanSet = request("chat_plan_set", {
   chatId: z.string(),
   items: z.array(TodoItem.extend({ text: z.string().trim().min(1).max(500) })).max(100),
+});
+/**
+ * The owner approves the plan a plan-mode turn proposed (ADR 0041 §3): the chat gets `text` (the app's words
+ * in the owner's language; an English line when left out) as the next message, in `approvals`, and works on
+ * the plan. Approvals are the owner's: an agent never sends this.
+ */
+export const ChatPlanApprove = request("chat_plan_approve", {
+  chatId: z.string(),
+  approvals: BuildMode,
+  text: z.string().trim().min(1).max(500).optional(),
+});
+/** `chat_plan_approve` for a run of Vidar's own agent; the run keeps `approvals` from then on. */
+export const RunPlanApprove = request("run_plan_approve", {
+  runId: z.string(),
+  approvals: BuildMode,
+  text: z.string().trim().min(1).max(500).optional(),
 });
 /** `chat_compact` for a run of Vidar's own agent on this computer; a released agent wakes at rest first. */
 export const RunCompact = request("run_compact", { runId: z.string() });
@@ -1013,6 +1040,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("test_hosts", {}),
   RunStart,
   RunSend,
+  RunPlanApprove,
   RunUnqueue,
   RunAnswer,
   RunStop,
@@ -1048,6 +1076,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatCompact,
   ChatClear,
   ChatPlanSet,
+  ChatPlanApprove,
   RunCompact,
   RunClear,
   BotCreate,
@@ -1189,6 +1218,12 @@ export const ClientMessage = z.discriminatedUnion("type", [
   StatusWidgetSet,
   PlanRemindersSet,
   GatesSet,
+  TesterSettingsSet,
+  TesterEnvRequest,
+  BotTesterCreate,
+  SoulDraft,
+  SoulSave,
+  FindingDecide,
   AgentProfilesList,
   AgentProfileSave,
   AgentProfileDelete,
@@ -1516,6 +1551,10 @@ export const WorkspaceState = z.object({
   planReminders: PlanRemindersView.optional(),
   /** The owner's gate settings (ADR 0041); absent for everyone else. */
   gates: GatesView.optional(),
+  /** The tester bot's test Vidar and settings (ADR 0042); absent for everyone else. */
+  tester: TesterView.optional(),
+  /** The tester's findings, newest seen first (ADR 0042 §5); absent for everyone else. */
+  findings: z.array(FindingView).optional(),
   /** What the agent remembers for the caller, newest change first. */
   memories: z.array(MemoryView),
   /** The caller's latest memory changes, newest first, with undo (ADR 0028). */

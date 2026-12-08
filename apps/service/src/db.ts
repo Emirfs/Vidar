@@ -68,6 +68,7 @@ import {
   type DesignStore,
   designStore,
 } from "./designs.ts";
+import { FINDINGS_MIGRATION, type FindingStore, findingStore } from "./findings.ts";
 import { PARTS_MIGRATION, type PartStore, partStore } from "./parts.ts";
 import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
 import { PUSH_MIGRATION, type PushStore, pushStore } from "./push.ts";
@@ -625,6 +626,8 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
    ) WITHOUT ROWID;`,
   // 49: Web Push subscriptions of paired phones (ADR 0039), removed with their device.
   PUSH_MIGRATION,
+  // 50: the tester's findings (ADR 0042): what it saw wrong, one card each; pictures stay in its folder.
+  FINDINGS_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -888,6 +891,7 @@ export interface ServiceDatabase {
   readonly uiPins: UiPinStore;
   readonly parts: PartStore;
   readonly uiFlows: UiFlowStore;
+  readonly findings: FindingStore;
   countWorkspaces(): number;
   /** The user's notes, pinned first, then the most recently changed. */
   listNotes(userId: string): NoteSummary[];
@@ -2139,6 +2143,7 @@ export function openDatabase(path: string): ServiceDatabase {
     uiPins: uiPinStore(db),
     parts: partStore(db),
     uiFlows: uiFlowStore(db),
+    findings: findingStore(db),
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
     memoryRoute: (userId) => {
       const raw = readRoute.get(userId)?.memory_route;

@@ -84,6 +84,16 @@ test("skills: the folder's own come first, a name is listed once, and the skill 
   await expect(tool.prepare({ name: "missing" }, context)).rejects.toThrow("Installed: review, deploy");
 });
 
+test("in plan mode the prompt says nothing changes until the plan is approved", () => {
+  const now = new Date("2026-12-03T00:00:00Z");
+  for (const prompt of [chatPrompt, systemPrompt]) {
+    const planning = prompt("/work", now, { rules: [], skills: [], planning: true });
+    expect(planning).toContain("The user chose plan mode");
+    expect(planning).toContain("end your turn with a short summary of the plan");
+    expect(planning).not.toContain("Do not ask questions or stop for confirmation");
+  }
+});
+
 test("in YOLO the prompt tells the agent to go on without asking; otherwise to wait for approval", () => {
   const now = new Date("2026-12-03T00:00:00Z");
   for (const prompt of [chatPrompt, systemPrompt]) {

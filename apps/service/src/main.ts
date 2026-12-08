@@ -9,7 +9,9 @@ import { openDatabase } from "./db.ts";
 import { defaultLogRoots, Ledger } from "./ledger.ts";
 import { cacheDir, prepareDataDir, setting } from "./paths.ts";
 import { configuredProjectRoots } from "./projects.ts";
+import { seedIfEmpty } from "./seed.ts";
 import { type RunningService, startService } from "./server.ts";
+import { fakeLlm } from "./testing.ts";
 
 const { dir: dataDir, db: dbPath, moved } = prepareDataDir();
 for (const move of moved) console.log(`moved from the cockpit days: ${move}`);
@@ -18,7 +20,15 @@ const port = Number(setting("PORT") ?? DEFAULT_SERVICE_PORT);
 const db = openDatabase(dbPath);
 // Account secrets and the gateways' secrets (Telegram, WhatsApp Cloud API), in the OS credential store under service "vidar".
 const secrets = osSecretStore();
-const accounts = createLlm({ meta: db.accounts, secrets });
+// A test Vidar the tester bot runs (ADR 0042 §3A) answers from the tests' scripted fake model, with no account.
+const fake = setting("FAKE_MODEL") === "1";
+const accounts = fake
+  ? fakeLlm({
+      calls: [],
+      script: [],
+      offered: [{ ref: "fake/echo-1", provider: "fake", id: "echo-1", name: "Fake echo (test Vidar)" }],
+    })
+  : createLlm({ meta: db.accounts, secrets });
 const ledger = new Ledger(db, accounts, defaultLogRoots(homedir()));
 // Every model call goes through the ledger: counted when it finishes, held back by a full budget.
 const llm = ledger.meter(accounts);
@@ -39,8 +49,12 @@ const service = startService({
   deviceHomes: setting("DEVICE_HOMES") ?? join(homedir(), "Documents", "Vidar", "Devices"),
   ledger,
   secrets,
+  // A test Vidar's web app runs on a port of its own; its data is sample data.
+  loopbackOrigins: setting("ALLOW_ORIGINS") === "loopback",
 });
 started = service;
+// A test Vidar starts with sample data in a fresh data folder (ADR 0042 §3A).
+if (setting("SEED") === "1") await seedIfEmpty(service.port, dataDir);
 console.log(
   `Vidar service v${packageJson.version} listening on ws://127.0.0.1:${service.port} (data: ${dataDir})`,
 );

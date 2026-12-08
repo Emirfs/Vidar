@@ -42,6 +42,14 @@ test("an agent never loosens the plan reminders that hold it to its plan", () =>
   });
 });
 
+test("an agent never approves a plan, its own or another's", () => {
+  for (const request of [
+    { type: "chat_plan_approve", chatId: "me", approvals: "yolo" },
+    { type: "run_plan_approve", runId: "r", approvals: "yolo" },
+  ])
+    expect(control.kindOf(request as Parameters<typeof control.kindOf>[0]).kind).toBe("never");
+});
+
 test("an agent never loosens the gates it has to pass", () => {
   expect(control.kindOf({ type: "gates_set" })).toMatchObject({
     kind: "never",

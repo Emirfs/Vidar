@@ -69,6 +69,11 @@ export interface WakeTarget {
 }
 
 export interface AgentWakerDeps {
+  /**
+   * Whether this wake may start a turn now; false drops it. The tester's working hours and daily cap
+   * (ADR 0042 §4). Not asked for a forced wake.
+   */
+  admit?(id: string, trigger: WakeTrigger): boolean;
   chats: {
     send(params: {
       chatId: string;
@@ -258,6 +263,10 @@ export class AgentWaker {
     const target = this.deps.target(id);
     if (!target) return;
     if (!force && (!target.enabled || target.paused)) return;
+    if (!force && this.deps.admit && !this.deps.admit(id, trigger)) {
+      this.deps.changed();
+      return;
+    }
     const chatId = await this.deps.chatOf(id);
     if (this.deps.slow.has(trigger)) {
       if (target.unreachable) {

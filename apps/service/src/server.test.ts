@@ -600,6 +600,39 @@ test("the owner's gates are in the state, change from the app, and hold the next
   client.close();
 });
 
+test("approving a chat's proposed plan sends the app's words in the mode picked", async () => {
+  const client = await connect();
+  client.send(hello);
+  await client.next("state");
+  script.push(scriptedAnswer("Here is my plan."), scriptedAnswer("Building it."));
+  const created = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    text: "Plan a login page.",
+    controls: { approvals: "plan" },
+  });
+  const chatId = created.createdId as string;
+  await client.next("chat_message", (m) => m.message.role === "assistant");
+  expect(
+    await client.request({ type: "chat_plan_approve", chatId, approvals: "write", text: "Plan onaylandı." }),
+  ).toMatchObject({
+    ok: true,
+  });
+  await client.next(
+    "chat_message",
+    (m) => m.message.role === "assistant" && m.message.text === "Building it.",
+  );
+  expect(calls.at(-1)?.context.messages.at(-1)?.content).toContain("Plan onaylandı.");
+  expect(calls.at(-1)?.context.systemPrompt).not.toContain("The user chose plan mode");
+  expect(calls.at(-2)?.context.systemPrompt).toContain("The user chose plan mode");
+  expect(
+    await client.request({ type: "chat_plan_approve", chatId: "gone", approvals: "yolo" }),
+  ).toMatchObject({
+    ok: false,
+  });
+  client.close();
+});
+
 test("a chat answers, continues with its whole history, survives reopening, and can be renamed and deleted", async () => {
   const client = await connect();
   client.send(hello);

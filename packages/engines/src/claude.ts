@@ -38,6 +38,9 @@ const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "MultiEdit", "Write", "
 export const DECIDE_YOURSELF =
   "The user switched on YOLO and is not answering questions: pick the most reasonable option yourself, say in your answer what you chose, and go on.";
 
+export const PLAN_MODE_TEXT =
+  "The user chose plan mode: nothing changes until they approve your plan. Read and search, write the plan, ask what is open, and end your turn.";
+
 /**
  * How a permission request Claude Code sends is settled in an approval mode (Vidar's, ADR 0003): `ask` shows
  * an approval card, `allow` runs the call, `deny` returns the text to the agent. YOLO runs everything and turns
@@ -47,6 +50,9 @@ export function claudePermission(
   tool: string,
   mode: ApprovalMode | undefined,
 ): { behavior: "ask" } | { behavior: "allow" } | { behavior: "deny"; message: string } {
+  // Plan mode (ADR 0041 §3): questions still reach the user; anything that would change something is refused.
+  if (mode === "plan")
+    return tool === "AskUserQuestion" ? { behavior: "ask" } : { behavior: "deny", message: PLAN_MODE_TEXT };
   if (mode === "yolo")
     return tool === "AskUserQuestion"
       ? { behavior: "deny", message: DECIDE_YOURSELF }
@@ -59,7 +65,7 @@ export function claudePermission(
 function approvalsOf(controls: unknown): ApprovalMode | undefined {
   if (typeof controls !== "object" || controls === null || !("approvals" in controls)) return undefined;
   const mode = (controls as { approvals: unknown }).approvals;
-  return mode === "always-ask" || mode === "write" || mode === "yolo" ? mode : undefined;
+  return mode === "plan" || mode === "always-ask" || mode === "write" || mode === "yolo" ? mode : undefined;
 }
 
 function contentText(content: unknown): string {

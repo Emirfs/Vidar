@@ -9,6 +9,8 @@ export interface PromptContext {
   skills: readonly Skill[];
   /** The user switched approvals to YOLO for this turn: the agent works without asking. */
   autonomous?: boolean;
+  /** The user chose plan mode (ADR 0041 §3): the turn only reads, plans and asks. */
+  planning?: boolean;
 }
 
 function environment(root: string, now: Date): string[] {
@@ -60,7 +62,12 @@ const LOOP_RULES = [
 ];
 
 /** How the agent treats approvals and questions: supervised by default, on its own in YOLO. */
-function autonomyRules(autonomous: boolean | undefined): string[] {
+function autonomyRules(autonomous: boolean | undefined, planning?: boolean): string[] {
+  if (planning)
+    return [
+      "- The user chose plan mode: nothing that changes files, runs commands or acts outside this computer runs in this turn; such calls are refused. The user approves your plan before anything changes.",
+      "- Research first: read the code the request touches and find every place it reaches. Then write the whole plan with the todo tool, each step with its surfaces and a check, ask with the ask tool what only the user can decide, and end your turn with a short summary of the plan and anything you are unsure of.",
+    ];
   return autonomous
     ? [
         "- The user switched on YOLO: tools that change files or run commands run at once, without approval. They want the work done end to end without being asked.",
@@ -113,7 +120,7 @@ export function systemPrompt(
     "",
     ...TOOL_RULES,
     ...LOOP_RULES,
-    ...autonomyRules(context.autonomous),
+    ...autonomyRules(context.autonomous, context.planning),
     ...tools.flatMap((name) => FEATURE_RULES[name] ?? []),
     "- Finish with a short answer for the user: what you did and anything they must check.",
     ...contextSections(context),
@@ -138,7 +145,7 @@ export function chatPrompt(
     "",
     ...TOOL_RULES,
     ...LOOP_RULES,
-    ...autonomyRules(context.autonomous),
+    ...autonomyRules(context.autonomous, context.planning),
     ...tools.flatMap((name) => FEATURE_RULES[name] ?? []),
     ...contextSections(context),
   ].join("\n");
