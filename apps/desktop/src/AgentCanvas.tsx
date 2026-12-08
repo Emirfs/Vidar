@@ -6,7 +6,7 @@
  * protocol cards. Drawn by hand in SVG under HTML cards: no graph library.
  */
 import type { AgentEdge, AgentGraph, AgentNode } from "@vidar/protocol";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AgentTodo,
   type ConversationRef,
@@ -38,8 +38,23 @@ interface Box {
   h: number;
 }
 
-/** Places the cards: conversations left (helpers under each), device agents right. */
-export function layoutGraph(graph: AgentGraph): { boxes: Map<string, Box>; width: number; height: number } {
+/** Narrowest a card gets in a narrow pane; below it the map scrolls sideways instead. */
+const CARD_MIN_W = 150;
+
+/**
+ * Places the cards: conversations left (helpers under each), device agents right. `available` is the map's
+ * own width: in a narrow pane (three or four side by side) a card shrinks to fit it, so its name shows whole
+ * instead of running past the pane's edge; the other columns are then a sideways scroll away.
+ */
+export function layoutGraph(
+  graph: AgentGraph,
+  available?: number,
+): { boxes: Map<string, Box>; width: number; height: number } {
+  const pad = available !== undefined && available < 360 ? 12 : PAD;
+  const cardW =
+    available === undefined
+      ? CARD_W
+      : Math.max(CARD_MIN_W, Math.min(CARD_W, Math.floor(available - 2 * pad)));
   const boxes = new Map<string, Box>();
   const helpers = new Map<string, AgentNode[]>();
   for (const node of graph.nodes)
@@ -64,13 +79,13 @@ export function layoutGraph(graph: AgentGraph): { boxes: Map<string, Box>; width
     graph.nodes.filter((node) => node.kind === "device"),
   ].filter((column) => column.length > 0);
   const place = (nodes: AgentNode[], x: number) => {
-    let y = PAD;
+    let y = pad;
     for (const node of nodes) {
-      const indent = Math.min(2, depth.get(node.id) ?? 0) * 28;
-      boxes.set(node.id, { x: x + indent, y, w: CARD_W - indent, h: CARD_H });
+      const indent = Math.min(2, depth.get(node.id) ?? 0) * (cardW < CARD_W ? 16 : 28);
+      boxes.set(node.id, { x: x + indent, y, w: cardW - indent, h: CARD_H });
       y += CARD_H + 6;
       for (const helper of helpers.get(node.id) ?? []) {
-        boxes.set(helper.id, { x: x + 28, y, w: CARD_W - 28, h: HELPER_H });
+        boxes.set(helper.id, { x: x + 28, y, w: cardW - 28, h: HELPER_H });
         y += HELPER_H + 6;
       }
       y += GAP;
@@ -79,9 +94,9 @@ export function layoutGraph(graph: AgentGraph): { boxes: Map<string, Box>; width
   };
   const height = Math.max(
     240,
-    ...columns.map((column, index) => place(column, PAD + index * (CARD_W + COLUMN_GAP))),
+    ...columns.map((column, index) => place(column, pad + index * (cardW + COLUMN_GAP))),
   );
-  const width = PAD + Math.max(1, columns.length) * (CARD_W + COLUMN_GAP) - COLUMN_GAP + PAD;
+  const width = pad + Math.max(1, columns.length) * (cardW + COLUMN_GAP) - COLUMN_GAP + pad;
   return { boxes, width, height };
 }
 
@@ -330,7 +345,18 @@ export function AgentCanvas() {
   const { workspace } = useStore();
   const now = useNow(2_000);
   const graph = workspace?.agentGraph ?? { nodes: [], edges: [] };
-  const { boxes, width, height } = useMemo(() => layoutGraph(graph), [graph]);
+  // The map's own width (its scrolling area, once there is one), so its cards fit a narrow pane.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const [available, setAvailable] = useState<number>();
+  useEffect(() => {
+    if (!scroller) return;
+    const measure = () => setAvailable(scroller.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [scroller]);
+  const { boxes, width, height } = useMemo(() => layoutGraph(graph, available), [graph, available]);
   const [selected, setSelected] = useState<string>();
   const [zoom, setZoom] = useState(1);
   const node = graph.nodes.find((n) => n.id === selected);
@@ -373,7 +399,7 @@ export function AgentCanvas() {
             </p>
           </div>
         ) : (
-          <div className="agent-canvas-scroll">
+          <div className="agent-canvas-scroll" ref={setScroller}>
             <div className="agent-canvas" style={{ width: width * zoom, height: height * zoom }}>
               <div
                 className="agent-canvas-layer"
