@@ -175,3 +175,31 @@ The decisions below were made with the owner on 2026-12-07.
   touch the owner's work. Fixes go through approved cards and the gates.
 - **Learn notes:** "How does the tester bot use Vidar like me?", "Where does soul.md come from?" and "How
   does a finding become a fix?".
+
+## As built (2026-12-08, protocol 83, migration 50)
+
+Where the build differs from the decision above:
+
+- **Look-only goes through a token page, not the preview proxy.** The service serves its built web app at
+  `/look/<token>/` on loopback (`look.ts`), with that page's socket at `/look/<token>/ws`. The service marks
+  the socket `lookOnly`; `lookOnlyRefusal` (`team.ts`) lets only reading requests through. Telling the
+  connection apart by the proxy it came through was not needed.
+- **The test Vidar runs its own processes, not `DevServers`.** `TesterEnv` (`tester-env.ts`) spawns the
+  service and the web app itself, on free loopback ports, with `VIDAR_DATA_DIR`, `VIDAR_PORT`,
+  `VIDAR_FAKE_MODEL=1`, `VIDAR_SEED=1` and `VIDAR_ALLOW_ORIGINS=loopback`. Sharing one of the owner's model
+  accounts with it is not built: it always uses the fake model.
+- **The soul's memory kinds are `preference` and `lesson`.** There is no `feedback` kind. The draft also
+  reads imported Claude Code sessions whole (every imported session, not ticked folders). `soul_save` with
+  `approve` replaces the planned `soul_approve`.
+- **Findings' pictures** are under `<data>/tester/findings/<id>/` and served at
+  `/findings/<token>/<id>/(before|after)-<width>.png` with the service's token, also through the remote
+  listener.
+- **The inbox item** for a new finding is of kind `task`, linked to its card.
+- **Not fixed after all** sends the card back to Backlog, not To do: To do is how the owner approves.
+- **The merge watch** is its own loop (`tester-watch.ts`), every 10 minutes: `git fetch`, compare
+  `origin/main` with the commit seen last (`ui_state` `tester_main`), `gh pr list --head <branch> --state
+  merged` for fixes in progress. It is not part of `EngineeringManager`.
+- **A finding's card cannot be started directly.** `task_start` on it is refused; its fix starts only by
+  approving it. An edit through the card dialog keeps the card's `findingId`; a client cannot set one.
+- **Not built yet:** a **Play** button on the card (the journey shows as text; the tester plays it with its
+  `ui_flows` tool), and the tester's spend per day on its page.

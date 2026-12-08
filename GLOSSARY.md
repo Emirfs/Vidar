@@ -586,7 +586,7 @@ A second service and web UI the tester runs from its own working copy at main, w
 _Avoid_: staging, sandbox, test instance
 
 **Look-only**:
-A connection of the owner's that the service lets read but never change, used by the tester on the real Vidar; its layout stays on the connection.
+A connection of the owner's, from the look-only page `/look/<token>/`, that the service lets read but never change; the tester uses it on the real Vidar, and its layout stays on the connection.
 _Avoid_: viewer (a viewer is a team role that sees less), read mode
 
 **Journey**:
