@@ -188,6 +188,7 @@ import { Schedule, ScheduleView } from "./schedules.ts";
 import { InboxItem, Task, TaskStatus, TaskView } from "./tasks.ts";
 import { InvitedRole, TeamView } from "./team.ts";
 import { TestHost } from "./test-hosts.ts";
+import { TesterEnvRequest, TesterSettingsSet, TesterView } from "./tester.ts";
 
 export * from "./agents.ts";
 export * from "./artifacts.ts";
@@ -227,9 +228,10 @@ export * from "./schedules.ts";
 export * from "./tasks.ts";
 export * from "./team.ts";
 export * from "./test-hosts.ts";
+export * from "./tester.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 82;
+export const PROTOCOL_VERSION = 83;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1207,6 +1209,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   StatusWidgetSet,
   PlanRemindersSet,
   GatesSet,
+  TesterSettingsSet,
+  TesterEnvRequest,
   AgentProfilesList,
   AgentProfileSave,
   AgentProfileDelete,
@@ -1534,6 +1538,8 @@ export const WorkspaceState = z.object({
   planReminders: PlanRemindersView.optional(),
   /** The owner's gate settings (ADR 0041); absent for everyone else. */
   gates: GatesView.optional(),
+  /** The tester bot's test Vidar and settings (ADR 0042); absent for everyone else. */
+  tester: TesterView.optional(),
   /** What the agent remembers for the caller, newest change first. */
   memories: z.array(MemoryView),
   /** The caller's latest memory changes, newest first, with undo (ADR 0028). */

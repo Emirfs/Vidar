@@ -39,6 +39,32 @@ export const LOCAL_OWNER: Actor = { userId: OWNER_USER_ID, role: "owner", local:
 /** read: any role · member: members and the owner · owner: the owner only. */
 type Need = "read" | "member" | "owner";
 
+/**
+ * Requests of need `read` that still store or do something: a look-only connection (ADR 0042 §3B) may not
+ * send them either. Its layout stays in its own window.
+ */
+const STORES_FOR_READ: ReadonlySet<ClientRequest["type"]> = new Set<ClientRequest["type"]>([
+  "layout_set",
+  "preferences_set",
+  "layout_template_save",
+  "layout_template_apply",
+  "layout_template_delete",
+  "layout_snapshot_restore",
+  "push_subscribe",
+  "push_unsubscribe",
+  "push_topics",
+  "push_test",
+  "voice_speak",
+  "board_simulate",
+]);
+
+/** Why a look-only connection may not send `type`, or undefined when it only reads. */
+export function lookOnlyRefusal(type: ClientRequest["type"]): string | undefined {
+  return NEEDS[type] === "read" && !STORES_FOR_READ.has(type)
+    ? undefined
+    : "Look only: this page shows Vidar as it is and cannot change anything.";
+}
+
 /** What every request needs. A new request type does not compile until it is placed here. */
 const NEEDS: Record<ClientRequest["type"], Need> = {
   run_open: "read",
@@ -354,6 +380,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   plan_reminders_set: "owner",
   // The checks every conversation's agent has to pass (ADR 0041).
   gates_set: "owner",
+  // The tester bot's test Vidar and settings (ADR 0042): processes on this computer.
+  tester_settings_set: "owner",
+  tester_env: "owner",
   // They write and remove files on this computer, in any folder.
   agent_profile_save: "owner",
   agent_profile_delete: "owner",

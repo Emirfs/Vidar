@@ -45,7 +45,15 @@ export function startTestService(
   model: FakeModel,
   options: Pick<
     ServiceOptions,
-    "telegram" | "whatsapp" | "voice" | "remote" | "machines" | "devices" | "runs" | "jira"
+    | "telegram"
+    | "whatsapp"
+    | "voice"
+    | "remote"
+    | "machines"
+    | "devices"
+    | "runs"
+    | "jira"
+    | "loopbackOrigins"
   > & {
     secrets?: ServiceOptions["secrets"];
     /** Where the fake engines record every start, resumes included. */
@@ -96,6 +104,7 @@ export function startTestService(
     ...(options.jira ? { jira: options.jira } : {}),
     // Without stubs, voice finds nothing: no real PowerShell, ffmpeg or whisper runs in a test.
     voice: options.voice ?? { platform: "linux", which: () => null },
+    ...(options.loopbackOrigins ? { loopbackOrigins: true } : {}),
   });
   started = service;
   return { service, ledger };

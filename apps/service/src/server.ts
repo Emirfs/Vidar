@@ -88,6 +88,7 @@ import { InfraScanner } from "./infra-health.ts";
 import { JiraManager, type JiraManagerOptions } from "./jira.ts";
 import { Layouts } from "./layouts.ts";
 import type { Ledger } from "./ledger.ts";
+import { LookPages } from "./look.ts";
 import { Machines, type MachinesOptions } from "./machines.ts";
 import { MailManager } from "./mail.ts";
 import { Memories } from "./memory.ts";
@@ -109,9 +110,10 @@ import { Scheduler } from "./scheduler.ts";
 import { adoptDownloads, CAD_PATH, SolidCraft } from "./solidcraft.ts";
 import { StatusWidget } from "./status-widget.ts";
 import { TaskManager } from "./tasks.ts";
-import { type Actor, LOCAL_OWNER, Team } from "./team.ts";
+import { type Actor, LOCAL_OWNER, lookOnlyRefusal, Team } from "./team.ts";
 import { TelegramChannel } from "./telegram.ts";
 import { detectTestHosts } from "./test-hosts.ts";
+import { Tester } from "./tester.ts";
 import { flowsText, outcomeText, runFlow, UiFlows } from "./ui-flows.ts";
 import { HeadlessPreviews } from "./ui-headless.ts";
 import { pinsText, UiPins, fixMessage as uiFixMessage } from "./ui-pins.ts";
@@ -126,6 +128,11 @@ import { MAIN_PEER, WorkerLink } from "./worker.ts";
 export interface ServiceOptions {
   /** 0 picks a free port (tests). */
   port: number;
+  /**
+   * Any page on this computer may connect (`http://127.0.0.1:*`, `http://localhost:*`): a test Vidar the
+   * tester bot runs (ADR 0042 §3A), whose web app is on a port of its own. Never for the owner's service.
+   */
+  loopbackOrigins?: boolean;
   db: ServiceDatabase;
   version: string;
   engines: readonly Engine[];
@@ -194,6 +201,8 @@ export interface Connection {
   userId?: string;
   /** A joined worker's socket on the remote listener (ADR 0016); it speaks the worker protocol only. */
   workerId?: string;
+  /** The look-only page's socket (ADR 0042 §3B): the owner's view, but only requests that read. */
+  lookOnly?: boolean;
 }
 
 /** How many recent run folders the state offers to the folder picker. */
@@ -223,6 +232,9 @@ const CLOSE_REVOKED = 4003;
  */
 /** The message an approved plan sends when the app gave no words of its own (ADR 0041 §3). */
 const PLAN_APPROVED = "The plan is approved. Go ahead with it, step by step, and prove each step.";
+
+/** A page served from this computer, any port. */
+const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
 
 const LOCAL_ORIGINS = new Set([
   "tauri://localhost",
@@ -254,6 +266,7 @@ export function startService({
   devices: devicesOptions,
   runs: runsOptions,
   jira: jiraOptions,
+  loopbackOrigins = false,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   const memorySelector = new MemorySelector(db, ledger);
@@ -496,7 +509,7 @@ export function startService({
             rollouts: [],
           },
       ...(widget ? { statusWidget: widget } : {}),
-      ...(owner ? { planReminders: planReminders.get(), gates: gates.get() } : {}),
+      ...(owner ? { planReminders: planReminders.get(), gates: gates.get(), tester: tester.view() } : {}),
     };
   };
   const logins = new LoginRelay(llm);
@@ -879,6 +892,16 @@ export function startService({
 
   /** Pages of artifacts, kept in memory for the app's preview iframes (`/artifacts/<token>`). */
   const artifactPreviews = new ArtifactPreviews();
+  /** The built web app, look-only, for the tester bot (ADR 0042 §3B). */
+  const lookPages = new LookPages(remoteOptions?.webRoot ?? join(import.meta.dir, "../../desktop/dist"));
+  /** The tester bot's test Vidar, settings and rounds (ADR 0042). */
+  const tester = new Tester({
+    db,
+    folder: join(dataDir, "tester"),
+    changed: () => publishState(),
+    lookUrl: () =>
+      lookPages.available && server.port !== undefined ? lookPages.url(server.port) : undefined,
+  });
   /** Web interfaces shown in the preview pane, each origin through a loopback proxy with the bridge (ADR 0026). */
   const uiPreviews = new UiPreviews(
     [...LOCAL_ORIGINS],
@@ -1867,6 +1890,10 @@ export function startService({
     request: ClientRequest,
   ): Promise<string | Omit<Ack, "type" | "id" | "ok" | "error"> | undefined> => {
     team.authorize(actor, request);
+    if (ws.data.lookOnly) {
+      const refused = lookOnlyRefusal(request.type);
+      if (refused !== undefined) throw new RequestError(refused);
+    }
     switch (request.type) {
       case "test_hosts":
         return { testHosts: await detectTestHosts() };
@@ -2598,6 +2625,20 @@ export function startService({
         gates.set(request);
         publishState();
         return undefined;
+      case "tester_settings_set": {
+        const { type: _type, id: _id, ...settings } = request;
+        tester.setSettings(settings);
+        return undefined;
+      }
+      case "tester_env": {
+        if (request.op === "start") await tester.env.start();
+        else if (request.op === "stop") await tester.env.stop();
+        else if (request.op === "reset") await tester.env.reset();
+        else await tester.env.update();
+        const env = tester.env.view();
+        if (env.state === "failed") throw new RequestError(env.error ?? "The test Vidar could not start.");
+        return undefined;
+      }
       case "preferences_set":
         db.setPreferences(actor.userId, request.preferences);
         preferences.set(actor.userId, request.preferences);
@@ -3268,7 +3309,7 @@ export function startService({
     // Loopback, unauthenticated: the computer's own app. Devices reach the service through `remote`.
     hostname: "127.0.0.1",
     port,
-    fetch(request, server) {
+    async fetch(request, server) {
       const { pathname } = new URL(request.url);
       // Meta's webhook for the WhatsApp Cloud API; it reaches this loopback address through a tunnel.
       if (pathname === whatsapp.webhookPath()) return whatsapp.handleWebhook(request);
@@ -3284,9 +3325,28 @@ export function startService({
       // A device camera in the app's <img>: a picture load carries no Origin, and the token is the key.
       const camera = cameraFeeds.serve(pathname, request.signal);
       if (camera) return camera;
+      // The look-only page (ADR 0042 §3B): its token is the key, and its socket may only read.
+      if (lookPages.isSocket(pathname)) {
+        const look = {
+          greeted: false,
+          rawRuns: new Set<string>(),
+          logins: new Set<string>(),
+          lookOnly: true,
+        };
+        if (server.upgrade(request, { data: look })) return undefined;
+        return new Response("Connect over WebSocket.", { status: 426 });
+      }
+      const looked = await lookPages.serve(request, pathname);
+      if (looked) return looked;
       const origin = request.headers.get("origin");
-      // Vidar's own dev UI shown in a preview pane (phase 4) is the app too: its proxy may connect.
-      if (origin !== null && !LOCAL_ORIGINS.has(origin) && !uiPreviews.originsOf(LOCAL_ORIGINS).has(origin))
+      // Vidar's own dev UI shown in a preview pane (phase 4) is the app too: its proxy may connect. A test
+      // Vidar (ADR 0042 §3A) lets in any page on this computer: its data is sample data.
+      if (
+        origin !== null &&
+        !LOCAL_ORIGINS.has(origin) &&
+        !uiPreviews.originsOf(LOCAL_ORIGINS).has(origin) &&
+        !(loopbackOrigins && LOOPBACK_ORIGIN.test(origin))
+      )
         return new Response("This page may not connect to Vidar.", { status: 403 });
       if (server.upgrade(request, { data: { greeted: false, rawRuns: new Set(), logins: new Set() } }))
         return undefined;
@@ -3377,6 +3437,7 @@ export function startService({
       uiRelay.stop();
       await headlessUi.stop();
       await devServers.stopAll();
+      await tester.env.close();
       await headless.stop();
       logins.cancelAll();
       gitOperations.cancelAll();
