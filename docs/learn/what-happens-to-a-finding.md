@@ -27,7 +27,7 @@ as for camera pictures.
 
 ## You decide on the card
 
-A finding's card shows what the tester saw with its pictures, and two buttons (`finding_decide`):
+A finding's card shows what the tester saw with its pictures, and three buttons (`finding_decide`):
 
 - **Not a problem**, with a note why. The finding becomes `rejected`, the card goes to Done, and the tester
   gets the lesson "Not a problem: … Do not file it again."
@@ -37,7 +37,6 @@ A finding's card shows what the tester saw with its pictures, and two buttons (`
   2. starts Vidar's agent there as the card's run, in YOLO with the gates on, with `fixPrompt`: the
      finding, where its pictures are, and "open a pull request, never merge it";
   3. moves the card to In progress. The finding is `fixing`.
-
 - **Fixed by hand**, for a finding fixed outside this loop (by you, or in another pull request). Use it
   once the fix is on main. The finding becomes `fixed` and its card goes to Review, as after a merged fix,
   and the tester checks it on its next round.
