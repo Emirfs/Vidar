@@ -2805,7 +2805,8 @@ export function startService({
       }
       case "finding_decide":
         await findings.decide(request.findingId, request.decision, request.note);
-        return undefined;
+        // Approved: the fix's run, to open beside the card.
+        return request.decision === "approve" ? findings.runOf(request.findingId) : undefined;
       case "bot_tester_create":
         return bots.createTester(request.model, request.accountId, tester.settings().everyMinutes);
       case "soul_draft": {
@@ -2904,9 +2905,13 @@ export function startService({
         return undefined;
       case "schedule_run_now":
         return scheduler.runNow(request.scheduleId);
-      case "task_set":
-        tasks.set(request.task, undefined, actor.userId);
+      case "task_set": {
+        // Only the tester's findings link a card to a finding; an edit keeps the link the card has.
+        const { findingId: _given, ...task } = request.task;
+        const linked = tasks.views().find((view) => view.task.id === task.id)?.task.findingId;
+        tasks.set(linked ? { ...task, findingId: linked } : task, undefined, actor.userId);
         return undefined;
+      }
       case "task_move":
         tasks.move(request.taskId, request.status);
         return undefined;
@@ -2914,6 +2919,11 @@ export function startService({
         tasks.remove(request.taskId);
         return undefined;
       case "task_start":
+        // A finding's card is started by approving its fix: on a branch of its own, with the tester checking it.
+        if (db.getTask(request.taskId)?.task.findingId)
+          throw new RequestError(
+            "Approve the finding's fix on its card instead: it runs on a branch of its own.",
+          );
         // A card handed to a bot is the bot's to work on: Start wakes it instead of starting a run.
         if (db.getTask(request.taskId)?.task.botId) {
           await bots.takeCard(request.taskId);

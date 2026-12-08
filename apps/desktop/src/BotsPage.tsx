@@ -26,6 +26,7 @@ import { locale, msg, plural, t } from "./i18n.tsx";
 import { BotIcon } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
+import { TesterFindings, TesterSetup, TesterSoul } from "./TesterPanels.tsx";
 import { PRIORITY_LABEL, TASK_STATUS_LABEL, timeAgo, useAction, useNow } from "./ui.tsx";
 
 const ROLE_LABEL: Record<BotRole, string> = {
@@ -145,6 +146,10 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
     () => request({ type: "bot_team_create", team: "github", model: chosen }),
     (ack) => ack.createdId && onCreated(ack.createdId),
   );
+  const testerBot = useAction(
+    () => request({ type: "bot_tester_create", model: chosen }),
+    (ack) => ack.createdId && onCreated(ack.createdId),
+  );
   const create = useAction(
     () =>
       request({
@@ -167,6 +172,7 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
   );
   const bots = workspace?.bots ?? [];
   const hasTeam = bots.some((b) => b.handle === "lead");
+  const hasTester = bots.some((b) => b.role === "tester");
   const hasGithubTeam = bots.some(
     (b) => b.handle === "reviewer" || b.handle === "triage" || b.handle === "contrib",
   );
@@ -194,6 +200,16 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
             {t("Set up the GitHub team")}
           </button>
         )}
+        {!hasTester && workspace?.tester && (
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={testerBot.busy || !chosen}
+            onClick={() => void testerBot.trigger()}
+          >
+            {t("Add the tester")}
+          </button>
+        )}
         <button type="button" className="button button-secondary" onClick={() => setAdding((on) => !on)}>
           {adding ? t("Cancel") : t("Add a bot")}
         </button>
@@ -209,6 +225,13 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
         <p className="field-hint">
           {t(
             "The GitHub team works as Vidar's own app: a pull request reviewer (@reviewer), an issue triager (@triage) and a contributor (@contrib). They start off and ask before posting; give each its repositories on its page.",
+          )}
+        </p>
+      )}
+      {!hasTester && workspace?.tester && (
+        <p className="field-hint">
+          {t(
+            "The tester (@tester) uses Vidar the way you do, from a soul.md drafted from your history: it tries every screen at desktop and phone width, files what is wrong as a card with pictures, and checks fixes after you merge them. It starts off.",
           )}
         </p>
       )}
@@ -281,9 +304,9 @@ function AddBots({ onCreated }: { onCreated: (botId: string) => void }) {
           </div>
         </form>
       )}
-      {(team.error || githubTeam.error || create.error) && (
+      {(team.error || githubTeam.error || testerBot.error || create.error) && (
         <p className="inline-error" role="alert">
-          {team.error ?? githubTeam.error ?? create.error}
+          {team.error ?? githubTeam.error ?? testerBot.error ?? create.error}
         </p>
       )}
     </section>
@@ -336,7 +359,10 @@ type BotTab =
   | "recipes"
   | "repository"
   | "notebook"
-  | "protocols";
+  | "protocols"
+  | "soul"
+  | "tester"
+  | "findings";
 
 function BotControls({ bot }: { bot: BotView }) {
   const { request } = useStore();
@@ -810,6 +836,7 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
     () => go({ page: "bots" }),
   );
   const lead = bots.find((b) => b.id === bot.leadId);
+  const openFindings = (workspace?.findings ?? []).filter((f) => f.state === "open").length;
   const tabs: [BotTab, string][] = [
     ["live", t("Live")],
     ["log", t("Decision log")],
@@ -818,6 +845,13 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
     ["taught", bot.lessons.length > 0 ? t("Taught ({count})", { count: bot.lessons.length }) : t("Taught")],
     ["recipes", bot.skills.length > 0 ? t("Recipes ({count})", { count: bot.skills.length }) : t("Recipes")],
     ...(bot.role === "engineer" ? ([["repository", t("Repository")]] as [BotTab, string][]) : []),
+    ...(bot.role === "tester"
+      ? ([
+          ["soul", bot.soul?.draft !== undefined ? `${t("Soul")} ●` : t("Soul")],
+          ["tester", t("Test Vidar")],
+          ["findings", openFindings > 0 ? t("Findings ({count})", { count: openFindings }) : t("Findings")],
+        ] as [BotTab, string][])
+      : []),
     ...(device
       ? ([
           ["notebook", device.notesRevision > 0 ? `${t("Notebook")} ●` : t("Notebook")],
@@ -917,6 +951,9 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       {tab === "taught" && <BotLessons bot={bot} />}
       {tab === "recipes" && <BotRecipes bot={bot} />}
       {tab === "repository" && <BotRepository bot={bot} />}
+      {tab === "soul" && <TesterSoul bot={bot} />}
+      {tab === "tester" && <TesterSetup />}
+      {tab === "findings" && <TesterFindings />}
       {tab === "notebook" && device && <DeviceNotebook device={device} />}
       {tab === "protocols" && device && <ProtocolCards device={device} />}
     </section>

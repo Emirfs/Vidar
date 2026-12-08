@@ -278,6 +278,11 @@ export class Findings {
     this.#save({ ...this.#deps.store.get(id)!, state: "fixing", runId, branch });
   }
 
+  /** The run fixing a finding, while one is. */
+  runOf(id: string): string | undefined {
+    return this.#deps.store.get(id)?.runId;
+  }
+
   /** A card moved by hand: to To do is approving its open finding (ADR 0042 §6). */
   cardMoved(task: Task, before: Task | undefined): void {
     if (!task.findingId || task.status !== "todo" || before?.status === "todo") return;

@@ -303,7 +303,20 @@ test("over the socket: findings are in the state, their pictures load with the t
     pictures: [{ width: 375, when: "before" as const }],
   };
   const { branch: _b, ...planted } = base;
-  db.findings.put(planted);
+  db.findings.put({ ...planted, taskId: "card-1" });
+  const card: Task = {
+    id: "card-1",
+    title: "Problem f-abcdef12",
+    description: "",
+    engine: "vidar",
+    status: "backlog",
+    priority: "normal",
+    labels: ["finding"],
+    model: "fake/echo-1",
+    findingId: "f-abcdef12",
+  };
+  const at = "2026-12-08T10:00:00.000Z";
+  db.saveTask({ task: card, ownerUserId: "owner", createdAt: at, updatedAt: at });
   db.findings.put({ ...planted, id: "f-00000002", fingerprint: "y", title: "Not a problem" });
   mkdirSync(join(dir, "data", "tester", "findings", "f-abcdef12"), { recursive: true });
   writeFileSync(join(dir, "data", "tester", "findings", "f-abcdef12", "before-375.png"), "png-bytes");
@@ -337,6 +350,24 @@ test("over the socket: findings are in the state, their pictures load with the t
       ok: false,
       error: "Set the Vidar repository folder on the tester's page first.",
     });
+    // A card from a client cannot claim a finding; an edit keeps the link the card has.
+    const { findingId: _f, ...unlinked } = card;
+    expect(
+      await client.request({ type: "task_set", task: { ...card, id: "card-2", findingId: "f-abcdef12" } }),
+    ).toMatchObject({ ok: true });
+    await client.request({ type: "task_set", task: { ...unlinked, title: "Edited" } });
+    const edited = await client.next("state", (s) =>
+      s.state.tasks.some((t) => t.task.id === "card-1" && t.task.title === "Edited"),
+    );
+    expect(edited.state.tasks.find((t) => t.task.id === "card-2")?.task.findingId).toBeUndefined();
+    expect(edited.state.tasks.find((t) => t.task.id === "card-1")?.task).toMatchObject({
+      title: "Edited",
+      findingId: "f-abcdef12",
+    });
+    expect(await client.request({ type: "task_start", taskId: "card-1" })).toMatchObject({
+      ok: false,
+      error: "Approve the finding's fix on its card instead: it runs on a branch of its own.",
+    });
     expect(await client.request({ type: "bot_tester_create", model: "fake/echo-1" })).toMatchObject({
       ok: true,
     });
@@ -350,9 +381,12 @@ test("over the socket: findings are in the state, their pictures load with the t
         dailyRounds: 6,
       }),
     ).toMatchObject({ ok: true });
-    expect(
-      await client.request({ type: "finding_decide", findingId: "f-abcdef12", decision: "approve" }),
-    ).toMatchObject({ ok: true });
+    const approved = await client.request({
+      type: "finding_decide",
+      findingId: "f-abcdef12",
+      decision: "approve",
+    });
+    expect(approved).toMatchObject({ ok: true });
     const fixing = await client.next("state", (s) =>
       (s.state.findings ?? []).some((f) => f.state === "fixing"),
     );
@@ -360,6 +394,10 @@ test("over the socket: findings are in the state, their pictures load with the t
     expect(fixed).toMatchObject({ state: "fixing", branch: "fix/finding-abcdef12" });
     expect(fixing.state.findings?.find((f) => f.id === "f-00000002")?.state).toBe("rejected");
     const run = fixing.state.runs.find((r) => r.id === fixed?.runId);
+    expect(approved.createdId).toBe(fixed?.runId as string);
+    // The fix runs as its card's run, and the card is in progress.
+    const fixCard = fixing.state.tasks.find((t) => t.task.id === "card-1");
+    expect(fixCard?.runs.map((r) => r.runId)).toContain(fixed?.runId as string);
     expect(run?.cwd.replaceAll("\\", "/").endsWith("/data/fixes/f-abcdef12")).toBe(true);
     expect(existsSync(join(dir, "data", "fixes", "f-abcdef12", ".git"))).toBe(true);
     client.close();

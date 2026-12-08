@@ -10993,6 +10993,16 @@ select option {
   min-width: 0;
 }
 
+/* Many tabs (a device bot, the tester): whole tabs move to a second row; a label never breaks. */
+.bot-detail .agent-tabs {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.bot-detail .agent-tabs .segment {
+  white-space: nowrap;
+}
+
 .bot-detail-head {
   display: flex;
   flex-wrap: wrap;
@@ -17323,4 +17333,152 @@ button.connection-row:hover {
   .chat-open-beside {
     display: none;
   }
+}
+
+/* --- The tester bot (ADR 0042): its soul, its test Vidar, its findings, and a finding's card ----------- */
+
+.tester-soul textarea {
+  min-height: 320px;
+  font-size: 0.85rem;
+}
+
+.tester-soul-state,
+.tester-env-state {
+  margin: 0;
+}
+
+.tester-env-state[data-state="failed"] strong {
+  color: var(--negative);
+}
+
+.tester-env-log {
+  max-height: 240px;
+  overflow: auto;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper-raised);
+  border-radius: var(--radius-control);
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tester-look,
+.finding-page {
+  overflow-wrap: anywhere;
+}
+
+.tester-findings {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.finding-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.finding-row-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  color: var(--text);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+.finding-row-main:hover:not(:disabled) {
+  background: var(--paper-raised);
+}
+
+.finding-row-main .finding-state {
+  grid-row: span 2;
+  align-self: start;
+}
+
+.finding-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.finding-meta {
+  font-size: 0.85rem;
+}
+
+.finding-state {
+  display: inline-block;
+  padding: 1px var(--space-2);
+  border-radius: 999px;
+  background: var(--paper-pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.finding-row[data-state="open"] .finding-state,
+.finding-state[data-state="open"] {
+  background: var(--paper-pill-warning-bg);
+  color: var(--pill-warning-ink);
+}
+
+.finding-row[data-state="rejected"] .finding-title,
+.finding-row[data-state="verified"] .finding-title {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.finding-pictures {
+  margin: var(--space-3) 0 0;
+}
+
+.finding-picture-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 480px));
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.finding-pictures[data-phone] .finding-picture-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 240px));
+}
+
+.finding-picture-pair a {
+  display: grid;
+  gap: var(--space-1);
+  color: inherit;
+  text-decoration: none;
+}
+
+.finding-picture-pair img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--paper-raised);
+}
+
+.finding-picture-label {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.finding-decide {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--paper-rule);
+}
+
+.finding-decide .field-hint {
+  margin: 0;
 }
