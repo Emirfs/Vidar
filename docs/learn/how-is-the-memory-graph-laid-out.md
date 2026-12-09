@@ -1,7 +1,9 @@
 # How is the memory graph laid out?
 
-The Memory page opens on a graph of every memory card, as Obsidian's graph shows notes. The **List** tab
-still searches and edits them one by one.
+The Memory page can show every memory card as a graph, as Obsidian's graph shows notes. It opens on the
+**List**, which searches and edits them one by one; choosing **Graph** is remembered in this browser
+(`memoryNav.ts`). The count beside the switch is the same everywhere: cards in use, then replaced ones; the
+graph's own "cards shown" follows its **Replaced cards** switch.
 
 ## 1. What the dots are
 

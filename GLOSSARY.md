@@ -182,7 +182,7 @@ The agent folding the exploration of the current turn into a short report it kee
 _Avoid_: undo (undo puts files back), compaction (compaction summarises older turns)
 
 **Memory**:
-One user's cards that last across all chats and runs (ADR 0028), in `memory_items`: what the agent keeps with its `memory` tool, what the distillation writes after a conversation goes quiet, and what the user writes on the memory page. One store and one search for all of them; every change is logged and can be undone in Settings › Agent › Behaviour › Agent memory.
+One user's cards that last across all chats and runs (ADR 0028), in `memory_items`: what the agent keeps with its `memory` tool, what the distillation writes after a conversation goes quiet, and what the user writes on the memory page. One store and one search for all of them, and one place to see them: the memory page (a list, or a graph), where every logged change can be undone. Settings › Agent › Behaviour › Agent memory only counts the cards and links there. Counted as cards in use (live, searched by recall) plus replaced ones (kept for the timeline, out of recall).
 _Avoid_: notes (notes belong to one conversation), knowledge base
 
 **Memory card**:
