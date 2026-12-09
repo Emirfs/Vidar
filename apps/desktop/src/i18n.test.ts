@@ -7,7 +7,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TR } from "./i18n/tr.ts";
-import { fill } from "./i18n.tsx";
+import { english, fill, setLanguage, t } from "./i18n.tsx";
 
 const SRC = import.meta.dir;
 const STRING = String.raw`"((?:\\.|[^"\\])*)"`;
@@ -68,4 +68,17 @@ test("marked texts are plain literals, not templates", () => {
 test("placeholders fill by name", () => {
   expect(fill("{count} of {total}", { count: 2, total: 5 })).toBe("2 of 5");
   expect(fill("{missing} stays", {})).toBe("{missing} stays");
+});
+
+test("a shown text goes back to its English for search", () => {
+  setLanguage("tr");
+  try {
+    const title = t("Open {label}", { label: t("Spend") });
+    expect(title).toBe("Harcama sayfasını aç");
+    expect(english(title)).toBe("Open Spend");
+    expect(english("Harcama")).toBe("Spend");
+    expect(english("a path/that is no text")).toBe("a path/that is no text");
+  } finally {
+    setLanguage("en");
+  }
 });
