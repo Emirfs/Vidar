@@ -904,8 +904,30 @@ h1 {
   cursor: pointer;
 }
 
+/* One line each: a long title or hint (a folder path) is cut short rather than wrapping over the next row. */
+.palette [role="option"] > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette [role="option"] > span + span {
+  flex: 0 1 auto;
+  max-width: 45%;
+  margin-left: 12px;
+}
+
 .palette [role="option"][aria-selected="true"] {
   background: var(--active);
+}
+
+/* Before anything is typed: Recent (the open tabs) and Places, each under a small title. */
+.palette-group {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
 }
 
 .palette-empty {

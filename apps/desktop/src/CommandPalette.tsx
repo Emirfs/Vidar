@@ -2,21 +2,31 @@ import { useEffect, useId, useRef, useState } from "react";
 import { insertIntoComposer } from "./Composer.tsx";
 import { plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
+import { rank, unique } from "./paletteMatch.ts";
 import { useStore } from "./store.tsx";
-import { timeAgo } from "./ui.tsx";
 
 export interface Command {
   id: string;
   title: string;
   hint?: string;
+  /**
+   * What the command opens (`page:spend`, `chat:<id>`, `git:<path>`): commands with the same target show
+   * once, the first one listed. Without it the id is the target.
+   */
+  target?: string;
+  /** The thing's own name inside the title (a page, a chat, a project), for ranking a typed query. */
+  name?: string;
+  /** A sidebar place or a settings page: listed under Places before anything is typed. */
+  place?: true;
   run: () => void;
 }
 
 const SAVE_LAYOUT_ID = "layout-save";
 
 /**
- * Quick actions, saved layouts and snapshots, from the workspace state. What is typed can name a layout
- * to save: "Save this layout as “…”" is offered last for any query.
+ * Quick actions and saved layouts, from the workspace state. What is typed can name a layout to save:
+ * "Save this layout as “…”" is offered last for any query. Layout snapshots are restored from Settings ›
+ * Appearance, not from here: a row per snapshot, named by its time, crowded out everything else.
  */
 function useWorkspaceCommands(query: string): Command[] {
   const { workspace, request } = useStore();
@@ -32,6 +42,7 @@ function useWorkspaceCommands(query: string): Command[] {
     list.push({
       id: `qa-insert-${action.id}`,
       title: t("Insert quick action: {title}", { title: action.title }),
+      name: action.title,
       run: () => put(action.text, false),
     });
     // Someone else can change a shared action's text: it is only inserted, never sent unseen.
@@ -39,6 +50,7 @@ function useWorkspaceCommands(query: string): Command[] {
       list.push({
         id: `qa-send-${action.id}`,
         title: t("Send quick action: {title}", { title: action.title }),
+        name: action.title,
         run: () => put(action.text, true),
       });
   }
@@ -46,15 +58,9 @@ function useWorkspaceCommands(query: string): Command[] {
     list.push({
       id: `layout-apply-${template.id}`,
       title: t("Apply layout: {name}", { name: template.name }),
+      name: template.name,
       hint: tabs(template.tabs),
       run: () => void request({ type: "layout_template_apply", templateId: template.id }),
-    });
-  for (const snapshot of workspace?.layoutSnapshots ?? [])
-    list.push({
-      id: `layout-restore-${snapshot.id}`,
-      title: t("Restore layout snapshot: {when}", { when: timeAgo(snapshot.at) }),
-      hint: tabs(snapshot.tabs),
-      run: () => void request({ type: "layout_snapshot_restore", snapshotId: snapshot.id }),
     });
   const name = query.trim().slice(0, 80);
   list.push(
@@ -74,19 +80,47 @@ function useWorkspaceCommands(query: string): Command[] {
   return list;
 }
 
-/** Ctrl+K / ⌘K palette. Every action in the app is meant to be reachable from here. */
-export function CommandPalette({ commands, onClose }: { commands: Command[]; onClose: () => void }) {
+/**
+ * Ctrl+K / ⌘K palette. Every action in the app is reachable from here, but only once you type: before
+ * that it lists the open tabs (Recent) and the places (the sidebar's and the settings pages), so it opens
+ * on where you go rather than on every command. Typed, the best matches of the title come first.
+ */
+export function CommandPalette({
+  commands,
+  recent,
+  onClose,
+}: {
+  commands: Command[];
+  /** The open tabs of this window, other than the one in front. */
+  recent: Command[];
+  onClose: () => void;
+}) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
 
   const needle = query.trim().toLowerCase();
-  const all = [...commands, ...useWorkspaceCommands(query)];
-  // The save entry is named by the query itself, so it always matches.
-  const matches = needle
-    ? all.filter((command) => command.id === SAVE_LAYOUT_ID || command.title.toLowerCase().includes(needle))
-    : all;
+  const all = unique([...recent, ...commands, ...useWorkspaceCommands(query)]);
+  const groups: { label?: string; commands: Command[] }[] = needle
+    ? [
+        {
+          commands: all
+            .flatMap((command, order) => {
+              // The save entry is named by the query itself: it always matches, and comes last.
+              const score = command.id === SAVE_LAYOUT_ID ? 9 : rank(command, needle);
+              return score === undefined ? [] : [{ command, score, order }];
+            })
+            .sort((a, b) => a.score - b.score || a.order - b.order)
+            .map(({ command }) => command),
+        },
+      ]
+    : [
+        { label: t("Recent"), commands: recent },
+        // Every place, also one an open tab shows: the list stays the same from one opening to the next.
+        { label: t("Places"), commands: unique(commands.filter((command) => command.place)) },
+      ].filter((group) => group.commands.length > 0);
+  const matches = groups.flatMap((group) => group.commands);
   const active = matches[Math.min(selected, matches.length - 1)];
 
   useEffect(() => {
@@ -95,11 +129,32 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
     return () => previous?.focus();
   }, []);
 
+  // The selected row stays in view as the arrow keys move it.
+  useEffect(() => {
+    if (active) document.getElementById(`${listId}-${active.id}`)?.scrollIntoView({ block: "nearest" });
+  }, [active, listId]);
+
   const runCommand = (command: Command | undefined) => {
     if (!command) return;
     onClose();
     command.run();
   };
+
+  const option = (command: Command) => (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection goes through the combobox input.
+    <div
+      key={command.id}
+      id={`${listId}-${command.id}`}
+      role="option"
+      tabIndex={-1}
+      aria-selected={command === active}
+      onMouseMove={() => setSelected(matches.indexOf(command))}
+      onClick={() => runCommand(command)}
+    >
+      <span>{command.title}</span>
+      {command.hint && <span className="muted">{command.hint}</span>}
+    </div>
+  );
 
   return (
     <div className="palette-layer">
@@ -114,7 +169,7 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
         <input
           ref={input}
           value={query}
-          placeholder={t("Type a command")}
+          placeholder={t("Search places, conversations and commands")}
           role="combobox"
           aria-expanded="true"
           aria-controls={listId}
@@ -138,21 +193,19 @@ export function CommandPalette({ commands, onClose }: { commands: Command[]; onC
           <p className="palette-empty">{t("No command matches “{query}”.", { query })}</p>
         ) : (
           <div id={listId} role="listbox" className="palette-list">
-            {matches.map((command) => (
-              // biome-ignore lint/a11y/useKeyWithClickEvents: keyboard selection goes through the combobox input.
-              <div
-                key={command.id}
-                id={`${listId}-${command.id}`}
-                role="option"
-                tabIndex={-1}
-                aria-selected={command === active}
-                onMouseMove={() => setSelected(matches.indexOf(command))}
-                onClick={() => runCommand(command)}
-              >
-                <span>{command.title}</span>
-                {command.hint && <span className="muted">{command.hint}</span>}
-              </div>
-            ))}
+            {groups.map((group, index) =>
+              group.label ? (
+                // biome-ignore lint/a11y/useSemanticElements: a listbox groups its options with role="group"; a fieldset may not sit in it.
+                <div key={group.label} role="group" aria-labelledby={`${listId}-group-${index}`}>
+                  <div id={`${listId}-group-${index}`} className="palette-group" role="presentation">
+                    {group.label}
+                  </div>
+                  {group.commands.map(option)}
+                </div>
+              ) : (
+                group.commands.map(option)
+              ),
+            )}
           </div>
         )}
       </div>
