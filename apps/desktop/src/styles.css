@@ -19300,3 +19300,64 @@ body,
     animation: none;
   }
 }
+
+/* ==========================================================================================================
+ * Git in Fork's layout (ADR 0043): a wider, quiet sidebar where each branch has the branch glyph, not a lane
+ * dot; the current one in full text, how far it is ahead or behind in the status colours, a gone upstream
+ * only noted. The graph and the selected commit below it keep their places.
+ * ======================================================================================================== */
+.git-client {
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+
+.git-client[data-refs="closed"],
+.git-client[data-narrow] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.git-sidebar {
+  background: var(--side);
+  border-right: 1px solid var(--line);
+}
+
+.git-branch-icon {
+  display: inline-grid;
+  flex: none;
+  color: var(--meta);
+}
+
+.git-branch-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.git-ref[aria-current="true"] .git-branch-icon {
+  color: var(--text);
+}
+
+.git-sidebar .git-ref-name {
+  color: var(--muted);
+}
+
+.git-sidebar .git-ref[aria-current="true"] .git-ref-name,
+.git-sidebar .git-ref-open:hover .git-ref-name {
+  color: var(--text);
+}
+
+.git-here {
+  background: var(--chip);
+  color: var(--muted);
+}
+
+.git-track[data-dir="ahead"] {
+  color: var(--done);
+}
+
+.git-track[data-dir="behind"] {
+  color: var(--live);
+}
+
+.git-track[data-gone] {
+  color: var(--meta);
+  font-style: italic;
+}
