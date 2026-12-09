@@ -17441,8 +17441,8 @@ button.connection-row:hover {
   border-radius: 0;
 }
 
+/* One row while it fits; in a pane too narrow for it the controls wrap instead of running off the side. */
 .dp-wire-bar {
-  flex-wrap: nowrap;
   gap: 6px;
   padding: 6px;
 }
@@ -17456,6 +17456,14 @@ button.connection-row:hover {
 .dp-filter {
   flex: 1 1 60px;
   min-width: 40px;
+}
+
+/* On a phone the filter takes a row of its own under the source switch, the heartbeats box and Pause. */
+@media (max-width: 640px) {
+  .dp-filter {
+    flex-basis: 100%;
+    order: 1;
+  }
 }
 
 /*

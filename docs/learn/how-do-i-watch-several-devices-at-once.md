@@ -62,10 +62,11 @@ colour.
 
 **The wire** is one stream, newest at the bottom: the board's MQTT events (heartbeats hidden unless
 ticked) and the lines on its serial port (`device_serial` frames, plus `device_serial_read` when it
-opens). Filter it by source or text, pause it; it stops following while you scroll up. Its last line sends
-a USB line or an MQTT command, whose reply joins the stream. That line shows with the Wire tab, and beside
-the Steps or Status tab. Beside the Chat tab it folds behind a **Send a line** button in the wire's bar, so
-the pane has one Send in sight, the chat's: talking to the board goes through its agent.
+opens). Filter it by source or text, pause it; it stops following while you scroll up. Its bar is one row
+while it fits; on a phone the text filter takes a row of its own. Its last line sends a USB line or an MQTT
+command, whose reply joins the stream. That line shows with the Wire tab, and beside the Steps or Status
+tab. Beside the Chat tab it folds behind a **Send a line** button in the wire's bar, so the pane has one
+Send in sight, the chat's: talking to the board goes through its agent.
 
 ## 4. In the wall: a card
 
