@@ -773,4 +773,12 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Sent to its agent": "Ajanına gönderildi",
   "Have its agent decode the runs": "Kayıtları ajanına çözdür",
   "Forget {ssid} on the box?": "{ssid} kutuda unutulsun mu?",
+  "up {time}": "{time} çalışıyor",
+  "heard {time}": "{time} duyuldu",
+  "Send a line": "Satır gönder",
+  "A USB line or an MQTT command straight to the board, past its agent":
+    "Ajanı atlayıp doğrudan karta bir USB satırı ya da MQTT komutu",
+  "Reset {device}": "{device} kartını resetle",
+  "Restarts the board through its USB port; what it was doing stops.":
+    "Kartı USB portundan yeniden başlatır; yaptığı iş yarıda kalır.",
 };

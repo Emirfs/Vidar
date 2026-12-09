@@ -3,8 +3,10 @@
  * grid (the device wall), so nothing needs a tab switch. In the wall each is a card: its state, its agent's
  * line, the newest line on the wire and its chat; Open (or a double-click on its header) shows it alone,
  * where the pane shows (the chat, wire, steps and status as tabs, the rest under More):
- * - its numbers with small charts (signal and whatever else its heartbeats count);
- * - the wire: MQTT events and the lines on its USB serial port, filtered or paused, with a line to send;
+ * - its numbers on the header's line, and as tiles with small charts in Status (signal and whatever else its
+ *   heartbeats count);
+ * - the wire: MQTT events and the lines on its USB serial port, filtered or paused, with a line to send
+ *   (folded while the chat's composer is beside it);
  * - its bot above every tab: state, goal, pause and stop, and the plan the user edits;
  * - its chat, the same thread and composer as the chat pane, to talk to the bot and step in;
  * - the bot's steps: live thinking and every wake;
@@ -139,17 +141,53 @@ function useTelemetry(device: DeviceSummary) {
   }, [history, live]);
 }
 
+/** Uptime at the last message, carried forward while the board stays online. */
+function uptimeOf(device: DeviceSummary, now: number): number | undefined {
+  const info = device.info;
+  return info?.uptimeMs !== undefined && device.lastSeen
+    ? info.uptimeMs + (device.online ? now - Date.parse(device.lastSeen) : 0)
+    : undefined;
+}
+
+/**
+ * The numbers a glance needs, as values on the header's chip line: signal, uptime and when the board was
+ * last heard. An offline board shows only the last; their tiles, with charts, are in the Status tab.
+ */
+function Readings({ device }: { device: DeviceSummary }) {
+  const { deviceEvents } = useStore();
+  const now = useNow(15_000);
+  const heard = deviceEvents.get(device.id)?.findLast((e) => typeof e.data.rssi === "number");
+  const signal = device.online ? ((heard?.data.rssi as number | undefined) ?? device.info?.rssi) : undefined;
+  const uptime = device.online ? uptimeOf(device, now) : undefined;
+  return (
+    <>
+      {signal !== undefined && (
+        <span className="dp-reading" data-weak={signal < -80 || undefined} title={t("Signal")}>
+          {`${signal} dBm`}
+        </span>
+      )}
+      {uptime !== undefined && (
+        <span className="dp-reading" title={t("Uptime")}>
+          {t("up {time}", { time: duration(uptime) })}
+        </span>
+      )}
+      {device.lastSeen && (
+        <span className="dp-reading" title={t("Last heard")}>
+          {t("heard {time}", { time: timeAgo(device.lastSeen, now) })}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The board's numbers as tiles, with a chart of the last hours where there is one (the Status tab). */
 function Telemetry({ device }: { device: DeviceSummary }) {
   const now = useNow(15_000);
   const series = useTelemetry(device);
   const rssi = series.get("rssi") ?? [];
   const others = [...series.entries()].filter(([name]) => name !== "rssi").slice(0, 3);
   const info = device.info;
-  // Uptime at the last message, carried forward while the board stays online.
-  const uptime =
-    info?.uptimeMs !== undefined && device.lastSeen
-      ? info.uptimeMs + (device.online ? now - Date.parse(device.lastSeen) : 0)
-      : undefined;
+  const uptime = uptimeOf(device, now);
   const signal = rssi.at(-1)?.value ?? info?.rssi;
   return (
     <div className="dp-tiles">
@@ -185,8 +223,12 @@ function Telemetry({ device }: { device: DeviceSummary }) {
   );
 }
 
-/** MQTT events and serial lines in one stream, newest at the bottom; paused, filtered, with a line to send. */
-function Wire({ device }: { device: DeviceSummary }) {
+/**
+ * MQTT events and serial lines in one stream, newest at the bottom; paused, filtered, with a line to send.
+ * Beside the chat (`folded`) the line to send waits behind a button, so the pane has one Send in sight, the
+ * chat's: talking to the board goes through its agent.
+ */
+function Wire({ device, folded = false }: { device: DeviceSummary; folded?: boolean }) {
   const { deviceEvents, deviceSerial, request } = useStore();
   const [source, setSource] = useState<WireSource>("all");
   const [heartbeats, setHeartbeats] = useState(false);
@@ -196,6 +238,7 @@ function Wire({ device }: { device: DeviceSummary }) {
   const [replies, setReplies] = useState<readonly WireItem[]>([]);
   const [line, setLine] = useState("");
   const [via, setVia] = useState<"usb" | "mqtt">(device.port ? "usb" : "mqtt");
+  const [unfolded, setUnfolded] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const stuck = useRef(true);
 
@@ -325,6 +368,17 @@ function Wire({ device }: { device: DeviceSummary }) {
         >
           {paused ? t("Resume") : t("Pause")}
         </button>
+        {folded && (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            aria-expanded={unfolded}
+            title={t("A USB line or an MQTT command straight to the board, past its agent")}
+            onClick={() => setUnfolded(!unfolded)}
+          >
+            {t("Send a line")}
+          </button>
+        )}
       </div>
       <div
         className="dp-wire-lines mono"
@@ -350,39 +404,41 @@ function Wire({ device }: { device: DeviceSummary }) {
           ))
         )}
       </div>
-      <form
-        className="dp-send"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!line.trim()) return;
-          void send.trigger().then(() => setLine(""));
-        }}
-      >
-        <select
-          aria-label={t("Send through")}
-          value={via}
-          onChange={(e) => setVia(e.target.value as "usb" | "mqtt")}
+      {(!folded || unfolded) && (
+        <form
+          className="dp-send"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!line.trim()) return;
+            void send.trigger().then(() => setLine(""));
+          }}
         >
-          <option value="usb" disabled={!device.port}>
-            {t("USB line")}
-          </option>
-          <option value="mqtt">{t("Command (MQTT)")}</option>
-        </select>
-        <input
-          className="mono"
-          aria-label={t("Line to send")}
-          placeholder={via === "usb" ? t("A line for the board's serial port") : "STATUS"}
-          value={line}
-          onChange={(e) => setLine(e.target.value)}
-        />
-        <button
-          type="submit"
-          className="button button-secondary button-small"
-          disabled={send.busy || !line.trim()}
-        >
-          {t("Send")}
-        </button>
-      </form>
+          <select
+            aria-label={t("Send through")}
+            value={via}
+            onChange={(e) => setVia(e.target.value as "usb" | "mqtt")}
+          >
+            <option value="usb" disabled={!device.port}>
+              {t("USB line")}
+            </option>
+            <option value="mqtt">{t("Command (MQTT)")}</option>
+          </select>
+          <input
+            className="mono"
+            aria-label={t("Line to send")}
+            placeholder={via === "usb" ? t("A line for the board's serial port") : "STATUS"}
+            value={line}
+            onChange={(e) => setLine(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="button button-secondary button-small"
+            disabled={send.busy || !line.trim()}
+          >
+            {t("Send")}
+          </button>
+        </form>
+      )}
       {send.error && (
         <span className="inline-error" role="alert">
           {send.error}
@@ -556,9 +612,14 @@ interface Activity {
 
 /**
  * What the agent is doing this moment, in a few words: its live thinking or writing, the tool it waits on,
- * else the last thing it did or said. This is the line a wall of boards is read by.
+ * else the last thing it did or said. This is the line a wall of boards is read by. Without `said` (its chat,
+ * open below, shows that word) what it said is passed over; `null` means nothing else is left to show.
  */
-function useActivity(device: DeviceSummary, items: readonly TimelineItem[]): Activity | undefined {
+function useActivity(
+  device: DeviceSummary,
+  items: readonly TimelineItem[],
+  said: boolean,
+): Activity | null | undefined {
   const { streams } = useStore();
   const stream = device.chatId ? streams.get(`chat:${device.chatId}`) : undefined;
   const working = device.agent.state === "thinking" || device.agent.state === "acting";
@@ -570,6 +631,7 @@ function useActivity(device: DeviceSummary, items: readonly TimelineItem[]): Act
       return { verb: t("Writing"), text: `…${oneLine(stream.text.slice(-240))}`, live: true };
     if (working && stream?.thinking)
       return { verb: t("Thinking"), text: `…${oneLine(stream.thinking.slice(-240))}`, live: true };
+    let spoke = false;
     for (let i = items.length - 1; i >= 0; i--) {
       const item = items[i] as TimelineItem;
       const event = item.event;
@@ -583,13 +645,16 @@ function useActivity(device: DeviceSummary, items: readonly TimelineItem[]): Act
           ...(ok === undefined ? {} : { ok }),
         };
       }
-      if (item.role === "assistant" && item.text?.trim())
-        return { verb: t("Said"), text: oneLine(item.text), at: item.at, live: false };
+      if (item.role === "assistant" && item.text?.trim()) {
+        if (said) return { verb: t("Said"), text: oneLine(item.text), at: item.at, live: false };
+        spoke = true;
+        continue;
+      }
       if (item.role === "error" && item.text)
         return { verb: t("Error"), text: oneLine(item.text), at: item.at, live: false, ok: false };
     }
-    return undefined;
-  }, [items, stream, working]);
+    return spoke ? null : undefined;
+  }, [items, stream, working, said]);
 }
 
 /** The plan as a row of small cells, one per step, and how many are done. */
@@ -628,12 +693,15 @@ function AgentNow({
   items,
   onSteps,
   compact = false,
+  said = true,
 }: {
   device: DeviceSummary;
   items: readonly TimelineItem[];
   onSteps: () => void;
   /** In the wall: its one line; the goal shows only when it waits for the user. */
   compact?: boolean;
+  /** Whether the line may show what the agent said: not while its chat, which shows it too, is open. */
+  said?: boolean;
 }) {
   const { request, workspace } = useStore();
   const { agent } = device;
@@ -653,7 +721,7 @@ function AgentNow({
   );
   const waitsForYou = agent.goalState === "review" || agent.goalState === "stuck";
   const stop = useAction(() => request({ type: "chat_stop", chatId: device.chatId as string }));
-  const activity = useActivity(device, items);
+  const activity = useActivity(device, items, said);
   const plan = latestPlan(items);
   const waits = agent.waitUntil !== undefined && Date.parse(agent.waitUntil) > now;
   const error = set.error ?? stop.error;
@@ -689,7 +757,7 @@ function AgentNow({
                 <span className="dp-now-at muted">{timeAgo(activity.at, now)}</span>
               )}
             </>
-          ) : (
+          ) : activity === null ? null : (
             <span className="dp-now-text muted">
               {waits
                 ? t("next goal step at {time}", {
@@ -872,8 +940,8 @@ function RecentEvents({ device }: { device: DeviceSummary }) {
 }
 
 /**
- * Everything known about the board in one place: the agent's latest word on it, its ESP and STM32 status,
- * the firmware update running or last run, and its recent events.
+ * Everything known about the board in one place: the agent's latest word on it, its numbers with their
+ * charts, its ESP and STM32 status, the firmware update running or last run, and its recent events.
  */
 function DeviceStatus({ device, items }: { device: DeviceSummary; items: readonly TimelineItem[] }) {
   const now = useNow(30_000);
@@ -891,6 +959,7 @@ function DeviceStatus({ device, items }: { device: DeviceSummary; items: readonl
         <p className="muted">{t("It has not said anything yet.")}</p>
       )}
       <h3>{t("Board")}</h3>
+      <Telemetry device={device} />
       <DeviceOverview device={device} />
       {job && (
         <>
@@ -1015,8 +1084,9 @@ function Side({
 }
 
 /**
- * The board's state as chips, then the actions: the wire beside the rest (when the pane is wide enough) and
- * a menu with the rest. The name is the pane's own title, with the device's face beside it.
+ * The board's state as chips (and, opened, its numbers), then the actions: the wire beside the rest (when the
+ * pane is wide enough) and a menu with the rest. Reset is the menu's last entry and asks first: the header's
+ * buttons turn into Reset and Keep. The name is the pane's own title, with the device's face beside it.
  */
 function Header({
   device,
@@ -1024,6 +1094,7 @@ function Header({
   wire,
   onWire,
   onOpen,
+  readings = false,
 }: {
   device: DeviceSummary;
   beside: boolean;
@@ -1031,29 +1102,47 @@ function Header({
   onWire: (shown: boolean) => void;
   /** In the wall: fills the tab with this board, tabs and all. */
   onOpen?: () => void;
+  /** Signal, uptime and last heard after the chips. */
+  readings?: boolean;
 }) {
   const { request } = useStore();
   const { open } = useNav();
   const menu = useMenu();
+  const [confirming, setConfirming] = useState(false);
+  const keep = useRef<HTMLButtonElement>(null);
+  // Asking: the safe answer takes the focus (Enter keeps the board running) and Escape answers it too.
+  useEffect(() => {
+    if (!confirming) return;
+    keep.current?.focus();
+    const keys = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setConfirming(false);
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [confirming]);
   const chat = useAction(
     () => request({ type: "device_chat", deviceId: device.id }),
     (ack) => {
       if (ack.createdId) open({ page: "chat", chatId: ack.createdId }, "right");
     },
   );
-  const reset = useAction(() => request({ type: "device_serial_reset", deviceId: device.id }));
+  const reset = useAction(
+    () => request({ type: "device_serial_reset", deviceId: device.id }),
+    () => setConfirming(false),
+  );
   const refresh = useAction(() => request({ type: "device_refresh", deviceId: device.id }));
   const folder = useAction(() => request({ type: "device_home_open", deviceId: device.id }));
   const error = chat.error ?? reset.error ?? refresh.error ?? folder.error;
   const entries: MenuEntry[] = [
     ...(device.online ? [{ label: t("Read status"), run: () => void refresh.trigger() }] : []),
-    ...(device.port ? [{ label: t("Reset the board"), run: () => void reset.trigger() }] : []),
     { label: t("Open its chat in a pane"), run: () => void chat.trigger() },
     ...(device.home && !servedRemotely
       ? [{ label: t("Open its folder"), run: () => void folder.trigger() }]
       : []),
-    null,
     { label: t("Copy its id"), run: () => void navigator.clipboard?.writeText(device.id) },
+    ...(device.port
+      ? [null, { label: t("Reset the board"), danger: true, run: () => setConfirming(true) }]
+      : []),
   ];
   const job = device.job?.state === "running" ? device.job : undefined;
   return (
@@ -1085,41 +1174,64 @@ function Header({
           </span>
         )}
         {!device.port && <UsbPortPicker device={device} />}
+        {readings && <Readings device={device} />}
       </div>
-      <div className="dp-actions">
-        {onOpen && (
+      {confirming ? (
+        <div className="dp-actions">
+          <button
+            type="button"
+            className="button button-danger button-small"
+            title={t("Restarts the board through its USB port; what it was doing stops.")}
+            disabled={reset.busy}
+            onClick={() => void reset.trigger()}
+          >
+            {t("Reset {device}", { device: device.label })}
+          </button>
           <button
             type="button"
             className="button button-secondary button-small"
-            title={t("Show this board alone, with its tabs (a double-click on its header does too)")}
-            onClick={onOpen}
+            ref={keep}
+            onClick={() => setConfirming(false)}
           >
-            {t("Open")}
+            {t("Keep")}
           </button>
-        )}
-        {beside && (
+        </div>
+      ) : (
+        <div className="dp-actions">
+          {onOpen && (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              title={t("Show this board alone, with its tabs (a double-click on its header does too)")}
+              onClick={onOpen}
+            >
+              {t("Open")}
+            </button>
+          )}
+          {beside && (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              aria-pressed={wire}
+              title={
+                wire ? t("Hide the wire and give the agent the pane") : t("Show the wire beside the agent")
+              }
+              onClick={() => onWire(!wire)}
+            >
+              {t("The wire")}
+            </button>
+          )}
           <button
             type="button"
-            className="button button-secondary button-small"
-            aria-pressed={wire}
-            title={
-              wire ? t("Hide the wire and give the agent the pane") : t("Show the wire beside the agent")
-            }
-            onClick={() => onWire(!wire)}
+            className="button button-secondary button-small dp-more"
+            aria-label={t("More actions")}
+            title={t("More actions")}
+            onClick={(event) => menu.below(event, entries)}
           >
-            {t("The wire")}
+            ⋯
           </button>
-        )}
-        <button
-          type="button"
-          className="button button-secondary button-small dp-more"
-          aria-label={t("More actions")}
-          title={t("More actions")}
-          onClick={(event) => menu.below(event, entries)}
-        >
-          ⋯
-        </button>
-      </div>
+        </div>
+      )}
       {error && (
         <span className="inline-error dp-error" role="alert">
           {error}
@@ -1201,9 +1313,9 @@ function usePaneSize(): [React.RefObject<HTMLDivElement | null>, { width: number
 
 /**
  * How the pane lays out by its size, so one board alone and nine in a 3×3 wall both read well:
- * - `roomy`: the tiles in full, the wire beside the tabs (when shown);
- * - `glance`: the numbers on one line, the wire a tab of its own with its newest line on a ticker;
- * - `tight` (a short pane): the numbers go too, the agent's line and the tabs keep the room.
+ * - `roomy`: the wire beside the tabs (when shown and the pane is wide enough);
+ * - `glance`: the wire a tab of its own with its newest line on a ticker;
+ * - `tight` (a short pane): the fault rows go too, the agent's line and the tabs keep the room.
  */
 function tierOf(size: { width: number; height: number }) {
   const tier = size.height < 420 ? "tight" : size.width < 640 || size.height < 640 ? "glance" : "roomy";
@@ -1271,6 +1383,9 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
     );
   const wireBeside = beside && wire === "shown";
   const wireOpen = wireBeside || tab === "wire";
+  // The chat is the open tab (the Wire tab falls back to it while the wire stands beside): its thread
+  // already shows what the agent said, and its composer is the one Send in sight.
+  const chatOpen = (tab === "chat" || (tab === "wire" && wireBeside)) && device.chatId !== undefined;
   return (
     <div
       className="dp"
@@ -1286,18 +1401,18 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
           beside={beside}
           wire={wire === "shown"}
           onWire={(on) => setWire(on ? "shown" : "hidden")}
+          readings
         />
-        <AgentNow device={device} items={items} onSteps={() => setTab("agent")} />
+        <AgentNow device={device} items={items} said={!chatOpen} onSteps={() => setTab("agent")} />
       </div>
       <div className="dp-top">
-        {tier !== "tight" && <Telemetry device={device} />}
         <FaultList device={device} />
         {!wireOpen && (
           <WireTicker device={device} onOpen={() => (beside ? setWire("shown") : setTab("wire"))} />
         )}
       </div>
       <div className="dp-body" data-wire={wireBeside ? undefined : "hidden"}>
-        {wireBeside && <Wire device={device} />}
+        {wireBeside && <Wire device={device} folded={chatOpen} />}
         <Side device={device} items={items} target={target} tab={tab} onTab={setTab} wireTab={!wireBeside} />
       </div>
     </div>

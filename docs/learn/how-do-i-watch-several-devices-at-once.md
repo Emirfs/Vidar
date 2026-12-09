@@ -41,26 +41,30 @@ colour.
 `DevicePane.tsx`, top to bottom:
 
 - **The face and two lines beside it.** First the chips: online, the USB port, STM32 silent, the fault code,
-  a firmware update's progress, and a menu (⋯) with Read status, Reset the board, Open its chat in a pane,
-  Open its folder and Copy its id. The device's name is the pane's own title, so it is not repeated. Then
+  a firmware update's progress, then the numbers a glance needs as plain values (`Readings`): the signal,
+  the uptime and when the board was last heard (an offline board shows only the last). The chip line is one
+  row: what does not fit is cut, so the states come first. Then a menu (⋯) with Read status, Open its chat
+  in a pane, Open its folder and Copy its id, and under a line, in red, **Reset the board**. Reset asks
+  first: the header's buttons turn into "Reset Mitsubishi" and **Keep**, the focus on Keep, so Enter or
+  Escape leaves the board running. The device's name is the pane's own title, so it is not repeated. Then
   the bot's line (see "How do I steer a device's bot from its pane?").
-- **Tiles.** Signal (with a sparkline of the last six hours), STM32, uptime, last heard, then any other
-  number a heartbeat carries, in that order of weight. They stay on one row: a narrow pane drops the last
-  ones instead of adding a second row.
-  - `useTelemetry` takes the points from `device_events_list` (a sample every 15 minutes) and the live
-    heartbeats in `store.tsx`. A firmware that starts sending `heap` gets a tile with no change here.
-  - Uptime is carried forward from the last message.
 - **Faults**, one row each; the hint shows in a roomy pane and is the row's tooltip otherwise.
 - **The wire's newest line** (`WireTicker`) while the wire itself is hidden. It slides in as each line
   arrives; a click opens the wire.
 - **Tabs:** Chat, Wire (when it is not beside), Steps and Status, then **More ▾** with Labeling, Memory,
-  Files, Protocols and Cameras. A tab picked from More takes its place in the bar ("Files ▾"), so the bar is
+  Files, Protocols and Cameras. The Status tab has the numbers as **tiles**: signal (with a sparkline of the
+  last six hours), STM32, uptime, last heard, then any other number a heartbeat carries.
+  - `useTelemetry` takes the points from `device_events_list` (a sample every 15 minutes) and the live
+    heartbeats in `store.tsx`. A firmware that starts sending `heap` gets a tile with no change here.
+  - Uptime is carried forward from the last message. A tab picked from More takes its place in the bar ("Files ▾"), so the bar is
   one short row even in a narrow pane. The open tab is kept per device in the browser.
 
 **The wire** is one stream, newest at the bottom: the board's MQTT events (heartbeats hidden unless
 ticked) and the lines on its serial port (`device_serial` frames, plus `device_serial_read` when it
 opens). Filter it by source or text, pause it; it stops following while you scroll up. Its last line sends
-a USB line or an MQTT command, whose reply joins the stream.
+a USB line or an MQTT command, whose reply joins the stream. That line shows with the Wire tab, and beside
+the Steps or Status tab. Beside the Chat tab it folds behind a **Send a line** button in the wire's bar, so
+the pane has one Send in sight, the chat's: talking to the board goes through its agent.
 
 ## 4. In the wall: a card
 
@@ -85,9 +89,9 @@ size with a `ResizeObserver`, and `tierOf` names it (`data-tier` on `.dp`):
 
 | Tier | When | What changes |
 | --- | --- | --- |
-| roomy | at least 640 × 640 | tiles in full; at 900 px wide the wire stands beside the tabs |
-| glance | narrower or lower | the numbers become one line of label and value; the wire is a tab; the composer keeps one row (the folder, commands and usage hide) |
-| tight | under 420 px high | the tiles go too, and the fault rows (the header's fault chip stays) |
+| roomy | at least 640 × 640 | at 900 px wide the wire stands beside the tabs |
+| glance | narrower or lower | the wire is a tab; the composer keeps one row (the folder, commands and usage hide) |
+| tight | under 420 px high | the fault rows go too (the header's fault chip stays) |
 
 Nothing scrolls the pane as a whole: the header lines take what they need and the open tab gets the rest,
 so the chat stays readable in every tier. The header's **The wire** button (roomy panes only) puts the
