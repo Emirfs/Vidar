@@ -80,7 +80,8 @@
   --fs-section: calc(15px * var(--text-scale));
   --fs-figure: calc(24px * var(--text-scale));
   --fs-body: calc(14px * var(--text-scale));
-  --fs-small: calc(12px * var(--text-scale));
+  /* Never under 12px, whatever the Text size; the calmer scale below repeats this floor. */
+  --fs-small: max(12px, calc(11.5px * var(--text-scale)));
   /* Appearance → Reading width: conversations and the Markdown reader. */
   --thread-width: 820px;
   --reading-measure: 72ch;
@@ -99,14 +100,15 @@
   --muted: #a1a1aa;
   --palette-signal: #6b9eff;
   --on-primary: #0b0b0c;
-  --negative: #e5566f;
+  /* Lighter than the light theme's red so error text keeps 4.5:1 on every dark palette, even in a dimmed pane. */
+  --negative: #f07489;
   --warning: #f0b25a;
   --paper-pill-neutral-bg: #27272a;
   --pill-neutral-ink: #d4d4d8;
   --paper-pill-warning-bg: #2b2213;
   --pill-warning-ink: #f0b25a;
   --paper-pill-negative-bg: #2c1a20;
-  --pill-negative-ink: #e5566f;
+  --pill-negative-ink: #f07489;
   --float-shadow: 0 16px 40px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.3);
   --composer-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
   --selection: color-mix(in srgb, var(--signal) 32%, transparent);
@@ -447,7 +449,8 @@ textarea {
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 0.93em;
+  /* A step under the text around it, but never under the 12px floor (a path inside small text). */
+  font-size: max(12px, 0.93em);
 }
 
 .muted {
@@ -1642,7 +1645,7 @@ h1 {
 }
 
 .project-path {
-  font-size: calc(12px * var(--text-scale));
+  font-size: var(--fs-small);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8159,7 +8162,7 @@ h1 {
 .notes-private {
   margin: 0;
   padding: 10px 16px 12px;
-  font-size: calc(11px * var(--text-scale));
+  font-size: var(--fs-small);
 }
 
 .note-editor {
@@ -11972,6 +11975,11 @@ select option {
 .button-danger {
   background: var(--negative);
   color: #ffffff;
+}
+
+/* The dark theme's red is light, so its button takes dark ink. */
+:root[data-theme="dark"] .button-danger {
+  color: var(--paper-ground);
 }
 
 .designs-page {
