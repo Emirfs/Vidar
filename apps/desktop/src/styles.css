@@ -1466,6 +1466,7 @@ h1 {
 }
 
 .field-hint {
+  max-width: 58ch;
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-small);
@@ -3315,7 +3316,7 @@ h1 {
 
 .spend-label {
   color: var(--muted);
-  font-size: calc(11px * var(--text-scale));
+  font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
 }
 
@@ -10773,7 +10774,7 @@ select option {
 }
 
 .bot-work-card[data-tone="off"] {
-  opacity: 0.75;
+  opacity: 0.85;
 }
 
 .bot-work-head {
@@ -12635,6 +12636,7 @@ select option {
 
 .page-intro p {
   flex: 1;
+  max-width: 58ch;
   margin: 0;
   line-height: 1.5;
 }
@@ -14051,7 +14053,7 @@ select option {
 }
 
 .status-hints {
-  opacity: 0.75;
+  opacity: 0.85;
 }
 
 /* The brand's face on the app's own titles (not on what the user writes, like a note's title). Cinzel draws
@@ -14253,7 +14255,8 @@ select option {
   --fs-title: calc(20px * var(--text-scale));
   --fs-section: calc(14px * var(--text-scale));
   --fs-body: calc(13px * var(--text-scale));
-  --fs-small: calc(11.5px * var(--text-scale));
+  /* Hints, captions and chips: never under 12px, even with a smaller Text size (a larger one still grows it). */
+  --fs-small: max(12px, calc(11.5px * var(--text-scale)));
   --read-size: calc(13px * var(--text-scale));
   --thread-gap: 26px;
 }
