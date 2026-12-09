@@ -13,6 +13,7 @@ import { ChatAgents } from "./AgentFollow.tsx";
 import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
 import { AsciiField, AsciiIntro } from "./AsciiIntro.tsx";
 import { useDecodingText } from "./asciiArt.ts";
+import { clockTime } from "./botWork.ts";
 import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
@@ -21,6 +22,7 @@ import { FolderPicker } from "./FolderInput.tsx";
 import { locale, msg, t } from "./i18n.tsx";
 import {
   ChatIcon,
+  ChevronIcon,
   EditIcon,
   MoreIcon,
   NewTabIcon,
@@ -44,11 +46,13 @@ import {
   FailureHint,
   indexEvents,
   Plan,
+  showsCard,
   ThreadScroll,
   TurnStatus,
   UserMessage,
 } from "./RunView.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
+import { foldNews, type NewsRun, type NewsState } from "./threadNoise.ts";
 import {
   ENGINE_LABEL,
   FORWARD_LABEL,
@@ -701,6 +705,76 @@ function MessageView({
   }
 }
 
+/** What the last line of a folded run was, after "last:". */
+const NEWS_STATE: Record<NewsState, string> = {
+  plugged: msg("plugged in"),
+  unplugged: msg("unplugged"),
+  online: msg("online"),
+  offline: msg("offline"),
+};
+
+/** When a run of lines happened: "09:10–09:40", with the days when it spans more than one. */
+function timeSpan(from: string, to: string): string {
+  const first = new Date(from);
+  const last = new Date(to);
+  if (first.toDateString() !== last.toDateString()) {
+    const at = (date: Date) =>
+      date.toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    return `${at(first)} – ${at(last)}`;
+  }
+  const [start, end] = [clockTime(from), clockTime(to)];
+  return start === end ? start : `${start}–${end}`;
+}
+
+/**
+ * A run of a device's USB or online/offline notes in one line: how many, when, and the last state when they
+ * changed. It opens to the lines themselves.
+ */
+function NewsRunLine({ run }: { run: NewsRun<ChatMessage> }) {
+  const count = run.lines.length;
+  const last = run.states.at(-1) as NewsState;
+  const mixed = new Set(run.states).size > 1;
+  const what =
+    run.kind === "usb"
+      ? mixed
+        ? t("USB plugged in/unplugged {count}×", { count })
+        : last === "plugged"
+          ? t("USB plugged in {count}×", { count })
+          : t("USB unplugged {count}×", { count })
+      : mixed
+        ? t("Online/offline {count}×", { count })
+        : last === "online"
+          ? t("Came online {count}×", { count })
+          : t("Went offline {count}×", { count });
+  const summary = [
+    what,
+    timeSpan((run.lines[0] as ChatMessage).at, (run.lines.at(-1) as ChatMessage).at),
+    mixed ? t("last: {state}", { state: t(NEWS_STATE[last]) }) : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <li className="timeline-note news-run" data-kind={run.kind}>
+      <details>
+        <summary>
+          <span className="news-run-summary">{summary}</span>
+          <span className="news-run-chevron" aria-hidden="true">
+            <ChevronIcon />
+          </span>
+        </summary>
+        <ol className="news-run-lines">
+          {run.lines.map((line) => (
+            <li key={line.seq}>
+              <time dateTime={line.at}>{clockTime(line.at)}</time>
+              <span>{line.text}</span>
+            </li>
+          ))}
+        </ol>
+      </details>
+    </li>
+  );
+}
+
 /** A chat's thread and composer; `showPlan` false leaves the plan to the view around it (a device pane). */
 function Conversation({
   chat,
@@ -720,6 +794,22 @@ function Conversation({
   const events = useMemo(() => (messages ?? []).flatMap((m) => (m.event ? [m.event] : [])), [messages]);
   const index = useMemo(() => indexEvents(events), [events]);
   const plan = events.findLast((event) => event.kind === "todo");
+  // The plan shows above the thread, in the workflow panel, or in the device pane's header: the `todo` tool's
+  // rows would only repeat it as JSON.
+  const planShown = plan?.kind === "todo" && plan.items.length > 0;
+  // The rows the thread shows, with each run of a device's USB or online/offline notes folded into one.
+  const thread = useMemo(() => {
+    const shown = (messages ?? []).filter((message, position) => {
+      if (message.role === "assistant") return message.text !== "";
+      if (message.role === "event")
+        return message.event !== undefined && showsCard(message.event, index, planShown);
+      // A device agent's wake card already shows what it was told: the message that delivered it (the same
+      // text, with the goal reminder) would only repeat it.
+      const before = messages?.[position - 1]?.event;
+      return !(message.role === "user" && before?.kind === "wake" && message.text.startsWith(before.text));
+    });
+    return foldNews(shown);
+  }, [messages, index, planShown]);
   // A bot's chat (a device's included): a model or account pick is the bot's at once.
   const bot = workspace?.bots.find((b) => b.chatId === chat.id);
   // The flow's timeline: the event rows, plus the user's messages that start each turn.
@@ -795,17 +885,10 @@ function Conversation({
                 )}
                 {messages === undefined && <li className="muted">{t("Loading the chat…")}</li>}
                 {chat.imported && <ImportedNote chat={chat} />}
-                {messages?.map((message, position) => {
-                  // A device agent's wake card already shows what it was told: the message that delivered it
-                  // (the same text, with the goal reminder) would only repeat it.
-                  const before = messages[position - 1]?.event;
-                  if (
-                    message.role === "user" &&
-                    before?.kind === "wake" &&
-                    message.text.startsWith(before.text)
-                  )
-                    return null;
-                  return (
+                {thread.map(({ message, run }) =>
+                  run ? (
+                    <NewsRunLine key={`news:${(run.lines[0] as ChatMessage).seq}`} run={run} />
+                  ) : (
                     <MessageView
                       key={message.seq}
                       message={message}
@@ -813,8 +896,8 @@ function Conversation({
                       index={index}
                       speaker={speaker}
                     />
-                  );
-                })}
+                  ),
+                )}
                 {chat.status === "working" && draft && (
                   <li className="chat-msg chat-msg-assistant" aria-live="polite">
                     <DecodingDraft text={draft} />
