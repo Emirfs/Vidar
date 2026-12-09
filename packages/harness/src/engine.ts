@@ -146,6 +146,17 @@ const SEQUENTIAL_READS: Record<string, true> = {
 };
 /** The result of a call the model planned before the user steered: it is not run. */
 export const SKIPPED_BY_STEER = "Skipped: the user sent a message.";
+/**
+ * Times in a row the main agent's answer may be cut by the output limit and go on by itself (omp continues the
+ * same way): a long answer or file is finished in parts instead of ending the turn half-written.
+ */
+export const MAX_OUTPUT_CONTINUES = 3;
+/** The hidden message after an answer the output limit cut off. */
+export const CONTINUE_AFTER_CUT =
+  "Your last answer was cut off by the output limit. Continue exactly where it stopped, without repeating what you already wrote. Write a large file in several smaller parts.";
+/** The result of a call whose arguments the output limit cut off: it is not run. */
+export const CUT_CALL =
+  "Not run: this call was cut off by the output limit before its arguments were complete. Make it again, and split large content (a long file) into several smaller calls.";
 const EVENT_OUTPUT_CHARS = 4096;
 /** How much of one call's thinking a `thinking` event keeps. */
 const THINKING_CHARS = 16_000;
@@ -1076,6 +1087,8 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
    * Returns the final answer's text; undefined when the turn ended without one.
    */
   const runTurn = async (agent: Agent): Promise<string | undefined> => {
+    // Answers in a row the output limit cut off; the next whole answer starts the count again.
+    let cutOffs = 0;
     for (;;) {
       if (agent.compactFrom !== undefined) {
         const tokens = agent.compactFrom;
@@ -1119,10 +1132,22 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         .filter((block): block is ToolCall => block.type === "toolCall")
         .map((call) => unwrapCall(call, (name) => toolOf(agent, name) !== undefined));
       const steerable = agent.name === undefined;
-      if (toolCalls.length === 0) {
-        if (message.stopReason === "length") {
-          report(agent, "The model hit its output limit; its answer may be cut off.");
+      const cut = message.stopReason === "length";
+      cutOffs = cut ? cutOffs + 1 : 0;
+      if (cut && toolCalls.length === 0) {
+        // Cut off mid-answer: it goes on where it stopped, or with what the user sent meanwhile.
+        if (cutOffs <= MAX_OUTPUT_CONTINUES && !halted()) {
+          if (!(steerable && deliverSteering(agent)))
+            keep(agent, { role: "user", content: CONTINUE_AFTER_CUT, timestamp: Date.now() });
+          continue;
         }
+        const limit = message.usage.output > 0 ? ` (${message.usage.output} tokens)` : "";
+        report(
+          agent,
+          `The model hit its output limit${limit} ${cutOffs} times in a row; its answer is cut off.`,
+        );
+      }
+      if (toolCalls.length === 0) {
         // A message the user sent while the model answered goes on in the same turn.
         if (steerable && deliverSteering(agent)) continue;
         // Steps of the plan still open: the turn goes on with a reminder (omp's stop-time todo reminder).
@@ -1165,10 +1190,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
               agent,
               call,
               blockers.get(call.id),
-              // Folding the turn would also fold away the results of calls made next to it.
-              call.name === "rewind" && toolCalls.length > 1
-                ? "Call rewind alone, in a message with no other tool calls."
-                : undefined,
+              // The call the model was writing when the output limit cut it has incomplete arguments.
+              cut && call === toolCalls.at(-1)
+                ? CUT_CALL
+                : // Folding the turn would also fold away the results of calls made next to it.
+                  call.name === "rewind" && toolCalls.length > 1
+                  ? "Call rewind alone, in a message with no other tool calls."
+                  : undefined,
             ),
           ),
         );
@@ -1182,6 +1210,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           }
         }
         if (halted()) return undefined;
+      }
+      if (cut && cutOffs > MAX_OUTPUT_CONTINUES) {
+        report(agent, `The model hit its output limit ${cutOffs} times in a row while writing a call.`);
+        return undefined;
       }
       // A long stretch of changes without a plan update: a hidden nudge to keep the plan current.
       const nudge = steerable ? planGuard.nudge(todo.items()) : undefined;

@@ -7,7 +7,14 @@ import type { Account, AssistantMessage, CallRequest, Llm, Message, ToolResultMe
 import { scriptedAnswer, textBlock, toolCallBlock } from "@vidar/llm/testing";
 import type { RunEvent } from "@vidar/protocol";
 import { SUMMARY_SYSTEM_PROMPT } from "./compaction.ts";
-import { createVidarEngine, PLAN_MODE_REFUSAL, SKIPPED_BY_STEER } from "./engine.ts";
+import {
+  CONTINUE_AFTER_CUT,
+  CUT_CALL,
+  createVidarEngine,
+  MAX_OUTPUT_CONTINUES,
+  PLAN_MODE_REFUSAL,
+  SKIPPED_BY_STEER,
+} from "./engine.ts";
 import { lineHash, textTag } from "./files/text.ts";
 import { DEFAULT_GATES, type GateSettings, NO_GATES } from "./gates.ts";
 import type { JiraAccess } from "./jira.ts";
@@ -638,6 +645,53 @@ describe("Vidar engine", () => {
     handle.send("Try again");
     await rec.next(isStatus("idle"), mark);
     expect(rec.events.at(-2)).toEqual({ kind: "message", role: "assistant", text: "Back again." });
+  });
+
+  test("an answer the output limit cut off goes on by itself where it stopped", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer("The first half,", { stopReason: "length" }),
+      scriptedAnswer(" and the second half."),
+    ]);
+    await rec.next(isStatus("idle"));
+    const messages = requests[1]?.context.messages ?? [];
+    expect(messages.at(-1)).toMatchObject({ role: "user", content: CONTINUE_AFTER_CUT });
+    expect(messages.at(-2)).toMatchObject({ role: "assistant", stopReason: "length" });
+    expect(rec.events.some(isKind("error"))).toBe(false);
+    expect(rec.events).toContainEqual({ kind: "message", role: "assistant", text: "and the second half." });
+  });
+
+  test("a call the output limit cut off is not run; the model is told to make it again in parts", async () => {
+    await setup();
+    const { rec, requests } = startRun([
+      scriptedAnswer(toolCallBlock("write", { path: "big.txt", content: "half of a fi" }, { id: "w1" }), {
+        stopReason: "length",
+      }),
+      scriptedAnswer("I will write it in parts."),
+    ]);
+    await rec.next(isStatus("idle"));
+    const result = lastToolResult(requests[1]?.context.messages ?? []);
+    expect(result.toolCallId).toBe("w1");
+    expect(result.isError).toBe(true);
+    expect(resultText(result)).toBe(CUT_CALL);
+    expect(await Bun.file(join(project, "big.txt")).exists()).toBe(false);
+    expect(rec.events.some(isKind("error"))).toBe(false);
+  });
+
+  test("an answer cut off again and again ends the turn and says which limit, and how many times", async () => {
+    await setup();
+    const usage = { ...scriptedAnswer("").usage, output: 4096 };
+    const { rec, requests } = startRun(
+      Array.from({ length: MAX_OUTPUT_CONTINUES + 1 }, (_, index) =>
+        scriptedAnswer(`Part ${index + 1}`, { stopReason: "length", usage }),
+      ),
+    );
+    await rec.next(isStatus("idle"));
+    expect(requests).toHaveLength(MAX_OUTPUT_CONTINUES + 1);
+    expect(rec.events).toContainEqual({
+      kind: "error",
+      message: `The model hit its output limit (4096 tokens) ${MAX_OUTPUT_CONTINUES + 1} times in a row; its answer is cut off.`,
+    });
   });
 
   test("an account switch shows in the model event; subscription cost is an estimate", async () => {
