@@ -11749,11 +11749,49 @@ select option {
 
 .designs-new {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .designs-new input {
-  flex: 1;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+/* The heading with "New" on its right; the button drops under the text in a narrow pane. */
+.designs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.designs-head > div {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.designs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.designs-filters .designs-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.designs-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.designs-confirm {
+  flex: none;
 }
 
 .designs-list {
