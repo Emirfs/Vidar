@@ -30,7 +30,7 @@ hundreds of calls before it pays back once.
   (`pruneToolResults` in `archive.ts`).
 - **The cache entry must still be there.** A 5-minute entry has usually expired by the time a person
   answers in a chat. A Claude subscription login therefore asks for the one-hour entry, as Claude Code does.
-- **Keep-warm** (the usage panel under the message box, per chat). Shortly before the entry expires, the
+- **Keep-warm** (per chat; the default for new chats is in Settings › Agent › Behaviour). Shortly before the entry expires, the
   agent sends its latest request again with `max_tokens: 0`: no answer is written, the cache is read, and
   its lifetime starts again. `packages/harness/src/warm.ts` decides when (90 % of the lifetime) and when to
   stop: the chosen window ran out, a refresh found nothing cached, or the refreshes would already have cost

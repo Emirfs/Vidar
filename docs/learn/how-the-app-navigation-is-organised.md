@@ -30,6 +30,25 @@ Overview and Runs are still pages. Ctrl+K has "Open Overview" and "Open Runs", a
 "working" figure opens Runs, as before. Every settings section also has its own Ctrl+K entry ("Open
 Accounts", "Open Telegram & WhatsApp", …).
 
+## What Ctrl+K shows
+Ctrl+K (`CommandPalette.tsx`) reaches every command in the app, but it does not list them all at once.
+Before you type, it shows two short groups:
+
+- **Recent**: this window's other tabs (picking one switches to it), then the five conversations that
+  changed last.
+- **Places**: the sidebar's places and every settings page, the settings pages marked "Settings".
+
+Everything else (Git, devices, tasks, schedules, the pane commands) appears once you type. The typed
+words are matched against each command's title and the name of the thing it opens (`rank` in
+`paletteMatch.ts`): an exact name first, then a name or title that starts with the words, then a word
+inside the title that starts with them, then the words anywhere.
+
+A command can say what it opens (`Command.target`: `page:spend`, `chat:<id>`, `git:<folder>`), and the
+palette lists each target once (`unique`): an open tab wins over opening the same page again, and a
+repository the service found is not listed twice when it is a project already. A task is started from
+its page or its card, so the palette only opens tasks; layout snapshots are restored from Settings ›
+Appearance.
+
 ## Choosing what a conversation starts
 The composer has no drop-downs. Under the text, a row of **chips** picks the mode: Chat, Vidar agent,
 Claude Code or omp. An engine that cannot run here is disabled, and its tooltip gives the reason. The

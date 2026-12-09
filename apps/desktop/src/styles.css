@@ -904,8 +904,30 @@ h1 {
   cursor: pointer;
 }
 
+/* One line each: a long title or hint (a folder path) is cut short rather than wrapping over the next row. */
+.palette [role="option"] > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.palette [role="option"] > span + span {
+  flex: 0 1 auto;
+  max-width: 45%;
+  margin-left: 12px;
+}
+
 .palette [role="option"][aria-selected="true"] {
   background: var(--active);
+}
+
+/* Before anything is typed: Recent (the open tabs) and Places, each under a small title. */
+.palette-group {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
 }
 
 .palette-empty {
@@ -8719,9 +8741,11 @@ fieldset.segmented {
   }
 }
 
+/* Taller than other popovers, so the whole menu shows on a laptop screen without scrolling. */
 .composer-options {
   display: grid;
   gap: 2px;
+  max-height: min(calc(100vh - 96px), 560px);
 }
 
 .composer-options .chip-picker {
@@ -8804,7 +8828,7 @@ fieldset.segmented {
 }
 
 .usage-row-detail {
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-small);
 }
 
 .usage-breakdown {
@@ -8813,7 +8837,7 @@ fieldset.segmented {
   padding: 0;
   display: grid;
   gap: 2px;
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-small);
 }
 
 .usage-breakdown li {
@@ -8828,16 +8852,11 @@ fieldset.segmented {
   white-space: nowrap;
 }
 
-/* The cache keep-warm choice, in line with the rows above it. */
-.usage-keep-warm {
-  margin: 10px 6px 2px;
-}
-
 .usage-panel-foot {
   margin: 10px 6px 2px;
   padding-top: 8px;
   border-top: 1px solid var(--border);
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-small);
 }
 
 /* Stop sits where Send is, a round button of the same size. */
@@ -10646,21 +10665,41 @@ select option {
   min-width: min(100%, 200px);
 }
 
-/* The ⋯ menu's commands (compact, clear, new chat, call): a labelled row each, its typed form at the end. */
-.composer-commands {
+/*
+ * The ⋯ menu in two groups, each under a small title: Actions (compact, clear, new chat, call, two to a
+ * row; the typed form is in each tooltip) and Settings (account, thinking, approvals, profile). The
+ * context follows under a rule.
+ */
+.composer-group {
   display: grid;
   gap: 2px;
-  margin: 0 0 4px;
-  padding: 0 0 6px;
-  border: 0;
-  border-bottom: 1px solid var(--rule);
+}
+
+.composer-group + .composer-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--rule);
+}
+
+.composer-group-title {
+  margin: 2px 10px 4px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.composer-commands {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
 }
 
 .composer-command {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 34px;
+  gap: 8px;
+  min-width: 0;
+  height: 36px;
   padding: 0 10px;
   border: 0;
   border-radius: 9px;
@@ -10672,17 +10711,15 @@ select option {
   cursor: pointer;
 }
 
+.composer-command span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .composer-command svg {
   flex: none;
   color: var(--muted);
-}
-
-.composer-command kbd {
-  margin-left: auto;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: calc(11.5px * var(--text-scale));
 }
 
 .composer-command:hover:not(:disabled) {
@@ -10698,11 +10735,37 @@ select option {
   opacity: 0.5;
 }
 
-/* The menu's usage numbers, under the pickers. */
+/* The menu's context numbers, under the groups. */
 .composer-usage {
-  margin-top: 4px;
+  margin-top: 6px;
   padding: 6px 4px 2px;
   border-top: 1px solid var(--rule);
+}
+
+/* Where the context goes, folded in the menu so it stays short. */
+.usage-breakdown-fold summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.usage-breakdown-fold summary:hover {
+  color: var(--text);
+}
+
+/* A chat's keep-warm choice while it is on: one line, the explanation in its tooltip. */
+.composer-keep-warm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 6px 2px;
+  font-size: var(--fs-small);
+}
+
+.composer-keep-warm select {
+  width: auto;
 }
 
 .composer-confirm {

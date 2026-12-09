@@ -7,6 +7,7 @@
 import { AppearancePage } from "./AppearancePage.tsx";
 import { GatesSettings } from "./GatesSettings.tsx";
 import { t } from "./i18n.tsx";
+import { KeepWarmSettings } from "./KeepWarmSettings.tsx";
 import { LayoutSettings } from "./LayoutSettings.tsx";
 import { MemorySettings } from "./MemorySettings.tsx";
 import { NotifySettings } from "./NotifySettings.tsx";
@@ -17,7 +18,7 @@ import { QuickActionsSettings } from "./QuickActionsSettings.tsx";
 import { StatusWidgetSettings } from "./StatusWidgetSettings.tsx";
 import { useStore } from "./store.tsx";
 
-/** How agents work for you: plan reminders, gates, profiles, memory and saved prompts. */
+/** How agents work for you: plan reminders, gates, profiles, keep-warm, memory and saved prompts. */
 export function WorkspaceSettings() {
   const { workspace } = useStore();
   const role = workspace?.team.me.role ?? "owner";
@@ -38,6 +39,8 @@ export function WorkspaceSettings() {
       {owner && <GatesSettings />}
       {/* Listing profiles is for those who start chats and runs; viewers do neither. */}
       {role !== "viewer" && <ProfileSettings />}
+      {/* What new chats started here do with their prompt cache: for those who start chats. */}
+      {role !== "viewer" && <KeepWarmSettings />}
       <MemorySettings />
       <QuickActionsSettings />
     </div>

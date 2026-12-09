@@ -76,6 +76,7 @@ import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { useNotifications } from "./notify.ts";
 import { EscalationAlert } from "./OperationsPage.tsx";
+import { unique } from "./paletteMatch.ts";
 import { PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
 import { lookSocket } from "./pwa.ts";
@@ -96,7 +97,7 @@ import {
   useTabWindows,
   WINDOW_LABEL,
 } from "./tabWindows.ts";
-import { folderLabel, gatewayPaired, needsYou, TASK_STATUS_LABEL, toggleForward } from "./ui.tsx";
+import { folderLabel, gatewayPaired, needsYou, TASK_STATUS_LABEL, timeAgo, toggleForward } from "./ui.tsx";
 import { describeView, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
 /**
@@ -336,6 +337,32 @@ const NAV_ITEMS: {
     current: (view) => isSettingsPage(view.page),
   },
 ];
+
+/** How many of the conversations that changed last the palette lists under Recent. */
+const RECENT_CONVERSATIONS = 5;
+
+/** A repository as the palette's target: the same folder however its path is written. */
+const gitTarget = (path: string) =>
+  `git:${path
+    .replace(/[\\/]+$/, "")
+    .replace(/\\/g, "/")
+    .toLowerCase()}`;
+
+/** What a view shows, as a palette target (`Command.target`): an open tab and the command that opens it agree. */
+function viewTarget(view: PaneView): string | undefined {
+  switch (view.page) {
+    case "chat":
+      return `chat:${view.chatId}`;
+    case "run":
+      return `run:${view.runId}`;
+    case "task":
+      return `task:${view.taskId}`;
+    case "design":
+      return `design:${view.designId}`;
+  }
+  // A page alone is the page itself; one with a bot or a device chosen in it has no target of its own.
+  return Object.keys(view).length === 1 ? `page:${view.page}` : undefined;
+}
 
 const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
 
@@ -730,22 +757,36 @@ function Shell() {
     const list: Command[] = bindings
       .filter((b) => b.id !== "palette")
       .map((b) => ({ id: b.id, title: b.title, hint: keyLabel(b.combos[0] ?? ""), run: b.run }));
-    for (const { page, label } of OTHER_PAGES.filter((other) => owner || !("ownerOnly" in other)))
-      list.push({
-        id: `go-${page}`,
-        title: t("Open {label}", { label: t(label) }),
-        run: () => openView({ page }, here),
-      });
-    for (const item of NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly))
+    // The places come first: before anything is typed the palette lists only them and the open tabs.
+    for (const item of NAV_ITEMS.filter((nav) => owner || !nav.ownerOnly)) {
+      // Settings opens the section used last; its pages are each listed below under their own name.
+      const settings = item.id === "settings";
+      const label = t(settings ? item.label : (PLACES[item.view(owner).page]?.label ?? item.label));
       list.push({
         id: `go-${item.id}`,
-        title: t("Open {label}", { label: t(PLACES[item.view(owner).page]?.label ?? item.label) }),
+        title: t("Open {label}", { label }),
+        name: label,
+        target: settings ? "settings" : `page:${item.view(owner).page}`,
+        place: true,
         run: () => openView(item.view(owner), here),
       });
+    }
     for (const { page, label } of settingsPages(owner))
       list.push({
         id: `go-${page}`,
         title: t("Open {label}", { label: t(label) }),
+        name: t(label),
+        hint: t("Settings"),
+        target: `page:${page}`,
+        place: true,
+        run: () => openView({ page }, here),
+      });
+    for (const { page, label } of OTHER_PAGES.filter((other) => owner || !("ownerOnly" in other)))
+      list.push({
+        id: `go-${page}`,
+        title: t("Open {label}", { label: t(label) }),
+        name: t(label),
+        target: `page:${page}`,
         run: () => openView({ page }, here),
       });
     if (owner)
@@ -769,6 +810,8 @@ function Shell() {
       list.push({
         id: `design-${design.id}`,
         title: t("Design: {name}", { name: design.name }),
+        name: design.name,
+        target: `design:${design.id}`,
         hint: design.description || t("revision {revision}", { revision: design.revision }),
         run: () => openView({ page: "design", designId: design.id }, here, "right"),
       });
@@ -786,31 +829,37 @@ function Shell() {
       list.push({
         id: `git-${project.id}`,
         title: t("Git: {name}", { name: project.name }),
+        name: project.name,
+        target: gitTarget(project.path),
         hint: project.path,
         run: () => openView({ page: "git", projectId: project.id }, here),
       });
     // A repository found on the computer becomes a project as it opens: the Git client works on projects.
-    for (const path of owner ? (workspace?.suggestions ?? []) : [])
+    for (const path of owner ? (workspace?.suggestions ?? []) : []) {
+      const name =
+        path
+          .replace(/[\\/]+$/, "")
+          .split(/[\\/]/)
+          .at(-1) ?? path;
       list.push({
         id: `git-found-${path}`,
-        title: t("Git: {name}", {
-          name:
-            path
-              .replace(/[\\/]+$/, "")
-              .split(/[\\/]/)
-              .at(-1) ?? path,
-        }),
+        title: t("Git: {name}", { name }),
+        name,
+        // A found repository that is a project already is listed once, as the project.
+        target: gitTarget(path),
         hint: path,
         run: () =>
           void request({ type: "project_add", path }).then((ack) => {
             if (ack.ok && ack.createdId) openView({ page: "git", projectId: ack.createdId }, here);
           }),
       });
+    }
     for (const device of owner ? (workspace?.devices.list ?? []) : [])
       list.push(
         {
           id: `device-open-${device.id}`,
           title: t("Device: {label}", { label: device.label }),
+          name: device.label,
           hint: t("status, commands, Wi-Fi, firmware"),
           run: () => {
             requestOpenDevice(device.id);
@@ -865,14 +914,16 @@ function Shell() {
         title: t("Mark the inbox read ({count})", { count: unreadIds.length }),
         run: () => void request({ type: "inbox_read", itemIds: unreadIds, read: true }),
       });
-    for (const { task, runs: taskRuns, jira } of workspace?.tasks ?? []) {
-      const working = taskRuns.some((r) => isBusy(r.status));
+    // A task is started from the task itself (its page or its card), so the palette only opens it.
+    for (const { task, jira } of workspace?.tasks ?? []) {
       list.push({
         id: `task-open-${task.id}`,
         title: t("Open task: {title} ({status})", {
           title: task.title,
           status: t(TASK_STATUS_LABEL[task.status]),
         }),
+        name: task.title,
+        target: `task:${task.id}`,
         run: () => openView({ page: "task", taskId: task.id }, here),
       });
       if (jira)
@@ -880,18 +931,6 @@ function Shell() {
           id: `task-jira-${task.id}`,
           title: t("Open in Jira: {key} {title}", { key: jira.key, title: task.title }),
           run: () => void request({ type: "open_external", url: jira.url }),
-        });
-      if (!working && task.status !== "done")
-        list.push({
-          id: `task-start-${task.id}`,
-          title:
-            taskRuns.length > 0
-              ? t("Start task again: {title}", { title: task.title })
-              : t("Start task: {title}", { title: task.title }),
-          run: () =>
-            void request({ type: "task_start", taskId: task.id }).then((ack) => {
-              if (ack.createdId) openView({ page: "run", runId: ack.createdId }, here, "right");
-            }),
         });
     }
     for (const { schedule } of workspace?.schedules ?? []) {
@@ -1118,12 +1157,16 @@ function Shell() {
       list.push({
         id: `chat-${chat.id}`,
         title: t("Open chat: {title}", { title: chat.title }),
+        name: chat.title,
+        target: `chat:${chat.id}`,
         run: () => openView({ page: "chat", chatId: chat.id }, here),
       });
     for (const run of runs.slice(0, 20))
       list.push({
         id: `open-${run.id}`,
         title: t("Open run: {title}", { title: run.title }),
+        name: run.title,
+        target: `run:${run.id}`,
         run: () => openView({ page: "run", runId: run.id }, here),
       });
     for (const project of workspace?.projects ?? [])
@@ -1175,6 +1218,48 @@ function Shell() {
     owner,
     panes,
   ]);
+
+  /**
+   * The palette's Recent: this window's other tabs, each named after its focused pane, then the
+   * conversations that changed last (one already in a tab is listed as the tab).
+   */
+  const recent = useMemo<Command[]>(() => {
+    const tabs = mine.flatMap((tab): Command[] => {
+      if (tab.id === activeTab.id) return [];
+      const panesOf = leaves(tab.root);
+      const leaf = panesOf.find((pane) => pane.id === tab.focus) ?? panesOf[0];
+      if (!leaf) return [];
+      const title = describeView(leaf.view, workspace).title;
+      const target = viewTarget(leaf.view);
+      return [
+        {
+          id: `tab-open-${tab.id}`,
+          title,
+          name: title,
+          hint: t("Open tab"),
+          ...(target ? { target } : {}),
+          run: () => selectTab(tab.id),
+        },
+      ];
+    });
+    const latest = [
+      ...chats.map((chat) => ({ view: { page: "chat", chatId: chat.id } as const, item: chat })),
+      ...runs.map((run) => ({ view: { page: "run", runId: run.id } as const, item: run })),
+    ]
+      .sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt))
+      .slice(0, RECENT_CONVERSATIONS)
+      .map(
+        ({ view, item }): Command => ({
+          id: `recent-${item.id}`,
+          title: item.title,
+          name: item.title,
+          hint: timeAgo(item.updatedAt),
+          target: viewTarget(view) ?? item.id,
+          run: () => openView(view, here),
+        }),
+      );
+    return unique([...tabs, ...latest]);
+  }, [mine, activeTab.id, workspace, selectTab, chats, runs, openView, here]);
 
   /** Tears a tab off into a window of its own, near the screen point it was dropped at. */
   const tearOff = useCallback((tabId: string, at?: { x: number; y: number }) => {
@@ -1511,7 +1596,9 @@ function Shell() {
           />
         </main>
 
-        {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
+        {paletteOpen && (
+          <CommandPalette commands={commands} recent={recent} onClose={() => setPaletteOpen(false)} />
+        )}
         {newRunFor && <NewRunDialog cwd={newRunFor.cwd} onClose={() => setNewRunFor(undefined)} />}
         {scheduleDialog && (
           <ScheduleDialog schedule={scheduleDialog.schedule} onClose={() => setScheduleDialog(undefined)} />
