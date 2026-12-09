@@ -22,9 +22,10 @@ There is no free-form CSS and nothing runs as script. An imported file must pass
 
 `apps/desktop/src/preferences.ts` writes the choices to `<html>` as data attributes (`data-theme`, `data-accent`, `data-density`, `data-measure`, `data-ui-font`, `data-code-font`) and sets `--text-scale`. `styles.css` maps each attribute to tokens:
 
-- every font size is multiplied by `--text-scale`;
+- every font size is multiplied by `--text-scale`, but small text (`--fs-small`, and `.mono` inside it) never goes under 12px;
 - `--thread-width` and `--reading-measure` set the width of conversations and documents;
 - the accent replaces `--signal`. All twelve light and dark accent values were checked at 4.5:1 or better against both surfaces.
+- the dark theme's red (`--negative`, error text) is lighter than the light theme's so it keeps 4.5:1 on every dark palette, even in a side pane dimmed to 86%.
 
 The last preferences received are also cached in `localStorage`, but only so the first paint before the connection uses the right theme. The service copy is the one that counts.
 

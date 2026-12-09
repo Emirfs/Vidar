@@ -71,7 +71,44 @@ export function t(text: string, vars?: Readonly<Record<string, string | number>>
     missing.add(text);
     console.warn(`Missing ${LANGUAGE_NAMES[current]} text: "${text}"`);
   }
-  return fill(translated ?? text, vars);
+  const result = fill(translated ?? text, vars);
+  if (vars && translated !== undefined) remember(result, text, vars);
+  return result;
+}
+
+/** Recent texts `t` filled in, by what it showed: `english` puts them back into English. Kept small. */
+const filled = new Map<string, { text: string; vars: Readonly<Record<string, string | number>> }>();
+
+function remember(shown: string, text: string, vars: Readonly<Record<string, string | number>>): void {
+  if (filled.size >= 2000) filled.clear();
+  filled.set(shown, { text, vars });
+}
+
+/** The current catalog backwards, from translation to English, built the first time `english` needs it. */
+let backwards: { catalog: Readonly<Record<string, string>>; map: Map<string, string> } | undefined;
+
+/**
+ * The English source of a text `t` showed, so a search can match either language: "Harcama" gives
+ * "Spend", and a filled-in text gives its English template filled with its values' English. A text that
+ * did not come from `t` (a name, a path) comes back as it is.
+ */
+export function english(shown: string): string {
+  const catalog = CATALOGS[current];
+  if (current === "en") return shown;
+  const recent = filled.get(shown);
+  if (recent) {
+    const vars: Record<string, string | number> = {};
+    for (const [name, value] of Object.entries(recent.vars))
+      vars[name] = typeof value === "string" ? english(value) : value;
+    return fill(recent.text, vars);
+  }
+  if (backwards?.catalog !== catalog) {
+    const map = new Map<string, string>();
+    for (const [source, translated] of Object.entries(catalog))
+      if (!map.has(translated)) map.set(translated, source);
+    backwards = { catalog, map };
+  }
+  return backwards.map.get(shown) ?? shown;
 }
 
 /** A percentage as the language writes it: "45%" in English, "%45" in Turkish. */

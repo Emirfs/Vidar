@@ -51,20 +51,22 @@ colour.
 - **Faults**, one row each; the hint shows in a roomy pane and is the row's tooltip otherwise.
 - **The wire's newest line** (`WireTicker`) while the wire itself is hidden. It slides in as each line
   arrives; a click opens the wire.
-- **Tabs:** Chat, Wire (when it is not beside), Steps and Status, then **More ▾** with Labeling, Memory,
-  Files, Protocols and Cameras. The Status tab has the numbers as **tiles**: signal (with a sparkline of the
-  last six hours), STM32, uptime, last heard, then any other number a heartbeat carries.
+- **Tabs:** Chat, The wire (when it is not beside), Steps and Status, then **More ▾** with Labeling, Memory,
+  Files, Protocols and Cameras. A tab picked from More takes its place in the bar ("Files ▾"), so the bar is
+  one short row even in a narrow pane. The open tab is kept per device in the browser. The Status tab has the
+  numbers as **tiles**: signal (with a sparkline of the last six hours), STM32, uptime, last heard, then any
+  other number a heartbeat carries.
   - `useTelemetry` takes the points from `device_events_list` (a sample every 15 minutes) and the live
     heartbeats in `store.tsx`. A firmware that starts sending `heap` gets a tile with no change here.
-  - Uptime is carried forward from the last message. A tab picked from More takes its place in the bar ("Files ▾"), so the bar is
-  one short row even in a narrow pane. The open tab is kept per device in the browser.
+  - Uptime is carried forward from the last message.
 
 **The wire** is one stream, newest at the bottom: the board's MQTT events (heartbeats hidden unless
 ticked) and the lines on its serial port (`device_serial` frames, plus `device_serial_read` when it
-opens). Filter it by source or text, pause it; it stops following while you scroll up. Its last line sends
-a USB line or an MQTT command, whose reply joins the stream. That line shows with the Wire tab, and beside
-the Steps or Status tab. Beside the Chat tab it folds behind a **Send a line** button in the wire's bar, so
-the pane has one Send in sight, the chat's: talking to the board goes through its agent.
+opens). Filter it by source or text, pause it; it stops following while you scroll up. Its bar is one row
+while it fits; on a phone the text filter takes a row of its own. Its last line sends a USB line or an MQTT
+command, whose reply joins the stream. That line shows with the Wire tab, and beside the Steps or Status
+tab. Beside the Chat tab it folds behind a **Send a line** button in the wire's bar, so the pane has one
+Send in sight, the chat's: talking to the board goes through its agent.
 
 ## 4. In the wall: a card
 
@@ -76,7 +78,7 @@ faults, the wire's newest line and the chat. Nothing else: the wall is for glanc
   the pane shares its tab's room with others, false for a lone pane, a zoomed one and the phone's
   one-at-a-time pane. `DevicePane` reads it with `usePaneFrame`.
 - **Open** (or a double-click on the pane's header) zooms the pane: it fills the tab, `shared` turns false
-  and the full pane above shows. A click on the card's wire line or its bot's line zooms too, on the Wire or
+  and the full pane above shows. A click on the card's wire line or its bot's line zooms too, on The wire or
   Steps tab. Restore panes gives the wall back.
 
 On the Devices page each board's row keeps **Watch** and puts the rest (its chat, its folder, details,

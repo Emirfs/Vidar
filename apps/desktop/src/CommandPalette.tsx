@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { insertIntoComposer } from "./Composer.tsx";
-import { plural, t } from "./i18n.tsx";
+import { english, plural, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { rank, unique } from "./paletteMatch.ts";
 import { useStore } from "./store.tsx";
@@ -107,8 +107,12 @@ export function CommandPalette({
         {
           commands: all
             .flatMap((command, order) => {
-              // The save entry is named by the query itself: it always matches, and comes last.
-              const score = command.id === SAVE_LAYOUT_ID ? 9 : rank(command, needle);
+              // The save entry is named by the query itself: it always matches, and comes last. A title is
+              // found by its English too, so "spend" finds the Spend page with the app in Turkish.
+              const score =
+                command.id === SAVE_LAYOUT_ID
+                  ? 9
+                  : (rank(command, needle) ?? rank({ ...command, title: english(command.title) }, needle));
               return score === undefined ? [] : [{ command, score, order }];
             })
             .sort((a, b) => a.score - b.score || a.order - b.order)

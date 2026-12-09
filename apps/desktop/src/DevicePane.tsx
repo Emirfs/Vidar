@@ -958,7 +958,7 @@ function DeviceStatus({ device, items }: { device: DeviceSummary; items: readonl
       ) : (
         <p className="muted">{t("It has not said anything yet.")}</p>
       )}
-      <h3>{t("Board")}</h3>
+      <h3>{t("The board")}</h3>
       <Telemetry device={device} />
       <DeviceOverview device={device} />
       {job && (
@@ -1005,7 +1005,7 @@ function Side({
   // What is watched all the time stays in sight; what is looked up now and then waits under More.
   const tabs: [SideTab, string][] = [
     ["chat", t("Chat")],
-    ...(wireTab ? ([["wire", t("Wire")]] as [SideTab, string][]) : []),
+    ...(wireTab ? ([["wire", t("The wire")]] as [SideTab, string][]) : []),
     ["agent", t("Steps")],
     ["status", device.info?.status?.stmError || faults > 0 ? `${t("Status")} ●` : t("Status")],
   ];

@@ -152,7 +152,10 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
               {t(STATUS_LABEL[latest.status])}
             </span>
           ) : (
-            <span className="muted">{t("Not started")}</span>
+            // In progress, Review or Done without a run (moved there by hand): the column says the state.
+            (task.status === "backlog" || task.status === "todo") && (
+              <span className="muted">{t("Not started")}</span>
+            )
           )}
           {view.costUsd > 0 && <span className="num muted">{formatCost(view)}</span>}
           {(task.priority === "urgent" || task.priority === "high") && (
