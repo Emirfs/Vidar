@@ -282,7 +282,7 @@ const NAV_ITEMS: {
 }[] = [
   {
     id: "work",
-    label: msg("Tasks"),
+    label: msg("Inbox"),
     icon: <InboxIcon />,
     view: () => ({ page: "inbox" }),
     current: (view) => view.page === "inbox" || view.page === "board" || view.page === "task",
@@ -340,7 +340,8 @@ const NAV_ITEMS: {
 const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
 
 /** A page of the Devices place (what lights its sidebar item): New chat leaves it in its tab. */
-const onDevicesPage = (view: PaneView) => NAV_ITEMS.find((item) => item.id === "devices")?.current(view) ?? false;
+const onDevicesPage = (view: PaneView) =>
+  NAV_ITEMS.find((item) => item.id === "devices")?.current(view) ?? false;
 
 interface Binding {
   id: string;
