@@ -371,7 +371,7 @@ export function AgentCanvas() {
         <header className="agent-canvas-head">
           <div>
             <h1>{t("Agents")}</h1>
-            <p className="muted">
+            <p className="muted" data-about="">
               {t(
                 "Every agent at work and what passes between them. Device agents work on their own; turn one on from its card.",
               )}

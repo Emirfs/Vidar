@@ -14,7 +14,7 @@ twice. In a narrow window, the open column becomes a drawer over the page.
 (Inbox), the bots and the agent map with the devices, the notebook and the artifacts with the memory, the
 parts library with the designs, the field records with the field overview. `PLACE_FAMILIES` in
 `places.ts` groups them. The sidebar has one item per family and opens its first page. Each page in a
-family shows its siblings as a strip of tabs at the top of the pane (`PlaceTabs` in `PageIntro.tsx`). The
+family shows its siblings as tabs in the pane header, in place of its title (`PlaceTabs` in `PageIntro.tsx`). The
 family's sidebar item stays lit on every page of the family (`current` in `NAV_ITEMS`). A new view that
 belongs to an existing place goes into its family, not into the sidebar. The names agree: the sidebar's
 Field opens "Field overview", whose sibling tab is "Field records", and each page's title is its tab's name.

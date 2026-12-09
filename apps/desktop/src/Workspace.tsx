@@ -82,7 +82,7 @@ import { PaneError } from "./PaneError.tsx";
 import { PartsPage } from "./PartsPage.tsx";
 import { PreviewButton } from "./PreviewPane.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
-import { PLACES } from "./places.ts";
+import { familyOf, PLACES } from "./places.ts";
 import { quotaDetail, quotaSummary } from "./quota.ts";
 import { RemotePage } from "./RemotePage.tsx";
 import { RunsPage } from "./RunsPage.tsx";
@@ -586,6 +586,15 @@ function Pane({
   );
   // A pane is moved by its header among the panes of its tab; a lone or zoomed pane has nowhere to go.
   const movable = !single && !zoomed;
+  // The only pane in view, a phone's included: nothing beside it needs telling apart.
+  const lone = !zoomed && (single || solo);
+  const nav = actions.navFor(tab, leaf);
+  // A place names itself: its pages' tabs, or the title at the top of the page. Its header carries the tabs
+  // instead of the name, and a lone pane leaves the name to the page (a pane beside others keeps it, so it
+  // still reads once the page scrolls). A chosen bot keeps its own name.
+  const family = familyOf(leaf.view.page);
+  const namesItself = PLACES[leaf.view.page] !== undefined && !(leaf.view.page === "bots" && leaf.view.botId);
+  const titled = !namesItself || (!family && !lone);
   // Which run's raw output is open: switching the pane to another run closes it.
   const [rawRunId, setRawRunId] = useState<string>();
   const runId = leaf.view.page === "run" ? leaf.view.runId : undefined;
@@ -646,7 +655,7 @@ function Pane({
       className="pane"
       data-focused={focused && !single ? "true" : undefined}
       // A lone pane: with several tabs its name is already on its tab, so the header leaves it out.
-      data-alone={single && !zoomed ? "true" : undefined}
+      data-alone={lone ? "true" : undefined}
       data-dragging={dragging || undefined}
       aria-label={info.title}
       onDragOver={(event) => {
@@ -741,8 +750,13 @@ function Pane({
         <IconButton label={t("Places and conversations")} className="pane-menu" onClick={actions.openMenu}>
           <BackIcon />
         </IconButton>
-        <span className="pane-icon">{info.icon}</span>
-        <span className="pane-title">{info.title}</span>
+        {(titled || family) && <span className="pane-icon">{info.icon}</span>}
+        {titled && <span className="pane-title">{info.title}</span>}
+        {family && (
+          <NavContext.Provider value={nav}>
+            <PlaceTabs page={leaf.view.page} />
+          </NavContext.Provider>
+        )}
         {info.status && (
           <span className="pane-status" data-status={info.status}>
             <StatusMark status={info.status} />
@@ -785,9 +799,8 @@ function Pane({
         </div>
       </header>
       <div className="pane-body">
-        <NavContext.Provider value={actions.navFor(tab, leaf)}>
+        <NavContext.Provider value={nav}>
           <PaneFrameContext.Provider value={frame}>
-            <PlaceTabs page={leaf.view.page} />
             <PageIntro page={leaf.view.page} />
             {/* A view that fails shows its error here; the rest of the window keeps working. */}
             <PaneError key={viewKey}>

@@ -300,7 +300,7 @@ export function PartsPage() {
     <section className="designs-page parts-page" aria-label={t("Parts")}>
       <header className="page-hero">
         <h1>{t("Parts")}</h1>
-        <p className="muted">
+        <p className="muted" data-about="">
           {t(
             "Real parts for circuit boards: their footprint, pin names, photo and 3D model. A board uses a part from here, so a better footprint or model reaches every board that has it.",
           )}
