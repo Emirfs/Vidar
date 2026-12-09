@@ -23,3 +23,6 @@ Thumbs.db
 .vscode/
 .idea/
 .taste-skill/
+
+# Impeccable: per-developer hook consent
+.impeccable/config.local.json

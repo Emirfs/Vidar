@@ -339,6 +339,9 @@ const NAV_ITEMS: {
 
 const isConversation = (view: PaneView) => view.page === "chat" || view.page === "run";
 
+/** A page of the Devices place (what lights its sidebar item): New chat leaves it in its tab. */
+const onDevicesPage = (view: PaneView) => NAV_ITEMS.find((item) => item.id === "devices")?.current(view) ?? false;
+
 interface Binding {
   id: string;
   title: string;
@@ -582,10 +585,10 @@ function Shell() {
   const here = useMemo(() => ({ tabId: activeTab.id, paneId: focused.id }), [activeTab.id, focused.id]);
 
   /**
-   * New chat never takes away what you are looking at: an empty new conversation already open is focused;
-   * a conversation in the focused pane stays in its tab and the new one opens in a tab beside it (shown
-   * in the tab bar, Ctrl+Tab goes back). Other pages (settings, lists) are replaced as before. Ctrl or
-   * Shift with the click still pick a tab or a split.
+   * New chat: an empty new conversation already open is focused. Otherwise it takes the focused pane's
+   * place, like a link in a browser, except on a Devices page (the list, a watched board, a camera, its
+   * bots): a board being watched stays in its tab and the new chat opens in a tab beside it (Ctrl+Tab goes
+   * back). Ctrl or Shift with the click pick a tab or a split, as everywhere else.
    */
   const startNewChat = useCallback(
     (event?: OpenModifiers) => {
@@ -603,7 +606,7 @@ function Shell() {
         );
         return;
       }
-      openView({ page: "new" }, here, isConversation(focused.view) ? "tab" : "here");
+      openView({ page: "new" }, here, onDevicesPage(focused.view) ? "tab" : "here");
     },
     [layout, here, focused.view, openView, update, selectTab],
   );
