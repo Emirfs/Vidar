@@ -1,8 +1,7 @@
 /**
  * One device, watched live in a pane of its own (ADR 0035 phase 4): several devices sit side by side or in a
- * grid (the device wall), so nothing needs a tab switch. In the wall each is a card: its state, its agent's
- * line, the newest line on the wire and its chat; Open (or a double-click on its header) shows it alone,
- * where the pane shows (the chat, wire, steps and status as tabs, the rest under More):
+ * grid (the device wall), so nothing needs a tab switch: each pane, in the wall too, is the whole board
+ * (the chat, wire, steps and status as tabs, the rest under More):
  * - its numbers on the header's line, and as tiles with small charts in Status (signal and whatever else its
  *   heartbeats count);
  * - the wire: MQTT events and the lines on its USB serial port, filtered or paused, with a line to send
@@ -37,9 +36,9 @@ import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
-import { useNav, usePaneFrame } from "./nav.tsx";
+import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
-import { Plan } from "./RunView.tsx";
+import { Plan, toolInputLine } from "./RunView.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
@@ -639,7 +638,8 @@ function useActivity(
         const ok = results.get(event.callId);
         return {
           verb: event.name,
-          text: oneLine(JSON.stringify(event.input) ?? ""),
+          // Its target as the chat's rows show it (a path, a command), not its raw input.
+          text: oneLine(toolInputLine(event.input)),
           at: item.at,
           live: working && ok === undefined,
           ...(ok === undefined ? {} : { ok }),
@@ -692,14 +692,11 @@ function AgentNow({
   device,
   items,
   onSteps,
-  compact = false,
   said = true,
 }: {
   device: DeviceSummary;
   items: readonly TimelineItem[];
   onSteps: () => void;
-  /** In the wall: its one line; the goal shows only when it waits for the user. */
-  compact?: boolean;
   /** Whether the line may show what the agent said: not while its chat, which shows it too, is open. */
   said?: boolean;
 }) {
@@ -770,7 +767,7 @@ function AgentNow({
             </span>
           )}
         </button>
-        {plan.length > 0 && !compact && <PlanMeter plan={plan} onOpen={() => setOpen(true)} />}
+        {plan.length > 0 && <PlanMeter plan={plan} onOpen={() => setOpen(true)} />}
         <span className="dp-now-buttons">
           {busy && (
             <button
@@ -801,17 +798,15 @@ function AgentNow({
               {t("Turn on")}
             </button>
           )}
-          {!compact && (
-            <button
-              type="button"
-              className="dp-now-toggle"
-              aria-expanded={open}
-              title={open ? t("Fold the goal and the plan") : t("Show the goal and the plan")}
-              onClick={() => setOpen(!open)}
-            >
-              <span aria-hidden="true">▾</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className="dp-now-toggle"
+            aria-expanded={open}
+            title={open ? t("Fold the goal and the plan") : t("Show the goal and the plan")}
+            onClick={() => setOpen(!open)}
+          >
+            <span aria-hidden="true">▾</span>
+          </button>
         </span>
       </div>
       {editing ? (
@@ -824,7 +819,7 @@ function AgentNow({
           onCancel={() => setEditing(false)}
         />
       ) : (
-        ((agent.goal && (!compact || waitsForYou)) || open) && (
+        (agent.goal || open) && (
           <div className="dp-goal" data-state={agent.goal ? agent.goalState : undefined}>
             <span className="dp-goal-label">{agent.goal ? goalLabel(agent) : t("No goal")}</span>
             <span className="dp-goal-text" title={agent.goalSummary ?? agent.goal}>
@@ -1093,15 +1088,12 @@ function Header({
   beside,
   wire,
   onWire,
-  onOpen,
   readings = false,
 }: {
   device: DeviceSummary;
   beside: boolean;
   wire: boolean;
   onWire: (shown: boolean) => void;
-  /** In the wall: fills the tab with this board, tabs and all. */
-  onOpen?: () => void;
   /** Signal, uptime and last heard after the chips. */
   readings?: boolean;
 }) {
@@ -1198,16 +1190,6 @@ function Header({
         </div>
       ) : (
         <div className="dp-actions">
-          {onOpen && (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              title={t("Show this board alone, with its tabs (a double-click on its header does too)")}
-              onClick={onOpen}
-            >
-              {t("Open")}
-            </button>
-          )}
           {beside && (
             <button
               type="button"
@@ -1324,7 +1306,6 @@ function tierOf(size: { width: number; height: number }) {
 
 export function DevicePane({ deviceId }: { deviceId: string }) {
   const { workspace } = useStore();
-  const frame = usePaneFrame();
   const device = workspace?.devices.list.find((d) => d.id === deviceId);
   const hue = useDeviceHue(deviceId);
   const [ref, size] = usePaneSize();
@@ -1343,44 +1324,6 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
       </div>
     );
   const { tier, beside } = tierOf(size);
-  // Beside other boards (the wall): a card to glance at and answer from; Open (or a double-click on the
-  // pane's header) shows the board alone with its tabs.
-  if (frame.shared)
-    return (
-      <div
-        className="dp dp-card"
-        ref={ref}
-        data-tier={tier}
-        data-offline={device.online ? undefined : true}
-        style={identityStyle(hue)}
-      >
-        <div className="dp-id">
-          <DeviceAvatar device={device} />
-          <Header device={device} beside={false} wire={false} onWire={() => {}} onOpen={frame.zoom} />
-          <AgentNow
-            device={device}
-            items={items}
-            compact
-            onSteps={() => {
-              setTab("agent");
-              frame.zoom();
-            }}
-          />
-        </div>
-        <div className="dp-top">
-          <FaultList device={device} />
-          <WireTicker
-            device={device}
-            onOpen={() => {
-              setTab("wire");
-              setWire("shown");
-              frame.zoom();
-            }}
-          />
-        </div>
-        <DeviceChat device={device} />
-      </div>
-    );
   const wireBeside = beside && wire === "shown";
   const wireOpen = wireBeside || tab === "wire";
   // The chat is the open tab (the Wire tab falls back to it while the wire stands beside): its thread

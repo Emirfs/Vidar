@@ -724,8 +724,6 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "More actions": "Diğer işlemler",
   "USB {port}": "USB {port}",
   "Change its USB port": "USB portunu değiştir",
-  "Show this board alone, with its tabs (a double-click on its header does too)":
-    "Bu kartı sekmeleriyle tek başına göster (başlığına çift tıklamak da gösterir)",
   "Open the wire": "Hattı aç",
   // DeviceLabeling
   Labeling: "Etiketleme",

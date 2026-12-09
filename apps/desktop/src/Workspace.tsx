@@ -4,7 +4,7 @@
  */
 import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@vidar/protocol";
 import { isBusy } from "@vidar/protocol";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { AgentCanvas } from "./AgentCanvas.tsx";
 import { ArtifactsPage } from "./Artifacts.tsx";
@@ -74,7 +74,7 @@ import { MailPage } from "./MailPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { NotebookPage } from "./NotebookPage.tsx";
-import { type Nav, NavContext, PaneFrameContext, type Placement } from "./nav.tsx";
+import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { OperationsPage } from "./OperationsPage.tsx";
 import { Overview } from "./Overview.tsx";
 import { IntroButton, PageIntro, PlaceTabs } from "./PageIntro.tsx";
@@ -579,11 +579,6 @@ function Pane({
   const [paneDrop, setPaneDrop] = useState<DropEdge>();
   const [dragging, setDragging] = useState(false);
   const multiple = !single || zoomed;
-  const zoomHere = actions.zoom;
-  const frame = useMemo(
-    () => ({ shared: !single && !zoomed && !solo, zoom: () => zoomHere(tab, leaf.id) }),
-    [single, zoomed, solo, zoomHere, tab, leaf.id],
-  );
   // A pane is moved by its header among the panes of its tab; a lone or zoomed pane has nowhere to go.
   const movable = !single && !zoomed;
   // The only pane in view, a phone's included: nothing beside it needs telling apart.
@@ -800,13 +795,11 @@ function Pane({
       </header>
       <div className="pane-body">
         <NavContext.Provider value={nav}>
-          <PaneFrameContext.Provider value={frame}>
-            <PageIntro page={leaf.view.page} />
-            {/* A view that fails shows its error here; the rest of the window keeps working. */}
-            <PaneError key={viewKey}>
-              <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
-            </PaneError>
-          </PaneFrameContext.Provider>
+          <PageIntro page={leaf.view.page} />
+          {/* A view that fails shows its error here; the rest of the window keeps working. */}
+          <PaneError key={viewKey}>
+            <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
+          </PaneError>
         </NavContext.Provider>
       </div>
       {drop && <div className="drop-zone" data-place={drop} aria-hidden="true" />}
