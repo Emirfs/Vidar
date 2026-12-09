@@ -1,7 +1,9 @@
 /**
  * The field overview (ADR 0022, phase 7): every site and device, open incidents, maintenance, rollouts (run
  * from the Devices page) and what each bot is doing, live on one screen, and the morning and weekly reports.
- * Their settings are in Field records › Settings.
+ * Its counters show only while something counts; with nothing open one "All clear" line stands in for them,
+ * and while the field has no records and its setup is not done, the setup checklist does. Their settings
+ * are in Field records › Settings.
  */
 
 import {
@@ -17,6 +19,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { STATE_LABEL, TRIGGER_LABEL } from "./BotsPage.tsx";
 import { SEVERITY_LABEL, STATUS_LABEL } from "./FieldPage.tsx";
+import { FieldSetup, useFieldSetup } from "./FieldSettings.tsx";
 import { locale, msg, percent, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
@@ -71,6 +74,7 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
   const { workspace } = useStore();
   const nav = useNav();
   const now = useNow(30_000);
+  const setup = useFieldSetup();
   const devices = workspace?.devices.list ?? [];
   // The team: device bots show with their devices above, not here a second time.
   const bots = (workspace?.bots ?? []).filter((bot) => !bot.deviceId);
@@ -109,16 +113,33 @@ function Board({ field, reach }: { field: FieldView; reach: ReachView }) {
     ],
     [msg("Notices waiting"), field.ops.notices.filter((n) => n.status === "draft").length, false],
   ];
+  // No record of any kind yet and the setup not done: the checklist says what to do first.
+  const fresh =
+    setup.left > 0 &&
+    field.incidents.length === 0 &&
+    field.ops.workOrders.length === 0 &&
+    field.ops.notices.length === 0 &&
+    field.sites.length === 0 &&
+    field.maintenance.length === 0 &&
+    field.ops.stock.length === 0;
   return (
     <>
-      <div className="ops-counters">
-        {counters.map(([label, value, alarming]) => (
-          <div key={label} className={`ops-counter${alarming && value > 0 ? " ops-counter-alarm" : ""}`}>
-            <span className="ops-counter-value">{value}</span>
-            <span className="ops-counter-label">{t(label)}</span>
-          </div>
-        ))}
-      </div>
+      {fresh ? (
+        <FieldSetup />
+      ) : counters.every(([, value]) => value === 0) ? (
+        <p className="ops-all-clear">
+          {t("All clear: nothing open, no device offline, nothing in maintenance.")}
+        </p>
+      ) : (
+        <div className="ops-counters">
+          {counters.map(([label, value, alarming]) => (
+            <div key={label} className={`ops-counter${alarming && value > 0 ? " ops-counter-alarm" : ""}`}>
+              <span className="ops-counter-value">{value}</span>
+              <span className="ops-counter-label">{t(label)}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {reach.quietNow && (
         <p className="field-hint">
           {t("Quiet hours: only critical incidents reach your phone now")}

@@ -1,13 +1,17 @@
 /**
  * Every switch the field runs on, in one place (Field records › Settings): what is on at a glance with a
  * button to turn it on, then the health checks, the infrastructure checks, and the reports, quiet hours and
- * escalation. Everything here starts off (ADR 0022), so the checklist is how a fresh setup gets going. The
- * engineer's repository is the engineer bot's own (Bots › its Repository tab), and the bots themselves are
- * on the Bots page.
+ * escalation. The checks' thresholds sit folded under "Advanced", each with its default. Everything here
+ * starts off (ADR 0022), so the checklist is how a fresh setup gets going: while the field has no records yet,
+ * the Field overview and Field records show it in place of their empty tiles and tabs, with the first step
+ * left as the one primary button. The engineer's repository is the engineer bot's own (Bots › its Repository
+ * tab), and the bots themselves are on the Bots page.
  */
 
 import {
   BotRole,
+  DEFAULT_FIELD_SETTINGS,
+  DEFAULT_INFRA_SETTINGS,
   type FieldSettings,
   type GatewayNotify,
   type InfraSettings,
@@ -35,8 +39,8 @@ interface SetupStep {
   action?: { label: string; run: () => void };
 }
 
-/** What is on, what is off, and one button for each step that is not done yet. */
-function FieldSetup() {
+/** The setup steps, what each is set to now, and the action that turns each on. */
+export function useFieldSetup() {
   const { request, workspace } = useStore();
   const { go } = useNav();
   const { field } = useField();
@@ -52,7 +56,7 @@ function FieldSetup() {
           ? request({ type: "infra_settings_set", settings: change.infra })
           : request({ type: "reach_settings_set", settings: change.reach ?? {} }),
   );
-  if (!workspace) return null;
+  if (!workspace) return { steps: [] as SetupStep[], left: 0, turnOn };
   const bots = workspace.bots;
   const team = bots.filter((b) => TEAM_ROLES.includes(b.role));
   const on = team.filter((b) => b.enabled).length;
@@ -131,7 +135,14 @@ function FieldSetup() {
       action: { label: t("Open Telegram & WhatsApp"), run: () => go({ page: "gateways" }) },
     },
   ];
-  const left = steps.filter((s) => !s.done).length;
+  return { steps, left: steps.filter((s) => !s.done).length, turnOn };
+}
+
+/** What is on, what is off, and one button for each step that is not done yet; the first of them is primary. */
+export function FieldSetup() {
+  const { steps, left, turnOn } = useFieldSetup();
+  if (steps.length === 0) return null;
+  const next = steps.find((step) => !step.done && step.action);
   return (
     <section className="panel field-setup">
       <h2 className="panel-title">{t("Setup")}</h2>
@@ -154,7 +165,7 @@ function FieldSetup() {
             {!step.done && step.action && (
               <button
                 type="button"
-                className="button button-secondary button-small"
+                className={`button button-small ${step === next ? "button-primary" : "button-secondary"}`}
                 disabled={turnOn.busy}
                 onClick={step.action.run}
               >
@@ -238,22 +249,30 @@ function HealthSettings() {
           {t(label)}
         </label>
       ))}
-      {NUMBER_SETTINGS.map(([key, label, min, max]) => (
-        <label key={key} className="field">
-          <span className="field-label">{t(label)}</span>
-          <input
-            type="number"
-            min={min}
-            max={max}
-            value={draft[key] ?? String(settings[key])}
-            onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-            onBlur={() => {
-              const value = Number.parseInt(draft[key] ?? "", 10);
-              if (Number.isFinite(value) && value !== settings[key]) void save.trigger({ [key]: value });
-            }}
-          />
-        </label>
-      ))}
+      <details className="field-advanced bots-form-wide">
+        <summary>{t("Advanced")}</summary>
+        <div className="bots-form">
+          {NUMBER_SETTINGS.map(([key, label, min, max]) => (
+            <label key={key} className="field">
+              <span className="field-label">{t(label)}</span>
+              <input
+                type="number"
+                min={min}
+                max={max}
+                value={draft[key] ?? String(settings[key])}
+                onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
+                onBlur={() => {
+                  const value = Number.parseInt(draft[key] ?? "", 10);
+                  if (Number.isFinite(value) && value !== settings[key]) void save.trigger({ [key]: value });
+                }}
+              />
+              <span className="field-hint">
+                {t("Default: {value}", { value: String(DEFAULT_FIELD_SETTINGS[key]) })}
+              </span>
+            </label>
+          ))}
+        </div>
+      </details>
       <div className="row-actions bots-form-wide">
         <button
           type="button"
@@ -321,53 +340,66 @@ function InfraSettingsPanel() {
           />
           {t("Run the infrastructure checks")}
         </label>
-        {INFRA_NUMBERS.map(([key, label, min, max]) => (
-          <label key={key} className="field">
-            <span className="field-label">{t(label)}</span>
-            <input
-              type="number"
-              min={min}
-              max={max}
-              value={draft[key] ?? String(settings[key])}
-              onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-              onBlur={() => {
-                const value = Number(draft[key] ?? "");
-                if (draft[key] !== undefined && Number.isFinite(value)) commit(key, value);
-              }}
-            />
-          </label>
-        ))}
-        {INFRA_TEXTS.map(([key, label, placeholder]) => (
-          <label key={key} className="field">
-            <span className="field-label">{t(label)}</span>
-            <input
-              value={draft[key] ?? String(settings[key])}
-              placeholder={placeholder}
-              onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-              onBlur={() => {
-                if (draft[key] !== undefined) commit(key, draft[key].trim());
-              }}
-            />
-          </label>
-        ))}
-        <label className="field bots-form-wide">
-          <span className="field-label">{t("More TLS certificates to watch (host:port, one per line)")}</span>
-          <textarea
-            rows={2}
-            value={draft.certHosts ?? settings.certHosts.join("\n")}
-            onChange={(event) => setDraft({ ...draft, certHosts: event.target.value })}
-            onBlur={() => {
-              if (draft.certHosts !== undefined)
-                commit(
-                  "certHosts",
-                  draft.certHosts
-                    .split("\n")
-                    .map((line) => line.trim())
-                    .filter(Boolean),
-                );
-            }}
-          />
-        </label>
+        <details className="field-advanced bots-form-wide">
+          <summary>{t("Advanced")}</summary>
+          <div className="bots-form">
+            {INFRA_NUMBERS.map(([key, label, min, max]) => (
+              <label key={key} className="field">
+                <span className="field-label">{t(label)}</span>
+                <input
+                  type="number"
+                  min={min}
+                  max={max}
+                  value={draft[key] ?? String(settings[key])}
+                  onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
+                  onBlur={() => {
+                    const value = Number(draft[key] ?? "");
+                    if (draft[key] !== undefined && Number.isFinite(value)) commit(key, value);
+                  }}
+                />
+                <span className="field-hint">
+                  {t("Default: {value}", { value: String(DEFAULT_INFRA_SETTINGS[key]) })}
+                </span>
+              </label>
+            ))}
+            {INFRA_TEXTS.map(([key, label, placeholder]) => (
+              <label key={key} className="field">
+                <span className="field-label">{t(label)}</span>
+                <input
+                  value={draft[key] ?? String(settings[key])}
+                  placeholder={placeholder}
+                  onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
+                  onBlur={() => {
+                    if (draft[key] !== undefined) commit(key, draft[key].trim());
+                  }}
+                />
+                <span className="field-hint">
+                  {t("Default: {value}", { value: String(DEFAULT_INFRA_SETTINGS[key]) })}
+                </span>
+              </label>
+            ))}
+            <label className="field bots-form-wide">
+              <span className="field-label">
+                {t("More TLS certificates to watch (host:port, one per line)")}
+              </span>
+              <textarea
+                rows={2}
+                value={draft.certHosts ?? settings.certHosts.join("\n")}
+                onChange={(event) => setDraft({ ...draft, certHosts: event.target.value })}
+                onBlur={() => {
+                  if (draft.certHosts !== undefined)
+                    commit(
+                      "certHosts",
+                      draft.certHosts
+                        .split("\n")
+                        .map((line) => line.trim())
+                        .filter(Boolean),
+                    );
+                }}
+              />
+            </label>
+          </div>
+        </details>
         <div className="row-actions bots-form-wide">
           <button
             type="button"

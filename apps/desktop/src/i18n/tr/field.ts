@@ -402,6 +402,16 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Teammates that hold a job and work in your place: hand them cards, write to them from your phone as @handle, and follow what they do here.":
     "Bir işi üstlenip sizin yerinize çalışan ekip arkadaşları: onlara görev verin, telefonunuzdan @kullanıcıadı ile yazın ve burada ne yaptıklarını izleyin.",
   "{n} work on their own": "{n} tanesi kendi başına çalışıyor",
+  "Work order": "İş emri",
+  "Customer notice": "Müşteri bildirimi",
+  "Nothing open: no incidents, work orders or customer notices.":
+    "Açık bir şey yok: arıza, iş emri ya da müşteri bildirimi yok.",
+  "Or start with a record:": "Ya da bir kayıtla başlayın:",
+  "Show the records": "Kayıtları göster",
+  Advanced: "Gelişmiş",
+  "Default: {value}": "Varsayılan: {value}",
+  "All clear: nothing open, no device offline, nothing in maintenance.":
+    "Her şey yolunda: açık bir şey yok, çevrimdışı cihaz yok, bakımda bir şey yok.",
   "{n} busy now": "{n} tanesi şu an meşgul",
   "{n} off": "{n} kapalı",
   "Or make one of your own": "Ya da kendiniz bir tane yapın",
@@ -430,9 +440,6 @@ export const FIELD: Readonly<Record<string, string>> = {
     "Her şey kapalı başlar. {total} adımdan {count} tanesi hâlâ kapalı.",
   // Field records' groups.
   Sites: "Noktalar",
-  "Sites ({count} low on stock)": "Noktalar (stokta {count} eksik)",
-  "Open ({count})": "Açık ({count})",
-  Sections: "Bölümler",
   "A device's site and what it drives are set on the Devices page, under the device's Overview.":
     "Bir cihazın noktası ve neyi sürdüğü Cihazlar sayfasında, cihazın Genel bakış sekmesinde ayarlanır.",
   "Roll out a release": "Bir sürümü dağıt",

@@ -11216,7 +11216,7 @@ select option {
   align-self: flex-start;
 }
 
-/* The sections of one group (Incidents: open, work orders, notices; Sites: sites, maintenance, stock). */
+/* The kind filter over the field's records: all, incidents, work orders, customer notices. */
 .field-sections {
   align-self: flex-start;
   background: transparent;
@@ -11278,6 +11278,59 @@ select option {
 
 .incident-item {
   grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* In the records list a work order and a notice get a square, an incident its severity's dot. */
+.incident-dot[data-kind="work_order"],
+.incident-dot[data-kind="notice"] {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--signal) 30%, transparent);
+}
+
+.field-records-bar {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* In a narrow pane the tabs and the filter wrap whole labels onto a second line instead of breaking them. */
+.field-records-bar .field-sections,
+.field-page .agent-tabs {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.field-records-bar .field-sections .segment,
+.field-page .agent-tabs .segment {
+  white-space: nowrap;
+}
+
+.field-records-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.field-fresh-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* Thresholds folded under "Advanced", each with its default. */
+.field-advanced > summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.field-advanced > summary:hover {
+  color: var(--text);
+}
+
+.field-advanced[open] > summary {
+  margin-bottom: 10px;
 }
 
 .incident-evidence {
@@ -11387,6 +11440,7 @@ select option {
   list-style: none;
 }
 
+.field-order,
 .field-orders > li {
   display: flex;
   flex-direction: column;
@@ -11559,6 +11613,11 @@ select option {
 }
 
 /* The operations board (ADR 0022, phase 7). */
+
+.ops-all-clear {
+  margin: 0;
+  color: var(--muted);
+}
 
 .ops-counters {
   display: grid;
