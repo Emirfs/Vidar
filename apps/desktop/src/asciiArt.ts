@@ -1,8 +1,8 @@
 /**
  * The pieces Vidar's character pictures share (the start screen's mark and field, the composer's fog): a
  * character ramp, hash noise, drifting fog, and a hook that keeps a canvas the size of its parent and paints
- * it on a frame budget. Pictures are decoration: they stop while the window is hidden and paint once, still,
- * when the user asks for reduced motion.
+ * it on a frame budget. Pictures are decoration: they stop while the window is hidden or the canvas is off
+ * screen, and paint once, still, when the user asks for reduced motion.
  */
 import { type RefObject, useEffect, useRef, useState } from "react";
 
@@ -83,9 +83,19 @@ export interface AsciiOptions {
   /** After the grid changed size, before it is painted (measure what depends on it). */
   layout?: (cols: number, rows: number) => void;
   paint: (frame: AsciiFrame) => void;
-  /** True while something moves fast (typing, a sweep): paints at the display's rate meanwhile. */
+  /** True while something moves fast and briefly (typing, a sweep): paints at the display's rate meanwhile. */
   lively?: () => boolean;
+  /** True while something moves for a long time (an agent working): paints `BUSY_FPS` a second meanwhile. */
+  busy?: () => boolean;
 }
+
+/**
+ * Paints a second while `busy`. An agent's turn lasts minutes, so painting it at the display's rate (100+ a
+ * second) kept a weak GPU near full load for the whole turn; this is smooth enough for a slow light.
+ */
+export const BUSY_FPS = 14;
+/** How often the canvas's colours are read again (a theme change shows within this). */
+const COLOURS_EVERY_MS = 1000;
 
 /** Keeps `ref`'s canvas the size of its parent and paints it with `options` (the latest ones each frame). */
 export function useAsciiCanvas(ref: RefObject<HTMLCanvasElement | null>, options: AsciiOptions): void {
@@ -103,6 +113,9 @@ export function useAsciiCanvas(ref: RefObject<HTMLCanvasElement | null>, options
     let frame = 0;
     let lastPaint = 0;
     let raf = 0;
+    /** Whether any of the canvas is on screen: an off-screen picture (a pane behind, a page scrolled past) waits. */
+    let visible = true;
+    let colours = { ink: "", spark: "", at: Number.NEGATIVE_INFINITY };
     const start = performance.now();
 
     const layout = () => {
@@ -126,7 +139,14 @@ export function useAsciiCanvas(ref: RefObject<HTMLCanvasElement | null>, options
 
     const paint = (now: number) => {
       const o = latest.current;
-      const style = getComputedStyle(canvas);
+      if (now - colours.at > COLOURS_EVERY_MS) {
+        const style = getComputedStyle(canvas);
+        colours = {
+          ink: style.color,
+          spark: style.getPropertyValue("--signal").trim() || style.color,
+          at: now,
+        };
+      }
       ctx.clearRect(0, 0, cols * o.cellW, rows * o.cellH);
       ctx.font = `${o.cellH - 1}px ${FONT}`;
       ctx.textBaseline = "top";
@@ -136,8 +156,8 @@ export function useAsciiCanvas(ref: RefObject<HTMLCanvasElement | null>, options
         rows,
         cellW: o.cellW,
         cellH: o.cellH,
-        ink: style.color,
-        spark: style.getPropertyValue("--signal").trim() || style.color,
+        ink: colours.ink,
+        spark: colours.spark,
         still,
         t: (now - start) / 1000,
         frame,
@@ -146,11 +166,12 @@ export function useAsciiCanvas(ref: RefObject<HTMLCanvasElement | null>, options
     };
 
     const loop = (now: number) => {
-      raf = requestAnimationFrame(loop);
-      if (document.hidden) return;
+      raf = visible ? requestAnimationFrame(loop) : 0;
+      if (document.hidden || !visible) return;
       const o = latest.current;
       const fast = now - start < (o.burstMs ?? 0) || o.lively?.() === true;
-      if (!fast && now - lastPaint < 1000 / o.fps) return;
+      const fps = o.busy?.() === true ? Math.max(o.fps, BUSY_FPS) : o.fps;
+      if (!fast && now - lastPaint < 1000 / fps) return;
       lastPaint = now;
       frame++;
       paint(now);
@@ -164,9 +185,15 @@ export function useAsciiCanvas(ref: RefObject<HTMLCanvasElement | null>, options
       paint(performance.now());
     });
     resize.observe(parent);
+    const seen = new IntersectionObserver((entries) => {
+      visible = entries.some((entry) => entry.isIntersecting);
+      if (visible && !still && !raf) raf = requestAnimationFrame(loop);
+    });
+    seen.observe(canvas);
     return () => {
       cancelAnimationFrame(raf);
       resize.disconnect();
+      seen.disconnect();
     };
   }, [ref]);
 }

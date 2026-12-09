@@ -46,14 +46,19 @@ to the bottom and the right edge, never under what you type. It answers three th
 - **Sending**: a band of decoding symbols sweeps once across the box, left to right.
 - **Working**: while the agent's turn runs, a soft light walks back and forth along the bottom.
 
-It paints eight frames a second at rest and at the display's rate only while a ring, a sweep or work is
-moving. Focus makes it a little clearer.
+It paints eight frames a second at rest, at the display's rate only while a ring or a sweep runs (about a
+second each), and fourteen a second (`BUSY_FPS`) while work goes on: a turn lasts minutes, and painting it
+at the display's rate kept a weak graphics card near full load for all of it. Focus makes it a little
+clearer.
 
 ## The shared part
 
 `useAsciiCanvas` (`asciiArt.ts`) keeps a canvas the size of its parent (watching it with a
 `ResizeObserver`), sharp on high-density screens, and paints on a frame budget: fast while something
-settles or moves, slow at rest, not at all while the window is hidden. With reduced motion it paints once.
+settles or moves briefly (`lively`), a little faster than rest while something works for long (`busy`),
+slow at rest, and not at all while the window is hidden or the canvas is off screen (an
+`IntersectionObserver` watches it, so a chat in a pane behind or a page scrolled past costs nothing). It
+reads the canvas's colours once a second rather than every frame. With reduced motion it paints once.
 
 ## The same weather elsewhere
 
