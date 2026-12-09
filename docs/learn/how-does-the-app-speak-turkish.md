@@ -26,6 +26,15 @@ the whole shell under a new key, so every text is read again at once. The last l
 the browser, so the first paint after a restart is already in it; before any choice it follows the
 system's language. Dates and numbers use `locale()` (`tr-TR` or `en-GB`).
 
+**One English text, one meaning.** The English is the key, so two meanings need two English texts. "Board"
+is the task board ("Görev panosu"); the ESP or PCB board is "The board" ("Kart"). "Wire" is the PCB pane's
+verb ("Bağla"); the device pane's stream is "The wire" ("Hat").
+
+**Searching in either language.** `english(shown)` in `i18n.tsx` turns a text `t` showed back into its
+English: the catalog read backwards, plus a small memory of the texts `t` filled in (whose values go back
+too, so "Harcama sayfasını aç" gives "Open Spend"). The Ctrl+K palette matches a command by either, so
+"spend" finds the Spend page with the app in Turkish.
+
 **What stays English.** What the service or a model writes (messages, chat titles, error texts from the
 service), product names, and SolidCraft's own editor inside the CAD pane, which has its own language
 setting.
