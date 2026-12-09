@@ -15964,22 +15964,35 @@ button.connection-row:hover {
   color: var(--pill-warning-ink);
 }
 
-.dp-status h3 {
-  margin: var(--space-3) 0 var(--space-1);
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.dp-status > h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--fs-section);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* A heading inside a section (the STM32's under Board): a step under the section's, still above the text. */
+.dp-status .esp-subtitle {
+  color: var(--text);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
+.dp-status > h3:first-child {
+  margin-top: var(--space-1);
+}
+
+.dp-status .dp-tiles {
+  margin-bottom: var(--space-3);
 }
 
 .dp-said {
   display: grid;
   gap: var(--space-1);
   padding: var(--space-2) var(--space-3);
-  border-left: 2px solid color-mix(in srgb, var(--signal) 45%, transparent);
+  border: 1px solid var(--border);
   background: var(--ground);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  border-radius: var(--radius-control);
 }
 
 .dp-said > .muted {
@@ -16660,7 +16673,29 @@ button.connection-row:hover {
 }
 
 .dp-chips .dp-chip {
-  font-size: calc(11px * var(--text-scale));
+  font-size: var(--fs-small);
+}
+
+/* The numbers after the chips: plain values, no pill, so they read as readings and not as states. */
+.dp-reading {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dp-reading + .dp-reading::before {
+  content: "·";
+  margin-right: 4px;
+}
+
+.dp-chips > :not(.dp-reading) + .dp-reading {
+  margin-left: 4px;
+}
+
+.dp-reading[data-weak] {
+  color: var(--pill-warning-ink);
 }
 
 .dp-actions {
@@ -16881,17 +16916,14 @@ button.connection-row:hover {
   color: var(--id);
 }
 
-/* The numbers: one row of tiles. Narrower panes keep the first ones and drop the rest, in order of weight. */
+/* The faults and the wire's newest line, between the agent's line and the tabs. */
 .dp-top {
   gap: 6px;
 }
 
+/* The numbers in the Status tab: as many tiles a row as fit. */
 .dp-tiles {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr));
-  grid-template-rows: auto;
-  grid-auto-rows: 0;
-  row-gap: 0;
-  overflow: hidden;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 118px), 1fr));
 }
 
 .dp-tile {
@@ -16904,39 +16936,6 @@ button.connection-row:hover {
 
 .dp .spark circle {
   fill: var(--id);
-}
-
-/* A glance: each number is a label and its value on one line, the sparkline a short stroke beside it. */
-.dp[data-tier="glance"] .dp-tiles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  max-height: 20px;
-  padding: 0 2px;
-}
-
-.dp[data-tier="glance"] .dp-tile {
-  display: inline-flex;
-  flex: none;
-  align-items: baseline;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.dp[data-tier="glance"] .dp-tile-value {
-  font-size: var(--fs-small);
-}
-
-.dp[data-tier="glance"] .dp-tile-note {
-  display: none;
-}
-
-.dp[data-tier="glance"] .dp-tile .spark {
-  width: 36px;
-  height: 12px;
-  align-self: center;
 }
 
 /* Faults: the hint shows only in a roomy pane (it is the row's tooltip elsewhere). */
@@ -17182,10 +17181,6 @@ button.connection-row:hover {
   margin-top: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
-}
-
-.dp[data-tier="glance"] .dp-tiles {
-  padding: 0;
 }
 
 /* The agent's line starts where the chips start: the text of "what it does" lines up under the state. */
