@@ -10735,6 +10735,94 @@ select option {
   min-width: min(100%, 240px);
 }
 
+.bots-page .bots-add {
+  margin-bottom: 12px;
+}
+
+.bots-add-teams {
+  flex: 1 1 100%;
+}
+
+/* The bots counted on one line under the title; what needs the user stands out. */
+.bots-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.bots-summary [data-alert] {
+  color: var(--negative);
+  font-weight: 600;
+}
+
+/* Bots that are off fold into one short list at the end of the board, one line each. */
+.bot-off {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+}
+
+.bot-off > summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bot-off > summary:hover {
+  color: var(--text);
+}
+
+.bot-off-list {
+  display: flex;
+  flex-direction: column;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bot-off-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.bot-off-row:last-child {
+  border-bottom: 0;
+}
+
+.bot-off-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.bot-off-line .bot-work-name {
+  flex: 1 1 160px;
+}
+
+/* A bot's Setup tab: its job form, then its cards, lessons and recipes as sections. */
+.bot-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.bot-setup-section + .bot-setup-section {
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.bot-setup-heading {
+  margin: 0 0 8px;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+
 /* Bots at work (ADR 0037): every bot on one board. */
 .bots-view {
   align-self: flex-start;
@@ -10753,20 +10841,6 @@ select option {
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-}
-
-.bots-at-work-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--fs-small);
-}
-
-.bots-at-work-summary [data-alert] {
-  color: var(--negative);
-  font-weight: 600;
 }
 
 .bots-at-work-empty {
@@ -10933,9 +11007,18 @@ select option {
   gap: 6px;
 }
 
+.bot-work-send {
+  flex-wrap: wrap;
+}
+
 .bot-work-send input {
-  flex: 1;
+  flex: 1 1 160px;
   min-width: 0;
+}
+
+.bot-work-send-error {
+  flex: 1 1 100%;
+  margin: 0;
 }
 
 .agent-state[data-state="queued"] .agent-state-dot {
@@ -11162,7 +11245,7 @@ select option {
   align-self: flex-start;
 }
 
-/* The sections of one group (Incidents: open, work orders, notices; Sites: sites, maintenance, stock). */
+/* The kind filter over the field's records: all, incidents, work orders, customer notices. */
 .field-sections {
   align-self: flex-start;
   background: transparent;
@@ -11224,6 +11307,59 @@ select option {
 
 .incident-item {
   grid-template-columns: auto minmax(0, 1fr);
+}
+
+/* In the records list a work order and a notice get a square, an incident its severity's dot. */
+.incident-dot[data-kind="work_order"],
+.incident-dot[data-kind="notice"] {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--signal) 30%, transparent);
+}
+
+.field-records-bar {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* In a narrow pane the tabs and the filter wrap whole labels onto a second line instead of breaking them. */
+.field-records-bar .field-sections,
+.field-page .agent-tabs {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.field-records-bar .field-sections .segment,
+.field-page .agent-tabs .segment {
+  white-space: nowrap;
+}
+
+.field-records-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.field-fresh-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* Thresholds folded under "Advanced", each with its default. */
+.field-advanced > summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.field-advanced > summary:hover {
+  color: var(--text);
+}
+
+.field-advanced[open] > summary {
+  margin-bottom: 10px;
 }
 
 .incident-evidence {
@@ -11333,6 +11469,7 @@ select option {
   list-style: none;
 }
 
+.field-order,
 .field-orders > li {
   display: flex;
   flex-direction: column;
@@ -11505,6 +11642,11 @@ select option {
 }
 
 /* The operations board (ADR 0022, phase 7). */
+
+.ops-all-clear {
+  margin: 0;
+  color: var(--muted);
+}
 
 .ops-counters {
   display: grid;
@@ -11778,11 +11920,49 @@ select option {
 
 .designs-new {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .designs-new input {
-  flex: 1;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+/* The heading with "New" on its right; the button drops under the text in a narrow pane. */
+.designs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.designs-head > div {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.designs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.designs-filters .designs-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.designs-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.designs-confirm {
+  flex: none;
 }
 
 .designs-list {

@@ -16,7 +16,8 @@ type in that chat. The service writes to it when something needs the bot (`Agent
 - Its periodic check comes up, or the next step of its goal is due.
 
 Each wake starts with what woke it ("[Card handed over] …"). It shows as the head of an entry in the bot's
-Decision log. Wakes that arrive while the bot works wait and reach it together when its turn ends. Its
+decision log (the History tab on its page; Live shows what it does now, Setup holds its job, its cards, what
+you taught it and its recipes). Wakes that arrive while the bot works wait and reach it together when its turn ends. Its
 turns run without approvals, like a person doing their job. The job description is what keeps it inside
 its lane.
 

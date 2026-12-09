@@ -37,6 +37,6 @@ DNS is down at that moment, the outage's evidence says so. Then `@tech` does not
 
 ## Turning it on
 
-Like the health checks, these checks start off. Field records › Settings has the switch, the limits and the
-latest reading. "Check now" reads everything at once, even while the checks are off, and raises nothing
+Like the health checks, these checks start off. Field records › Settings has the switch, the limits (under
+"Advanced", with their defaults) and the latest reading. "Check now" reads everything at once, even while the checks are off, and raises nothing
 then.

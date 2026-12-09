@@ -1,8 +1,10 @@
 /**
  * Field records (ADR 0022): what is wrong and who acts on it (incidents being followed, work orders for a
- * technician, customer notices waiting for approval), where the devices are (sites with their devices, each
- * device's identity card, maintenance windows, stock), and the field's settings (`FieldSettings.tsx`). The
- * bots work on the same records through their field tools; the owner sees and steers them here.
+ * technician, customer notices waiting for approval) as one list with a kind filter, where the devices are
+ * (sites with their devices, each device's identity card), maintenance windows, stock, and the field's
+ * settings (`FieldSettings.tsx`), each one tab. While the field has no records and its setup is not done,
+ * the page shows the setup checklist instead of empty tabs. The bots work on the same records through their
+ * field tools; the owner sees and steers them here.
  */
 
 import type {
@@ -19,7 +21,7 @@ import type {
 } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { requestOpenDevice } from "./DevicesPage.tsx";
-import { FieldSettingsTab } from "./FieldSettings.tsx";
+import { FieldSettingsTab, FieldSetup, useFieldSetup } from "./FieldSettings.tsx";
 import { useField } from "./fieldData.ts";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -27,18 +29,17 @@ import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
-/** The page's groups: what is wrong, where the devices are, and the settings. */
-type FieldTab = "incidents" | "sites" | "settings";
-/** The sections of a group: what is wrong and who acts on it, and where the devices are. */
-type FieldSection = "incidents" | "work_orders" | "notices" | "sites" | "maintenance" | "stock";
-const SECTION_TAB: Record<FieldSection, FieldTab> = {
-  incidents: "incidents",
-  work_orders: "incidents",
-  notices: "incidents",
-  sites: "sites",
-  maintenance: "sites",
-  stock: "sites",
-};
+/** The page's tabs: what is wrong and who acts on it, where the devices are, maintenance, stock, settings. */
+type FieldTab = "incidents" | "sites" | "maintenance" | "stock" | "settings";
+/** The kinds of record in the list of what is wrong. */
+type RecordKind = "incident" | "work_order" | "notice";
+type RecordFilter = "all" | RecordKind;
+/** One line of that list: an incident, a work order or a customer notice, newest change first. */
+interface FieldRecord {
+  kind: RecordKind;
+  id: string;
+  at: string;
+}
 
 export const SEVERITY_LABEL: Record<IncidentSeverity, string> = {
   info: msg("Info"),
@@ -290,69 +291,241 @@ function OpenIncident({ onOpened }: { onOpened: (id: string) => void }) {
   );
 }
 
-function Incidents({ selected }: { selected: string | undefined }) {
-  const { field, bots, where } = useField();
+/**
+ * Incidents, work orders and customer notices as one list, newest change first, with a filter by kind; the
+ * chosen record shows beside it. An incident is chosen through the address (a link or the inbox opens it).
+ */
+function Records({
+  selected,
+  kind: opening,
+  adding: startAdding = false,
+}: {
+  selected: string | undefined;
+  kind?: RecordKind | undefined;
+  adding?: boolean;
+}) {
+  const { workspace } = useStore();
+  const { field, bots, devices, where } = useField();
   const { go } = useNav();
   const now = useNow(60_000);
-  const [adding, setAdding] = useState(false);
+  const owner = workspace?.team.me.role === "owner";
+  const users = workspace?.team.users ?? [];
+  const [filter, setFilter] = useState<RecordFilter>(opening ?? "all");
+  useEffect(() => {
+    if (opening) setFilter(opening);
+  }, [opening]);
+  const [form, setForm] = useState<"incident" | "work_order" | undefined>(
+    startAdding ? "incident" : undefined,
+  );
+  const [editing, setEditing] = useState<string>();
   const [showResolved, setShowResolved] = useState(false);
-  const list = field.incidents.filter((i) => showResolved || i.status !== "resolved");
-  const chosen = field.incidents.find((i) => i.id === selected) ?? list[0];
+  const [picked, setPicked] = useState<{ kind: RecordKind; id: string }>();
+  useEffect(() => {
+    if (selected) setPicked({ kind: "incident", id: selected });
+  }, [selected]);
+  const shows = (kind: RecordKind) => filter === "all" || filter === kind;
+  const records: FieldRecord[] = [
+    ...(shows("incident")
+      ? field.incidents
+          .filter((i) => showResolved || i.status !== "resolved")
+          .map((i) => ({ kind: "incident" as const, id: i.id, at: i.updatedAt }))
+      : []),
+    ...(shows("work_order")
+      ? field.ops.workOrders.map((o) => ({ kind: "work_order" as const, id: o.id, at: o.updatedAt }))
+      : []),
+    ...(shows("notice")
+      ? field.ops.notices.map((n) => ({ kind: "notice" as const, id: n.id, at: n.decidedAt ?? n.createdAt }))
+      : []),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const chosen =
+    records.find((r) => r.kind === picked?.kind && r.id === picked.id) ??
+    records.find((r) => r.kind === "incident" && r.id === selected) ??
+    records[0];
+  const open = field.incidents.filter((i) => i.status !== "resolved").length;
+  const liveOrders = field.ops.workOrders.filter(
+    (o) => o.status === "open" || o.status === "scheduled",
+  ).length;
+  const drafts = field.ops.notices.filter((n) => n.status === "draft").length;
+  const filters: [RecordFilter, string][] = [
+    ["all", t("All")],
+    ["incident", open > 0 ? t("Incidents ({count})", { count: open }) : t("Incidents")],
+    ["work_order", liveOrders > 0 ? t("Work orders ({count})", { count: liveOrders }) : t("Work orders")],
+    ["notice", drafts > 0 ? t("Customer notices ({count})", { count: drafts }) : t("Customer notices")],
+  ];
+  const choose = (record: FieldRecord) => {
+    setPicked({ kind: record.kind, id: record.id });
+    setEditing(undefined);
+    if (record.kind === "incident") go({ page: "field", incidentId: record.id });
+  };
+  const line = (record: FieldRecord): { title: string; meta: string; dot?: string } => {
+    if (record.kind === "incident") {
+      const incident = field.incidents.find((i) => i.id === record.id) as Incident;
+      return {
+        title: incident.title,
+        dot: incident.severity,
+        meta: [
+          where(incident),
+          t(STATUS_LABEL[incident.status]),
+          incident.botId ? `@${bots.find((b) => b.id === incident.botId)?.handle ?? t("bot")}` : "",
+          timeAgo(incident.updatedAt, now),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    }
+    if (record.kind === "work_order") {
+      const order = field.ops.workOrders.find((o) => o.id === record.id) as WorkOrder;
+      const technician = users.find((u) => u.id === order.technicianId);
+      return {
+        title: order.title,
+        meta: [
+          t("Work order"),
+          t(ORDER_STATUS_LABEL[order.status]),
+          field.sites.find((s) => s.id === order.siteId)?.name,
+          devices.find((d) => d.id === order.deviceId)?.label,
+          technician ? t("for {name}", { name: technician.name }) : undefined,
+          timeAgo(order.updatedAt, now),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    }
+    const notice = field.ops.notices.find((n) => n.id === record.id) as CustomerNotice;
+    return {
+      title: t("{channel} to {to}", {
+        channel: notice.channel === "whatsapp" ? "WhatsApp" : t("E-mail"),
+        to: notice.to,
+      }),
+      meta: [
+        t("Customer notice"),
+        t(NOTICE_STATUS_LABEL[notice.status]),
+        field.sites.find((s) => s.id === notice.siteId)?.name,
+        timeAgo(notice.decidedAt ?? notice.createdAt, now),
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    };
+  };
+  const chosenOrder =
+    chosen?.kind === "work_order" ? field.ops.workOrders.find((o) => o.id === chosen.id) : undefined;
+  const chosenNotice =
+    chosen?.kind === "notice" ? field.ops.notices.find((n) => n.id === chosen.id) : undefined;
+  const chosenIncident =
+    chosen?.kind === "incident" ? field.incidents.find((i) => i.id === chosen.id) : undefined;
   return (
     <>
-      <div className="row-actions">
-        <button type="button" className="button button-secondary" onClick={() => setAdding((on) => !on)}>
-          {adding ? t("Cancel") : t("Open an incident")}
-        </button>
-        <label className="check">
-          <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
-          {t("Show resolved (last 7 days)")}
-        </label>
+      <div className="row-actions field-records-bar">
+        <div className="segmented field-sections" role="radiogroup" aria-label={t("Show")}>
+          {filters.map(([id, label]) => (
+            <label key={id} className="segment">
+              <input
+                type="radio"
+                name="field-records"
+                checked={filter === id}
+                onChange={() => setFilter(id)}
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        {shows("incident") && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={showResolved}
+              onChange={(e) => setShowResolved(e.target.checked)}
+            />
+            {t("Show resolved (last 7 days)")}
+          </label>
+        )}
+        <span className="field-records-new">
+          <button
+            type="button"
+            className="button button-secondary"
+            aria-expanded={form === "incident"}
+            onClick={() => setForm((now) => (now === "incident" ? undefined : "incident"))}
+          >
+            {form === "incident" ? t("Cancel") : t("Open an incident")}
+          </button>
+          {owner && (
+            <button
+              type="button"
+              className="button button-secondary"
+              aria-expanded={form === "work_order"}
+              onClick={() => setForm((now) => (now === "work_order" ? undefined : "work_order"))}
+            >
+              {t("Write a work order")}
+            </button>
+          )}
+        </span>
       </div>
-      {adding && (
+      {form === "incident" && (
         <OpenIncident
           onOpened={(id) => {
-            setAdding(false);
+            setForm(undefined);
             go({ page: "field", incidentId: id });
           }}
         />
       )}
-      {list.length === 0 ? (
+      {form === "work_order" && <WorkOrderEditor order={undefined} onDone={() => setForm(undefined)} />}
+      {records.length === 0 ? (
         <p className="muted agent-quiet">
-          {t("No open incidents. The bots open them as they find problems; you can open one here too.")}
+          {filter === "incident"
+            ? t("No open incidents. The bots open them as they find problems; you can open one here too.")
+            : filter === "work_order"
+              ? t(
+                  "No work orders. When a problem cannot be fixed from afar, a bot (or you) writes one for a technician on the team.",
+                )
+              : filter === "notice"
+                ? t("No customer notices.")
+                : t("Nothing open: no incidents, work orders or customer notices.")}
         </p>
       ) : (
         <div className="bots-layout">
-          <ul className="bot-list" aria-label={t("Incidents")}>
-            {list.map((incident) => (
-              <li key={incident.id}>
-                <button
-                  type="button"
-                  className="bot-list-item incident-item"
-                  aria-current={incident.id === chosen?.id ? "true" : undefined}
-                  onClick={() => go({ page: "field", incidentId: incident.id })}
-                >
-                  <span className="incident-dot" data-severity={incident.severity} aria-hidden="true" />
-                  <span className="bot-list-text">
-                    <span className="bot-list-name">{incident.title}</span>
-                    <span className="muted bot-list-meta">
-                      {[
-                        where(incident),
-                        t(STATUS_LABEL[incident.status]),
-                        incident.botId
-                          ? `@${bots.find((b) => b.id === incident.botId)?.handle ?? t("bot")}`
-                          : "",
-                        timeAgo(incident.updatedAt, now),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+          <ul className="bot-list" aria-label={t("Field records")}>
+            {records.map((record) => {
+              const { title, meta, dot } = line(record);
+              return (
+                <li key={`${record.kind}:${record.id}`}>
+                  <button
+                    type="button"
+                    className="bot-list-item incident-item"
+                    aria-current={record === chosen ? "true" : undefined}
+                    onClick={() => choose(record)}
+                  >
+                    <span
+                      className="incident-dot"
+                      data-severity={dot}
+                      data-kind={record.kind}
+                      aria-hidden="true"
+                    />
+                    <span className="bot-list-text">
+                      <span className="bot-list-name">{title}</span>
+                      <span className="muted bot-list-meta">{meta}</span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            ))}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
-          {chosen && <IncidentDetail key={chosen.id} incident={chosen} />}
+          {chosenIncident && <IncidentDetail key={chosenIncident.id} incident={chosenIncident} />}
+          {chosenOrder &&
+            (editing === chosenOrder.id ? (
+              <WorkOrderEditor
+                key={chosenOrder.id}
+                order={chosenOrder}
+                onDone={() => setEditing(undefined)}
+              />
+            ) : (
+              <WorkOrderDetail
+                key={chosenOrder.id}
+                order={chosenOrder}
+                onChange={() => setEditing(chosenOrder.id)}
+              />
+            ))}
+          {chosenNotice && (
+            <NoticeCard key={`${chosenNotice.id}:${chosenNotice.status}`} notice={chosenNotice} />
+          )}
         </div>
       )}
     </>
@@ -457,9 +630,9 @@ function SiteDevice({ device, system }: { device: DeviceSummary; system: string 
   );
 }
 
-function Sites() {
+function Sites({ adding = false }: { adding?: boolean }) {
   const { field, devices } = useField();
-  const [editing, setEditing] = useState<string | "new">();
+  const [editing, setEditing] = useState<string | "new" | undefined>(adding ? "new" : undefined);
   const profileOf = (deviceId: string) => field.boxes.find((b) => b.deviceId === deviceId);
   const unplaced = devices.filter((d) => !profileOf(d.id)?.siteId);
   const groups = [
@@ -903,120 +1076,79 @@ function WorkOrderReportForm({ order }: { order: WorkOrder }) {
   );
 }
 
-function WorkOrdersTab() {
+/** One work order beside the list: where, what is wrong, what to do, the report form and its change. */
+function WorkOrderDetail({ order, onChange }: { order: WorkOrder; onChange: () => void }) {
   const { workspace } = useStore();
   const { field, devices } = useField();
   const now = useNow(60_000);
   const owner = workspace?.team.me.role === "owner";
   const users = workspace?.team.users ?? [];
-  const [editing, setEditing] = useState<string | "new">();
-  const [opened, setOpened] = useState<string>();
-  const orders = field.ops.workOrders;
+  const site = field.sites.find((s) => s.id === order.siteId);
+  const box = devices.find((d) => d.id === order.deviceId);
+  const technician = users.find((u) => u.id === order.technicianId);
+  const live = order.status === "open" || order.status === "scheduled";
+  const mine = owner || order.technicianId === workspace?.team.me.userId;
   return (
-    <>
-      {owner && (
-        <div className="row-actions">
-          <button type="button" className="button button-secondary" onClick={() => setEditing("new")}>
-            {t("Write a work order")}
+    <article className={`panel field-order field-order-${order.status}`} aria-label={order.title}>
+      <div className="field-order-head">
+        <h2 className="panel-title">{order.title}</h2>
+        <span className={`pill${order.status === "open" ? " pill-warning" : ""}`}>
+          {t(ORDER_STATUS_LABEL[order.status])}
+        </span>
+      </div>
+      <span className="muted">
+        {[
+          order.kind === "install" ? t("Installation") : t("Visit"),
+          site?.name,
+          box?.label,
+          technician ? t("for {name}", { name: technician.name }) : t("no technician yet"),
+          order.visitAt
+            ? t("planned {time}", { time: new Date(order.visitAt).toLocaleString(locale()) })
+            : undefined,
+          t("written {ago} by {name}", { ago: timeAgo(order.createdAt, now), name: order.by }),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </span>
+      <div className="field-order-body">
+        {site && (
+          <p>
+            <strong>{site.name}</strong>
+            {site.customer ? ` (${site.customer})` : ""}
+            <br />
+            {site.address}
+            {site.contact ? (
+              <>
+                <br />
+                {t("Contact: {contact}", { contact: site.contact })}
+              </>
+            ) : null}
+          </p>
+        )}
+        {order.symptom && (
+          <p>
+            <strong>{t("What is wrong:")}</strong> {order.symptom}
+          </p>
+        )}
+        {order.steps && <MarkdownText text={order.steps} />}
+        {order.parts.length > 0 && (
+          <p>
+            <strong>{t("Take:")}</strong> {order.parts.join(", ")}
+          </p>
+        )}
+        {order.result && (
+          <p>
+            <strong>{t("Report:")}</strong> {order.result}
+          </p>
+        )}
+        {live && mine && <WorkOrderReportForm order={order} />}
+        {live && owner && (
+          <button type="button" className="link-button" onClick={onChange}>
+            {t("Change the work order")}
           </button>
-        </div>
-      )}
-      {editing !== undefined && (
-        <WorkOrderEditor
-          key={editing}
-          order={editing === "new" ? undefined : orders.find((o) => o.id === editing)}
-          onDone={() => setEditing(undefined)}
-        />
-      )}
-      {orders.length === 0 ? (
-        <p className="muted agent-quiet">
-          {t(
-            "No work orders. When a problem cannot be fixed from afar, a bot (or you) writes one for a technician on the team.",
-          )}
-        </p>
-      ) : (
-        <ul className="field-orders">
-          {orders.map((order) => {
-            const site = field.sites.find((s) => s.id === order.siteId);
-            const box = devices.find((d) => d.id === order.deviceId);
-            const technician = users.find((u) => u.id === order.technicianId);
-            const live = order.status === "open" || order.status === "scheduled";
-            const mine = owner || order.technicianId === workspace?.team.me.userId;
-            return (
-              <li key={order.id} className={`panel field-order field-order-${order.status}`}>
-                <div className="field-order-head">
-                  <button
-                    type="button"
-                    className="link-button field-site-name"
-                    aria-expanded={opened === order.id}
-                    onClick={() => setOpened(opened === order.id ? undefined : order.id)}
-                  >
-                    {order.title}
-                  </button>
-                  <span className={`pill${order.status === "open" ? " pill-warning" : ""}`}>
-                    {t(ORDER_STATUS_LABEL[order.status])}
-                  </span>
-                </div>
-                <span className="muted">
-                  {[
-                    order.kind === "install" ? t("Installation") : t("Visit"),
-                    site?.name,
-                    box?.label,
-                    technician ? t("for {name}", { name: technician.name }) : t("no technician yet"),
-                    order.visitAt
-                      ? t("planned {time}", { time: new Date(order.visitAt).toLocaleString(locale()) })
-                      : undefined,
-                    t("written {ago} by {name}", { ago: timeAgo(order.createdAt, now), name: order.by }),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-                {opened === order.id && (
-                  <div className="field-order-body">
-                    {site && (
-                      <p>
-                        <strong>{site.name}</strong>
-                        {site.customer ? ` (${site.customer})` : ""}
-                        <br />
-                        {site.address}
-                        {site.contact ? (
-                          <>
-                            <br />
-                            {t("Contact: {contact}", { contact: site.contact })}
-                          </>
-                        ) : null}
-                      </p>
-                    )}
-                    {order.symptom && (
-                      <p>
-                        <strong>{t("What is wrong:")}</strong> {order.symptom}
-                      </p>
-                    )}
-                    {order.steps && <MarkdownText text={order.steps} />}
-                    {order.parts.length > 0 && (
-                      <p>
-                        <strong>{t("Take:")}</strong> {order.parts.join(", ")}
-                      </p>
-                    )}
-                    {order.result && (
-                      <p>
-                        <strong>{t("Report:")}</strong> {order.result}
-                      </p>
-                    )}
-                    {live && mine && <WorkOrderReportForm order={order} />}
-                    {live && owner && (
-                      <button type="button" className="link-button" onClick={() => setEditing(order.id)}>
-                        {t("Change the work order")}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </>
+        )}
+      </div>
+    </article>
   );
 }
 
@@ -1055,7 +1187,7 @@ function NoticeCard({ notice }: { notice: CustomerNotice }) {
   const site = field.sites.find((s) => s.id === notice.siteId);
   const incident = field.incidents.find((i) => i.id === notice.incidentId);
   return (
-    <li className={`panel field-notice field-notice-${notice.status}`}>
+    <article className={`panel field-order field-notice field-notice-${notice.status}`}>
       <div className="field-order-head">
         <strong>
           {t("{channel} to {to}", {
@@ -1137,30 +1269,12 @@ function NoticeCard({ notice }: { notice: CustomerNotice }) {
         </div>
       )}
       {notice.note && <p className="muted">{t("Note: {note}", { note: notice.note })}</p>}
-    </li>
-  );
-}
-
-function NoticesTab() {
-  const { field } = useField();
-  const notices = field.ops.notices;
-  return (
-    <>
       <p className="field-hint">
         {t(
           "Bots only draft messages to customers. Nothing reaches a customer until you approve it and send it yourself from your own WhatsApp or mail app. From the phone: /notices, /approve <id>, /reject <id>.",
         )}
       </p>
-      {notices.length === 0 ? (
-        <p className="muted agent-quiet">{t("No customer notices.")}</p>
-      ) : (
-        <ul className="field-orders">
-          {notices.map((notice) => (
-            <NoticeCard key={`${notice.id}:${notice.status}`} notice={notice} />
-          ))}
-        </ul>
-      )}
-    </>
+    </article>
   );
 }
 
@@ -1359,6 +1473,13 @@ function StockTab() {
   );
 }
 
+/** Which tab a `tab` in the address opens, and which kind of record it filters to. */
+const OPENING: Record<"work_orders" | "notices" | "stock", { tab: FieldTab; kind?: RecordKind }> = {
+  work_orders: { tab: "incidents", kind: "work_order" },
+  notices: { tab: "incidents", kind: "notice" },
+  stock: { tab: "stock" },
+};
+
 export function FieldPage({
   incidentId,
   tab: opening,
@@ -1368,18 +1489,16 @@ export function FieldPage({
 }) {
   const { workspace } = useStore();
   const { field } = useField();
-  const [section, setSection] = useState<FieldSection>(opening ?? "incidents");
-  const [tab, setTab] = useState<FieldTab>(SECTION_TAB[opening ?? "incidents"]);
+  const setup = useFieldSetup();
+  const [tab, setTab] = useState<FieldTab>(opening ? OPENING[opening].tab : "incidents");
+  /** Set once the user leaves the setup checklist for the records, and what to open there first. */
+  const [browsing, setBrowsing] = useState<{ adding?: "incident" | "site" }>();
   // Opening an incident (from the inbox, a link) shows the incidents; a notice, the notices.
   useEffect(() => {
-    if (!incidentId) return;
-    setSection("incidents");
-    setTab("incidents");
+    if (incidentId) setTab("incidents");
   }, [incidentId]);
   useEffect(() => {
-    if (!opening) return;
-    setSection(opening);
-    setTab(SECTION_TAB[opening]);
+    if (opening) setTab(OPENING[opening].tab);
   }, [opening]);
   const liveOrders = field.ops.workOrders.filter(
     (o) => o.status === "open" || o.status === "scheduled",
@@ -1388,37 +1507,31 @@ export function FieldPage({
   const lowStock = field.ops.stock.filter((i) => i.quantity < i.minimum).length;
   const open = field.incidents.filter((i) => i.status !== "resolved").length;
   const waiting = open + liveOrders + drafts;
+  // Nothing recorded yet and the setup not done: the checklist is the page until the user asks for more.
+  const empty =
+    field.incidents.length === 0 &&
+    field.ops.workOrders.length === 0 &&
+    field.ops.notices.length === 0 &&
+    field.sites.length === 0 &&
+    field.maintenance.length === 0 &&
+    field.ops.stock.length === 0;
+  const fresh = workspace !== undefined && empty && setup.left > 0 && !browsing && !incidentId && !opening;
   const tabs: [FieldTab, string][] = [
     ["incidents", waiting > 0 ? t("Incidents ({count})", { count: waiting }) : t("Incidents")],
-    ["sites", lowStock > 0 ? t("Sites ({count} low on stock)", { count: lowStock }) : t("Sites")],
+    ["sites", t("Sites")],
+    [
+      "maintenance",
+      field.maintenance.length > 0
+        ? t("Maintenance ({count})", { count: field.maintenance.length })
+        : t("Maintenance"),
+    ],
+    ["stock", lowStock > 0 ? t("Stock ({count} low)", { count: lowStock }) : t("Stock")],
     ["settings", t("Settings")],
   ];
-  const sections: [FieldSection, string][] =
-    tab === "incidents"
-      ? [
-          ["incidents", open > 0 ? t("Open ({count})", { count: open }) : t("Incidents")],
-          [
-            "work_orders",
-            liveOrders > 0 ? t("Work orders ({count})", { count: liveOrders }) : t("Work orders"),
-          ],
-          [
-            "notices",
-            drafts > 0 ? t("Customer notices ({count})", { count: drafts }) : t("Customer notices"),
-          ],
-        ]
-      : tab === "sites"
-        ? [
-            ["sites", t("Sites and devices")],
-            [
-              "maintenance",
-              field.maintenance.length > 0
-                ? t("Maintenance ({count})", { count: field.maintenance.length })
-                : t("Maintenance"),
-            ],
-            ["stock", lowStock > 0 ? t("Stock ({count} low)", { count: lowStock }) : t("Stock")],
-          ]
-        : [];
-  const shown = sections.some(([id]) => id === section) ? section : sections[0]?.[0];
+  const browse = (next: FieldTab, adding?: "incident" | "site") => {
+    setTab(next);
+    setBrowsing(adding ? { adding } : {});
+  };
   return (
     <div className="canvas-inner bots-page field-page">
       <div className="title-row">
@@ -1435,36 +1548,49 @@ export function FieldPage({
           </p>
         </div>
       </div>
-      <div className="segmented agent-tabs" role="tablist">
-        {tabs.map(([id, label]) => (
-          <label key={id} className="segment">
-            <input type="radio" name="field-tab" checked={tab === id} onChange={() => setTab(id)} />
-            {label}
-          </label>
-        ))}
-      </div>
-      {sections.length > 0 && (
-        <div className="segmented field-sections" role="tablist" aria-label={t("Sections")}>
-          {sections.map(([id, label]) => (
-            <label key={id} className="segment">
-              <input
-                type="radio"
-                name="field-section"
-                checked={shown === id}
-                onChange={() => setSection(id)}
-              />
-              {label}
-            </label>
-          ))}
-        </div>
+      {fresh ? (
+        <>
+          <FieldSetup />
+          <div className="row-actions field-fresh-actions">
+            <span className="muted">{t("Or start with a record:")}</span>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => browse("incidents", "incident")}
+            >
+              {t("Open an incident")}
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => browse("sites", "site")}>
+              {t("Add a site")}
+            </button>
+            <button type="button" className="link-button" onClick={() => browse("incidents")}>
+              {t("Show the records")}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="segmented agent-tabs" role="tablist">
+            {tabs.map(([id, label]) => (
+              <label key={id} className="segment">
+                <input type="radio" name="field-tab" checked={tab === id} onChange={() => setTab(id)} />
+                {label}
+              </label>
+            ))}
+          </div>
+          {tab === "incidents" && (
+            <Records
+              selected={incidentId}
+              kind={opening ? OPENING[opening].kind : undefined}
+              adding={browsing?.adding === "incident"}
+            />
+          )}
+          {tab === "sites" && <Sites adding={browsing?.adding === "site"} />}
+          {tab === "maintenance" && <MaintenanceTab />}
+          {tab === "stock" && <StockTab />}
+          {tab === "settings" && <FieldSettingsTab />}
+        </>
       )}
-      {tab === "incidents" && shown === "incidents" && <Incidents selected={incidentId} />}
-      {tab === "incidents" && shown === "work_orders" && <WorkOrdersTab />}
-      {tab === "incidents" && shown === "notices" && <NoticesTab />}
-      {tab === "sites" && shown === "sites" && <Sites />}
-      {tab === "sites" && shown === "maintenance" && <MaintenanceTab />}
-      {tab === "sites" && shown === "stock" && <StockTab />}
-      {tab === "settings" && <FieldSettingsTab />}
     </div>
   );
 }

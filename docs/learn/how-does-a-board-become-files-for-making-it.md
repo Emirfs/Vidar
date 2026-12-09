@@ -42,7 +42,8 @@ Without KiCad, the button says it is not installed. Everything else works as bef
 ## KiCad's boards coming in
 
 A `.kicad_pcb` (and the `.kicad_sch` beside it, when there is one) comes in as a new circuit board. You
-bring it in with "Bring in as a circuit board" on the Designs page, or the agent's `pcb_files import`.
+bring it in with "Bring in as a circuit board" on the Designs page (New › Bring in a file), or the agent's
+`pcb_files import`.
 `boardFromKicad` reads it with `kicad-to-circuit-json` and writes a board source:
 - each footprint becomes a part with its own pads, placed where KiCad had it;
 - each pin goes on KiCad's net.

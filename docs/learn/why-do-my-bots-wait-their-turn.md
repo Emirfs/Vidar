@@ -59,7 +59,10 @@ It is an estimate from what the bot reported, not a promise.
 - **Bots › At work** (`BotsAtWork.tsx`): one card per bot, ordered with the ones that need you first. Each
   card shows its progress, what woke it, the approvals it waits on (Allow / Deny right there), its question
   (Answer opens the chat), and why it stopped. Buttons: Retry now, Stop turn, Pause / Resume, Turn on /
-  off, and a line that sends it a message. You never have to open the bot's chat.
+  off, and Message, which opens a line that sends it one. You never have to open the bot's chat. Bots that
+  are off with nothing waiting fold into one list at the end ("8 off"), one line each with Message, Turn on
+  and its conversation. The line under the page title counts them all: how many work on their own, how many
+  are busy now and how many need you.
 - **The agents panel beside a chat** (`AgentFollow.tsx`): when your chat writes to a bot or another chat,
   that agent's card shows the same lines. For a chat or run that is not a bot, `threadProgress` reads them
   from its thread: the turn starts at its latest message, and the plan is its latest one.

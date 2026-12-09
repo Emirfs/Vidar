@@ -93,6 +93,8 @@ export const CAD: Readonly<Record<string, string>> = {
     "CAD bölmesinde SolidCraft ile yapılan 3B parçalar ve kart bölmesinde yapılan devre kartları; sizin ya da ajanın. Her biri kaydedilen tüm revizyonları saklar.",
   "New design name": "Yeni tasarım adı",
   "New design": "Yeni tasarım",
+  "New circuit board name": "Yeni devre kartı adı",
+  "Bring in a file": "Dosya içeri al",
   "File to bring in": "İçeri alınacak dosya",
   "Bring in a file: path to a .step, .stl, .kicad_pcb, .sc or .json":
     "Dosya içeri al: bir .step, .stl, .kicad_pcb, .sc veya .json dosyasının yolu",

@@ -3,15 +3,24 @@
 Field records (`apps/desktop/src/FieldPage.tsx`, the second tab of the sidebar's Field) is what you and the
 field bots know about the field. Behind it is `FieldManager` in `apps/service/src/field.ts`.
 
-Its tabs are few on purpose, each with a row of sections under it:
+Its tabs sit in one row, with nothing under them but the tab itself:
 
-- **Incidents:** what is wrong and who acts on it: the open incidents, work orders for a technician, and
-  customer notices waiting for your approval.
-- **Sites:** where the devices are: sites with their devices, maintenance windows, and stock.
+- **Incidents:** what is wrong and who acts on it, as one list newest first: the incidents, work orders for a
+  technician, and customer notices waiting for your approval. A filter above it shows all of them or one
+  kind; the chosen one opens beside the list (`Records`).
+- **Sites:** where the devices are: sites with their devices.
+- **Maintenance** and **Stock**: the windows under way, and the spare devices and parts.
 - **Settings:** every switch the field runs on, with a Setup list of what is still off
-  (`FieldSettings.tsx`).
+  (`FieldSettings.tsx`). The thresholds of the health and infrastructure checks are folded under
+  "Advanced", each with its default.
 
-The field overview beside it shows the same records live on one screen, with the reports.
+While the field has no record at all (no incident, work order, notice, site, maintenance window or stock)
+and the Setup list still has steps off, the page shows that list instead of empty tabs. The first step left
+is its one primary button; "Open an incident", "Add a site" and "Show the records" lead to the tabs.
+
+The field overview beside it shows the same records live on one screen, with the reports. Its counters show
+only while something counts: with nothing open, offline or in maintenance, one "All clear" line stands in
+for them, and while the field has no record and setup is not done, the same Setup list does.
 
 ## Incidents
 
@@ -36,7 +45,7 @@ you, and when they are resolved. You can switch this off with "Field incidents" 
 ## Sites and devices
 
 A site is a place with devices: the customer, the address, who to call, notes. The contact details stay on
-this computer. Sites › Sites and devices lists each site with its devices, and a "No site" card for the rest;
+this computer. The Sites tab lists each site with its devices, and a "No site" card for the rest;
 a device's name opens it on the Devices page.
 
 Each device has an identity card: its site, what it drives (e.g. "rooftop unit 2"), when it was

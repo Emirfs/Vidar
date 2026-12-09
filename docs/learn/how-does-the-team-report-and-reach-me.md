@@ -74,7 +74,7 @@ ringing app.
 
 ## The operations board
 
-Field overview › Now shows, live:
+Field overview › Now shows, live (above it, the counters while anything counts, else "All clear"):
 
 - every site with its boxes, colored by state (in maintenance, a critical incident, offline, an incident, or
   fine), each with its state written next to it;

@@ -2,7 +2,8 @@
  * Bots at work (ADR 0037): every bot on one board, so the user follows and steers them without opening their
  * chats. Each card says what the bot does now and how far it is (`botProgress`), what woke it, the approvals
  * and questions it waits on, and why it stopped when it did; its buttons pause, stop, retry and turn it on or
- * off, and a line sends it a message. The busiest and the ones that need the user come first.
+ * off, and "Message" opens a line that sends it one. The busiest and the ones that need the user come first;
+ * bots that are off with nothing waiting fold into one short list at the end ("8 off"), one line each.
  */
 import type { BotView, ChatSummary } from "@vidar/protocol";
 import { useMemo, useState } from "react";
@@ -23,7 +24,7 @@ const FILTERS: readonly { id: Filter; label: string }[] = [
 ];
 
 /** Whether the bot needs the user: an approval or a question waits, or it stopped on errors. */
-function needsYou(bot: BotView, chat: ChatSummary | undefined): boolean {
+export function needsYou(bot: BotView, chat: ChatSummary | undefined): boolean {
   return (
     bot.state === "stuck" ||
     (chat?.pendingApprovals.length ?? 0) > 0 ||
@@ -87,27 +88,13 @@ export function BotProgressLines({
 function BotWorkCard({ bot, chat, now }: { bot: BotView; chat: ChatSummary | undefined; now: number }) {
   const { request } = useStore();
   const { go, open } = useNav();
-  const [text, setText] = useState("");
+  const [messaging, setMessaging] = useState(false);
   const act = useAction((change: Parameters<typeof request>[0]) => request(change));
   const progress = botProgress(bot, now);
   const chatId = bot.chatId;
-  const busy = chat?.status === "working" || chat?.status === "waiting" || bot.turn !== undefined;
+  const busy = isBusy(bot, chat);
   const approvals = chat?.pendingApprovals ?? [];
   const questions = chat?.pendingQuestions ?? [];
-  const send = () => {
-    const message = text.trim();
-    if (!message || !chatId) return;
-    // A bot works in YOLO, as its wakes do; while it works the message waits for the turn to end.
-    void act
-      .trigger({
-        type: "chat_send",
-        chatId,
-        text: message,
-        mode: "follow_up",
-        controls: { approvals: "yolo" },
-      })
-      .then(() => setText(""));
-  };
   return (
     <li className="bot-work-card" data-tone={progress.tone} data-state={bot.state}>
       <header className="bot-work-head">
@@ -248,6 +235,15 @@ function BotWorkCard({ bot, chat, now }: { bot: BotView; chat: ChatSummary | und
         >
           {bot.enabled ? t("Turn off") : t("Turn on")}
         </button>
+        {chatId && !messaging && (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={() => setMessaging(true)}
+          >
+            {t("Message")}
+          </button>
+        )}
         {chatId && (
           <button
             type="button"
@@ -258,27 +254,120 @@ function BotWorkCard({ bot, chat, now }: { bot: BotView; chat: ChatSummary | und
           </button>
         )}
       </div>
-      {chatId && (
-        <form
-          className="bot-work-send"
-          onSubmit={(event) => {
-            event.preventDefault();
-            send();
-          }}
-        >
-          <input
-            type="text"
-            value={text}
-            placeholder={busy ? t("Tell it something for after this turn…") : t("Tell it what to do…")}
-            aria-label={t("Message to {name}", { name: bot.name })}
-            onChange={(event) => setText(event.target.value)}
-          />
-          <button type="submit" className="button button-small" disabled={act.busy || !text.trim()}>
-            {t("Send")}
-          </button>
-        </form>
-      )}
+      {messaging && <BotMessage bot={bot} busy={busy} onClose={() => setMessaging(false)} />}
       {act.error && <p className="inline-error">{act.error}</p>}
+    </li>
+  );
+}
+
+const isBusy = (bot: BotView, chat: ChatSummary | undefined): boolean =>
+  chat?.status === "working" || chat?.status === "waiting" || bot.turn !== undefined;
+
+/** Off, and nothing waits on it or for it: such a bot folds into the short list at the end of the board. */
+const idleOff = (bot: BotView, chat: ChatSummary | undefined): boolean =>
+  bot.state === "off" && !bot.turn && bot.pending === 0 && !needsYou(bot, chat);
+
+/** The line that sends a bot a message, opened with "Message"; it closes once the message is sent. */
+function BotMessage({ bot, busy, onClose }: { bot: BotView; busy: boolean; onClose: () => void }) {
+  const { request } = useStore();
+  const [text, setText] = useState("");
+  // A bot works in YOLO, as its wakes do; while it works the message waits for the turn to end.
+  const send = useAction(
+    (message: string) =>
+      request({
+        type: "chat_send",
+        chatId: bot.chatId as string,
+        text: message,
+        mode: "follow_up",
+        controls: { approvals: "yolo" },
+      }),
+    onClose,
+  );
+  return (
+    <form
+      className="bot-work-send"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (text.trim()) void send.trigger(text.trim());
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onClose();
+      }}
+    >
+      <input
+        type="text"
+        // biome-ignore lint/a11y/noAutofocus: the line opens from "Message" to be typed into.
+        autoFocus
+        value={text}
+        placeholder={busy ? t("Tell it something for after this turn…") : t("Tell it what to do…")}
+        aria-label={t("Message to {name}", { name: bot.name })}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <button type="submit" className="button button-small" disabled={send.busy || !text.trim()}>
+        {t("Send")}
+      </button>
+      <button type="button" className="button button-secondary button-small" onClick={onClose}>
+        {t("Cancel")}
+      </button>
+      {send.error && <p className="inline-error bot-work-send-error">{send.error}</p>}
+    </form>
+  );
+}
+
+/** A bot that is off, on one line of the folded list: its page, Message, Turn on and its conversation. */
+function BotOffRow({ bot }: { bot: BotView }) {
+  const { request } = useStore();
+  const { go, open } = useNav();
+  const [messaging, setMessaging] = useState(false);
+  const turnOn = useAction(() => request({ type: "bot_set", botId: bot.id, enabled: true }));
+  const chatId = bot.chatId;
+  return (
+    <li className="bot-off-row">
+      <div className="bot-off-line">
+        <span className="bot-work-icon" aria-hidden="true">
+          {bot.deviceId ? <ChipIcon /> : <BotIcon />}
+        </span>
+        <button
+          type="button"
+          className="bot-work-name link-button"
+          title={t("Open {name}'s page", { name: bot.name })}
+          onClick={() => go({ page: "bots", botId: bot.id })}
+        >
+          <strong>{bot.name}</strong>
+          <span className="muted"> @{bot.handle}</span>
+        </button>
+        <span className="bot-work-actions">
+          {chatId && !messaging && (
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              onClick={() => setMessaging(true)}
+            >
+              {t("Message")}
+            </button>
+          )}
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={turnOn.busy}
+            title={t("It works on its own: cards, checks, its goal")}
+            onClick={() => void turnOn.trigger()}
+          >
+            {t("Turn on")}
+          </button>
+          {chatId && (
+            <button
+              type="button"
+              className="link-button"
+              onClick={(event) => open({ page: "chat", chatId }, event)}
+            >
+              {t("Conversation")}
+            </button>
+          )}
+        </span>
+      </div>
+      {messaging && <BotMessage bot={bot} busy={false} onClose={() => setMessaging(false)} />}
+      {turnOn.error && <p className="inline-error">{turnOn.error}</p>}
     </li>
   );
 }
@@ -293,10 +382,7 @@ export function BotsAtWork({ bots }: { bots: readonly BotView[] }) {
     [workspace?.chats],
   );
   const chatOf = (bot: BotView) => (bot.chatId ? chats.get(bot.chatId) : undefined);
-  const working = bots.filter((bot) => bot.turn).length;
-  const waiting = bots.filter((bot) => bot.state === "queued" || bot.state === "retrying").length;
-  const attention = bots.filter((bot) => needsYou(bot, chatOf(bot))).length;
-  const shown = bots
+  const listed = bots
     .filter((bot) =>
       filter === "all"
         ? true
@@ -307,14 +393,12 @@ export function BotsAtWork({ bots }: { bots: readonly BotView[] }) {
     .map((bot, index) => ({ bot, index, rank: rank(bot, chatOf(bot)) }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map(({ bot }) => bot);
+  // Only "All" lists bots that are off; there they fold into one line each at the end.
+  const folded = listed.filter((bot) => idleOff(bot, chatOf(bot)));
+  const shown = listed.filter((bot) => !folded.includes(bot));
   return (
     <section className="bots-at-work" aria-label={t("Bots at work")}>
       <div className="bots-at-work-head">
-        <p className="bots-at-work-summary">
-          <span>{t("{n} working", { n: working })}</span>
-          <span>{t("{n} waiting for a turn or a retry", { n: waiting })}</span>
-          <span data-alert={attention > 0 ? "true" : undefined}>{t("{n} need you", { n: attention })}</span>
-        </p>
         <div className="segmented" role="radiogroup" aria-label={t("Show")}>
           {FILTERS.map((option) => (
             <label key={option.id} className="segment">
@@ -341,6 +425,16 @@ export function BotsAtWork({ bots }: { bots: readonly BotView[] }) {
             <BotWorkCard key={bot.id} bot={bot} chat={chatOf(bot)} now={now} />
           ))}
         </ul>
+      )}
+      {folded.length > 0 && (
+        <details className="bot-off">
+          <summary>{t("{n} off", { n: folded.length })}</summary>
+          <ul className="bot-off-list">
+            {folded.map((bot) => (
+              <BotOffRow key={bot.id} bot={bot} />
+            ))}
+          </ul>
+        </details>
       )}
     </section>
   );

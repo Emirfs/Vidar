@@ -38,7 +38,7 @@ Every few minutes, and a few seconds after a box drops, comes back, updates or r
   unless you had it escalated to yourself.
 - **Maintenance:** boxes and sites in maintenance are skipped.
 
-The health checks start off: turning them on (Field records › Settings) raises everything that is wrong at that moment, so an upgrade never fills your phone by itself. The limits live on the same tab; "Check now" runs the rules at once.
+The health checks start off: turning them on (Field records › Settings) raises everything that is wrong at that moment, so an upgrade never fills your phone by itself. The limits live on the same tab, folded under "Advanced" with their defaults; "Check now" runs the rules at once.
 
 ## Backups and rollouts
 
