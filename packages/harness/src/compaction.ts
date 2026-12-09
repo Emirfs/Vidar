@@ -3,7 +3,7 @@
  * by a structured summary the model writes in one extra call. The cut always falls right before a user
  * or assistant message, so a tool call and its result are never separated.
  */
-import type { Message, Usage, UserMessage } from "@vidar/llm";
+import { estimateMessageTokens, type Message, type Usage, type UserMessage } from "@vidar/llm";
 
 /** Used when the model list does not say how large the model's context is. */
 export const DEFAULT_CONTEXT_WINDOW = 128_000;
@@ -40,14 +40,9 @@ export function promptTokens(usage: Usage): number {
   return usage.input + usage.cacheRead + usage.cacheWrite;
 }
 
-/** Rough tokens of one message: about four characters per token, which is what matters for a cut. */
-function estimateTokens(message: Message): number {
-  return Math.ceil(JSON.stringify(message.content).length / 4);
-}
-
 /** Rough tokens of a whole conversation, for when no model call has reported the real number yet. */
 export function estimateConversationTokens(messages: readonly Message[]): number {
-  return messages.reduce((sum, message) => sum + estimateTokens(message), 0);
+  return messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
 }
 
 /**
@@ -59,7 +54,7 @@ export function compactionCut(messages: readonly Message[], keepTokens: number):
   let cut: number | undefined;
   for (let index = messages.length - 1; index >= 1; index--) {
     const message = messages[index] as Message;
-    tail += estimateTokens(message);
+    tail += estimateMessageTokens(message);
     // A tool result belongs to the assistant message before it; cutting here would orphan it.
     if (message.role === "toolResult") continue;
     if (tail > keepTokens && cut !== undefined) break;
