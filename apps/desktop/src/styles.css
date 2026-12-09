@@ -249,7 +249,9 @@
   --active: color-mix(in srgb, var(--text) 9%, transparent);
   --ground: color-mix(in srgb, var(--text) 3%, transparent);
   --float: color-mix(in srgb, var(--paper) 86%, transparent);
-  --float-blur: blur(28px) saturate(170%);
+  /* Blurs are kept small: a backdrop blur is recomputed whenever what is under it changes, and a wide one
+   * kept a weak graphics card near full load (ADR 0030). */
+  --float-blur: blur(12px) saturate(140%);
   --solid: var(--paper);
   --solid-ground: var(--paper-ground);
 
@@ -9217,7 +9219,7 @@ fieldset.segmented {
   --glass-edge: rgb(255 255 255 / 0.75);
   --glass-shadow: 0 1px 1px rgb(15 23 42 / 0.04), 0 10px 30px rgb(15 23 42 / 0.08);
   --glass-shadow-front: 0 2px 4px rgb(15 23 42 / 0.06), 0 18px 48px rgb(15 23 42 / 0.14);
-  --glass-blur: blur(22px) saturate(160%);
+  --glass-blur: blur(10px) saturate(140%);
   --pane-radius: 16px;
 }
 
@@ -9363,17 +9365,17 @@ body,
   border-bottom: 1px solid var(--glass-line);
 }
 
-/* The message box: the clearest glass on screen, with a glow in the signal hue while you type. */
+/* The message box: the clearest sheet on screen, with a glow in the signal hue while you type. Not blurred:
+ * its own fog (ComposerAscii) and the thread behind it change all the time, and a blur under them is
+ * recomputed on every change; nearly opaque instead, so nothing shows through. */
 .chat-composer,
 :root[data-theme="dark"] .chat-composer {
   border: 1px solid var(--glass-edge);
   border-radius: 20px;
-  background: var(--glass-strong);
+  background: var(--float);
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     0 8px 28px rgb(0 0 0 / 0.16);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 
 .chat-composer:focus-within,
@@ -9425,8 +9427,8 @@ body,
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     0 18px 48px rgb(0 0 0 / 0.28);
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
-  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
 }
 
 /* Pages: their cards are inset glass inside the pane's sheet. */
