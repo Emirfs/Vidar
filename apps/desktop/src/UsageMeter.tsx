@@ -5,21 +5,12 @@
  */
 import type { AccountView, ContextBreakdown, ModelView } from "@vidar/protocol";
 import { shortFolder } from "./FolderInput.tsx";
-import { locale, msg, percent, t } from "./i18n.tsx";
+import { locale, percent, t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
 import { isStale, windowLabel } from "./quota.ts";
-import { type Request, useStore } from "./store.tsx";
+import { useStore } from "./store.tsx";
 import { folderLabel, formatCost, useNow } from "./ui.tsx";
-
-/** Keep-warm choices of a chat, in minutes (ADR 0028). */
-const KEEP_WARM: readonly [number, string][] = [
-  [0, msg("Off")],
-  [30, msg("30 minutes")],
-  [60, msg("1 hour")],
-  [120, msg("2 hours")],
-  [240, msg("4 hours")],
-];
 
 /**
  * Vidar's agent summarises older messages once a call's prompt passes this share of the window, and never
@@ -121,8 +112,6 @@ interface UsageProps {
     costUsd: number;
     costIsEstimate: boolean;
   };
-  /** A chat's keep-warm setting and the request that changes it; runs have none. */
-  keepWarm?: { minutes: number; set: (minutes: number) => Request };
 }
 
 interface UsageRow {
@@ -256,13 +245,28 @@ export function UsageIndicator(props: UsageProps & { quiet?: boolean }) {
   );
 }
 
-/** Every usage number with its reset time, the spend here and the cache keep-warm choice. */
-export function UsageDetails(props: UsageProps) {
-  const { rows, account, windowsKnown } = useUsage(props);
-  const { request } = useStore();
-  const { spend, keepWarm } = props;
+/**
+ * Every usage number with its reset time and the spend here. With `contextOnly` (the composer's ⋯ menu) it
+ * is about this conversation alone: the context row with its breakdown folded, and the spend; the plan
+ * windows stay in the status bar and the ring beside the model.
+ */
+export function UsageDetails({ contextOnly = false, ...props }: UsageProps & { contextOnly?: boolean }) {
+  const usage = useUsage(props);
+  const { account, windowsKnown } = usage;
+  const rows = contextOnly ? usage.rows.filter((row) => row.key === "context") : usage.rows;
+  const { spend } = props;
   const cached = spend?.cacheReadTokens ?? 0;
   const parts = breakdownParts(props.contextBreakdown);
+  const breakdown = parts.length > 0 && (
+    <ul className="usage-breakdown muted" aria-label={t("Where the context goes")}>
+      {parts.map(([label, tokens]) => (
+        <li key={label}>
+          <span>{label}</span>
+          <span className="num">{compact(tokens)}</span>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <>
       <ul className="usage-rows">
@@ -284,16 +288,16 @@ export function UsageDetails(props: UsageProps) {
               <span style={{ width: `${Math.min(100, row.percent ?? 0)}%` }} />
             </span>
             <span className="usage-row-detail muted">{row.detail}</span>
-            {row.key === "context" && parts.length > 0 && (
-              <ul className="usage-breakdown muted" aria-label={t("Where the context goes")}>
-                {parts.map(([label, tokens]) => (
-                  <li key={label}>
-                    <span>{label}</span>
-                    <span className="num">{compact(tokens)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {row.key === "context" &&
+              breakdown &&
+              (contextOnly ? (
+                <details className="usage-breakdown-fold">
+                  <summary>{t("Where the context goes")}</summary>
+                  {breakdown}
+                </details>
+              ) : (
+                breakdown
+              ))}
           </li>
         ))}
       </ul>
@@ -306,27 +310,7 @@ export function UsageDetails(props: UsageProps) {
           {spend.costUsd > 0 && ` · ${formatCost(spend)}`}
         </p>
       )}
-      {keepWarm && (
-        <label className="field usage-keep-warm">
-          <span className="field-label">{t("Keep the cache warm")}</span>
-          <select
-            value={keepWarm.minutes}
-            onChange={(event) => void request(keepWarm.set(Number(event.target.value)))}
-          >
-            {KEEP_WARM.map(([minutes, label]) => (
-              <option key={minutes} value={minutes}>
-                {t(label)}
-              </option>
-            ))}
-          </select>
-          <span className="muted">
-            {t(
-              "Refreshes the prompt cache shortly before it expires, so a reply after a pause reads the conversation cheaply instead of writing it again. Each refresh costs a cache read.",
-            )}
-          </span>
-        </label>
-      )}
-      {account && (
+      {account && !contextOnly && (
         <p className="usage-panel-foot muted">
           {windowsKnown
             ? t("{account} · from the provider's last answer", { account: account.label })

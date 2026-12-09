@@ -29,6 +29,7 @@ import {
   SplitRightIcon,
   TrashIcon,
 } from "./icons.tsx";
+import { defaultKeepWarm } from "./KeepWarmSettings.tsx";
 import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { dragViewProps, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
@@ -940,7 +941,7 @@ function greeting(name: string | undefined, now = new Date()): string {
  * never chosen here.
  */
 export function NewConversation() {
-  const { models, workspace } = useStore();
+  const { models, workspace, request } = useStore();
   const { go, addAccount } = useNav();
   const [from] = useState(pendingStart);
   // Taken once: the next start screen opened another way begins as usual.
@@ -1000,7 +1001,12 @@ export function NewConversation() {
           ...(accountId ? { accountId } : {}),
         })}
         onSent={(ack) => {
-          if (ack.createdId) go({ page: "chat", chatId: ack.createdId });
+          if (!ack.createdId) return;
+          // This device's keep-warm default (Settings › Agent › Behaviour) for the new chat.
+          const minutes = defaultKeepWarm();
+          if (minutes > 0)
+            void request({ type: "chat_keep_warm", chatId: ack.createdId, minutes }).catch(() => undefined);
+          go({ page: "chat", chatId: ack.createdId });
         }}
       />
     </div>

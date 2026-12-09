@@ -4,11 +4,18 @@ Under the text there is one row (`Composer.tsx`) with four things you use on eve
 the agent works in on the left; the model, voice input and Send on the right. Stop joins Send while the
 agent works.
 
-Everything else sits behind one ⋯ button next to the folder. Its menu holds, top to bottom:
+Everything else sits behind one ⋯ button next to the folder. Its menu has two groups, each under a small
+title, and the context below them:
 
-- the conversation's commands: compact, clear, new chat, and a call where the conversation has one;
-- the account, thinking level, approval mode, agent profile and quick actions;
-- the usage numbers.
+- **Actions**: Summarise, Clear, New conversation and, where the conversation has one, Call, two to a row
+  (each tooltip gives the typed form), then the quick actions;
+- **Settings**: the account, thinking level, approval mode and agent profile for the next turns;
+- **Context**: how full the agent's context is, with "Where the context goes" folded under it, and what the
+  conversation spent so far.
+
+The 5-hour and weekly plan windows are not in this menu: the status bar shows them all the time, and the
+ring beside the model shows them once they get high. Leaving them out keeps the menu short enough to fit a
+1280x800 screen without scrolling (`.composer-options` may grow to 560px, other popovers stop at 460px).
 
 The button stays a plain ⋯ while the approval mode is YOLO, the default. A stricter mode shows its name on
 it, so asking before every change never comes as a surprise.
@@ -16,7 +23,8 @@ it, so asking before every change never comes as a surprise.
 The usage rings (`UsageIndicator` in `apps/desktop/src/UsageMeter.tsx`) appear beside the model only once
 the context or a plan window reaches 70% (`USAGE_SHOWN_AT`). They show the context fill and the shortest
 plan window (5 hours); the weekly window joins them past 70%. A ring turns amber at 70% and red at 90%. A
-click opens every number with its reset time, the same numbers the ⋯ menu always shows (`UsageDetails`).
+click opens every number with its reset time (`UsageDetails`); the ⋯ menu shows the same component with
+`contextOnly`, the context row alone.
 
 ## Context
 Every model call reads the whole conversation, so the size of the agent's latest call is how full its
@@ -64,3 +72,11 @@ their runs have no such buttons.
 
 Compact and clear wait for the turn to end (stop it first): both change what the agent reads, which must
 not happen in the middle of its work.
+
+## Keep the cache warm
+A chat can keep its prompt cache warm after each turn (ADR 0028), so a reply after a pause reads the
+conversation cheaply. The choice for new chats is in Settings › Agent › Behaviour (`KeepWarmSettings.tsx`).
+It is kept on this device, in localStorage, like the remembered thinking and approval choices: when the
+start screen creates a chat (`chat_create`), it sends `chat_keep_warm` with those minutes right after. A
+chat whose cache is kept warm shows one more line at the bottom of its ⋯ menu, with the same choice for that
+chat alone; what it does is the line's tooltip. A chat with keep-warm off has no such line.

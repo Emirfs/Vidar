@@ -221,6 +221,7 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Insert a saved prompt (Settings › Agent › Behaviour)":
     "Kayıtlı bir istem ekle (Ayarlar › Ajan › Davranış)",
   "Search quick actions": "Hızlı eylemlerde ara",
+  "Actions, account, thinking, approvals and context": "Eylemler, hesap, düşünme, onaylar ve bağlam",
   "No quick action matches. Add them in Settings › Agent › Behaviour.":
     "Eşleşen hızlı eylem yok. Ayarlar › Ajan › Davranış bölümünden ekleyin.",
   "Needs login": "Giriş gerekli",
@@ -268,10 +269,8 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
     "Ajanın bu sohbetten hatırladıklarını temizleyin? Mesajlar ekranda kalır.",
   Clear: "Temizle",
   "Conversation options": "Sohbet seçenekleri",
-  "Commands, account, thinking, approvals and usage": "Komutlar, hesap, düşünme, onaylar ve kullanım",
   Summarise: "Özetle",
   Call: "Ara",
-  "Conversation commands": "Sohbet komutları",
   "Summarising the conversation…": "Sohbet özetleniyor…",
   "Compact: summarise the conversation to free context (/compact)":
     "Özetle: bağlamı boşaltmak için sohbeti özetler (/compact)",
@@ -432,6 +431,7 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Spent here: {tokens} new tokens": "Burada harcanan: {tokens} yeni token",
   " · {cached} read from the cache": " · {cached} önbellekten okundu",
   "Keep the cache warm": "Önbelleği sıcak tut",
+  "New chats keep their cache warm for": "Yeni sohbetler önbelleği şu süre sıcak tutar",
   "Refreshes the prompt cache shortly before it expires, so a reply after a pause reads the conversation cheaply instead of writing it again. Each refresh costs a cache read.":
     "İstem önbelleğini süresi dolmadan hemen önce yeniler; böylece aradan sonra yazdığınız mesaj konuşmayı yeniden yazmak yerine ucuza okur. Her yenileme bir önbellek okuması kadar tutar.",
   "(+{count} from the cache)": "(+{count} önbellekten)",
