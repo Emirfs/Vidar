@@ -27,7 +27,7 @@ import { useSideColumn } from "./SideColumn.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { failureReason } from "./threadNoise.ts";
 import { FolderChip } from "./UsageMeter.tsx";
-import { StatusMark, useAction, useNow } from "./ui.tsx";
+import { StatusMark, useAction, useNow, WorkingWave } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
 import { FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
 
@@ -1684,7 +1684,7 @@ export function TurnStatus({
   const quiet = lastStep ? secondsSince(lastStep, now) : 0;
   return (
     <output className="turn-status" data-status={status}>
-      <StatusMark status={status} />
+      {status === "working" ? <WorkingWave /> : <StatusMark status={status} />}
       <strong>{status === "waiting" ? t("Waiting for you") : t("Working…")}</strong>
       {since && <span>{duration(secondsSince(since, now))}</span>}
       {status === "working" && quiet >= 20 && (

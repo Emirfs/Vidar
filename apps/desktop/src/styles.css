@@ -18707,3 +18707,136 @@ body,
     animation: none;
   }
 }
+
+/* ==========================================================================================================
+ * One sign of work (ADR 0043). The working wave: the ramp `. : - = + *`, each character rising and
+ * brightening in turn; a working row or tab shows one `*` doing the same. Every other pulse, breath and ring
+ * that said "working" now moves the same way, at the same pace, with opacity and transform only.
+ * ======================================================================================================== */
+@keyframes vidar-wave {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes vidar-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.working-wave {
+  display: inline-flex;
+  flex: none;
+  gap: 0.18em;
+  color: var(--live);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  line-height: 1;
+}
+
+.working-wave > span {
+  display: inline-block;
+  animation: vidar-wave 1.2s ease-in-out infinite both;
+}
+
+/* A working row or tab: one star in the live colour, every palette alike. */
+.status-mark[data-status="starting"],
+.status-mark[data-status="working"],
+:root[data-palette="bone"] .status-mark[data-status="starting"],
+:root[data-palette="bone"] .status-mark[data-status="working"] {
+  display: inline-grid;
+  place-items: center;
+  overflow: visible;
+  width: 1ch;
+  height: 1em;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--live);
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  line-height: 1;
+  animation: none;
+}
+
+.status-mark[data-status="starting"]::before,
+.status-mark[data-status="working"]::before,
+:root[data-palette="bone"] .status-mark[data-status="starting"]::before,
+:root[data-palette="bone"] .status-mark[data-status="working"]::before {
+  display: block;
+  content: "*";
+  white-space: normal;
+  transform: none;
+  animation: vidar-wave 1.2s ease-in-out infinite both;
+}
+
+.status-mark[data-status="waiting"] {
+  background: var(--attention);
+  box-shadow: none;
+}
+
+.chat-draft > :last-child::after,
+.agent-card[data-busy] .agent-card-dot,
+.agent-state[data-state="thinking"] .agent-state-dot,
+.agent-state[data-state="acting"] .agent-state-dot,
+.cad-steps-live::before,
+.cad-step[data-state="running"] .cad-step-mark,
+.follow-card[data-busy] .agent-card-dot,
+.preview-agent[data-busy="true"] .preview-agent-dot,
+.preview-dev[data-status="starting"] .preview-dev-dot,
+.preview-recording-dot,
+.live-dot::after,
+.dev-avatar[data-busy]::after,
+.dp-plan-cells > span[data-status="in_progress"],
+.jira-sync:disabled > :first-child {
+  animation: vidar-wave 1.2s ease-in-out infinite both;
+}
+
+/* The wordmark no longer breathes, and a thinking card has no ring: the wave beside it says enough. */
+:root .product-name[data-working] .wordmark-mark {
+  animation: none;
+}
+
+.agent-card[data-busy]::after,
+.agent-card[data-thinking]::after {
+  animation: none;
+  opacity: 0;
+}
+
+/* One beat per message from a board: a ring that fades once, its shadow never animated. */
+.dev-avatar-beat {
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--id, var(--live)) 55%, transparent);
+  animation: vidar-fade 0.7s ease-out 1 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-wave > span,
+  .status-mark::before,
+  .chat-draft > :last-child::after,
+  .agent-card[data-busy] .agent-card-dot,
+  .agent-state-dot,
+  .cad-steps-live::before,
+  .cad-step-mark,
+  .follow-card[data-busy] .agent-card-dot,
+  .preview-agent-dot,
+  .preview-dev-dot,
+  .preview-recording-dot,
+  .live-dot::after,
+  .dev-avatar[data-busy]::after,
+  .dev-avatar-beat,
+  .dp-plan-cells > span,
+  .jira-sync:disabled > :first-child {
+    animation: none;
+  }
+}
