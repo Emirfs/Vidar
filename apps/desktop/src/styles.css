@@ -249,7 +249,9 @@
   --active: color-mix(in srgb, var(--text) 9%, transparent);
   --ground: color-mix(in srgb, var(--text) 3%, transparent);
   --float: color-mix(in srgb, var(--paper) 86%, transparent);
-  --float-blur: blur(28px) saturate(170%);
+  /* Blurs are kept small: a backdrop blur is recomputed whenever what is under it changes, and a wide one
+   * kept a weak graphics card near full load (ADR 0030). */
+  --float-blur: blur(12px) saturate(140%);
   --solid: var(--paper);
   --solid-ground: var(--paper-ground);
 
@@ -9217,7 +9219,7 @@ fieldset.segmented {
   --glass-edge: rgb(255 255 255 / 0.75);
   --glass-shadow: 0 1px 1px rgb(15 23 42 / 0.04), 0 10px 30px rgb(15 23 42 / 0.08);
   --glass-shadow-front: 0 2px 4px rgb(15 23 42 / 0.06), 0 18px 48px rgb(15 23 42 / 0.14);
-  --glass-blur: blur(22px) saturate(160%);
+  --glass-blur: blur(10px) saturate(140%);
   --pane-radius: 16px;
 }
 
@@ -9363,17 +9365,17 @@ body,
   border-bottom: 1px solid var(--glass-line);
 }
 
-/* The message box: the clearest glass on screen, with a glow in the signal hue while you type. */
+/* The message box: the clearest sheet on screen, with a glow in the signal hue while you type. Not blurred:
+ * its own fog (ComposerAscii) and the thread behind it change all the time, and a blur under them is
+ * recomputed on every change; nearly opaque instead, so nothing shows through. */
 .chat-composer,
 :root[data-theme="dark"] .chat-composer {
   border: 1px solid var(--glass-edge);
   border-radius: 20px;
-  background: var(--glass-strong);
+  background: var(--float);
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     0 8px 28px rgb(0 0 0 / 0.16);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 
 .chat-composer:focus-within,
@@ -9425,8 +9427,8 @@ body,
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     0 18px 48px rgb(0 0 0 / 0.28);
-  -webkit-backdrop-filter: blur(28px) saturate(170%);
-  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: var(--float-blur);
+  backdrop-filter: var(--float-blur);
 }
 
 /* Pages: their cards are inset glass inside the pane's sheet. */
@@ -9880,20 +9882,25 @@ select option {
   background: #ef4444;
 }
 
-/* A card that thinks pulses: a ring in the signal colour grows and fades. */
+/* A card that thinks pulses: a ring in the signal colour fades in and out. The ring is drawn once; only its
+ * opacity moves, so it is not repainted every frame. */
 .agent-card[data-busy]::after {
   content: "";
   position: absolute;
   inset: -1px;
   border-radius: inherit;
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--signal) 45%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 35%, transparent);
+  opacity: 0;
   animation: agent-ring 1.8s ease-out infinite;
   pointer-events: none;
 }
 
 @keyframes agent-ring {
+  from {
+    opacity: 1;
+  }
   to {
-    box-shadow: 0 0 0 10px transparent;
+    opacity: 0;
   }
 }
 
@@ -14185,27 +14192,40 @@ select option {
   line-height: 18px;
 }
 
-/* A Claude Code session being written right now. */
+/* A Claude Code session being written right now: a copy of the dot grows and fades around it. Scale and
+ * opacity only, so the graphics card moves a layer instead of repainting a shadow every frame. */
 .live-dot {
+  position: relative;
   flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--signal);
+}
+
+.live-dot::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--signal);
+  content: "";
+  opacity: 0;
   animation: live-pulse 1.8s ease-out infinite;
 }
 
 @keyframes live-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--signal) 55%, transparent);
+  from {
+    opacity: 0.55;
+    transform: scale(1);
   }
-  100% {
-    box-shadow: 0 0 0 6px transparent;
+  to {
+    opacity: 0;
+    transform: scale(2.7);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .live-dot {
+  .live-dot::after {
     animation: none;
   }
 }
@@ -17188,19 +17208,29 @@ button.connection-row:hover {
   flex: none;
 }
 
-/* While it happens, a sheen of the board's colour runs under the line. */
+/* While it happens, a sheen of the board's colour runs under the line: a band half the line wide, moved
+ * (not repainted) from just before its start to just past its end. */
 .dp-now[data-live] .dp-now-what {
-  background:
-    linear-gradient(90deg, transparent 0%, var(--id-soft) 50%, transparent 100%) 0 0 / 50% 100% no-repeat;
+  isolation: isolate;
+}
+
+.dp-now[data-live] .dp-now-what::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  width: 50%;
+  background: linear-gradient(90deg, transparent 0%, var(--id-soft) 50%, transparent 100%);
+  content: "";
+  pointer-events: none;
   animation: dp-sheen 2.2s linear infinite;
 }
 
 @keyframes dp-sheen {
   from {
-    background-position: -100% 0;
+    transform: translateX(-100%);
   }
   to {
-    background-position: 200% 0;
+    transform: translateX(200%);
   }
 }
 
@@ -17644,7 +17674,7 @@ button.connection-row:hover {
 @media (prefers-reduced-motion: reduce) {
   .dev-avatar[data-busy]::after,
   .dev-avatar-beat,
-  .dp-now[data-live] .dp-now-what,
+  .dp-now[data-live] .dp-now-what::before,
   .dp-plan-cells > span[data-status="in_progress"],
   .dp-ticker {
     animation: none;

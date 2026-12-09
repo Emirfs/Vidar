@@ -70,7 +70,8 @@ export function ComposerAscii({
     cellW: CELL_W,
     cellH: CELL_H,
     fps: 8,
-    lively: () => ripples.current.length > 0 || now() - sweep.current < SWEEP_S || busyRef.current,
+    lively: () => ripples.current.length > 0 || now() - sweep.current < SWEEP_S,
+    busy: () => busyRef.current,
     paint: ({ ctx, cols, rows, ink, spark, still, t, frame }) => {
       const at = now();
       ripples.current = ripples.current.filter((r) => at - r.born < RIPPLE_S);

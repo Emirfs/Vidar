@@ -78,7 +78,7 @@ Added after the rename, on the owner's review of the app:
   button opens a chat in the run's folder.
 - **Characters as weather**: the start screen's mark (`AsciiIntro`), a field of fog over the rest of the
   screen (`AsciiField`), faint fog in every composer that answers typing, sending and work
-  (`ComposerAscii`), streaming replies that decode as they arrive (`useDecodingText`), pictures on empty
+  (`ComposerAscii`), pictures on empty
   pages (`AsciiScene`) and working marks that climb the character ramp, all on `asciiArt.ts`.
 - **The status bar** says only what needs a look: the connection (version in its tooltip), runs while some
   work or wait, spend, quotas, the widget and the command palette's key.
@@ -90,3 +90,7 @@ Added after the rename, on the owner's review of the app:
   old engine id.
 - The fallbacks stay until no install from before the rename is left; removing them is a later decision.
 - Turkish product text bends the name by vowel harmony (Vidar'ın, Vidar'a); `TRANSLATING.md` covers it.
+- The weather costs the graphics card. On a weak card (2026-12-09) the app kept it near full load while an
+  agent worked, so work paints 14 frames a second instead of the display's rate, off-screen pictures stop,
+  the glass blurs less and the composer is not blurred, and streaming replies no longer decode letter by
+  letter (`useDecodingText` re-rendered the reply every 45 ms).
