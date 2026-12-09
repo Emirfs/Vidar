@@ -11,7 +11,7 @@ import { cacheDir, prepareDataDir, setting } from "./paths.ts";
 import { configuredProjectRoots } from "./projects.ts";
 import { seedIfEmpty } from "./seed.ts";
 import { type RunningService, startService } from "./server.ts";
-import { fakeLlm } from "./testing.ts";
+import { fakeLlm, loadFakeScript } from "./testing.ts";
 
 const { dir: dataDir, db: dbPath, moved } = prepareDataDir();
 for (const move of moved) console.log(`moved from the cockpit days: ${move}`);
@@ -25,7 +25,7 @@ const fake = setting("FAKE_MODEL") === "1";
 const accounts = fake
   ? fakeLlm({
       calls: [],
-      script: [],
+      script: loadFakeScript(setting("FAKE_SCRIPT")),
       offered: [{ ref: "fake/echo-1", provider: "fake", id: "echo-1", name: "Fake echo (test Vidar)" }],
     })
   : createLlm({ meta: db.accounts, secrets });

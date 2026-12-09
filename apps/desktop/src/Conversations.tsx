@@ -10,7 +10,6 @@ import type {
 import { isBusy } from "@vidar/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
-import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
 import { AsciiField, AsciiIntro } from "./AsciiIntro.tsx";
 import { clockTime } from "./botWork.ts";
 import { ChatDrawing } from "./CadPanel.tsx";
@@ -51,6 +50,7 @@ import {
   TurnStatus,
   UserMessage,
 } from "./RunView.tsx";
+import { useSideColumn } from "./SideColumn.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
 import { foldNews, type NewsRun, type NewsState } from "./threadNoise.ts";
 import {
@@ -829,8 +829,15 @@ function Conversation({
     [messages],
   );
   const [flowOpen, setFlowOpen] = useFlowOpen(`chat:${chat.id}`);
-  const shownArtifact = useShownArtifact(`chat:${chat.id}`);
-  useArtifactAutoOpen(`chat:${chat.id}`, index.artifacts, messages !== undefined);
+  const side = useSideColumn({
+    conversation: `chat:${chat.id}`,
+    artifacts: index.artifacts,
+    plan: plan?.kind === "todo" ? plan.items : undefined,
+    loaded: messages !== undefined,
+    flowOpen,
+    setFlowOpen,
+    flow: <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />,
+  });
   const speaker = useSpeaker();
   const [call, setCall] = useState<CallClient>();
   const { open } = useNav();
@@ -854,18 +861,8 @@ function Conversation({
           events={events}
           loaded={messages !== undefined}
         >
-          <FlowLayout
-            panel={
-              shownArtifact && index.artifacts.has(shownArtifact.artifactId) ? (
-                <ArtifactPanel conversation={`chat:${chat.id}`} artifacts={index.artifacts} />
-              ) : (
-                flowOpen && (
-                  <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />
-                )
-              )
-            }
-          >
-            {showPlan && !flowOpen && plan?.kind === "todo" && plan.items.length > 0 && (
+          <FlowLayout panel={side.panel} focus={side.focus}>
+            {showPlan && !side.open && plan?.kind === "todo" && plan.items.length > 0 && (
               <Plan items={plan.items} chatId={chat.id} />
             )}
             <ThreadScroll
@@ -932,6 +929,7 @@ function Conversation({
               since={messages?.findLast((message) => message.role === "user")?.at}
               lastStep={messages?.at(-1)?.at}
             />
+            {showPlan && side.strip}
             <Composer
               key={chat.id}
               conversation={`chat:${chat.id}`}

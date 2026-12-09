@@ -1,10 +1,11 @@
 /** Fakes and a WebSocket client for the service's tests: engines, accounts and models without real agents. */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Engine, RunSink, RunStart } from "@vidar/engines";
 import { createVidarEngine } from "@vidar/harness";
 import type { Account, AssistantMessage, CallRequest, Llm, ModelCall, ModelInfo } from "@vidar/llm";
 import { memorySecretStore } from "@vidar/llm";
+import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
 import { PROTOCOL_VERSION, type RunEvent, type ServiceMessage } from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { Ledger } from "./ledger.ts";
@@ -415,4 +416,28 @@ export function voiceStubs(dir: string): NonNullable<ServiceOptions["voice"]> {
        }`,
     ),
   };
+}
+
+/** One answer of a test Vidar's script: text, tool calls, or both. */
+interface ScriptEntry {
+  text?: string;
+  tools?: { name: string; args: Record<string, unknown> }[];
+}
+
+/**
+ * A test Vidar's scripted answers (`VIDAR_FAKE_SCRIPT`, ADR 0042 §3A): a JSON list, one entry per model
+ * answer, each `{ "text": "…" }`, `{ "tools": [{ "name": "read", "args": { … } }] }` or both. They answer
+ * the next model calls in order, so the test Vidar's pages can show tool calls, a plan and an artifact;
+ * after the last one the fake model echoes again. No path, no script.
+ */
+export function loadFakeScript(path: string | undefined): AssistantMessage[] {
+  if (!path) return [];
+  const entries = JSON.parse(readFileSync(path, "utf8")) as ScriptEntry[];
+  return entries.map((entry) => {
+    const blocks = [
+      ...(entry.text ? [{ type: "text" as const, text: entry.text }] : []),
+      ...(entry.tools ?? []).map((tool) => toolCallBlock(tool.name, tool.args as never)),
+    ];
+    return scriptedAnswer(blocks);
+  });
 }

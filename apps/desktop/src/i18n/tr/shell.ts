@@ -246,7 +246,7 @@ export const SHELL: Readonly<Record<string, string>> = {
   "Go to tab {n}": "{n}. sekmeye git",
   "Open {label}": "{label} sayfasını aç",
   "Search places, conversations and commands": "Yerlerde, sohbetlerde ve komutlarda ara",
-  "Places": "Yerler",
+  Places: "Yerler",
   "New schedule…": "Yeni zamanlanmış iş…",
   "Team: invite someone": "Ekip: birini davet et",
   "Open a Markdown file…": "Markdown dosyası aç…",

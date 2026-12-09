@@ -487,4 +487,6 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "nothing changed yet": "henüz hiçbir şey değişmedi",
   "Then build in": "Sonra şu modda yap",
   "{count} step": "{count} adım",
+  "Side column": "Yan sütun",
+  "Close the side column": "Yan sütunu kapat",
 };

@@ -18362,3 +18362,260 @@ body,
 .statusbar {
   color: var(--meta);
 }
+
+/* The side column (SideColumn.tsx): one tabbed column beside the thread, Flow first, an artifact a tab after
+ * it. A step wider for an artifact; under the thread's width it sits above it, as the Flow panel did. */
+.side-column {
+  display: grid;
+  flex: 0 1 auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  max-height: 50%;
+  margin: 8px 8px 0;
+  border-radius: 12px;
+  background: var(--side);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  /* clip, not hidden: a focused button inside must never scroll the column sideways. */
+  overflow: clip;
+}
+
+@container flow (min-width: 900px) {
+  .side-column {
+    order: 1;
+    flex: 0 0 clamp(280px, 30%, 340px);
+    max-height: none;
+    margin: 0;
+    border-radius: 0 var(--pane-radius) var(--pane-radius) 0;
+    box-shadow: inset 1px 0 0 var(--line);
+    transition: flex-basis var(--panel) var(--ease);
+  }
+
+  .side-column[data-tab="artifact"] {
+    flex-basis: clamp(380px, 46%, 760px);
+  }
+
+  .flow-host[data-focus] .side-column {
+    flex: 1 1 auto;
+  }
+
+  .flow-host[data-focus] .flow-main {
+    flex: 0 0 clamp(320px, 32%, 400px);
+  }
+}
+
+.side-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.side-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 180px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-body);
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+  animation: side-enter 260ms var(--ease) both;
+}
+
+.side-tab:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-tab[aria-selected="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-tab-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--live);
+  animation: side-pop 320ms var(--ease) both;
+}
+
+.side-tabs-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.side-action {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.side-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Inside the column the Flow and artifact panels lose their own sheet: the column is the sheet. */
+.side-body > .flow-panel,
+.side-body > .flow-panel.artifact-panel {
+  flex: 1;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* The column has one close button; the panels' own ones would repeat it. */
+.side-body .flow-head > .icon-button,
+.side-body .artifact-head > .icon-button:last-child {
+  display: none;
+}
+
+.side-body .flow-body {
+  min-width: 0;
+  overflow-x: clip;
+}
+
+/* The flow strip: the plan in one line above the composer while another tab of the column is open. */
+.flow-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: calc(100% - 32px);
+  max-width: var(--thread-width);
+  margin: 0 auto 8px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: side-enter 260ms var(--ease) both;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.flow-strip:hover {
+  background: var(--hover);
+}
+
+.flow-strip-label {
+  color: var(--meta);
+}
+
+.flow-strip-steps {
+  display: flex;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.flow-strip-step {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  color: var(--meta);
+}
+
+.flow-strip-step[data-status="current"] {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.flow-strip-step[data-status="done"] .flow-strip-mark {
+  color: var(--done);
+}
+
+.flow-strip-step[data-status="current"] .flow-strip-mark {
+  color: var(--live);
+}
+
+.flow-strip-meter {
+  flex: none;
+  width: 48px;
+  height: 3px;
+  margin-left: auto;
+  border-radius: 2px;
+  background: var(--chip);
+  overflow: hidden;
+}
+
+.flow-strip-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--live);
+  transform-origin: left;
+  transition: transform 600ms var(--ease);
+}
+
+.flow-strip-count {
+  flex: none;
+  color: var(--meta);
+}
+
+@keyframes side-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes side-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-tab,
+  .side-tab-dot,
+  .flow-strip {
+    animation: none;
+  }
+  .side-column,
+  .flow-strip-meter > span {
+    transition: none;
+  }
+}
