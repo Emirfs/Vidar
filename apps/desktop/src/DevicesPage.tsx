@@ -671,7 +671,7 @@ export function DevicesPage() {
           </section>
         )
       ) : (
-        <div className="esp-board" aria-label={t("Devices")}>
+        <section className="esp-board" aria-label={t("Devices")}>
           {COLUMNS.map((column) => {
             const shown = devices.filter((device) => columnOf(device) === column.id);
             return (
@@ -695,7 +695,7 @@ export function DevicesPage() {
               </section>
             );
           })}
-        </div>
+        </section>
       )}
       {devices.length > 0 && <UsbPanel />}
       {devices.length > 0 && (

@@ -418,7 +418,7 @@ Something the agent made for the user to look at beside the conversation, as in 
 _Avoid_: attachment, output, file (a file is on disk; an artifact lives in the conversation)
 
 **Flow panel**:
-The panel beside (or above) a chat's or run's thread that shows the agent's workflow live: the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. Opened per conversation from the pane header.
+The Flow tab of the side column beside (or above) a chat's or run's thread: the agent's workflow live, the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. Opened per conversation from the pane header, and by itself when a plan first appears.
 _Avoid_: timeline (the thread is the timeline), activity log
 
 **Question**:
@@ -833,7 +833,7 @@ The zip claude.ai e-mails from Settings › Privacy › Export data: `conversati
 _Avoid_: backup, dump
 
 **Side column**:
-The one tabbed column at the right of a conversation (ADR 0043): the Flow tab first, then a tab for each artifact, device or file the agent opened. A new tab arrives with a dot and never takes the focus; the column never becomes a pane of its own.
+The one tabbed column at the right of a conversation (ADR 0043, `SideColumn.tsx`): the Flow tab first, then a tab for each artifact the agent made. A new artifact opens a closed column on itself and waits behind a dot in an open one; it never takes the focus, and the column never becomes a pane of its own.
 _Avoid_: panel (a panel is a card inside a page), drawer (the raw drawer shows process output), sidebar (the app's left column), inspector
 
 **Flow strip**:
@@ -841,11 +841,11 @@ The plan in one line above the composer while another tab of the side column is 
 _Avoid_: progress bar, breadcrumb
 
 **Focus**:
-An artifact given the main stage with Enlarge: the conversation becomes a narrow column beside it and the sidebar steps aside until Enlarge is pressed again.
+An artifact given the main stage with Enlarge: the conversation becomes a narrow column beside it until Shrink.
 _Avoid_: full screen, zoom, maximise
 
 **Peek**:
-A quick look at a file, a pull request or a task named in a conversation, opened over the page from the right without moving anything and closed with Esc or a click outside. For looking, not for working.
+A quick look at something named in a conversation (today a file a tool read or edited; `Peek.tsx`), opened over the page from the right without moving anything and closed with Esc or a click outside. For looking, not for working.
 _Avoid_: preview (the UI preview pane), popup, modal
 
 **Working wave**:

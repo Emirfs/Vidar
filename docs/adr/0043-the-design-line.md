@@ -121,3 +121,23 @@ devices and Git. This ADR records what was agreed. `docs/design-line.md` holds t
   their own tones on the new structure (opaque sheets, the same radii, type and motion).
 - **The phone app** follows the same tokens; its layout (one column, the side column as a sheet from the
   bottom) is decided when it is built.
+
+## As built (2026-12-09)
+
+Built in steps 1 to 10 of the roadmap's design line, each checked in a test Vidar (ADR 0042) with pictures.
+Where the build differs from the decision above:
+
+- **Status bar.** The connection and the day's cost stay in the quiet status bar at the bottom, restyled;
+  a pill on the tab shelf would need the shelf on every platform, and the bar already says it in one line.
+- **Side column** (`SideColumn.tsx`) holds the Flow tab and the conversation's artifacts. Devices and files
+  are not tabs: a device opens its own pane beside the page (Watch), and a file the agent read or edited
+  opens in **peek** (`Peek.tsx`) from its row. Peek for pull requests and tasks is left for later.
+- **One sign of work** is the working wave and the `*` mark (`WorkingWave` in `ui.tsx`); the pane-header
+  sweep was not needed once every other pulse moved the same way.
+- **Inbox:** "Waiting for you" and the updates as compact rows; an item still opens in its own pane, not in
+  a side column of the inbox.
+- **Devices:** columns by state (working, waiting for you, online, offline) with live cards and their last
+  three events; Watch opens the full device pane beside the page, and Watch all still opens the device wall.
+- **Git** already had Fork's layout; the sidebar's branches got the branch glyph instead of lane dots.
+- **The composer** has no characters while you type: its live weather is gone, the start screen's field is
+  a faint horizon along the bottom, and "Where you left off" sits under the composer.
