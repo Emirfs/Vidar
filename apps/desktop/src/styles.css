@@ -18619,3 +18619,91 @@ body,
     transition: none;
   }
 }
+
+/* Tool calls in a row, folded into one line (Conversations.tsx `StepFold`): a quiet raised row, the calls
+ * under it when opened. */
+.step-fold {
+  list-style: none;
+}
+
+.step-fold > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+  list-style: none;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.step-fold > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.step-fold > details > summary:hover {
+  background: var(--hover);
+}
+
+.step-fold-mark {
+  flex: none;
+  width: 12px;
+  color: var(--done);
+  font-family: var(--font-mono);
+  text-align: center;
+}
+
+.step-fold[data-state="running"] .step-fold-mark {
+  color: var(--live);
+}
+
+.step-fold[data-state="failed"] .step-fold-mark {
+  color: var(--error);
+}
+
+.step-fold-count {
+  flex: none;
+  color: var(--text);
+}
+
+.step-fold-names {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--meta);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step-fold-chevron {
+  display: inline-grid;
+  flex: none;
+  margin-left: auto;
+  color: var(--meta);
+  transition: transform var(--base) var(--ease);
+}
+
+.step-fold > details[open] > summary .step-fold-chevron {
+  transform: rotate(180deg);
+}
+
+.step-fold-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0 12px;
+  padding: 2px 0 2px 14px;
+  border-left: 1px solid var(--line);
+  list-style: none;
+  animation: side-enter 260ms var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-fold-list {
+    animation: none;
+  }
+}

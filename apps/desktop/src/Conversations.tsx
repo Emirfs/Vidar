@@ -17,7 +17,7 @@ import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY, rememberedControls } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
 import { FolderPicker } from "./FolderInput.tsx";
-import { locale, msg, t } from "./i18n.tsx";
+import { locale, msg, plural, t } from "./i18n.tsx";
 import {
   ChatIcon,
   ChevronIcon,
@@ -52,7 +52,7 @@ import {
 } from "./RunView.tsx";
 import { useSideColumn } from "./SideColumn.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
-import { foldNews, type NewsRun, type NewsState } from "./threadNoise.ts";
+import { foldNews, type NewsRun, type NewsState, type ThreadItem } from "./threadNoise.ts";
 import {
   ENGINE_LABEL,
   FORWARD_LABEL,
@@ -702,6 +702,84 @@ function MessageView({
   }
 }
 
+/** A thread item: a message, a folded run of board news, or a folded run of tool calls. */
+type FoldedItem =
+  | { kind: "message"; message: ChatMessage }
+  | { kind: "news"; run: NewsRun<ChatMessage> }
+  | { kind: "steps"; steps: readonly ChatMessage[] };
+
+const isStep = (message: ChatMessage | undefined): boolean =>
+  message?.role === "event" && message.event?.kind === "tool_call";
+
+/**
+ * Tool calls in a row fold into one line (ADR 0043): details stay folded until asked for. A lone call stays
+ * as it is.
+ */
+function foldSteps(items: readonly ThreadItem<ChatMessage>[]): FoldedItem[] {
+  const out: FoldedItem[] = [];
+  let steps: ChatMessage[] = [];
+  const close = () => {
+    if (steps.length >= 2) out.push({ kind: "steps", steps });
+    else for (const message of steps) out.push({ kind: "message", message });
+    steps = [];
+  };
+  for (const item of items) {
+    if (item.message && isStep(item.message)) {
+      steps.push(item.message);
+      continue;
+    }
+    close();
+    out.push(item.run ? { kind: "news", run: item.run } : { kind: "message", message: item.message });
+  }
+  close();
+  return out;
+}
+
+/**
+ * Tool calls in a row as one line: how many, which tools, and whether they went through; the calls open
+ * under it. It opens by itself while one failed, so a failure is never folded away.
+ */
+function StepFold({
+  steps,
+  host,
+  index,
+  speaker,
+  working,
+}: {
+  steps: readonly ChatMessage[];
+  host: CardHost;
+  index: EventIndex;
+  speaker: Speaker;
+  working: boolean;
+}) {
+  const calls = steps.flatMap((step) => (step.event?.kind === "tool_call" ? [step.event] : []));
+  const results = calls.map((call) => index.results.get(call.callId));
+  const failed = results.some((result) => result?.ok === false);
+  const running = working && results.some((result) => result === undefined);
+  const names = [...new Set(calls.map((call) => call.name))].join(", ");
+  return (
+    <li className="step-fold" data-state={failed ? "failed" : running ? "running" : "done"}>
+      <details open={failed || undefined}>
+        <summary>
+          <span className="step-fold-mark" aria-hidden="true">
+            {failed ? "!" : running ? "…" : "✓"}
+          </span>
+          <span className="step-fold-count">{plural(steps.length, "{count} step", "{count} steps")}</span>
+          <span className="step-fold-names">{names}</span>
+          <span className="step-fold-chevron" aria-hidden="true">
+            <ChevronIcon />
+          </span>
+        </summary>
+        <ol className="step-fold-list">
+          {steps.map((step) => (
+            <MessageView key={step.seq} message={step} host={host} index={index} speaker={speaker} />
+          ))}
+        </ol>
+      </details>
+    </li>
+  );
+}
+
 /** What the last line of a folded run was, after "last:". */
 const NEWS_STATE: Record<NewsState, string> = {
   plugged: msg("plugged in"),
@@ -812,7 +890,7 @@ function Conversation({
       const before = messages?.[position - 1]?.event;
       return !(message.role === "user" && before?.kind === "wake" && message.text.startsWith(before.text));
     });
-    return foldNews(shown);
+    return foldSteps(foldNews(shown));
   }, [messages, index, planShown]);
   // A bot's chat (a device's included): a model or account pick is the bot's at once.
   const bot = workspace?.bots.find((b) => b.chatId === chat.id);
@@ -886,17 +964,26 @@ function Conversation({
                 )}
                 {messages === undefined && <li className="muted">{t("Loading the chat…")}</li>}
                 {chat.imported && <ImportedNote chat={chat} />}
-                {thread.map(({ message, run }) =>
-                  run ? (
-                    <NewsRunLine key={`news:${(run.lines[0] as ChatMessage).seq}`} run={run} />
-                  ) : (
-                    <MessageView
-                      key={message.seq}
-                      message={message}
+                {thread.map((item) =>
+                  item.kind === "steps" ? (
+                    <StepFold
+                      key={`steps:${(item.steps[0] as ChatMessage).seq}`}
+                      steps={item.steps}
                       host={host}
                       index={index}
                       speaker={speaker}
-                      onContinue={message.seq === continueAt ? continueTurn : undefined}
+                      working={chat.status === "working"}
+                    />
+                  ) : item.kind === "news" ? (
+                    <NewsRunLine key={`news:${(item.run.lines[0] as ChatMessage).seq}`} run={item.run} />
+                  ) : (
+                    <MessageView
+                      key={item.message.seq}
+                      message={item.message}
+                      host={host}
+                      index={index}
+                      speaker={speaker}
+                      onContinue={item.message.seq === continueAt ? continueTurn : undefined}
                     />
                   ),
                 )}
