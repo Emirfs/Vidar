@@ -18074,7 +18074,9 @@ button.connection-row:hover {
  * colour field, soft corners, tone instead of lines, and motion that only moves and fades. Layered last, so
  * it restyles every page the sections above drew; their glass tokens are pointed at opaque tones here.
  * ======================================================================================================== */
-:root {
+/* `:root[data-theme]` outranks the glass section's per-theme tokens above, so every sheet stays opaque. */
+:root,
+:root[data-theme] {
   --ground: var(--paper-ground);
   --page: var(--paper);
   --side: color-mix(in srgb, var(--paper) 50%, var(--paper-ground));
