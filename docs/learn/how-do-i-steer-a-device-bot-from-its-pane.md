@@ -11,8 +11,9 @@ last said. You do not need the separate chat pane to follow or correct it.
   paused, slowed or offline.
 - **What it does now.** `useActivity` picks one thing, newest first: the text the bot is writing or its
   thinking (live, from the store's `streams`), the tool call it waits on, else the last tool it ran (red
-  when it failed) or the last thing it said, with how long ago. While it happens a sheen of the device's
-  colour runs under it. A click opens the **Steps** tab. With nothing done yet and a wait set by
+  when it failed) or the last thing it said, with how long ago. While the Chat tab is open the chat shows
+  what it said, so the line passes over that and shows the last tool instead (`said={false}`); the card in
+  the wall and the other tabs keep it. While it happens a sheen of the device's colour runs under it. A click opens the **Steps** tab. With nothing done yet and a wait set by
   `bot_goal` (`op: "wait"`), it says when the next goal step is due.
 - **Plan meter.** One small cell per step of its `todo` plan, filled when done, breathing on the step in
   progress, and how many are done. Its tooltip names the current step; a click opens the plan.
@@ -69,7 +70,7 @@ however long, makes the pane wider.
 The **Status** tab (`DeviceStatus`):
 
 - **The agent's latest word:** the last answer in its chat.
-- **Board:** `DeviceOverview` from `DeviceDetail.tsx`. It shows the ESP facts and the STM32's own
+- **Board:** the board's numbers as tiles with their sparklines, then `DeviceOverview` from `DeviceDetail.tsx`. It shows the ESP facts and the STM32's own
   `STM STATUS` fields from `device.info.status`, which **Read status** (`device_refresh`) fills. When the
   STM32 did not answer, it shows `stmError` (for example `stm_timeout`). The pane's header also shows an
   **STM32 silent** chip, and the tab is marked with a dot.
