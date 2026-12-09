@@ -21,6 +21,7 @@ import { ChevronIcon, CodeIcon, DocIcon, EditIcon, SearchIcon, TerminalIcon } fr
 import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
+import { peek } from "./Peek.tsx";
 import { ChatPreview } from "./PreviewPane.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { useSideColumn } from "./SideColumn.tsx";
@@ -130,6 +131,25 @@ function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_r
             {state === "done" ? t("done") : state === "failed" ? t("failed") : t("running")}
           </span>
         </span>
+        {result && (kind === "read" || kind === "edit") && (
+          <button
+            type="button"
+            className="tool-peek"
+            title={t("Take a quick look")}
+            onClick={(event) => {
+              // A look over the page; the row stays as it was.
+              event.preventDefault();
+              event.stopPropagation();
+              peek({
+                title: input || call.name,
+                kind: call.name,
+                body: <pre className="peek-pre">{result.output || t("No output yet.")}</pre>,
+              });
+            }}
+          >
+            {t("Peek")}
+          </button>
+        )}
         <span className="tool-chevron" aria-hidden="true">
           <ChevronIcon />
         </span>

@@ -76,6 +76,7 @@ import { NewRunDialog } from "./NewRunDialog.tsx";
 import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf } from "./nav.tsx";
 import { useNotifications } from "./notify.ts";
 import { EscalationAlert } from "./OperationsPage.tsx";
+import { PeekLayer } from "./Peek.tsx";
 import { unique } from "./paletteMatch.ts";
 import { PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
@@ -1624,6 +1625,7 @@ function Shell() {
           />
         )}
         <FileDrop onOpenDoc={openDoc} />
+        <PeekLayer />
       </div>
     </NavContext.Provider>
   );

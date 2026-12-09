@@ -18694,7 +18694,7 @@ body,
 .step-fold-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
   margin: 6px 0 0 12px;
   padding: 2px 0 2px 14px;
   border-left: 1px solid var(--line);
@@ -18839,4 +18839,134 @@ body,
   .jira-sync:disabled > :first-child {
     animation: none;
   }
+}
+
+/* Peek (Peek.tsx): a sheet over the page from the right, a faint dim behind it; nothing under it moves. */
+.peek-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+
+.peek-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgb(0 0 0 / 0.28);
+  cursor: default;
+  animation: vidar-dim 200ms var(--ease) both;
+}
+
+.peek {
+  position: absolute;
+  top: 56px;
+  right: 22px;
+  bottom: 22px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(560px, calc(100vw - 44px));
+  border-radius: 14px;
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+  overflow: clip;
+  animation: vidar-peek 240ms var(--ease) both;
+}
+
+.peek-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 46px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.peek-title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peek-kind {
+  flex: none;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.peek-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.peek-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+}
+
+.peek-pre {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: calc(12.5px * var(--text-scale));
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A file row's Peek: quiet until its row is under the pointer. */
+.tool-peek {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+
+.tool > summary:hover .tool-peek,
+.tool-peek:focus-visible {
+  opacity: 1;
+}
+
+@keyframes vidar-peek {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+@keyframes vidar-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peek,
+  .peek-backdrop {
+    animation: none;
+  }
+}
+
+/* Inside a fold the rows stack a little apart, never over each other: the log's pull-up above (0,7,0) is for
+ * rows in the thread itself, so this repeats a class to outrank it. */
+.chat-thread
+  .step-fold
+  .step-fold-list
+  > .chat-event.chat-event.chat-event
+  + .chat-event.chat-event.chat-event {
+  margin-top: 2px;
 }

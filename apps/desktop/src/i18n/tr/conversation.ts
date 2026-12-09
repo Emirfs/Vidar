@@ -489,4 +489,6 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "{count} step": "{count} adım",
   "Side column": "Yan sütun",
   "Close the side column": "Yan sütunu kapat",
+  Peek: "Göz at",
+  "Take a quick look": "Hızlıca bak",
 };
