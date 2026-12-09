@@ -54,8 +54,17 @@ the board by project (derived from the folder, like a run's), label or engine.
 - a daily budget passed 80% or 100%.
 
 Items start unread. Opening one marks it read and shows its task, run or chat; **Archive** takes it out of the
-inbox (it stays under Archived, up to 500 items). The sidebar badge is the number of unread items still in
+inbox (it stays under Archived, up to 500 items). Mark read and Mark unread wait in the row's menu (the ⋯
+button, or a right-click), so a row shows one button. The sidebar badge is the number of unread items still in
 the inbox.
+
+The page (`apps/desktop/src/InboxPage.tsx`) sorts by what an item asks of you. Waiting, failed and alert
+items come first under **Needs you**; finished results follow under **Updates**. The tester's findings
+(ADR 0042) each have a card on the board already, so they do not get a row each: an item whose task has a
+`findingId` folds into one row, "7 findings from the tester". Opening that row marks them read and opens the
+board filtered to the `finding` label (`boardWithLabel` in `BoardPage.tsx` hands the label to the board that
+opens next). The tester's own trouble, such as "Tester stopped", is not a finding: it stays its own row under
+Needs you, marked Failed. Project messages have a tab of their own beside Inbox and Archived.
 
 ## 6. Telegram
 Each new item is handed to the Telegram gateway, which sends it if its switch on the Gateways page is on:

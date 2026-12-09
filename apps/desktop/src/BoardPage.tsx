@@ -5,8 +5,14 @@
  * In progress; when its run's turn ends it moves to Review by itself. A Jira task moved into Todo, In
  * progress or Done moves its issue in Jira through a transition.
  */
-import { type TaskPriority, TaskStatus, type TaskView, type WorkspaceState } from "@vidar/protocol";
-import { useState } from "react";
+import {
+  type PaneView,
+  type TaskPriority,
+  TaskStatus,
+  type TaskView,
+  type WorkspaceState,
+} from "@vidar/protocol";
+import { useEffect, useState } from "react";
 import { msg, t } from "./i18n.tsx";
 import { EditIcon, PlusIcon, RunsIcon, SyncIcon, TrashIcon } from "./icons.tsx";
 import { isJiraColumn, JiraKey, type Point, useJiraMove } from "./jira.tsx";
@@ -184,12 +190,25 @@ const SOURCES: readonly [Source, string][] = [
   ["local", msg("Local only")],
 ];
 
+/** The label the next Board to open starts filtered to; the board's view itself carries no filters. */
+let nextLabel = "";
+
+/** The Board, opening filtered to one label: the inbox's findings row shows the tester's cards this way. */
+export function boardWithLabel(label: string): PaneView {
+  nextLabel = label;
+  return { page: "board" };
+}
+
 export function BoardPage() {
   const { workspace, request } = useStore();
   const { editTask } = useNav();
   const jiraMove = useJiraMove();
   const [project, setProject] = useState("");
-  const [label, setLabel] = useState("");
+  const [label, setLabel] = useState(() => nextLabel);
+  // Taken once: the Board opened from the sidebar or Ctrl+K later starts unfiltered.
+  useEffect(() => {
+    nextLabel = "";
+  }, []);
   const [engine, setEngine] = useState("");
   const [source, setSource] = useState<Source>("all");
   const [scope, setScope] = useScope("board");
