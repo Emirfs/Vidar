@@ -1,10 +1,11 @@
 /**
  * ESP devices (ADR 0017): boards anywhere on the internet that reach Vidar through public MQTT brokers,
  * the same ESP32 field devices Hermes talks to. Each row shows whether the board is live, what it said about
- * itself in its last `online` event and its Telegram topic; actions add, import, generate, rename and remove
- * devices and open a device's own chat. "Details" opens everything else about a board under its row
- * (`DeviceDetail.tsx`): status, commands, the OLED, Wi-Fi, camera, arm and firmware. Keys go to the service
- * once and never come back, except a generated one, shown here once to flash into the board.
+ * itself in its last `online` event and its Telegram topic. "Watch" opens a board live in a pane beside this
+ * one; the row's ⋯ holds its chat, rename, remove and "Details", which opens everything else about it under
+ * the row (`DeviceDetail.tsx`): status, commands, the OLED, Wi-Fi, camera, arm and firmware. "Add" above the
+ * list opens a menu: add one, import a devices.json, or generate a key. Keys go to the service once and never
+ * come back, except a generated one, shown here once to flash into the board.
  */
 import type { DeviceEvent, DeviceSummary } from "@vidar/protocol";
 import { useEffect, useState } from "react";
@@ -13,6 +14,7 @@ import { DeviceDetail } from "./DeviceDetail.tsx";
 import { DevicePlaceLine } from "./DeviceIdentity.tsx";
 import { UsbPanel, UsbPortPicker } from "./DeviceUsb.tsx";
 import { msg, t } from "./i18n.tsx";
+import { ChevronIcon } from "./icons.tsx";
 import { useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
@@ -532,6 +534,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
 export function DevicesPage() {
   const { workspace } = useStore();
   const { openGrid } = useNav();
+  const menu = useMenu();
   const now = useNow(15_000);
   const [form, setForm] = useState<Form>(() => (takeAddRequest() ? "add" : undefined));
   useEffect(() => {
@@ -546,7 +549,6 @@ export function DevicesPage() {
   const connected = brokers.filter((broker) => broker.state === "connected").length;
   const online = devices.filter((device) => device.online).length;
   const done = () => setForm(undefined);
-  const pick = (next: Form) => setForm((now) => (now === next ? undefined : next));
 
   return (
     <div className="canvas-inner">
@@ -594,14 +596,20 @@ export function DevicesPage() {
                 {t("Watch cameras")}
               </button>
             )}
-            <button type="button" className="button button-secondary" onClick={() => pick("add")}>
+            <button
+              type="button"
+              className="button button-secondary"
+              aria-haspopup="menu"
+              onClick={(event) =>
+                menu.below(event, [
+                  { label: t("Add a device"), run: () => setForm("add") },
+                  { label: t("Import devices.json"), run: () => setForm("import") },
+                  { label: t("Generate a key"), run: () => setForm("generate") },
+                ])
+              }
+            >
               {t("Add")}
-            </button>
-            <button type="button" className="button button-secondary" onClick={() => pick("import")}>
-              {t("Import devices.json")}
-            </button>
-            <button type="button" className="button button-secondary" onClick={() => pick("generate")}>
-              {t("Generate a key")}
+              <ChevronIcon />
             </button>
           </div>
         )}

@@ -58,13 +58,15 @@ first board exists, so "add the ESP devices in my devices folder" works from any
 ## In the app
 
 The Devices page (`apps/desktop/src/DevicesPage.tsx`) lists the boards from `state.devices`: a filled dot
-while a board is online, when it was last seen, its board kind and the firmware it reported. "Details"
-opens `DeviceDetail.tsx` under the row: an overview of everything the board reported ("Read status" asks
+while a board is online, when it was last seen, its board kind and the firmware it reported. "Watch" opens
+the board live in a pane beside the page; the row's ⋯ menu holds the rest. Its "Details" opens
+`DeviceDetail.tsx` under the row: an overview of everything the board reported ("Read status" asks
 `STATUS` and `STM STATUS` and keeps them, `device_refresh`), a command box with the commands its board's
 firmware has (`COMMANDS` in `packages/devices/src/fieldai.ts`), the OLED, Wi-Fi, the camera and the arm on
 an arm box, and firmware updates (see "How does a firmware update reach a field box?"). "Open device chat"
-asks for the board's own chat (`device_chat`), the same one its Telegram topic talks to. A key typed into "Add" goes to
-the credential store and never comes back; a generated key is shown once, for flashing.
+asks for the board's own chat (`device_chat`), the same one its Telegram topic talks to. "Add" above the list opens a menu:
+add one board by its id and key, import a `devices.json`, or generate a key. A key typed in goes to the
+credential store and never comes back; a generated key is shown once, for flashing.
 
 ## From Telegram
 

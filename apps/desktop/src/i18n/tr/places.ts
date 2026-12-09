@@ -59,8 +59,8 @@ export const PLACES: Readonly<Record<string, string>> = {
     "Çalışan tüm ajanların canlı haritası: solda sohbetler ve yardımcıları, sağda cihaz ajanları, aralarında da gidip gelen mesajlar. Düşüncesini, planını ve kararlarını görmek için bir karta tıklayın.",
   Devices: "Cihazlar",
   "ESP boards: status and controls": "ESP kartları: durum ve kontroller",
-  "Your ESP boards on the internet. See which are online and what they report; open Details for commands, the screen, Wi-Fi, the camera, the arm and firmware updates.":
-    "İnternetteki ESP kartlarınız. Hangilerinin çevrimiçi olduğunu ve ne bildirdiklerini görün; komutlar, ekran, Wi-Fi, kamera, kol ve yazılım güncellemeleri için Ayrıntılar'ı açın.",
+  "Your ESP boards on the internet. See which are online and what they report; Watch opens a board live beside this page, and its ⋯ menu holds the details: commands, the screen, Wi-Fi, the camera, the arm and firmware updates.":
+    "İnternetteki ESP kartlarınız. Hangilerinin çevrimiçi olduğunu ve ne bildirdiklerini görün; İzle bir kartı bu sayfanın yanında canlı açar, ⋯ menüsü ise ayrıntıları tutar: komutlar, ekran, Wi-Fi, kamera, kol ve yazılım güncellemeleri.",
   "Field overview": "Saha özeti",
   "The field at a glance, and reports": "Sahaya genel bakış ve raporlar",
   "The field at a glance: sites and devices, open incidents, maintenance and what each bot is doing, live, with the daily and weekly reports. Their settings are in Field records › Settings.":
