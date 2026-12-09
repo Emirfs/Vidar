@@ -261,7 +261,7 @@ export function BoardPage() {
       <div className="title-row">
         <div>
           <h1>{t("Board")}</h1>
-          <p className="title-line">
+          <p className="title-line" data-about={tasks.length === 0 ? "" : undefined}>
             {tasks.length === 0
               ? t("Tasks for your agents: pick an engine and a folder, start it, review the result.")
               : t("{review} to review · {progress} in progress", {

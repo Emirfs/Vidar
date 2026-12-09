@@ -52,7 +52,10 @@ Everything the keys do can be done with the mouse:
   right-click menu and Ctrl+D do the same. Pane headers carry zoom and close.
 - A pane header names what the pane shows, and for a conversation its project by name (`projectName` in
   `ui.tsx`; a worktree adds its own name). The folder, model, tokens and cost show on hover. A lone pane
-  among several tabs leaves its name out on a computer screen, since its tab already says it.
+  among several tabs leaves its name out on a computer screen, since its tab already says it. A page of a
+  family shows the family's tabs there instead of its name, and a lone pane leaves a page's name to the
+  page's own title (see "How does each page say what it is for?"). A lone pane's buttons are always in
+  view; beside other panes they show on hover and on the focused pane.
 - Tabs close with their × or a middle click and are reordered by dragging.
 - **Drag a tab** out of the window for a window of its own, onto another window's tab bar to move it there,
   or onto a pane to put it beside that pane. Right-click a tab to pin it. See

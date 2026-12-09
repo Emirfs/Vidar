@@ -488,7 +488,9 @@ export function OperationsPage({ reportId }: { reportId: string | undefined }) {
       <div className="title-row">
         <div>
           <h1>{t("Field overview")}</h1>
-          <p className="title-line">{t("The field, the team and the reports, live.")}</p>
+          <p className="title-line" data-about="">
+            {t("The field, the team and the reports, live.")}
+          </p>
         </div>
       </div>
       <div className="segmented agent-tabs" role="tablist">

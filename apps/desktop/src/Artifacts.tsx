@@ -460,7 +460,7 @@ export function ArtifactsPage() {
     <section className="artifacts-page" aria-label={t("Artifacts")}>
       <header className="page-hero">
         <h1>{t("Artifacts")}</h1>
-        <p className="muted">
+        <p className="muted" data-about="">
           {t("Pages, images, documents and files the agent made in your conversations.")}
         </p>
       </header>

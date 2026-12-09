@@ -5,7 +5,9 @@ query in `styles.css`, ADR 0039), the app is one pane and its header. There is n
 bar, so the page fills the screen.
 
 ## The pane header leads back
-The header shows ← and the name of what the pane holds. Several things sit next to the name:
+The header shows ← and the name of what the pane holds. A page names itself (its title under the header,
+or its family's tabs in the header), so for a page the header shows the tabs or no name. Several things sit
+next to the name:
 
 - the project, for a conversation;
 - the conversation's buttons;

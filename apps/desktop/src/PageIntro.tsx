@@ -1,7 +1,8 @@
 /**
  * The few sentences at the top of a page that say what it is for (`PLACES` in `places.ts`), so nobody has
  * to guess what a place in the sidebar does. "Got it" folds the intro away for that page; the ⓘ button in
- * the pane's header brings it back. Which pages are folded is kept in this browser.
+ * the pane's header brings it back. Which pages are folded is kept in this browser. While the intro shows, a
+ * page's own line under its title that only says the same in other words (`data-about`) steps aside.
  */
 import type { PaneView } from "@vidar/protocol";
 import { useSyncExternalStore } from "react";
@@ -56,9 +57,8 @@ export function PageIntro({ page }: { page: PaneView["page"] }) {
   return (
     <aside className="page-intro" aria-label={t("About this page")}>
       <InfoIcon />
-      <p>
-        <strong>{t(place.label)}</strong> {t(place.about)}
-      </p>
+      {/* The page's name is already on its tab and over the page: the intro only says what it is for. */}
+      <p>{t(place.about)}</p>
       <button type="button" className="button button-secondary" onClick={() => setFolded(page, true)}>
         {t("Got it")}
       </button>
@@ -82,9 +82,9 @@ export function IntroButton({ page }: { page: PaneView["page"] }) {
 }
 
 /**
- * Above a page that shares its sidebar item with others (`PLACE_FAMILIES`): the family's pages as tabs, so
- * the parts library sits next to the designs, the agent map next to the bots, the field records next to
- * the operations overview.
+ * In the pane header of a page that shares its sidebar item with others (`PLACE_FAMILIES`): the family's
+ * pages as tabs, in place of the pane's title, so the parts library sits next to the designs, the agent map
+ * next to the bots, the field records next to the operations overview.
  */
 export function PlaceTabs({ page }: { page: PaneView["page"] }) {
   const { go } = useNav();

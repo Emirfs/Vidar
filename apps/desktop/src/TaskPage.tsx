@@ -69,7 +69,8 @@ export function TaskPage({ taskId }: { taskId: string }) {
       <div className="title-row">
         <div>
           {jira && <JiraKey jira={jira} status />}
-          <h1>{task.title}</h1>
+          {/* Its own words, not a page's name: it keeps the plain face (`.task-title`). */}
+          <h1 className="task-title">{task.title}</h1>
           <p className="title-line">
             {t(ENGINE_LABEL[task.engine])}
             {task.model ? ` · ${task.model}` : ""}

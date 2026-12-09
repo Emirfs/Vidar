@@ -555,7 +555,7 @@ export function DevicesPage() {
       <div className="title-row">
         <div>
           <h1>{t("Devices")}</h1>
-          <p className="title-line">
+          <p className="title-line" data-about={devices.length === 0 ? "" : undefined}>
             {devices.length === 0
               ? t("ESP boards that Vidar's agent can read and control from anywhere.")
               : t("{online} of {total} online · {connected} of {brokers} brokers connected.", {

@@ -1028,7 +1028,7 @@ export function BotsPage({ botId }: { botId: string | undefined }) {
           {workspace && bots.length > 0 ? (
             <BotsSummary bots={bots} />
           ) : (
-            <p className="title-line">
+            <p className="title-line" data-about={workspace ? "" : undefined}>
               {!workspace
                 ? connection.state === "connected"
                   ? t("Loading bots…")
