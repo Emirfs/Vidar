@@ -14326,26 +14326,8 @@ select option {
   pointer-events: none;
 }
 
-.ascii-field canvas,
-.composer-ascii canvas {
+.ascii-field canvas {
   display: block;
-}
-
-/* The composer's weather (ComposerAscii.tsx): under the box's content, clearer while it has focus. */
-.composer-ascii {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  border-radius: inherit;
-  color: var(--text);
-  opacity: 0.55;
-  pointer-events: none;
-  transition: opacity 200ms var(--ease);
-}
-
-.chat-composer:focus-within .composer-ascii {
-  opacity: 0.85;
 }
 
 /* The status bar: one quiet line, numbers in even widths, the connection a dot and a word. */
@@ -18969,4 +18951,86 @@ body,
   > .chat-event.chat-event.chat-event
   + .chat-event.chat-event.chat-event {
   margin-top: 2px;
+}
+
+/* "Where you left off" under the start screen's composer: what waits for you first, a click opens it. */
+.left-off {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(640px, 100%);
+  margin: 28px auto 0;
+  animation: side-enter 260ms var(--ease) both;
+}
+
+.left-off-title {
+  margin: 0 0 4px 12px;
+  color: var(--meta);
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+
+.left-off-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.left-off-row:hover,
+.left-off-row[data-state="waiting"] {
+  background: var(--well);
+}
+
+.left-off-row[data-state="waiting"]:hover {
+  background: var(--hover);
+}
+
+.left-off-mark {
+  flex: none;
+  width: 6px;
+}
+
+.left-off-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.left-off-when {
+  flex: none;
+  margin-left: auto;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.left-off-row[data-state="waiting"] .left-off-when {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--attention);
+  color: var(--ground);
+  font-weight: 500;
+}
+
+/* The start screen's field: a faint horizon, quieter than before. */
+.chat-start .ascii-field {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .left-off {
+    animation: none;
+  }
 }

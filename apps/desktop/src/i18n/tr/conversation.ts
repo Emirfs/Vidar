@@ -491,4 +491,5 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Close the side column": "Yan sütunu kapat",
   Peek: "Göz at",
   "Take a quick look": "Hızlıca bak",
+  "Where you left off": "Kaldığın yer",
 };

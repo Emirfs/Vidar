@@ -1107,6 +1107,64 @@ function greeting(name: string | undefined, now = new Date()): string {
  * Vidar's agent runs, Claude Code and omp are started elsewhere (tasks, schedules, the chat's own tools),
  * never chosen here.
  */
+/** How many conversations "Where you left off" lists. */
+const LEFT_OFF = 3;
+
+/**
+ * "Where you left off" under the start screen's composer (ADR 0043): what waits for the owner first, then
+ * what works now, then the latest; a click opens it.
+ */
+function LeftOff() {
+  const { workspace } = useStore();
+  const { open } = useNav();
+  const now = new Date();
+  const sessions: Session[] = [
+    ...(workspace?.chats ?? [])
+      .filter((chat) => !chat.imported)
+      .map((item): Session => ({ kind: "chat", item })),
+    ...(workspace?.runs ?? []).map((item): Session => ({ kind: "run", item })),
+  ].sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt));
+  const rank = (session: Session) =>
+    session.item.status === "waiting"
+      ? 0
+      : session.item.status === "working" || session.item.status === "starting"
+        ? 1
+        : 2;
+  const picks = [...sessions].sort((a, b) => rank(a) - rank(b)).slice(0, LEFT_OFF);
+  if (picks.length === 0) return null;
+  return (
+    <section className="left-off" aria-label={t("Where you left off")}>
+      <h2 className="left-off-title">{t("Where you left off")}</h2>
+      {picks.map((session) => {
+        const state = rank(session) === 0 ? "waiting" : rank(session) === 1 ? "working" : "idle";
+        const view: PaneView =
+          session.kind === "chat"
+            ? { page: "chat", chatId: session.item.id }
+            : { page: "run", runId: session.item.id };
+        return (
+          <button
+            key={session.item.id}
+            type="button"
+            className="left-off-row"
+            data-state={state}
+            onClick={(event) => open(view, event)}
+          >
+            {state === "idle" ? <span className="left-off-mark" /> : <StatusMark status={state} />}
+            <span className="left-off-name">{session.item.title}</span>
+            <span className="left-off-when">
+              {state === "waiting"
+                ? t("Waiting for you")
+                : state === "working"
+                  ? t("working")
+                  : rowTime(session.item.updatedAt, now)}
+            </span>
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
 export function NewConversation() {
   const { models, workspace, request } = useStore();
   const { go, addAccount } = useNav();
@@ -1176,6 +1234,7 @@ export function NewConversation() {
           go({ page: "chat", chatId: ack.createdId });
         }}
       />
+      {models.length > 0 && <LeftOff />}
     </div>
   );
 }

@@ -129,9 +129,10 @@ export function AsciiField() {
         const ground = smoothstep(0.45, 1, ny);
         for (let col = 0; col < cols; col++) {
           const nx = ((col + 0.5) / cols) * 2 - 1;
-          // Clear around the middle, where the greeting and the composer are; thicker towards the edges.
-          const edge = smoothstep(0.42, 1.08, Math.hypot(nx * 0.9, ny * 1.25));
-          const weight = Math.max(edge, ground * 0.9);
+          // Only a faint horizon along the bottom (ADR 0043): the rest of the screen stays clear. The
+          // corners keep a trace of it, so the field reads as weather, not a band.
+          const edge = smoothstep(0.75, 1.25, Math.hypot(nx * 0.9, ny * 1.25)) * 0.35;
+          const weight = Math.max(edge, ground * 0.8);
           let near = 0;
           if (glow > 0) {
             const d = Math.hypot((col - pc) / 9, (row - pr) / 5);
