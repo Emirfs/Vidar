@@ -14253,7 +14253,7 @@ select option {
  * ======================================================================================================== */
 :root {
   --fs-title: calc(20px * var(--text-scale));
-  --fs-section: calc(14px * var(--text-scale));
+  --fs-section: calc(16px * var(--text-scale));
   --fs-body: calc(13px * var(--text-scale));
   /* Hints, captions and chips: never under 12px, even with a smaller Text size (a larger one still grows it). */
   --fs-small: max(12px, calc(11.5px * var(--text-scale)));
@@ -14978,11 +14978,11 @@ select option {
 @container pane (max-width: 720px) {
   .pane-page h1,
   :root[data-palette="bone"] .pane-page .page-hero h1 {
-    font-size: calc(16px * var(--text-scale));
+    font-size: calc(20px * var(--text-scale));
   }
 
   .pane-page h2 {
-    font-size: calc(13.5px * var(--text-scale));
+    font-size: calc(16px * var(--text-scale));
   }
 
   .title-line {
@@ -17665,4 +17665,29 @@ button.connection-row:hover {
     white-space: normal;
     overflow-wrap: break-word;
   }
+}
+
+/* ==========================================================================================================
+ * Sections, not cards. A pane is already a sheet, so a page's panels are sections of it: a hairline above
+ * each and the heading carrying the structure, no box of their own (a card inside a card says nothing).
+ * The page intro is a line of muted text under the tabs, not a box either. Layered last, after the
+ * density and narrow-pane rules it overrides.
+ * ======================================================================================================== */
+.pane .panel,
+.pane .pane-page .panel,
+:root[data-density="compact"] .pane .panel,
+:root[data-density="compact"] .pane-page .panel {
+  padding: var(--space-4) 0 0;
+  border: 0;
+  border-top: 1px solid var(--glass-line, var(--rule));
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.page-intro {
+  padding: 4px 4px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
 }

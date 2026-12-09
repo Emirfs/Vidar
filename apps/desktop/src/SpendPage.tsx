@@ -353,7 +353,7 @@ export function SpendPage() {
                 <span className="spend-billed" style={{ height: `${(d.billedUsd / peak) * 100}%` }} />
               </div>
               <span className="spend-label">
-                {index % Math.ceil(days.length / 15) === 0 ? d.day.slice(8) : ""}
+                {index % Math.ceil(days.length / 10) === 0 ? d.day.slice(8) : ""}
               </span>
             </div>
           ))}
