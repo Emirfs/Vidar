@@ -14526,6 +14526,83 @@ select option {
   color: var(--negative);
 }
 
+/* A failed call says why on a second line, under its name; the whole output opens below as before. */
+.tool[data-state="failed"] summary {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.tool-reason {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-left: 28px;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A run of a device's USB or online/offline notes: one quiet line that opens to the lines themselves. */
+.news-run summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px 2px 0;
+  border-radius: 6px;
+  cursor: pointer;
+  list-style: none;
+  transition: color 120ms var(--ease);
+}
+
+.news-run summary::-webkit-details-marker {
+  display: none;
+}
+
+.news-run summary:hover,
+.news-run details[open] summary {
+  color: var(--text);
+}
+
+.news-run-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+.news-run-chevron {
+  display: grid;
+  flex: none;
+  opacity: 0.8;
+  transition: transform 160ms var(--ease);
+}
+
+.news-run-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.news-run details[open] .news-run-chevron {
+  transform: rotate(180deg);
+}
+
+.news-run-lines {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 2px;
+  padding: 0 0 0 14px;
+  list-style: none;
+}
+
+.news-run-lines li {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.news-run-lines time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
 .chat-thread .tool-output {
   max-height: 280px;
   margin: 4px 0 6px 30px;

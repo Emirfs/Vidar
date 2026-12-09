@@ -32,6 +32,7 @@ import { startLike } from "./newStart.ts";
 import { ChatPreview } from "./PreviewPane.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
 import { type Request, useStore } from "./store.tsx";
+import { failureReason } from "./threadNoise.ts";
 import { FolderChip } from "./UsageMeter.tsx";
 import { StatusMark, useAction, useNow } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
@@ -119,6 +120,8 @@ function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_r
   const KindIcon = TOOL_ICON[kind];
   const state = result ? (result.ok ? "done" : "failed") : "running";
   const input = toolInputLine(call.input);
+  // A failed call says why on its row, when its output says it; the output itself opens below.
+  const reason = result && !result.ok ? failureReason(result.output) : undefined;
   return (
     <details className="tool" data-kind={kind} data-state={state}>
       <summary title={input}>
@@ -137,6 +140,11 @@ function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_r
         <span className="tool-chevron" aria-hidden="true">
           <ChevronIcon />
         </span>
+        {reason && (
+          <span className="tool-reason" title={reason}>
+            {reason}
+          </span>
+        )}
       </summary>
       <pre className="tool-output">{result?.output || t("No output yet.")}</pre>
     </details>
@@ -1164,6 +1172,21 @@ function AdviceCard({ advice, call }: { advice: Of<"advice">; call?: Of<"tool_ca
   );
 }
 
+/**
+ * Whether an event gets a row in the thread: one of the `CARD_EVENTS`, less the calls another card already
+ * shows. With the plan shown (`planShown`: pinned above the thread, in the workflow panel or a device pane's
+ * header), the `todo` tool's call is that plan as JSON: its row goes, unless it failed. The workflow panel
+ * still lists every call.
+ */
+export function showsCard(event: RunEvent, index: EventIndex, planShown = false): boolean {
+  if (!CARD_EVENTS[event.kind]) return false;
+  if (event.kind !== "tool_call") return true;
+  if (event.name === "artifact") return false;
+  const ok = index.results.get(event.callId)?.ok;
+  if (event.name === "ask" || (planShown && event.name === "todo")) return ok === false;
+  return true;
+}
+
 /** The card of one of the `CARD_EVENTS`, the same in a run's thread and a chat's. */
 export function EventCard({ host, event, index }: { host: CardHost; event: RunEvent; index: EventIndex }) {
   switch (event.kind) {
@@ -1443,10 +1466,13 @@ function RunThread({
   run,
   events,
   speaker,
+  planShown,
 }: {
   run: RunSummary;
   events: readonly StoredRunEvent[];
   speaker: Speaker;
+  /** The plan shows above the thread or in the workflow panel: the `todo` tool's rows would repeat it. */
+  planShown: boolean;
 }) {
   const host: CardHost = { kind: "run", run };
   const index = indexEvents(events.map((stored) => stored.event));
@@ -1457,11 +1483,11 @@ function RunThread({
     <ol className="chat-thread">
       {events.map(({ seq, event }) => {
         if (CARD_EVENTS[event.kind]) {
-          return (
+          return showsCard(event, index, planShown) ? (
             <li key={seq} className="chat-event" data-seq={seq}>
               <EventCard host={host} event={event} index={index} />
             </li>
-          );
+          ) : null;
         }
         switch (event.kind) {
           case "message":
@@ -1678,6 +1704,8 @@ export function RunView({
   const plan = runEvents?.findLast((stored) => stored.event.kind === "todo")?.event;
   const speaker = useSpeaker();
   const [flowOpen, setFlowOpen] = useFlowOpen(`run:${runId}`);
+  // The plan shows above the thread, or in the workflow panel while that is open.
+  const planShown = plan?.kind === "todo" && plan.items.length > 0;
   const artifacts = useMemo(() => collectArtifacts((runEvents ?? []).map(({ event }) => event)), [runEvents]);
   const shownArtifact = useShownArtifact(`run:${runId}`);
   useArtifactAutoOpen(`run:${runId}`, artifacts, runEvents !== undefined);
@@ -1735,7 +1763,7 @@ export function RunView({
           >
             <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
               <div className="run-convo">
-                {!flowOpen && plan?.kind === "todo" && plan.items.length > 0 && <Plan items={plan.items} />}
+                {!flowOpen && planShown && <Plan items={plan.items} />}
                 <ThreadScroll
                   id={run.id}
                   follow={runEvents?.length ?? 0}
@@ -1745,7 +1773,7 @@ export function RunView({
                   busy={busy}
                 >
                   {runEvents ? (
-                    <RunThread run={run} events={runEvents} speaker={speaker} />
+                    <RunThread run={run} events={runEvents} speaker={speaker} planShown={planShown} />
                   ) : (
                     <ol className="chat-thread">
                       <li className="muted">{t("Loading the conversation…")}</li>

@@ -63,7 +63,17 @@ The agent's latest plan is pinned above the thread. A turn that changed files en
 card; *Undo changes of this turn* (`chat_undo`) puts the files back, whatever the mode. The cards are
 the run view's own (`EventCard` in `RunView.tsx`).
 
-Each tool call shows as one line, its name and main argument, that opens to show the output.
+Each tool call shows as one line, its name and main argument, that opens to show the output. A failed
+call adds a second line that says why, when its output says it (`failureReason` in
+`apps/desktop/src/threadNoise.ts`): a stop, the exception a stderr ends with, the exit code, or the
+tool's own error text. While the plan is pinned, the `todo` tool's rows are left out (`showsCard` in
+`RunView.tsx`): they are the same plan as JSON, and the workflow panel still lists them.
+
+A device's chat gets a note for every board event worth telling, and a board on the bench is plugged in
+and out or drops off Wi-Fi many times an hour. A run of those notes of one kind (USB, or online/offline)
+shows as one line, "USB plugged in/unplugged 12× · 09:10–09:40 · last: plugged in", that opens to the
+lines (`foldNews` in `threadNoise.ts`). Any other row ends the run. This is only how the thread is drawn:
+the service keeps every note as it came.
 
 ## 4. The answer streams
 While the model writes, every piece of text goes out as a `chat_delta` frame. Windows add the pieces to
