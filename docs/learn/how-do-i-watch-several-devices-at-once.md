@@ -53,15 +53,32 @@ colour.
 - **Faults**, one row each; the hint shows in a roomy pane and is the row's tooltip otherwise.
 - **The wire's newest line** (`WireTicker`) while the wire itself is hidden. It slides in as each line
   arrives; a click opens the wire.
-- **Tabs:** Chat, Wire (when it is not beside), Steps, Status, Memory, Files, Protocols, Cameras. The tab
-  bar stays one row and scrolls sideways. The open tab is kept per device in the browser.
+- **Tabs:** Chat, Wire (when it is not beside), Steps and Status, then **More ▾** with Labeling, Memory,
+  Files, Protocols and Cameras. A tab picked from More takes its place in the bar ("Files ▾"), so the bar is
+  one short row even in a narrow pane. The open tab is kept per device in the browser.
 
 **The wire** is one stream, newest at the bottom: the board's MQTT events (heartbeats hidden unless
 ticked) and the lines on its serial port (`device_serial` frames, plus `device_serial_read` when it
 opens). Filter it by source or text, pause it; it stops following while you scroll up. Its last line sends
 a USB line or an MQTT command, whose reply joins the stream.
 
-## 4. Big pane, small pane
+## 4. In the wall: a card
+
+A pane beside other panes is in the wall, and there it is a **card** instead: the face with its chips and
+an **Open** button, the bot's line (without the plan meter or the goal, unless the goal waits for you),
+faults, the wire's newest line and the chat. Nothing else: the wall is for glancing and answering.
+
+- **How the pane knows.** `Workspace.tsx` gives every pane a `PaneFrame` (`nav.tsx`): `shared` is true when
+  the pane shares its tab's room with others, false for a lone pane, a zoomed one and the phone's
+  one-at-a-time pane. `DevicePane` reads it with `usePaneFrame`.
+- **Open** (or a double-click on the pane's header) zooms the pane: it fills the tab, `shared` turns false
+  and the full pane above shows. A click on the card's wire line or its bot's line zooms too, on the Wire or
+  Steps tab. Restore panes gives the wall back.
+
+On the Devices page each board's row keeps **Watch** and puts the rest (its chat, its folder, details,
+another USB port, rename, remove) in a ⋯ menu. The USB picker shows only while a board has no port.
+
+## 5. Big pane, small pane
 
 A pane on its own and one of nine in a 3×3 wall have very different room. `usePaneSize` follows the pane's
 size with a `ResizeObserver`, and `tierOf` names it (`data-tier` on `.dp`):

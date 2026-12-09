@@ -13,6 +13,7 @@ import { DeviceDetail } from "./DeviceDetail.tsx";
 import { DevicePlaceLine } from "./DeviceIdentity.tsx";
 import { UsbPanel, UsbPortPicker } from "./DeviceUsb.tsx";
 import { msg, t } from "./i18n.tsx";
+import { useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { RolloutsPanel } from "./Rollouts.tsx";
@@ -285,7 +286,10 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
 function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
   const { request, deviceEvents } = useStore();
   const { open } = useNav();
+  const menu = useMenu();
   const [renaming, setRenaming] = useState(false);
+  /** The USB port picker, shown while a board has no port or when asked for from the menu. */
+  const [pickingPort, setPickingPort] = useState(false);
   const [names, setNames] = useState({ label: device.label, aliases: device.aliases.join(", ") });
   const [confirming, setConfirming] = useState(false);
   const [expanded, setExpanded] = useState(
@@ -337,6 +341,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
     device.info?.firmware && t("firmware {version}", { version: device.info.firmware }),
     device.info?.ssid && t("Wi-Fi {ssid}", { ssid: device.info.ssid }),
     device.info?.rssi !== undefined && `${device.info.rssi} dBm`,
+    device.port && t("USB {port}", { port: device.port }),
     device.telegramTopic ? t("Telegram topic") : t("no Telegram topic"),
     job?.state === "running" &&
       t("updating {target} {version} ({stage})", {
@@ -405,15 +410,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
             · {facts.join(" · ")}
           </span>
           <DevicePlaceLine deviceId={device.id} />
-          <UsbPortPicker device={device} />
-          {device.home && (
-            <span className="muted esp-meta">
-              {t("Folder")}{" "}
-              <span className="mono" title={device.home}>
-                {device.home.split(/[\\/]/).slice(-2).join("/")}
-              </span>
-            </span>
-          )}
+          {(!device.port || pickingPort) && <UsbPortPicker device={device} />}
           {device.agent.enabled && (
             <span className="esp-agent">
               <AgentStateBadge device={device} />
@@ -428,56 +425,6 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
       </div>
       {!renaming && (
         <div className="esp-actions">
-          <button
-            type="button"
-            className="button button-primary button-small"
-            title={t("Opens this device live in a pane beside this one")}
-            onClick={(event) =>
-              open({ page: "device", deviceId: device.id }, event.ctrlKey || event.metaKey ? "tab" : "right")
-            }
-          >
-            {t("Watch")}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            disabled={chat.busy}
-            onClick={() => {
-              setNotice(undefined);
-              void chat.trigger();
-            }}
-          >
-            {t("Open device chat")}
-          </button>
-          {device.home && !servedRemotely && (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              disabled={openHome.busy}
-              title={device.home}
-              onClick={() => void openHome.trigger()}
-            >
-              {t("Open folder")}
-            </button>
-          )}
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((now) => !now)}
-          >
-            {expanded ? t("Hide details") : t("Details")}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            onClick={() => {
-              setNames({ label: device.label, aliases: device.aliases.join(", ") });
-              setRenaming(true);
-            }}
-          >
-            {t("Rename")}
-          </button>
           {confirming ? (
             <>
               <button
@@ -497,13 +444,60 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={() => setConfirming(true)}
-            >
-              {t("Remove")}
-            </button>
+            <>
+              <button
+                type="button"
+                className="button button-primary button-small"
+                title={t("Opens this device live in a pane beside this one")}
+                onClick={(event) =>
+                  open(
+                    { page: "device", deviceId: device.id },
+                    event.ctrlKey || event.metaKey ? "tab" : "right",
+                  )
+                }
+              >
+                {t("Watch")}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-small dp-more"
+                aria-label={t("More actions")}
+                title={t("More actions")}
+                aria-haspopup="menu"
+                onClick={(event) =>
+                  menu.below(event, [
+                    {
+                      label: t("Open device chat"),
+                      run: () => {
+                        setNotice(undefined);
+                        void chat.trigger();
+                      },
+                    },
+                    ...(device.home && !servedRemotely
+                      ? [{ label: t("Open folder"), run: () => void openHome.trigger() }]
+                      : []),
+                    {
+                      label: expanded ? t("Hide details") : t("Details"),
+                      run: () => setExpanded((now) => !now),
+                    },
+                    ...(device.port && !servedRemotely
+                      ? [{ label: t("Change its USB port"), run: () => setPickingPort((now) => !now) }]
+                      : []),
+                    null,
+                    {
+                      label: t("Rename"),
+                      run: () => {
+                        setNames({ label: device.label, aliases: device.aliases.join(", ") });
+                        setRenaming(true);
+                      },
+                    },
+                    { label: t("Remove"), run: () => setConfirming(true) },
+                  ])
+                }
+              >
+                ⋯
+              </button>
+            </>
           )}
         </div>
       )}

@@ -702,7 +702,15 @@ function MessageView({
 }
 
 /** A chat's thread and composer; `showPlan` false leaves the plan to the view around it (a device pane). */
-function Conversation({ chat, showPlan = true }: { chat: ChatSummary; showPlan?: boolean }) {
+function Conversation({
+  chat,
+  showPlan = true,
+  agents = true,
+}: {
+  chat: ChatSummary;
+  showPlan?: boolean;
+  agents?: boolean;
+}) {
   const { chatMessages, drafts, openChat, workspace, request, onCallEvent } = useStore();
   const messages = chatMessages.get(chat.id);
   const draft = drafts.get(chat.id);
@@ -746,7 +754,12 @@ function Conversation({ chat, showPlan = true }: { chat: ChatSummary; showPlan?:
   return (
     <ChatPreview conversation={`chat:${chat.id}`} events={events} loaded={messages !== undefined}>
       <ChatDrawing conversation={`chat:${chat.id}`} events={events} loaded={messages !== undefined}>
-        <ChatAgents conversation={`chat:${chat.id}`} events={events} loaded={messages !== undefined}>
+        <MaybeAgents
+          on={agents}
+          conversation={`chat:${chat.id}`}
+          events={events}
+          loaded={messages !== undefined}
+        >
           <FlowLayout
             panel={
               shownArtifact && index.artifacts.has(shownArtifact.artifactId) ? (
@@ -894,7 +907,7 @@ function Conversation({ chat, showPlan = true }: { chat: ChatSummary; showPlan?:
             />
             {call && <CallView chat={chat} call={call} onClose={() => setCall(undefined)} />}
           </FlowLayout>
-        </ChatAgents>
+        </MaybeAgents>
       </ChatDrawing>
     </ChatPreview>
   );
@@ -1025,7 +1038,21 @@ function useSeen() {
 }
 
 /** A chat in a pane; a chat that is gone (deleted, or past the list's limit) says so. */
-export function ChatPane({ chatId, showPlan = true }: { chatId: string; showPlan?: boolean }) {
+/** The Agents panel beside the thread, or the thread alone where the pane has no room for it (a device pane). */
+function MaybeAgents({ on, ...props }: { on: boolean } & Parameters<typeof ChatAgents>[0]) {
+  return on ? <ChatAgents {...props} /> : <>{props.children}</>;
+}
+
+export function ChatPane({
+  chatId,
+  showPlan = true,
+  agents = true,
+}: {
+  chatId: string;
+  showPlan?: boolean;
+  /** Off in a device pane: the agents it writes to stay in its Steps, not in a panel over its chat. */
+  agents?: boolean;
+}) {
   const { workspace, openedChats, openChat } = useStore();
   const { go } = useNav();
   const listed = workspace?.chats.find((c) => c.id === chatId);
@@ -1034,7 +1061,7 @@ export function ChatPane({ chatId, showPlan = true }: { chatId: string; showPlan
   useEffect(() => {
     if (workspace && !listed) openChat(chatId);
   }, [workspace, listed, chatId, openChat]);
-  if (chat) return <Conversation chat={chat} showPlan={showPlan} />;
+  if (chat) return <Conversation chat={chat} showPlan={showPlan} agents={agents} />;
   return (
     <div className="chat-start">
       <p className="chat-welcome muted">
