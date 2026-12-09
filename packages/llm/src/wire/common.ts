@@ -12,6 +12,7 @@ import type {
   TextContent,
   ToolResultMessage,
 } from "../messages.ts";
+import { estimateContextTokens } from "../tokens.ts";
 import { Assembler } from "./assembler.ts";
 import { send } from "./http.ts";
 import { readSse, type SseEvent } from "./sse.ts";
@@ -229,19 +230,11 @@ export function cleanHistory(messages: readonly Message[]): Message[] {
   return out;
 }
 
-/** Rough token count of a context (4 characters a token), to keep the output budget inside the window. */
-function estimateTokens(context: Context): number {
-  let chars = context.systemPrompt?.length ?? 0;
-  for (const tool of context.tools ?? []) chars += JSON.stringify(tool).length;
-  for (const message of context.messages) chars += JSON.stringify(message.content).length;
-  return Math.ceil(chars / 4);
-}
-
 const MIN_OUTPUT_TOKENS = 1024;
 
 /** The output budget to ask for: the model's maximum, unless the prompt leaves less room in the window. */
 export function outputBudget(model: ModelSpec, context: Context): number {
-  const room = model.contextWindow - estimateTokens(context) - 1024;
+  const room = model.contextWindow - estimateContextTokens(context) - 1024;
   const available = Math.max(MIN_OUTPUT_TOKENS, Math.min(model.maxTokens, room));
   return context.outputTokenLimit === undefined ? available : Math.min(available, context.outputTokenLimit);
 }

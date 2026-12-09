@@ -2,7 +2,6 @@ import {
   type BuildMode,
   type ChatSummary,
   classifyFailure,
-  FAILURE_FIX,
   type FailureClass,
   isBusy,
   type RunEvent,
@@ -1543,12 +1542,31 @@ const FAILURE_LABEL: Record<FailureClass, string> = {
   other: msg("Failed"),
 };
 
-/** The class of a chat's error and its usual fix, under the error row; chats keep no failure of their own. */
-export function FailureHint({ message }: { message: string }) {
+/** The usual fix, shown next to the class. */
+const FAILURE_FIX: Record<FailureClass, string> = {
+  auth: msg("Sign in to the account again, or check its API key."),
+  limit: msg("Wait for the limit to reset, or add another account for this provider."),
+  timeout: msg("Try again; if it keeps timing out, split the task or pick a faster model."),
+  provider: msg("The provider had trouble; try again shortly or switch the model."),
+  runtime: msg("The engine or its process failed; check that it is installed and runs on its own."),
+  agent: msg("The agent stopped before it finished; let it continue where it stopped."),
+  other: msg("See the message; send a follow-up to try again."),
+};
+
+/**
+ * The class of a chat's error and its usual fix, under the error row; chats keep no failure of their own.
+ * `onContinue`, on the chat's last error while it rests: a button that lets a stopped agent go on.
+ */
+export function FailureHint({ message, onContinue }: { message: string; onContinue?: () => void }) {
   const failureClass = classifyFailure(message);
   return (
     <span className="failure-hint">
-      <strong>{t(FAILURE_LABEL[failureClass])}</strong> · {FAILURE_FIX[failureClass]}
+      <strong>{t(FAILURE_LABEL[failureClass])}</strong> · {t(FAILURE_FIX[failureClass])}
+      {onContinue && failureClass === "agent" && (
+        <button type="button" className="failure-continue" onClick={onContinue}>
+          {t("Continue")}
+        </button>
+      )}
     </span>
   );
 }
@@ -1566,7 +1584,7 @@ function FailureBanner({ failure, retrying }: { failure: RunFailure; retrying: b
   return (
     <div className="failure-banner" role="status" data-class={failure.class}>
       <strong className="failure-banner-class">{t(FAILURE_LABEL[failure.class])}</strong>
-      <span>{FAILURE_FIX[failure.class]}</span>
+      <span>{t(FAILURE_FIX[failure.class])}</span>
       {retries && <span className="failure-banner-retries">{retries}</span>}
     </div>
   );

@@ -16,7 +16,7 @@ import { useDecodingText } from "./asciiArt.ts";
 import { clockTime } from "./botWork.ts";
 import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
-import { Composer, LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
+import { Composer, LAST_CHAT_MODEL_KEY, rememberedControls } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
 import { FolderPicker } from "./FolderInput.tsx";
 import { locale, msg, t } from "./i18n.tsx";
@@ -673,11 +673,14 @@ function MessageView({
   host,
   index,
   speaker,
+  onContinue,
 }: {
   message: ChatMessage;
   host: CardHost;
   index: EventIndex;
   speaker: Speaker;
+  /** On the chat's last word when that is an error and the chat rests: lets the agent go on. */
+  onContinue?: (() => void) | undefined;
 }) {
   switch (message.role) {
     case "user":
@@ -698,7 +701,7 @@ function MessageView({
       return (
         <li className="timeline-error" role="alert">
           {message.text}
-          <FailureHint message={message.text} />
+          <FailureHint message={message.text} {...(onContinue ? { onContinue } : {})} />
         </li>
       );
     case "note":
@@ -795,6 +798,13 @@ function Conversation({
   const events = useMemo(() => (messages ?? []).flatMap((m) => (m.event ? [m.event] : [])), [messages]);
   const index = useMemo(() => indexEvents(events), [events]);
   const plan = events.findLast((event) => event.kind === "todo");
+  // The chat's last word was an error and nothing works on: a stopped agent can be let go on in one click.
+  const lastWord = messages?.findLast(
+    (m) => m.role === "user" || m.role === "assistant" || m.role === "error",
+  );
+  const continueAt = chat.status === "idle" && lastWord?.role === "error" ? lastWord.seq : undefined;
+  const continueTurn = () =>
+    void request({ type: "chat_send", chatId: chat.id, text: t("Continue"), controls: rememberedControls() });
   // The plan shows above the thread, in the workflow panel, or in the device pane's header: the `todo` tool's
   // rows would only repeat it as JSON.
   const planShown = plan?.kind === "todo" && plan.items.length > 0;
@@ -896,6 +906,7 @@ function Conversation({
                       host={host}
                       index={index}
                       speaker={speaker}
+                      onContinue={message.seq === continueAt ? continueTurn : undefined}
                     />
                   ),
                 )}

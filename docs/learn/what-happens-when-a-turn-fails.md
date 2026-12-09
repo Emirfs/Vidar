@@ -19,9 +19,11 @@ patterns in order; the first that matches wins:
 | `runtime` | "ENOENT", "spawn", "not installed" | no |
 | `other` | anything else | no |
 
-The order matters: "429 … timed out" is a limit, not a timeout. The fix sentences are `FAILURE_FIX` in
-the same file, and `TRANSIENT_FAILURES` says which classes are worth a retry. The protocol package holds
-all three so the service and the app agree without asking each other.
+The order matters: "429 … timed out" is a limit, not a timeout. `TRANSIENT_FAILURES` in the same file says
+which classes are worth a retry. The protocol package holds both so the service and the app agree without
+asking each other. The fix sentence shown next to each class is the app's own text, `FAILURE_FIX` in
+`apps/desktop/src/RunView.tsx`, so it can be translated. An `agent` failure is usually an answer cut by the
+output limit; *What happens when an answer hits the output limit?* explains it.
 
 ## 2. When does a run's turn count as failed?
 `RunManager` (`apps/service/src/runs.ts`) watches the end of every turn in `#settle`:
@@ -62,6 +64,7 @@ note it receives.
   waiting, it says so.
 - **Chats** have no failed status of their own (the chat simply takes the next message), so the app
   classifies each error row itself with the same `classifyFailure` and prints the class and fix under it.
+  When an `agent` error is the chat's last word, a Continue button next to the fix lets the agent go on.
 
 The tests in `apps/service/src/runs.test.ts` show both paths: a `503` is retried once and the following
 timeout is not, and a `401` is never retried.

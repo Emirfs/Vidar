@@ -4,17 +4,6 @@ import { z } from "zod";
 export const FailureClass = z.enum(["auth", "limit", "timeout", "provider", "runtime", "agent", "other"]);
 export type FailureClass = z.infer<typeof FailureClass>;
 
-/** The usual fix, shown next to the class. */
-export const FAILURE_FIX: Record<FailureClass, string> = {
-  auth: "Sign in to the account again, or check its API key.",
-  limit: "Wait for the limit to reset, or add another account for this provider.",
-  timeout: "Try again; if it keeps timing out, split the task or pick a faster model.",
-  provider: "The provider had trouble; try again shortly or switch the model.",
-  runtime: "The engine or its process failed; check that it is installed and runs on its own.",
-  agent: "The agent stopped on its own (a limit of calls or a refusal); send a follow-up to let it continue.",
-  other: "See the message; send a follow-up to try again.",
-};
-
 /** Classes worth one automatic retry: they clear by themselves. */
 export const TRANSIENT_FAILURES: Record<FailureClass, boolean> = {
   auth: false,

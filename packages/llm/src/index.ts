@@ -12,4 +12,5 @@ export {
 export * from "./messages.ts";
 export type { OAuthFlow, Provider, ProviderCall } from "./providers.ts";
 export { memorySecretStore, osSecretStore } from "./secrets.ts";
+export { estimateContextTokens, estimateMessageTokens, IMAGE_TOKENS } from "./tokens.ts";
 export type * from "./types.ts";
