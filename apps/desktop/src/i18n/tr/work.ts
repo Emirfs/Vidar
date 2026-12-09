@@ -278,7 +278,7 @@ export const WORK: Readonly<Record<string, string>> = {
   Working: "Çalışıyor",
   Held: "Bekletildi",
   "Turn off": "Kapat",
-  "Turn on": "Aç",
+  "Turn on": "Etkinleştir",
   "{name} on": "{name} açık",
   "Last fires of {name}": "{name} son çalışmaları",
   "Start runs, write to chats or start tasks (autopilots) at set times, even while you are away.":
