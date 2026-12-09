@@ -159,16 +159,22 @@ export const WORK: Readonly<Record<string, string>> = {
   "Change refused.": "Değişiklik reddedildi.",
   "Memory saved.": "Hafıza kaydedildi.",
   "Memory forgotten.": "Hafıza unutuldu.",
-  "Private memory": "Özel hafıza",
-  "Save facts you want Vidar to recall, with a source. Project entries are still private to your account.":
-    "Vidar'ın hatırlamasını istediğiniz bilgileri bir kaynakla kaydedin. Proje kayıtları da hesabınıza özeldir.",
-  "In a non-forwarded chat, use": "İletilmeyen bir sohbette",
-  "to include matching excerpts in that conversation.":
-    "yazarak eşleşen alıntıları o sohbete ekleyebilirsiniz.",
-  "Recall sends excerpts to the chat model. They remain in chat history, visible to the service owner, even after you forget the original.":
-    "Hatırlama, alıntıları sohbet modeline gönderir. Asıl kaydı unutsanız bile alıntılar sohbet geçmişinde kalır ve servis sahibi tarafından görülebilir.",
+  "Memory cards": "Hafıza kartları",
+  "Private to you. In a chat that is not forwarded,": "Yalnızca size özel. İletilmeyen bir sohbette",
+  "adds matching cards; the chat keeps them, visible to the service owner, after you forget a card.":
+    "eşleşen kartları ekler; bir kartı unutsanız da sohbet onları tutar ve servis sahibi onları görebilir.",
+  "All cards": "Tüm kartlar",
+  "No cards yet": "Henüz kart yok",
+  "{count} card in use": "{count} kart kullanımda",
+  "{count} cards in use": "{count} kart kullanımda",
+  "{count} replaced, out of recall": "{count} değiştirilmiş, hatırlamaya girmiyor",
+  "{count} card shown": "{count} kart gösteriliyor",
+  "{count} cards shown": "{count} kart gösteriliyor",
+  "Showing {shown} results. Narrow your search for older entries.":
+    "{shown} sonuç gösteriliyor. Daha eski kayıtlar için aramayı daraltın.",
+  "Showing the {shown} newest of {count}. Search to find the others.":
+    "{count} kartın en yeni {shown} tanesi gösteriliyor. Diğerlerini bulmak için arayın.",
   "Search scope": "Arama kapsamı",
-  "Personal only": "Yalnızca kişisel",
   "{name} + personal": "{name} + kişisel",
   "Search memory": "Hafızada ara",
   Search: "Ara",
@@ -191,8 +197,6 @@ export const WORK: Readonly<Record<string, string>> = {
   "The whole team": "Tüm ekip",
   "{name} room members": "{name} odası üyeleri",
   "Send for review": "İncelemeye gönder",
-  "Showing 30 results. Narrow your search for older entries.":
-    "30 sonuç gösteriliyor. Daha eski kayıtlar için aramayı daraltın.",
   "Waiting for review": "İnceleme bekliyor",
   Approved: "Onaylandı",
   "Could not load the team pool.": "Ekip havuzu yüklenemedi.",

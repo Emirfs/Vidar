@@ -1,31 +1,56 @@
+/**
+ * The one place for the user's memory cards (ADR 0028): searching, editing and forgetting them as a list,
+ * or every card at once as a graph, with the recent changes and their Undo under the list, and the team
+ * pool below. The page opens on the list, or on the view this browser last chose (`memoryNav.ts`).
+ */
 import type { MemoryDraft, MemoryEntry, MemoryRoute } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { msg, t } from "./i18n.tsx";
+import { MemoryChanges } from "./MemoryChanges.tsx";
 import { MemoryGraph } from "./MemoryGraph.tsx";
 import { MemorySelection } from "./MemorySelection.tsx";
+import {
+  cardCount,
+  cardsInUse,
+  keepMemoryView,
+  kindLabel,
+  type MemoryViewMode,
+  storedMemoryView,
+} from "./memoryNav.ts";
 import { useStore } from "./store.tsx";
 import { TeamPool } from "./TeamPool.tsx";
 
-/** The memory page's two views: every card as a graph, or searching and editing them as a list. */
-const VIEWS = [
-  ["graph", msg("Graph")],
+/** The memory page's two views: searching and editing the cards as a list, or every card as a graph. */
+const VIEWS: readonly (readonly [MemoryViewMode, string])[] = [
   ["list", msg("List")],
-] as const;
-type MemoryViewMode = (typeof VIEWS)[number][0];
+  ["graph", msg("Graph")],
+];
+
+/** The most cards one `memory_list` answers with (`Memories.search` in the service). */
+const LIST_LIMIT = 30;
 
 export function MemoryPage() {
   const { workspace } = useStore();
-  const [mode, setMode] = useState<MemoryViewMode>("graph");
+  const [mode, setModeState] = useState<MemoryViewMode>(storedMemoryView);
+  const setMode = (next: MemoryViewMode) => {
+    setModeState(next);
+    keepMemoryView(next);
+  };
   const writable = workspace?.team.me.role !== "viewer";
   return workspace ? (
     <>
-      <div className="segmented" role="radiogroup" aria-label={t("Memory view")}>
-        {VIEWS.map(([value, text]) => (
-          <label key={value} className="segment">
-            <input type="radio" checked={mode === value} onChange={() => setMode(value)} />
-            {t(text)}
-          </label>
-        ))}
+      <div className="memory-page-bar">
+        <div className="segmented" role="radiogroup" aria-label={t("Memory view")}>
+          {VIEWS.map(([value, text]) => (
+            <label key={value} className="segment">
+              <input type="radio" checked={mode === value} onChange={() => setMode(value)} />
+              {t(text)}
+            </label>
+          ))}
+        </div>
+        <span className="muted">
+          {workspace.memories.length === 0 ? t("No cards yet") : cardCount(workspace.memories)}
+        </span>
       </div>
       {mode === "graph" ? (
         <section className="panel" aria-label={t("Memory graph")}>
@@ -49,6 +74,9 @@ export function MemoryPage() {
 function Memory({ writable }: { writable: boolean }) {
   const { request, workspace } = useStore();
   const projects = workspace?.projects ?? [];
+  const cards = workspace?.memories ?? [];
+  // Read the list again whenever a card changes anywhere: the agent, the distillation, an undo, a clear.
+  const stamp = `${cards.length}:${cards[0]?.updatedAt ?? ""}`;
   const [project, setProject] = useState(""),
     [input, setInput] = useState(""),
     [query, setQuery] = useState("");
@@ -78,10 +106,9 @@ function Memory({ writable }: { writable: boolean }) {
     );
   }
   const [route, setRoute] = useState<MemoryRoute | null>();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is a refresh trigger; a change means read again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `version` and `stamp` are refresh triggers; a change means read again.
   useEffect(() => {
     let active = true;
-    setEntries([]);
     void request({ type: "memory_list", query, ...(project ? { projectId: project } : {}) }).then((a) => {
       if (active) {
         setEntries(a.memories ?? []);
@@ -92,7 +119,7 @@ function Memory({ writable }: { writable: boolean }) {
     return () => {
       active = false;
     };
-  }, [project, query, request, version]);
+  }, [project, query, request, version, stamp]);
   async function change(action: "save" | "forget", entry: MemoryDraft) {
     setBusy(true);
     const ack = await request(
@@ -111,18 +138,14 @@ function Memory({ writable }: { writable: boolean }) {
     refresh((v) => v + 1);
   }
   return (
-    <section className="panel notebook" aria-label={t("Private memory")}>
-      <h2 className="panel-title">{t("Private memory")}</h2>
+    <section className="panel notebook" aria-labelledby="memory-cards-title">
+      <h2 className="panel-title" id="memory-cards-title">
+        {t("Memory cards")}
+      </h2>
       <p className="muted">
+        {t("Private to you. In a chat that is not forwarded,")} <code>/recall search words</code>{" "}
         {t(
-          "Save facts you want Vidar to recall, with a source. Project entries are still private to your account.",
-        )}{" "}
-        {t("In a non-forwarded chat, use")} <code>/recall search words</code>{" "}
-        {t("to include matching excerpts in that conversation.")}
-      </p>
-      <p className="muted">
-        {t(
-          "Recall sends excerpts to the chat model. They remain in chat history, visible to the service owner, even after you forget the original.",
+          "adds matching cards; the chat keeps them, visible to the service owner, after you forget a card.",
         )}
       </p>
       <div className="repo-controls">
@@ -136,7 +159,7 @@ function Memory({ writable }: { writable: boolean }) {
               setRemove(undefined);
             }}
           >
-            <option value="">{t("Personal only")}</option>
+            <option value="">{t("All cards")}</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {t("{name} + personal", { name: p.name })}
@@ -266,6 +289,16 @@ function Memory({ writable }: { writable: boolean }) {
               <div>
                 <strong>{e.title}</strong>
                 <p>{e.text}</p>
+                <span className="muted memory-meta">
+                  <span className="pill memory-tag">{kindLabel(e.kind)}</span>
+                  {e.pinned && <span className="pill memory-tag">{t("pinned")}</span>}
+                  {e.distilled && <span className="pill memory-tag">{t("distilled")}</span>}
+                  {e.tags?.map((tag) => (
+                    <span key={tag} className="pill memory-tag">
+                      {tag}
+                    </span>
+                  ))}
+                </span>
                 <small>
                   {t("Source: {source} · revision {n}", { source: e.source, n: e.revision })}
                   {e.expiresAt ? ` · ${t("expires {date}", { date: e.expiresAt.slice(0, 10) })}` : ""}
@@ -350,9 +383,17 @@ function Memory({ writable }: { writable: boolean }) {
           ))}
         </ul>
       )}
-      {entries.length === 30 && (
-        <small>{t("Showing 30 results. Narrow your search for older entries.")}</small>
+      {entries.length === LIST_LIMIT && (
+        <p className="field-hint">
+          {query || project
+            ? t("Showing {shown} results. Narrow your search for older entries.", { shown: LIST_LIMIT })
+            : t("Showing the {shown} newest of {count}. Search to find the others.", {
+                shown: LIST_LIMIT,
+                count: cardsInUse(cards),
+              })}
+        </p>
       )}
+      <MemoryChanges canChange={writable} />
     </section>
   );
 }
