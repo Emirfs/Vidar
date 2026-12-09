@@ -19034,3 +19034,146 @@ body,
     animation: none;
   }
 }
+
+/* ==========================================================================================================
+ * The inbox (ADR 0043): "Waiting for you" first, then the updates, each item one compact row (a dot, the
+ * title and one line of detail, when and how it went on the right); its actions show under the pointer.
+ * ======================================================================================================== */
+.pane .panel.inbox-group {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.inbox-group > .panel-head {
+  margin: 0 0 4px;
+  padding: 0 10px;
+}
+
+.inbox-group .panel-title {
+  color: var(--meta);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.inbox-group + .inbox-group {
+  margin-top: 22px;
+}
+
+.inbox-group > .muted {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: var(--fs-small);
+}
+
+.inbox-list {
+  gap: 2px;
+}
+
+.inbox-row {
+  gap: 0 8px;
+  padding: 0 6px 0 0;
+  border: 0;
+  border-radius: 10px;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.inbox-row:hover {
+  background: var(--well);
+}
+
+.inbox-row[data-tone="waiting"],
+.inbox-row[data-tone="failed"],
+.inbox-row[data-tone="warning"] {
+  background: var(--well);
+}
+
+.inbox-row[data-tone="waiting"]:hover,
+.inbox-row[data-tone="failed"]:hover,
+.inbox-row[data-tone="warning"]:hover {
+  background: var(--hover);
+}
+
+.inbox-main {
+  align-items: center;
+  padding: 9px 10px;
+  border-radius: 10px;
+}
+
+.inbox-main:hover {
+  background: transparent;
+}
+
+.inbox-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 0;
+}
+
+.inbox-row[data-unread] .inbox-dot {
+  background: var(--live);
+}
+
+.inbox-row[data-unread] .inbox-title {
+  font-weight: 500;
+}
+
+.inbox-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-detail {
+  color: var(--meta);
+  font-size: var(--fs-small);
+  -webkit-line-clamp: 1;
+}
+
+.inbox-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--meta);
+}
+
+.inbox-side .muted {
+  color: var(--meta);
+}
+
+.inbox-tone {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.inbox-row[data-tone="waiting"] .inbox-tone,
+.inbox-row[data-tone="warning"] .inbox-tone {
+  background: var(--attention);
+  color: var(--ground);
+  font-weight: 500;
+}
+
+.inbox-row[data-tone="failed"] .inbox-tone {
+  background: color-mix(in srgb, var(--error) 18%, transparent);
+  color: var(--error);
+}
+
+.inbox-row .row-actions {
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+
+.inbox-row:hover .row-actions,
+.inbox-row:focus-within .row-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .inbox-row .row-actions {
+    opacity: 1;
+  }
+}
