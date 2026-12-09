@@ -18314,3 +18314,51 @@ body,
 .pane .panel {
   box-shadow: none;
 }
+
+/* The tab shelf: tabs sit on the ground; the chosen one wears the page's tone and joins the sheet below it,
+ * its feet curving into the sheet's top edge. */
+.tabs {
+  align-self: stretch;
+  align-items: center;
+  padding-left: 18px;
+}
+
+.tab {
+  height: 30px;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.tabbar:not([data-single]) .tab[aria-selected="true"] {
+  position: relative;
+  align-self: flex-end;
+  height: 36px;
+  border-radius: 10px 10px 0 0;
+  background: var(--page);
+  box-shadow: none;
+}
+
+.tabbar:not([data-single]) .tab[aria-selected="true"]::before,
+.tabbar:not([data-single]) .tab[aria-selected="true"]::after {
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  content: "";
+  pointer-events: none;
+}
+
+.tabbar:not([data-single]) .tab[aria-selected="true"]::before {
+  left: -10px;
+  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--page) 10px);
+}
+
+.tabbar:not([data-single]) .tab[aria-selected="true"]::after {
+  right: -10px;
+  background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--page) 10px);
+}
+
+.statusbar {
+  color: var(--meta);
+}

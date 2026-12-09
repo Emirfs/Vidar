@@ -71,17 +71,9 @@ import {
 import { type Speaker, useSpeaker } from "./voice.ts";
 import { type FlowEntry, FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
 
-const DAY_MS = 86_400_000;
-
-/** Groups chats by the day of their last message, the way chat apps list history. */
-function groupLabel(iso: string, now: Date): string {
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const at = Date.parse(iso);
-  if (at >= startOfToday) return t("Today");
-  if (at >= startOfToday - DAY_MS) return t("Yesterday");
-  if (at >= startOfToday - 7 * DAY_MS) return t("Previous 7 days");
-  if (at >= startOfToday - 30 * DAY_MS) return t("Previous 30 days");
-  return new Date(at).toLocaleDateString(locale(), { month: "long", year: "numeric" });
+/** A group's name in the list: the folder the conversations work in, the home folder as "Home". */
+function folderGroup(place: string): string {
+  return place === "~" ? t("Home") : place;
 }
 
 /** The ways to open a conversation, for its menu: each matches a click modifier or a drop zone. */
@@ -475,7 +467,8 @@ export function ConversationList({
   const liveTabs = new Set(sessions.filter((s) => isLive(s, now.getTime())).map(tabOf));
 
   // Runs waiting on an approval or an answer are pinned on top, with their count: what used to be the
-  // badge on Runs. The rest is grouped by day.
+  // badge on Runs. The rest is grouped by the folder it works in (ADR 0043), the folder that moved last
+  // first, so a project's conversations stay together.
   const waiting: Session[] = [];
   const groups = new Map<string, Session[]>();
   for (const session of found) {
@@ -484,7 +477,7 @@ export function ConversationList({
       waiting.push(session);
       continue;
     }
-    const label = groupLabel(session.item.updatedAt, now);
+    const label = folderGroup(placeOf(session));
     groups.set(label, [...(groups.get(label) ?? []), session]);
   }
   const sections: { label: string; items: Session[]; waiting?: true }[] = [
@@ -560,10 +553,11 @@ export function ConversationList({
             </h2>
             {items.map((session) => {
               const live = isLive(session, now.getTime());
-              // The home folder says nothing a row needs: then only the time.
+              // The group names the folder, so a row says only when it last moved; a waiting run, pinned
+              // above its folder's group, keeps its folder.
               const place = placeOf(session);
               const when = live ? t("Live") : rowTime(session.item.updatedAt, now);
-              const meta = place === "~" ? when : `${place} · ${when}`;
+              const meta = pinned && place !== "~" ? `${place} · ${when}` : when;
               return session.kind === "chat" ? (
                 <ChatListItem
                   key={session.item.id}
