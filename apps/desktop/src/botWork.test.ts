@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { BotView } from "@vidar/protocol";
-import { botProgress, formatSpan, remainingMs, threadProgress } from "./botWork.ts";
+import type { BotView, ModelView } from "@vidar/protocol";
+import { botProgress, distinctModels, formatSpan, remainingMs, threadProgress } from "./botWork.ts";
 
 const NOW = Date.parse("2026-12-03T12:10:00.000Z");
 
@@ -104,4 +104,28 @@ test("a chat that is not a bot shows its turn from its thread", () => {
     eta: "about 5 min left",
   });
   expect(formatSpan(80 * 60_000)).toBe("1 h 20 min");
+});
+
+test("a (latest) alias and its dated snapshot are listed once, under the plain name", () => {
+  const model = (id: string, name: string): ModelView => ({
+    ref: `anthropic/${id}`,
+    provider: "anthropic",
+    id,
+    name,
+  });
+  const models = [
+    model("claude-haiku-4-5", "Claude Haiku 4.5 (latest)"),
+    model("claude-haiku-4-5-20251001", "Claude Haiku 4.5"),
+    model("claude-opus-5", "Claude Opus 5"),
+  ];
+  expect(distinctModels(models).map((m) => [m.id, m.name])).toEqual([
+    ["claude-haiku-4-5", "Claude Haiku 4.5"],
+    ["claude-opus-5", "Claude Opus 5"],
+  ]);
+  // A bot already on the snapshot keeps it, and the alias keeps its "(latest)" beside it.
+  expect(distinctModels(models, "anthropic/claude-haiku-4-5-20251001").map((m) => m.name)).toEqual([
+    "Claude Haiku 4.5 (latest)",
+    "Claude Haiku 4.5",
+    "Claude Opus 5",
+  ]);
 });

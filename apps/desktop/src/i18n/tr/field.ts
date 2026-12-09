@@ -401,7 +401,11 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Connect to the Vidar service to see your bots.": "Botlarınızı görmek için Vidar servisine bağlanın.",
   "Teammates that hold a job and work in your place: hand them cards, write to them from your phone as @handle, and follow what they do here.":
     "Bir işi üstlenip sizin yerinize çalışan ekip arkadaşları: onlara görev verin, telefonunuzdan @kullanıcıadı ile yazın ve burada ne yaptıklarını izleyin.",
-  "{bots}, {working} working on their own.": "{bots}, {working} tanesi kendi başına çalışıyor.",
+  "{n} work on their own": "{n} tanesi kendi başına çalışıyor",
+  "{n} busy now": "{n} tanesi şu an meşgul",
+  "{n} off": "{n} kapalı",
+  "Or make one of your own": "Ya da kendiniz bir tane yapın",
+  "A bot of your own": "Kendi botunuz",
   "{count} incident": "{count} arıza",
   "{count} incidents": "{count} arıza",
   "{count} bot": "{count} bot",
