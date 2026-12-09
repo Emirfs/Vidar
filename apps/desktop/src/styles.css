@@ -14325,16 +14325,13 @@ select option {
 }
 
 /* The brand's face on the app's own titles (not on what the user writes, like a note's title). Cinzel draws
- * lowercase as small capitals, so it runs a size smaller with a little air between letters. */
-:root[data-palette="bone"] .chat-welcome h1,
-:root[data-palette="bone"] .page-hero h1 {
+ * lowercase as small capitals, so it runs a size smaller with a little air between letters. Page titles
+ * take it in "A page says its name once" at the end. */
+:root[data-palette="bone"] .chat-welcome h1 {
   font-family: var(--font-brand);
+  font-size: calc(30px * var(--text-scale));
   font-weight: 500;
   letter-spacing: 0.04em;
-}
-
-:root[data-palette="bone"] .chat-welcome h1 {
-  font-size: calc(30px * var(--text-scale));
 }
 
 /* Light on black glass (glassLight.ts): a pane's or the message box's edge catches a soft light where the
@@ -18037,8 +18034,8 @@ button.connection-row:hover {
  * A page says its name once. A place's pages are tabs in the pane header (`PlaceTabs`) in place of its
  * title; a lone pane leaves the name to the page's own title; the intro says what the page is for without
  * the name; and the line under the title that says the same in other words (`data-about`) steps aside while
- * the intro shows. A lone pane's header keeps its buttons in view, since nothing beside it competes.
- * Layered last.
+ * the intro shows. A lone pane's header keeps its buttons in view, since nothing beside it competes. Every
+ * page title wears one face: Geist, or in Bone the brand's Cinzel (ADR 0030). Layered last.
  * ======================================================================================================== */
 .pane-head > .place-tabs {
   flex: 0 1 auto;
@@ -18071,4 +18068,21 @@ button.connection-row:hover {
 
 .pane-body:has(> .page-intro) [data-about] {
   display: none;
+}
+
+.title-row h1:not(.task-title),
+.page-hero h1,
+.agent-canvas-head h1,
+.notes-list-head h1 {
+  font-family: var(--font);
+  font-size: var(--fs-title);
+  font-weight: 600;
+  letter-spacing: -0.018em;
+}
+
+:root[data-palette="bone"]
+  :is(.title-row h1:not(.task-title), .page-hero h1, .agent-canvas-head h1, .notes-list-head h1) {
+  font-family: var(--font-brand);
+  font-weight: 500;
+  letter-spacing: 0.04em;
 }

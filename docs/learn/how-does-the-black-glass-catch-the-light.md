@@ -35,6 +35,7 @@ while an agent works, the V breathes. Reduced motion keeps it still.
 ## Vidar's own letters
 
 The greeting on the start screen and the page titles use Cinzel (`--font-brand`, the font of the wordmark,
-from `@fontsource-variable/cinzel`, bundled with the app). Cinzel draws lowercase as small capitals, so those
+from `@fontsource-variable/cinzel`, bundled with the app). Every page's title takes it, from the Inbox to a
+settings page; the other palettes set every page title in Geist, like the rest of the app. Cinzel draws lowercase as small capitals, so those
 titles run a size smaller with a little air between letters. What the user writes, like a note's title, keeps
 the reading serif.
