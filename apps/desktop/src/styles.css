@@ -197,35 +197,39 @@
   --pill-neutral-ink: #d6d3cb;
 }
 
-/* Bone, the default (docs/brand): Vidar's black and bone, warm neutrals, one cool ink for live data. */
+/* Bone, the default (docs/brand, ADR 0043): neutral greys, not warm ones; one cool ink for live data,
+ * amber for what waits on you. The dark values are the design line's (docs/design-line.md). */
 :root[data-palette="bone"]:not([data-theme="dark"]) {
-  --paper-ground: #f2efe8;
-  --paper: #faf9f5;
-  --paper-raised: #ebe7de;
-  --paper-active: #e0dbd0;
-  --border: #e3dfd5;
-  --paper-rule: #eeebe4;
-  --control: #cdc7ba;
-  --text: #0a0a09;
-  --muted: #5f5b53;
-  --palette-signal: #2f5d8a;
-  --paper-pill-neutral-bg: #ebe7de;
-  --pill-neutral-ink: #3a3732;
+  --paper-ground: #f3f3f5;
+  --paper: #ffffff;
+  --paper-raised: #f0f0f3;
+  --paper-active: #e7e7eb;
+  --border: #e4e4e8;
+  --paper-rule: #ededf0;
+  --control: #d2d2d8;
+  --text: #17171a;
+  --muted: #55555e;
+  --palette-signal: #2f6fb0;
+  --warning: #9a5a00;
+  --paper-pill-neutral-bg: #efeff2;
+  --pill-neutral-ink: #3b3b42;
 }
 :root[data-palette="bone"][data-theme="dark"] {
-  --paper-ground: #050505;
-  --paper: #0f0f0e;
-  --paper-raised: #191917;
-  --paper-active: #23221f;
-  --border: #1f1e1c;
-  --paper-rule: #151513;
-  --control: #3a3834;
-  --text: #f2efe8;
-  --muted: #a29d93;
-  --palette-signal: #a9c1d9;
-  --on-primary: #050505;
-  --paper-pill-neutral-bg: #1f1e1c;
-  --pill-neutral-ink: #d9d4ca;
+  --paper-ground: #111113;
+  --paper: #18181b;
+  --paper-raised: #1d1d21;
+  --paper-active: #26262b;
+  --border: #222226;
+  --paper-rule: #1f1f23;
+  --control: #2a2a2f;
+  --text: #ededf0;
+  --muted: #b2b2bb;
+  --palette-signal: #9cc3e6;
+  --on-primary: #111113;
+  --negative: #f0a0a0;
+  --warning: #f0b35a;
+  --paper-pill-neutral-bg: #26262b;
+  --pill-neutral-ink: #d0d0d6;
 }
 
 /* Appearance (packages/protocol/src/preferences.ts): fixed choices mapped to tokens, never user CSS. */
@@ -9289,8 +9293,6 @@ body,
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     0 2px 8px rgb(0 0 0 / 0.12);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 
 /* Panes: frosted sheets. The focused one is clearer and closer; the others recede into the field. */
@@ -9302,8 +9304,6 @@ body,
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     var(--glass-shadow);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 
 .pane[data-focused],
@@ -9427,8 +9427,6 @@ body,
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     0 18px 48px rgb(0 0 0 / 0.28);
-  -webkit-backdrop-filter: var(--float-blur);
-  backdrop-filter: var(--float-blur);
 }
 
 /* Pages: their cards are inset glass inside the pane's sheet. */
@@ -9475,8 +9473,6 @@ body,
   .picker,
   .tab[aria-selected="true"] {
     background: var(--surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }
 
@@ -9575,8 +9571,6 @@ body,
 .topbar,
 :root[data-theme="dark"] .popover {
   background: var(--float);
-  -webkit-backdrop-filter: var(--float-blur);
-  backdrop-filter: var(--float-blur);
 }
 
 /* A native dropdown's list is drawn by the system: give it paper so its options never sit on glass. */
@@ -9616,8 +9610,6 @@ select option {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 20%, transparent);
   pointer-events: none;
   transition: inset 120ms var(--ease);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
 }
 
 .pane-drop[data-edge="left"] {
@@ -9772,8 +9764,6 @@ select option {
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  -webkit-backdrop-filter: var(--float-blur);
-  backdrop-filter: var(--float-blur);
   transition:
     transform 140ms var(--ease),
     box-shadow 140ms var(--ease),
@@ -12273,7 +12263,6 @@ select option {
   background: color-mix(in srgb, var(--paper) 88%, transparent);
   box-shadow: var(--float-shadow);
   font-size: var(--fs-small);
-  backdrop-filter: blur(8px);
 }
 
 .cad-steps-head {
@@ -14393,31 +14382,6 @@ select option {
   letter-spacing: 0.04em;
 }
 
-/* Light on black glass (glassLight.ts): a pane's or the message box's edge catches a soft light where the
- * pointer is. A ring drawn by masking a radial light to the sheet's 1px border; it fades in and out. */
-:root[data-palette="bone"] .pane::after,
-:root[data-palette="bone"] .chat-composer::after {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  padding: 1px;
-  border-radius: inherit;
-  background: radial-gradient(
-    240px circle at var(--light-x, -999px) var(--light-y, -999px),
-    color-mix(in srgb, var(--text) 42%, transparent),
-    transparent 70%
-  );
-  content: "";
-  opacity: var(--light, 0);
-  pointer-events: none;
-  transition: opacity 400ms var(--ease);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-
 /* The wordmark as Vidar's state (LiveWordmark, App.tsx): sunk in fog while the service is out of reach, the V
  * breathing while an agent works. */
 :root .product-name .wordmark-mark {
@@ -14537,34 +14501,6 @@ select option {
   color: #a29d93;
   font-size: calc(12px * var(--text-scale));
   letter-spacing: 0.08em;
-}
-
-/* The field by the time of day (daylight.ts): the Bone glass is lit a little warmer in the morning and the
- * evening, and colder and dimmer at night; the day keeps the lights above. */
-:root[data-palette="bone"][data-theme="dark"][data-daypart="morning"] {
-  --glass-a: rgb(242 226 200 / 0.22);
-  --glass-c: rgb(200 175 140 / 0.16);
-}
-
-:root[data-palette="bone"][data-theme="dark"][data-daypart="evening"] {
-  --glass-a: rgb(230 200 170 / 0.16);
-  --glass-b: rgb(140 120 150 / 0.26);
-  --glass-c: rgb(190 150 110 / 0.16);
-}
-
-:root[data-palette="bone"][data-theme="dark"][data-daypart="night"] {
-  --glass-a: rgb(242 239 232 / 0.07);
-  --glass-b: rgb(90 125 170 / 0.26);
-  --glass-c: rgb(120 130 150 / 0.06);
-}
-
-:root[data-palette="bone"]:not([data-theme="dark"])[data-daypart="morning"] {
-  --glass-c: rgb(200 150 90 / 0.16);
-}
-
-:root[data-palette="bone"]:not([data-theme="dark"])[data-daypart="evening"] {
-  --glass-a: rgb(120 80 110 / 0.1);
-  --glass-c: rgb(190 120 70 / 0.16);
 }
 
 /* ==========================================================================================================
@@ -15121,8 +15057,6 @@ select option {
     z-index: 20;
     padding: 0;
     background: var(--float);
-    -webkit-backdrop-filter: var(--float-blur);
-    backdrop-filter: var(--float-blur);
   }
 
   .sidebar-panel {
@@ -18153,9 +18087,230 @@ button.connection-row:hover {
   letter-spacing: -0.018em;
 }
 
-:root[data-palette="bone"]
-  :is(.title-row h1:not(.task-title), .page-hero h1, .agent-canvas-head h1, .notes-list-head h1) {
-  font-family: var(--font-brand);
-  font-weight: 500;
-  letter-spacing: 0.04em;
+/* ==========================================================================================================
+ * The design line (ADR 0043, docs/design-line.md): opaque neutral sheets on a darker ground, no glass and no
+ * colour field, soft corners, tone instead of lines, and motion that only moves and fades. Layered last, so
+ * it restyles every page the sections above drew; their glass tokens are pointed at opaque tones here.
+ * ======================================================================================================== */
+:root {
+  --ground: var(--paper-ground);
+  --page: var(--paper);
+  --side: color-mix(in srgb, var(--paper) 50%, var(--paper-ground));
+  --rise: var(--paper-raised);
+  --hover: var(--paper-active);
+  --chip: color-mix(in srgb, var(--text) 9%, var(--paper));
+  --well: color-mix(in srgb, var(--text) 3%, var(--paper));
+  --line: var(--border);
+  --edge: color-mix(in srgb, var(--text) 8%, transparent);
+  --meta: color-mix(in srgb, var(--muted) 78%, var(--paper));
+  --live: var(--signal);
+  --attention: var(--warning);
+  --done: #2f8a4c;
+  --error: var(--negative);
+  --fast: 120ms;
+  --base: 180ms;
+  --panel: 260ms;
+
+  /* Materials: every sheet opaque. */
+  --surface: var(--page);
+  --float: var(--rise);
+  --float-blur: none;
+  --float-shadow: 0 0 0 1px var(--edge), 0 16px 40px rgb(16 16 20 / 0.16);
+  --composer-shadow: none;
+  --glass-base: var(--ground);
+  --glass: var(--page);
+  --glass-strong: var(--page);
+  --glass-soft: var(--well);
+  --glass-line: var(--line);
+  --glass-edge: var(--edge);
+  --glass-hover: var(--hover);
+  --glass-active: var(--hover);
+  --glass-a: transparent;
+  --glass-b: transparent;
+  --glass-c: transparent;
+  --glass-blur: none;
+  --glass-shadow: none;
+  --glass-shadow-front: none;
+  --sheet-front: var(--page);
+  --sheet-back: var(--page);
+  --sheet-sheen: none;
+  --sheet-head: transparent;
+  --sheet-edge: var(--edge);
+  --sheet-edge-top: transparent;
+  --sheet-shadow: none;
+  --sheet-shadow-front: none;
+  --pane-radius: 14px;
+}
+
+:root[data-theme="dark"] {
+  --done: #8fd19e;
+  --edge: rgb(255 255 255 / 0.055);
+  --float-shadow: 0 0 0 1px rgb(255 255 255 / 0.07), 0 20px 50px rgb(0 0 0 / 0.5);
+}
+
+:root[data-palette="bone"][data-theme="dark"] {
+  --side: #161618;
+  --chip: #2a2a2f;
+  --well: #1d1d21;
+  --meta: #8d8d96;
+  --float: #1c1c20;
+}
+
+/* The ground: one flat tone behind the sheets, never a field of lights. */
+body,
+.shell {
+  background: var(--ground);
+}
+
+/* Sheets: opaque, soft, an inset edge instead of a border; several panes stay equal, the focused one only a
+ * little clearer at its edge. */
+.pane,
+:root[data-theme="dark"] .pane,
+.pane[data-focused],
+:root[data-theme="dark"] .pane[data-focused],
+.split .pane:not([data-focused]),
+:root[data-theme="dark"] .split .pane:not([data-focused]) {
+  border: 0;
+  border-radius: var(--pane-radius);
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.split .pane[data-focused],
+:root[data-theme="dark"] .split .pane[data-focused] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.split .pane:not([data-focused]) .pane-head,
+.split .pane:not([data-focused]) .pane-body {
+  opacity: 1;
+}
+
+.pane-head,
+.split .pane:not([data-focused]) .pane-head {
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+
+.divider {
+  width: 8px;
+}
+
+.divider[data-dir="column"] {
+  height: 8px;
+}
+
+/* What floats: one raised tone and a shadow, no blur. */
+.menu,
+.picker,
+.popover,
+.dialog,
+.palette,
+.file-drop-notice,
+.plan,
+.git-diff-nav,
+.git-graph-note,
+.topbar,
+:root[data-theme="dark"] .popover {
+  border: 0;
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+}
+
+.popover,
+.picker,
+.menu,
+:root[data-theme="dark"] .popover {
+  border-radius: 12px;
+}
+
+/* Tabs: quiet until chosen; the chosen one wears the page's tone. */
+.tab {
+  border-radius: 9px;
+}
+
+.tab:hover {
+  background: var(--hover);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.sidebar .nav-item[aria-current="page"] {
+  background: var(--hover);
+  box-shadow: none;
+}
+
+/* The message box: one tone above the page, an inset edge that firms up while you type. */
+.chat-composer,
+:root[data-theme="dark"] .chat-composer,
+:root[data-palette="bone"] .chat-composer,
+:root[data-palette="bone"][data-theme="dark"] .chat-composer {
+  border: 0;
+  border-radius: 14px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+:root[data-theme="dark"] .chat-composer,
+:root[data-palette="bone"][data-theme="dark"] .chat-composer {
+  background: color-mix(in srgb, #fff 3%, var(--page));
+}
+
+.chat-composer:focus-within,
+:root[data-theme="dark"] .chat-composer:focus-within,
+:root[data-palette="bone"] .chat-composer:focus-within,
+:root[data-palette="bone"][data-theme="dark"] .chat-composer:focus-within {
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.send-button,
+.send-button:hover:not(:disabled),
+:root[data-palette="bone"] .send-button,
+:root[data-palette="bone"] .send-button:hover:not(:disabled) {
+  border-radius: 999px;
+  background: var(--text);
+  box-shadow: none;
+  color: var(--ground);
+  filter: none;
+}
+
+.send-button:hover:not(:disabled),
+:root[data-palette="bone"] .send-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 86%, var(--page));
+}
+
+.new-button > span.new-plus,
+:root[data-palette="bone"] .new-button > span.new-plus {
+  background: var(--text);
+  box-shadow: none;
+  color: var(--ground);
+}
+
+/* The owner's words: a soft bubble in the hover tone, no tint and no border. */
+.chat-msg-user .chat-bubble,
+:root[data-palette="bone"] .chat-msg-user .chat-bubble {
+  border: 0;
+  border-radius: 14px 14px 5px 14px;
+  background: var(--hover);
+  box-shadow: none;
+}
+
+.chat-thread .markdown pre,
+.chat-thread .code-block {
+  border: 0;
+  border-radius: 10px;
+  background: var(--ground);
+}
+
+.chat-thread .markdown :not(pre) > code {
+  border-radius: 5px;
+  background: var(--hover);
+}
+
+.pane .panel {
+  box-shadow: none;
 }
