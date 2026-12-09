@@ -62,10 +62,6 @@ reads the canvas's colours once a second rather than every frame. With reduced m
 
 ## The same weather elsewhere
 
-- **Replies decode as they arrive.** While a chat's answer streams in, `useDecodingText` (`asciiArt.ts`)
-  shows each new letter or digit as a random one first and lets it settle into itself within a quarter of a
-  second (`decodeTail`). Punctuation, spaces and line breaks arrive as they are, so a Markdown heading or list
-  never flashes into something else.
 - **Empty pages have a picture.** `AsciiScene` (`AsciiIntro.tsx`) draws a sun rising over a moving sea when
   the inbox is empty, a crescent moon over hills with twinkling stars when there are no schedules, and the mark
   in fog when there are no designs or artifacts. Shapes come from distances to circles and lines worked out

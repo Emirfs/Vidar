@@ -12,7 +12,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
 import { AsciiField, AsciiIntro } from "./AsciiIntro.tsx";
-import { useDecodingText } from "./asciiArt.ts";
 import { clockTime } from "./botWork.ts";
 import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
@@ -912,7 +911,7 @@ function Conversation({
                 )}
                 {chat.status === "working" && draft && (
                   <li className="chat-msg chat-msg-assistant" aria-live="polite">
-                    <DecodingDraft text={draft} />
+                    <MarkdownText text={draft} className="chat-draft" />
                   </li>
                 )}
                 {speaker.error && (
@@ -1006,11 +1005,6 @@ function Conversation({
       </ChatDrawing>
     </ChatPreview>
   );
-}
-
-/** The reply being written: its newest letters decode out of noise as they arrive (`useDecodingText`). */
-function DecodingDraft({ text }: { text: string }) {
-  return <MarkdownText text={useDecodingText(text)} className="chat-draft" />;
 }
 
 /** Claude's start line: the time of day and the user's first name. */
