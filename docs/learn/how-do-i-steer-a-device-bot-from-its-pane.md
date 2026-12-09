@@ -54,7 +54,8 @@ and the wake brings it back to the model in a notice.
 ## 3. The chat in the pane
 
 The **Chat** tab is `ChatPane` from `Conversations.tsx`, the same thread and composer as a chat pane, with
-`showPlan={false}` because the bot's line already shows the plan. Your message goes to the bot like any chat
+`showPlan={false}` because the bot's line already shows the plan, and `agents={false}`: the Agents panel
+that sits beside a chat's thread would cover a narrow pane's chat, and the bot's steps are in Steps. Your message goes to the bot like any chat
 message (`chat_send`). While the bot works, Enter steers its running turn and Alt+Enter queues a
 follow-up. The thread's tool calls and wake cards fold to one line, as everywhere.
 

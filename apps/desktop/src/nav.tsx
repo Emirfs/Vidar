@@ -43,6 +43,21 @@ export interface Nav {
 
 export const NavContext = createContext<Nav | undefined>(undefined);
 
+/**
+ * How a pane sits on screen. `shared`: beside other panes of its tab (a device wall); a lone pane, a zoomed
+ * one and the phone's one-at-a-time pane are not. `zoom` fills the tab with this pane, or gives the room back.
+ */
+export interface PaneFrame {
+  shared: boolean;
+  zoom(): void;
+}
+
+export const PaneFrameContext = createContext<PaneFrame>({ shared: false, zoom: () => {} });
+
+export function usePaneFrame(): PaneFrame {
+  return useContext(PaneFrameContext);
+}
+
 export function useNav(): Nav {
   const nav = useContext(NavContext);
   if (!nav) throw new Error("useNav outside <NavContext>");

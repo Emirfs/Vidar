@@ -1,6 +1,8 @@
 /**
  * One device, watched live in a pane of its own (ADR 0035 phase 4): several devices sit side by side or in a
- * grid (the device wall), so nothing needs a tab switch. A pane shows:
+ * grid (the device wall), so nothing needs a tab switch. In the wall each is a card: its state, its agent's
+ * line, the newest line on the wire and its chat; Open (or a double-click on its header) shows it alone,
+ * where the pane shows (the chat, wire, steps and status as tabs, the rest under More):
  * - its numbers with small charts (signal and whatever else its heartbeats count);
  * - the wire: MQTT events and the lines on its USB serial port, filtered or paused, with a line to send;
  * - its bot above every tab: state, goal, pause and stop, and the plan the user edits;
@@ -33,7 +35,7 @@ import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
-import { useNav } from "./nav.tsx";
+import { useNav, usePaneFrame } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { Plan } from "./RunView.tsx";
 import { useStore } from "./store.tsx";
@@ -625,10 +627,13 @@ function AgentNow({
   device,
   items,
   onSteps,
+  compact = false,
 }: {
   device: DeviceSummary;
   items: readonly TimelineItem[];
   onSteps: () => void;
+  /** In the wall: its one line; the goal shows only when it waits for the user. */
+  compact?: boolean;
 }) {
   const { request, workspace } = useStore();
   const { agent } = device;
@@ -697,7 +702,7 @@ function AgentNow({
             </span>
           )}
         </button>
-        {plan.length > 0 && <PlanMeter plan={plan} onOpen={() => setOpen(true)} />}
+        {plan.length > 0 && !compact && <PlanMeter plan={plan} onOpen={() => setOpen(true)} />}
         <span className="dp-now-buttons">
           {busy && (
             <button
@@ -728,15 +733,17 @@ function AgentNow({
               {t("Turn on")}
             </button>
           )}
-          <button
-            type="button"
-            className="dp-now-toggle"
-            aria-expanded={open}
-            title={open ? t("Fold the goal and the plan") : t("Show the goal and the plan")}
-            onClick={() => setOpen(!open)}
-          >
-            <span aria-hidden="true">▾</span>
-          </button>
+          {!compact && (
+            <button
+              type="button"
+              className="dp-now-toggle"
+              aria-expanded={open}
+              title={open ? t("Fold the goal and the plan") : t("Show the goal and the plan")}
+              onClick={() => setOpen(!open)}
+            >
+              <span aria-hidden="true">▾</span>
+            </button>
+          )}
         </span>
       </div>
       {editing ? (
@@ -749,7 +756,7 @@ function AgentNow({
           onCancel={() => setEditing(false)}
         />
       ) : (
-        (agent.goal || open) && (
+        ((agent.goal && (!compact || waitsForYou)) || open) && (
           <div className="dp-goal" data-state={agent.goal ? agent.goalState : undefined}>
             <span className="dp-goal-label">{agent.goal ? goalLabel(agent) : t("No goal")}</span>
             <span className="dp-goal-text" title={agent.goalSummary ?? agent.goal}>
@@ -795,7 +802,7 @@ function DeviceChat({ device }: { device: DeviceSummary }) {
   if (device.chatId)
     return (
       <div className="dp-chat">
-        <ChatPane chatId={device.chatId} showPlan={false} />
+        <ChatPane chatId={device.chatId} showPlan={false} agents={false} />
       </div>
     );
   return (
@@ -925,12 +932,16 @@ function Side({
   // A new step of the bot may have changed its memory or journal.
   const stamp = items.length;
   const faults = device.info?.faults?.length ?? 0;
+  const menu = useMenu();
+  // What is watched all the time stays in sight; what is looked up now and then waits under More.
   const tabs: [SideTab, string][] = [
     ["chat", t("Chat")],
     ...(wireTab ? ([["wire", t("Wire")]] as [SideTab, string][]) : []),
-    ...(device.info?.board === "arm" ? [] : ([["label", t("Labeling")]] as [SideTab, string][])),
     ["agent", t("Steps")],
     ["status", device.info?.status?.stmError || faults > 0 ? `${t("Status")} ●` : t("Status")],
+  ];
+  const more: [SideTab, string][] = [
+    ...(device.info?.board === "arm" ? [] : ([["label", t("Labeling")]] as [SideTab, string][])),
     ["memory", t("Memory")],
     ["files", t("Files")],
     [
@@ -943,6 +954,7 @@ function Side({
     ],
   ];
   const shown = tab === "wire" && !wireTab ? "chat" : tab;
+  const fromMore = more.find(([id]) => id === shown);
   return (
     <aside className="dp-side" aria-label={t("{name}'s agent and files", { name: device.label })}>
       <div className="dp-tabs" role="tablist">
@@ -958,6 +970,21 @@ function Side({
             {label}
           </button>
         ))}
+        <button
+          type="button"
+          role="tab"
+          className="dp-tab dp-tab-more"
+          aria-selected={fromMore !== undefined}
+          aria-haspopup="menu"
+          onClick={(event) =>
+            menu.below(
+              event,
+              more.map(([id, label]) => ({ label, run: () => onTab(id) })),
+            )
+          }
+        >
+          {fromMore ? fromMore[1] : t("More")} <span aria-hidden="true">▾</span>
+        </button>
       </div>
       {shown === "chat" ? (
         <DeviceChat device={device} />
@@ -996,11 +1023,14 @@ function Header({
   beside,
   wire,
   onWire,
+  onOpen,
 }: {
   device: DeviceSummary;
   beside: boolean;
   wire: boolean;
   onWire: (shown: boolean) => void;
+  /** In the wall: fills the tab with this board, tabs and all. */
+  onOpen?: () => void;
 }) {
   const { request } = useStore();
   const { open } = useNav();
@@ -1057,6 +1087,16 @@ function Header({
         {!device.port && <UsbPortPicker device={device} />}
       </div>
       <div className="dp-actions">
+        {onOpen && (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            title={t("Show this board alone, with its tabs (a double-click on its header does too)")}
+            onClick={onOpen}
+          >
+            {t("Open")}
+          </button>
+        )}
         {beside && (
           <button
             type="button"
@@ -1172,6 +1212,7 @@ function tierOf(size: { width: number; height: number }) {
 
 export function DevicePane({ deviceId }: { deviceId: string }) {
   const { workspace } = useStore();
+  const frame = usePaneFrame();
   const device = workspace?.devices.list.find((d) => d.id === deviceId);
   const hue = useDeviceHue(deviceId);
   const [ref, size] = usePaneSize();
@@ -1190,6 +1231,44 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
       </div>
     );
   const { tier, beside } = tierOf(size);
+  // Beside other boards (the wall): a card to glance at and answer from; Open (or a double-click on the
+  // pane's header) shows the board alone with its tabs.
+  if (frame.shared)
+    return (
+      <div
+        className="dp dp-card"
+        ref={ref}
+        data-tier={tier}
+        data-offline={device.online ? undefined : true}
+        style={identityStyle(hue)}
+      >
+        <div className="dp-id">
+          <DeviceAvatar device={device} />
+          <Header device={device} beside={false} wire={false} onWire={() => {}} onOpen={frame.zoom} />
+          <AgentNow
+            device={device}
+            items={items}
+            compact
+            onSteps={() => {
+              setTab("agent");
+              frame.zoom();
+            }}
+          />
+        </div>
+        <div className="dp-top">
+          <FaultList device={device} />
+          <WireTicker
+            device={device}
+            onOpen={() => {
+              setTab("wire");
+              setWire("shown");
+              frame.zoom();
+            }}
+          />
+        </div>
+        <DeviceChat device={device} />
+      </div>
+    );
   const wireBeside = beside && wire === "shown";
   const wireOpen = wireBeside || tab === "wire";
   return (

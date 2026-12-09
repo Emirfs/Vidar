@@ -12,7 +12,7 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "{kind} {version} installed": "{kind} {version} yüklendi",
   "{kind} {version} failed: {error}": "{kind} {version} başarısız: {error}",
   "Device id": "Cihaz kimliği",
-  "Office air conditioner": "Ofis klimasu",
+  "Office air conditioner": "Ofis kliması",
   "Key (64 hex characters)": "Anahtar (64 onaltılık karakter)",
   "The key the board was provisioned with. It goes to this computer's credential store and is never shown again.":
     "Kartın hazırlandığı anahtar. Bu bilgisayarın kimlik bilgisi deposuna gider ve bir daha gösterilmez.",
@@ -713,6 +713,10 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Open its folder": "Klasörünü aç",
   "Copy its id": "Kimliğini kopyala",
   "More actions": "Diğer işlemler",
+  "USB {port}": "USB {port}",
+  "Change its USB port": "USB portunu değiştir",
+  "Show this board alone, with its tabs (a double-click on its header does too)":
+    "Bu kartı sekmeleriyle tek başına göster (başlığına çift tıklamak da gösterir)",
   "Open the wire": "Hattı aç",
   // DeviceLabeling
   Labeling: "Etiketleme",

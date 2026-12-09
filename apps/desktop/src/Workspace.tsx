@@ -4,7 +4,7 @@
  */
 import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@vidar/protocol";
 import { isBusy } from "@vidar/protocol";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { AgentCanvas } from "./AgentCanvas.tsx";
 import { ArtifactsPage } from "./Artifacts.tsx";
@@ -74,7 +74,7 @@ import { MailPage } from "./MailPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { NotebookPage } from "./NotebookPage.tsx";
-import { type Nav, NavContext, type Placement } from "./nav.tsx";
+import { type Nav, NavContext, PaneFrameContext, type Placement } from "./nav.tsx";
 import { OperationsPage } from "./OperationsPage.tsx";
 import { Overview } from "./Overview.tsx";
 import { IntroButton, PageIntro, PlaceTabs } from "./PageIntro.tsx";
@@ -557,12 +557,15 @@ function Pane({
   leaf,
   actions,
   single,
+  solo = false,
 }: {
   tab: LayoutTab;
   leaf: PaneLeaf;
   actions: PaneActions;
   /** The only pane on screen: no focus ring, no close-into-sibling. */
   single: boolean;
+  /** Shown by itself although its tab has others (the phone shows one pane at a time). */
+  solo?: boolean;
 }) {
   const { workspace } = useStore();
   const info = describeView(leaf.view, workspace);
@@ -576,6 +579,11 @@ function Pane({
   const [paneDrop, setPaneDrop] = useState<DropEdge>();
   const [dragging, setDragging] = useState(false);
   const multiple = !single || zoomed;
+  const zoomHere = actions.zoom;
+  const frame = useMemo(
+    () => ({ shared: !single && !zoomed && !solo, zoom: () => zoomHere(tab, leaf.id) }),
+    [single, zoomed, solo, zoomHere, tab, leaf.id],
+  );
   // A pane is moved by its header among the panes of its tab; a lone or zoomed pane has nowhere to go.
   const movable = !single && !zoomed;
   // Which run's raw output is open: switching the pane to another run closes it.
@@ -778,12 +786,14 @@ function Pane({
       </header>
       <div className="pane-body">
         <NavContext.Provider value={actions.navFor(tab, leaf)}>
-          <PlaceTabs page={leaf.view.page} />
-          <PageIntro page={leaf.view.page} />
-          {/* A view that fails shows its error here; the rest of the window keeps working. */}
-          <PaneError key={viewKey}>
-            <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
-          </PaneError>
+          <PaneFrameContext.Provider value={frame}>
+            <PlaceTabs page={leaf.view.page} />
+            <PageIntro page={leaf.view.page} />
+            {/* A view that fails shows its error here; the rest of the window keeps working. */}
+            <PaneError key={viewKey}>
+              <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
+            </PaneError>
+          </PaneFrameContext.Provider>
         </NavContext.Provider>
       </div>
       {drop && <div className="drop-zone" data-place={drop} aria-hidden="true" />}
@@ -916,7 +926,7 @@ export function TabBody({ tab, actions, narrow }: { tab: LayoutTab; actions: Pan
         <PaneSwitcher tab={tab} panes={all} current={solo.id} actions={actions} />
       )}
       {solo ? (
-        <Pane tab={tab} leaf={solo} actions={actions} single={all.length === 1 || !narrow} />
+        <Pane tab={tab} leaf={solo} actions={actions} single={all.length === 1 || !narrow} solo />
       ) : (
         <PaneTree node={tab.root} path={[]} tab={tab} actions={actions} single={all.length === 1} />
       )}
