@@ -631,8 +631,9 @@ h1 {
 
 .title-line {
   margin: 6px 0 0;
-  max-width: 68ch;
+  max-width: 58ch;
   color: var(--muted);
+  text-wrap: pretty;
 }
 
 .button {
@@ -806,15 +807,22 @@ h1 {
   grid-column: span 4;
 }
 
+/* An empty state is plain text in the section it belongs to: centred and quiet, never a box of its own. */
 .empty {
   display: grid;
   gap: 4px;
-  padding: 18px 16px;
-  border: 1px dashed var(--control);
-  border-radius: var(--radius-card);
+  justify-items: center;
+  padding: 20px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty > span {
+  max-width: 58ch;
 }
 
 .empty strong {
+  color: var(--text);
   font-weight: 500;
 }
 
@@ -1495,6 +1503,7 @@ h1 {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-small);
+  text-wrap: pretty;
 }
 
 .dialog-form {
@@ -8163,6 +8172,7 @@ h1 {
   margin: 0;
   padding: 10px 16px 12px;
   font-size: var(--fs-small);
+  text-wrap: pretty;
 }
 
 .note-editor {
@@ -13009,6 +13019,11 @@ select option {
   font-size: calc(11px * var(--text-scale));
 }
 
+.claude-import p.muted {
+  max-width: 58ch;
+  text-wrap: pretty;
+}
+
 .claude-import-summary {
   margin: 12px 0;
 }
@@ -14411,11 +14426,7 @@ select option {
 }
 
 .empty:has(.ascii-scene) {
-  justify-items: center;
   padding: 22px 16px 20px;
-  border-style: solid;
-  border-color: var(--glass-line);
-  text-align: center;
 }
 
 /* Live work in characters: in Bone a working run's mark is a glyph that climbs the start screen's ramp and back
