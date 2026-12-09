@@ -11,7 +11,7 @@ tooltips. Only one of the two is on screen at a time, so New chat, search and th
 twice. In a narrow window, the open column becomes a drawer over the page.
 
 **Families instead of more items.** Some pages are views of one thing: the board belongs with the inbox
-(Tasks), the bots and the agent map with the devices, the notebook and the artifacts with the memory, the
+(Inbox), the bots and the agent map with the devices, the notebook and the artifacts with the memory, the
 parts library with the designs, the field records with the field overview. `PLACE_FAMILIES` in
 `places.ts` groups them. The sidebar has one item per family and opens its first page. Each page in a
 family shows its siblings as a strip of tabs at the top of the pane (`PlaceTabs` in `PageIntro.tsx`). The
@@ -23,7 +23,7 @@ Settings › Projects, not on the ESP Devices page).
 
 **Only places that hold something.** A place can say when it is in use (`inUse` in `NAV_ITEMS`): Designs
 when there is a design, Field when there is a site, a box or an incident. Until then it is not in the
-sidebar, unless it is the page open now. So the list is Tasks, Devices and Memory on a new computer, and the
+sidebar, unless it is the page open now. So the list is Inbox, Devices and Memory on a new computer, and the
 conversations get the room. Every page stays one Ctrl+K away (`OTHER_PAGES` lists the ones without an item
 of their own). A place appears by itself the moment it has something in it.
 

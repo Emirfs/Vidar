@@ -46,7 +46,7 @@ One time a schedule went off: on time, late (missed while the service was off), 
 _Avoid_: execution, trigger (a trigger is what makes it fire)
 
 **Inbox**:
-The list of things waiting for the user: task results, schedule results, approvals and questions not answered yet, budget alerts. Each item is unread until opened or marked read, and stays until archived; an answered approval leaves by itself.
+The list of things waiting for the user: task results, schedule results, approvals and questions not answered yet, budget alerts. What asks something of the user (waiting, failed, alerts) comes first under "Needs you", results after it; the tester's findings fold into one row that opens the board filtered to them. Each item is unread until opened or marked read, and stays until archived; an answered approval leaves by itself.
 _Avoid_: notifications, feed
 
 **Jira task**:
@@ -821,7 +821,7 @@ A page reached from the sidebar or Ctrl+K (Inbox, Board, Designs, Bots…), with
 _Avoid_: section, screen, module
 
 **Place family**:
-Places that share one sidebar item and show each other as tabs at the top of the pane (`PLACE_FAMILIES`): the inbox and the board (the sidebar's Tasks), the devices, the bots and the agent map, the memory, the notebook and the artifacts, Designs and Parts, the field overview and the field records (the sidebar's Field).
+Places that share one sidebar item and show each other as tabs at the top of the pane (`PLACE_FAMILIES`): the inbox and the board (the sidebar's Inbox), the devices, the bots and the agent map, the memory, the notebook and the artifacts, Designs and Parts, the field overview and the field records (the sidebar's Field).
 _Avoid_: sub-page, group
 
 **Imported chat**:
