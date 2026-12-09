@@ -68,18 +68,18 @@ command, whose reply joins the stream. That line shows with the Wire tab, and be
 tab. Beside the Chat tab it folds behind a **Send a line** button in the wire's bar, so the pane has one
 Send in sight, the chat's: talking to the board goes through its agent.
 
-## 4. In the wall: a card
+## 4. In the wall: every board whole
 
-A pane beside other panes is in the wall, and there it is a **card** instead: the face with its chips and
-an **Open** button, the bot's line (without the plan meter or the goal, unless the goal waits for you),
-faults, the wire's newest line and the chat. Nothing else: the wall is for glancing and answering.
+Each pane in the wall is the whole board, the same pane a board alone gets: its header, its bot's line, its
+tabs and its chat. Two or three boards side by side can each be read, answered and steered without zooming
+one first; the pane only lays itself out for the room it has (section 5). A double-click on a pane's header
+still zooms it to the whole tab when you want more room, and Restore panes gives the wall back.
 
-- **How the pane knows.** `Workspace.tsx` gives every pane a `PaneFrame` (`nav.tsx`): `shared` is true when
-  the pane shares its tab's room with others, false for a lone pane, a zoomed one and the phone's
-  one-at-a-time pane. `DevicePane` reads it with `usePaneFrame`.
-- **Open** (or a double-click on the pane's header) zooms the pane: it fills the tab, `shared` turns false
-  and the full pane above shows. A click on the card's wire line or its bot's line zooms too, on The wire or
-  Steps tab. Restore panes gives the wall back.
+(A first version, PR #40, drew each board in the wall as a small card with an Open button. That made you
+zoom into a board to reach its tabs, so the card is gone.)
+
+While the chat is the open tab, the bot's line shows its last tool call by its target, as the chat's rows do
+(`toolInputLine` from `RunView.tsx`: "edit MEMORY.md", a command, an address), not its raw input.
 
 On the Devices page each board's row keeps **Watch** and puts the rest (its chat, its folder, details,
 another USB port, rename, remove) in a ⋯ menu. The USB picker shows only while a board has no port.
