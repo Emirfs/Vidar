@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { ENGINES } from "@vidar/engines";
 import { createVidarEngine } from "@vidar/harness";
-import { createLlm, osSecretStore } from "@vidar/llm";
+import { createLlm, memorySecretStore, osSecretStore } from "@vidar/llm";
 import { DEFAULT_SERVICE_PORT } from "@vidar/protocol";
 import packageJson from "../package.json" with { type: "json" };
 import { openDatabase } from "./db.ts";
@@ -18,10 +18,11 @@ for (const move of moved) console.log(`moved from the cockpit days: ${move}`);
 
 const port = Number(setting("PORT") ?? DEFAULT_SERVICE_PORT);
 const db = openDatabase(dbPath);
-// Account secrets and the gateways' secrets (Telegram, WhatsApp Cloud API), in the OS credential store under service "vidar".
-const secrets = osSecretStore();
-// A test Vidar the tester bot runs (ADR 0042 §3A) answers from the tests' scripted fake model, with no account.
 const fake = setting("FAKE_MODEL") === "1";
+// Account secrets and the gateways' secrets (Telegram, WhatsApp Cloud API), in the OS credential store under service "vidar".
+// A test Vidar (ADR 0042) keeps them in memory: the OS store is the real Vidar's, which a test must never touch.
+const secrets = fake ? memorySecretStore() : osSecretStore();
+// A test Vidar the tester bot runs (ADR 0042 §3A) answers from the tests' scripted fake model, with no account.
 const accounts = fake
   ? fakeLlm({
       calls: [],

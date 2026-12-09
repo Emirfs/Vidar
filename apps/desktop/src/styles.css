@@ -19177,3 +19177,126 @@ body,
     opacity: 1;
   }
 }
+
+/* ==========================================================================================================
+ * Devices as a board (ADR 0043): columns by state (working, waiting for you, online, offline), each board a
+ * live card: its dot, name, what its agent does and the last few things it said. Watch opens the whole board
+ * beside the page. A card opened to its details takes the board's full width.
+ * ======================================================================================================== */
+.esp-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  align-items: start;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.esp-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 120px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--side);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.esp-column:has(.esp-detail) {
+  grid-column: 1 / -1;
+}
+
+.esp-board .esp-column .esp-column-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 4px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.esp-column[data-column="working"] .esp-column-head::before {
+  content: "*";
+  color: var(--live);
+  font-family: var(--font-mono);
+  animation: vidar-wave 1.2s ease-in-out infinite both;
+}
+
+.esp-column[data-column="waiting"] .esp-column-head::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--attention);
+  content: "";
+}
+
+.esp-column-count {
+  margin-left: auto;
+  color: var(--meta);
+  font-weight: 400;
+}
+
+.esp-board .esp-list {
+  gap: 8px;
+}
+
+.esp-board .esp-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--raised, var(--rise));
+  box-shadow: inset 0 0 0 1px var(--edge);
+  animation: side-enter 260ms var(--ease) both;
+  transition: box-shadow var(--fast) var(--ease);
+}
+
+.esp-board .esp-row:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.esp-board .esp-main {
+  gap: 10px;
+}
+
+.esp-board .esp-meta {
+  color: var(--meta);
+}
+
+.esp-board .esp-actions {
+  justify-content: flex-start;
+}
+
+.esp-board .esp-events {
+  gap: 2px;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.esp-board .esp-events li:first-child {
+  color: var(--text);
+}
+
+.esp-board .esp-events li > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.esp-board .esp-events .muted {
+  flex: none;
+  color: var(--meta);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .esp-board .esp-row,
+  .esp-column[data-column="working"] .esp-column-head::before {
+    animation: none;
+  }
+}

@@ -25,7 +25,8 @@ import { timeAgo, useAction, useNow } from "./ui.tsx";
 const KEY_HEX = /^[0-9a-fA-F]{64}$/;
 /** Events that only say the board is alive; the row's "last seen" already tells that. */
 const LIVENESS = new Set(["online", "offline", "heartbeat"]);
-const EVENTS_SHOWN = 8;
+/** The latest events a card shows: what the board did just now. */
+const EVENTS_SHOWN = 3;
 const BOARD_NAMES: Record<string, string> = {
   lg: msg("Wired bus adapter"),
   mhi: msg("VRF bus adapter A"),
@@ -531,6 +532,27 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
   );
 }
 
+type Column = "working" | "waiting" | "online" | "offline";
+
+/** The board's columns by state (ADR 0043): what works now and what waits for you first. */
+const COLUMNS: { id: Column; label: string }[] = [
+  { id: "working", label: msg("Working") },
+  { id: "waiting", label: msg("Waiting for you") },
+  { id: "online", label: msg("Online") },
+  { id: "offline", label: msg("Offline") },
+];
+
+function columnOf(device: DeviceSummary): Column {
+  const { agent } = device;
+  if (agent.enabled && (agent.state === "waiting" || agent.pending > 0)) return "waiting";
+  if (
+    device.job?.state === "running" ||
+    (agent.enabled && (agent.state === "thinking" || agent.state === "acting"))
+  )
+    return "working";
+  return device.online ? "online" : "offline";
+}
+
 export function DevicesPage() {
   const { workspace } = useStore();
   const { openGrid } = useNav();
@@ -649,13 +671,31 @@ export function DevicesPage() {
           </section>
         )
       ) : (
-        <section className="panel" aria-label={t("Devices")}>
-          <ul className="esp-list">
-            {devices.map((device) => (
-              <DeviceRow key={device.id} device={device} now={now} />
-            ))}
-          </ul>
-        </section>
+        <div className="esp-board" aria-label={t("Devices")}>
+          {COLUMNS.map((column) => {
+            const shown = devices.filter((device) => columnOf(device) === column.id);
+            return (
+              <section
+                key={column.id}
+                className="esp-column"
+                data-column={column.id}
+                aria-label={t(column.label)}
+              >
+                <h2 className="esp-column-head">
+                  {t(column.label)}
+                  <span className="esp-column-count">{shown.length}</span>
+                </h2>
+                {shown.length > 0 && (
+                  <ul className="esp-list">
+                    {shown.map((device) => (
+                      <DeviceRow key={device.id} device={device} now={now} />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
+        </div>
       )}
       {devices.length > 0 && <UsbPanel />}
       {devices.length > 0 && (
