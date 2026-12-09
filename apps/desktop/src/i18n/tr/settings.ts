@@ -605,9 +605,11 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     " Yalnızca Vidar'ın çalıştığı bilgisayardan ayarlanabilir.",
   "Last run {time}: {result}": "Son çalıştırma {time}: {result}",
   "no output": "çıktı yok",
-  "remembered {time}": "hatırlandı {time}",
-  "Delete memory: {text}": "Hafızayı sil: {text}",
   "Agent memory": "Ajan hafızası",
+  "Cards the agent keeps about you, your projects and your preferences: what it chose to remember, and what it distilled when a chat went quiet. It recalls them in later chats and runs, pinned cards and preferences at the start of each one, and is told never to store secrets.":
+    "Ajanın sizin, projeleriniz ve tercihleriniz hakkında tuttuğu kartlar: hatırlamayı seçtikleri ve bir sohbet sessizleştiğinde damıttıkları. Bunları sonraki sohbet ve çalıştırmalarda hatırlar; sabit kartlar ve tercihler her birinin başında gelir. Ajana asla gizli bilgi saklamaması söylenir.",
+  "Open Memory": "Hafızayı aç",
+  "Recent changes and undo ({count})": "Son değişiklikler ve geri alma ({count})",
   "The agent remembers nothing yet.": "Ajan henüz hiçbir şey hatırlamıyor.",
   "Forget all {count}": "Tümünü unut ({count})",
   "Clear all…": "Tümünü temizle…",
@@ -623,7 +625,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   pinned: "sabit",
   distilled: "damıtıldı",
   replaced: "yerine geçildi",
-  "Distilled from {source}": "{source} kaynağından damıtıldı",
   Remembered: "Hatırlandı",
   Updated: "Güncellendi",
   Replaced: "Değiştirildi",
@@ -636,8 +637,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Hide recent changes": "Son değişiklikleri gizle",
   "Recent changes ({count})": "Son değişiklikler ({count})",
   "Recent memory changes": "Hafızadaki son değişiklikler",
-  "Cards the agent keeps about you, your projects and your preferences: what it chose to remember, and what it distilled when a chat went quiet. It recalls them in later chats and runs, pinned cards and preferences at the start of each one, and is told never to store secrets. Undo or delete anything wrong.":
-    "Ajanın sizin, projeleriniz ve tercihleriniz hakkında tuttuğu kartlar: hatırlamayı seçtikleri ve bir sohbet sessizleştiğinde damıttıkları. Bunları sonraki sohbet ve çalıştırmalarda hatırlar; sabit kartlar ve tercihler her birinin başında gelir. Ajana asla gizli bilgi saklamaması söylenir. Yanlış olanı geri alın ya da silin.",
   // Phone notifications (Web Push, ADR 0039).
   "Phone notifications": "Telefon bildirimleri",
   "Even while the app is closed": "Uygulama kapalıyken de",

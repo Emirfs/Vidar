@@ -6270,6 +6270,35 @@ h1 {
   margin-top: 12px;
 }
 
+/* The memory page: its view switch beside the card count, and the changes under the list. */
+.memory-page-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.memory-changes {
+  margin-top: var(--space-4);
+}
+
+.memory-changes > .memory-list {
+  margin-top: var(--space-2);
+}
+
+/* Settings › Agent behaviour: the count and the links to the memory page. */
+.memory-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 0;
+}
+
+.memory-links .link-button {
+  margin-top: 0;
+}
+
 /* F10: agent profiles */
 
 .profile-problems {

@@ -49,8 +49,9 @@ Helpers and consultations have none. Memory is personal; the team sees a card on
 the team pool and approved. The access asks for the session's owner on every call, so a chat handed to the
 owner when its member leaves writes into the owner's memory.
 
-## 5. Your side: Settings › Agent › Behaviour › Agent memory
+## 5. Your side: the Memory page
 
-Every card with its kind, pinned, distilled and replaced marks, and a timeline of recent changes with
-**Undo**. Deleting or undoing a card that had replaced another brings the older one back. Clearing deletes
+Every card in use with its kind, pinned and distilled marks (the **List**; the **Graph** shows the replaced
+ones too), and under the list a timeline of recent changes with **Undo** (`MemoryChanges.tsx`). Settings ›
+Agent › Behaviour › Agent memory only counts the cards and links to both. Deleting or undoing a card that had replaced another brings the older one back. Clearing deletes
 every card, the memory page's ones too, since it is one store.

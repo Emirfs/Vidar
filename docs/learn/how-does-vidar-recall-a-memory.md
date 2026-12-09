@@ -1,6 +1,6 @@
 # How does Vidar recall a memory?
 
-In **Memory**, add a fact, a source, and optionally a project and expiry. Save an entry with the wrong revision and the service refuses the write instead of overwriting another window's edit. Every save and forget is logged, so Settings › Agent › Behaviour › Agent memory can undo it. Expired records are hidden on the next lookup. Neither operation erases backups or an existing chat transcript.
+In **Memory**, add a fact, a source, and optionally a project and expiry. Save an entry with the wrong revision and the service refuses the write instead of overwriting another window's edit. Every save and forget is logged, so **Recent changes** under the list can undo it (Settings › Agent › Behaviour › Agent memory links there). Expired records are hidden on the next lookup. Neither operation erases backups or an existing chat transcript.
 
 These are the same cards the agent keeps and the distillation writes (one store since ADR 0028). A search looks only at the signed-in user's live cards; with a project selected, personal cards and that project's cards can match. Words are compared the way the agent's recall compares them (`Memories.search`): lowercase, accents dropped, Turkish ı and İ like i, and a word's first four letters find its longer forms. It calls no model. Empty searches show the most recent cards.
 

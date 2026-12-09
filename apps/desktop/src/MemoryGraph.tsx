@@ -6,7 +6,7 @@
  */
 import type { MemoryView } from "@vidar/protocol";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { locale, msg, t } from "./i18n.tsx";
+import { locale, msg, plural, t } from "./i18n.tsx";
 import {
   buildGraph,
   DEFAULT_OPTIONS,
@@ -18,21 +18,13 @@ import {
   radiusOf,
   step,
 } from "./memoryGraphLayout.ts";
+import { KIND_LABELS, kindLabel } from "./memoryNav.ts";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction } from "./ui.tsx";
 import "./memory-graph.css";
 
-/** The graph's colours and what each means, in the legend under it. */
-const LEGEND = [
-  ["fact", msg("Fact")],
-  ["decision", msg("Decision")],
-  ["preference", msg("Preference")],
-  ["lesson", msg("Lesson")],
-  ["project", msg("Project")],
-  ["task", msg("Task")],
-  ["log", msg("Log")],
-  ["tag", msg("Tag")],
-] as const;
+/** The graph's colours and what each means, in the legend under it: the card kinds, then the tags. */
+const LEGEND = [...Object.entries(KIND_LABELS), ["tag", msg("Tag")]] as const;
 
 /** The colours the canvas reads from the theme (CSS custom properties), once per draw. */
 interface Palette {
@@ -320,7 +312,7 @@ export function MemoryGraph({
         >
           {t("Re-centre")}
         </button>
-        <span className="muted">{t("{count} cards", { count: cards })}</span>
+        <span className="muted">{plural(cards, "{count} card shown", "{count} cards shown")}</span>
       </div>
       <div className="memory-graph-body">
         <canvas
@@ -374,7 +366,7 @@ function CardDetail({
   return (
     <aside className="memory-graph-detail" aria-label={t("Memory card")}>
       <div className="memory-graph-detail-head">
-        <span className="pill memory-tag">{t(card.kind ?? "fact")}</span>
+        <span className="pill memory-tag">{kindLabel(card.kind)}</span>
         {card.pinned && <span className="pill memory-tag">{t("pinned")}</span>}
         {card.distilled && <span className="pill memory-tag">{t("distilled")}</span>}
         {card.supersededBy && <span className="pill memory-tag">{t("replaced")}</span>}
