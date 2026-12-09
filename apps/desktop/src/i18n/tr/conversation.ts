@@ -372,6 +372,21 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Provider trouble": "Sağlayıcı sorunu",
   "Engine problem": "Motor sorunu",
   "Agent stopped": "Ajan durdu",
+  "Sign in to the account again, or check its API key.":
+    "Hesaba yeniden giriş yapın veya API anahtarını kontrol edin.",
+  "Wait for the limit to reset, or add another account for this provider.":
+    "Limitin sıfırlanmasını bekleyin veya bu sağlayıcı için başka bir hesap ekleyin.",
+  "Try again; if it keeps timing out, split the task or pick a faster model.":
+    "Yeniden deneyin; zaman aşımı sürerse görevi bölün veya daha hızlı bir model seçin.",
+  "The provider had trouble; try again shortly or switch the model.":
+    "Sağlayıcıda sorun oldu; biraz sonra yeniden deneyin veya modeli değiştirin.",
+  "The engine or its process failed; check that it is installed and runs on its own.":
+    "Motor veya süreci çöktü; kurulu olduğunu ve tek başına çalıştığını kontrol edin.",
+  "The agent stopped before it finished; let it continue where it stopped.":
+    "Ajan işi bitirmeden durdu; kaldığı yerden devam etmesine izin verin.",
+  "See the message; send a follow-up to try again.":
+    "Mesaja bakın; yeniden denemek için bir mesaj daha gönderin.",
+  Continue: "Devam et",
   "Retrying once on its own…": "Kendiliğinden bir kez yeniden deneniyor…",
   "Retried once on its own.": "Kendiliğinden bir kez yeniden denendi.",
   "Retried {count} times on its own.": "Kendiliğinden {count} kez yeniden denendi.",

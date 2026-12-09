@@ -13,7 +13,7 @@ import {
   type QueuedMessage,
   type QueueMode,
   type QuickAction,
-  type ThinkingEffort,
+  ThinkingEffort,
 } from "@vidar/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { ComposerAscii } from "./ComposerAscii.tsx";
@@ -56,6 +56,11 @@ export const rememberedApprovals = (): ApprovalMode =>
   ApprovalMode.safeParse(localStorage.getItem(APPROVALS_KEY)).data ?? "yolo";
 /** The thinking level this device uses for new turns; empty for the model's default. */
 export const rememberedThinking = (): string => localStorage.getItem(THINKING_KEY) ?? "";
+/** The controls a message sent without the composer (a Continue button) goes with: this device's choices. */
+export function rememberedControls(): ChatControls {
+  const thinking = ThinkingEffort.safeParse(rememberedThinking()).data;
+  return { approvals: rememberedApprovals(), ...(thinking ? { thinking } : {}) };
+}
 
 /** Remembers a picked approval mode for the next chats and runs on this device. */
 export function rememberApprovals(mode: ApprovalMode): void {

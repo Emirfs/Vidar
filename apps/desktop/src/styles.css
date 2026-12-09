@@ -6167,6 +6167,22 @@ h1 {
   font-size: var(--fs-small);
 }
 
+/* After the fix of an agent that stopped: one click lets it go on. */
+.failure-continue {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 10px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.failure-continue:hover {
+  border-color: color-mix(in srgb, var(--muted) 45%, var(--control));
+}
+
 /* A conversation's helper agents, on their own line under its row, indented past its status mark. */
 .helper-list {
   display: grid;
