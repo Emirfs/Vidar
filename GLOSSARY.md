@@ -832,6 +832,26 @@ _Avoid_: archive, synced chat, Claude chat (a chat with a Claude model made in V
 The zip claude.ai e-mails from Settings › Privacy › Export data: `conversations.json`, `projects.json`, `users.json`. The only source of Claude Desktop's history, which lives on Anthropic's servers.
 _Avoid_: backup, dump
 
+**Side column**:
+The one tabbed column at the right of a conversation (ADR 0043): the Flow tab first, then a tab for each artifact, device or file the agent opened. A new tab arrives with a dot and never takes the focus; the column never becomes a pane of its own.
+_Avoid_: panel (a panel is a card inside a page), drawer (the raw drawer shows process output), sidebar (the app's left column), inspector
+
+**Flow strip**:
+The plan in one line above the composer while another tab of the side column is open: done steps with ✓, the current one in bold, a meter. A click opens the Flow tab.
+_Avoid_: progress bar, breadcrumb
+
+**Focus**:
+An artifact given the main stage with Enlarge: the conversation becomes a narrow column beside it and the sidebar steps aside until Enlarge is pressed again.
+_Avoid_: full screen, zoom, maximise
+
+**Peek**:
+A quick look at a file, a pull request or a task named in a conversation, opened over the page from the right without moving anything and closed with Esc or a click outside. For looking, not for working.
+_Avoid_: preview (the UI preview pane), popup, modal
+
+**Working wave**:
+The characters `. : - = + *` rising and brightening in turn beside what an agent is doing now; the one sign of work in the app (ADR 0043), with `*` for a working row or tab.
+_Avoid_: spinner, pulse, loader
+
 **Page intro**:
 The short description at the top of a place saying what it is for, folded away with "Got it" and brought back with the ⓘ button in the pane header.
 _Avoid_: help, tooltip (the one-line hint on a sidebar item), onboarding

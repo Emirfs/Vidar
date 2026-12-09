@@ -48,12 +48,14 @@ come later.
 
 ## Look and feel
 
-Laid out like Claude Desktop: a quiet sidebar (New chat, the pages, Recents, a profile menu) that folds
-to an icon rail, a greeting over a large composer, and artifacts beside the conversation. Styled like
-Arc: a soft colour field tinted by the palette's signal hue behind everything, and panes, the composer,
-tabs and popovers as frosted glass on it; the focused pane is the clearest and closest. Raycast's
-keyboard-first command palette stays. Light and dark themes, four palettes. No terminal aesthetics in
-the default view. The Git client follows Fork's look; the notebook reads like a notes app.
+The design line is ADR 0043, with its values in `docs/design-line.md`. A system like Linear with more
+detail: compact, calm neutral greys on opaque sheets, details folded until asked for, smooth motion that
+only moves and fades, no glass. A sidebar of conversations grouped by folder, a tab shelf at the top, the
+conversation in the middle and one tabbed side column at its right (the flow first; artifacts, devices and
+files arrive as tabs), never more than two columns of content; focus gives an artifact the stage and peek
+shows a file or a pull request without moving anything. Characters are the signature (the start screen's
+mark, the working wave), never a raw terminal in the default view. Raycast's keyboard-first command
+palette stays. The Git client follows Fork's layout; the notebook reads like a notes app.
 
 ## Engines
 
