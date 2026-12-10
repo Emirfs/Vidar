@@ -1,0 +1,37 @@
+# A squash merge makes a pull request's title the commit on main, and release-please reads those commits to
+# pick the next version (ADR 0044). So the title follows Conventional Commits, and a pull request that bumps
+# PROTOCOL_VERSION carries `!`: the app and the service must move to that release together.
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    name: title
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Conventional title, with `!` on a protocol bump
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          pattern='^(feat|fix|perf|refactor|docs|test|build|ci|chore|revert|style)(\([a-z0-9-]+\))?(!)?: [^ ]'
+          if ! grep -Eq "$pattern" <<< "$TITLE"; then
+            echo "::error::Title '$TITLE' is not a Conventional Commit, e.g. 'feat: …', 'fix(devices): …', 'feat!: …'."
+            exit 1
+          fi
+          if git diff "$BASE...$HEAD" -- packages/protocol/src/index.ts | grep -Eq '^\+export const PROTOCOL_VERSION'; then
+            if ! grep -Eq '^[a-z]+(\([a-z0-9-]+\))?!: ' <<< "$TITLE"; then
+              echo "::error::This pull request changes PROTOCOL_VERSION; mark the title with '!' (e.g. 'feat!: …')."
+              exit 1
+            fi
+          fi

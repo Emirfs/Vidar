@@ -8,6 +8,7 @@
 
 ## Checklist
 
+- [ ] The title is a Conventional Commit (`feat: …`, `fix(scope): …`), with `!` if `PROTOCOL_VERSION` changed
 - [ ] `bun run check` passes (typecheck, lint, tests)
 - [ ] Protocol changes update the service and every client
 - [ ] Docs updated (`docs/learn/`, `GLOSSARY.md`, an ADR) where it matters
