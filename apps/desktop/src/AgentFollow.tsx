@@ -2,31 +2,38 @@
  * The Agents panel: the agents a conversation talks to, beside its thread (ADR 0021, 0022). When the agent
  * writes to another chat, run, device agent or bot (`agent_send`), it opens inside the conversation's own pane, like
  * the design does (`ChatDrawing` in CadPanel.tsx), so it is there again whenever the conversation is opened.
- * It lists each agent with its live status and the latest steps of its thread; related agents sit under one
- * heading (a bot under its lead, an agent under the one that wrote to it). Each card says how far the agent
- * is (ADR 0037): how long its turn has run, its plan step, about how long is left, or why it waits (a free
- * turn, a retry after an error). Each card folds open, opens its conversation in a pane beside, and the panel
- * resizes, enlarges, hides and comes back.
+ * Each agent is a card: its short name, what it is and its live status, then the messages this conversation
+ * and the agent exchanged as a small thread (who wrote, when, the full text, an answer still awaited), and
+ * under each message the steps the agent took on it, in plain words with the tool's own name beside. Related
+ * agents sit under one heading (a bot under its lead, an agent under the one that wrote to it), and their
+ * thread is the one with that heading. Each card says how far the agent is (ADR 0037): how long its turn
+ * has run, its plan step, about how long is left, or why it waits. Each card folds open, opens its
+ * conversation in a pane beside, and the panel resizes, enlarges, hides and comes back.
  */
 import type { PaneView, RunEvent, WorkspaceState } from "@vidar/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BotProgressLines } from "./BotsAtWork.tsx";
-import { botProgress, threadProgress } from "./botWork.ts";
+import { botProgress, clockTime, threadProgress } from "./botWork.ts";
 import { type ConversationRef, type TimelineItem, timelineOf } from "./DeviceAgentPanel.tsx";
 import {
   contactsOf,
+  type ExchangeMessage,
+  exchangeWith,
   type FollowNode,
   type FollowStep,
   flattenFollow,
   followTree,
   latestSteps,
+  shortTitle,
+  type ToolAction,
+  workOn,
 } from "./followTree.ts";
 import { msg, plural, t } from "./i18n.tsx";
 import { AgentIcon, BotIcon, ChatIcon, ChevronIcon, ChipIcon, RunsIcon, SplitRightIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
-import { timeAgo, useNow } from "./ui.tsx";
+import { timeAgo, useNow, WorkingWave } from "./ui.tsx";
 
 /** How the panel sits beside the thread: open or hidden, its share of the width, and whether enlarged. */
 interface FollowSide {
@@ -110,13 +117,39 @@ const STATUS_LABEL: Record<string, string> = {
 
 const BUSY = new Set(["thinking", "acting", "working", "starting", "waiting"]);
 
+const KIND_LABEL: Record<FollowNode["kind"], string> = {
+  chat: msg("Chat"),
+  run: msg("Run"),
+  device: msg("Device"),
+  bot: msg("Bot"),
+};
+
 const STEP_LABEL: Record<Exclude<FollowStep["kind"], "tool" | "message">, string> = {
+  approval: msg("Asked for your approval"),
   answer: msg("Answered"),
   told: msg("Told"),
   error: msg("Error"),
   thinking: msg("Thought"),
   wake: msg("Woke"),
 };
+
+/** A tool call in plain words; the tool's own name stays beside it. */
+const ACTION_LABEL: Record<ToolAction, string> = {
+  shell: msg("Ran a command"),
+  search: msg("Searched"),
+  read: msg("Read a file"),
+  edit: msg("Changed a file"),
+  web: msg("Looked on the web"),
+  plan: msg("Updated its plan"),
+  agents: msg("Looked at the other agents"),
+  device: msg("Worked with a device"),
+  design: msg("Worked on a design"),
+  other: msg("Used a tool"),
+};
+
+/** A message longer than this folds to a few lines until opened. */
+const FOLD_CHARS = 280;
+const FOLD_LINES = 5;
 
 /** The node a conversation is on the Agents canvas: a bot's or a device's chat is that agent. */
 function nodeOfConversation(conversation: string, workspace: WorkspaceState | undefined): string {
@@ -157,6 +190,22 @@ function statusOf(
   return workspace?.devices.list.find((d) => d.id === entry.id)?.agent.state ?? "off";
 }
 
+/** An agent's name as the workspace knows it now (a chat renamed since), else as its messages said. */
+function nameOf(
+  entry: Pick<FollowNode, "kind" | "id" | "title">,
+  workspace: WorkspaceState | undefined,
+): string {
+  const named =
+    entry.kind === "chat"
+      ? workspace?.chats.find((c) => c.id === entry.id)?.title
+      : entry.kind === "run"
+        ? workspace?.runs.find((r) => r.id === entry.id)?.title
+        : entry.kind === "bot"
+          ? workspace?.bots.find((b) => b.id === entry.id)?.name
+          : workspace?.devices.list.find((d) => d.id === entry.id)?.label;
+  return named?.trim() || entry.title;
+}
+
 /** Where "open" takes an agent: its conversation, else its page. */
 function viewOf(entry: FollowNode, conversation: ConversationRef | undefined): PaneView {
   if (conversation)
@@ -185,23 +234,253 @@ function useThreads(): (ref: ConversationRef | undefined) => readonly TimelineIt
   }, [chatMessages, events]);
 }
 
-function StepLine({ step }: { step: FollowStep }) {
-  const label =
-    step.kind === "tool" || step.kind === "message" ? (step.label ?? "") : t(STEP_LABEL[step.kind]);
+/** What a step did, in plain words: a tool call by what it does, a message by who it went to. */
+function stepLabel(step: FollowStep): string {
+  if (step.kind === "tool") return t(ACTION_LABEL[step.action ?? "other"]);
+  if (step.kind === "message") return step.label ?? "";
+  return t(STEP_LABEL[step.kind]);
+}
+
+/** One step the agent took: what it did in plain words, its detail, and the tool's own name. */
+function StepLine({ step, live }: { step: FollowStep; live: boolean }) {
+  const tool = step.kind === "tool";
+  const approval = step.kind === "approval";
+  const running = tool && step.ok === undefined;
+  const label = stepLabel(step);
   return (
     <li
       className="follow-step"
       data-kind={step.kind}
       data-ok={step.ok === undefined ? undefined : String(step.ok)}
+      data-running={(running && live) || undefined}
     >
-      <span className="follow-step-label">
-        {step.kind === "tool" ? <code>{label}</code> : label}
-        {step.kind === "tool" && (step.ok === undefined ? " …" : step.ok ? " ✓" : " ✗")}
+      <span className="follow-step-mark" aria-hidden="true">
+        {running
+          ? live
+            ? "*"
+            : "·"
+          : step.ok === false || step.kind === "error"
+            ? "✗"
+            : step.ok === true
+              ? "✓"
+              : "·"}
       </span>
-      <span className="follow-step-text">{step.text}</span>
+      <span className="follow-step-line">
+        <span className="follow-step-label">
+          {label}
+          {running && <span className="sr-only">{` (${t("running")})`}</span>}
+          {step.ok === false && (
+            <span className="sr-only">{` (${approval ? t("Denied") : t("failed")})`}</span>
+          )}
+        </span>
+        {(tool || approval) && (
+          <code className="follow-step-tool" title={t("The tool it used")}>
+            {step.label}
+          </code>
+        )}
+      </span>
+      {step.text && (
+        <span className="follow-step-text" title={step.text}>
+          {step.text}
+        </span>
+      )}
     </li>
   );
 }
+
+/** A message's text: a long one folds to a few lines until "Show all". */
+function FoldText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > FOLD_CHARS || text.split("\n").length > FOLD_LINES;
+  return (
+    <>
+      <p className="follow-msg-text" data-folded={long && !open ? true : undefined}>
+        {text}
+      </p>
+      {long && (
+        <button type="button" className="link-button follow-more" onClick={() => setOpen(!open)}>
+          {open ? t("Show less") : t("Show all")}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** The steps the agent took on one message, folded under it; the latest one opens by itself. */
+function MessageWork({
+  steps,
+  hidden,
+  startOpen,
+  live,
+}: {
+  steps: FollowStep[];
+  hidden: number;
+  startOpen: boolean;
+  live: boolean;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const count = steps.length + hidden;
+  return (
+    <details
+      className="follow-work"
+      open={open}
+      onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className="follow-work-summary">
+        <span className="follow-work-chevron" aria-hidden="true">
+          <ChevronIcon />
+        </span>
+        {t("How it worked on it")}
+        <span className="follow-work-count">{plural(count, "{count} step", "{count} steps")}</span>
+      </summary>
+      <ol className="follow-steps">
+        {hidden > 0 && (
+          <li className="follow-step-hidden">
+            {plural(hidden, "{count} earlier step", "{count} earlier steps")}
+          </li>
+        )}
+        {steps.map((step, index) => (
+          <StepLine key={step.key} step={step} live={live && index === steps.length - 1} />
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+/** What the agent writes or thinks right now, as it streams in. */
+function LiveLine({ text, writing }: { text: string; writing: boolean }) {
+  return (
+    <div className="follow-live" aria-live="polite">
+      <span className="follow-live-head">
+        <WorkingWave />
+        {writing ? t("Writing its answer…") : t("Thinking…")}
+      </span>
+      <p>{text.slice(-600)}</p>
+    </div>
+  );
+}
+
+/**
+ * The messages between the conversation above the card (`us`) and the agent (`them`), as a small thread:
+ * who wrote to whom and when, the text, the steps the agent took on each message, and an answer still
+ * awaited. The agent's live writing shows under the message it is on.
+ */
+function Exchange({
+  messages,
+  us,
+  them,
+  peerItems,
+  busy,
+  needsYou,
+  live,
+  writing,
+}: {
+  messages: ExchangeMessage[];
+  us: string;
+  them: string;
+  peerItems: readonly TimelineItem[] | undefined;
+  busy: boolean;
+  /** The agent waits for the owner (an approval or a question) before it can go on. */
+  needsYou: boolean;
+  live: string | undefined;
+  writing: boolean;
+}) {
+  const lastOut = messages.findLastIndex((m) => m.direction === "out" && !m.reply);
+  const work = useMemo(
+    () =>
+      new Map(
+        messages
+          .filter((m) => m.direction === "out" && !m.reply)
+          .map((m) => [m.messageId, peerItems ? workOn(peerItems, m.messageId) : undefined] as const),
+      ),
+    [messages, peerItems],
+  );
+  const onIt = lastOut >= 0 && busy && work.get(messages[lastOut]?.messageId ?? "")?.ended !== true;
+  return (
+    <>
+      <ol className="follow-thread" aria-label={t("Messages between {us} and {them}", { us, them })}>
+        {messages.map((m, index) => {
+          const done = m.direction === "out" && !m.reply ? work.get(m.messageId) : undefined;
+          const current = index === lastOut && onIt;
+          const working = current && !needsYou;
+          return (
+            <li key={m.key} className="follow-msg" data-from={m.direction === "out" ? "us" : "them"}>
+              <div className="follow-bubble">
+                <div className="follow-msg-head">
+                  <span className="follow-msg-who">
+                    <strong className="follow-msg-from">{m.direction === "out" ? us : them}</strong>
+                    <span aria-hidden="true"> → </span>
+                    <span className="sr-only"> {t("to")} </span>
+                    {m.direction === "out" ? them : us}
+                  </span>
+                  {m.reply && <span className="follow-tag">{t("answer")}</span>}
+                  <time className="follow-msg-time" dateTime={m.at} title={new Date(m.at).toLocaleString()}>
+                    {clockTime(m.at)}
+                  </time>
+                </div>
+                <FoldText text={m.text} />
+              </div>
+              {done && done.steps.length + done.hidden > 0 && (
+                <MessageWork
+                  steps={done.steps}
+                  hidden={done.hidden}
+                  startOpen={index === lastOut}
+                  live={working}
+                />
+              )}
+              {current && live && <LiveLine text={live} writing={writing} />}
+              {m.answer === "waiting" && (
+                <p
+                  className="follow-await"
+                  data-live={working || undefined}
+                  data-attention={(current && needsYou) || undefined}
+                >
+                  {working && !live && <WorkingWave />}
+                  {current && needsYou && <span className="follow-dot" aria-hidden="true" />}
+                  {m.direction === "in"
+                    ? t("{name} waits for an answer from {us}", { name: them, us })
+                    : current && needsYou
+                      ? t("{name} waits for you (an approval or a question) before it can answer", {
+                          name: them,
+                        })
+                      : working
+                        ? t("{name} is on it; the answer comes back here", { name: them })
+                        : t("Waiting for an answer")}
+                </p>
+              )}
+              {m.answer === "none" && (
+                <p className="follow-await" data-none>
+                  {t("No answer came")}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {busy && live && !onIt && <LiveLine text={live} writing={writing} />}
+    </>
+  );
+}
+
+/** A folded card in a line or two: the work in progress, else the last message, else the last step. */
+function previewOf(
+  messages: ExchangeMessage[],
+  last: FollowStep | undefined,
+  us: string,
+  them: string,
+  live: string | undefined,
+): string {
+  if (live) return live.slice(-160);
+  const message = messages.at(-1);
+  if (message) {
+    const text = `${message.direction === "out" ? us : them}: ${message.text.replace(/\s+/g, " ")}`;
+    return message.answer === "waiting" ? `${t("Waiting for an answer")} · ${text}` : text;
+  }
+  if (!last) return "";
+  return `${stepLabel(last)}: ${last.text}`;
+}
+
+type Threads = (ref: ConversationRef | undefined) => readonly TimelineItem[] | undefined;
 
 function FollowCard({
   entry,
@@ -209,12 +488,18 @@ function FollowCard({
   expanded,
   onToggle,
   now,
+  usItems,
+  us,
 }: {
   entry: FollowNode;
-  threads: (ref: ConversationRef | undefined) => readonly TimelineItem[] | undefined;
+  threads: Threads;
   expanded: (entry: FollowNode, busy: boolean) => boolean;
   onToggle: (node: string, open: boolean) => void;
   now: number;
+  /** The thread of the conversation the card sits under: the one it exchanged these messages with. */
+  usItems: readonly TimelineItem[] | undefined;
+  /** What that conversation is called on the card. */
+  us: string;
 }): ReactNode {
   const { workspace, streams } = useStore();
   const { open } = useNav();
@@ -223,9 +508,12 @@ function FollowCard({
   const status = statusOf(entry, workspace);
   const busy = BUSY.has(status);
   const isOpen = expanded(entry, busy);
+  const fullName = nameOf(entry, workspace);
+  const name = shortTitle(fullName);
+  const messages = useMemo(() => exchangeWith(usItems ?? [], entry.node), [usItems, entry.node]);
   const steps = useMemo(() => latestSteps(items ?? [], 8), [items]);
   const stream = conversation ? streams.get(`${conversation.kind}:${conversation.id}`) : undefined;
-  const live = busy ? stream?.text || stream?.thinking : undefined;
+  const live = busy ? stream?.text || stream?.thinking || undefined : undefined;
   const last = steps.at(-1);
   const lastAt = last && last.at > entry.lastAt ? last.at : entry.lastAt;
   // A bot (a device's agent is one too) says how far it is; another chat or run from its thread.
@@ -237,11 +525,8 @@ function FollowCard({
         : undefined;
   const progress = bot ? botProgress(bot, now) : threadProgress(items ?? [], busy, now);
   const showProgress = progress !== undefined && (bot === undefined || progress.tone !== "idle");
-  const summary = live
-    ? live.slice(-160)
-    : last
-      ? `${last.kind === "tool" || last.kind === "message" ? last.label : t(STEP_LABEL[last.kind])}: ${last.text}`
-      : `${entry.lastDirection === "out" ? "→" : "←"} ${entry.lastText}`;
+  const preview = previewOf(messages, last, us, name, live);
+  const statusText = t(STATUS_LABEL[status] ?? status);
   return (
     <li className="follow-card" data-kind={entry.kind} data-status={status} data-busy={busy || undefined}>
       <div className="follow-card-head">
@@ -250,18 +535,29 @@ function FollowCard({
           className="follow-toggle"
           aria-expanded={isOpen}
           onClick={() => onToggle(entry.node, !isOpen)}
-          title={isOpen ? t("Fold its steps away") : t("Show its latest steps")}
+          title={isOpen ? t("Fold the card") : t("Show the messages and the steps")}
         >
           <span className="follow-chevron" data-open={isOpen}>
             <ChevronIcon />
           </span>
           <span className="follow-icon">{KIND_ICON[entry.kind]}</span>
-          <span className="follow-title">{entry.title}</span>
-          <span className="follow-status">
-            <span className="agent-card-dot" aria-hidden="true" />
-            {t(STATUS_LABEL[status] ?? status)}
+          <span className="follow-name">
+            <span className="follow-title" title={fullName}>
+              {name}
+            </span>
+            <span className="follow-meta">
+              <span>{t(KIND_LABEL[entry.kind])}</span>
+              <span className="follow-status">
+                {busy && status !== "waiting" ? (
+                  <WorkingWave />
+                ) : (
+                  <span className="follow-dot" aria-hidden="true" />
+                )}
+                {statusText}
+              </span>
+            </span>
           </span>
-          <span className="follow-when muted">{timeAgo(lastAt, now)}</span>
+          <span className="follow-when">{timeAgo(lastAt, now)}</span>
         </button>
         <IconButton
           label={t("Open its conversation beside this one")}
@@ -275,36 +571,49 @@ function FollowCard({
           <BotProgressLines progress={progress} compact />
         </div>
       )}
-      {!isOpen && (
+      {!isOpen && preview && (
         <p className="follow-now" data-live={live ? true : undefined}>
-          {summary}
+          {preview}
         </p>
       )}
       {isOpen && (
         <div className="follow-body">
-          {live && (
-            <div className="follow-live" aria-live="polite">
-              <span className="agent-section-label">{stream?.text ? t("Writing") : t("Thinking")}</span>
-              <p>{live.slice(-600)}</p>
-            </div>
-          )}
-          {items === undefined && conversation ? (
-            <p className="muted follow-quiet">{t("Loading…")}</p>
-          ) : steps.length === 0 ? (
-            <p className="muted follow-quiet">
-              {conversation ? t("No steps yet.") : t("This agent has no conversation yet.")}
-            </p>
+          {messages.length > 0 ? (
+            <Exchange
+              messages={messages}
+              us={shortTitle(us, 28)}
+              them={shortTitle(fullName, 28)}
+              peerItems={items}
+              busy={busy}
+              needsYou={status === "waiting"}
+              live={live}
+              writing={Boolean(stream?.text)}
+            />
           ) : (
-            <ol className="follow-steps">
-              {steps.map((step) => (
-                <StepLine key={step.key} step={step} />
-              ))}
-            </ol>
+            <>
+              {live && <LiveLine text={live} writing={Boolean(stream?.text)} />}
+              {items === undefined && conversation ? (
+                <p className="muted follow-quiet">{t("Loading…")}</p>
+              ) : steps.length === 0 ? (
+                <p className="muted follow-quiet">
+                  {conversation ? t("No messages or steps yet.") : t("This agent has no conversation yet.")}
+                </p>
+              ) : (
+                <section className="follow-latest" aria-label={t("Its latest steps")}>
+                  <span className="follow-section-label">{t("Its latest steps")}</span>
+                  <ol className="follow-steps">
+                    {steps.map((step, index) => (
+                      <StepLine key={step.key} step={step} live={busy && index === steps.length - 1} />
+                    ))}
+                  </ol>
+                </section>
+              )}
+            </>
           )}
         </div>
       )}
       {entry.children.length > 0 && (
-        <ol className="follow-group" aria-label={t("Working with {title}", { title: entry.title })}>
+        <ol className="follow-group" aria-label={t("Working with {title}", { title: name })}>
           {entry.children.map((child) => (
             <FollowCard
               key={child.node}
@@ -313,6 +622,8 @@ function FollowCard({
               expanded={expanded}
               onToggle={onToggle}
               now={now}
+              usItems={items}
+              us={name}
             />
           ))}
         </ol>
@@ -367,6 +678,7 @@ export function ChatAgents({
     return followTree(root, contactsFor, (node) => leads.get(node));
   }, [root, rootRef, threads, workspace]);
   const all = useMemo(() => flattenFollow(tree), [tree]);
+  const rootItems = threads(rootRef);
 
   // Every agent in the panel is followed live: its thread is opened once.
   const refs = all.map((entry) => conversationOf(entry, workspace));
@@ -398,9 +710,11 @@ export function ChatAgents({
     seen.current = sent;
   }, [sent, loaded, change]);
 
+  // A card opens by itself while its agent works, or when it is the only one.
+  const single = all.length === 1;
   const expanded = useCallback(
-    (entry: FollowNode, busy: boolean) => toggled.get(entry.node) ?? busy,
-    [toggled],
+    (entry: FollowNode, busy: boolean) => toggled.get(entry.node) ?? (busy || single),
+    [toggled, single],
   );
   const onToggle = useCallback(
     (node: string, value: boolean) => setToggled((map) => new Map(map).set(node, value)),
@@ -522,6 +836,8 @@ export function ChatAgents({
                   expanded={expanded}
                   onToggle={onToggle}
                   now={now}
+                  usItems={rootItems}
+                  us={t("This conversation")}
                 />
               ))}
             </ol>

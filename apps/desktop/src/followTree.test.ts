@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import type { RunEvent } from "@vidar/protocol";
 import type { TimelineItem } from "./DeviceAgentPanel.tsx";
-import { contactsOf, flattenFollow, followTree, latestSteps } from "./followTree.ts";
+import {
+  contactsOf,
+  exchangeWith,
+  flattenFollow,
+  followTree,
+  latestSteps,
+  shortTitle,
+  toolAction,
+  workOn,
+} from "./followTree.ts";
 
 let seq = 0;
 const at = (minute: number) => `2026-11-30T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -169,5 +178,134 @@ describe("latestSteps leaves out", () => {
     const steps = latestSteps(items);
     expect(steps.map((s) => s.kind)).toEqual(["tool", "message", "tool"]);
     expect(steps[2]?.text).toBe("Ask tech · Report");
+  });
+});
+
+const sent = (
+  minute: number,
+  direction: "out" | "in",
+  peer: { kind: "chat" | "run" | "device" | "bot"; id: string; title: string },
+  id: string,
+  text: string,
+  wait = false,
+) =>
+  item(minute, {
+    kind: "agent_message",
+    messageId: id,
+    direction,
+    peer,
+    text,
+    hop: 1,
+    ...(wait ? { wait } : {}),
+  });
+
+describe("exchangeWith", () => {
+  const other = { kind: "chat", id: "other", title: "Hello, I am your other chat about the test" } as const;
+
+  test("lists one agent's messages in order and tells an answered send from one still awaited", () => {
+    const items: TimelineItem[] = [
+      item(1, { kind: "tool_call", callId: "s1", name: "agent_send", input: { to: "chat:other" } }),
+      sent(1, "out", other, "x1", "Write today's date", true),
+      sent(1, "out", lead, "x2", "Not this one"),
+      sent(2, "in", other, "x1:reply", "Got it, today is 10 December 2026."),
+      item(2, { kind: "tool_result", callId: "s1", ok: true, output: "Got it" }),
+      item(3, { kind: "tool_call", callId: "s2", name: "agent_send", input: { to: "chat:other" } }),
+      sent(3, "out", other, "x3", "And tomorrow?", true),
+    ];
+    const messages = exchangeWith(items, "chat:other");
+    expect(messages.map((m) => [m.messageId, m.direction, m.reply, m.answer])).toEqual([
+      ["x1", "out", false, "answered"],
+      ["x1", "in", true, undefined],
+      ["x3", "out", false, "waiting"],
+    ]);
+    expect(messages[1]?.text).toBe("Got it, today is 10 December 2026.");
+  });
+
+  test("a send whose call ended without an answer says none came", () => {
+    const items: TimelineItem[] = [
+      item(1, { kind: "tool_call", callId: "s1", name: "agent_send", input: {} }),
+      sent(1, "out", other, "x1", "Are you there?", true),
+      item(4, { kind: "tool_result", callId: "s1", ok: false, output: "The turn was stopped" }),
+    ];
+    expect(exchangeWith(items, "chat:other")[0]?.answer).toBe("none");
+  });
+
+  test("a message the agent sent here that waits is awaited until this conversation answers", () => {
+    const asked = [sent(1, "in", other, "y1", "What is the date?", true)];
+    expect(exchangeWith(asked, "chat:other")[0]?.answer).toBe("waiting");
+    const answered = [...asked, sent(2, "out", other, "y1:reply", "10 December")];
+    expect(exchangeWith(answered, "chat:other")[0]?.answer).toBe("answered");
+  });
+});
+
+describe("workOn", () => {
+  test("the steps between a message's arrival and its answer, without the answer the reply carries", () => {
+    const items: TimelineItem[] = [
+      { key: "before", at: at(0), role: "user", text: "Earlier work" },
+      sent(1, "in", me, "x1", "Write today's date", true),
+      {
+        key: "deliver",
+        at: at(1),
+        role: "user",
+        text: "[Message from My chat (chat:me)]\n\nWrite today's date",
+      },
+      item(2, { kind: "thinking", text: "The user wants the date" }),
+      item(2, { kind: "tool_call", callId: "c1", name: "Bash", input: { command: "date" } }),
+      item(2, { kind: "tool_result", callId: "c1", ok: true, output: "Thu Dec 10" }),
+      item(2, { kind: "approval", approvalId: "a1", tool: "shell", summary: "echo hi", input: {} }),
+      item(2, { kind: "approval_resolved", approvalId: "a1", allowed: true }),
+      { key: "answer", at: at(3), role: "assistant", text: "Got it, today is 10 December 2026." },
+      sent(3, "out", me, "x1:reply", "Got it, today is 10 December 2026."),
+      { key: "after", at: at(5), role: "user", text: "Something else" },
+    ];
+    const work = workOn(items, "x1");
+    expect(work?.ended).toBe(true);
+    expect(work?.steps.map((s) => [s.kind, s.action, s.ok])).toEqual([
+      ["thinking", undefined, undefined],
+      ["tool", "shell", true],
+      ["approval", undefined, true],
+    ]);
+  });
+
+  test("a message still being worked on is not ended, and long work keeps its last steps", () => {
+    const calls = Array.from({ length: 5 }, (_, n) =>
+      item(2, { kind: "tool_call", callId: `c${n}`, name: "read_file", input: { path: `f${n}` } }),
+    );
+    const items: TimelineItem[] = [sent(1, "in", me, "x1", "Read them"), ...calls];
+    const work = workOn(items, "x1", 3);
+    expect(work?.ended).toBe(false);
+    expect(work?.hidden).toBe(2);
+    expect(work?.steps.map((s) => s.text)).toEqual(["f2", "f3", "f4"]);
+    expect(workOn(items, "missing")).toBeUndefined();
+  });
+});
+
+describe("toolAction and shortTitle", () => {
+  test("names a tool by what it does", () => {
+    expect(
+      [
+        "Bash",
+        "mcp__fs__read_file",
+        "device_status",
+        "cad_execute",
+        "agent_list",
+        "todo",
+        "web_search",
+        "x",
+      ].map(toolAction),
+    ).toEqual(["shell", "read", "device", "design", "agents", "plan", "web", "other"]);
+  });
+
+  test("keeps a short name and shortens a chat named after its first message", () => {
+    expect(shortTitle("Lead")).toBe("Lead");
+    expect(
+      shortTitle("Hello, I am your other chat. Please write today's date and tell me how you are."),
+    ).toBe("Hello, I am your other chat.");
+    expect(
+      shortTitle("Hello, I am the waiting test chat; I wait for messages from the other chat and answer"),
+    ).toBe("Hello, I am the waiting test chat");
+    const cut = shortTitle("word ".repeat(30), 30);
+    expect(cut.length).toBeLessThanOrEqual(30);
+    expect(cut.endsWith("word…")).toBe(true);
   });
 });

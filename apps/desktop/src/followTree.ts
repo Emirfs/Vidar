@@ -191,20 +191,93 @@ export function flattenFollow(tree: readonly FollowNode[]): FollowNode[] {
   return tree.flatMap((entry) => [entry, ...flattenFollow(entry.children)]);
 }
 
+/** What a tool call does, in plain words, by the tool's name: the panel labels a step by it. */
+export type ToolAction =
+  | "shell"
+  | "search"
+  | "read"
+  | "edit"
+  | "web"
+  | "plan"
+  | "agents"
+  | "device"
+  | "design"
+  | "other";
+
+const TOOL_ACTIONS: Record<string, ToolAction> = {
+  bash: "shell",
+  shell: "shell",
+  powershell: "shell",
+  command: "shell",
+  bashoutput: "shell",
+  grep: "search",
+  glob: "search",
+  find: "search",
+  search: "search",
+  toolsearch: "search",
+  lsp: "search",
+  read: "read",
+  read_file: "read",
+  ls: "read",
+  notebookread: "read",
+  vidar_read: "read",
+  edit: "edit",
+  multiedit: "edit",
+  write: "edit",
+  notebookedit: "edit",
+  apply_patch: "edit",
+  web_search: "web",
+  websearch: "web",
+  webfetch: "web",
+  fetch: "web",
+  todo: "plan",
+  todowrite: "plan",
+  update_plan: "plan",
+};
+
+/** An MCP tool (`mcp__server__name`) counts by its own name; families go by their prefix. */
+export function toolAction(name: string): ToolAction {
+  const bare = name.toLowerCase().replace(/^mcp__.*__/, "");
+  const known = TOOL_ACTIONS[bare];
+  if (known) return known;
+  if (bare.startsWith("plan_")) return "plan";
+  if (bare.startsWith("agent_")) return "agents";
+  if (bare.startsWith("device_")) return "device";
+  if (bare.startsWith("cad_") || bare.startsWith("pcb_")) return "design";
+  return "other";
+}
+
 /** One step of an agent's thread as the panel lists it. */
 export interface FollowStep {
   key: string;
   at: string;
-  kind: "tool" | "answer" | "message" | "thinking" | "error" | "wake" | "told";
+  kind: "tool" | "approval" | "answer" | "message" | "thinking" | "error" | "wake" | "told";
   /** The tool's name, or who a message went to or came from. */
   label?: string;
+  /** For a tool call: what it does, in plain words. */
+  action?: ToolAction;
   text: string;
-  /** For a tool call: true or false once its result is in. */
+  /** For a tool call: true or false once its result is in; for an approval, once it was allowed or denied. */
   ok?: boolean;
 }
 
 const short = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+
+/**
+ * An agent's name short enough for a card's heading: a chat still named after its first message gets that
+ * message's first sentence or clause, or its first words. The full name stays for a tooltip.
+ */
+export function shortTitle(title: string, max = 48): string {
+  const line = title.replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  // Up to the first sentence or clause break.
+  const sentence = (line.split(/(?<=[.!?…;:])\s/, 1)[0] ?? line).replace(/[;:]$/, "");
+  if (sentence.length >= 12 && sentence.length <= max) return sentence;
+  const cut = line.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.\-–—]+$/, "")}…`;
+}
 
 /** The text values a tool input holds, a few levels down (a plan's steps, a command, a path); not statuses. */
 function texts(value: unknown, depth = 0): string[] {
@@ -231,43 +304,185 @@ const isDelivery = (item: TimelineItem) =>
   (item.role === "user" && DELIVERY.test(item.text ?? "")) ||
   (item.event?.kind === "wake" && item.event.trigger === "agent");
 
-/** The last `limit` steps of a thread, oldest first: calls with their outcome, answers, messages, thoughts. */
-export function latestSteps(items: readonly TimelineItem[], limit = 8): FollowStep[] {
+/** How a thread's tool calls went, by call id, and its approvals, by `approval:<id>`: true went through. */
+function resultsOf(items: readonly TimelineItem[]): Map<string, boolean> {
   const results = new Map<string, boolean>();
   for (const item of items)
     if (item.event?.kind === "tool_result") results.set(item.event.callId, item.event.ok);
+    else if (item.event?.kind === "approval_resolved")
+      results.set(`approval:${item.event.approvalId}`, item.event.allowed);
+  return results;
+}
+
+/** One timeline item as a step, or undefined for what the panel leaves out. */
+function stepOf(item: TimelineItem, results: ReadonlyMap<string, boolean>): FollowStep | undefined {
+  const { event } = item;
+  const base = { key: item.key, at: item.at };
+  if (isDelivery(item)) return undefined;
+  if (item.role === "assistant" && item.text) return { ...base, kind: "answer", text: short(item.text, 400) };
+  if (item.role === "user" && item.text) return { ...base, kind: "told", text: short(item.text, 200) };
+  if (item.role === "error" && item.text) return { ...base, kind: "error", text: short(item.text, 200) };
+  if (event?.kind === "tool_call" && event.name !== "agent_send") {
+    const ok = results.get(event.callId);
+    return {
+      ...base,
+      kind: "tool",
+      label: event.name,
+      action: toolAction(event.name),
+      text: callLine(event.input),
+      ...(ok === undefined ? {} : { ok }),
+    };
+  }
+  if (event?.kind === "approval") {
+    const ok = results.get(`approval:${event.approvalId}`);
+    return {
+      ...base,
+      kind: "approval",
+      label: event.tool,
+      text: short(event.summary.replace(/\s+/g, " "), 120),
+      ...(ok === undefined ? {} : { ok }),
+    };
+  }
+  if (event?.kind === "agent_message")
+    return {
+      ...base,
+      kind: "message",
+      label: `${event.direction === "out" ? "→" : "←"} ${event.peer.title}`,
+      text: short(event.text, 300),
+    };
+  if (event?.kind === "thinking") return { ...base, kind: "thinking", text: short(event.text, 200) };
+  if (event?.kind === "wake") return { ...base, kind: "wake", text: short(event.text, 200) };
+  if (event?.kind === "error") return { ...base, kind: "error", text: short(event.message, 200) };
+  return undefined;
+}
+
+/** The last `limit` steps of a thread, oldest first: calls with their outcome, answers, messages, thoughts. */
+export function latestSteps(items: readonly TimelineItem[], limit = 8): FollowStep[] {
+  const results = resultsOf(items);
   const steps: FollowStep[] = [];
   for (let index = items.length - 1; index >= 0 && steps.length < limit; index--) {
-    const item = items[index] as TimelineItem;
-    const { event } = item;
-    const base = { key: item.key, at: item.at };
-    if (isDelivery(item)) continue;
-    if (item.role === "assistant" && item.text)
-      steps.push({ ...base, kind: "answer", text: short(item.text, 400) });
-    else if (item.role === "user" && item.text)
-      steps.push({ ...base, kind: "told", text: short(item.text, 200) });
-    else if (item.role === "error" && item.text)
-      steps.push({ ...base, kind: "error", text: short(item.text, 200) });
-    else if (event?.kind === "tool_call" && event.name !== "agent_send") {
-      const ok = results.get(event.callId);
-      steps.push({
-        ...base,
-        kind: "tool",
-        label: event.name,
-        text: callLine(event.input),
-        ...(ok === undefined ? {} : { ok }),
-      });
-    } else if (event?.kind === "agent_message")
-      steps.push({
-        ...base,
-        kind: "message",
-        label: `${event.direction === "out" ? "→" : "←"} ${event.peer.title}`,
-        text: short(event.text, 300),
-      });
-    else if (event?.kind === "thinking")
-      steps.push({ ...base, kind: "thinking", text: short(event.text, 200) });
-    else if (event?.kind === "wake") steps.push({ ...base, kind: "wake", text: short(event.text, 200) });
-    else if (event?.kind === "error") steps.push({ ...base, kind: "error", text: short(event.message, 200) });
+    const step = stepOf(items[index] as TimelineItem, results);
+    if (step) steps.push(step);
   }
   return steps.reverse();
+}
+
+/** One message between a conversation and another agent, as the conversation's own thread records it. */
+export interface ExchangeMessage {
+  key: string;
+  /** The message's id; a reply carries the id of the message it answers. */
+  messageId: string;
+  at: string;
+  /** `out`: the conversation wrote it to the agent; `in`: the agent wrote it to the conversation. */
+  direction: "out" | "in";
+  text: string;
+  /** It answers an earlier message (the answer to a send that waited). */
+  reply: boolean;
+  /**
+   * For a message that waits for its answer: whether the answer came, is still awaited, or never came. A
+   * message the agent sent here waits for this conversation's answer.
+   */
+  answer?: "answered" | "waiting" | "none";
+}
+
+const baseId = (messageId: string) => messageId.replace(/:reply$/, "");
+
+/**
+ * The messages a thread exchanged with one agent (`node`, `<kind>:<id>`), oldest first, at most `limit`.
+ * A send that waits is matched to its `agent_send` call by order: when the call ended without an answer
+ * (it failed or was stopped), the message says no answer came.
+ */
+export function exchangeWith(items: readonly TimelineItem[], node: string, limit = 24): ExchangeMessage[] {
+  const results = resultsOf(items);
+  const pendingSends: string[] = [];
+  const callOf = new Map<string, string>();
+  const messages: ExchangeMessage[] = [];
+  const replied = new Set<string>();
+  for (const item of items) {
+    const event = item.event;
+    if (event?.kind === "tool_call" && event.name === "agent_send") pendingSends.push(event.callId);
+    if (event?.kind !== "agent_message") continue;
+    const reply = isReply(event);
+    if (event.direction === "out" && !reply) {
+      const call = pendingSends.shift();
+      if (call) callOf.set(event.messageId, call);
+    }
+    if (`${event.peer.kind}:${event.peer.id}` !== node) continue;
+    if (reply) replied.add(baseId(event.messageId));
+    messages.push({
+      key: item.key,
+      messageId: baseId(event.messageId),
+      at: item.at,
+      direction: event.direction,
+      text: event.text,
+      reply,
+      ...(event.wait && !reply ? { answer: "waiting" as const } : {}),
+    });
+  }
+  for (const message of messages) {
+    if (message.answer === undefined) continue;
+    if (message.direction === "in") {
+      message.answer = replied.has(message.messageId) ? "answered" : "waiting";
+      continue;
+    }
+    const call = callOf.get(message.messageId);
+    message.answer = replied.has(message.messageId)
+      ? "answered"
+      : call !== undefined && results.has(call)
+        ? "none"
+        : "waiting";
+  }
+  return messages.slice(-limit);
+}
+
+/** What an agent did with one message it got: its steps, oldest first. */
+export interface MessageWork {
+  steps: FollowStep[];
+  /** Earlier steps left out to keep the list short. */
+  hidden: number;
+  /** It moved on: it answered, or another message or the user came next. Else it may still be on it. */
+  ended: boolean;
+}
+
+/**
+ * The steps the agent whose thread `items` is took on the message `messageId`: from its arrival up to the
+ * answer going back, or to the next message or word from the user. Answers are left out once the reply
+ * carries them. Undefined when the thread does not hold the message (not loaded yet, or another agent's).
+ */
+export function workOn(
+  items: readonly TimelineItem[],
+  messageId: string,
+  limit = 12,
+): MessageWork | undefined {
+  const start = items.findIndex(
+    (item) =>
+      item.event?.kind === "agent_message" &&
+      item.event.direction === "in" &&
+      item.event.messageId === messageId,
+  );
+  if (start < 0) return undefined;
+  const results = resultsOf(items);
+  const steps: FollowStep[] = [];
+  let ended = false;
+  let replied = false;
+  for (const item of items.slice(start + 1)) {
+    const event = item.event;
+    if (event?.kind === "agent_message" && event.messageId === `${messageId}:reply`) {
+      ended = true;
+      replied = true;
+      break;
+    }
+    if (event?.kind === "agent_message" && event.direction === "in" && !isReply(event)) {
+      ended = true;
+      break;
+    }
+    if (item.role === "user" && !isDelivery(item)) {
+      ended = true;
+      break;
+    }
+    const step = stepOf(item, results);
+    if (step) steps.push(step);
+  }
+  const kept = replied ? steps.filter((step) => step.kind !== "answer") : steps;
+  return { steps: kept.slice(-limit), hidden: Math.max(0, kept.length - limit), ended };
 }
