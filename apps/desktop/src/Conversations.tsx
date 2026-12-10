@@ -62,6 +62,7 @@ import {
   gatewayPaired,
   isTeam,
   needsYou,
+  projectName,
   runPlace,
   ScopeFilter,
   type Session,
@@ -469,6 +470,38 @@ interface Section {
   items: Session[];
   topics: { key: string; name: string; items: Session[] }[];
   waiting?: true;
+  /** Not a folder: its rows say their place (status and date buckets, bots). */
+  placed?: true;
+}
+
+type GroupBy = "project" | "status" | "date";
+const GROUP_BY_KEY = "vidar.sidebar.groupBy";
+const GROUP_BY_LABEL: Record<GroupBy, string> = {
+  project: msg("Project"),
+  status: msg("Status"),
+  date: msg("Date"),
+};
+const DAY_MS = 86_400_000;
+
+/** How the list groups, kept on this device: by project (the default), by status or by date. */
+function useGroupBy(): [GroupBy, (next: GroupBy) => void] {
+  const [groupBy, setGroupBy] = useState<GroupBy>(() => {
+    try {
+      const saved = localStorage.getItem(GROUP_BY_KEY);
+      return saved === "status" || saved === "date" ? saved : "project";
+    } catch {
+      return "project";
+    }
+  });
+  const choose = useCallback((next: GroupBy) => {
+    setGroupBy(next);
+    try {
+      localStorage.setItem(GROUP_BY_KEY, next);
+    } catch {
+      // Not kept; it stays chosen until the window closes.
+    }
+  }, []);
+  return [groupBy, choose];
 }
 
 const FOLDED_KEY = "vidar.sidebar.folded";
@@ -588,6 +621,8 @@ export function ConversationList({
   const { workspace, request } = useStore();
   const { seen, markSeen } = useSeen();
   const [folded, toggleFold] = useFolded();
+  const [groupBy, setGroupBy] = useGroupBy();
+  const menu = useMenu();
   const [query, setQuery] = useState("");
   /** Messages of imported chats the filter found (ADR 0025): with some, the list is not "nothing". */
   const [importedHits, setImportedHits] = useState(0);
@@ -635,8 +670,31 @@ export function ConversationList({
 
   const now = new Date();
   const needle = query.trim().toLocaleLowerCase();
-  const placeOf = (session: Session) =>
-    session.kind === "run" ? runPlace(session.item, workspace) : folderName(session.item.cwd, home);
+  // A conversation's place is its project: a worktree under `.claude/worktrees` belongs to its repository,
+  // a registered project goes by its name, any other folder by its last part, home as Home. A run on
+  // another computer keeps that computer's name.
+  const placeOf = (session: Session) => {
+    if (session.kind === "run" && session.item.machineId !== undefined)
+      return runPlace(session.item, workspace);
+    const cwd = session.item.cwd;
+    if (folderName(cwd, home) === "~") return "~";
+    // A registered project that holds the folder wins, even inside a worktree; else the repository's name.
+    const key = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const holder = workspace?.projects
+      .filter((project) => key(cwd) === key(project.path) || key(cwd).startsWith(`${key(project.path)}/`))
+      .sort((a, b) => b.path.length - a.path.length)[0];
+    return holder?.name ?? (projectName(cwd, workspace).split(" · ")[0] || folderName(cwd, home));
+  };
+  /** The bots' and devices' own chats, by their bot's or device's name: they have a section of their own. */
+  const botNames = new Map<string, string>([
+    ...(workspace?.bots ?? []).flatMap((bot): [string, string][] =>
+      bot.chatId ? [[bot.chatId, bot.name]] : [],
+    ),
+    ...(workspace?.devices.list ?? []).flatMap((device): [string, string][] =>
+      device.chatId ? [[device.chatId, device.label]] : [],
+    ),
+  ]);
+  const isBotChat = (session: Session) => session.kind === "chat" && botNames.has(session.item.id);
   const found = needle
     ? sessions.filter((session) =>
         `${session.item.title} ${placeOf(session)}`.toLocaleLowerCase().includes(needle),
@@ -652,10 +710,12 @@ export function ConversationList({
   // Runs waiting on an approval or an answer are pinned on top, with their count: what used to be the
   // badge on Runs. The rest is grouped by the folder it works in (ADR 0043), the folder that moved last
   // first, so a project's conversations stay together.
+  const shown = found.filter((session) => tabOf(session) === tab);
+  const botItems = shown.filter(isBotChat);
+  const own = shown.filter((session) => !isBotChat(session));
   const waiting: Session[] = [];
   const groups = new Map<string, Session[]>();
-  for (const session of found) {
-    if (tabOf(session) !== tab) continue;
+  for (const session of own) {
     if (session.kind === "run" && needsYou(session.item)) {
       waiting.push(session);
       continue;
@@ -663,8 +723,32 @@ export function ConversationList({
     const label = folderGroup(placeOf(session));
     groups.set(label, [...(groups.get(label) ?? []), session]);
   }
+  /** Sessions in named buckets, in the order given, empty ones left out; their rows say their place. */
+  const buckets = (prefix: string, named: readonly [string, Session[]][]): Section[] =>
+    named
+      .filter(([, items]) => items.length > 0)
+      .map(([label, items]) => ({
+        key: `${prefix}:${label}`,
+        label,
+        items,
+        topics: [],
+        placed: true as const,
+      }));
+  const lane = ({ kind, item }: Session): number =>
+    item.status === "working" || item.status === "starting"
+      ? 0
+      : item.status === "waiting" || (kind === "run" && needsYou(item as RunSummary))
+        ? 1
+        : isUnseen({ kind, item } as Session)
+          ? 2
+          : 3;
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const age = (iso: string): number => {
+    const at = Date.parse(iso);
+    return at >= dayStart ? 0 : at >= dayStart - DAY_MS ? 1 : at >= dayStart - 6 * DAY_MS ? 2 : 3;
+  };
   // Inside a folder, chats with a topic gather under it (the topic that moved last first); the rest follow.
-  const sections: Section[] = [
+  const byProject = (): Section[] => [
     ...(waiting.length > 0
       ? [{ key: "waiting", label: t("Waiting for you"), items: waiting, topics: [], waiting: true as const }]
       : []),
@@ -684,6 +768,29 @@ export function ConversationList({
       };
     }),
   ];
+  const sections: Section[] = [
+    ...(groupBy === "status"
+      ? buckets(
+          "s",
+          ([t("Working"), t("Waiting for you"), t("New"), t("Idle")] as const).map((label, i) => [
+            label,
+            own.filter((session) => lane(session) === i),
+          ]),
+        )
+      : groupBy === "date"
+        ? buckets(
+            "d",
+            ([t("Today"), t("Yesterday"), t("Previous 7 days"), t("Older")] as const).map((label, i) => [
+              label,
+              own.filter((session) => age(session.item.updatedAt) === i),
+            ]),
+          )
+        : byProject()),
+    // The bots' and devices' chats last, in a section of their own (ADR 0043, after Hermes 1.0).
+    ...(botItems.length > 0
+      ? [{ key: "bots", label: t("Bots"), items: botItems, topics: [], placed: true as const }]
+      : []),
+  ];
   const inTab = sessions.some((s) => tabOf(s) === tab);
   // While filtering, every group is open: what matches must show.
   const isFolded = (key: string) => !needle && folded.has(key);
@@ -692,9 +799,11 @@ export function ConversationList({
     const live = isLive(session, now.getTime());
     // The group names the folder, so a row says only when it last moved; a waiting run, pinned above its
     // folder's group, keeps its folder.
-    const place = placeOf(session);
+    const place = botNames.get(session.item.id) ?? placeOf(session);
     const when = live ? t("Live") : rowTime(session.item.updatedAt, now);
-    const meta = pinned && place !== "~" ? `${place} · ${when}` : when;
+    // A bot's or device's chat is usually named after it ("📟 Bench board A"): the name once is enough.
+    const named = session.item.title.includes(place);
+    const meta = pinned && place !== "~" && !named ? `${place} · ${when}` : when;
     return session.kind === "chat" ? (
       <ChatListItem
         key={session.item.id}
@@ -727,14 +836,34 @@ export function ConversationList({
 
   return (
     <div className="conversation-list">
-      <input
-        type="search"
-        className="chat-search"
-        value={query}
-        placeholder={t("Filter conversations")}
-        aria-label={t("Search conversations")}
-        onChange={(event) => setQuery(event.target.value)}
-      />
+      <div className="chat-search-row">
+        <input
+          type="search"
+          className="chat-search"
+          value={query}
+          placeholder={t("Filter conversations")}
+          aria-label={t("Search conversations")}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <button
+          type="button"
+          className="group-by"
+          aria-haspopup="menu"
+          title={t("Group by: {how}", { how: t(GROUP_BY_LABEL[groupBy]) })}
+          onClick={(event) =>
+            menu.below(
+              event,
+              (["project", "status", "date"] as const).map((how) => ({
+                label: `${how === groupBy ? "✓ " : "   "}${t(GROUP_BY_LABEL[how])}`,
+                run: () => setGroupBy(how),
+              })),
+            )
+          }
+        >
+          {t(GROUP_BY_LABEL[groupBy])}
+          <ChevronIcon />
+        </button>
+      </div>
       {tabs.length > 1 && (
         <div className="list-tabs" role="tablist" aria-label={t("Conversations")}>
           {tabs.map((each) => (
@@ -834,7 +963,9 @@ export function ConversationList({
                 );
               })}
               <Fold open={open || Boolean(section.waiting)}>
-                {section.items.map((session) => row(session, Boolean(section.waiting), folderTopics))}
+                {section.items.map((session) =>
+                  row(session, Boolean(section.waiting || section.placed), folderTopics),
+                )}
               </Fold>
             </section>
           );
