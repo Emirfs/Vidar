@@ -19552,3 +19552,143 @@ body,
     animation: none;
   }
 }
+
+/* ==========================================================================================================
+ * Motion (ADR 0043, motion.ts): nothing appears or goes at once. A view fades in where it changes (the pane
+ * body, by motion.ts); the side column and peek slide in and out; what arrives in a thread rises in; a turn
+ * that ends gets a check that pops once; buttons give under a press. Opacity and transform only.
+ * ======================================================================================================== */
+@keyframes vidar-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@keyframes vidar-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@keyframes vidar-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vidar-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.side-column {
+  animation: vidar-in-right 260ms var(--ease) both;
+}
+
+.side-column[data-leaving],
+.flow-panel[data-leaving] {
+  pointer-events: none;
+  animation: vidar-out-right 180ms var(--ease) forwards;
+}
+
+.peek-layer[data-leaving] {
+  pointer-events: none;
+}
+
+.peek-layer[data-leaving] .peek {
+  animation: vidar-out-right 180ms var(--ease) forwards;
+}
+
+.peek-layer[data-leaving] .peek-backdrop {
+  animation: vidar-out 180ms var(--ease) forwards;
+}
+
+/* What arrives in a thread rises in: the owner's message, the agent's work, notes, and the answer as it
+ * starts to stream. The finished answer replaces its own draft, so it does not move again. Only the last
+ * few rows: opening a long chat does not animate its whole history. */
+.chat-thread
+  > :is(.chat-msg-user, .chat-event, .step-fold, .timeline-note, .timeline-error, .news-run):nth-last-child(
+    -n + 6
+  ),
+.chat-thread > li[aria-live="polite"] {
+  animation: vidar-rise 260ms var(--ease) both;
+}
+
+/* A turn that ends: a check in the done colour that pops once, then the line fades as before. */
+.turn-done {
+  display: inline-block;
+  color: var(--done);
+  font-weight: 600;
+  animation: side-pop 320ms var(--ease) both;
+}
+
+/* Buttons give a little under a press. */
+:is(
+  .button,
+  .icon-button,
+  .side-tab,
+  .topic-chip,
+  .side-action,
+  .tool-peek,
+  .flow-strip,
+  .left-off-row
+):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+:is(.button, .icon-button, .side-tab, .topic-chip, .side-action, .tool-peek, .flow-strip, .left-off-row) {
+  transition-property: background-color, color, box-shadow, opacity, transform;
+  transition-duration: var(--fast);
+  transition-timing-function: var(--ease);
+}
+
+/* Rows and fields change tone softly, never at once. */
+.chat-item,
+.chat-item-main,
+.nav-item,
+.tab,
+.inbox-row,
+.esp-row,
+.git-ref-open,
+.dp-tab,
+.segment,
+.list-tab {
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
+}
+
+.chat-composer {
+  transition:
+    box-shadow var(--base) var(--ease),
+    background-color var(--base) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-column,
+  .side-column[data-leaving],
+  .flow-panel[data-leaving],
+  .peek-layer[data-leaving] .peek,
+  .peek-layer[data-leaving] .peek-backdrop,
+  .chat-thread > *,
+  .turn-done {
+    animation: none;
+  }
+  :is(
+    .button,
+    .icon-button,
+    .side-tab,
+    .topic-chip,
+    .side-action,
+    .tool-peek,
+    .flow-strip,
+    .left-off-row
+  ):active {
+    transform: none;
+  }
+}

@@ -1698,7 +1698,10 @@ export function TurnStatus({
   if (status === "idle") {
     return finished === undefined ? null : (
       <output className="turn-status" data-status="idle">
-        <StatusMark status="idle" />
+        {/* The moment a turn ends: a check that pops once (ADR 0043). */}
+        <span className="turn-done" aria-hidden="true">
+          ✓
+        </span>
         {finished > 0 ? t("Finished · took {elapsed}", { elapsed: duration(finished) }) : t("Finished")}
       </output>
     );

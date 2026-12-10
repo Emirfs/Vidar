@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { t } from "./i18n.tsx";
 import { CloseIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
+import { useLeaving } from "./motion.ts";
 
 export interface PeekContent {
   title: string;
@@ -42,9 +43,12 @@ export function PeekLayer() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [content]);
-  if (!content) return null;
+  return useLeaving(content ? <PeekSheet content={content} /> : null);
+}
+
+function PeekSheet({ content, ...rest }: { content: PeekContent; "data-leaving"?: string }) {
   return (
-    <div className="peek-layer">
+    <div className="peek-layer" data-leaving={rest["data-leaving"]}>
       <button
         type="button"
         className="peek-backdrop"

@@ -73,6 +73,7 @@ import { type DropEdge, leaves, type SplitPath } from "./layout.ts";
 import { MailPage } from "./MailPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
+import { useEnterOn } from "./motion.ts";
 import { NotebookPage } from "./NotebookPage.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { OperationsPage } from "./OperationsPage.tsx";
@@ -573,6 +574,8 @@ function Pane({
   const zoomed = tab.zoomed === leaf.id;
   const ref = useRef<HTMLElement>(null);
   const viewKey = JSON.stringify(leaf.view);
+  // A new view in this pane, or the pane itself arriving, fades in (ADR 0043).
+  const bodyRef = useEnterOn<HTMLDivElement>(viewKey);
   const menu = useMenu();
   const [drop, setDrop] = useState<Exclude<Placement, "tab">>();
   /** Where a pane dragged over this one would land. */
@@ -793,7 +796,7 @@ function Pane({
           </IconButton>
         </div>
       </header>
-      <div className="pane-body">
+      <div className="pane-body" ref={bodyRef}>
         <NavContext.Provider value={nav}>
           <PageIntro page={leaf.view.page} />
           {/* A view that fails shows its error here; the rest of the window keeps working. */}
