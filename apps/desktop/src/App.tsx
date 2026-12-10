@@ -98,7 +98,9 @@ import {
   useTabWindows,
   WINDOW_LABEL,
 } from "./tabWindows.ts";
+import { UpdatePrompt } from "./UpdatePrompt.tsx";
 import { folderLabel, gatewayPaired, needsYou, TASK_STATUS_LABEL, timeAgo, toggleForward } from "./ui.tsx";
+import { startUpdateChecks } from "./updater.ts";
 import { describeView, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
 /**
@@ -535,6 +537,9 @@ function Shell() {
       for (const path of paths) openDocRef.current(path);
     });
   }, [connected]);
+
+  // Releases (ADR 0044): only the main window looks for one, so torn-off tabs do not ask again.
+  useEffect(() => (WINDOW_LABEL === MAIN_WINDOW ? startUpdateChecks() : undefined), []);
 
   /**
    * Shows a view. A conversation already in a pane is only focused after a plain click, so it is never
@@ -1625,6 +1630,7 @@ function Shell() {
           />
         )}
         <FileDrop onOpenDoc={openDoc} />
+        {WINDOW_LABEL === MAIN_WINDOW && <UpdatePrompt />}
         <PeekLayer />
       </div>
     </NavContext.Provider>

@@ -138,6 +138,11 @@ export interface ServiceOptions {
    * tester bot runs (ADR 0042 §3A), whose web app is on a port of its own. Never for the owner's service.
    */
   loopbackOrigins?: boolean;
+  /**
+   * Moves the service to a release and restarts it (`service_update`, ADR 0044); without it (tests, a test
+   * Vidar) the request is refused.
+   */
+  selfUpdate?: (version: string) => Promise<void>;
   db: ServiceDatabase;
   version: string;
   engines: readonly Engine[];
@@ -272,6 +277,7 @@ export function startService({
   runs: runsOptions,
   jira: jiraOptions,
   loopbackOrigins = false,
+  selfUpdate,
 }: ServiceOptions): RunningService {
   const startedAt = new Date();
   const memorySelector = new MemorySelector(db, ledger);
@@ -2831,6 +2837,14 @@ export function startService({
       }
       case "tester_round":
         bots.testerRound();
+        return undefined;
+      case "service_update":
+        if (!selfUpdate) throw new RequestError("This service cannot update itself.");
+        try {
+          await selfUpdate(request.version);
+        } catch (error) {
+          throw new RequestError(error instanceof Error ? error.message : String(error));
+        }
         return undefined;
       case "tester_env": {
         if (request.op === "start") await tester.env.start();

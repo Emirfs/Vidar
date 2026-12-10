@@ -1127,6 +1127,23 @@ The desktop app in a narrow window keeps its title bar, since its window buttons
 gap below the app in the first review came from the browser's phone emulation scaling the screen down; the
 app fills the screen. No protocol change. Learn note "How does Vidar fit a phone?".
 
+## Done out of phase: releases and an app that updates itself (added at the user's request; ADR 0044)
+
+The owner stops rebuilding the installer by hand and running the "Update Vidar" shortcut after each merge.
+Pull request titles are Conventional Commits (`pr-title.yml` checks them, and asks for `!` on a protocol
+bump). release-please keeps a release pull request with the next version and the changelog; merging it tags
+the release, and Actions builds the installer, signs it for the updater and attaches `latest.json`. The
+installed app downloads a newer release in the background and asks to restart; Restart now moves the service
+to the release (`service_update`, protocol 86), then installs the app. Learn note "How does Vidar update
+itself?".
+
+1. ✓ ADR 0044, release-please, the release and title workflows, the updater in the app, the service's move to
+   a release tag.
+2. The service compiled into the installer as a sidecar (ADR 0044 §6), which retires the checkout move.
+
+Done once the owner has made the key pair and secrets, merged a release pull request, and a release
+installed by hand updated itself to the next one with the service.
+
 ## Current: agent gates and the tester bot (added at the user's request; ADR 0041, ADR 0042)
 
 The owner cannot catch every bug alone, and Vidar's agent still starts without research, drops parts of a

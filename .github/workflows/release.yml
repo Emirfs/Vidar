@@ -1,0 +1,75 @@
+# Releases (ADR 0044). On every push to main, release-please keeps one release pull request up to date: the
+# next version (patch for `feat:`/`fix:`, minor for `!`, which a protocol bump is) and the changelog from the
+# merged pull requests' titles. Merging that pull request tags the release; then the Windows installer is
+# built, signed for the updater, and attached with `latest.json`, which the installed app reads.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  # To start the checks on the release pull request (below).
+  actions: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release-please
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      # A pull request the workflow's own token opens or updates starts no workflow, so main's required `check`
+      # would never run on it; start it here on the release branch.
+      - name: Start the checks on the release pull request
+        if: steps.release.outputs.pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+
+  installer:
+    name: installer
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - run: bun install --frozen-lockfile
+      # Builds the NSIS installer, signs it for the updater with the owner's key (repository secrets), and
+      # uploads it, its signature and `latest.json` to the release release-please just made.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: bun run tauri
+          args: --bundles nsis --config src-tauri/tauri.release.conf.json
+          tagName: ${{ needs.release-please.outputs.tag_name }}
+          releaseName: Vidar ${{ needs.release-please.outputs.tag_name }}
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true

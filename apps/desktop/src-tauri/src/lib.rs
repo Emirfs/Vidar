@@ -247,6 +247,11 @@ pub fn run() {
     // First, so a second launch is handed over before it opens a window of its own.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(second_instance));
+    // Updates from GitHub Releases (ADR 0044): the UI checks, downloads and asks before installing.
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
     builder
         // Desktop notifications when a conversation needs the user (`apps/desktop/src/notify.ts`).
         .plugin(tauri_plugin_notification::init())

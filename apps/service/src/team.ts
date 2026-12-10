@@ -386,6 +386,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   tester_env: "owner",
   tester_round: "owner",
   bot_tester_create: "owner",
+  // Moving the service to a release restarts it for everyone (ADR 0044).
+  service_update: "owner",
   // soul.md is drafted from the owner's whole history; only the owner sees and writes it.
   soul_draft: "owner",
   soul_save: "owner",

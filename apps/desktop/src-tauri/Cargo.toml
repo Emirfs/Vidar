@@ -27,6 +27,10 @@ tauri-plugin-notification = "2"
 # A file double-clicked while Vidar runs goes to the running window; there is no second instance on mobile.
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
+# Updates from GitHub Releases (ADR 0044, `apps/desktop/src/updater.ts`): the updater fetches and installs a
+# signed release, the process plugin restarts the app where the installer does not.
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 # Markdown files dropped from Explorer reach the shell as WebView2 file objects (`accept_dropped_files` in
 # lib.rs). Same versions as Tauri's own wry, so the WebView2 types match the controller Tauri hands out.

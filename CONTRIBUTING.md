@@ -34,6 +34,10 @@ bun run dev:web       # the desktop UI in the browser
 
 - Keep each pull request focused on one thing; small commits with clear messages
   ([Conventional Commits](https://www.conventionalcommits.org/) style: `feat:`, `fix:`, `docs:` …).
+- The pull request's title is a Conventional Commit too. Pull requests are squash-merged, so the title
+  becomes the commit on `main`, and release-please reads it to choose the next version and write the
+  changelog (ADR 0044): `feat` and `fix` make a patch release, `!` (`feat!: …`) a minor one. A pull request
+  that changes `PROTOCOL_VERSION` must carry `!`; the `pr-title` check says so.
 - Add or update tests for what you change.
 - Run the checks before you push:
 

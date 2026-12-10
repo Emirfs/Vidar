@@ -16,6 +16,8 @@
     "core:window:allow-destroy",
     "core:webview:allow-create-webview-window",
     "core:window:allow-start-dragging",
-    "notification:default"
+    "notification:default",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

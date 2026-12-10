@@ -10,8 +10,12 @@ import { defaultLogRoots, Ledger } from "./ledger.ts";
 import { cacheDir, prepareDataDir, setting } from "./paths.ts";
 import { configuredProjectRoots } from "./projects.ts";
 import { seedIfEmpty } from "./seed.ts";
+import { spawnSuccessor, updateCheckout, waitForPredecessor } from "./self-update.ts";
 import { type RunningService, startService } from "./server.ts";
 import { fakeLlm, loadFakeScript } from "./testing.ts";
+
+// A service restarted after an update (ADR 0044) waits for the one it replaces to let go of the port.
+await waitForPredecessor(Number(setting("RESTART_AFTER")) || undefined);
 
 const { dir: dataDir, db: dbPath, moved } = prepareDataDir();
 for (const move of moved) console.log(`moved from the cockpit days: ${move}`);
@@ -52,6 +56,19 @@ const service = startService({
   secrets,
   // A test Vidar's web app runs on a port of its own; its data is sample data.
   loopbackOrigins: setting("ALLOW_ORIGINS") === "loopback",
+  // A test Vidar runs from a worktree the tester bot keeps up to date; only the owner's service updates itself.
+  selfUpdate: fake
+    ? undefined
+    : async (version) => {
+        if ((await updateCheckout(version, { running: packageJson.version })) !== "restart") return;
+        // Answer first, then hand over to a service on the new code.
+        setTimeout(async () => {
+          spawnSuccessor(Bun.main, dataDir);
+          await service.stop();
+          db.close();
+          process.exit(0);
+        }, 300);
+      },
 });
 started = service;
 // A test Vidar starts with sample data in a fresh data folder (ADR 0042 §3A).

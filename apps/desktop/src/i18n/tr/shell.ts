@@ -361,4 +361,28 @@ export const SHELL: Readonly<Record<string, string>> = {
   Now: "Şimdi",
   "Places and conversations": "Yerler ve sohbetler",
   "Close menu": "Menüyü kapat",
+  // Updates from GitHub Releases (ADR 0044): the Overview's App cell and the restart prompt.
+  "Not checked yet": "Henüz denetlenmedi",
+  "Checking for updates…": "Güncellemeler denetleniyor…",
+  "Up to date": "Güncel",
+  "Downloading {version}…": "{version} indiriliyor…",
+  "{version} is ready to install": "{version} kurulmaya hazır",
+  "Installing {version}…": "{version} kuruluyor…",
+  "Could not check: {error}": "Denetlenemedi: {error}",
+  App: "Uygulama",
+  "Check for updates": "Güncellemeleri denetle",
+  "A development build; it does not update itself": "Geliştirme derlemesi; kendini güncellemez",
+  "The service could not update.": "Servis güncellenemedi.",
+  "Vidar {version} is ready. Restart to update the app and the service.":
+    "Vidar {version} hazır. Uygulamayı ve servisi güncellemek için yeniden başlatın.",
+  Later: "Sonra",
+  "Restart now": "Şimdi yeniden başlat",
+  "Moving the service to Vidar {version}…": "Servis Vidar {version} sürümüne geçiriliyor…",
+  "Installing Vidar {version}; the app reopens by itself.":
+    "Vidar {version} kuruluyor; uygulama kendiliğinden yeniden açılacak.",
+  "The service did not move to Vidar {version}: {error}": "Servis Vidar {version} sürümüne geçemedi: {error}",
+  "Vidar {version} did not install: {error}": "Vidar {version} kurulamadı: {error}",
+  "The app may not reach the service until the service is updated too.":
+    "Servis de güncellenene kadar uygulama servise bağlanamayabilir.",
+  "Update the app only": "Yalnızca uygulamayı güncelle",
 };
