@@ -1,8 +1,8 @@
 /**
  * The inbox: what waits for you. Approvals and questions still waiting, failures and alerts come first under
- * "Needs you"; task and schedule results follow. The tester's findings (ADR 0042) are cards on the board, so
- * they fold into one row here that opens the board filtered to them. Opening an item marks it read and shows
- * its task, run or chat; archive what is done with. Answered approvals leave by themselves. Project messages
+ * "Waiting for you"; task and schedule results follow, and the selected item shows beside the list. The tester's findings (ADR 0042) are cards on the board, so
+ * they fold into one row here that opens the board filtered to them. Choosing an item marks it read and shows
+ * it beside the list, where Open goes to its task, run or chat; archive what is done with. Answered approvals leave by themselves. Project messages
  * have a tab of their own, so the list starts with what needs you.
  */
 import type { InboxItem, PaneView, WorkspaceState } from "@vidar/protocol";
@@ -90,7 +90,17 @@ function RowActions({
   );
 }
 
-function InboxRow({ item, now }: { item: InboxItem; now: number }) {
+function InboxRow({
+  item,
+  now,
+  selected,
+  onSelect,
+}: {
+  item: InboxItem;
+  now: number;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
   const { request } = useStore();
   const { open } = useNav();
   const menu = useMenu();
@@ -115,15 +125,18 @@ function InboxRow({ item, now }: { item: InboxItem; now: number }) {
       className="inbox-row"
       data-unread={unread || undefined}
       data-tone={item.tone}
+      aria-current={selected || undefined}
       onContextMenu={entries.length > 0 ? menu.onContextMenu(entries) : undefined}
     >
       <button
         type="button"
         className="inbox-main"
-        onClick={(event) => {
+        // A click shows it beside the list; a double click, or Open there, goes to it.
+        onClick={() => {
           if (!item.readAt) void read.trigger(true);
-          open(targetOf(item), event);
+          onSelect(item.id);
         }}
+        onDoubleClick={(event) => open(targetOf(item), event)}
       >
         <span className="inbox-dot" aria-hidden="true" />
         <span className="inbox-text">
@@ -239,6 +252,81 @@ function FindingsRow({ items, archived, now }: { items: InboxItem[]; archived: b
   );
 }
 
+/**
+ * The selected item beside the list (ADR 0043): what it says in full, the files it changed, when and what it
+ * cost, and its buttons: Open goes to its task, run or chat.
+ */
+function InboxDetail({ item, now }: { item: InboxItem; now: number }) {
+  const { request } = useStore();
+  const { open } = useNav();
+  const read = useAction((value: boolean) =>
+    request({ type: "inbox_read", itemIds: [item.id], read: value }),
+  );
+  const archive = useAction((value: boolean) =>
+    request({ type: "inbox_archive", itemIds: [item.id], archived: value }),
+  );
+  const error = read.error ?? archive.error;
+  return (
+    <aside className="inbox-detail-pane" aria-label={item.title} key={item.id}>
+      <header className="inbox-detail-head">
+        <span className="inbox-tone" data-tone={item.tone}>
+          {t(TONE_LABEL[item.tone])}
+        </span>
+        <span className="muted" title={new Date(item.at).toLocaleString(locale())}>
+          {timeAgo(item.at, now)}
+        </span>
+        {item.costUsd !== undefined && (
+          <span className="num muted">
+            {formatCost({ costUsd: item.costUsd, costIsEstimate: item.costIsEstimate ?? false })}
+          </span>
+        )}
+      </header>
+      <h2 className="inbox-detail-title">{item.title}</h2>
+      {item.detail && <p className="inbox-detail-text">{item.detail}</p>}
+      {item.files && item.files.length > 0 && (
+        <ul className="inbox-detail-files">
+          {item.files.map((file) => (
+            <li key={file} className="mono">
+              {file}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="inbox-detail-actions">
+        <button
+          type="button"
+          className="button button-primary"
+          onClick={(event) => open(targetOf(item), event)}
+        >
+          {t("Open")}
+        </button>
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={archive.busy}
+          onClick={() => void archive.trigger(!item.archivedAt)}
+        >
+          {item.archivedAt ? t("Back to inbox") : t("Archive")}
+        </button>
+        {!item.archivedAt && (
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => void read.trigger(!item.readAt)}
+          >
+            {item.readAt ? t("Mark unread") : t("Mark read")}
+          </button>
+        )}
+      </div>
+      {error && (
+        <span className="inline-error" role="alert">
+          {error}
+        </span>
+      )}
+    </aside>
+  );
+}
+
 /** One group of the list: a heading with its count, then its rows, or a line when it has none. */
 function InboxGroup({
   title,
@@ -283,6 +371,13 @@ export function InboxPage() {
   const needsYou = rest.filter((item) => item.tone !== "ok");
   const updates = rest.filter((item) => item.tone === "ok");
   const findingsRow = findings.length > 0 && <FindingsRow items={findings} archived={archived} now={now} />;
+  // The item shown beside the list: the one chosen, else what asks for you first, else the newest.
+  const [chosen, setChosen] = useState<string>();
+  const selected =
+    rest.find((item) => item.id === chosen) ?? (archived ? rest[0] : (needsYou[0] ?? updates[0]));
+  const row = (item: InboxItem) => (
+    <InboxRow key={item.id} item={item} now={now} selected={item.id === selected?.id} onSelect={setChosen} />
+  );
 
   // Project rooms need a project: without one the tab has nothing to show.
   const tabs: [InboxTab, string][] = [
@@ -360,35 +455,36 @@ export function InboxPage() {
             </span>
           </div>
         </section>
-      ) : archived ? (
-        <section className="panel" aria-label={t("Archived items")}>
-          <ul className="inbox-list">
-            {findingsRow}
-            {rest.map((item) => (
-              <InboxRow key={item.id} item={item} now={now} />
-            ))}
-          </ul>
-        </section>
       ) : (
-        <>
-          <InboxGroup
-            title={t("Waiting for you")}
-            count={needsYou.length}
-            empty={t("Nothing needs your answer now.")}
-          >
-            {needsYou.map((item) => (
-              <InboxRow key={item.id} item={item} now={now} />
-            ))}
-          </InboxGroup>
-          {(findings.length > 0 || updates.length > 0) && (
-            <InboxGroup title={t("Updates")} count={updates.length + (findings.length > 0 ? 1 : 0)}>
-              {findingsRow}
-              {updates.map((item) => (
-                <InboxRow key={item.id} item={item} now={now} />
-              ))}
-            </InboxGroup>
-          )}
-        </>
+        <div className="inbox-split">
+          <div className="inbox-lists">
+            {archived ? (
+              <section className="panel" aria-label={t("Archived items")}>
+                <ul className="inbox-list">
+                  {findingsRow}
+                  {rest.map(row)}
+                </ul>
+              </section>
+            ) : (
+              <>
+                <InboxGroup
+                  title={t("Waiting for you")}
+                  count={needsYou.length}
+                  empty={t("Nothing needs your answer now.")}
+                >
+                  {needsYou.map(row)}
+                </InboxGroup>
+                {(findings.length > 0 || updates.length > 0) && (
+                  <InboxGroup title={t("Updates")} count={updates.length + (findings.length > 0 ? 1 : 0)}>
+                    {findingsRow}
+                    {updates.map(row)}
+                  </InboxGroup>
+                )}
+              </>
+            )}
+          </div>
+          {selected && <InboxDetail item={selected} now={now} />}
+        </div>
       )}
     </div>
   );

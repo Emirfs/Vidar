@@ -51,16 +51,27 @@ const EXPIRED_TITLE = msg(
   "The agent was restarted before this was answered, so it no longer waits for it. Send a message to go on.",
 );
 
+/** The longest line a tool's input gets on its row; the whole input is one click away. */
+const INPUT_LINE_CHARS = 140;
+
+/**
+ * A tool's input in one readable line: its main argument when it has one (a command, a path, a query),
+ * otherwise its fields as `key value` pairs, lists by their length, never raw JSON.
+ */
 export function toolInputLine(input: unknown): string {
-  if (input && typeof input === "object") {
-    for (const key of ["command", "file_path", "path", "pattern", "url", "query"]) {
-      if (key in input) {
-        const value = (input as Record<string, unknown>)[key];
-        if (typeof value === "string") return value;
-      }
-    }
+  if (!input || typeof input !== "object") return input === undefined ? "" : String(input);
+  const fields = input as Record<string, unknown>;
+  for (const key of ["command", "file_path", "path", "pattern", "url", "query", "title", "topic", "name"]) {
+    const value = fields[key];
+    if (typeof value === "string") return value.slice(0, INPUT_LINE_CHARS);
   }
-  return JSON.stringify(input) ?? "";
+  const parts = Object.entries(fields).flatMap(([key, value]): string[] => {
+    if (typeof value === "string") return [`${key} ${value.split("\n", 1)[0]?.slice(0, 48) ?? ""}`];
+    if (typeof value === "number" || typeof value === "boolean") return [`${key} ${value}`];
+    if (Array.isArray(value)) return [`${key} (${value.length})`];
+    return [];
+  });
+  return parts.join(" · ").slice(0, INPUT_LINE_CHARS);
 }
 
 /** What a tool does, by its name, for the row's icon: Claude Code's names and Vidar's own alike. */
