@@ -8,7 +8,7 @@ import type {
   WorkspaceState,
 } from "@vidar/protocol";
 import { isBusy } from "@vidar/protocol";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { AsciiField, AsciiIntro } from "./AsciiIntro.tsx";
 import { clockTime } from "./botWork.ts";
@@ -22,6 +22,7 @@ import {
   ChatIcon,
   ChevronIcon,
   EditIcon,
+  FolderIcon,
   MoreIcon,
   NewTabIcon,
   SendIcon,
@@ -32,7 +33,7 @@ import {
 import { defaultKeepWarm } from "./KeepWarmSettings.tsx";
 import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
-import { dragViewProps, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
+import { carriesView, dragViewProps, droppedView, type MenuEntry, type MenuItem, useMenu } from "./menu.tsx";
 import { type Nav, useNav } from "./nav.tsx";
 import { forgetStart, leaveStart, pendingStart, startLike, takeLeftFolder } from "./newStart.ts";
 import { ChatPreview } from "./PreviewPane.tsx";
@@ -156,8 +157,11 @@ function ChatListItem({
   unseen,
   renaming,
   onRenameDone,
+  topics,
 }: {
   chat: ChatSummary;
+  /** The topics of its folder, for "Move to topic". */
+  topics: readonly string[];
   /** The second line: where it works and when it last moved. */
   meta: string;
   /** A Claude Code session being written right now. */
@@ -175,11 +179,13 @@ function ChatListItem({
     ...openEntries(target, open),
     null,
     { label: t("Rename"), icon: <EditIcon />, run: () => renameChat(chat.id) },
+    { label: t("Move to topic…"), icon: <FolderIcon />, run: () => setPicking(true) },
     ...forwardEntries({ kind: "chat", item: chat }, workspace, request),
     { label: t("Delete"), icon: <TrashIcon />, danger: true, run: () => setConfirming(true) },
   ];
   const [title, setTitle] = useState(chat.title);
   const [confirming, setConfirming] = useState(false);
+  const [picking, setPicking] = useState(false);
   const rename = useAction(() => request({ type: "chat_rename", chatId: chat.id, title }), onRenameDone);
   const remove = useAction(
     () => request({ type: "chat_delete", chatId: chat.id }),
@@ -255,8 +261,79 @@ function ChatListItem({
           {remove.error ?? rename.error}
         </span>
       )}
+      {picking && <TopicPicker chat={chat} topics={topics} onDone={() => setPicking(false)} />}
       <HelperList helpers={chat.helpers} />
     </div>
+  );
+}
+
+/**
+ * "Move to topic" under a chat's row: the folder's topics as chips, a field for a new one, and No topic.
+ * Esc or a click on the current one closes it.
+ */
+function TopicPicker({
+  chat,
+  topics,
+  onDone,
+}: {
+  chat: ChatSummary;
+  topics: readonly string[];
+  onDone: () => void;
+}) {
+  const { request } = useStore();
+  const [name, setName] = useState("");
+  const move = useAction(
+    (topic: string | null) => request({ type: "chat_topic", chatId: chat.id, topic }),
+    onDone,
+  );
+  return (
+    <form
+      className="topic-picker"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (name.trim()) void move.trigger(name.trim());
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") onDone();
+      }}
+    >
+      <div className="topic-chips">
+        {topics.map((topic) => (
+          <button
+            key={topic}
+            type="button"
+            className="topic-chip"
+            aria-pressed={topic === chat.topic}
+            onClick={() => (topic === chat.topic ? onDone() : void move.trigger(topic))}
+          >
+            {topic}
+          </button>
+        ))}
+        {chat.topic && (
+          <button
+            type="button"
+            className="topic-chip topic-chip-none"
+            onClick={() => void move.trigger(null)}
+          >
+            {t("No topic")}
+          </button>
+        )}
+      </div>
+      <input
+        // biome-ignore lint/a11y/noAutofocus: the picker was just asked for; the field is the point.
+        autoFocus
+        value={name}
+        maxLength={40}
+        placeholder={t("New topic")}
+        aria-label={t("New topic")}
+        onChange={(event) => setName(event.target.value)}
+      />
+      {move.error && (
+        <span className="inline-error" role="alert">
+          {move.error}
+        </span>
+      )}
+    </form>
   );
 }
 
@@ -384,6 +461,110 @@ function folderName(path: string, home: string | undefined): string {
   return label.split(/[\\/]/).filter(Boolean).at(-1) ?? label;
 }
 
+/** A folder's group in the list: its loose conversations and its topics. */
+interface Section {
+  key: string;
+  label: string;
+  items: Session[];
+  topics: { key: string; name: string; items: Session[] }[];
+  waiting?: true;
+}
+
+const FOLDED_KEY = "vidar.sidebar.folded";
+
+/** Which folder and topic groups are folded, kept on this device. */
+function useFolded(): [ReadonlySet<string>, (key: string) => void] {
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]");
+      return new Set(Array.isArray(saved) ? saved.filter((key) => typeof key === "string") : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = useCallback((key: string) => {
+    setFolded((before) => {
+      const next = new Set(before);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        localStorage.setItem(FOLDED_KEY, JSON.stringify([...next]));
+      } catch {
+        // Not kept; it stays folded until the window closes.
+      }
+      return next;
+    });
+  }, []);
+  return [folded, toggle];
+}
+
+/**
+ * A folder's or a topic's heading: a click folds it. Folded, it still says how many it holds and whether
+ * one works (`*`), waits for you or is new. A chat dropped on it moves under that topic (on a folder: out of
+ * any topic).
+ */
+function GroupHead({
+  level,
+  label,
+  open,
+  signs,
+  onToggle,
+  onDropChat,
+}: {
+  level: "folder" | "topic";
+  label: string;
+  open: boolean;
+  signs: { count: number; working: boolean; waiting: boolean; unseen: boolean };
+  onToggle: () => void;
+  onDropChat: (chatId: string) => void;
+}) {
+  const [over, setOver] = useState(false);
+  return (
+    <h2 className="group-head" data-level={level} data-over={over || undefined}>
+      <button
+        type="button"
+        className="group-head-button"
+        aria-expanded={open}
+        onClick={onToggle}
+        onDragOver={(event) => {
+          if (!carriesView(event)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(event) => {
+          setOver(false);
+          const view = droppedView(event);
+          if (view?.page !== "chat") return;
+          event.preventDefault();
+          onDropChat(view.chatId);
+        }}
+      >
+        <span className="group-head-chevron" aria-hidden="true">
+          <ChevronIcon />
+        </span>
+        <span className="group-head-label">{label}</span>
+        <span className="group-head-signs">
+          {!open && signs.working && <StatusMark status="working" />}
+          {!open && signs.waiting && <StatusMark status="waiting" />}
+          {!open && signs.unseen && <span className="unseen-dot" title={t("New since you last looked")} />}
+          <span className="group-head-count">{signs.count}</span>
+        </span>
+      </button>
+    </h2>
+  );
+}
+
+/** A group's rows, folding with a short height and fade (`grid-template-rows`, no layout per frame). */
+function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div className="fold" data-open={open || undefined} inert={!open || undefined}>
+      <div className="fold-inner">{children}</div>
+    </div>
+  );
+}
+
 /**
  * The conversations, newest activity first, in tabs: those started here (chats and agent runs side by side,
  * the way herdr lists its agents) and those imported from Claude Code or Claude, so dozens of imported
@@ -403,8 +584,9 @@ export function ConversationList({
   renamingId?: string;
   onRenameDone: () => void;
 }) {
-  const { workspace } = useStore();
+  const { workspace, request } = useStore();
   const { seen, markSeen } = useSeen();
+  const [folded, toggleFold] = useFolded();
   const [query, setQuery] = useState("");
   /** Messages of imported chats the filter found (ADR 0025): with some, the list is not "nothing". */
   const [importedHits, setImportedHits] = useState(0);
@@ -480,11 +662,67 @@ export function ConversationList({
     const label = folderGroup(placeOf(session));
     groups.set(label, [...(groups.get(label) ?? []), session]);
   }
-  const sections: { label: string; items: Session[]; waiting?: true }[] = [
-    ...(waiting.length > 0 ? [{ label: t("Waiting for you"), items: waiting, waiting: true as const }] : []),
-    ...[...groups].map(([label, items]) => ({ label, items })),
+  // Inside a folder, chats with a topic gather under it (the topic that moved last first); the rest follow.
+  const sections: Section[] = [
+    ...(waiting.length > 0
+      ? [{ key: "waiting", label: t("Waiting for you"), items: waiting, topics: [], waiting: true as const }]
+      : []),
+    ...[...groups].map(([label, items]): Section => {
+      const topics = new Map<string, Session[]>();
+      const loose: Session[] = [];
+      for (const session of items) {
+        const topic = session.kind === "chat" ? session.item.topic : undefined;
+        if (topic) topics.set(topic, [...(topics.get(topic) ?? []), session]);
+        else loose.push(session);
+      }
+      return {
+        key: `f:${label}`,
+        label,
+        items: loose,
+        topics: [...topics].map(([name, list]) => ({ key: `t:${label}/${name}`, name, items: list })),
+      };
+    }),
   ];
   const inTab = sessions.some((s) => tabOf(s) === tab);
+  // While filtering, every group is open: what matches must show.
+  const isFolded = (key: string) => !needle && folded.has(key);
+
+  const row = (session: Session, pinned: boolean, topics: readonly string[]) => {
+    const live = isLive(session, now.getTime());
+    // The group names the folder, so a row says only when it last moved; a waiting run, pinned above its
+    // folder's group, keeps its folder.
+    const place = placeOf(session);
+    const when = live ? t("Live") : rowTime(session.item.updatedAt, now);
+    const meta = pinned && place !== "~" ? `${place} · ${when}` : when;
+    return session.kind === "chat" ? (
+      <ChatListItem
+        key={session.item.id}
+        chat={session.item}
+        meta={meta}
+        live={live}
+        active={session.item.id === activeId}
+        unseen={isUnseen(session)}
+        renaming={session.item.id === renamingId}
+        onRenameDone={onRenameDone}
+        topics={topics}
+      />
+    ) : (
+      <RunListItem
+        key={session.item.id}
+        run={session.item}
+        meta={meta}
+        active={session.item.id === activeId}
+        unseen={isUnseen(session)}
+      />
+    );
+  };
+  /** What a folded group still says: how many, and whether one works, waits or is new. */
+  const signs = (items: readonly Session[]) => ({
+    count: items.length,
+    working: items.some(({ item }) => item.status === "working" || item.status === "starting"),
+    waiting: items.some(({ item }) => item.status === "waiting"),
+    unseen: items.some(isUnseen),
+  });
 
   return (
     <div className="conversation-list">
@@ -538,49 +776,58 @@ export function ConversationList({
         {inTab && sections.length === 0 && importedHits === 0 && (
           <p className="muted chat-list-empty">{t("Nothing matches.")}</p>
         )}
-        {sections.map(({ label, items, waiting: pinned }) => (
-          <section key={label} className="chat-group" data-waiting={pinned}>
-            <h2 className="nav-group-label">
-              {label}
-              {pinned && (
-                <span
-                  className="nav-badge"
-                  title={t("{count} waiting for an approval or an answer", { count: items.length })}
-                >
-                  {items.length}
-                </span>
-              )}
-            </h2>
-            {items.map((session) => {
-              const live = isLive(session, now.getTime());
-              // The group names the folder, so a row says only when it last moved; a waiting run, pinned
-              // above its folder's group, keeps its folder.
-              const place = placeOf(session);
-              const when = live ? t("Live") : rowTime(session.item.updatedAt, now);
-              const meta = pinned && place !== "~" ? `${place} · ${when}` : when;
-              return session.kind === "chat" ? (
-                <ChatListItem
-                  key={session.item.id}
-                  chat={session.item}
-                  meta={meta}
-                  live={live}
-                  active={session.item.id === activeId}
-                  unseen={isUnseen(session)}
-                  renaming={session.item.id === renamingId}
-                  onRenameDone={onRenameDone}
-                />
+        {sections.map((section) => {
+          const all = [...section.items, ...section.topics.flatMap((topic) => topic.items)];
+          const folderTopics = section.topics.map((topic) => topic.name);
+          const open = !isFolded(section.key);
+          return (
+            <section key={section.key} className="chat-group" data-waiting={section.waiting}>
+              {section.waiting ? (
+                <h2 className="nav-group-label">
+                  {section.label}
+                  <span
+                    className="nav-badge"
+                    title={t("{count} waiting for an approval or an answer", { count: all.length })}
+                  >
+                    {all.length}
+                  </span>
+                </h2>
               ) : (
-                <RunListItem
-                  key={session.item.id}
-                  run={session.item}
-                  meta={meta}
-                  active={session.item.id === activeId}
-                  unseen={isUnseen(session)}
+                <GroupHead
+                  level="folder"
+                  label={section.label}
+                  open={open}
+                  signs={signs(all)}
+                  onToggle={() => toggleFold(section.key)}
+                  onDropChat={(chatId) => void request({ type: "chat_topic", chatId, topic: null })}
                 />
-              );
-            })}
-          </section>
-        ))}
+              )}
+              <Fold open={open || Boolean(section.waiting)}>
+                {section.topics.map((topic) => {
+                  const topicOpen = !isFolded(topic.key);
+                  return (
+                    <div key={topic.key} className="chat-topic">
+                      <GroupHead
+                        level="topic"
+                        label={topic.name}
+                        open={topicOpen}
+                        signs={signs(topic.items)}
+                        onToggle={() => toggleFold(topic.key)}
+                        onDropChat={(chatId) =>
+                          void request({ type: "chat_topic", chatId, topic: topic.name })
+                        }
+                      />
+                      <Fold open={topicOpen}>
+                        {topic.items.map((session) => row(session, false, folderTopics))}
+                      </Fold>
+                    </div>
+                  );
+                })}
+                {section.items.map((session) => row(session, Boolean(section.waiting), folderTopics))}
+              </Fold>
+            </section>
+          );
+        })}
         <ImportedHits query={needle} onFound={setImportedHits} />
       </div>
     </div>

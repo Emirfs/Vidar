@@ -86,6 +86,7 @@ export type {
   TesterEnvOp,
 } from "./tester.ts";
 export type { ToolGroupName } from "./tool-groups.ts";
+export { TOPIC_CHARS, type TopicAccess, topicTool } from "./topic.ts";
 export type {
   Advice,
   AdviceLevel,

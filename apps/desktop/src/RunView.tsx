@@ -1196,6 +1196,8 @@ export function showsCard(event: RunEvent, index: EventIndex, planShown = false)
   if (event.kind !== "tool_call") return true;
   if (event.name === "artifact") return false;
   const ok = index.results.get(event.callId)?.ok;
+  // Filing the chat under a topic shows in the sidebar; its row would only repeat it.
+  if (event.name === "chat_topic") return ok === false;
   if (event.name === "ask" || (planShown && event.name === "todo")) return ok === false;
   return true;
 }

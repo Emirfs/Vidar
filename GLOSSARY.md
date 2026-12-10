@@ -848,6 +848,10 @@ _Avoid_: full screen, zoom, maximise
 A quick look at something named in a conversation (today a file a tool read or edited; `Peek.tsx`), opened over the page from the right without moving anything and closed with Esc or a click outside. For looking, not for working.
 _Avoid_: preview (the UI preview pane), popup, modal
 
+**Chat topic**:
+What a chat is about, a heading in the sidebar inside its folder (`ChatSummary.topic`, `chat_topic`). The chat's agent names it once, early in the first turn, reusing a topic of that folder when one fits (`chat_topic` tool, `packages/harness/src/topic.ts`); the user moves a chat with "Move to topic…" or by dropping it on a heading. Folder and topic headings fold with a click, remembered on the device.
+_Avoid_: tag, label (a label belongs to a task), project (a project is a folder), device topic (Telegram)
+
 **Working wave**:
 The characters `. : - = + *` rising and brightening in turn beside what an agent is doing now; the one sign of work in the app (ADR 0043), with `*` for a working row or tab.
 _Avoid_: spinner, pulse, loader

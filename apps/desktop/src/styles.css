@@ -19363,3 +19363,192 @@ body,
   color: var(--meta);
   font-style: italic;
 }
+
+/* ==========================================================================================================
+ * The sidebar's groups (Conversations.tsx `GroupHead`, `Fold`): a folder, then its topics, then its loose
+ * conversations. A heading folds its group with a click; folded, it keeps its count and a sign when one of
+ * its conversations works, waits or is new. A chat dropped on a topic moves under it. Opening fades the rows
+ * in (opacity and transform only); closing is at once.
+ * ======================================================================================================== */
+.group-head {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+}
+
+.chat-group + .chat-group {
+  margin-top: 6px;
+}
+
+.group-head-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.group-head-button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.group-head[data-level="topic"] .group-head-button {
+  height: 26px;
+  padding-left: 14px;
+  color: var(--meta);
+  font-weight: 500;
+}
+
+.group-head[data-level="topic"] .group-head-button:hover {
+  color: var(--text);
+}
+
+.group-head[data-over] .group-head-button {
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 55%, transparent);
+  color: var(--text);
+}
+
+.group-head-chevron {
+  display: inline-grid;
+  flex: none;
+  color: var(--meta);
+  transition: transform var(--base) var(--ease);
+}
+
+.group-head-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.group-head-button[aria-expanded="false"] .group-head-chevron {
+  transform: rotate(-90deg);
+}
+
+.group-head-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-head-signs {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.group-head-signs .unseen-dot {
+  margin-left: 0;
+}
+
+.group-head-count {
+  min-width: 14px;
+  color: var(--meta);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+
+.group-head-button:hover .group-head-count,
+.group-head-button[aria-expanded="false"] .group-head-count {
+  opacity: 1;
+}
+
+.fold:not([data-open]) {
+  display: none;
+}
+
+.fold[data-open] > .fold-inner {
+  animation: side-enter 220ms var(--ease) both;
+}
+
+/* A topic's rows sit a step in, under its heading. */
+.chat-topic .fold-inner > .chat-item {
+  margin-left: 10px;
+}
+
+/* "Move to topic": the folder's topics as chips and a field for a new one, under the row. */
+.topic-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-basis: 100%;
+  margin: 2px 6px 6px 22px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  animation: side-enter 200ms var(--ease) both;
+}
+
+.topic-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.topic-chip {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.topic-chip:hover,
+.topic-chip[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.topic-chip-none {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.topic-picker input {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold[data-open] > .fold-inner,
+  .topic-picker {
+    animation: none;
+  }
+}

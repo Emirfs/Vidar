@@ -21,6 +21,7 @@ import type { MailAccess } from "./mail.ts";
 import type { PlanReminderSettings } from "./plan-reminders.ts";
 import type { TesterAccess } from "./tester.ts";
 import type { ToolGroupName } from "./tool-groups.ts";
+import type { TopicAccess } from "./topic.ts";
 import type { MemoryAccess } from "./turn.ts";
 import type { UiAccess } from "./ui.ts";
 import type { VidarControl } from "./vidar-control.ts";
@@ -48,6 +49,8 @@ export interface ChatStart {
   context?: string;
   /** The user's persistent memory, for the memory tool. */
   memory?: MemoryAccess;
+  /** The chat's topic in the user's sidebar, for the chat_topic tool. */
+  topic?: TopicAccess;
   /** The agent's context notes; `notesFrom(history)` when not given. */
   notes?: string;
   /** The user's other agents, for the agent_* tools; only the owner's chats get them. */
@@ -97,6 +100,7 @@ export function startChat(llm: Llm, chat: ChatStart, sink: AgentSink): AgentHand
       ...(chat.github ? { github: chat.github } : {}),
       ...(chat.context ? { context: chat.context } : {}),
       ...(chat.memory ? { memory: chat.memory } : {}),
+      ...(chat.topic ? { topic: chat.topic } : {}),
       ...(chat.agents ? { agents: chat.agents } : {}),
       ...(chat.vidar ? { vidar: chat.vidar } : {}),
       ...(chat.bot ? { bot: chat.bot } : {}),

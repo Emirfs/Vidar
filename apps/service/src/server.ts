@@ -2711,6 +2711,9 @@ export function startService({
       case "chat_rename":
         chats.rename(request.chatId, request.title);
         return undefined;
+      case "chat_topic":
+        chats.setTopic(request.chatId, request.topic);
+        return undefined;
       case "chat_forward":
         chats.setForward(request.chatId, request.forward);
         return undefined;

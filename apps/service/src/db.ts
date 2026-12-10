@@ -628,6 +628,8 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   PUSH_MIGRATION,
   // 50: the tester's findings (ADR 0042): what it saw wrong, one card each; pictures stay in its folder.
   FINDINGS_MIGRATION,
+  // 51: a chat's topic, a sidebar heading inside its folder (ADR 0043).
+  addColumns("chats", { topic: "TEXT" }),
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -812,6 +814,8 @@ export interface ChatRow {
   keepWarmMinutes?: number;
   /** Its answers are sent to the paired gateways. */
   forward: boolean;
+  /** What it is about, a sidebar heading inside its folder. */
+  topic?: string;
 }
 
 /** One change to a user's memory cards (ADR 0028, M3), with the card as JSON before and after it. */
@@ -1334,6 +1338,7 @@ export function openDatabase(path: string): ServiceDatabase {
     forward: number;
     cache_read_tokens: number;
     keep_warm_minutes: number;
+    topic: string | null;
   }
   const toChatRow = (c: ChatRecord): ChatRow => ({
     id: c.id,
@@ -1351,6 +1356,7 @@ export function openDatabase(path: string): ServiceDatabase {
     cacheReadTokens: c.cache_read_tokens,
     keepWarmMinutes: c.keep_warm_minutes,
     forward: c.forward === 1,
+    ...(c.topic ? { topic: c.topic } : {}),
   });
   const chatParams = (chat: ChatRow) => ({
     ...chat,
@@ -1360,15 +1366,16 @@ export function openDatabase(path: string): ServiceDatabase {
     forward: chat.forward ? 1 : 0,
     cacheReadTokens: chat.cacheReadTokens ?? 0,
     keepWarmMinutes: chat.keepWarmMinutes ?? 0,
+    topic: chat.topic ?? null,
   });
   const insertChat = db.query(
-    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward, cache_read_tokens, keep_warm_minutes)
-     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward, $cacheReadTokens, $keepWarmMinutes)`,
+    `INSERT INTO chats (id, workspace_id, title, owner_user_id, model, account_id, cwd, created_at, updated_at, input_tokens, output_tokens, cost_usd, cost_is_estimate, forward, cache_read_tokens, keep_warm_minutes, topic)
+     VALUES ($id, $workspace, $title, $ownerUserId, $model, $accountId, $cwd, $createdAt, $updatedAt, $inputTokens, $outputTokens, $costUsd, $costIsEstimate, $forward, $cacheReadTokens, $keepWarmMinutes, $topic)`,
   );
   const updateChat = db.query(
     `UPDATE chats SET title = $title, model = $model, account_id = $accountId, cwd = $cwd, updated_at = $updatedAt,
        input_tokens = $inputTokens, output_tokens = $outputTokens, cost_usd = $costUsd, cost_is_estimate = $costIsEstimate,
-       forward = $forward, cache_read_tokens = $cacheReadTokens, keep_warm_minutes = $keepWarmMinutes
+       forward = $forward, cache_read_tokens = $cacheReadTokens, keep_warm_minutes = $keepWarmMinutes, topic = $topic
      WHERE id = $id`,
   );
   const getChat = db.query<ChatRecord, [string]>("SELECT * FROM chats WHERE id = ?");
