@@ -473,9 +473,9 @@ export function PlanEditor({
 }
 
 /**
- * The agent's latest plan, above the thread and outside its scroll: closed it is one line with the step in
- * progress, open the whole list. It takes room of its own, so it never covers the conversation. With
- * `chatId` the user can edit it (`PlanEditor`), or write one while there is none.
+ * The agent's latest plan, right above the composer and outside the thread's scroll: closed it is one line
+ * with the step in progress, open the whole list. It takes room of its own, so it never covers the
+ * conversation. With `chatId` the user can edit it (`PlanEditor`), or write one while there is none.
  */
 export function Plan({
   items,
@@ -1838,7 +1838,6 @@ export function RunView({
           <FlowLayout panel={side.panel} focus={side.focus}>
             <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
               <div className="run-convo">
-                {!side.open && planShown && <Plan items={plan.items} />}
                 <ThreadScroll
                   id={run.id}
                   follow={runEvents?.length ?? 0}
@@ -1867,6 +1866,8 @@ export function RunView({
                   )}
                 </TurnStatus>
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
+                {/* The plan right above the composer while the side column is closed (ADR 0043). */}
+                {!side.open && planShown && <Plan items={plan.items} />}
                 {side.strip}
                 <Composer
                   key={run.id}

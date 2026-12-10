@@ -798,32 +798,42 @@ export function ConversationList({
                   level="folder"
                   label={section.label}
                   open={open}
-                  signs={signs(all)}
+                  signs={signs(
+                    open
+                      ? all
+                      : [
+                          ...section.items,
+                          ...section.topics
+                            .filter((topic) => isFolded(topic.key))
+                            .flatMap((topic) => topic.items),
+                        ],
+                  )}
                   onToggle={() => toggleFold(section.key)}
                   onDropChat={(chatId) => void request({ type: "chat_topic", chatId, topic: null })}
                 />
               )}
+              {/* A topic left open stays in sight when its folder folds: only the loose chats and the folded
+                  topics go (ADR 0043). */}
+              {section.topics.map((topic) => {
+                const topicOpen = !isFolded(topic.key);
+                if (!open && !topicOpen) return null;
+                return (
+                  <div key={topic.key} className="chat-topic">
+                    <GroupHead
+                      level="topic"
+                      label={topic.name}
+                      open={topicOpen}
+                      signs={signs(topic.items)}
+                      onToggle={() => toggleFold(topic.key)}
+                      onDropChat={(chatId) => void request({ type: "chat_topic", chatId, topic: topic.name })}
+                    />
+                    <Fold open={topicOpen}>
+                      {topic.items.map((session) => row(session, false, folderTopics))}
+                    </Fold>
+                  </div>
+                );
+              })}
               <Fold open={open || Boolean(section.waiting)}>
-                {section.topics.map((topic) => {
-                  const topicOpen = !isFolded(topic.key);
-                  return (
-                    <div key={topic.key} className="chat-topic">
-                      <GroupHead
-                        level="topic"
-                        label={topic.name}
-                        open={topicOpen}
-                        signs={signs(topic.items)}
-                        onToggle={() => toggleFold(topic.key)}
-                        onDropChat={(chatId) =>
-                          void request({ type: "chat_topic", chatId, topic: topic.name })
-                        }
-                      />
-                      <Fold open={topicOpen}>
-                        {topic.items.map((session) => row(session, false, folderTopics))}
-                      </Fold>
-                    </div>
-                  );
-                })}
                 {section.items.map((session) => row(session, Boolean(section.waiting), folderTopics))}
               </Fold>
             </section>
@@ -1190,9 +1200,6 @@ function Conversation({
           loaded={messages !== undefined}
         >
           <FlowLayout panel={side.panel} focus={side.focus}>
-            {showPlan && !side.open && plan?.kind === "todo" && plan.items.length > 0 && (
-              <Plan items={plan.items} chatId={chat.id} />
-            )}
             <ThreadScroll
               id={chat.id}
               follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}
@@ -1266,6 +1273,11 @@ function Conversation({
               since={messages?.findLast((message) => message.role === "user")?.at}
               lastStep={messages?.at(-1)?.at}
             />
+            {/* With the side column closed the plan sits right above the composer, folded to one line until
+                opened (ADR 0043); with another tab open it is the flow strip. */}
+            {showPlan && !side.open && plan?.kind === "todo" && plan.items.length > 0 && (
+              <Plan items={plan.items} chatId={chat.id} />
+            )}
             {showPlan && side.strip}
             <Composer
               key={chat.id}
