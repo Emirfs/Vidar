@@ -9,6 +9,7 @@ import { type ReactNode, useMemo, useRef, useSyncExternalStore } from "react";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, t } from "./i18n.tsx";
 import { IconButton } from "./keys.tsx";
+import { useLeaving } from "./motion.ts";
 import { type CardHost, toolInputLine } from "./RunView.tsx";
 import { formatCost, formatTokens, newTokens, StatusMark, useNow } from "./ui.tsx";
 
@@ -123,10 +124,12 @@ export function FlowLayout({
   /** An artifact has the main stage: the thread is a narrow column beside it (ADR 0043). */
   focus?: boolean;
 }) {
+  // A panel that closes slides out before it goes (ADR 0043).
+  const shown = useLeaving(panel);
   return (
     <div className="flow-host" data-focus={focus ? "true" : undefined}>
       <div className="flow-split">
-        {panel}
+        {shown}
         <div className="flow-main">{children}</div>
       </div>
     </div>

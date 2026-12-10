@@ -7,6 +7,7 @@ import {
   type GateSettings,
   type PlanReminderSettings,
   startChat,
+  TOPIC_CHARS,
   type TurnControls,
 } from "@vidar/harness";
 import type { Llm } from "@vidar/llm";
@@ -478,6 +479,28 @@ export class ChatManager {
     this.listener.changed();
   }
 
+  /** Puts the chat under a topic in its folder (a sidebar heading), or out of any with `null`. */
+  setTopic(chatId: string, topic: string | null): void {
+    const row = this.#row(chatId);
+    const next = topic?.trim().slice(0, TOPIC_CHARS) || undefined;
+    if (row.topic === next) return;
+    if (next === undefined) delete row.topic;
+    else row.topic = next;
+    this.db.updateChat(row);
+    this.listener.changed();
+  }
+
+  /** The topics of the owner's other chats in this chat's folder, most used first. */
+  topicsNear(chatId: string): string[] {
+    const row = this.#row(chatId);
+    const counts = new Map<string, number>();
+    for (const other of this.db.listChats(LISTED_CHATS, row.ownerUserId)) {
+      if (other.id === chatId || !other.topic || (other.cwd ?? "") !== (row.cwd ?? "")) continue;
+      counts.set(other.topic, (counts.get(other.topic) ?? 0) + 1);
+    }
+    return [...counts].sort((a, b) => b[1] - a[1]).map(([topic]) => topic);
+  }
+
   rename(chatId: string, title: string): void {
     const row = this.#row(chatId);
     row.title = title.trim().slice(0, 120);
@@ -683,6 +706,16 @@ export class ChatManager {
         ...(extras.mail ? { mail: extras.mail } : {}),
         ...(extras.github ? { github: extras.github } : {}),
         ...(extras.memory ? { memory: extras.memory } : {}),
+        // A bot's chat is filed by its bot, not by topic.
+        ...(extras.bot
+          ? {}
+          : {
+              topic: {
+                current: () => this.#row(row.id).topic,
+                existing: () => this.topicsNear(row.id),
+                set: (topic: string) => this.setTopic(row.id, topic),
+              },
+            }),
         ...(extras.agents ? { agents: extras.agents } : {}),
         ...(extras.vidar ? { vidar: extras.vidar } : {}),
         ...(extras.bot ? { bot: extras.bot } : {}),

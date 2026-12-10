@@ -108,6 +108,7 @@ import {
 } from "./tool-groups.ts";
 import { type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
+import { type TopicAccess, topicContext, topicTool } from "./topic.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
 import { UI_RULES, type UiAccess, uiTools } from "./ui.ts";
 import { validateArguments } from "./validate.ts";
@@ -222,6 +223,8 @@ export interface AgentStart {
   context?: string;
   /** The user's persistent memory, offered to the session's own agent through the memory tool. */
   memory?: MemoryAccess;
+  /** The chat's topic in the user's sidebar, named by the agent through `chat_topic`; chats only. */
+  topic?: TopicAccess;
   /** Controls for every turn whose message brings none (a run's profile and approval mode). */
   controls?: TurnControls;
   /** The agent's context notes as last stored (`notesFrom`): shown again with its next message. */
@@ -1560,6 +1563,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
           rewindReport = report;
         }),
         ...(session.memory ? [memoryTool(session.memory)] : []),
+        ...(session.topic ? [topicTool(session.topic)] : []),
         ...(onDemand ? [loadToolsTool(mountedGroups), callToolTool(mountedGroups)] : []),
       ];
   const mainTools: readonly HarnessTool[] = [
@@ -1586,6 +1590,9 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         : (session.mode === "chat" ? chatPrompt : systemPrompt)(cwd, startedAt, context, tools),
       ...groups.flatMap((entry) => (declared.has(entry.name) ? entry.rules : [])),
       ...(session.context ? ["", session.context] : []),
+      ...(session.topic && !consulting
+        ? [topicContext(session.topic)].filter((line) => line !== undefined)
+        : []),
       ...profileSection(profile),
     ].join("\n");
   };

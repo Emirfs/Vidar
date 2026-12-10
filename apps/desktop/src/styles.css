@@ -19363,3 +19363,820 @@ body,
   color: var(--meta);
   font-style: italic;
 }
+
+/* ==========================================================================================================
+ * The sidebar's groups (Conversations.tsx `GroupHead`, `Fold`): a folder, then its topics, then its loose
+ * conversations. A heading folds its group with a click; folded, it keeps its count and a sign when one of
+ * its conversations works, waits or is new. A chat dropped on a topic moves under it. Opening fades the rows
+ * in (opacity and transform only); closing is at once.
+ * ======================================================================================================== */
+.group-head {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+}
+
+.chat-group + .chat-group {
+  margin-top: 6px;
+}
+
+.group-head-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(12.5px * var(--text-scale));
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.group-head-button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.group-head[data-level="topic"] .group-head-button {
+  height: 26px;
+  padding-left: 14px;
+  color: var(--meta);
+  font-weight: 500;
+}
+
+.group-head[data-level="topic"] .group-head-button:hover {
+  color: var(--text);
+}
+
+.group-head[data-over] .group-head-button {
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 55%, transparent);
+  color: var(--text);
+}
+
+.group-head-chevron {
+  display: inline-grid;
+  flex: none;
+  color: var(--meta);
+  transition: transform var(--base) var(--ease);
+}
+
+.group-head-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.group-head-button[aria-expanded="false"] .group-head-chevron {
+  transform: rotate(-90deg);
+}
+
+.group-head-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-head-signs {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.group-head-signs .unseen-dot {
+  margin-left: 0;
+}
+
+.group-head-count {
+  min-width: 14px;
+  color: var(--meta);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+
+.group-head-button:hover .group-head-count,
+.group-head-button[aria-expanded="false"] .group-head-count {
+  opacity: 1;
+}
+
+.fold:not([data-open]) {
+  display: none;
+}
+
+.fold[data-open] > .fold-inner {
+  animation: side-enter 220ms var(--ease) both;
+}
+
+/* A topic's rows sit a step in, under its heading. */
+.chat-topic .fold-inner > .chat-item {
+  margin-left: 10px;
+}
+
+/* "Move to topic": the folder's topics as chips and a field for a new one, under the row. */
+.topic-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-basis: 100%;
+  margin: 2px 6px 6px 22px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  animation: side-enter 200ms var(--ease) both;
+}
+
+.topic-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.topic-chip {
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.topic-chip:hover,
+.topic-chip[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.topic-chip-none {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.topic-picker input {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold[data-open] > .fold-inner,
+  .topic-picker {
+    animation: none;
+  }
+}
+
+/* ==========================================================================================================
+ * Motion (ADR 0043, motion.ts): nothing appears or goes at once. A view fades in where it changes (the pane
+ * body, by motion.ts); the side column and peek slide in and out; what arrives in a thread rises in; a turn
+ * that ends gets a check that pops once; buttons give under a press. Opacity and transform only.
+ * ======================================================================================================== */
+@keyframes vidar-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@keyframes vidar-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@keyframes vidar-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vidar-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.side-column {
+  animation: vidar-in-right 260ms var(--ease) both;
+}
+
+.side-column[data-leaving],
+.flow-panel[data-leaving] {
+  pointer-events: none;
+  animation: vidar-out-right 180ms var(--ease) forwards;
+}
+
+.peek-layer[data-leaving] {
+  pointer-events: none;
+}
+
+.peek-layer[data-leaving] .peek {
+  animation: vidar-out-right 180ms var(--ease) forwards;
+}
+
+.peek-layer[data-leaving] .peek-backdrop {
+  animation: vidar-out 180ms var(--ease) forwards;
+}
+
+/* What arrives in a thread rises in: the owner's message, the agent's work, notes, and the answer as it
+ * starts to stream. The finished answer replaces its own draft, so it does not move again. Only the last
+ * few rows: opening a long chat does not animate its whole history. */
+.chat-thread
+  > :is(.chat-msg-user, .chat-event, .step-fold, .timeline-note, .timeline-error, .news-run):nth-last-child(
+    -n + 6
+  ),
+.chat-thread > li[aria-live="polite"] {
+  animation: vidar-rise 260ms var(--ease) both;
+}
+
+/* A turn that ends: a check in the done colour that pops once, then the line fades as before. */
+.turn-done {
+  display: inline-block;
+  color: var(--done);
+  font-weight: 600;
+  animation: side-pop 320ms var(--ease) both;
+}
+
+/* Buttons give a little under a press. */
+:is(
+  .button,
+  .icon-button,
+  .side-tab,
+  .topic-chip,
+  .side-action,
+  .tool-peek,
+  .flow-strip,
+  .left-off-row
+):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+:is(.button, .icon-button, .side-tab, .topic-chip, .side-action, .tool-peek, .flow-strip, .left-off-row) {
+  transition-property: background-color, color, box-shadow, opacity, transform;
+  transition-duration: var(--fast);
+  transition-timing-function: var(--ease);
+}
+
+/* Rows and fields change tone softly, never at once. */
+.chat-item,
+.chat-item-main,
+.nav-item,
+.tab,
+.inbox-row,
+.esp-row,
+.git-ref-open,
+.dp-tab,
+.segment,
+.list-tab {
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
+}
+
+.chat-composer {
+  transition:
+    box-shadow var(--base) var(--ease),
+    background-color var(--base) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-column,
+  .side-column[data-leaving],
+  .flow-panel[data-leaving],
+  .peek-layer[data-leaving] .peek,
+  .peek-layer[data-leaving] .peek-backdrop,
+  .chat-thread > *,
+  .turn-done {
+    animation: none;
+  }
+  :is(
+    .button,
+    .icon-button,
+    .side-tab,
+    .topic-chip,
+    .side-action,
+    .tool-peek,
+    .flow-strip,
+    .left-off-row
+  ):active {
+    transform: none;
+  }
+}
+
+/* ==========================================================================================================
+ * Reading (ADR 0043 §3): the conversation at 14.5 px with room to breathe. Headings that lead, lists with air,
+ * inline code as a soft chip, code blocks as wells with their copy under the pointer, quotes with a quiet rule,
+ * tables that read in rows. The owner's bubble at 14 px. A narrow pane steps everything down once.
+ * ======================================================================================================== */
+:root {
+  --read-size: calc(14.5px * var(--text-scale));
+  --thread-gap: 28px;
+}
+
+.chat-thread .markdown {
+  color: var(--text-2, color-mix(in srgb, var(--text) 90%, var(--page)));
+  line-height: 1.7;
+  letter-spacing: 0.002em;
+}
+
+.chat-msg-user .chat-bubble {
+  font-size: calc(14px * var(--text-scale));
+  line-height: 1.6;
+}
+
+.chat-thread .markdown p,
+.chat-thread .markdown ul,
+.chat-thread .markdown ol,
+.chat-thread .markdown blockquote,
+.chat-thread .markdown table {
+  margin: 0 0 0.85em;
+}
+
+.chat-thread .markdown li + li {
+  margin-top: 0.3em;
+}
+
+.chat-thread .markdown li::marker {
+  color: var(--meta);
+}
+
+.chat-thread .markdown :is(h1, h2, h3, h4) {
+  margin: 1.4em 0 0.5em;
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 1.35;
+}
+
+.chat-thread .markdown h1 {
+  font-size: calc(18px * var(--text-scale));
+}
+
+.chat-thread .markdown h2 {
+  font-size: calc(16px * var(--text-scale));
+}
+
+.chat-thread .markdown :is(h3, h4) {
+  font-size: calc(14.5px * var(--text-scale));
+}
+
+.chat-thread .markdown strong {
+  color: var(--text);
+}
+
+.chat-thread .markdown a {
+  color: var(--live);
+  text-decoration-color: color-mix(in srgb, var(--live) 40%, transparent);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--fast) var(--ease);
+}
+
+.chat-thread .markdown a:hover {
+  text-decoration-color: var(--live);
+}
+
+.chat-thread .markdown :not(pre) > code {
+  padding: 0.1em 0.4em;
+  border-radius: 5px;
+  background: var(--chip);
+  color: var(--text);
+  font-size: 0.88em;
+}
+
+.chat-thread .code-block {
+  margin: 0.4em 0 1em;
+}
+
+.chat-thread .code-block pre {
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ground);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  font-size: calc(12.5px * var(--text-scale));
+  line-height: 1.6;
+}
+
+.chat-thread .code-copy {
+  border-radius: 6px;
+  background: var(--chip);
+  color: var(--muted);
+  transition:
+    opacity var(--fast) var(--ease),
+    background-color var(--fast) var(--ease);
+}
+
+.chat-thread .markdown blockquote {
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--chip);
+  color: var(--muted);
+}
+
+.chat-thread .markdown table {
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+  width: max-content;
+  max-width: 100%;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  font-size: calc(13px * var(--text-scale));
+}
+
+.chat-thread .markdown :is(th, td) {
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.chat-thread .markdown tr:last-child > td {
+  border-bottom: 0;
+}
+
+.chat-thread .markdown th {
+  background: var(--well);
+  color: var(--muted);
+  font-weight: 500;
+  text-align: left;
+}
+
+.chat-thread .markdown hr {
+  height: 1px;
+  margin: 1.4em 0;
+  border: 0;
+  background: var(--line);
+}
+
+/* The answer's actions: quiet until the answer is under the pointer. */
+.chat-msg-meta {
+  color: var(--meta);
+  transition: opacity var(--base) var(--ease);
+}
+
+@container thread (max-width: 560px) {
+  .chat-thread {
+    --thread-gap: 22px;
+    --read-size: calc(13.5px * var(--text-scale));
+  }
+}
+
+/* ==========================================================================================================
+ * The shelf and pane headers (ADR 0043 §4): a header says where it is (project › topic) and, while its agent
+ * works, a light sweeps along its foot: a line that grows from the left and fades, again and again (scale and
+ * opacity only). Tabs show the same `*` as the rows.
+ * ======================================================================================================== */
+.pane-head {
+  position: relative;
+}
+
+.pane-head[data-working]::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--live) 70%, transparent);
+  transform-origin: left;
+  content: "";
+  pointer-events: none;
+  animation: vidar-sweep 1.6s var(--ease) infinite;
+}
+
+@keyframes vidar-sweep {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.6;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+.pane-meta {
+  color: var(--meta);
+}
+
+.pane-title {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* The status line at the window's foot: quiet, one line, live colour only for what is live. */
+.statusbar {
+  gap: 14px;
+  font-size: var(--fs-small);
+  letter-spacing: 0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-head[data-working]::after {
+    animation: none;
+    opacity: 0.6;
+    transform: none;
+  }
+}
+
+/* The inbox in two columns (InboxPage.tsx): the list, and the chosen item beside it with its buttons. Under
+ * 900 px of page the item drops below the list. */
+.inbox-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+@container pane (min-width: 900px) {
+  .inbox-split {
+    grid-template-columns: minmax(340px, 1fr) minmax(320px, 1.1fr);
+  }
+
+  .inbox-detail-pane {
+    position: sticky;
+    top: 12px;
+  }
+}
+
+.inbox-row[aria-current="true"] {
+  background: var(--hover);
+  box-shadow: inset 2px 0 0 var(--live);
+}
+
+.inbox-detail-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: 12px;
+  background: var(--side);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  animation: vidar-in-right 240ms var(--ease) both;
+}
+
+.inbox-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-small);
+}
+
+.inbox-detail-head .inbox-tone {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+}
+
+.inbox-detail-head .inbox-tone:is([data-tone="waiting"], [data-tone="warning"]) {
+  background: var(--attention);
+  color: var(--ground);
+  font-weight: 500;
+}
+
+.inbox-detail-head .inbox-tone[data-tone="failed"] {
+  background: color-mix(in srgb, var(--error) 18%, transparent);
+  color: var(--error);
+}
+
+.inbox-detail-title {
+  margin: 0;
+  color: var(--text);
+  font-size: calc(16px * var(--text-scale));
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.inbox-detail-text {
+  margin: 0;
+  max-height: 46vh;
+  overflow: auto;
+  color: var(--text-2, var(--muted));
+  font-size: calc(13.5px * var(--text-scale));
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inbox-detail-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inbox-detail-files li {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--chip);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.inbox-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-detail-pane {
+    animation: none;
+  }
+}
+
+/* ==========================================================================================================
+ * Detail pages (ADR 0043): a page's sections are sheets in the side tone with a soft edge, not lines on the
+ * page; a section's title leads at 14 px; facts read as label and value with the label in the meta tone; the
+ * page title is a step larger and calm. Lists of runs and results are rows that light up under the pointer.
+ * ======================================================================================================== */
+/* Outranks "Sections, not cards" above and its density variants: a section is a sheet in the side tone. */
+:root[data-theme] .pane .panel,
+:root[data-theme][data-density] .pane .pane-page .panel {
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--side);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+:root[data-theme] .pane .panel.inbox-group,
+:root[data-theme][data-density] .pane .pane-page .panel.inbox-group {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.panel-title {
+  color: var(--text);
+  font-size: calc(14px * var(--text-scale));
+  font-weight: 600;
+}
+
+.panel-head {
+  margin-bottom: 10px;
+}
+
+.details dt,
+.details dd {
+  padding: 9px 0;
+  border-top-color: var(--line);
+}
+
+.details dt {
+  color: var(--meta);
+  font-size: var(--fs-small);
+  line-height: 1.9;
+}
+
+.title-row h1,
+.task-title {
+  color: var(--text);
+  font-size: calc(21px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.title-line {
+  color: var(--meta);
+}
+
+.run-row,
+.task-result {
+  border-radius: 8px;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.run-row:hover,
+.task-result:hover {
+  background: var(--well);
+}
+
+.canvas-inner > * {
+  animation: vidar-rise 260ms var(--ease) both;
+}
+
+.canvas-inner > :nth-child(2) {
+  animation-delay: 30ms;
+}
+
+.canvas-inner > :nth-child(3) {
+  animation-delay: 60ms;
+}
+
+.canvas-inner > :nth-child(n + 4) {
+  animation-delay: 90ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-inner > * {
+    animation: none;
+  }
+}
+
+/* The side column's Files tab (SideColumn.tsx `FilesTab`): the files the agent changed, a row each; a click
+ * peeks at the last change. */
+.files-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 10px;
+  list-style: none;
+}
+
+.files-tab-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  animation: vidar-rise 220ms var(--ease) both;
+}
+
+.files-tab-row:hover {
+  background: var(--hover);
+}
+
+.files-tab-row[data-ok="false"] .files-tab-name {
+  color: var(--error);
+}
+
+.files-tab-name {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: calc(12.5px * var(--text-scale));
+}
+
+.files-tab-dir {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--meta);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.files-tab-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .files-tab-row {
+    animation: none;
+  }
+}

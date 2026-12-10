@@ -492,4 +492,8 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   Peek: "Göz at",
   "Take a quick look": "Hızlıca bak",
   "Where you left off": "Kaldığın yer",
+  "Move to topic…": "Konuya taşı…",
+  "No topic": "Konu yok",
+  "New topic": "Yeni konu",
+  "Last change": "Son değişiklik",
 };

@@ -73,6 +73,7 @@ import { type DropEdge, leaves, type SplitPath } from "./layout.ts";
 import { MailPage } from "./MailPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
+import { useEnterOn } from "./motion.ts";
 import { NotebookPage } from "./NotebookPage.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { OperationsPage } from "./OperationsPage.tsx";
@@ -139,7 +140,9 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
         icon: <ChatIcon />,
         status: chat.status === "idle" ? undefined : chat.status,
         // The project's name only; the folder, model, tokens and cost on hover.
-        meta: projectName(chat.cwd, workspace),
+        meta: chat.topic
+          ? `${projectName(chat.cwd, workspace)} › ${chat.topic}`
+          : projectName(chat.cwd, workspace),
         metaTitle: `${folderLabel(chat.cwd, workspace?.homeDir)} · ${chat.model} · ${t("{count} tokens", { count: formatTokens(chat.inputTokens + chat.outputTokens) })} · ${formatCost(chat)}`,
       };
     }
@@ -573,6 +576,8 @@ function Pane({
   const zoomed = tab.zoomed === leaf.id;
   const ref = useRef<HTMLElement>(null);
   const viewKey = JSON.stringify(leaf.view);
+  // A new view in this pane, or the pane itself arriving, fades in (ADR 0043).
+  const bodyRef = useEnterOn<HTMLDivElement>(viewKey);
   const menu = useMenu();
   const [drop, setDrop] = useState<Exclude<Placement, "tab">>();
   /** Where a pane dragged over this one would land. */
@@ -721,6 +726,8 @@ function Pane({
         // the tab bar for a tab of its own.
         draggable={movable}
         data-movable={movable || undefined}
+        // While its agent works, a light sweeps along the header's foot (ADR 0043).
+        data-working={info.status === "working" || info.status === "starting" || undefined}
         title={movable ? t("Drag to move this pane") : undefined}
         onDragStart={(event) => {
           if (!movable || (event.target as HTMLElement).closest("button")) {
@@ -793,7 +800,7 @@ function Pane({
           </IconButton>
         </div>
       </header>
-      <div className="pane-body">
+      <div className="pane-body" ref={bodyRef}>
         <NavContext.Provider value={nav}>
           <PageIntro page={leaf.view.page} />
           {/* A view that fails shows its error here; the rest of the window keeps working. */}

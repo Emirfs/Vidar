@@ -51,16 +51,53 @@ const EXPIRED_TITLE = msg(
   "The agent was restarted before this was answered, so it no longer waits for it. Send a message to go on.",
 );
 
+/** The longest line a tool's input gets on its row; the whole input is one click away. */
+const INPUT_LINE_CHARS = 140;
+
+/**
+ * A tool's input in one readable line: its main argument when it has one (a command, a path, a query),
+ * otherwise its fields as `key value` pairs, lists by their length, never raw JSON.
+ */
 export function toolInputLine(input: unknown): string {
-  if (input && typeof input === "object") {
-    for (const key of ["command", "file_path", "path", "pattern", "url", "query"]) {
-      if (key in input) {
-        const value = (input as Record<string, unknown>)[key];
-        if (typeof value === "string") return value;
-      }
-    }
+  if (!input || typeof input !== "object") return input === undefined ? "" : String(input);
+  const fields = input as Record<string, unknown>;
+  for (const key of ["command", "file_path", "path", "pattern", "url", "query", "title", "topic", "name"]) {
+    const value = fields[key];
+    if (typeof value === "string") return value.slice(0, INPUT_LINE_CHARS);
   }
-  return JSON.stringify(input) ?? "";
+  const parts = Object.entries(fields).flatMap(([key, value]): string[] => {
+    if (typeof value === "string") return [`${key} ${value.split("\n", 1)[0]?.slice(0, 48) ?? ""}`];
+    if (typeof value === "number" || typeof value === "boolean") return [`${key} ${value}`];
+    if (Array.isArray(value)) return [`${key} (${value.length})`];
+    return [];
+  });
+  return parts.join(" · ").slice(0, INPUT_LINE_CHARS);
+}
+
+/** A file the agent changed in a conversation, for the side column's Files tab. */
+export interface EditedFile {
+  path: string;
+  /** How many calls changed it. */
+  edits: number;
+  /** The last change's output (its diff or note), for peek. */
+  output: string;
+  /** Whether the last change went through. */
+  ok: boolean;
+}
+
+/** The files a conversation's edit tools changed, the last changed first. */
+export function editedFiles(index: EventIndex): EditedFile[] {
+  const files = new Map<string, EditedFile>();
+  for (const call of index.calls.values()) {
+    if (toolKind(call.name) !== "edit") continue;
+    const path = toolInputLine(call.input);
+    const result = index.results.get(call.callId);
+    if (!path || !result) continue;
+    const before = files.get(path);
+    files.delete(path);
+    files.set(path, { path, edits: (before?.edits ?? 0) + 1, output: result.output, ok: result.ok });
+  }
+  return [...files.values()].reverse();
 }
 
 /** What a tool does, by its name, for the row's icon: Claude Code's names and Vidar's own alike. */
@@ -1196,6 +1233,8 @@ export function showsCard(event: RunEvent, index: EventIndex, planShown = false)
   if (event.kind !== "tool_call") return true;
   if (event.name === "artifact") return false;
   const ok = index.results.get(event.callId)?.ok;
+  // Filing the chat under a topic shows in the sidebar; its row would only repeat it.
+  if (event.name === "chat_topic") return ok === false;
   if (event.name === "ask" || (planShown && event.name === "todo")) return ok === false;
   return true;
 }
@@ -1696,7 +1735,10 @@ export function TurnStatus({
   if (status === "idle") {
     return finished === undefined ? null : (
       <output className="turn-status" data-status="idle">
-        <StatusMark status="idle" />
+        {/* The moment a turn ends: a check that pops once (ADR 0043). */}
+        <span className="turn-done" aria-hidden="true">
+          ✓
+        </span>
         {finished > 0 ? t("Finished · took {elapsed}", { elapsed: duration(finished) }) : t("Finished")}
       </output>
     );
@@ -1740,9 +1782,11 @@ export function RunView({
   const planShown = plan?.kind === "todo" && plan.items.length > 0;
   const artifacts = useMemo(() => collectArtifacts((runEvents ?? []).map(({ event }) => event)), [runEvents]);
   const plainEvents = useMemo(() => (runEvents ?? []).map(({ event }) => event), [runEvents]);
+  const files = useMemo(() => editedFiles(indexEvents(plainEvents)), [plainEvents]);
   const side = useSideColumn({
     conversation: `run:${runId}`,
     artifacts,
+    files,
     plan: plan?.kind === "todo" ? plan.items : undefined,
     loaded: runEvents !== undefined,
     flowOpen,

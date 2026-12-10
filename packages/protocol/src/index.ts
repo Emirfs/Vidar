@@ -241,7 +241,7 @@ export * from "./test-hosts.ts";
 export * from "./tester.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 84;
+export const PROTOCOL_VERSION = 85;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -505,6 +505,11 @@ export const ChatStop = request("chat_stop", { chatId: z.string() });
 /** Asks for a chat's messages; answered with `chat_history`. */
 export const ChatOpen = request("chat_open", { chatId: z.string() });
 export const ChatRename = request("chat_rename", { chatId: z.string(), title: z.string().trim().min(1) });
+/** Puts a chat under a topic in its folder (a sidebar heading), or takes it out of any with `null`. */
+export const ChatTopic = request("chat_topic", {
+  chatId: z.string(),
+  topic: z.string().trim().min(1).max(40).nullable(),
+});
 export const ChatDelete = request("chat_delete", { chatId: z.string() });
 /** Sends the chat's answers to the paired Telegram and WhatsApp chats, or stops doing so, like `run_forward`. */
 export const ChatForward = request("chat_forward", { chatId: z.string(), forward: z.boolean() });
@@ -1068,6 +1073,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatStop,
   ChatOpen,
   ChatRename,
+  ChatTopic,
   ChatDelete,
   ChatForward,
   ChatKeepWarm,
