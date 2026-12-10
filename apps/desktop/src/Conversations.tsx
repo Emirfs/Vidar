@@ -1407,7 +1407,7 @@ function Conversation({
             {/* With the side column closed the plan sits right above the composer, folded to one line until
                 opened (ADR 0043); with another tab open it is the flow strip. */}
             {showPlan && !side.open && plan?.kind === "todo" && plan.items.length > 0 && (
-              <Plan items={plan.items} chatId={chat.id} />
+              <Plan items={plan.items} chatId={chat.id} compact />
             )}
             {showPlan && side.strip}
             <Composer

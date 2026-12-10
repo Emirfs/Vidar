@@ -477,17 +477,32 @@ export function PlanEditor({
  * with the step in progress, open the whole list. It takes room of its own, so it never covers the
  * conversation. With `chatId` the user can edit it (`PlanEditor`), or write one while there is none.
  */
+/** A step's words with its note, for the hover of a one-line step. */
+function stepTitle(item: TodoItem): string {
+  const note =
+    item.status === "done"
+      ? item.proof
+      : item.status === "pending" || item.status === "in_progress"
+        ? item.check
+        : item.reason;
+  return note ? `${item.text}\n${note}` : item.text;
+}
+
 export function Plan({
   items,
   chatId,
   defaultOpen = false,
+  compact = false,
 }: {
   items: readonly TodoItem[];
   chatId?: string;
   defaultOpen?: boolean;
+  /** Above the composer: one line a step, the finished steps folded into one row, details on hover. */
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [editing, setEditing] = useState(false);
+  const [doneShown, setDoneShown] = useState(false);
   const done = items.filter((item) => item.status === "done").length;
   // A dropped step is closed: the agent said why it left it, so it no longer counts as work ahead.
   const dropped = items.filter((item) => item.status === "dropped").length;
@@ -542,19 +557,42 @@ export function Plan({
       {editing && chatId ? (
         <PlanEditor chatId={chatId} items={items} onDone={() => setEditing(false)} />
       ) : (
-        <ol className="plan-list">
-          {items.map((item, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a plan step is identified by its position.
-            <li key={index} className="plan-item" data-status={item.status}>
-              <span className="plan-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
-                {PLAN_MARK[item.status]}
-              </span>
-              <span className="plan-step">
-                <span className="plan-text">{item.text}</span>
-                <PlanMeta item={item} />
-              </span>
+        <ol className="plan-list" data-compact={compact || undefined}>
+          {compact && done > 1 && (
+            <li className="plan-item plan-done-fold" data-status="done">
+              <button
+                type="button"
+                className="link-button"
+                aria-expanded={doneShown}
+                onClick={() => setDoneShown((shown) => !shown)}
+              >
+                <span className="plan-mark" aria-hidden="true">
+                  {PLAN_MARK.done}
+                </span>{" "}
+                {plural(done, "{count} done", "{count} done")}
+              </button>
             </li>
-          ))}
+          )}
+          {items.map((item, index) => {
+            if (compact && done > 1 && item.status === "done" && !doneShown) return null;
+            return (
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: a plan step is identified by its position.
+                key={index}
+                className="plan-item"
+                data-status={item.status}
+                title={compact ? stepTitle(item) : undefined}
+              >
+                <span className="plan-mark" role="img" aria-label={t(PLAN_LABEL[item.status])}>
+                  {PLAN_MARK[item.status]}
+                </span>
+                <span className="plan-step">
+                  <span className="plan-text">{item.text}</span>
+                  {(!compact || item === current) && <PlanMeta item={item} />}
+                </span>
+              </li>
+            );
+          })}
         </ol>
       )}
     </details>
@@ -1867,7 +1905,7 @@ export function RunView({
                 </TurnStatus>
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
                 {/* The plan right above the composer while the side column is closed (ADR 0043). */}
-                {!side.open && planShown && <Plan items={plan.items} />}
+                {!side.open && planShown && <Plan items={plan.items} compact />}
                 {side.strip}
                 <Composer
                   key={run.id}

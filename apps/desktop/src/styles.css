@@ -20551,3 +20551,81 @@ body,
   width: 12px;
   height: 12px;
 }
+
+/* The plan above the composer stays small (RunView.tsx `Plan compact`): a thin head, one line a step, the
+   finished steps folded into one row, a step's proof or check on hover. The whole plan with its notes is
+   the Flow tab of the side column. */
+.flow-main .plan summary {
+  gap: 8px;
+  padding: 5px 12px;
+  font-size: var(--fs-small);
+}
+
+.flow-main .plan .plan-progress {
+  width: 48px;
+  height: 3px;
+}
+
+.flow-main .plan[open] > .plan-list[data-compact] {
+  gap: 0;
+  max-height: min(150px, 22vh);
+  padding: 0 12px 6px;
+  font-size: var(--fs-small);
+}
+
+.plan-list[data-compact] .plan-item {
+  align-items: baseline;
+  min-height: 22px;
+  line-height: 22px;
+}
+
+.plan-list[data-compact] .plan-step {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.plan-list[data-compact] .plan-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-list[data-compact] .plan-meta {
+  flex: 1 1 0;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.plan-list[data-compact] .plan-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plan-done-fold .link-button {
+  padding: 0;
+  color: var(--muted);
+  font: inherit;
+}
+
+.plan-done-fold .link-button:hover {
+  color: var(--text);
+}
+
+/* The plan and the flow strip line up with the composer under them. */
+.flow-main .plan,
+.flow-main .flow-strip {
+  width: calc(100% - 48px);
+  max-width: calc(var(--thread-width) - 48px);
+}
+
+@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
+  .flow-main .plan,
+  .flow-main .flow-strip {
+    width: calc(100% - 16px);
+  }
+}
