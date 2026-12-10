@@ -10,3 +10,4 @@
 - Every channel (Telegram, WhatsApp, voice) is optional. The service must start and the desktop app must work with none of them configured.
 - Every finished component gets a short note in `docs/learn/` that explains how it works using this repo's code: plain language, one question per note.
 - Use the terms in `GLOSSARY.md`. When a new concept is settled, add it there.
+- Pull request titles are Conventional Commits (`feat:`, `fix(scope):`, `docs:` …): a squash merge makes the title the commit, and release-please picks the next version from it (ADR 0044). A pull request that changes `PROTOCOL_VERSION` is marked `!` (`feat!: …`).

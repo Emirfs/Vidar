@@ -859,3 +859,15 @@ _Avoid_: spinner, pulse, loader
 **Page intro**:
 The short description at the top of a place saying what it is for, folded away with "Got it" and brought back with the ⓘ button in the pane header.
 _Avoid_: help, tooltip (the one-line hint on a sidebar item), onboarding
+
+**Release**:
+A tagged version of Vidar on GitHub (`v0.2.0`) with the Windows installer, its updater signature and `latest.json` (ADR 0044). Made by merging the release pull request.
+_Avoid_: build, deploy, version (the number a release carries)
+
+**Release pull request**:
+The one pull request release-please keeps open, "chore: release X.Y.Z", collecting the titles merged since the last release with the next version and changelog; merging it makes the release.
+_Avoid_: release branch, version bump PR
+
+**Update** (of Vidar):
+Moving the installed app and the service to a newer release: the app downloads it in the background, and Restart now moves the service, then installs the app.
+_Avoid_: upgrade, auto-update (it never installs without the owner's word)
