@@ -12666,8 +12666,8 @@ select option {
   flex-direction: column;
   min-width: 260px;
   min-height: 0;
-  border-left: 1px solid var(--border);
-  background: var(--paper);
+  border-left: 1px solid var(--line);
+  background: var(--side);
 }
 
 .follow-head {
@@ -12675,29 +12675,38 @@ select option {
   flex: none;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  min-height: 44px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
 }
 
 .follow-head > svg {
   flex: none;
-  color: var(--muted);
+  color: var(--meta);
 }
 
 .follow-heading {
   display: grid;
   flex: 1;
   min-width: 0;
+  color: var(--meta);
   font-size: var(--fs-small);
 }
 
 .follow-heading strong {
+  color: var(--text);
   font-size: var(--fs-body);
+  font-weight: 500;
+}
+
+.follow-head .link-button {
+  margin: 0;
 }
 
 .follow-list,
 .follow-group,
-.follow-steps {
+.follow-steps,
+.follow-thread {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -12707,41 +12716,42 @@ select option {
   display: grid;
   flex: 1;
   align-content: start;
-  gap: 8px;
-  padding: 10px;
+  gap: 10px;
+  padding: 12px;
   overflow: auto;
 }
 
+/* One agent: a sheet on the side column's tone, its edge inset like the page's. */
 .follow-card {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 8px 8px 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--paper);
+  padding: 10px 10px 12px 12px;
+  border-radius: 12px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 
 .follow-card[data-busy] {
-  border-color: color-mix(in srgb, var(--signal) 45%, var(--border));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 28%, transparent);
 }
 
-/* Related agents under one heading: indented, with a rule down the left like the canvas's team bracket. */
+/* Related agents under one heading: indented on a rail, like the canvas's team bracket. */
 .follow-group {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   margin-left: 6px;
   padding-left: 10px;
-  border-left: 2px solid var(--paper-rule);
+  border-left: 1px solid var(--line);
 }
 
 .follow-group > .follow-card {
-  background: var(--paper-raised);
+  background: var(--well);
 }
 
 .follow-card-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
   min-width: 0;
 }
@@ -12749,11 +12759,12 @@ select option {
 .follow-toggle {
   display: flex;
   flex: 1;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 8px;
   min-width: 0;
   padding: 2px 0;
   border: 0;
+  border-radius: 8px;
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -12761,12 +12772,18 @@ select option {
   cursor: pointer;
 }
 
+.follow-toggle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--live) 60%, transparent);
+  outline-offset: 2px;
+}
+
 .follow-chevron {
   display: inline-flex;
   flex: none;
-  color: var(--muted);
+  margin-top: 3px;
+  color: var(--meta);
   transform: rotate(-90deg);
-  transition: transform 120ms ease;
+  transition: transform var(--fast) var(--ease);
 }
 
 .follow-chevron[data-open="true"] {
@@ -12776,74 +12793,387 @@ select option {
 .follow-icon {
   display: inline-flex;
   flex: none;
+  margin-top: 2px;
   color: var(--muted);
+}
+
+.follow-name {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
 }
 
 .follow-title {
   overflow: hidden;
-  font-weight: 600;
+  font-size: var(--fs-body);
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.follow-status {
-  display: inline-flex;
-  flex: none;
+.follow-meta {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  color: var(--muted);
+  gap: 0 8px;
+  color: var(--meta);
   font-size: var(--fs-small);
 }
 
-.follow-card[data-status="listening"] .agent-card-dot {
-  background: #22c55e;
+.follow-meta > span + span::before {
+  margin-right: 8px;
+  content: "·";
 }
 
-.follow-card[data-busy] .agent-card-dot {
-  background: var(--signal);
-  animation: agent-breathe 1.2s ease-in-out infinite;
+.follow-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.follow-card[data-status="waiting"] .agent-card-dot {
-  background: #f59e0b;
+.follow-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 30%, transparent);
 }
 
-.follow-card[data-status="failed"] .agent-card-dot {
-  background: #ef4444;
+.follow-card[data-status="listening"] .follow-dot,
+.follow-card[data-status="done"] .follow-dot {
+  background: var(--done);
+}
+
+.follow-card[data-status="waiting"] .follow-status,
+.follow-card[data-status="queued"] .follow-status {
+  color: var(--attention);
+}
+
+.follow-card[data-status="failed"] .follow-status,
+.follow-card[data-status="stuck"] .follow-status {
+  color: var(--error);
+}
+
+.follow-card[data-status="failed"] .follow-dot,
+.follow-card[data-status="stuck"] .follow-dot {
+  background: var(--error);
+}
+
+.follow-card[data-busy] .follow-status {
+  color: var(--text-2, var(--muted));
 }
 
 .follow-when {
   flex: none;
+  margin-top: 2px;
   margin-left: auto;
+  color: var(--meta);
   font-size: var(--fs-small);
+  white-space: nowrap;
 }
 
 .follow-now {
   display: -webkit-box;
-  margin: 0 0 0 22px;
+  margin: 0 0 0 44px;
   overflow: hidden;
   color: var(--muted);
   font-size: var(--fs-small);
+  line-height: 1.5;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
-.follow-now[data-live] {
-  font-style: italic;
+.follow-progress {
+  margin-left: 44px;
 }
 
 .follow-body {
   display: grid;
-  gap: 8px;
+  gap: 10px;
+  min-width: 0;
+  max-width: 760px;
   margin-left: 22px;
 }
 
+/* The messages between the conversation and the agent, as a small thread. */
+.follow-thread {
+  display: grid;
+  gap: 12px;
+}
+
+.follow-msg {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.follow-bubble {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--well);
+}
+
+/* This conversation's own words sit to the right on the hover tone, like the owner's in the thread. */
+.follow-msg[data-from="us"] .follow-bubble {
+  margin-left: 18px;
+  background: var(--hover);
+}
+
+.follow-msg[data-from="them"] .follow-bubble {
+  margin-right: 18px;
+}
+
+.follow-msg-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.follow-msg-who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.follow-msg-from {
+  color: var(--text-2, var(--muted));
+  font-weight: 500;
+}
+
+.follow-msg-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.follow-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: 1.6;
+}
+
+.follow-msg-text {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.follow-msg-text[data-folded] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.follow-more.link-button {
+  justify-self: start;
+  margin: 0;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.follow-await {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 0 18px;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.follow-await[data-live] {
+  color: var(--muted);
+}
+
+.follow-await[data-attention] {
+  color: var(--attention);
+}
+
+.follow-await[data-attention] .follow-dot,
+.follow-card[data-status="waiting"] .follow-dot,
+.follow-card[data-status="queued"] .follow-dot {
+  background: var(--attention);
+}
+
+/* The steps the agent took on a message, folded under it. */
+.follow-steps {
+  display: grid;
+  gap: 6px;
+}
+
+.follow-work {
+  min-width: 0;
+  margin-right: 18px;
+}
+
+.follow-work-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 2px 6px 2px 2px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  list-style: none;
+  cursor: pointer;
+}
+
+.follow-work-summary::-webkit-details-marker {
+  display: none;
+}
+
+.follow-work-summary:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.follow-work-chevron {
+  display: inline-flex;
+  color: var(--meta);
+  transform: rotate(-90deg);
+  transition: transform var(--fast) var(--ease);
+}
+
+.follow-work[open] .follow-work-chevron {
+  transform: none;
+}
+
+.follow-work-count {
+  color: var(--meta);
+}
+
+.follow-work-count::before {
+  margin-right: 6px;
+  content: "·";
+}
+
+.follow-work > .follow-steps {
+  margin: 6px 0 0 8px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+}
+
+.follow-step {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 6px;
+  row-gap: 1px;
+  font-size: var(--fs-small);
+}
+
+.follow-step-mark {
+  display: inline-flex;
+  grid-row: span 2;
+  justify-content: center;
+  color: var(--meta);
+  font-family: var(--font-mono);
+  line-height: 1.5;
+}
+
+.follow-step-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.follow-step-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2, var(--text));
+}
+
+.follow-step[data-ok="true"] .follow-step-mark {
+  color: var(--done);
+}
+
+.follow-step[data-running] .follow-step-mark {
+  color: var(--live);
+}
+
+.follow-step[data-ok="false"] .follow-step-mark,
+.follow-step[data-kind="error"] .follow-step-mark,
+.follow-step[data-ok="false"] .follow-step-label,
+.follow-step[data-kind="error"] .follow-step-label {
+  color: var(--error);
+}
+
+.follow-step-tool {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--meta);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow-step-text {
+  display: -webkit-box;
+  grid-column: 2;
+  overflow: hidden;
+  color: var(--meta);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.follow-step[data-kind="tool"] .follow-step-text,
+.follow-step[data-kind="approval"] .follow-step-text {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  -webkit-line-clamp: 2;
+}
+
+.follow-step[data-kind="thinking"] .follow-step-text {
+  font-style: italic;
+}
+
+.follow-step[data-kind="approval"]:not([data-ok]) .follow-step-mark,
+.follow-step[data-kind="approval"]:not([data-ok]) .follow-step-label {
+  color: var(--attention);
+}
+
+.follow-step-hidden {
+  padding-left: 22px;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+/* What the agent writes or thinks right now. */
 .follow-live {
   display: grid;
   gap: 4px;
+  margin-right: 18px;
   padding: 8px 10px;
-  border-radius: var(--radius-control);
-  background: var(--paper-raised);
+  border-radius: 10px;
+  background: var(--well);
+}
+
+.follow-live-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--fs-small);
 }
 
 .follow-live p {
@@ -12852,43 +13182,18 @@ select option {
   overflow: auto;
   color: var(--muted);
   font-size: var(--fs-small);
-  font-style: italic;
+  line-height: 1.5;
   white-space: pre-wrap;
 }
 
-.follow-steps {
+.follow-latest {
   display: grid;
-  gap: 4px;
+  gap: 6px;
 }
 
-.follow-step {
-  display: grid;
-  gap: 1px;
+.follow-section-label {
+  color: var(--meta);
   font-size: var(--fs-small);
-}
-
-.follow-step-label {
-  color: var(--muted);
-  font-weight: 600;
-}
-
-.follow-step[data-kind="tool"] .follow-step-label {
-  color: var(--signal);
-}
-
-.follow-step[data-ok="false"] .follow-step-label,
-.follow-step[data-kind="error"] .follow-step-label {
-  color: var(--negative);
-}
-
-.follow-step-text {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.follow-step[data-kind="tool"] .follow-step-text,
-.follow-step[data-kind="thinking"] .follow-step-text {
-  color: var(--muted);
 }
 
 .follow-quiet {
@@ -12898,7 +13203,7 @@ select option {
 
 .follow-working {
   margin-left: 4px;
-  color: var(--signal);
+  color: var(--live);
   font-size: var(--fs-small);
 }
 
@@ -12911,8 +13216,9 @@ select option {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .follow-card[data-busy] .agent-card-dot {
-    animation: none;
+  .follow-chevron,
+  .follow-work-chevron {
+    transition: none;
   }
 }
 
@@ -18776,7 +19082,6 @@ body,
 .agent-state[data-state="acting"] .agent-state-dot,
 .cad-steps-live::before,
 .cad-step[data-state="running"] .cad-step-mark,
-.follow-card[data-busy] .agent-card-dot,
 .preview-agent[data-busy="true"] .preview-agent-dot,
 .preview-dev[data-status="starting"] .preview-dev-dot,
 .preview-recording-dot,
@@ -18812,7 +19117,6 @@ body,
   .agent-state-dot,
   .cad-steps-live::before,
   .cad-step-mark,
-  .follow-card[data-busy] .agent-card-dot,
   .preview-agent-dot,
   .preview-dev-dot,
   .preview-recording-dot,
