@@ -12673,8 +12673,9 @@ select option {
 .follow-head {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   min-height: 44px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--line);
@@ -12687,7 +12688,7 @@ select option {
 
 .follow-heading {
   display: grid;
-  flex: 1;
+  flex: 1 1 120px;
   min-width: 0;
   color: var(--meta);
   font-size: var(--fs-small);
