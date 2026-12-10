@@ -20205,3 +20205,44 @@ body,
     animation: none;
   }
 }
+
+/* The list's search and its group-by picker on one line (Conversations.tsx): project, status or date. */
+.chat-search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-search-row .chat-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.group-by {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 6px 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--meta);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.group-by:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.group-by svg {
+  width: 12px;
+  height: 12px;
+}

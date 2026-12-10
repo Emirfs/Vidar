@@ -496,4 +496,10 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "No topic": "Konu yok",
   "New topic": "Yeni konu",
   "Last change": "Son değişiklik",
+  Date: "Tarih",
+  "Group by: {how}": "Grupla: {how}",
+  Today: "Bugün",
+  Yesterday: "Dün",
+  "Previous 7 days": "Son 7 gün",
+  Older: "Daha eski",
 };

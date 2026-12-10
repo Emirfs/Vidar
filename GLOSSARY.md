@@ -849,7 +849,7 @@ A quick look at something named in a conversation (today a file a tool read or e
 _Avoid_: preview (the UI preview pane), popup, modal
 
 **Chat topic**:
-What a chat is about, a heading in the sidebar inside its folder (`ChatSummary.topic`, `chat_topic`). The chat's agent names it once, early in the first turn, reusing a topic of that folder when one fits (`chat_topic` tool, `packages/harness/src/topic.ts`); the user moves a chat with "Move to topic…" or by dropping it on a heading. Folder and topic headings fold with a click, remembered on the device.
+What a chat is about, a heading in the sidebar inside its folder (`ChatSummary.topic`, `chat_topic`). The chat's agent names it once, early in the first turn, reusing a topic of that folder when one fits (`chat_topic` tool, `packages/harness/src/topic.ts`); the user moves a chat with "Move to topic…" or by dropping it on a heading. Folder and topic headings fold with a click, remembered on the device; a topic left open stays in sight when its folder folds. The list groups by project (the default), by status (working, waiting for you, new, idle) or by date, chosen beside the filter; the bots' and devices' own chats always sit in a Bots section at the end.
 _Avoid_: tag, label (a label belongs to a task), project (a project is a folder), device topic (Telegram)
 
 **Working wave**:
