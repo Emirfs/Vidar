@@ -5,7 +5,7 @@
  * scripts run in an opaque origin and never in Vidar's own document.
  */
 import type { ArtifactSummary, ArtifactType, RunEvent } from "@vidar/protocol";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AsciiScene } from "./AsciiIntro.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ArtifactIcon, CheckIcon, CloseIcon, CodeIcon, DocIcon, PickIcon } from "./icons.tsx";
@@ -56,30 +56,6 @@ export function showArtifact(conversation: string, next: Shown | undefined): voi
 
 export function useShownArtifact(conversation: string): Shown | undefined {
   return useSyncExternalStore(subscribe, () => snapshot).get(conversation);
-}
-
-/**
- * Opens the panel on an artifact the agent makes while the conversation is on screen, as Claude does.
- * Artifacts already there when it loaded stay closed until clicked.
- */
-export function useArtifactAutoOpen(
-  conversation: string,
-  artifacts: Map<string, ArtifactEvent[]>,
-  loaded: boolean,
-): void {
-  const total = [...artifacts.values()].reduce((sum, versions) => sum + versions.length, 0);
-  const seen = useRef<number | undefined>(undefined);
-  const latest = useRef<string | undefined>(undefined);
-  for (const [id, versions] of artifacts) if (versions.length > 0) latest.current = id;
-  useEffect(() => {
-    if (!loaded) return;
-    if (seen.current === undefined) {
-      seen.current = total;
-      return;
-    }
-    if (total > seen.current && latest.current) showArtifact(conversation, { artifactId: latest.current });
-    seen.current = total;
-  }, [conversation, loaded, total]);
 }
 
 // --- Helpers -----------------------------------------------------------------------------------------

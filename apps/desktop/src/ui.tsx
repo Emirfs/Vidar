@@ -58,6 +58,22 @@ export function StatusMark({ status }: { status: RunStatus }) {
   return <span className="status-mark" data-status={status} aria-hidden="true" />;
 }
 
+/** The characters of the working wave (ADR 0043): each rises and brightens in turn. */
+const WAVE = [".", ":", "-", "=", "+", "*"];
+
+/** The one sign that an agent works now, beside a short label ("Working… 31 s"). */
+export function WorkingWave() {
+  return (
+    <span className="working-wave" aria-hidden="true">
+      {WAVE.map((char, i) => (
+        <span key={char} style={{ animationDelay: `${i * 0.12}s` }}>
+          {char}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function StatusPill({ status }: { status: RunStatus }) {
   return (
     <span className="pill status-pill" data-status={status}>

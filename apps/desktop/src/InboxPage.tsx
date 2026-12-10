@@ -372,7 +372,7 @@ export function InboxPage() {
       ) : (
         <>
           <InboxGroup
-            title={t("Needs you")}
+            title={t("Waiting for you")}
             count={needsYou.length}
             empty={t("Nothing needs your answer now.")}
           >

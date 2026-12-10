@@ -613,6 +613,30 @@ F10 and the agent workspace are merged into `main`. Protocol v34.
 9. Git client like Fork: branches, remotes, tags, stashes, commit graph, diffs, and fetch, pull, push,
    merge, rebase, cherry-pick, revert, reset, stash and tag actions.
 
+## Built: Design line (added at the user's request, ADR 0043)
+
+The look agreed on 2026-12-09, built in small steps. Each step is checked in the installed app with a picture
+before it is done; the values are in `docs/design-line.md`. Built and checked in a test Vidar on 2026-12-09;
+where the build differs, ADR 0043 "As built" says how. It closes once the user has seen it in the installed app.
+
+1. ✓ Tokens: the neutral tones, type sizes, radii and motion tokens in `styles.css`; glass, the colour field,
+   `daylight.ts` and `glassLight.ts` removed.
+2. ✓ Shell: the tab shelf (the selected tab joins the page), the status pill, the sidebar's conversations
+   grouped by folder.
+3. ✓ Conversation: the compact pane header, the owner's bubble, folded tool calls, change chips, the ask card.
+4. ✓ One sign of work: the working wave and the header sweep replace every pulse, breath and ring; `*` for a
+   working row or tab.
+5. ✓ The side column: Flow first, artifacts, devices and files as tabs with a dot, the wider artifact tab,
+   the flow strip above the composer, and focus.
+6. ✓ Peek for files, pull requests and tasks named in a conversation.
+7. ✓ The start screen: the character mark, the greeting, the composer and "Where you left off"; the
+   composer's live weather removed.
+8. ✓ Inbox: "Waiting for you" and updates as compact rows, the selected item in the side column.
+9. ✓ Devices in columns by state with live cards; a card opens the full detail beside the other devices.
+10. ✓ Git in Fork's layout (with F10b item 9).
+11. ✓ Learn notes: "How does the side column decide what to show?" and "How does Vidar show that an agent
+    works?".
+
 ## Planned: F11 Other agents and tools
 
 1. ACP client engine: any agent that speaks the Agent Client Protocol becomes an engine; opencode first.

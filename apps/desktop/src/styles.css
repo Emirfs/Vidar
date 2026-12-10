@@ -197,35 +197,39 @@
   --pill-neutral-ink: #d6d3cb;
 }
 
-/* Bone, the default (docs/brand): Vidar's black and bone, warm neutrals, one cool ink for live data. */
+/* Bone, the default (docs/brand, ADR 0043): neutral greys, not warm ones; one cool ink for live data,
+ * amber for what waits on you. The dark values are the design line's (docs/design-line.md). */
 :root[data-palette="bone"]:not([data-theme="dark"]) {
-  --paper-ground: #f2efe8;
-  --paper: #faf9f5;
-  --paper-raised: #ebe7de;
-  --paper-active: #e0dbd0;
-  --border: #e3dfd5;
-  --paper-rule: #eeebe4;
-  --control: #cdc7ba;
-  --text: #0a0a09;
-  --muted: #5f5b53;
-  --palette-signal: #2f5d8a;
-  --paper-pill-neutral-bg: #ebe7de;
-  --pill-neutral-ink: #3a3732;
+  --paper-ground: #f3f3f5;
+  --paper: #ffffff;
+  --paper-raised: #f0f0f3;
+  --paper-active: #e7e7eb;
+  --border: #e4e4e8;
+  --paper-rule: #ededf0;
+  --control: #d2d2d8;
+  --text: #17171a;
+  --muted: #55555e;
+  --palette-signal: #2f6fb0;
+  --warning: #9a5a00;
+  --paper-pill-neutral-bg: #efeff2;
+  --pill-neutral-ink: #3b3b42;
 }
 :root[data-palette="bone"][data-theme="dark"] {
-  --paper-ground: #050505;
-  --paper: #0f0f0e;
-  --paper-raised: #191917;
-  --paper-active: #23221f;
-  --border: #1f1e1c;
-  --paper-rule: #151513;
-  --control: #3a3834;
-  --text: #f2efe8;
-  --muted: #a29d93;
-  --palette-signal: #a9c1d9;
-  --on-primary: #050505;
-  --paper-pill-neutral-bg: #1f1e1c;
-  --pill-neutral-ink: #d9d4ca;
+  --paper-ground: #111113;
+  --paper: #18181b;
+  --paper-raised: #1d1d21;
+  --paper-active: #26262b;
+  --border: #222226;
+  --paper-rule: #1f1f23;
+  --control: #2a2a2f;
+  --text: #ededf0;
+  --muted: #b2b2bb;
+  --palette-signal: #9cc3e6;
+  --on-primary: #111113;
+  --negative: #f0a0a0;
+  --warning: #f0b35a;
+  --paper-pill-neutral-bg: #26262b;
+  --pill-neutral-ink: #d0d0d6;
 }
 
 /* Appearance (packages/protocol/src/preferences.ts): fixed choices mapped to tokens, never user CSS. */
@@ -9289,8 +9293,6 @@ body,
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     0 2px 8px rgb(0 0 0 / 0.12);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 
 /* Panes: frosted sheets. The focused one is clearer and closer; the others recede into the field. */
@@ -9302,8 +9304,6 @@ body,
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     var(--glass-shadow);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 
 .pane[data-focused],
@@ -9427,8 +9427,6 @@ body,
   box-shadow:
     inset 0 1px 0 var(--glass-edge),
     0 18px 48px rgb(0 0 0 / 0.28);
-  -webkit-backdrop-filter: var(--float-blur);
-  backdrop-filter: var(--float-blur);
 }
 
 /* Pages: their cards are inset glass inside the pane's sheet. */
@@ -9475,8 +9473,6 @@ body,
   .picker,
   .tab[aria-selected="true"] {
     background: var(--surface);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }
 
@@ -9575,8 +9571,6 @@ body,
 .topbar,
 :root[data-theme="dark"] .popover {
   background: var(--float);
-  -webkit-backdrop-filter: var(--float-blur);
-  backdrop-filter: var(--float-blur);
 }
 
 /* A native dropdown's list is drawn by the system: give it paper so its options never sit on glass. */
@@ -9616,8 +9610,6 @@ select option {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 20%, transparent);
   pointer-events: none;
   transition: inset 120ms var(--ease);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
 }
 
 .pane-drop[data-edge="left"] {
@@ -9772,8 +9764,6 @@ select option {
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  -webkit-backdrop-filter: var(--float-blur);
-  backdrop-filter: var(--float-blur);
   transition:
     transform 140ms var(--ease),
     box-shadow 140ms var(--ease),
@@ -12273,7 +12263,6 @@ select option {
   background: color-mix(in srgb, var(--paper) 88%, transparent);
   box-shadow: var(--float-shadow);
   font-size: var(--fs-small);
-  backdrop-filter: blur(8px);
 }
 
 .cad-steps-head {
@@ -14337,26 +14326,8 @@ select option {
   pointer-events: none;
 }
 
-.ascii-field canvas,
-.composer-ascii canvas {
+.ascii-field canvas {
   display: block;
-}
-
-/* The composer's weather (ComposerAscii.tsx): under the box's content, clearer while it has focus. */
-.composer-ascii {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  border-radius: inherit;
-  color: var(--text);
-  opacity: 0.55;
-  pointer-events: none;
-  transition: opacity 200ms var(--ease);
-}
-
-.chat-composer:focus-within .composer-ascii {
-  opacity: 0.85;
 }
 
 /* The status bar: one quiet line, numbers in even widths, the connection a dot and a word. */
@@ -14391,31 +14362,6 @@ select option {
   font-size: calc(30px * var(--text-scale));
   font-weight: 500;
   letter-spacing: 0.04em;
-}
-
-/* Light on black glass (glassLight.ts): a pane's or the message box's edge catches a soft light where the
- * pointer is. A ring drawn by masking a radial light to the sheet's 1px border; it fades in and out. */
-:root[data-palette="bone"] .pane::after,
-:root[data-palette="bone"] .chat-composer::after {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  padding: 1px;
-  border-radius: inherit;
-  background: radial-gradient(
-    240px circle at var(--light-x, -999px) var(--light-y, -999px),
-    color-mix(in srgb, var(--text) 42%, transparent),
-    transparent 70%
-  );
-  content: "";
-  opacity: var(--light, 0);
-  pointer-events: none;
-  transition: opacity 400ms var(--ease);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
 }
 
 /* The wordmark as Vidar's state (LiveWordmark, App.tsx): sunk in fog while the service is out of reach, the V
@@ -14537,34 +14483,6 @@ select option {
   color: #a29d93;
   font-size: calc(12px * var(--text-scale));
   letter-spacing: 0.08em;
-}
-
-/* The field by the time of day (daylight.ts): the Bone glass is lit a little warmer in the morning and the
- * evening, and colder and dimmer at night; the day keeps the lights above. */
-:root[data-palette="bone"][data-theme="dark"][data-daypart="morning"] {
-  --glass-a: rgb(242 226 200 / 0.22);
-  --glass-c: rgb(200 175 140 / 0.16);
-}
-
-:root[data-palette="bone"][data-theme="dark"][data-daypart="evening"] {
-  --glass-a: rgb(230 200 170 / 0.16);
-  --glass-b: rgb(140 120 150 / 0.26);
-  --glass-c: rgb(190 150 110 / 0.16);
-}
-
-:root[data-palette="bone"][data-theme="dark"][data-daypart="night"] {
-  --glass-a: rgb(242 239 232 / 0.07);
-  --glass-b: rgb(90 125 170 / 0.26);
-  --glass-c: rgb(120 130 150 / 0.06);
-}
-
-:root[data-palette="bone"]:not([data-theme="dark"])[data-daypart="morning"] {
-  --glass-c: rgb(200 150 90 / 0.16);
-}
-
-:root[data-palette="bone"]:not([data-theme="dark"])[data-daypart="evening"] {
-  --glass-a: rgb(120 80 110 / 0.1);
-  --glass-c: rgb(190 120 70 / 0.16);
 }
 
 /* ==========================================================================================================
@@ -15121,8 +15039,6 @@ select option {
     z-index: 20;
     padding: 0;
     background: var(--float);
-    -webkit-backdrop-filter: var(--float-blur);
-    backdrop-filter: var(--float-blur);
   }
 
   .sidebar-panel {
@@ -18153,9 +18069,1297 @@ button.connection-row:hover {
   letter-spacing: -0.018em;
 }
 
-:root[data-palette="bone"]
-  :is(.title-row h1:not(.task-title), .page-hero h1, .agent-canvas-head h1, .notes-list-head h1) {
-  font-family: var(--font-brand);
+/* ==========================================================================================================
+ * The design line (ADR 0043, docs/design-line.md): opaque neutral sheets on a darker ground, no glass and no
+ * colour field, soft corners, tone instead of lines, and motion that only moves and fades. Layered last, so
+ * it restyles every page the sections above drew; their glass tokens are pointed at opaque tones here.
+ * ======================================================================================================== */
+/* `:root[data-theme]` outranks the glass section's per-theme tokens above, so every sheet stays opaque. */
+:root,
+:root[data-theme] {
+  --ground: var(--paper-ground);
+  --page: var(--paper);
+  --side: color-mix(in srgb, var(--paper) 50%, var(--paper-ground));
+  --rise: var(--paper-raised);
+  --hover: var(--paper-active);
+  --chip: color-mix(in srgb, var(--text) 9%, var(--paper));
+  --well: color-mix(in srgb, var(--text) 3%, var(--paper));
+  --line: var(--border);
+  --edge: color-mix(in srgb, var(--text) 8%, transparent);
+  --meta: color-mix(in srgb, var(--muted) 78%, var(--paper));
+  --live: var(--signal);
+  --attention: var(--warning);
+  --done: #2f8a4c;
+  --error: var(--negative);
+  --fast: 120ms;
+  --base: 180ms;
+  --panel: 260ms;
+
+  /* Materials: every sheet opaque. */
+  --surface: var(--page);
+  --float: var(--rise);
+  --float-blur: none;
+  --float-shadow: 0 0 0 1px var(--edge), 0 16px 40px rgb(16 16 20 / 0.16);
+  --composer-shadow: none;
+  --glass-base: var(--ground);
+  --glass: var(--page);
+  --glass-strong: var(--page);
+  --glass-soft: var(--well);
+  --glass-line: var(--line);
+  --glass-edge: var(--edge);
+  --glass-hover: var(--hover);
+  --glass-active: var(--hover);
+  --glass-a: transparent;
+  --glass-b: transparent;
+  --glass-c: transparent;
+  --glass-blur: none;
+  --glass-shadow: none;
+  --glass-shadow-front: none;
+  --sheet-front: var(--page);
+  --sheet-back: var(--page);
+  --sheet-sheen: none;
+  --sheet-head: transparent;
+  --sheet-edge: var(--edge);
+  --sheet-edge-top: transparent;
+  --sheet-shadow: none;
+  --sheet-shadow-front: none;
+  --pane-radius: 14px;
+}
+
+:root[data-theme="dark"] {
+  --done: #8fd19e;
+  --edge: rgb(255 255 255 / 0.055);
+  --float-shadow: 0 0 0 1px rgb(255 255 255 / 0.07), 0 20px 50px rgb(0 0 0 / 0.5);
+}
+
+:root[data-palette="bone"][data-theme="dark"] {
+  --side: #161618;
+  --chip: #2a2a2f;
+  --well: #1d1d21;
+  --meta: #8d8d96;
+  --float: #1c1c20;
+}
+
+/* The ground: one flat tone behind the sheets, never a field of lights. */
+body,
+.shell {
+  background: var(--ground);
+}
+
+/* Sheets: opaque, soft, an inset edge instead of a border; several panes stay equal, the focused one only a
+ * little clearer at its edge. */
+.pane,
+:root[data-theme="dark"] .pane,
+.pane[data-focused],
+:root[data-theme="dark"] .pane[data-focused],
+.split .pane:not([data-focused]),
+:root[data-theme="dark"] .split .pane:not([data-focused]) {
+  border: 0;
+  border-radius: var(--pane-radius);
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.split .pane[data-focused],
+:root[data-theme="dark"] .split .pane[data-focused] {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.split .pane:not([data-focused]) .pane-head,
+.split .pane:not([data-focused]) .pane-body {
+  opacity: 1;
+}
+
+.pane-head,
+.split .pane:not([data-focused]) .pane-head {
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+
+.divider {
+  width: 8px;
+}
+
+.divider[data-dir="column"] {
+  height: 8px;
+}
+
+/* What floats: one raised tone and a shadow, no blur. */
+.menu,
+.picker,
+.popover,
+.dialog,
+.palette,
+.file-drop-notice,
+.plan,
+.git-diff-nav,
+.git-graph-note,
+.topbar,
+:root[data-theme="dark"] .popover {
+  border: 0;
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+}
+
+.popover,
+.picker,
+.menu,
+:root[data-theme="dark"] .popover {
+  border-radius: 12px;
+}
+
+/* Tabs: quiet until chosen; the chosen one wears the page's tone. */
+.tab {
+  border-radius: 9px;
+}
+
+.tab:hover {
+  background: var(--hover);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.sidebar .nav-item[aria-current="page"] {
+  background: var(--hover);
+  box-shadow: none;
+}
+
+/* The message box: one tone above the page, an inset edge that firms up while you type. */
+.chat-composer,
+:root[data-theme="dark"] .chat-composer,
+:root[data-palette="bone"] .chat-composer,
+:root[data-palette="bone"][data-theme="dark"] .chat-composer {
+  border: 0;
+  border-radius: 14px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+:root[data-theme="dark"] .chat-composer,
+:root[data-palette="bone"][data-theme="dark"] .chat-composer {
+  background: color-mix(in srgb, #fff 3%, var(--page));
+}
+
+.chat-composer:focus-within,
+:root[data-theme="dark"] .chat-composer:focus-within,
+:root[data-palette="bone"] .chat-composer:focus-within,
+:root[data-palette="bone"][data-theme="dark"] .chat-composer:focus-within {
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent);
+}
+
+.send-button,
+.send-button:hover:not(:disabled),
+:root[data-palette="bone"] .send-button,
+:root[data-palette="bone"] .send-button:hover:not(:disabled) {
+  border-radius: 999px;
+  background: var(--text);
+  box-shadow: none;
+  color: var(--ground);
+  filter: none;
+}
+
+.send-button:hover:not(:disabled),
+:root[data-palette="bone"] .send-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 86%, var(--page));
+}
+
+.new-button > span.new-plus,
+:root[data-palette="bone"] .new-button > span.new-plus {
+  background: var(--text);
+  box-shadow: none;
+  color: var(--ground);
+}
+
+/* The owner's words: a soft bubble in the hover tone, no tint and no border. */
+.chat-msg-user .chat-bubble,
+:root[data-palette="bone"] .chat-msg-user .chat-bubble {
+  border: 0;
+  border-radius: 14px 14px 5px 14px;
+  background: var(--hover);
+  box-shadow: none;
+}
+
+.chat-thread .markdown pre,
+.chat-thread .code-block {
+  border: 0;
+  border-radius: 10px;
+  background: var(--ground);
+}
+
+.chat-thread .markdown :not(pre) > code {
+  border-radius: 5px;
+  background: var(--hover);
+}
+
+.pane .panel {
+  box-shadow: none;
+}
+
+/* The tab shelf: tabs sit on the ground; the chosen one wears the page's tone and joins the sheet below it,
+ * its feet curving into the sheet's top edge. */
+.tabs {
+  align-self: stretch;
+  align-items: center;
+  padding-left: 18px;
+}
+
+.tab {
+  height: 30px;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.tabbar:not([data-single]) .tab[aria-selected="true"] {
+  position: relative;
+  align-self: flex-end;
+  height: 36px;
+  border-radius: 10px 10px 0 0;
+  background: var(--page);
+  box-shadow: none;
+}
+
+.tabbar:not([data-single]) .tab[aria-selected="true"]::before,
+.tabbar:not([data-single]) .tab[aria-selected="true"]::after {
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  content: "";
+  pointer-events: none;
+}
+
+.tabbar:not([data-single]) .tab[aria-selected="true"]::before {
+  left: -10px;
+  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--page) 10px);
+}
+
+.tabbar:not([data-single]) .tab[aria-selected="true"]::after {
+  right: -10px;
+  background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--page) 10px);
+}
+
+.statusbar {
+  color: var(--meta);
+}
+
+/* The side column (SideColumn.tsx): one tabbed column beside the thread, Flow first, an artifact a tab after
+ * it. A step wider for an artifact; under the thread's width it sits above it, as the Flow panel did. */
+.side-column {
+  display: grid;
+  flex: 0 1 auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  max-height: 50%;
+  margin: 8px 8px 0;
+  border-radius: 12px;
+  background: var(--side);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  /* clip, not hidden: a focused button inside must never scroll the column sideways. */
+  overflow: clip;
+}
+
+@container flow (min-width: 900px) {
+  .side-column {
+    order: 1;
+    flex: 0 0 clamp(280px, 30%, 340px);
+    max-height: none;
+    margin: 0;
+    border-radius: 0 var(--pane-radius) var(--pane-radius) 0;
+    box-shadow: inset 1px 0 0 var(--line);
+    transition: flex-basis var(--panel) var(--ease);
+  }
+
+  .side-column[data-tab="artifact"] {
+    flex-basis: clamp(380px, 46%, 760px);
+  }
+
+  .flow-host[data-focus] .side-column {
+    flex: 1 1 auto;
+  }
+
+  .flow-host[data-focus] .flow-main {
+    flex: 0 0 clamp(320px, 32%, 400px);
+  }
+}
+
+.side-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.side-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 180px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-body);
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+  animation: side-enter 260ms var(--ease) both;
+}
+
+.side-tab:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-tab[aria-selected="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.side-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-tab-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--live);
+  animation: side-pop 320ms var(--ease) both;
+}
+
+.side-tabs-end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.side-action {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.side-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Inside the column the Flow and artifact panels lose their own sheet: the column is the sheet. */
+.side-body > .flow-panel,
+.side-body > .flow-panel.artifact-panel {
+  flex: 1;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* The column has one close button; the panels' own ones would repeat it. */
+.side-body .flow-head > .icon-button,
+.side-body .artifact-head > .icon-button:last-child {
+  display: none;
+}
+
+.side-body .flow-body {
+  min-width: 0;
+  overflow-x: clip;
+}
+
+/* The flow strip: the plan in one line above the composer while another tab of the column is open. */
+.flow-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: calc(100% - 32px);
+  max-width: var(--thread-width);
+  margin: 0 auto 8px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: side-enter 260ms var(--ease) both;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.flow-strip:hover {
+  background: var(--hover);
+}
+
+.flow-strip-label {
+  color: var(--meta);
+}
+
+.flow-strip-steps {
+  display: flex;
+  gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.flow-strip-step {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  color: var(--meta);
+}
+
+.flow-strip-step[data-status="current"] {
+  color: var(--text);
   font-weight: 500;
-  letter-spacing: 0.04em;
+}
+
+.flow-strip-step[data-status="done"] .flow-strip-mark {
+  color: var(--done);
+}
+
+.flow-strip-step[data-status="current"] .flow-strip-mark {
+  color: var(--live);
+}
+
+.flow-strip-meter {
+  flex: none;
+  width: 48px;
+  height: 3px;
+  margin-left: auto;
+  border-radius: 2px;
+  background: var(--chip);
+  overflow: hidden;
+}
+
+.flow-strip-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--live);
+  transform-origin: left;
+  transition: transform 600ms var(--ease);
+}
+
+.flow-strip-count {
+  flex: none;
+  color: var(--meta);
+}
+
+@keyframes side-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes side-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-tab,
+  .side-tab-dot,
+  .flow-strip {
+    animation: none;
+  }
+  .side-column,
+  .flow-strip-meter > span {
+    transition: none;
+  }
+}
+
+/* Tool calls in a row, folded into one line (Conversations.tsx `StepFold`): a quiet raised row, the calls
+ * under it when opened. */
+.step-fold {
+  list-style: none;
+}
+
+.step-fold > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+  list-style: none;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.step-fold > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.step-fold > details > summary:hover {
+  background: var(--hover);
+}
+
+.step-fold-mark {
+  flex: none;
+  width: 12px;
+  color: var(--done);
+  font-family: var(--font-mono);
+  text-align: center;
+}
+
+.step-fold[data-state="running"] .step-fold-mark {
+  color: var(--live);
+}
+
+.step-fold[data-state="failed"] .step-fold-mark {
+  color: var(--error);
+}
+
+.step-fold-count {
+  flex: none;
+  color: var(--text);
+}
+
+.step-fold-names {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--meta);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step-fold-chevron {
+  display: inline-grid;
+  flex: none;
+  margin-left: auto;
+  color: var(--meta);
+  transition: transform var(--base) var(--ease);
+}
+
+.step-fold > details[open] > summary .step-fold-chevron {
+  transform: rotate(180deg);
+}
+
+.step-fold-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 6px 0 0 12px;
+  padding: 2px 0 2px 14px;
+  border-left: 1px solid var(--line);
+  list-style: none;
+  animation: side-enter 260ms var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-fold-list {
+    animation: none;
+  }
+}
+
+/* ==========================================================================================================
+ * One sign of work (ADR 0043). The working wave: the ramp `. : - = + *`, each character rising and
+ * brightening in turn; a working row or tab shows one `*` doing the same. Every other pulse, breath and ring
+ * that said "working" now moves the same way, at the same pace, with opacity and transform only.
+ * ======================================================================================================== */
+@keyframes vidar-wave {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes vidar-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.working-wave {
+  display: inline-flex;
+  flex: none;
+  gap: 0.18em;
+  color: var(--live);
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  line-height: 1;
+}
+
+.working-wave > span {
+  display: inline-block;
+  animation: vidar-wave 1.2s ease-in-out infinite both;
+}
+
+/* A working row or tab: one star in the live colour, every palette alike. */
+.status-mark[data-status="starting"],
+.status-mark[data-status="working"],
+:root[data-palette="bone"] .status-mark[data-status="starting"],
+:root[data-palette="bone"] .status-mark[data-status="working"] {
+  display: inline-grid;
+  place-items: center;
+  overflow: visible;
+  width: 1ch;
+  height: 1em;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--live);
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--text-scale));
+  font-weight: 600;
+  line-height: 1;
+  animation: none;
+}
+
+.status-mark[data-status="starting"]::before,
+.status-mark[data-status="working"]::before,
+:root[data-palette="bone"] .status-mark[data-status="starting"]::before,
+:root[data-palette="bone"] .status-mark[data-status="working"]::before {
+  display: block;
+  content: "*";
+  white-space: normal;
+  transform: none;
+  animation: vidar-wave 1.2s ease-in-out infinite both;
+}
+
+.status-mark[data-status="waiting"] {
+  background: var(--attention);
+  box-shadow: none;
+}
+
+.chat-draft > :last-child::after,
+.agent-card[data-busy] .agent-card-dot,
+.agent-state[data-state="thinking"] .agent-state-dot,
+.agent-state[data-state="acting"] .agent-state-dot,
+.cad-steps-live::before,
+.cad-step[data-state="running"] .cad-step-mark,
+.follow-card[data-busy] .agent-card-dot,
+.preview-agent[data-busy="true"] .preview-agent-dot,
+.preview-dev[data-status="starting"] .preview-dev-dot,
+.preview-recording-dot,
+.live-dot::after,
+.dev-avatar[data-busy]::after,
+.dp-plan-cells > span[data-status="in_progress"],
+.jira-sync:disabled > :first-child {
+  animation: vidar-wave 1.2s ease-in-out infinite both;
+}
+
+/* The wordmark no longer breathes, and a thinking card has no ring: the wave beside it says enough. */
+:root .product-name[data-working] .wordmark-mark {
+  animation: none;
+}
+
+.agent-card[data-busy]::after,
+.agent-card[data-thinking]::after {
+  animation: none;
+  opacity: 0;
+}
+
+/* One beat per message from a board: a ring that fades once, its shadow never animated. */
+.dev-avatar-beat {
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--id, var(--live)) 55%, transparent);
+  animation: vidar-fade 0.7s ease-out 1 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-wave > span,
+  .status-mark::before,
+  .chat-draft > :last-child::after,
+  .agent-card[data-busy] .agent-card-dot,
+  .agent-state-dot,
+  .cad-steps-live::before,
+  .cad-step-mark,
+  .follow-card[data-busy] .agent-card-dot,
+  .preview-agent-dot,
+  .preview-dev-dot,
+  .preview-recording-dot,
+  .live-dot::after,
+  .dev-avatar[data-busy]::after,
+  .dev-avatar-beat,
+  .dp-plan-cells > span,
+  .jira-sync:disabled > :first-child {
+    animation: none;
+  }
+}
+
+/* Peek (Peek.tsx): a sheet over the page from the right, a faint dim behind it; nothing under it moves. */
+.peek-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+}
+
+.peek-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgb(0 0 0 / 0.28);
+  cursor: default;
+  animation: vidar-dim 200ms var(--ease) both;
+}
+
+.peek {
+  position: absolute;
+  top: 56px;
+  right: 22px;
+  bottom: 22px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(560px, calc(100vw - 44px));
+  border-radius: 14px;
+  background: var(--float);
+  box-shadow: var(--float-shadow);
+  overflow: clip;
+  animation: vidar-peek 240ms var(--ease) both;
+}
+
+.peek-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 46px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.peek-title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peek-kind {
+  flex: none;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.peek-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.peek-body {
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+}
+
+.peek-pre {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: calc(12.5px * var(--text-scale));
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A file row's Peek: quiet until its row is under the pointer. */
+.tool-peek {
+  flex: none;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+
+.tool > summary:hover .tool-peek,
+.tool-peek:focus-visible {
+  opacity: 1;
+}
+
+@keyframes vidar-peek {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+@keyframes vidar-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peek,
+  .peek-backdrop {
+    animation: none;
+  }
+}
+
+/* Inside a fold the rows stack a little apart, never over each other: the log's pull-up above (0,7,0) is for
+ * rows in the thread itself, so this repeats a class to outrank it. */
+.chat-thread
+  .step-fold
+  .step-fold-list
+  > .chat-event.chat-event.chat-event
+  + .chat-event.chat-event.chat-event {
+  margin-top: 2px;
+}
+
+/* "Where you left off" under the start screen's composer: what waits for you first, a click opens it. */
+.left-off {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(640px, 100%);
+  margin: 28px auto 0;
+  animation: side-enter 260ms var(--ease) both;
+}
+
+.left-off-title {
+  margin: 0 0 4px 12px;
+  color: var(--meta);
+  font-size: var(--fs-small);
+  font-weight: 400;
+}
+
+.left-off-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.left-off-row:hover,
+.left-off-row[data-state="waiting"] {
+  background: var(--well);
+}
+
+.left-off-row[data-state="waiting"]:hover {
+  background: var(--hover);
+}
+
+.left-off-mark {
+  flex: none;
+  width: 6px;
+}
+
+.left-off-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.left-off-when {
+  flex: none;
+  margin-left: auto;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.left-off-row[data-state="waiting"] .left-off-when {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--attention);
+  color: var(--ground);
+  font-weight: 500;
+}
+
+/* The start screen's field: a faint horizon, quieter than before. */
+.chat-start .ascii-field {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .left-off {
+    animation: none;
+  }
+}
+
+/* ==========================================================================================================
+ * The inbox (ADR 0043): "Waiting for you" first, then the updates, each item one compact row (a dot, the
+ * title and one line of detail, when and how it went on the right); its actions show under the pointer.
+ * ======================================================================================================== */
+.pane .panel.inbox-group {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.inbox-group > .panel-head {
+  margin: 0 0 4px;
+  padding: 0 10px;
+}
+
+.inbox-group .panel-title {
+  color: var(--meta);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.inbox-group + .inbox-group {
+  margin-top: 22px;
+}
+
+.inbox-group > .muted {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: var(--fs-small);
+}
+
+.inbox-list {
+  gap: 2px;
+}
+
+.inbox-row {
+  gap: 0 8px;
+  padding: 0 6px 0 0;
+  border: 0;
+  border-radius: 10px;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.inbox-row:hover {
+  background: var(--well);
+}
+
+.inbox-row[data-tone="waiting"],
+.inbox-row[data-tone="failed"],
+.inbox-row[data-tone="warning"] {
+  background: var(--well);
+}
+
+.inbox-row[data-tone="waiting"]:hover,
+.inbox-row[data-tone="failed"]:hover,
+.inbox-row[data-tone="warning"]:hover {
+  background: var(--hover);
+}
+
+.inbox-main {
+  align-items: center;
+  padding: 9px 10px;
+  border-radius: 10px;
+}
+
+.inbox-main:hover {
+  background: transparent;
+}
+
+.inbox-dot {
+  width: 6px;
+  height: 6px;
+  margin-top: 0;
+}
+
+.inbox-row[data-unread] .inbox-dot {
+  background: var(--live);
+}
+
+.inbox-row[data-unread] .inbox-title {
+  font-weight: 500;
+}
+
+.inbox-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-detail {
+  color: var(--meta);
+  font-size: var(--fs-small);
+  -webkit-line-clamp: 1;
+}
+
+.inbox-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--meta);
+}
+
+.inbox-side .muted {
+  color: var(--meta);
+}
+
+.inbox-tone {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.inbox-row[data-tone="waiting"] .inbox-tone,
+.inbox-row[data-tone="warning"] .inbox-tone {
+  background: var(--attention);
+  color: var(--ground);
+  font-weight: 500;
+}
+
+.inbox-row[data-tone="failed"] .inbox-tone {
+  background: color-mix(in srgb, var(--error) 18%, transparent);
+  color: var(--error);
+}
+
+.inbox-row .row-actions {
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+
+.inbox-row:hover .row-actions,
+.inbox-row:focus-within .row-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .inbox-row .row-actions {
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================================================
+ * Devices as a board (ADR 0043): columns by state (working, waiting for you, online, offline), each board a
+ * live card: its dot, name, what its agent does and the last few things it said. Watch opens the whole board
+ * beside the page. A card opened to its details takes the board's full width.
+ * ======================================================================================================== */
+.esp-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  align-items: start;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.esp-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 120px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--side);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+
+.esp-column:has(.esp-detail) {
+  grid-column: 1 / -1;
+}
+
+.esp-board .esp-column .esp-column-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 4px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.esp-column[data-column="working"] .esp-column-head::before {
+  content: "*";
+  color: var(--live);
+  font-family: var(--font-mono);
+  animation: vidar-wave 1.2s ease-in-out infinite both;
+}
+
+.esp-column[data-column="waiting"] .esp-column-head::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--attention);
+  content: "";
+}
+
+.esp-column-count {
+  margin-left: auto;
+  color: var(--meta);
+  font-weight: 400;
+}
+
+.esp-board .esp-list {
+  gap: 8px;
+}
+
+.esp-board .esp-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--raised, var(--rise));
+  box-shadow: inset 0 0 0 1px var(--edge);
+  animation: side-enter 260ms var(--ease) both;
+  transition: box-shadow var(--fast) var(--ease);
+}
+
+.esp-board .esp-row:hover {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.esp-board .esp-main {
+  gap: 10px;
+}
+
+.esp-board .esp-meta {
+  color: var(--meta);
+}
+
+.esp-board .esp-actions {
+  justify-content: flex-start;
+}
+
+.esp-board .esp-events {
+  gap: 2px;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.esp-board .esp-events li:first-child {
+  color: var(--text);
+}
+
+.esp-board .esp-events li > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.esp-board .esp-events .muted {
+  flex: none;
+  color: var(--meta);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .esp-board .esp-row,
+  .esp-column[data-column="working"] .esp-column-head::before {
+    animation: none;
+  }
+}
+
+/* ==========================================================================================================
+ * Git in Fork's layout (ADR 0043): a wider, quiet sidebar where each branch has the branch glyph, not a lane
+ * dot; the current one in full text, how far it is ahead or behind in the status colours, a gone upstream
+ * only noted. The graph and the selected commit below it keep their places.
+ * ======================================================================================================== */
+.git-client {
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+
+.git-client[data-refs="closed"],
+.git-client[data-narrow] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.git-sidebar {
+  background: var(--side);
+  border-right: 1px solid var(--line);
+}
+
+.git-branch-icon {
+  display: inline-grid;
+  flex: none;
+  color: var(--meta);
+}
+
+.git-branch-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.git-ref[aria-current="true"] .git-branch-icon {
+  color: var(--text);
+}
+
+.git-sidebar .git-ref-name {
+  color: var(--muted);
+}
+
+.git-sidebar .git-ref[aria-current="true"] .git-ref-name,
+.git-sidebar .git-ref-open:hover .git-ref-name {
+  color: var(--text);
+}
+
+.git-here {
+  background: var(--chip);
+  color: var(--muted);
+}
+
+.git-track[data-dir="ahead"] {
+  color: var(--done);
+}
+
+.git-track[data-dir="behind"] {
+  color: var(--live);
+}
+
+.git-track[data-gone] {
+  color: var(--meta);
+  font-style: italic;
 }

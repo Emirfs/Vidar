@@ -10,7 +10,6 @@ import type {
 import { isBusy } from "@vidar/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
-import { ArtifactPanel, useArtifactAutoOpen, useShownArtifact } from "./Artifacts.tsx";
 import { AsciiField, AsciiIntro } from "./AsciiIntro.tsx";
 import { clockTime } from "./botWork.ts";
 import { ChatDrawing } from "./CadPanel.tsx";
@@ -18,7 +17,7 @@ import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY, rememberedControls } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
 import { FolderPicker } from "./FolderInput.tsx";
-import { locale, msg, t } from "./i18n.tsx";
+import { locale, msg, plural, t } from "./i18n.tsx";
 import {
   ChatIcon,
   ChevronIcon,
@@ -51,8 +50,9 @@ import {
   TurnStatus,
   UserMessage,
 } from "./RunView.tsx";
+import { useSideColumn } from "./SideColumn.tsx";
 import { type Ack, type Request, useStore } from "./store.tsx";
-import { foldNews, type NewsRun, type NewsState } from "./threadNoise.ts";
+import { foldNews, type NewsRun, type NewsState, type ThreadItem } from "./threadNoise.ts";
 import {
   ENGINE_LABEL,
   FORWARD_LABEL,
@@ -71,17 +71,9 @@ import {
 import { type Speaker, useSpeaker } from "./voice.ts";
 import { type FlowEntry, FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
 
-const DAY_MS = 86_400_000;
-
-/** Groups chats by the day of their last message, the way chat apps list history. */
-function groupLabel(iso: string, now: Date): string {
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const at = Date.parse(iso);
-  if (at >= startOfToday) return t("Today");
-  if (at >= startOfToday - DAY_MS) return t("Yesterday");
-  if (at >= startOfToday - 7 * DAY_MS) return t("Previous 7 days");
-  if (at >= startOfToday - 30 * DAY_MS) return t("Previous 30 days");
-  return new Date(at).toLocaleDateString(locale(), { month: "long", year: "numeric" });
+/** A group's name in the list: the folder the conversations work in, the home folder as "Home". */
+function folderGroup(place: string): string {
+  return place === "~" ? t("Home") : place;
 }
 
 /** The ways to open a conversation, for its menu: each matches a click modifier or a drop zone. */
@@ -475,7 +467,8 @@ export function ConversationList({
   const liveTabs = new Set(sessions.filter((s) => isLive(s, now.getTime())).map(tabOf));
 
   // Runs waiting on an approval or an answer are pinned on top, with their count: what used to be the
-  // badge on Runs. The rest is grouped by day.
+  // badge on Runs. The rest is grouped by the folder it works in (ADR 0043), the folder that moved last
+  // first, so a project's conversations stay together.
   const waiting: Session[] = [];
   const groups = new Map<string, Session[]>();
   for (const session of found) {
@@ -484,7 +477,7 @@ export function ConversationList({
       waiting.push(session);
       continue;
     }
-    const label = groupLabel(session.item.updatedAt, now);
+    const label = folderGroup(placeOf(session));
     groups.set(label, [...(groups.get(label) ?? []), session]);
   }
   const sections: { label: string; items: Session[]; waiting?: true }[] = [
@@ -560,10 +553,11 @@ export function ConversationList({
             </h2>
             {items.map((session) => {
               const live = isLive(session, now.getTime());
-              // The home folder says nothing a row needs: then only the time.
+              // The group names the folder, so a row says only when it last moved; a waiting run, pinned
+              // above its folder's group, keeps its folder.
               const place = placeOf(session);
               const when = live ? t("Live") : rowTime(session.item.updatedAt, now);
-              const meta = place === "~" ? when : `${place} · ${when}`;
+              const meta = pinned && place !== "~" ? `${place} · ${when}` : when;
               return session.kind === "chat" ? (
                 <ChatListItem
                   key={session.item.id}
@@ -708,6 +702,84 @@ function MessageView({
   }
 }
 
+/** A thread item: a message, a folded run of board news, or a folded run of tool calls. */
+type FoldedItem =
+  | { kind: "message"; message: ChatMessage }
+  | { kind: "news"; run: NewsRun<ChatMessage> }
+  | { kind: "steps"; steps: readonly ChatMessage[] };
+
+const isStep = (message: ChatMessage | undefined): boolean =>
+  message?.role === "event" && message.event?.kind === "tool_call";
+
+/**
+ * Tool calls in a row fold into one line (ADR 0043): details stay folded until asked for. A lone call stays
+ * as it is.
+ */
+function foldSteps(items: readonly ThreadItem<ChatMessage>[]): FoldedItem[] {
+  const out: FoldedItem[] = [];
+  let steps: ChatMessage[] = [];
+  const close = () => {
+    if (steps.length >= 2) out.push({ kind: "steps", steps });
+    else for (const message of steps) out.push({ kind: "message", message });
+    steps = [];
+  };
+  for (const item of items) {
+    if (item.message && isStep(item.message)) {
+      steps.push(item.message);
+      continue;
+    }
+    close();
+    out.push(item.run ? { kind: "news", run: item.run } : { kind: "message", message: item.message });
+  }
+  close();
+  return out;
+}
+
+/**
+ * Tool calls in a row as one line: how many, which tools, and whether they went through; the calls open
+ * under it. It opens by itself while one failed, so a failure is never folded away.
+ */
+function StepFold({
+  steps,
+  host,
+  index,
+  speaker,
+  working,
+}: {
+  steps: readonly ChatMessage[];
+  host: CardHost;
+  index: EventIndex;
+  speaker: Speaker;
+  working: boolean;
+}) {
+  const calls = steps.flatMap((step) => (step.event?.kind === "tool_call" ? [step.event] : []));
+  const results = calls.map((call) => index.results.get(call.callId));
+  const failed = results.some((result) => result?.ok === false);
+  const running = working && results.some((result) => result === undefined);
+  const names = [...new Set(calls.map((call) => call.name))].join(", ");
+  return (
+    <li className="step-fold" data-state={failed ? "failed" : running ? "running" : "done"}>
+      <details open={failed || undefined}>
+        <summary>
+          <span className="step-fold-mark" aria-hidden="true">
+            {failed ? "!" : running ? "…" : "✓"}
+          </span>
+          <span className="step-fold-count">{plural(steps.length, "{count} step", "{count} steps")}</span>
+          <span className="step-fold-names">{names}</span>
+          <span className="step-fold-chevron" aria-hidden="true">
+            <ChevronIcon />
+          </span>
+        </summary>
+        <ol className="step-fold-list">
+          {steps.map((step) => (
+            <MessageView key={step.seq} message={step} host={host} index={index} speaker={speaker} />
+          ))}
+        </ol>
+      </details>
+    </li>
+  );
+}
+
 /** What the last line of a folded run was, after "last:". */
 const NEWS_STATE: Record<NewsState, string> = {
   plugged: msg("plugged in"),
@@ -818,7 +890,7 @@ function Conversation({
       const before = messages?.[position - 1]?.event;
       return !(message.role === "user" && before?.kind === "wake" && message.text.startsWith(before.text));
     });
-    return foldNews(shown);
+    return foldSteps(foldNews(shown));
   }, [messages, index, planShown]);
   // A bot's chat (a device's included): a model or account pick is the bot's at once.
   const bot = workspace?.bots.find((b) => b.chatId === chat.id);
@@ -835,8 +907,15 @@ function Conversation({
     [messages],
   );
   const [flowOpen, setFlowOpen] = useFlowOpen(`chat:${chat.id}`);
-  const shownArtifact = useShownArtifact(`chat:${chat.id}`);
-  useArtifactAutoOpen(`chat:${chat.id}`, index.artifacts, messages !== undefined);
+  const side = useSideColumn({
+    conversation: `chat:${chat.id}`,
+    artifacts: index.artifacts,
+    plan: plan?.kind === "todo" ? plan.items : undefined,
+    loaded: messages !== undefined,
+    flowOpen,
+    setFlowOpen,
+    flow: <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />,
+  });
   const speaker = useSpeaker();
   const [call, setCall] = useState<CallClient>();
   const { open } = useNav();
@@ -860,18 +939,8 @@ function Conversation({
           events={events}
           loaded={messages !== undefined}
         >
-          <FlowLayout
-            panel={
-              shownArtifact && index.artifacts.has(shownArtifact.artifactId) ? (
-                <ArtifactPanel conversation={`chat:${chat.id}`} artifacts={index.artifacts} />
-              ) : (
-                flowOpen && (
-                  <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />
-                )
-              )
-            }
-          >
-            {showPlan && !flowOpen && plan?.kind === "todo" && plan.items.length > 0 && (
+          <FlowLayout panel={side.panel} focus={side.focus}>
+            {showPlan && !side.open && plan?.kind === "todo" && plan.items.length > 0 && (
               <Plan items={plan.items} chatId={chat.id} />
             )}
             <ThreadScroll
@@ -895,17 +964,26 @@ function Conversation({
                 )}
                 {messages === undefined && <li className="muted">{t("Loading the chat…")}</li>}
                 {chat.imported && <ImportedNote chat={chat} />}
-                {thread.map(({ message, run }) =>
-                  run ? (
-                    <NewsRunLine key={`news:${(run.lines[0] as ChatMessage).seq}`} run={run} />
-                  ) : (
-                    <MessageView
-                      key={message.seq}
-                      message={message}
+                {thread.map((item) =>
+                  item.kind === "steps" ? (
+                    <StepFold
+                      key={`steps:${(item.steps[0] as ChatMessage).seq}`}
+                      steps={item.steps}
                       host={host}
                       index={index}
                       speaker={speaker}
-                      onContinue={message.seq === continueAt ? continueTurn : undefined}
+                      working={chat.status === "working"}
+                    />
+                  ) : item.kind === "news" ? (
+                    <NewsRunLine key={`news:${(item.run.lines[0] as ChatMessage).seq}`} run={item.run} />
+                  ) : (
+                    <MessageView
+                      key={item.message.seq}
+                      message={item.message}
+                      host={host}
+                      index={index}
+                      speaker={speaker}
+                      onContinue={item.message.seq === continueAt ? continueTurn : undefined}
                     />
                   ),
                 )}
@@ -938,6 +1016,7 @@ function Conversation({
               since={messages?.findLast((message) => message.role === "user")?.at}
               lastStep={messages?.at(-1)?.at}
             />
+            {showPlan && side.strip}
             <Composer
               key={chat.id}
               conversation={`chat:${chat.id}`}
@@ -1028,6 +1107,64 @@ function greeting(name: string | undefined, now = new Date()): string {
  * Vidar's agent runs, Claude Code and omp are started elsewhere (tasks, schedules, the chat's own tools),
  * never chosen here.
  */
+/** How many conversations "Where you left off" lists. */
+const LEFT_OFF = 3;
+
+/**
+ * "Where you left off" under the start screen's composer (ADR 0043): what waits for the owner first, then
+ * what works now, then the latest; a click opens it.
+ */
+function LeftOff() {
+  const { workspace } = useStore();
+  const { open } = useNav();
+  const now = new Date();
+  const sessions: Session[] = [
+    ...(workspace?.chats ?? [])
+      .filter((chat) => !chat.imported)
+      .map((item): Session => ({ kind: "chat", item })),
+    ...(workspace?.runs ?? []).map((item): Session => ({ kind: "run", item })),
+  ].sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt));
+  const rank = (session: Session) =>
+    session.item.status === "waiting"
+      ? 0
+      : session.item.status === "working" || session.item.status === "starting"
+        ? 1
+        : 2;
+  const picks = [...sessions].sort((a, b) => rank(a) - rank(b)).slice(0, LEFT_OFF);
+  if (picks.length === 0) return null;
+  return (
+    <section className="left-off" aria-label={t("Where you left off")}>
+      <h2 className="left-off-title">{t("Where you left off")}</h2>
+      {picks.map((session) => {
+        const state = rank(session) === 0 ? "waiting" : rank(session) === 1 ? "working" : "idle";
+        const view: PaneView =
+          session.kind === "chat"
+            ? { page: "chat", chatId: session.item.id }
+            : { page: "run", runId: session.item.id };
+        return (
+          <button
+            key={session.item.id}
+            type="button"
+            className="left-off-row"
+            data-state={state}
+            onClick={(event) => open(view, event)}
+          >
+            {state === "idle" ? <span className="left-off-mark" /> : <StatusMark status={state} />}
+            <span className="left-off-name">{session.item.title}</span>
+            <span className="left-off-when">
+              {state === "waiting"
+                ? t("Waiting for you")
+                : state === "working"
+                  ? t("working")
+                  : rowTime(session.item.updatedAt, now)}
+            </span>
+          </button>
+        );
+      })}
+    </section>
+  );
+}
+
 export function NewConversation() {
   const { models, workspace, request } = useStore();
   const { go, addAccount } = useNav();
@@ -1097,6 +1234,7 @@ export function NewConversation() {
           go({ page: "chat", chatId: ack.createdId });
         }}
       />
+      {models.length > 0 && <LeftOff />}
     </div>
   );
 }

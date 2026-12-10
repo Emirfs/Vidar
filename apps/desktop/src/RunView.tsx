@@ -12,14 +12,7 @@ import {
 } from "@vidar/protocol";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
-import {
-  ArtifactCard,
-  type ArtifactEvent,
-  ArtifactPanel,
-  collectArtifacts,
-  useArtifactAutoOpen,
-  useShownArtifact,
-} from "./Artifacts.tsx";
+import { ArtifactCard, type ArtifactEvent, collectArtifacts } from "./Artifacts.tsx";
 import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
@@ -28,12 +21,14 @@ import { ChevronIcon, CodeIcon, DocIcon, EditIcon, SearchIcon, TerminalIcon } fr
 import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
+import { peek } from "./Peek.tsx";
 import { ChatPreview } from "./PreviewPane.tsx";
 import { ApprovalButtons } from "./RunsPage.tsx";
+import { useSideColumn } from "./SideColumn.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { failureReason } from "./threadNoise.ts";
 import { FolderChip } from "./UsageMeter.tsx";
-import { StatusMark, useAction, useNow } from "./ui.tsx";
+import { StatusMark, useAction, useNow, WorkingWave } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
 import { FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
 
@@ -136,6 +131,25 @@ function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_r
             {state === "done" ? t("done") : state === "failed" ? t("failed") : t("running")}
           </span>
         </span>
+        {result && (kind === "read" || kind === "edit") && (
+          <button
+            type="button"
+            className="tool-peek"
+            title={t("Take a quick look")}
+            onClick={(event) => {
+              // A look over the page; the row stays as it was.
+              event.preventDefault();
+              event.stopPropagation();
+              peek({
+                title: input || call.name,
+                kind: call.name,
+                body: <pre className="peek-pre">{result.output || t("No output yet.")}</pre>,
+              });
+            }}
+          >
+            {t("Peek")}
+          </button>
+        )}
         <span className="tool-chevron" aria-hidden="true">
           <ChevronIcon />
         </span>
@@ -1690,7 +1704,7 @@ export function TurnStatus({
   const quiet = lastStep ? secondsSince(lastStep, now) : 0;
   return (
     <output className="turn-status" data-status={status}>
-      <StatusMark status={status} />
+      {status === "working" ? <WorkingWave /> : <StatusMark status={status} />}
       <strong>{status === "waiting" ? t("Waiting for you") : t("Working…")}</strong>
       {since && <span>{duration(secondsSince(since, now))}</span>}
       {status === "working" && quiet >= 20 && (
@@ -1725,9 +1739,22 @@ export function RunView({
   // The plan shows above the thread, or in the workflow panel while that is open.
   const planShown = plan?.kind === "todo" && plan.items.length > 0;
   const artifacts = useMemo(() => collectArtifacts((runEvents ?? []).map(({ event }) => event)), [runEvents]);
-  const shownArtifact = useShownArtifact(`run:${runId}`);
-  useArtifactAutoOpen(`run:${runId}`, artifacts, runEvents !== undefined);
   const plainEvents = useMemo(() => (runEvents ?? []).map(({ event }) => event), [runEvents]);
+  const side = useSideColumn({
+    conversation: `run:${runId}`,
+    artifacts,
+    plan: plan?.kind === "todo" ? plan.items : undefined,
+    loaded: runEvents !== undefined,
+    flowOpen,
+    setFlowOpen,
+    flow: run && (
+      <WorkflowPanel
+        host={{ kind: "run", run }}
+        entries={runEvents ?? []}
+        onClose={() => setFlowOpen(false)}
+      />
+    ),
+  });
 
   useEffect(() => {
     openRun(runId);
@@ -1764,24 +1791,10 @@ export function RunView({
     <ChatPreview conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
       <ChatDrawing conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
         <ChatAgents conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
-          <FlowLayout
-            panel={
-              shownArtifact && artifacts.has(shownArtifact.artifactId) ? (
-                <ArtifactPanel conversation={`run:${run.id}`} artifacts={artifacts} />
-              ) : (
-                flowOpen && (
-                  <WorkflowPanel
-                    host={{ kind: "run", run }}
-                    entries={runEvents ?? []}
-                    onClose={() => setFlowOpen(false)}
-                  />
-                )
-              )
-            }
-          >
+          <FlowLayout panel={side.panel} focus={side.focus}>
             <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
               <div className="run-convo">
-                {!flowOpen && planShown && <Plan items={plan.items} />}
+                {!side.open && planShown && <Plan items={plan.items} />}
                 <ThreadScroll
                   id={run.id}
                   follow={runEvents?.length ?? 0}
@@ -1810,6 +1823,7 @@ export function RunView({
                   )}
                 </TurnStatus>
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
+                {side.strip}
                 <Composer
                   key={run.id}
                   conversation={`run:${run.id}`}

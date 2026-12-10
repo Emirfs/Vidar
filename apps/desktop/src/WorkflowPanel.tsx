@@ -113,9 +113,18 @@ export function FlowButton({ view }: { view: PaneView }) {
  * A conversation with its Flow panel: beside the thread when the pane is wide, above it when narrow (the
  * `flow` container query). The thread stays mounted whether the panel is open or not.
  */
-export function FlowLayout({ panel, children }: { panel: ReactNode; children: ReactNode }) {
+export function FlowLayout({
+  panel,
+  children,
+  focus = false,
+}: {
+  panel: ReactNode;
+  children: ReactNode;
+  /** An artifact has the main stage: the thread is a narrow column beside it (ADR 0043). */
+  focus?: boolean;
+}) {
   return (
-    <div className="flow-host">
+    <div className="flow-host" data-focus={focus ? "true" : undefined}>
       <div className="flow-split">
         {panel}
         <div className="flow-main">{children}</div>

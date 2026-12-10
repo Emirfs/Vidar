@@ -16,7 +16,6 @@ import {
   ThinkingEffort,
 } from "@vidar/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { ComposerAscii } from "./ComposerAscii.tsx";
 import { msg, t } from "./i18n.tsx";
 import {
   ArrowUpIcon,
@@ -579,12 +578,9 @@ export function Composer({
     textRef.current?.focus();
   });
 
-  /** Counts sends, for the box's sweep. */
-  const [sent, setSent] = useState(0);
   const send = useAction(
     (mode: QueueMode | undefined) => request(onSend(text.trim(), model, accountId, controls, mode)),
     (ack) => {
-      setSent((count) => count + 1);
       setText((draft) => (draft === text ? "" : draft));
       if (withModel && model) localStorage.setItem(LAST_CHAT_MODEL_KEY, model);
       onSent?.(ack);
@@ -734,7 +730,6 @@ export function Composer({
         textRef.current?.focus();
       }}
     >
-      <ComposerAscii text={text} busy={busy} sent={sent} box={textRef} />
       {queue && queue.items.length > 0 && (
         <ul className="composer-queue" aria-label={t("Waiting for the agent")}>
           {queue.items.map((item) => (

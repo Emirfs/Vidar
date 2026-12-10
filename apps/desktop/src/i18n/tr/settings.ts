@@ -16,7 +16,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Slate: blue-grey with indigo": "Arduvaz: indigolu mavi-gri",
   "Black: true black, green accent": "Siyah: gerçek siyah, yeşil vurgu",
   "Sand: warm paper with teal": "Kum: turkuazlı sıcak kağıt",
-  "Bone: black and bone, Vidar's colours": "Kemik: siyah ve kemik, Vidar'ın renkleri",
+  "Vidar: calm neutral greys, the design line's colours":
+    "Vidar: sakin nötr griler, tasarım çizgisinin renkleri",
   Comfortable: "Rahat",
   Compact: "Sıkı",
   "Narrow (about 62 characters)": "Dar (yaklaşık 62 karakter)",

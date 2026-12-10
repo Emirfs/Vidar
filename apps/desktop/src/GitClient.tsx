@@ -7,19 +7,10 @@ import type {
   GitReply,
   GitSequence,
 } from "@vidar/protocol";
-import {
-  type CSSProperties,
-  type MouseEvent,
-  type PointerEvent,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type MouseEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GitChanges } from "./GitChanges.tsx";
 import { GitCommitView } from "./GitCommit.tsx";
-import { colorOf, GitGraph, type RefBadge } from "./GitGraph.tsx";
+import { GitGraph, type RefBadge } from "./GitGraph.tsx";
 import { graphRows } from "./GitLanes.ts";
 import { msg, t } from "./i18n.tsx";
 import {
@@ -376,16 +367,8 @@ export function GitClient({ projectId }: { projectId: string }) {
   const busy = running !== undefined;
   const target = current?.name ?? "HEAD";
 
-  // ── Lanes: computed here so the sidebar's branches show the colour of their line in the graph ──
+  // ── Lanes: the graph's lines ──
   const rows = useMemo(() => (path ? [] : graphRows(commits)), [commits, path]);
-  const laneColor = useMemo(() => {
-    const map = new Map<string, string>();
-    commits.forEach((commit, index) => {
-      const row = rows[index];
-      if (row) map.set(commit.id, colorOf(row.color) ?? "");
-    });
-    return map;
-  }, [commits, rows]);
 
   // ── Layout: the graph has the pane; refs and the selected commit come and go ──
   const paneRef = useRef<HTMLDivElement>(null);
@@ -1045,13 +1028,9 @@ export function GitClient({ projectId }: { projectId: string }) {
                       row(
                         `b:${branch.name}`,
                         <>
-                          <span
-                            className="git-lane-dot"
-                            aria-hidden="true"
-                            style={
-                              { "--lane": laneColor.get(branch.commit) ?? "var(--muted)" } as CSSProperties
-                            }
-                          />
+                          <span className="git-branch-icon" aria-hidden="true">
+                            <BranchIcon />
+                          </span>
                           <span
                             className="git-ref-name"
                             title={

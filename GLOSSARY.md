@@ -418,7 +418,7 @@ Something the agent made for the user to look at beside the conversation, as in 
 _Avoid_: attachment, output, file (a file is on disk; an artifact lives in the conversation)
 
 **Flow panel**:
-The panel beside (or above) a chat's or run's thread that shows the agent's workflow live: the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. Opened per conversation from the pane header.
+The Flow tab of the side column beside (or above) a chat's or run's thread: the agent's workflow live, the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. Opened per conversation from the pane header, and by itself when a plan first appears.
 _Avoid_: timeline (the thread is the timeline), activity log
 
 **Question**:
@@ -831,6 +831,26 @@ _Avoid_: archive, synced chat, Claude chat (a chat with a Claude model made in V
 **Claude export**:
 The zip claude.ai e-mails from Settings › Privacy › Export data: `conversations.json`, `projects.json`, `users.json`. The only source of Claude Desktop's history, which lives on Anthropic's servers.
 _Avoid_: backup, dump
+
+**Side column**:
+The one tabbed column at the right of a conversation (ADR 0043, `SideColumn.tsx`): the Flow tab first, then a tab for each artifact the agent made. A new artifact opens a closed column on itself and waits behind a dot in an open one; it never takes the focus, and the column never becomes a pane of its own.
+_Avoid_: panel (a panel is a card inside a page), drawer (the raw drawer shows process output), sidebar (the app's left column), inspector
+
+**Flow strip**:
+The plan in one line above the composer while another tab of the side column is open: done steps with ✓, the current one in bold, a meter. A click opens the Flow tab.
+_Avoid_: progress bar, breadcrumb
+
+**Focus**:
+An artifact given the main stage with Enlarge: the conversation becomes a narrow column beside it until Shrink.
+_Avoid_: full screen, zoom, maximise
+
+**Peek**:
+A quick look at something named in a conversation (today a file a tool read or edited; `Peek.tsx`), opened over the page from the right without moving anything and closed with Esc or a click outside. For looking, not for working.
+_Avoid_: preview (the UI preview pane), popup, modal
+
+**Working wave**:
+The characters `. : - = + *` rising and brightening in turn beside what an agent is doing now; the one sign of work in the app (ADR 0043), with `*` for a working row or tab.
+_Avoid_: spinner, pulse, loader
 
 **Page intro**:
 The short description at the top of a place saying what it is for, folded away with "Got it" and brought back with the ⓘ button in the pane header.
