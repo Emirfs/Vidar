@@ -433,10 +433,15 @@ interface ScriptEntry {
 export function loadFakeScript(path: string | undefined): AssistantMessage[] {
   if (!path) return [];
   const entries = JSON.parse(readFileSync(path, "utf8")) as ScriptEntry[];
-  return entries.map((entry) => {
+  // Call ids unique to this start: a chat keeps the calls of earlier starts, and a repeated id would pin a
+  // new result on an old call.
+  const run = Date.now().toString(36);
+  return entries.map((entry, at) => {
     const blocks = [
       ...(entry.text ? [{ type: "text" as const, text: entry.text }] : []),
-      ...(entry.tools ?? []).map((tool) => toolCallBlock(tool.name, tool.args as never)),
+      ...(entry.tools ?? []).map((tool, i) =>
+        toolCallBlock(tool.name, tool.args as never, { id: `script-${run}-${at}-${i}` }),
+      ),
     ];
     return scriptedAnswer(blocks);
   });

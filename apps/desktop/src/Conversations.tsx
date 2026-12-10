@@ -43,6 +43,7 @@ import {
   type CardHost,
   EventCard,
   type EventIndex,
+  editedFiles,
   FailureHint,
   indexEvents,
   Plan,
@@ -1154,9 +1155,11 @@ function Conversation({
     [messages],
   );
   const [flowOpen, setFlowOpen] = useFlowOpen(`chat:${chat.id}`);
+  const files = useMemo(() => editedFiles(index), [index]);
   const side = useSideColumn({
     conversation: `chat:${chat.id}`,
     artifacts: index.artifacts,
+    files,
     plan: plan?.kind === "todo" ? plan.items : undefined,
     loaded: messages !== undefined,
     flowOpen,

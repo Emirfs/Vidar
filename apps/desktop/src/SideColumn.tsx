@@ -11,6 +11,8 @@ import { type ArtifactEvent, ArtifactPanel, showArtifact, useShownArtifact } fro
 import { t } from "./i18n.tsx";
 import { CloseIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
+import { peek } from "./Peek.tsx";
+import type { EditedFile } from "./RunView.tsx";
 
 // --- Focus, per conversation in this window ---------------------------------------------------------
 
@@ -40,6 +42,8 @@ interface SideColumnInput {
   /** `chat:<id>` or `run:<id>`. */
   conversation: string;
   artifacts: Map<string, ArtifactEvent[]>;
+  /** The files the agent changed here, the last changed first. */
+  files: readonly EditedFile[];
   /** The agent's plan, when it keeps one. */
   plan: readonly TodoItem[] | undefined;
   /** Whether the conversation's events have arrived: what was there before is not news. */
@@ -67,6 +71,7 @@ const DONE = new Set(["done", "untried", "dropped"]);
 export function useSideColumn({
   conversation,
   artifacts,
+  files,
   plan,
   loaded,
   flowOpen,
@@ -77,7 +82,10 @@ export function useSideColumn({
   const focus = useFocus(conversation);
   const artifactShown = shown !== undefined && artifacts.has(shown.artifactId);
   const open = artifactShown || flowOpen;
-  const active = artifactShown && shown ? shown.artifactId : "flow";
+  /** The Files tab is open in place of Flow; an artifact shown wins over both. */
+  const [filesShown, setFilesShown] = useState(false);
+  const active =
+    artifactShown && shown ? shown.artifactId : filesShown && files.length > 0 ? "files" : "flow";
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
 
   // What arrives while the conversation is on screen: a new artifact opens a closed column on itself and
@@ -117,12 +125,14 @@ export function useSideColumn({
       next.delete(id);
       return next;
     });
-    if (id === "flow") {
+    if (id === "flow" || id === "files") {
+      setFilesShown(id === "files");
       setFlowOpen(true);
       showArtifact(conversation, undefined);
     } else showArtifact(conversation, { artifactId: id });
   };
   const close = () => {
+    setFilesShown(false);
     setFocus(conversation, false);
     showArtifact(conversation, undefined);
     setFlowOpen(false);
@@ -130,12 +140,13 @@ export function useSideColumn({
 
   const tabs = [
     { id: "flow", label: t("Flow") },
+    ...(files.length > 0 ? [{ id: "files", label: `${t("Files")} ${files.length}` }] : []),
     ...[...artifacts].map(([id, versions]) => ({ id, label: versions.at(-1)?.title ?? id })),
   ];
   const panel = open ? (
     <aside
       className="side-column"
-      data-tab={active === "flow" ? "flow" : "artifact"}
+      data-tab={active === "flow" || active === "files" ? "flow" : "artifact"}
       aria-label={t("Side column")}
     >
       <div className="side-tabs" role="tablist" aria-label={t("Side column")}>
@@ -170,7 +181,13 @@ export function useSideColumn({
         </span>
       </div>
       <div className="side-body">
-        {active === "flow" ? flow : <ArtifactPanel conversation={conversation} artifacts={artifacts} />}
+        {active === "flow" ? (
+          flow
+        ) : active === "files" ? (
+          <FilesTab files={files} />
+        ) : (
+          <ArtifactPanel conversation={conversation} artifacts={artifacts} />
+        )}
       </div>
     </aside>
   ) : undefined;
@@ -181,6 +198,39 @@ export function useSideColumn({
     ) : undefined;
 
   return { panel, focus: focus && artifactShown, open, strip };
+}
+
+/** The files the agent changed here: a row each, the last changed first; a click peeks at the change. */
+function FilesTab({ files }: { files: readonly EditedFile[] }) {
+  return (
+    <ul className="files-tab">
+      {files.map((file) => {
+        const parts = file.path.split(/[\\/]/);
+        const name = parts.pop() ?? file.path;
+        return (
+          <li key={file.path}>
+            <button
+              type="button"
+              className="files-tab-row"
+              data-ok={file.ok}
+              title={file.path}
+              onClick={() =>
+                peek({
+                  title: file.path,
+                  kind: t("Last change"),
+                  body: <pre className="peek-pre">{file.output || t("No output yet.")}</pre>,
+                })
+              }
+            >
+              <span className="files-tab-name">{name}</span>
+              <span className="files-tab-dir">{parts.join("/")}</span>
+              {file.edits > 1 && <span className="files-tab-count">×{file.edits}</span>}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /**

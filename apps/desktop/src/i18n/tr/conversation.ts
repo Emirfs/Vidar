@@ -495,4 +495,5 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Move to topic…": "Konuya taşı…",
   "No topic": "Konu yok",
   "New topic": "Yeni konu",
+  "Last change": "Son değişiklik",
 };

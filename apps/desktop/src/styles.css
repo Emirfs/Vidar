@@ -20114,3 +20114,69 @@ body,
     animation: none;
   }
 }
+
+/* The side column's Files tab (SideColumn.tsx `FilesTab`): the files the agent changed, a row each; a click
+ * peeks at the last change. */
+.files-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 10px;
+  list-style: none;
+}
+
+.files-tab-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  animation: vidar-rise 220ms var(--ease) both;
+}
+
+.files-tab-row:hover {
+  background: var(--hover);
+}
+
+.files-tab-row[data-ok="false"] .files-tab-name {
+  color: var(--error);
+}
+
+.files-tab-name {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: calc(12.5px * var(--text-scale));
+}
+
+.files-tab-dir {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--meta);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.files-tab-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .files-tab-row {
+    animation: none;
+  }
+}

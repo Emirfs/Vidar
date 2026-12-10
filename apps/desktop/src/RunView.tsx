@@ -74,6 +74,32 @@ export function toolInputLine(input: unknown): string {
   return parts.join(" · ").slice(0, INPUT_LINE_CHARS);
 }
 
+/** A file the agent changed in a conversation, for the side column's Files tab. */
+export interface EditedFile {
+  path: string;
+  /** How many calls changed it. */
+  edits: number;
+  /** The last change's output (its diff or note), for peek. */
+  output: string;
+  /** Whether the last change went through. */
+  ok: boolean;
+}
+
+/** The files a conversation's edit tools changed, the last changed first. */
+export function editedFiles(index: EventIndex): EditedFile[] {
+  const files = new Map<string, EditedFile>();
+  for (const call of index.calls.values()) {
+    if (toolKind(call.name) !== "edit") continue;
+    const path = toolInputLine(call.input);
+    const result = index.results.get(call.callId);
+    if (!path || !result) continue;
+    const before = files.get(path);
+    files.delete(path);
+    files.set(path, { path, edits: (before?.edits ?? 0) + 1, output: result.output, ok: result.ok });
+  }
+  return [...files.values()].reverse();
+}
+
 /** What a tool does, by its name, for the row's icon: Claude Code's names and Vidar's own alike. */
 export type ToolKind = "shell" | "search" | "read" | "edit" | "other";
 
@@ -1756,9 +1782,11 @@ export function RunView({
   const planShown = plan?.kind === "todo" && plan.items.length > 0;
   const artifacts = useMemo(() => collectArtifacts((runEvents ?? []).map(({ event }) => event)), [runEvents]);
   const plainEvents = useMemo(() => (runEvents ?? []).map(({ event }) => event), [runEvents]);
+  const files = useMemo(() => editedFiles(indexEvents(plainEvents)), [plainEvents]);
   const side = useSideColumn({
     conversation: `run:${runId}`,
     artifacts,
+    files,
     plan: plan?.kind === "todo" ? plan.items : undefined,
     loaded: runEvents !== undefined,
     flowOpen,
