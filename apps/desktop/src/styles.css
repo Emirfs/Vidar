@@ -19849,3 +19849,67 @@ body,
     --read-size: calc(13.5px * var(--text-scale));
   }
 }
+
+/* ==========================================================================================================
+ * The shelf and pane headers (ADR 0043 §4): a header says where it is (project › topic) and, while its agent
+ * works, a light sweeps along its foot: a line that grows from the left and fades, again and again (scale and
+ * opacity only). Tabs show the same `*` as the rows.
+ * ======================================================================================================== */
+.pane-head {
+  position: relative;
+}
+
+.pane-head[data-working]::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--live) 70%, transparent);
+  transform-origin: left;
+  content: "";
+  pointer-events: none;
+  animation: vidar-sweep 1.6s var(--ease) infinite;
+}
+
+@keyframes vidar-sweep {
+  0% {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.6;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+.pane-meta {
+  color: var(--meta);
+}
+
+.pane-title {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* The status line at the window's foot: quiet, one line, live colour only for what is live. */
+.statusbar {
+  gap: 14px;
+  font-size: var(--fs-small);
+  letter-spacing: 0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-head[data-working]::after {
+    animation: none;
+    opacity: 0.6;
+    transform: none;
+  }
+}

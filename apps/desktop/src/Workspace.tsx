@@ -140,7 +140,9 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
         icon: <ChatIcon />,
         status: chat.status === "idle" ? undefined : chat.status,
         // The project's name only; the folder, model, tokens and cost on hover.
-        meta: projectName(chat.cwd, workspace),
+        meta: chat.topic
+          ? `${projectName(chat.cwd, workspace)} › ${chat.topic}`
+          : projectName(chat.cwd, workspace),
         metaTitle: `${folderLabel(chat.cwd, workspace?.homeDir)} · ${chat.model} · ${t("{count} tokens", { count: formatTokens(chat.inputTokens + chat.outputTokens) })} · ${formatCost(chat)}`,
       };
     }
@@ -724,6 +726,8 @@ function Pane({
         // the tab bar for a tab of its own.
         draggable={movable}
         data-movable={movable || undefined}
+        // While its agent works, a light sweeps along the header's foot (ADR 0043).
+        data-working={info.status === "working" || info.status === "starting" || undefined}
         title={movable ? t("Drag to move this pane") : undefined}
         onDragStart={(event) => {
           if (!movable || (event.target as HTMLElement).closest("button")) {
