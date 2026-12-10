@@ -199,6 +199,7 @@ import {
   TesterSettingsSet,
   TesterView,
 } from "./tester.ts";
+import { ServiceUpdate } from "./updates.ts";
 
 export * from "./agents.ts";
 export * from "./artifacts.ts";
@@ -239,9 +240,10 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 export * from "./test-hosts.ts";
 export * from "./tester.ts";
+export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 85;
+export const PROTOCOL_VERSION = 86;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1228,6 +1230,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   TesterSettingsSet,
   TesterEnvRequest,
   TesterRound,
+  ServiceUpdate,
   BotTesterCreate,
   SoulDraft,
   SoulSave,

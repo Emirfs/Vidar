@@ -7,6 +7,27 @@ import { RunRow } from "./RunsPage.tsx";
 import { budgetScopeLabel, money } from "./SpendPage.tsx";
 import { type Connection, useStore } from "./store.tsx";
 import { needsYou, StatusMark, useNow } from "./ui.tsx";
+import { checkForUpdate, UPDATES_ENABLED, type UpdateState, useAppVersion, useUpdate } from "./updater.ts";
+
+/** The app's own release, and what the last look for a newer one found (ADR 0044). */
+function updateLine(update: UpdateState): string {
+  switch (update.phase) {
+    case "idle":
+      return t("Not checked yet");
+    case "checking":
+      return t("Checking for updates…");
+    case "current":
+      return t("Up to date");
+    case "downloading":
+      return t("Downloading {version}…", { version: update.version });
+    case "ready":
+      return t("{version} is ready to install", { version: update.version });
+    case "installing":
+      return t("Installing {version}…", { version: update.version });
+    case "failed":
+      return t("Could not check: {error}", { error: update.error });
+  }
+}
 
 function connectionLine(connection: Connection, now: number): string {
   switch (connection.state) {
@@ -55,6 +76,8 @@ export function Overview() {
         : undefined;
   const live = connection.state === "connected";
   const budgets = workspace?.budgets ?? [];
+  const update = useUpdate();
+  const appVersion = useAppVersion();
 
   return (
     <div className="canvas-inner">
@@ -99,6 +122,27 @@ export function Overview() {
               {status ? t("Version {version}", { version: status.serviceVersion }) : "—"}
             </div>
           </div>
+          {appVersion && (
+            <div className="cell">
+              <div className="cell-label">{t("App")}</div>
+              <div className="cell-value">{`v${appVersion}`}</div>
+              <div className="cell-sub">
+                {UPDATES_ENABLED ? (
+                  <button
+                    type="button"
+                    className="link-button"
+                    title={t("Check for updates")}
+                    disabled={update.phase === "checking" || update.phase === "downloading"}
+                    onClick={() => void checkForUpdate()}
+                  >
+                    {updateLine(update)}
+                  </button>
+                ) : (
+                  t("A development build; it does not update itself")
+                )}
+              </div>
+            </div>
+          )}
           <div className="cell">
             <div className="cell-label">{t("Connected clients")}</div>
             <div className="cell-value">{status && live ? status.clients : "—"}</div>

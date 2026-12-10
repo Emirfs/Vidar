@@ -1948,6 +1948,37 @@ h1 {
   box-shadow: var(--float-shadow); /* taste-skill-ignore: the note floats over the page */
 }
 
+/* A downloaded release waits for the owner's word (ADR 0044, UpdatePrompt.tsx): bottom right, above the status bar. */
+.update-prompt {
+  position: fixed;
+  right: 16px;
+  bottom: 40px;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 10px 12px 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-small);
+  box-shadow: var(--float-shadow); /* taste-skill-ignore: the prompt floats over the page */
+}
+
+.update-prompt-text {
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+
+.update-prompt-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
 .link-danger {
   color: var(--negative);
 }
@@ -9556,7 +9587,7 @@ body,
 
 /*
  * Everything that floats over content, or sticks over it while it scrolls, is made of --float with its
- * blur: menus, pickers, popovers, dialogs, the command palette, the drop notice, a run's plan, Git's sticky
+ * blur: menus, pickers, popovers, dialogs, the command palette, the drop notice, the update prompt, a run's plan, Git's sticky
  * bars and the mobile top bar. One list, so a new floating thing is added here and nowhere else.
  */
 .menu,
@@ -9565,6 +9596,7 @@ body,
 .dialog,
 .palette,
 .file-drop-notice,
+.update-prompt,
 .plan,
 .git-diff-nav,
 .git-graph-note,
@@ -18498,6 +18530,7 @@ body,
 .dialog,
 .palette,
 .file-drop-notice,
+.update-prompt,
 .plan,
 .git-diff-nav,
 .git-graph-note,
