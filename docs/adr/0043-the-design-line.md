@@ -133,11 +133,26 @@ Where the build differs from the decision above:
   are not tabs: a device opens its own pane beside the page (Watch), and a file the agent read or edited
   opens in **peek** (`Peek.tsx`) from its row. Peek for pull requests and tasks is left for later.
 - **One sign of work** is the working wave and the `*` mark (`WorkingWave` in `ui.tsx`); the pane-header
-  sweep was not needed once every other pulse moved the same way.
-- **Inbox:** "Waiting for you" and the updates as compact rows; an item still opens in its own pane, not in
-  a side column of the inbox.
+  sweep came in the second round.
+- **Inbox:** "Waiting for you" and the updates as compact rows; the chosen item shows beside the list with its
+  buttons (second round, below).
 - **Devices:** columns by state (working, waiting for you, online, offline) with live cards and their last
   three events; Watch opens the full device pane beside the page, and Watch all still opens the device wall.
 - **Git** already had Fork's layout; the sidebar's branches got the branch glyph instead of lane dots.
 - **The composer** has no characters while you type: its live weather is gone, the start screen's field is
   a faint horizon along the bottom, and "Where you left off" sits under the composer.
+
+### Second round (2026-12-10)
+
+After the owner used the first round: "better, but still flat; the transitions are sharp". Added:
+
+- **Chat topics** in the sidebar, inside each folder (protocol 85, schema 51): the chat's agent names the
+  topic once with `chat_topic`, reusing one of the folder's topics; the owner moves a chat from its menu or
+  by dropping it on a heading. Folder and topic headings fold with a click, kept on the device.
+- **Motion** (`motion.ts`): a new view fades in where it changes; the side column and peek slide out before
+  they go; what arrives in a thread rises in; a turn that ends pops a check; buttons give under a press; the
+  pane header sweeps while its agent works.
+- **Reading:** the conversation at 14.5 px with real headings, code wells, quotes and tables.
+- **Places:** the inbox in two columns with the chosen item beside the list; a page's sections are sheets
+  again (in the side tone, not hairlines); tool inputs read as words, never raw JSON.
+- **Files tab** in the side column: the files the agent changed, each peeked at with its last change.
