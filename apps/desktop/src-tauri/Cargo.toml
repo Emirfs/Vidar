@@ -1,6 +1,6 @@
 [package]
 name = "vidar-desktop"
-version = "0.2.0"
+version = "0.2.1"
 description = "Vidar desktop shell"
 authors = ["Emirfs"]
 edition = "2024"
