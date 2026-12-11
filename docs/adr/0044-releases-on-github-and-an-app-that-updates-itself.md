@@ -31,15 +31,21 @@ The owner asked, on 2026-12-10:
 - On every push to `main`, release-please (`release.yml`, `release-please-config.json`) keeps one release
   pull request up to date ("chore: release 0.2.0"). It holds:
   - the next version, written to `apps/desktop/package.json`, `apps/service/package.json`, `Cargo.toml`,
-    `Cargo.lock` and `version.txt`;
+    `Cargo.lock` and `.release-please-manifest.json`;
   - `CHANGELOG.md`, with the merged titles under Features, Fixes, Faster and Reverted. `docs`, `chore`, `ci`,
     `test`, `build`, `refactor` and `style` are left out of the changelog.
 - Merging the release pull request tags `vX.Y.Z` and creates the GitHub release.
 - release-please starts counting at `bootstrap-sha` (the `main` this ADR was written on); older titles were
   not conventional.
-- The workflow's own token opens the release pull request, and such a pull request starts no workflow. So the
-  release workflow starts `ci.yml` on its branch (`workflow_dispatch`), and the required `check` runs there.
+- The workflow's own token opens the release pull request, so GitHub holds its pull-request runs (`ci`,
+  `pr-title`) until someone presses "Approve and run workflows" on it. Each time release-please updates the
+  pull request, its new runs are held again. The required `check` passes only once they have run. (Starting
+  `ci.yml` on the branch by `workflow_dispatch` was tried first; GitHub does not count such a run for the
+  pull request.)
 - release-please needs the repository setting that lets Actions create pull requests.
+- Started by hand with a tag (`workflow_dispatch`, input `tag`), `release.yml` only builds that release's
+  installer again. This is the way back when a build failed. For v0.2.0 the first run failed after the
+  release was made, so its installer was built this way.
 
 A custom script that grouped non-conventional titles was considered. The owner chose to write the titles the
 conventional way instead, so the standard tool fits as it is.
