@@ -77,7 +77,7 @@ import { useEnterOn } from "./motion.ts";
 import { NotebookPage } from "./NotebookPage.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { OperationsPage } from "./OperationsPage.tsx";
-import { Overview } from "./Overview.tsx";
+import { Overview, updateLine } from "./Overview.tsx";
 import { IntroButton, PageIntro, PlaceTabs } from "./PageIntro.tsx";
 import { PaneError } from "./PaneError.tsx";
 import { PartsPage } from "./PartsPage.tsx";
@@ -107,6 +107,7 @@ import {
   StatusMark,
   TASK_STATUS_LABEL,
 } from "./ui.tsx";
+import { UPDATES_ENABLED, useAppVersion, useUpdate } from "./updater.ts";
 import { WindowControls } from "./WindowControls.tsx";
 import { FlowButton } from "./WorkflowPanel.tsx";
 import { AppearanceSettings, WorkspaceSettings } from "./WorkspaceSettings.tsx";
@@ -1214,19 +1215,23 @@ const CONNECTION_LABEL: Record<Connection["state"], string> = {
 
 /**
  * The bottom line, quiet unless something needs a look: the connection (the version in its tooltip), runs
- * only while some work or wait, today's spend, plan quotas and the status widget on the left; the command
- * palette's key on the right.
+ * only while some work or wait, today's spend, plan quotas and the status widget on the left; the app's
+ * version (and a downloaded update) and the command palette's key on the right.
  */
 export function StatusBar({
   onOpenRuns,
   onOpenSpend,
   onOpenAccounts,
+  onOpenOverview,
 }: {
   onOpenRuns: () => void;
   onOpenSpend: () => void;
   onOpenAccounts: () => void;
+  onOpenOverview: () => void;
 }) {
   const { connection, workspace } = useStore();
+  const appVersion = useAppVersion();
+  const update = useUpdate();
   const paletteKeys = useShortcut("palette");
   const runs = workspace?.runs ?? [];
   const waiting = runs.filter(needsYou).length;
@@ -1315,6 +1320,18 @@ export function StatusBar({
         </span>
       )}
       <span className="status-spacer" />
+      {appVersion && (
+        <button
+          type="button"
+          className="status-item status-button status-version"
+          data-update={update.phase === "ready" ? "ready" : undefined}
+          title={`${t("App v{version}", { version: appVersion })} · ${UPDATES_ENABLED ? updateLine(update) : t("A development build; it does not update itself")}`}
+          onClick={onOpenOverview}
+        >
+          {`v${appVersion}`}
+          {update.phase === "ready" && ` · ${t("{version} ready", { version: update.version })}`}
+        </button>
+      )}
       <span className="status-item status-hints">
         <Keys combo={paletteKeys} /> {t("Commands")}
       </span>

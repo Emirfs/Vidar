@@ -1,6 +1,6 @@
 /**
  * Updates from GitHub Releases (ADR 0044). The installed desktop app looks for a newer release at start and
- * every few hours, downloads it in the background, and then asks before it restarts. On "Restart now" it
+ * every hour, downloads it in the background, and then asks before it restarts. On "Restart now" it
  * first asks the service to move to the same release (`service_update`), so the two never speak different
  * protocol versions, then installs and opens the new app. Outside Tauri, and in a dev build, it does nothing.
  */
@@ -14,7 +14,8 @@ import { IN_TAURI } from "./shortcuts.ts";
 export const UPDATES_ENABLED = IN_TAURI && !import.meta.env.DEV;
 
 const FIRST_CHECK_MS = 20_000;
-const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+/** Hourly, so a release made after the app opened shows up the same morning, not hours later. */
+const CHECK_EVERY_MS = 60 * 60 * 1000;
 
 export type UpdateState =
   | { phase: "idle" }
