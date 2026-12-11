@@ -1599,6 +1599,7 @@ function Shell() {
             onOpenRuns={() => openView({ page: "runs" }, here)}
             onOpenSpend={() => openView({ page: "spend" }, here)}
             onOpenAccounts={() => openView({ page: "accounts" }, here)}
+            onOpenOverview={() => openView({ page: "overview" }, here)}
           />
         </main>
 

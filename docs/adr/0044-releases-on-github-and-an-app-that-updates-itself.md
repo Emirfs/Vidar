@@ -79,7 +79,7 @@ conventional way instead, so the standard tool fits as it is.
 - The installed app (not a dev build, not the PWA) uses the Tauri updater plugin. It reads
   `https://github.com/Emirfs/Vidar/releases/latest/download/latest.json`; the repository is public, so no
   token is needed.
-- It checks 20 seconds after start and every 6 hours, and on "Check for updates" in the Overview's App cell.
+- It checks 20 seconds after start and every hour, and on "Check for updates" in the Overview's App cell. The app's version stays in the status bar; a click opens the Overview.
 - A newer release is downloaded quietly. Then a prompt asks: "Vidar 0.2.0 is ready. Restart to update the app
   and the service." The choices are Restart now and Later. Later hides the prompt until the next check.
 - The app never installs on its own. A restart in the middle of an agent's turn would cut it off.
