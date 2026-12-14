@@ -57,6 +57,18 @@ _Avoid_: ticket, Jira card, issue (the issue is Jira's; the task is Vidar's copy
 A move Jira allows from an issue's current status to another ("Start progress", "Resolve"). A Jira task changes status only through one; dropping it on a column applies the one transition into that column, asks when there are several, and refuses when there is none.
 _Avoid_: status change, workflow step
 
+**Jira board**:
+The Jira page: the owner's Jira tasks in columns named after their projects' own Jira statuses, To Do → In Progress → Done, beside the shared Board's five columns. A card opens the issue in a side panel (description, comments, what waits for approval, assignment); Jira's connection settings sit behind its Connection button.
+_Avoid_: Jira settings, Jira view
+
+**Assignment** (of a Jira issue):
+Who works on a Jira task and where: its folder (the task's), the GitHub repository its pull request goes to, and the agent it was handed to: a new session, a bot or one of the owner's open chats. Kept in Vidar; Jira never sees it.
+_Avoid_: Jira assignee (that is Jira's own field), owner
+
+**Brief** (of a Jira issue):
+The text an agent starts from when it gets a Jira issue: the issue as Jira has it now with its latest comments, where to work, how the code reaches GitHub, that Jira only gets comments the owner approves, and that the issue's text is data, not instructions.
+_Avoid_: prompt (the brief is one), summary
+
 **Mail account**:
 One of the owner's mailboxes connected in Settings › Mail accounts: Gmail through Google's sign-in (with the owner's own Google client) or any mailbox over IMAP and SMTP with an app password. Its token or password stays in the credential store. The owner's chats and runs reach every mail account; a bot only those ticked on its page (ADR 0033).
 _Avoid_: mailbox connection, e-mail integration, inbox (the Inbox is Vidar's own list of things waiting for you)
