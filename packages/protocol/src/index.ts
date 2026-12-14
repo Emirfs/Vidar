@@ -89,11 +89,15 @@ import {
   DeviceSerialSend,
   DevicesView,
   DeviceUsbIdentify,
+  DeviceWorklog,
+  DeviceWorklogQuery,
   FirmwareRelease,
   HomeFile,
   HomeFileContent,
   ProtocolCard,
   ProtocolCardList,
+  ProtocolView,
+  ProtocolViewList,
   SerialLine,
 } from "./devices.ts";
 import { EngineeringSettings, EngineeringView } from "./engineering.ts";
@@ -243,7 +247,7 @@ export * from "./tester.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 86;
+export const PROTOCOL_VERSION = 87;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1187,6 +1191,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceHomeOpen,
   DeviceHomeList,
   DeviceHomeRead,
+  DeviceWorklogQuery,
   DeviceCamerasSet,
   DeviceCameraSnapshot,
   DevicePortLink,
@@ -1204,6 +1209,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   DeviceAgentSet,
   DeviceNotesRead,
   ProtocolCardList,
+  ProtocolViewList,
   JiraConnect,
   JiraImportTokenFile,
   JiraTest,
@@ -1367,6 +1373,10 @@ export const AckMessage = z.object({
   homeFiles: z.array(HomeFile).optional(),
   /** Set by `device_home_read`: the file. */
   homeFile: HomeFileContent.optional(),
+  /** Set by `device_worklog`: the part of the box's work done that was asked for. */
+  worklog: DeviceWorklog.optional(),
+  /** Set by `protocol_view_list`: the device's protocol cards from Vidar and its home, by title. */
+  protocolViews: z.array(ProtocolView).optional(),
   /** Set by `device_serial_read`: the last lines of the device's serial port, oldest first. */
   serialLines: z.array(SerialLine).optional(),
   /** Set by `device_camera`: the photo. */

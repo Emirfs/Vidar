@@ -9,12 +9,12 @@ import type {
   DeviceAgentState,
   DeviceNotes,
   DeviceSummary,
-  FindingEvidence,
-  ProtocolCard,
+  ProtocolView,
+  ProtocolViewEvidence,
   RunEvent,
   StoredRunEvent,
 } from "@vidar/protocol";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -451,21 +451,91 @@ export function DeviceNotebook({ device }: { device: DeviceSummary }) {
   );
 }
 
-/** The protocols the device's agent worked out, as cards. */
-/** A finding's evidence as a tooltip: one line per piece ("bus: A5 01 …"). */
-function evidenceTitle(evidence: readonly FindingEvidence[] | undefined): string | undefined {
-  return evidence?.length ? evidence.map((e) => `${e.kind}: ${e.detail}`).join("\n") : undefined;
+/** How sure a card's agent is of the whole protocol, and how far one row is known (ADR 0038), in words. */
+const CONFIDENCE_TEXT: Record<string, string> = {
+  guess: msg("Guess"),
+  partial: msg("Partial"),
+  confirmed: msg("Confirmed"),
+};
+const STATUS_TEXT: Record<string, string> = { verified: msg("Verified"), guess: msg("Guess") };
+const DIRECTION_TEXT: Record<string, string> = {
+  to_unit: msg("board → unit"),
+  from_unit: msg("unit → board"),
+  both: msg("both ways"),
+};
+
+/** A row's state as a coloured tag; with evidence it is a button that opens the evidence under the row. */
+function StateTag({
+  status,
+  evidence,
+  open,
+  onToggle,
+}: {
+  status: string;
+  evidence: readonly ProtocolViewEvidence[];
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const label = t(STATUS_TEXT[status] ?? status);
+  if (evidence.length === 0)
+    return (
+      <span className="protocol-state" data-status={status}>
+        {label}
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      className="protocol-state"
+      data-status={status}
+      aria-expanded={open}
+      title={open ? t("Hide the evidence") : t("Show the evidence")}
+      onClick={onToggle}
+    >
+      {label} <span aria-hidden="true">{open ? "▴" : "▾"}</span>
+    </button>
+  );
 }
 
+/** What shows a row is true, one line per piece, as a table row of its own under it. */
+function EvidenceRow({ evidence, span }: { evidence: readonly ProtocolViewEvidence[]; span: number }) {
+  return (
+    <tr className="protocol-evidence">
+      <td colSpan={span}>
+        <ul>
+          {evidence.map((e, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: pieces of evidence have no ids and keep their order.
+            <li key={i}>
+              {e.kind && <span className="pill">{e.kind}</span>} {e.detail}
+            </li>
+          ))}
+        </ul>
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * The protocols worked out on the device, as cards: Vidar's own and those found in its home's `protocols/`
+ * folder (Zuro's shape too), merged by the service. Commands and fields are tables; each row's state is a tag
+ * whose evidence opens on a click.
+ */
 export function ProtocolCards({ device }: { device: DeviceSummary }) {
   const { request } = useStore();
-  const [cards, setCards] = useState<readonly ProtocolCard[]>([]);
+  const [cards, setCards] = useState<readonly ProtocolView[]>([]);
   const [query, setQuery] = useState("");
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) =>
+    setOpened((now) => {
+      const next = new Set(now);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new revision means the cards changed: read them again.
   useEffect(() => {
     let live = true;
-    void request({ type: "protocol_card_list", deviceId: device.id }).then((ack) => {
-      if (live && ack.ok && ack.protocolCards) setCards(ack.protocolCards);
+    void request({ type: "protocol_view_list", deviceId: device.id }).then((ack) => {
+      if (live && ack.ok && ack.protocolViews) setCards(ack.protocolViews);
     });
     return () => {
       live = false;
@@ -497,11 +567,30 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
         <article key={card.id} className="protocol-card" data-confidence={card.confidence}>
           <header>
             <strong>{card.title}</strong>
-            <span className="protocol-confidence">{card.confidence}</span>
+            <span className="protocol-tags">
+              {card.source !== "vidar" && (
+                <span
+                  className="pill"
+                  title={
+                    card.source === "home"
+                      ? t("Found only in its folder's protocols/")
+                      : t("In Vidar and in its folder's protocols/")
+                  }
+                >
+                  {card.source === "home" ? t("From its folder") : t("Vidar and its folder")}
+                </span>
+              )}
+              {card.confidence && (
+                <span className="protocol-confidence" data-confidence={card.confidence}>
+                  {t(CONFIDENCE_TEXT[card.confidence] ?? card.confidence)}
+                </span>
+              )}
+            </span>
           </header>
           <dl>
             {(
               [
+                [t("Unit"), card.unit],
                 [t("Transmission medium"), card.medium],
                 [t("Brand"), card.brand],
                 [t("Model"), card.model],
@@ -518,7 +607,7 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
                 </div>
               ))}
           </dl>
-          {card.commands && card.commands.length > 0 && (
+          {card.commands.length > 0 && (
             <div className="protocol-table">
               <table>
                 <caption>
@@ -532,33 +621,54 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
                   <tr>
                     <th>{t("Command")}</th>
                     <th>{t("What it does")}</th>
+                    <th>{t("Direction")}</th>
                     <th>{t("Frame")}</th>
                     <th>{t("Parameters")}</th>
                     <th>{t("Status")}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {card.commands.map((command) => (
-                    <tr key={command.name} data-status={command.status}>
-                      <td>{command.name}</td>
-                      <td>{command.meaning}</td>
-                      <td>
-                        <code>{command.frame}</code>
-                      </td>
-                      <td>{command.params}</td>
-                      <td title={evidenceTitle(command.evidence)}>
-                        {command.status === "verified" ? t("Verified") : t("Guess")}
-                      </td>
-                    </tr>
-                  ))}
+                  {card.commands.map((command, i) => {
+                    const key = `${card.id}|c${i}`;
+                    return (
+                      <Fragment key={key}>
+                        <tr data-status={command.status}>
+                          <td>{command.name}</td>
+                          <td>{command.meaning}</td>
+                          <td className="protocol-direction">
+                            {command.direction
+                              ? t(DIRECTION_TEXT[command.direction] ?? command.direction)
+                              : ""}
+                          </td>
+                          <td>{command.frame && <code>{command.frame}</code>}</td>
+                          <td>{command.params}</td>
+                          <td>
+                            <StateTag
+                              status={command.status}
+                              evidence={command.evidence}
+                              open={opened.has(key)}
+                              onToggle={() => toggle(key)}
+                            />
+                          </td>
+                        </tr>
+                        {opened.has(key) && <EvidenceRow evidence={command.evidence} span={6} />}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
-          {card.fields && card.fields.length > 0 && (
+          {card.fields.length > 0 && (
             <div className="protocol-table">
               <table>
-                <caption>{t("Frame fields")}</caption>
+                <caption>
+                  {t("Frame fields")} ·{" "}
+                  {t("{verified} of {total} fields verified", {
+                    verified: card.fields.filter((f) => f.status === "verified").length,
+                    total: card.fields.length,
+                  })}
+                </caption>
                 <thead>
                   <tr>
                     <th>{t("Byte")}</th>
@@ -568,22 +678,33 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {card.fields.map((field) => (
-                    <tr key={`${field.byte}:${field.name}`} data-status={field.status}>
-                      <td>
-                        {field.byte}
-                        {field.bits ? ` · ${field.bits}` : ""}
-                      </td>
-                      <td>
-                        {field.name}
-                        {field.unit ? ` (${field.unit})` : ""}
-                      </td>
-                      <td>{field.values}</td>
-                      <td title={evidenceTitle(field.evidence)}>
-                        {field.status === "verified" ? t("Verified") : t("Guess")}
-                      </td>
-                    </tr>
-                  ))}
+                  {card.fields.map((field, i) => {
+                    const key = `${card.id}|f${i}`;
+                    return (
+                      <Fragment key={key}>
+                        <tr data-status={field.status}>
+                          <td className="mono">
+                            {field.byte}
+                            {field.bits ? ` · ${field.bits}` : ""}
+                          </td>
+                          <td>
+                            {field.name}
+                            {field.unit ? ` (${field.unit})` : ""}
+                          </td>
+                          <td>{field.values}</td>
+                          <td>
+                            <StateTag
+                              status={field.status}
+                              evidence={field.evidence}
+                              open={opened.has(key)}
+                              onToggle={() => toggle(key)}
+                            />
+                          </td>
+                        </tr>
+                        {opened.has(key) && <EvidenceRow evidence={field.evidence} span={4} />}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -598,7 +719,9 @@ export function ProtocolCards({ device }: { device: DeviceSummary }) {
             </details>
           )}
           {card.notes && <MarkdownText text={card.notes} />}
-          <footer className="muted">{t("Updated {time}", { time: timeAgo(card.updatedAt) })}</footer>
+          {card.updatedAt && (
+            <footer className="muted">{t("Updated {time}", { time: timeAgo(card.updatedAt) })}</footer>
+          )}
         </article>
       ))}
     </div>

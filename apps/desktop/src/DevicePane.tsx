@@ -1,7 +1,9 @@
 /**
  * One device, watched live in a pane of its own (ADR 0035 phase 4): several devices sit side by side or in a
  * grid (the device wall), so nothing needs a tab switch: each pane, in the wall too, is the whole board
- * (the chat, wire, steps and status as tabs, the rest under More):
+ * (sections on the left, or a row of them in a narrow pane: Status, Bot, Work done, Protocols, Labeling, and
+ * the wire, cameras, files and memory under More):
+ * - its status line in plain words under the header: online, software, signal, faults;
  * - its numbers on the header's line, and as tiles with small charts in Status (signal and whatever else its
  *   heartbeats count);
  * - the wire: MQTT events and the lines on its USB serial port, filtered or paused, with a line to send
@@ -10,6 +12,7 @@
  * - its chat, the same thread and composer as the chat pane, to talk to the bot and step in;
  * - the bot's steps: live thinking and every wake;
  * - its status: the bot's latest word, the ESP and STM32 status read, the firmware update and recent events;
+ * - the work done on it, from its home folder: the journal as cards, notes, reports, goals and events;
  * - its home folder: the memory, the notebook, today's journal, protocols and files.
  */
 import type { DeviceEventRecord, DeviceSummary, HomeFile, HomeFileContent, TodoItem } from "@vidar/protocol";
@@ -32,6 +35,8 @@ import { FaultChip, FaultList, StmTile } from "./DeviceFaults.tsx";
 import { DeviceAvatar, identityStyle, useDeviceHue } from "./DeviceIdentity.tsx";
 import { DeviceLabeling } from "./DeviceLabeling.tsx";
 import { UsbPortPicker } from "./DeviceUsb.tsx";
+import { DeviceWorklog } from "./DeviceWorklog.tsx";
+import { statusLine } from "./deviceWords.ts";
 import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
@@ -59,7 +64,25 @@ const CHART_MS = 6 * 60 * 60_000;
 const WIRE_SHOWN = 800;
 
 type WireSource = "all" | "mqtt" | "usb";
-type SideTab = "chat" | "wire" | "label" | "agent" | "status" | "memory" | "files" | "protocols" | "cameras";
+type Section = "status" | "bot" | "worklog" | "protocols" | "label" | "wire" | "cameras" | "files" | "memory";
+type BotView = "chat" | "steps";
+/**
+ * A remembered section, and a tab remembered before sections were (`vidar.devicePane.tab.*` keeps its key):
+ * the chat and the steps are the Bot section now.
+ */
+const SECTION_OF: Record<string, Section> = {
+  status: "status",
+  bot: "bot",
+  chat: "bot",
+  agent: "bot",
+  worklog: "worklog",
+  protocols: "protocols",
+  label: "label",
+  wire: "wire",
+  cameras: "cameras",
+  files: "files",
+  memory: "memory",
+};
 
 interface WireItem {
   key: string;
@@ -975,106 +998,185 @@ function DeviceStatus({ device, items }: { device: DeviceSummary; items: readonl
 }
 
 /**
- * The tabs under the agent's line. The wire is one of them when the pane is too small to show it beside the
- * rest; the tab bar stays one row and scrolls sideways instead of wrapping.
+ * The board's sections: Status, Bot, Work done, Protocols and Labeling, then the wire (when it does not stand
+ * beside), cameras, files and memory under More. A wide side lists them on its left with the chosen one on
+ * the right; a narrow one puts them in a row of tabs above it, More as a menu.
  */
 function Side({
   device,
   items,
   target,
-  tab,
-  onTab,
+  section,
+  onSection,
+  botView,
+  onBotView,
   wireTab,
+  list,
 }: {
   device: DeviceSummary;
   items: readonly TimelineItem[];
   target: ConversationRef | undefined;
-  tab: SideTab;
-  onTab: (tab: SideTab) => void;
+  section: Section;
+  onSection: (section: Section) => void;
+  botView: BotView;
+  onBotView: (view: BotView) => void;
   wireTab: boolean;
+  /** The sections as a list on the left (a wide side), else as a row of tabs above. */
+  list: boolean;
 }) {
   // A new step of the bot may have changed its memory or journal.
   const stamp = items.length;
   const faults = device.info?.faults?.length ?? 0;
   const menu = useMenu();
+  const labeling = device.info?.board !== "arm";
   // What is watched all the time stays in sight; what is looked up now and then waits under More.
-  const tabs: [SideTab, string][] = [
-    ["chat", t("Chat")],
-    ...(wireTab ? ([["wire", t("The wire")]] as [SideTab, string][]) : []),
-    ["agent", t("Steps")],
+  const main: [Section, string][] = [
     ["status", device.info?.status?.stmError || faults > 0 ? `${t("Status")} ●` : t("Status")],
-  ];
-  const more: [SideTab, string][] = [
-    ...(device.info?.board === "arm" ? [] : ([["label", t("Labeling")]] as [SideTab, string][])),
-    ["memory", t("Memory")],
-    ["files", t("Files")],
+    ["bot", t("Bot")],
+    ["worklog", t("Work done")],
     [
       "protocols",
       device.protocolCards > 0 ? t("Protocols ({count})", { count: device.protocolCards }) : t("Protocols"),
     ],
+    ...(labeling ? ([["label", t("Labeling")]] as [Section, string][]) : []),
+  ];
+  const more: [Section, string][] = [
+    ...(wireTab ? ([["wire", t("The wire")]] as [Section, string][]) : []),
     [
       "cameras",
       device.cameras?.length ? t("Cameras ({count})", { count: device.cameras.length }) : t("Cameras"),
     ],
+    ["files", t("Files")],
+    ["memory", t("Memory")],
   ];
-  const shown = tab === "wire" && !wireTab ? "chat" : tab;
+  const shown: Section =
+    (section === "wire" && !wireTab) || (section === "label" && !labeling) ? "bot" : section;
   const fromMore = more.find(([id]) => id === shown);
+  const link = ([id, label]: [Section, string]) => (
+    <button
+      key={id}
+      type="button"
+      role="tab"
+      className="dp-section-link"
+      aria-selected={shown === id}
+      onClick={() => onSection(id)}
+    >
+      {label}
+    </button>
+  );
   return (
-    <aside className="dp-side" aria-label={t("{name}'s agent and files", { name: device.label })}>
-      <div className="dp-tabs" role="tablist">
-        {tabs.map(([id, label]) => (
+    <aside
+      className="dp-side"
+      data-nav={list ? "list" : "row"}
+      aria-label={t("{name}'s agent and files", { name: device.label })}
+    >
+      {list ? (
+        <div className="dp-sections" role="tablist" aria-orientation="vertical" aria-label={t("Sections")}>
+          {main.map(link)}
+          <span className="dp-sections-group">{t("More")}</span>
+          {more.map(link)}
+        </div>
+      ) : (
+        <div className="dp-tabs" role="tablist" aria-label={t("Sections")}>
+          {main.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              className="dp-tab"
+              aria-selected={shown === id}
+              onClick={() => onSection(id)}
+            >
+              {label}
+            </button>
+          ))}
           <button
-            key={id}
             type="button"
             role="tab"
-            className="dp-tab"
-            aria-selected={shown === id}
-            onClick={() => onTab(id)}
+            className="dp-tab dp-tab-more"
+            aria-selected={fromMore !== undefined}
+            aria-haspopup="menu"
+            onClick={(event) =>
+              menu.below(
+                event,
+                more.map(([id, label]) => ({ label, run: () => onSection(id) })),
+              )
+            }
           >
-            {label}
+            {fromMore ? fromMore[1] : t("More")} <span aria-hidden="true">▾</span>
           </button>
-        ))}
-        <button
-          type="button"
-          role="tab"
-          className="dp-tab dp-tab-more"
-          aria-selected={fromMore !== undefined}
-          aria-haspopup="menu"
-          onClick={(event) =>
-            menu.below(
-              event,
-              more.map(([id, label]) => ({ label, run: () => onTab(id) })),
-            )
-          }
-        >
-          {fromMore ? fromMore[1] : t("More")} <span aria-hidden="true">▾</span>
-        </button>
-      </div>
-      {shown === "chat" ? (
-        <DeviceChat device={device} />
-      ) : shown === "wire" ? (
-        <Wire device={device} />
-      ) : (
-        <div className="dp-side-body">
-          {shown === "agent" && (
-            <>
-              <LiveThinking target={target} />
-              <DecisionLog items={items} />
-            </>
-          )}
-          {shown === "label" && <DeviceLabeling device={device} />}
-          {shown === "status" && <DeviceStatus device={device} items={items} />}
-          {shown === "memory" && device.home && <Memory device={device} stamp={stamp} />}
-          {shown === "memory" && !device.home && <DeviceNotebook device={device} />}
-          {shown === "files" && device.home && <Files device={device} />}
-          {shown === "files" && !device.home && (
-            <p className="muted">{t("This device has no home folder yet.")}</p>
-          )}
-          {shown === "protocols" && <ProtocolCards device={device} />}
-          {shown === "cameras" && <DeviceCameras device={device} />}
         </div>
       )}
+      <div className="dp-section" data-section={shown}>
+        {shown === "bot" && (
+          <div className="segmented dp-bot-switch" role="tablist">
+            {(
+              [
+                ["chat", t("Chat")],
+                ["steps", t("Steps")],
+              ] as const
+            ).map(([id, label]) => (
+              <label key={id} className="segment">
+                <input
+                  type="radio"
+                  name={`bot-${device.id}`}
+                  checked={botView === id}
+                  onChange={() => onBotView(id)}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        )}
+        {shown === "bot" && botView === "chat" ? (
+          <DeviceChat device={device} />
+        ) : shown === "wire" ? (
+          <Wire device={device} />
+        ) : (
+          <div className="dp-side-body">
+            {shown === "bot" && (
+              <>
+                <LiveThinking target={target} />
+                <DecisionLog items={items} />
+              </>
+            )}
+            {shown === "status" && <DeviceStatus device={device} items={items} />}
+            {shown === "worklog" && <DeviceWorklog device={device} stamp={stamp} />}
+            {shown === "protocols" && <ProtocolCards device={device} />}
+            {shown === "label" && <DeviceLabeling device={device} />}
+            {shown === "cameras" && <DeviceCameras device={device} />}
+            {shown === "files" && device.home && <Files device={device} />}
+            {shown === "files" && !device.home && (
+              <p className="muted">{t("This device has no home folder yet.")}</p>
+            )}
+            {shown === "memory" && device.home && <Memory device={device} stamp={stamp} />}
+            {shown === "memory" && !device.home && <DeviceNotebook device={device} />}
+          </div>
+        )}
+      </div>
     </aside>
+  );
+}
+
+/** The board's state in one line of plain words, under its header: online, software, signal, faults. */
+function StatusLine({ device }: { device: DeviceSummary }) {
+  const now = useNow(30_000);
+  const { deviceEvents } = useStore();
+  // The signal of the last heartbeat this window heard, newer than the summary's.
+  const heard = deviceEvents.get(device.id)?.findLast((e) => typeof e.data.rssi === "number");
+  const rssi = (heard?.data.rssi as number | undefined) ?? device.info?.rssi;
+  const parts = statusLine(
+    { ...device, info: { ...device.info, ...(rssi === undefined ? {} : { rssi }) } },
+    now,
+  );
+  return (
+    <p className="dp-statusline">
+      {parts.map((part) => (
+        <span key={part.text} data-tone={part.tone}>
+          {part.text}
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -1310,7 +1412,12 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
   const hue = useDeviceHue(deviceId);
   const [ref, size] = usePaneSize();
   const [wire, setWire] = useRemembered<"shown" | "hidden">(`vidar.devicePane.wire.${deviceId}`, "shown");
-  const [tab, setTab] = useRemembered<SideTab>(`vidar.devicePane.tab.${deviceId}`, "chat");
+  const [remembered, setSection] = useRemembered<string>(`vidar.devicePane.tab.${deviceId}`, "bot");
+  const section = SECTION_OF[remembered] ?? "bot";
+  const [botView, setBotView] = useRemembered<BotView>(
+    `vidar.devicePane.bot.${deviceId}`,
+    remembered === "agent" ? "steps" : "chat",
+  );
   const target = useMemo<ConversationRef | undefined>(
     () => (device?.chatId ? { kind: "chat", id: device.chatId } : undefined),
     [device?.chatId],
@@ -1325,10 +1432,19 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
     );
   const { tier, beside } = tierOf(size);
   const wireBeside = beside && wire === "shown";
-  const wireOpen = wireBeside || tab === "wire";
-  // The chat is the open tab (the Wire tab falls back to it while the wire stands beside): its thread
-  // already shows what the agent said, and its composer is the one Send in sight.
-  const chatOpen = (tab === "chat" || (tab === "wire" && wireBeside)) && device.chatId !== undefined;
+  const wireOpen = wireBeside || section === "wire";
+  // The bot's chat is open (the Wire section falls back to the Bot section while the wire stands beside): its
+  // thread already shows what the agent said, and its composer is the one Send in sight.
+  const chatOpen =
+    (section === "bot" || (section === "wire" && wireBeside)) &&
+    botView === "chat" &&
+    device.chatId !== undefined;
+  // The side's width: beside the wire it has its grid share (1 of 2.3), else the pane.
+  const list = tier === "roomy" && (wireBeside ? size.width / 2.3 : size.width) >= 520;
+  const showSteps = () => {
+    setSection("bot");
+    setBotView("steps");
+  };
   return (
     <div
       className="dp"
@@ -1346,17 +1462,28 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
           onWire={(on) => setWire(on ? "shown" : "hidden")}
           readings
         />
-        <AgentNow device={device} items={items} said={!chatOpen} onSteps={() => setTab("agent")} />
+        <StatusLine device={device} />
+        <AgentNow device={device} items={items} said={!chatOpen} onSteps={showSteps} />
       </div>
       <div className="dp-top">
         <FaultList device={device} />
         {!wireOpen && (
-          <WireTicker device={device} onOpen={() => (beside ? setWire("shown") : setTab("wire"))} />
+          <WireTicker device={device} onOpen={() => (beside ? setWire("shown") : setSection("wire"))} />
         )}
       </div>
       <div className="dp-body" data-wire={wireBeside ? undefined : "hidden"}>
         {wireBeside && <Wire device={device} folded={chatOpen} />}
-        <Side device={device} items={items} target={target} tab={tab} onTab={setTab} wireTab={!wireBeside} />
+        <Side
+          device={device}
+          items={items}
+          target={target}
+          section={section}
+          onSection={setSection}
+          botView={botView}
+          onBotView={setBotView}
+          wireTab={!wireBeside}
+          list={list}
+        />
       </div>
     </div>
   );

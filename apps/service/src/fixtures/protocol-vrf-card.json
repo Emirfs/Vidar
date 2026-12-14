@@ -1,0 +1,118 @@
+{
+  "format": "vidar.protocol/1",
+  "device": { "id": "fa-00000001", "label": "VRF test box" },
+  "id": "397f9328",
+  "title": "VRF X-Y wired remote line",
+  "examples": [
+    "0707F398B29A0000810000FFFFFFFF62",
+    "0147AE98AE990000800000F1F7FFFF3B",
+    "8701AE98AE990000800000F1F7FFFF3B"
+  ],
+  "confidence": "partial",
+  "notes": "Frames are 16 bytes; the last byte is the checksum.",
+  "updatedAt": "2026-12-07T13:09:58.583Z",
+  "commands": [
+    {
+      "name": "Power on",
+      "meaning": "Turns the unit on (cool, 25°C)",
+      "direction": "to_unit",
+      "frame": "0707F398B29A0000810000FFFFFFFF62",
+      "params": "b2 bit0=1, b8=81",
+      "status": "verified",
+      "evidence": [{ "kind": "owner", "detail": "The owner saw the unit turn on" }]
+    },
+    {
+      "name": "Power off",
+      "meaning": "Turns the unit off",
+      "direction": "both",
+      "frame": "0147AE98AE990000800000F1F7FFFF3B",
+      "params": "b2 bit0=0, b8=80",
+      "status": "verified",
+      "evidence": [
+        { "kind": "owner", "detail": "Labeled OFF from the local page" },
+        { "kind": "bus", "detail": "8701AE… the unit answered off" }
+      ]
+    },
+    {
+      "name": "Set 27°C",
+      "meaning": "Sets 27°C",
+      "direction": "to_unit",
+      "status": "verified",
+      "evidence": [{ "kind": "owner", "detail": "The panel showed 27" }]
+    },
+    { "name": "Set 25°C", "meaning": "Sets 25°C", "direction": "to_unit", "status": "guess" },
+    {
+      "name": "Mode cool",
+      "meaning": "Cooling mode",
+      "direction": "to_unit",
+      "status": "verified",
+      "evidence": [{ "kind": "owner", "detail": "Labeled" }]
+    },
+    {
+      "name": "Fan up",
+      "meaning": "One fan step up",
+      "direction": "to_unit",
+      "status": "verified",
+      "evidence": [{ "kind": "owner", "detail": "Labeled" }]
+    },
+    {
+      "name": "Fan mode, 25°C, medium fan",
+      "meaning": "Fan only",
+      "direction": "to_unit",
+      "status": "verified",
+      "evidence": [{ "kind": "owner", "detail": "Labeled" }]
+    },
+    {
+      "name": "Louver try",
+      "meaning": "Louver swing, not proven",
+      "direction": "to_unit",
+      "status": "guess"
+    },
+    {
+      "name": "Unit status answer",
+      "meaning": "The unit's answer",
+      "direction": "from_unit",
+      "status": "guess"
+    }
+  ],
+  "fields": [
+    {
+      "byte": "0-1",
+      "name": "Header / address",
+      "values": "0707 = remote; 8701 = unit answer",
+      "status": "guess",
+      "evidence": [{ "kind": "other", "detail": "Fits the scan model; not proven" }]
+    },
+    {
+      "byte": "2",
+      "bits": "0",
+      "name": "Power",
+      "values": "1=ON, 0=OFF",
+      "status": "verified",
+      "evidence": [{ "kind": "owner", "detail": "Seen with the replay" }]
+    },
+    {
+      "byte": "2",
+      "bits": "2-4",
+      "name": "Mode",
+      "values": "0=auto 1=cool 2=heat 3=fan",
+      "status": "verified"
+    },
+    { "byte": "2", "bits": "1", "name": "Fixed bit", "values": "always 1", "status": "guess" },
+    { "byte": "2", "bits": "6", "name": "Louver candidate", "values": "?", "status": "guess" },
+    { "byte": "3", "bits": "0-1", "name": "Fan speed", "values": "0..3", "status": "verified" },
+    { "byte": "4", "name": "Set temperature", "values": "°C×2", "unit": "°C", "status": "verified" },
+    { "byte": "5", "name": "Room temperature?", "values": "?", "status": "guess" },
+    { "byte": "6-7", "name": "Unknown", "values": "0000", "status": "guess" },
+    { "byte": "8-10", "name": "State", "values": "80/81", "status": "guess" },
+    { "byte": "11-14", "name": "Tail", "values": "FFFFFFFF", "status": "guess" },
+    { "byte": "15", "name": "Checksum", "values": "sum of bytes", "status": "verified" },
+    {
+      "byte": "1",
+      "bits": "4-6",
+      "name": "Scan header high nibble",
+      "values": "xx37 → xx47",
+      "status": "guess"
+    }
+  ]
+}

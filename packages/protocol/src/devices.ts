@@ -598,6 +598,169 @@ export const DeviceHomeRead = request("device_home_read", {
   path: z.string().min(1).max(400),
 });
 
+/**
+ * One step of a journal entry: a tool call (`- 15:20:24 \`device_status\` {…}`, with the `  - failed: …` line
+ * under it), words the bot said between calls (an earlier `> ` quote), a message to or from another bot, or
+ * an error.
+ */
+export const JournalStep = z.object({
+  kind: z.enum(["tool", "said", "peer", "error"]),
+  /** `HH:MM:SS`; empty for what the bot said. */
+  time: z.string(),
+  /** The tool's name; for a peer message, the other bot's title. */
+  name: z.string().optional(),
+  /** The tool's input as written (shortened JSON), the words said, the message or the error. */
+  text: z.string(),
+  /** A peer message: `out` to the other bot, `in` from it. */
+  direction: z.enum(["in", "out"]).optional(),
+  /** A failed tool call: what came back. */
+  failed: z.string().optional(),
+});
+export type JournalStep = z.infer<typeof JournalStep>;
+
+/** One `## HH:MM:SS · <trigger|message>` section of a device's `journal/<day>.md`. */
+export const JournalEntry = z.object({
+  time: z.string(),
+  /** `message` for the owner's words, else what woke the bot (a `WakeTrigger`, or what the heading says). */
+  trigger: z.string(),
+  /** The owner's message or the wake's text. */
+  prompt: z.string(),
+  steps: z.array(JournalStep),
+  /** The bot's answer, Markdown: the section's last quote without its `> `. */
+  answer: z.string(),
+});
+export type JournalEntry = z.infer<typeof JournalEntry>;
+
+/** A Markdown file at the top of a home: NOTES.md, MEMORY.md, README.md, COMMISSIONING.md. */
+export const HomeDoc = z.object({
+  name: z.string(),
+  text: z.string(),
+  size: z.number().int().nonnegative(),
+  modifiedAt: z.iso.datetime(),
+  /** The file was longer and this is its start. */
+  truncated: z.boolean(),
+});
+export type HomeDoc = z.infer<typeof HomeDoc>;
+
+/** A file in a home's `reports/` folder. */
+export const HomeReport = z.object({
+  name: z.string(),
+  size: z.number().int().nonnegative(),
+  modifiedAt: z.iso.datetime(),
+  /** It reads as text; other files (sheets, images, programs) do not open here. */
+  text: z.boolean(),
+});
+export type HomeReport = z.infer<typeof HomeReport>;
+
+/** One line of a home's `events/<day>.jsonl` (heartbeats left out), its small fields flattened (`fault.code`). */
+export const HomeEvent = z.object({
+  at: z.string(),
+  name: z.string(),
+  data: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+});
+export type HomeEvent = z.infer<typeof HomeEvent>;
+
+/** What `device_worklog` answers: one part of the work done on a box, read from its home. */
+export const DeviceWorklog = z.discriminatedUnion("view", [
+  z.object({
+    view: z.literal("journal"),
+    /** The days with a journal, newest first (`YYYY-MM-DD`). */
+    days: z.array(z.string()),
+    /** The day shown; absent when there is none. */
+    day: z.string().optional(),
+    /** That day's entries, newest first. */
+    entries: z.array(JournalEntry),
+    /** The day's file was longer than what was read. */
+    truncated: z.boolean(),
+  }),
+  z.object({ view: z.literal("notes"), docs: z.array(HomeDoc) }),
+  z.object({ view: z.literal("reports"), files: z.array(HomeReport) }),
+  z.object({
+    view: z.literal("report"),
+    name: z.string(),
+    text: z.string(),
+    size: z.number().int().nonnegative(),
+    truncated: z.boolean(),
+  }),
+  z.object({ view: z.literal("events"), events: z.array(HomeEvent) }),
+]);
+export type DeviceWorklog = z.infer<typeof DeviceWorklog>;
+
+/**
+ * The work done on a box, read from its home and never written (`worklog` in the ack): a day's journal (the
+ * newest without `day`), its notes, its reports, one report by `name`, or the newest events. Owner only.
+ */
+export const DeviceWorklogQuery = request("device_worklog", {
+  deviceId: z.string(),
+  view: z.enum(["journal", "notes", "reports", "report", "events"]),
+  day: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  name: z.string().min(1).max(200).optional(),
+});
+
+/** What shows a protocol row is true, as either card shape writes it. */
+export const ProtocolViewEvidence = z.object({ kind: z.string().optional(), detail: z.string() });
+export type ProtocolViewEvidence = z.infer<typeof ProtocolViewEvidence>;
+
+/** A protocol command as the pane shows it, whichever card shape it came from. */
+export const ProtocolViewCommand = z.object({
+  name: z.string(),
+  meaning: z.string().optional(),
+  direction: z.string().optional(),
+  frame: z.string().optional(),
+  params: z.string().optional(),
+  /** `verified` or `guess`, or another word a bot used. */
+  status: z.string(),
+  evidence: z.array(ProtocolViewEvidence),
+});
+export type ProtocolViewCommand = z.infer<typeof ProtocolViewCommand>;
+
+/** A protocol field as the pane shows it. */
+export const ProtocolViewField = z.object({
+  /** "2", or a range "0-1". */
+  byte: z.string(),
+  bits: z.string().optional(),
+  name: z.string(),
+  /** Each value and its meaning, on one line. */
+  values: z.string().optional(),
+  unit: z.string().optional(),
+  status: z.string(),
+  evidence: z.array(ProtocolViewEvidence),
+});
+export type ProtocolViewField = z.infer<typeof ProtocolViewField>;
+
+/**
+ * A protocol card as the pane shows it: Vidar's card (`protocol_cards`, `vidar.protocol/1` files) or a card
+ * found in the home's `protocols/` folder in Zuro's shape, merged by id.
+ */
+export const ProtocolView = z.object({
+  id: z.string(),
+  title: z.string(),
+  /** Where it was found: Vidar's database, the home's files, or both. */
+  source: z.enum(["vidar", "home", "both"]),
+  /** The unit it talks to (Zuro's cards), the medium, brand, model and the rest of the line's facts. */
+  unit: z.string().optional(),
+  medium: z.string().optional(),
+  brand: z.string().optional(),
+  model: z.string().optional(),
+  frequency: z.string().optional(),
+  encoding: z.string().optional(),
+  layout: z.string().optional(),
+  checksum: z.string().optional(),
+  confidence: z.string().optional(),
+  notes: z.string().optional(),
+  examples: z.array(z.string()),
+  commands: z.array(ProtocolViewCommand),
+  fields: z.array(ProtocolViewField),
+  updatedAt: z.string().optional(),
+});
+export type ProtocolView = z.infer<typeof ProtocolView>;
+
+/** The device's protocol cards from Vidar and from its home's `protocols/` folder (`protocolViews`). Owner only. */
+export const ProtocolViewList = request("protocol_view_list", { deviceId: z.string() });
+
 /** Links a device to a serial port of the service computer (null: unlinks). Owner only, local only. */
 export const DevicePortLink = request("device_port_link", {
   deviceId: z.string(),
