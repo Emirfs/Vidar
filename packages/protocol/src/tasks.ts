@@ -78,7 +78,7 @@ export type TaskView = z.infer<typeof TaskView>;
 /**
  * task: a task's run finished its turn or failed · schedule: a schedule's run or chat finished, or the
  * schedule could not start · approval: a run or chat waits for an approval or an answer · budget: a daily
- * budget passed 80% or 100%.
+ * budget passed 80% or 100% · day: today's summary is ready (the Today page).
  */
 export const InboxKind = z.enum([
   "task",
@@ -91,6 +91,7 @@ export const InboxKind = z.enum([
   "goal",
   /** The loop guard held a conversation between two agents (`thread`); it waits for the owner. */
   "talk",
+  "day",
 ]);
 export type InboxKind = z.infer<typeof InboxKind>;
 
@@ -122,6 +123,8 @@ export const InboxItem = z.object({
   noticeId: z.string().optional(),
   /** A `report` item: the morning or weekly report. */
   reportId: z.string().optional(),
+  /** A `day` item: the local day whose summary is ready (`YYYY-MM-DD`). */
+  day: z.string().optional(),
   /** A `goal` item: the bot whose goal waits for the owner's review, or is stuck (ADR 0038). */
   botId: z.string().optional(),
   /** A `talk` item: the held thread (`TalkThread.key`). */

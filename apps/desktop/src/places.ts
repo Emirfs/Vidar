@@ -124,6 +124,13 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
       "The field's records: incidents with their work orders and customer notices, sites with their devices, maintenance and stock, and the settings every check and report runs on. Bots work on the same records; you see and steer them here.",
     ),
   },
+  today: {
+    label: msg("Today"),
+    hint: msg("What happened today, and its summary"),
+    about: msg(
+      "One day on one page: the summary on top, then everything it is written from: your conversations, commits, boxes, Jira, your pull requests and what the agents wrote to each other. The lead bot writes the summary; without one, Vidar counts what happened. Pick another day with the arrows or the date.",
+    ),
+  },
   overview: {
     label: msg("Overview"),
     hint: msg("Today at a glance"),

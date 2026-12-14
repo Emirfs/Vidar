@@ -14,6 +14,7 @@ import {
   ServiceMessage,
   type ServiceStatus,
   type StoredRunEvent,
+  type TodayView,
   type WorkspaceState,
 } from "@vidar/protocol";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -61,6 +62,8 @@ export interface ServiceStore {
   logins: ReadonlyMap<string, LoginState>;
   /** The last ledger report this window asked for (`ledger_query`). */
   ledger?: LedgerReport;
+  /** Each day's Today page this window asked for (`today_get`) or the service pushed while making it. */
+  today: ReadonlyMap<string, TodayView>;
   /**
    * What each agent is writing and thinking right now (`agent_stream`), by `chat:<id>` or `run:<id>`: the
    * current model call's text so far, kept until a stored message or thinking event replaces it.
@@ -167,6 +170,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
   const [models, setModels] = useState<readonly ModelView[]>([]);
   const [logins, setLogins] = useState<ReadonlyMap<string, LoginState>>(new Map());
   const [ledger, setLedger] = useState<LedgerReport>();
+  const [today, setToday] = useState<ReadonlyMap<string, TodayView>>(new Map());
   const [deviceEvents, setDeviceEvents] = useState<ReadonlyMap<string, readonly DeviceEvent[]>>(new Map());
   const [deviceSerial, setDeviceSerial] = useState<ReadonlyMap<string, readonly SerialLine[]>>(new Map());
   const [streams, setStreams] = useState<ReadonlyMap<string, AgentStreamText>>(new Map());
@@ -335,6 +339,9 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
           case "ledger_report":
             setLedger(message.report);
             break;
+          case "today":
+            setToday((map) => new Map(map).set(message.view.day, message.view));
+            break;
           case "pong":
             break;
           case "call_event":
@@ -495,6 +502,7 @@ export function ServiceProvider({ children }: { children: ReactNode }) {
         models,
         logins,
         ledger,
+        today,
         deviceEvents,
         deviceSerial,
         streams,

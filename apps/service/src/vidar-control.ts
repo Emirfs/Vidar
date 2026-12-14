@@ -181,6 +181,7 @@ const READS: ReadonlySet<string> = new Set([
   "room_read",
   "run_open",
   "test_hosts",
+  "today_get",
   "ui_flow_list",
   "ui_pin_list",
 ]);

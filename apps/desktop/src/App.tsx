@@ -44,6 +44,7 @@ import {
   SidebarIcon,
   SunMoonIcon,
   TalkIcon,
+  TodayIcon,
   Wordmark,
 } from "./icons.tsx";
 import { IconButton, keyLabel, matchesCombo } from "./keys.tsx";
@@ -294,6 +295,15 @@ const NAV_ITEMS: {
     current: (view) =>
       view.page === "inbox" || view.page === "board" || view.page === "jira" || view.page === "task",
     badge: (workspace) => workspace?.inboxUnread ?? 0,
+  },
+  // Today holds the sidebar spot of an overview; the Overview page stays a Ctrl+K page (OTHER_PAGES).
+  {
+    id: "today",
+    label: msg("Today"),
+    icon: <TodayIcon />,
+    view: () => ({ page: "today" }),
+    current: (view) => view.page === "today",
+    ownerOnly: true,
   },
   {
     id: "devices",

@@ -285,8 +285,16 @@ test("moving a Jira task applies its one transition, offers several, and refuses
     ok: true,
     transitions: [],
   });
+  // The Today page hears of the moves made, and only of those.
+  expect(activity().map(({ key, kind, text, by }) => ({ key, kind, text, by }))).toEqual([
+    { key: "ABC-1", kind: "move", text: "In Progress", by: "you" },
+    { key: "ABC-1", kind: "move", text: "Closed", by: "you" },
+  ]);
   close();
 });
+
+/** What the Today page reads of Jira writes made through Vidar. */
+const activity = () => db.day.jiraActivity("2000-01-01T00:00:00.000Z", "2100-01-01T00:00:00.000Z");
 
 test("the task page reads the issue and posts comments as ADF", async () => {
   const issue = jira.issues.get("ABC-2");
@@ -311,6 +319,14 @@ test("the task page reads the issue and posts comments as ADF", async () => {
     (r) => r.method === "POST" && r.path === "/rest/api/3/issue/ABC-2/comment",
   );
   expect(posted?.body?.body).toEqual(markdownToAdf("Docs are **half** done.\n\n- intro\n- API"));
+  expect(activity()).toEqual([
+    expect.objectContaining({
+      key: "ABC-2",
+      kind: "comment",
+      text: "Docs are **half** done.\n\n- intro\n- API",
+      by: "you",
+    }),
+  ]);
 
   const read = await c.request({ type: "jira_issue", taskId });
   expect(read.jiraIssue).toMatchObject({
@@ -364,6 +380,7 @@ test("the agent's jira_comment waits for approval, shows the exact text, and pos
   await c.next("chat_message", (m) => m.chatId === chatId && m.message.text === "Posted.");
   expect(comments()).toHaveLength(1);
   expect(comments()[0]?.body?.body).toEqual(markdownToAdf(text));
+  expect(activity()).toEqual([expect.objectContaining({ key: "ABC-1", kind: "comment", text, by: "agent" })]);
 
   await c.request({ type: "chat_send", chatId, text: "Once more" });
   await c.next("chat_message", (m) => m.chatId === chatId && m.message.event?.kind === "approval");
@@ -382,6 +399,8 @@ test("the agent's jira_comment waits for approval, shows the exact text, and pos
     output: "NOPE-9 is not among the Jira issues assigned to the user, so it cannot be used here.",
   });
   expect(comments()).toHaveLength(1);
+  // Denied and refused comments were never written, so the day does not list them.
+  expect(activity()).toHaveLength(1);
   close();
 });
 

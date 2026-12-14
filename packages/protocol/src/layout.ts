@@ -11,6 +11,14 @@ export const PaneView = z.discriminatedUnion("page", [
   z.object({ page: z.literal("chat"), chatId: z.string() }),
   z.object({ page: z.literal("run"), runId: z.string() }),
   z.object({ page: z.literal("overview") }),
+  /** One local day: its summary and timeline (`day` absent: today). */
+  z.object({
+    page: z.literal("today"),
+    day: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  }),
   z.object({ page: z.literal("runs") }),
   z.object({ page: z.literal("projects") }),
   z.object({ page: z.literal("accounts") }),

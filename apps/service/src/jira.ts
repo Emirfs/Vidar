@@ -760,7 +760,14 @@ export class JiraManager {
   }
 
   async comment(taskId: string, markdown: string): Promise<void> {
-    await this.#require().addComment(this.#linked(taskId).jira.key, markdown);
+    const key = this.#linked(taskId).jira.key;
+    await this.#require().addComment(key, markdown);
+    this.#record(key, "comment", markdown, "you");
+  }
+
+  /** What was written to Jira, for the Today page: Jira keeps no list of what the user did on a day. */
+  #record(key: string, kind: "comment" | "move", text: string, by: string): void {
+    this.#deps.db.day.addJiraActivity({ at: new Date().toISOString(), key, kind, text, by });
   }
 
   async transitions(taskId: string): Promise<JiraTransition[]> {
@@ -807,6 +814,7 @@ export class JiraManager {
 
   async #apply(link: JiraLinkRow, transition: JiraTransition): Promise<void> {
     await this.#require().transition(link.jira.key, transition.id);
+    this.#record(link.jira.key, "move", transition.to, "you");
     await this.#refresh(link);
   }
 
@@ -1077,6 +1085,7 @@ export class JiraManager {
         if (!inScope(key)) throw new RequestError(`${key} is no longer assigned to the user.`);
         const client = this.#require();
         const id = await client.addComment(key, markdown);
+        this.#record(key, "comment", markdown, "agent");
         return `${client.site}/browse/${key}${id ? `?focusedCommentId=${id}` : ""}`;
       },
     };

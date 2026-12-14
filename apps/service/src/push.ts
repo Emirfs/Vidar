@@ -494,7 +494,9 @@ export function pushMessageOfItem(item: InboxItem): PushMessage {
         ? { page: "task", taskId: item.taskId }
         : item.thread
           ? { page: "talk", thread: item.thread }
-          : { page: "inbox" };
+          : item.kind === "day" && item.day
+            ? { page: "today", day: item.day }
+            : { page: "inbox" };
   return {
     topic,
     title: item.title,

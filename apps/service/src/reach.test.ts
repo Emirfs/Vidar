@@ -50,8 +50,10 @@ let woken: { botId: string; text: string }[];
 let sent: string[];
 let alerts: string[];
 let leadOn: boolean;
+let extra: string | undefined;
 
 beforeEach(() => {
+  extra = undefined;
   db = openDatabase(":memory:");
   now = new Date(2026, 10, 27, 9, 30).getTime();
   inbox = [];
@@ -91,9 +93,21 @@ beforeEach(() => {
         },
       },
     ],
+    morningExtra: () => extra,
     changed: () => {},
     now: () => now,
   });
+});
+
+test("the morning report carries the day summary it is given; the weekly report does not", () => {
+  extra = "**Day summary, 2026-11-26:**\n\n- Sayfa yapıldı";
+  reach.make("morning");
+  expect(inbox.at(-1)?.item.detail).toContain("Sayfa yapıldı");
+  reach.make("weekly");
+  expect(inbox.at(-1)?.item.detail).not.toContain("Sayfa yapıldı");
+  leadOn = true;
+  reach.make("morning");
+  expect(woken.at(-1)?.text).toContain("Sayfa yapıldı");
 });
 
 test("the morning report goes out at its time once a day; with the lead on, the lead writes it", () => {

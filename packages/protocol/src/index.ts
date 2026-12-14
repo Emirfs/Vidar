@@ -207,6 +207,7 @@ import {
   TesterSettingsSet,
   TesterView,
 } from "./tester.ts";
+import { TodayGet, TodayMake, TodayMessage, TodaySettingsSet } from "./today.ts";
 import { ServiceUpdate } from "./updates.ts";
 
 export * from "./agents.ts";
@@ -249,10 +250,11 @@ export * from "./tasks.ts";
 export * from "./team.ts";
 export * from "./test-hosts.ts";
 export * from "./tester.ts";
+export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 89;
+export const PROTOCOL_VERSION = 90;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1258,6 +1260,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   MemoryDelete,
   MemoryClear,
   MemoryUndo,
+  TodayGet,
+  TodayMake,
+  TodaySettingsSet,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 export type ClientRequest = Exclude<ClientMessage, { type: "hello" } | { type: "ping" }>;
@@ -1742,6 +1747,7 @@ export const ServiceMessage = z.discriminatedUnion("type", [
   UiCallMessage,
   UiPinsMessage,
   UiFlowsMessage,
+  TodayMessage,
 ]);
 export type ServiceMessage = z.infer<typeof ServiceMessage>;
 

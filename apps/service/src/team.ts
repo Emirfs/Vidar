@@ -322,6 +322,9 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   work_order_save: "owner",
   reach_settings_set: "owner",
   report_make: "owner",
+  today_get: "owner",
+  today_make: "owner",
+  today_settings_set: "owner",
   incident_ack: "owner",
   // The technician reports on their own work order (checked by the handler).
   work_order_report: "member",

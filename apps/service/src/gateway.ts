@@ -61,6 +61,8 @@ const ITEM_SWITCH: Record<InboxKind, keyof GatewayNotify | undefined> = {
   report: "reports",
   // A held conversation between agents waits for the owner like an approval does.
   talk: "approvals",
+  // A day summary goes where the reports go.
+  day: "reports",
   approval: undefined,
 };
 
