@@ -701,6 +701,10 @@ _Avoid_: inventory, part (for the whole list)
 The morning or weekly account of the field: facts the service counts (incidents, repair times, uptime, forecasts, the team's work), in the lead bot's words when it is on.
 _Avoid_: digest (that is what quiet hours send), summary
 
+**Day summary**:
+One local day told in plain Turkish, grouped by folder, box, Jira, GitHub and the agents' messages, shown on top of Today. The lead bot writes it from the day's material (the `report` tool, id `day:<day>`); without a lead, or after 20 minutes without an answer, Vidar keeps a counted list instead. A day with nothing in it gets none. Not a report: a report is about the field and is counted from its facts; the morning report can carry the previous day's summary when the owner switches it on.
+_Avoid_: digest, daily report, recap
+
 **Quiet hours**:
 A nightly window in which only critical incidents reach the phone; the rest go as one message when it ends.
 _Avoid_: do not disturb, mute
@@ -855,6 +859,10 @@ _Avoid_: section, screen, module
 **Place family**:
 Places that share one sidebar item and show each other as tabs at the top of the pane (`PLACE_FAMILIES`): the inbox and the board (the sidebar's Inbox), the devices, the bots and the agent map, the memory, the notebook and the artifacts, Designs and Parts, the field overview and the field records (the sidebar's Field).
 _Avoid_: sub-page, group
+
+**Today**:
+The place that shows one local day (`{page: "today"}`, `TodayPage.tsx`): its day summary, the button to prepare it, and the timeline it is written from (prompts and answers, commits, box events, incidents, journals, Jira, the owner's pull requests, agents' messages, reports) with a filter per kind. It holds the sidebar spot; the Overview page stays in Ctrl+K.
+_Avoid_: overview (the Ctrl+K page of what is going on now), dashboard, daily log
 
 **Imported chat**:
 A chat brought in from Claude's data export (ADR 0025) or from a Claude Code session on this computer (ADR 0029), with its messages at their original dates; it is the importer's own and goes on in Vidar like any chat.
