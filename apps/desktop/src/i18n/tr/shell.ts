@@ -364,7 +364,9 @@ export const SHELL: Readonly<Record<string, string>> = {
   // Updates from GitHub Releases (ADR 0044): the Overview's App cell and the restart prompt.
   "Not checked yet": "Henüz denetlenmedi",
   "Checking for updates…": "Güncellemeler denetleniyor…",
-  "Up to date": "Güncel",
+  "Up to date · checked at {time}": "Güncel · {time} denetlendi",
+  "{version} ready": "{version} hazır",
+  "App v{version}": "Uygulama v{version}",
   "Downloading {version}…": "{version} indiriliyor…",
   "{version} is ready to install": "{version} kurulmaya hazır",
   "Installing {version}…": "{version} kuruluyor…",

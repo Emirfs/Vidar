@@ -3242,6 +3242,10 @@ h1 {
   flex: 1;
 }
 
+.status-version[data-update="ready"] {
+  color: var(--accent, var(--text));
+}
+
 .status-hints kbd {
   padding: 2px 4px;
   font-size: calc(10px * var(--text-scale));

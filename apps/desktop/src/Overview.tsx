@@ -9,15 +9,15 @@ import { type Connection, useStore } from "./store.tsx";
 import { needsYou, StatusMark, useNow } from "./ui.tsx";
 import { checkForUpdate, UPDATES_ENABLED, type UpdateState, useAppVersion, useUpdate } from "./updater.ts";
 
-/** The app's own release, and what the last look for a newer one found (ADR 0044). */
-function updateLine(update: UpdateState): string {
+/** What the last look for a newer release found (ADR 0044); also the status bar version's tooltip. */
+export function updateLine(update: UpdateState): string {
   switch (update.phase) {
     case "idle":
       return t("Not checked yet");
     case "checking":
       return t("Checking for updates…");
     case "current":
-      return t("Up to date");
+      return t("Up to date · checked at {time}", { time: formatClock(new Date(update.checkedAt)) });
     case "downloading":
       return t("Downloading {version}…", { version: update.version });
     case "ready":
