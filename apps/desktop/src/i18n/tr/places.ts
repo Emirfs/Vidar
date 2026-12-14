@@ -56,6 +56,10 @@ export const PLACES: Readonly<Record<string, string>> = {
   "Every agent at work, live": "Çalışan tüm ajanlar, canlı",
   "A live map of every agent at work: conversations with their helpers on the left, device agents on the right, and the messages passing between them. Click a card to see its thinking, plan and decisions.":
     "Çalışan tüm ajanların canlı haritası: solda sohbetler ve yardımcıları, sağda cihaz ajanları, aralarında da gidip gelen mesajlar. Düşüncesini, planını ve kararlarını görmek için bir karta tıklayın.",
+  "Agent conversations": "Konuşmalar",
+  "What your agents say to each other": "Ajanlarınızın birbirine söyledikleri",
+  "Every message your agents send each other, a conversation per pair, with whether it reached the other one yet. Write into a conversation as yourself; when two agents write too fast or too long without you, Vidar holds it until you let it continue or drop what it held.":
+    "Ajanlarınızın birbirine gönderdiği her mesaj, her ikili için bir konuşmada, karşı tarafa ulaşıp ulaşmadığıyla birlikte. Bir konuşmaya kendi adınıza yazın; iki ajan çok hızlı ya da sizsiz çok uzun yazışırsa Vidar konuşmayı, devam etmesine izin verene ya da bekletileni atana kadar bekletir.",
   Devices: "Cihazlar",
   "ESP boards: status and controls": "ESP kartları: durum ve kontroller",
   "Your ESP boards on the internet. See which are online and what they report; Watch opens a board live beside this page, and its ⋯ menu holds the details: commands, the screen, Wi-Fi, the camera, the arm and firmware updates.":

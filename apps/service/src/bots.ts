@@ -762,10 +762,13 @@ export class BotManager {
 
   // Triggers.
 
-  /** A message from another agent: reaches the bot even while it is off (asking it is using it). */
-  async message(botId: string, text: string): Promise<string> {
+  /**
+   * A message from another agent: reaches the bot even while it is off (asking it is using it), once its turn
+   * ends. `reached` hears whether it was handed to the bot's chat.
+   */
+  async message(botId: string, text: string, reached?: (reached: boolean) => void): Promise<string> {
     const chatId = this.chatOf(botId);
-    await this.#waker.wake(botId, "agent", text, true);
+    await this.#waker.wake(botId, "agent", text, true, reached);
     return chatId;
   }
 

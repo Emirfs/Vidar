@@ -142,6 +142,8 @@ export class ChatManager {
   /** Where a chat was imported from (ADR 0025); set by the service once its imports exist. */
   importedOf: (chatId: string) => ChatImported | undefined = () => undefined;
   readonly #contextBreakdown = new Map<string, ContextBreakdown>();
+  /** Queued messages whose sender wants to know whether they reached the model, by queue id. */
+  readonly #tracked = new Map<string, (reached: boolean) => void>();
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -214,7 +216,8 @@ export class ChatManager {
 
   /**
    * The next message. At rest it starts a turn; while a turn works (or waits on the user) it joins the
-   * chat's queue, as a steer unless `mode` says follow-up.
+   * chat's queue, as a steer unless `mode` says follow-up. `reached` hears once whether it reached the model
+   * (false: it was taken out of the queue first), right before the chat stores it.
    */
   async send(params: {
     chatId: string;
@@ -224,6 +227,7 @@ export class ChatManager {
     cwd?: string;
     controls?: ChatControls;
     mode?: QueueMode;
+    reached?: (reached: boolean) => void;
   }): Promise<void> {
     // The profile is looked up first: the checks below must hold when the message is sent.
     const stored = this.#row(params.chatId);
@@ -257,11 +261,22 @@ export class ChatManager {
         mode: params.mode ?? "steer",
       };
       session.queue.push(message);
+      if (params.reached) this.#tracked.set(message.id, params.reached);
       session.handle.send(message.text, controls, { id: message.id, mode: message.mode });
       this.listener.changed();
       return;
     }
-    this.#ask(session ?? this.#start(row), params.text, controls);
+    const target = session ?? this.#start(row);
+    params.reached?.(true);
+    this.#ask(target, params.text, controls);
+  }
+
+  /** Tells a queued message's sender whether it reached the model. */
+  #tellQueued(id: string, reached: boolean): void {
+    const tracked = this.#tracked.get(id);
+    if (!tracked) return;
+    this.#tracked.delete(id);
+    tracked(reached);
   }
 
   /** Drops a queued message before it reaches the model. */
@@ -271,6 +286,7 @@ export class ChatManager {
     if (!session || index === -1 || !session.handle.unqueue(id))
       throw new RequestError("This message already reached the agent.");
     session.queue.splice(index, 1);
+    this.#tellQueued(id, false);
     this.listener.changed();
   }
 
@@ -368,7 +384,7 @@ export class ChatManager {
   async stop(chatId: string): Promise<void> {
     const session = this.#sessions.get(chatId);
     if (!session || session.status === "idle") return;
-    session.queue.length = 0;
+    for (const message of session.queue.splice(0)) this.#tellQueued(message.id, false);
     await session.handle.interrupt();
     session.helpers.clear();
     this.listener.changed();
@@ -758,6 +774,7 @@ export class ChatManager {
     const index = session.queue.findIndex((message) => message.id === id);
     const [queued] = index === -1 ? [] : session.queue.splice(index, 1);
     if (!queued) return;
+    this.#tellQueued(id, true);
     const message = this.#append(session, "user", queued.text);
     session.lastUser = { seq: message.seq, text: queued.text };
     this.listener.changed();
@@ -798,6 +815,7 @@ export class ChatManager {
         if (event.status === "failed" && this.#sessions.get(row.id) === session) {
           this.#sessions.delete(row.id);
           session.helpers.clear();
+          for (const message of session.queue.splice(0)) this.#tellQueued(message.id, false);
         }
         this.listener.changed();
         return;

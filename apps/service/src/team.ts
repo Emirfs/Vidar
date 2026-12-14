@@ -295,6 +295,10 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   bot_remove: "owner",
   bot_lesson_remove: "owner",
   bot_retry: "owner",
+  // Conversations between the owner's agents: the owner writes into them and decides on held ones.
+  talk_send: "owner",
+  talk_resume: "owner",
+  talk_drop: "owner",
   site_save: "owner",
   site_remove: "owner",
   box_profile_set: "owner",

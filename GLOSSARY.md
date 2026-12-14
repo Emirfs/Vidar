@@ -562,8 +562,20 @@ An agent working the Vidar app itself through the `vidar_*` tools (ADR 0031): re
 _Avoid_: admin tools, remote control (that is the phone access of ADR 0014)
 
 **Agent message**:
-What one agent sends another with `agent_send`, stored in both conversations as `agent_message`; a chain stops after `AGENT_HOPS` (8).
+What one agent sends another with `agent_send`: a row in `agent_messages` with its delivery state (on its way, delivered, read, held, not delivered) and, once it goes, an `agent_message` event in both conversations. It reaches the receiver only after the receiver's turn ends.
 _Avoid_: ping, relay
+
+**Handle**:
+The plain name agents write to each other by (`infra`, `fix-the-login`), without `@`: a bot's own, or one made from a chat's or run's title (`-2`, `-3` when taken). `owner`, `all`, `me` and `everyone` are nobody's.
+_Avoid_: alias, username (in prose), id
+
+**Conversation between agents**:
+The thread of every agent message between one pair of agents (or an agent and the owner), on the Agent conversations page (Konuşmalar). Not a conversation in the list: that is a chat or a run.
+_Avoid_: chat, talk thread, conversation (alone)
+
+**Held message**:
+An agent message the loop guard keeps because the pair wrote more than 6 messages in a minute or 12 since the owner last stepped in. Its thread holds every new message until the owner lets it continue or drops what it held.
+_Avoid_: blocked, stopped, throttled
 
 **Device notebook**:
 One living Markdown document per device that its agent keeps (`device_notes`), with its last 50 revisions; every agent reads it, the owner watches it live.

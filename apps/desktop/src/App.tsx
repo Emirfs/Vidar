@@ -43,6 +43,7 @@ import {
   SettingsIcon,
   SidebarIcon,
   SunMoonIcon,
+  TalkIcon,
   Wordmark,
 } from "./icons.tsx";
 import { IconButton, keyLabel, matchesCombo } from "./keys.tsx";
@@ -267,9 +268,9 @@ const OTHER_PAGES = [
 ] as const;
 
 /**
- * The sidebar's places above the conversation list, at most six and in the order they are used: each
- * opens the first page of its family and shows the others as tabs. A place with nothing in it yet (no
- * design, no field site) stays out of the sidebar until it has something or is open; Ctrl+K reaches every
+ * The sidebar's places above the conversation list, in the order they are used: each opens the first page
+ * of its family and shows the others as tabs. A place with nothing in it yet (no design, no field site, no
+ * conversation between agents) stays out of the sidebar until it has something or is open; Ctrl+K reaches every
  * page all the same. `view` is what a click opens; `current` tells whether the focused pane shows it.
  */
 const NAV_ITEMS: {
@@ -333,6 +334,17 @@ const NAV_ITEMS: {
       const field = workspace?.field;
       return field !== undefined && field.sites.length + field.boxes.length + field.incidents.length > 0;
     },
+  },
+  {
+    id: "talk",
+    label: msg("Agent conversations"),
+    icon: <TalkIcon />,
+    view: () => ({ page: "talk" }),
+    current: (view) => view.page === "talk",
+    // A held conversation waits for the owner.
+    badge: (workspace) => workspace?.talk.threads.filter((thread) => thread.held).length ?? 0,
+    ownerOnly: true,
+    inUse: (workspace) => (workspace?.talk.threads.length ?? 0) > 0,
   },
   {
     id: "settings",

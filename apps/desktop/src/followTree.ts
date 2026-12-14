@@ -296,10 +296,11 @@ function callLine(input: unknown): string {
 }
 
 /**
- * The delivery of another agent's message (`[Message from …]`, after a wake's `[Message] ` for a bot or a
- * device agent, and that wake itself): the `←` line says it already.
+ * The delivery of another agent's message (`[vidar] @… says: …`, after a wake's `[Message] ` for a bot or a
+ * device agent, and that wake itself): the `←` line says it already. The owner's (`[vidar] The owner says`)
+ * stays: the panel shows it as told.
  */
-const DELIVERY = /^(?:\[[^\]]*\] )?\[Message from /;
+const DELIVERY = /^(?:\[[^\]]*\] )?\[vidar\] @/;
 const isDelivery = (item: TimelineItem) =>
   (item.role === "user" && DELIVERY.test(item.text ?? "")) ||
   (item.event?.kind === "wake" && item.event.trigger === "agent");

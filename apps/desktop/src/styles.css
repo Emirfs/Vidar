@@ -8682,6 +8682,454 @@ h1 {
   }
 }
 
+/* Agent conversations: the threads beside the open one, like the notebook. Colour only for state. */
+
+.talk-frame {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  container: pane / inline-size;
+}
+
+.talk {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.talk-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--rule);
+  background: var(--side);
+}
+
+.talk-side-head {
+  padding: 14px 16px 6px;
+}
+
+.talk-side-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-section);
+  font-weight: 500;
+}
+
+.talk-list {
+  margin: 0;
+  padding: 0 6px;
+  list-style: none;
+}
+
+.talk-empty-line {
+  margin: 4px 16px 8px;
+  font-size: var(--fs-small);
+}
+
+.talk-thread {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.talk-thread:hover,
+.talk-agent:hover {
+  background: var(--raised);
+}
+
+.talk-thread[aria-current="true"] {
+  background: var(--hover);
+}
+
+.talk-thread-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.talk-pair {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.talk-pair-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.talk-arrow {
+  flex: none;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.talk-when,
+.talk-thread-engines {
+  color: var(--meta);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.talk-thread-last {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.talk-thread-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.talk-agents h2 {
+  margin: 14px 16px 4px;
+  color: var(--meta);
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.talk-agent {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.talk-agent-handle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.talk-agent-meta {
+  flex: none;
+  margin-left: auto;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.talk-limits {
+  margin: auto 0 0;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--rule);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.talk-view {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.talk-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 44px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.talk-back {
+  display: none;
+}
+
+.talk-head-member {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.talk-head-name {
+  font-weight: 500;
+}
+
+.talk-engine {
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.talk-head-count {
+  margin-left: auto;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.talk-held {
+  display: grid;
+  gap: 8px;
+  margin: 10px 16px 0;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--attention) 40%, var(--line));
+  border-radius: 10px;
+  background: var(--pill-warning-bg);
+}
+
+.talk-held p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.talk-held-title {
+  color: var(--attention);
+  font-weight: 500;
+}
+
+.talk-held-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.talk-messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  margin: 0;
+  padding: 16px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.talk-message {
+  display: grid;
+  gap: 4px;
+  max-width: min(640px, 86%);
+}
+
+.talk-message[data-side="a"] {
+  align-self: flex-start;
+}
+
+.talk-message[data-side="b"] {
+  align-self: flex-end;
+}
+
+.talk-message[data-side="owner"] {
+  align-self: center;
+  max-width: min(560px, 92%);
+}
+
+.talk-message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.talk-message[data-side="b"] .talk-message-meta {
+  justify-content: flex-end;
+}
+
+.talk-from {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.talk-message-meta time {
+  font-variant-numeric: tabular-nums;
+}
+
+.talk-message-text {
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--raised);
+  overflow-wrap: anywhere;
+}
+
+.talk-message[data-side="b"] .talk-message-text {
+  background: var(--hover);
+}
+
+.talk-message[data-side="owner"] .talk-message-text {
+  border: 1px dashed var(--line);
+  background: none;
+}
+
+.talk-message[data-state="held"] .talk-message-text,
+.talk-message[data-state="dropped"] .talk-message-text {
+  opacity: 0.6;
+}
+
+.talk-message-text .markdown > :first-child {
+  margin-top: 0;
+}
+
+.talk-message-text .markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.talk-state {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.talk-state[data-state="pending"] {
+  color: var(--live);
+}
+
+.talk-state[data-state="delivered"] {
+  color: var(--done);
+}
+
+.talk-state[data-state="held"] {
+  background: var(--pill-warning-bg);
+  color: var(--attention);
+}
+
+.talk-state[data-state="dropped"] {
+  color: var(--error);
+}
+
+.talk-notice {
+  align-self: center;
+  max-width: 80%;
+  color: var(--meta);
+  font-size: var(--fs-small);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.talk-notice time {
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.talk-compose {
+  display: grid;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.talk-compose-to {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--meta);
+  font-size: var(--fs-small);
+}
+
+.talk-to-pick {
+  max-width: 100%;
+  padding: 2px 10px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.talk-to-pick[aria-pressed="true"] {
+  border-color: var(--hover);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.talk-compose-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.talk-compose-text {
+  flex: 1;
+  min-height: 44px;
+  max-height: 200px;
+}
+
+.talk-blank {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.talk-blank p {
+  max-width: 44ch;
+  margin: 0;
+  line-height: 1.6;
+}
+
+.talk-blank-title {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* A narrow pane shows the list or one thread; the thread's header gets a way back. */
+@container pane (max-width: 720px) {
+  .talk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .talk[data-view="list"] .talk-view,
+  .talk[data-view="thread"] .talk-side {
+    display: none;
+  }
+
+  .talk-back {
+    display: inline-flex;
+  }
+
+  .talk-message {
+    max-width: 94%;
+  }
+}
+
 fieldset.segmented {
   margin: 0;
   border: 0;
@@ -13387,7 +13835,7 @@ select option {
 .follow-step-label {
   flex: 1;
   min-width: 0;
-  color: var(--text-2, var(--text));
+  color: var(--text);
 }
 
 .follow-step[data-ok="true"] .follow-step-mark {

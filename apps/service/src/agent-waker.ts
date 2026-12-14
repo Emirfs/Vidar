@@ -130,6 +130,8 @@ interface Pending {
   forced: boolean;
   /** When the first of these wakes came: the oldest waits first for a free turn. */
   since: number;
+  /** Told whether the wakes reached the agent: true as they are handed to its chat, false when they never do. */
+  reached: ((reached: boolean) => void)[];
 }
 
 interface Turn {
@@ -221,6 +223,7 @@ export class AgentWaker {
 
   /** The agent is gone: its timers stop and what waited is dropped. */
   forget(id: string): void {
+    for (const told of this.#pending.get(id)?.reached ?? []) told(false);
     clearInterval(this.#intervals.get(id));
     clearTimeout(this.#goalTimers.get(id));
     clearTimeout(this.#retryTimers.get(id));
@@ -273,11 +276,21 @@ export class AgentWaker {
 
   /**
    * Gathers a wake and sends it once the agent is free. `force` reaches an agent that is off (asking it is
-   * using it); a paused one gets it once unpaused.
+   * using it); a paused one gets it once unpaused. `reached` hears once whether it was handed to the agent's
+   * chat (false: the agent went away first, or its chat refused it).
    */
-  async wake(id: string, trigger: WakeTrigger, text: string, force = false): Promise<void> {
+  async wake(
+    id: string,
+    trigger: WakeTrigger,
+    text: string,
+    force = false,
+    reached?: (reached: boolean) => void,
+  ): Promise<void> {
     const target = this.deps.target(id);
-    if (!target) return;
+    if (!target) {
+      reached?.(false);
+      return;
+    }
     if (!force && (!target.enabled || target.paused)) return;
     if (!force && this.deps.admit && !this.deps.admit(id, trigger)) {
       this.deps.changed();
@@ -305,7 +318,15 @@ export class AgentWaker {
     if (pending) {
       pending.texts.push(line);
       pending.forced ||= force;
-    } else this.#pending.set(id, { trigger, texts: [line], forced: force, since: this.#now() });
+      if (reached) pending.reached.push(reached);
+    } else
+      this.#pending.set(id, {
+        trigger,
+        texts: [line],
+        forced: force,
+        since: this.#now(),
+        reached: reached ? [reached] : [],
+      });
     if (target.paused || this.#busy(id, chatId)) {
       this.deps.changed();
       return;
@@ -343,9 +364,12 @@ export class AgentWaker {
       console.error("Preparing a wake failed; it goes as it is:", error);
     }
     const body = brief ? `${text}${reminder}\n\n${brief}` : `${text}${reminder}`;
+    // Handed over now, right before the turn starts: a waiting sender counts its answer from here.
+    for (const told of pending.reached) told(true);
     try {
       await this.deps.chats.send({ chatId, text: body, controls: { approvals: "yolo" } });
     } catch (error) {
+      for (const told of pending.reached) told(false);
       this.#delivering.delete(id);
       this.#running.delete(id);
       this.#turns.delete(id);

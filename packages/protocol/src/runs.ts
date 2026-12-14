@@ -315,8 +315,9 @@ export const RunEvent = z.discriminatedUnion("kind", [
     text: z.string(),
   }),
   /**
-   * One agent wrote to another (`agent_send`); stored in both conversations, `direction` from this one's
-   * side. `hop` counts the messages of one chain, which stops after `AGENT_HOPS`.
+   * One agent wrote to another (`agent_send`); stored in both conversations once it went (a message the loop
+   * guard holds only once the owner lets it go on), `direction` from this one's side. `messageId` is its
+   * row in the Conversations page (`TalkMessage.id`); an answer the sender waited for adds `:reply`.
    */
   z.object({
     kind: z.literal("agent_message"),
@@ -324,14 +325,11 @@ export const RunEvent = z.discriminatedUnion("kind", [
     direction: z.enum(["out", "in"]),
     peer: z.object({ kind: z.enum(["chat", "run", "device", "bot"]), id: z.string(), title: z.string() }),
     text: z.string(),
-    hop: z.number().int().positive(),
     /** The sender waits for the answer (`agent_send` with `wait`). */
     wait: z.boolean().optional(),
   }),
 ]);
 
-/** How many agent messages one chain may have before it stops: two agents cannot answer each other forever. */
-export const AGENT_HOPS = 8;
 export type RunEvent = z.infer<typeof RunEvent>;
 
 export const ApprovalDecision = z.object({ allow: z.boolean(), message: z.string().optional() });

@@ -481,7 +481,7 @@ function clip(payload: PushPayload): PushPayload {
 /** What an inbox item says on the phone, under which topic, and what a tap on it opens. */
 export function pushMessageOfItem(item: InboxItem): PushMessage {
   const topic: PushTopic =
-    item.kind === "approval" || item.kind === "goal"
+    item.kind === "approval" || item.kind === "goal" || item.kind === "talk"
       ? "waiting"
       : item.kind === "incident"
         ? "devices"
@@ -492,7 +492,9 @@ export function pushMessageOfItem(item: InboxItem): PushMessage {
       ? { page: "run", runId: item.runId }
       : item.taskId
         ? { page: "task", taskId: item.taskId }
-        : { page: "inbox" };
+        : item.thread
+          ? { page: "talk", thread: item.thread }
+          : { page: "inbox" };
   return {
     topic,
     title: item.title,

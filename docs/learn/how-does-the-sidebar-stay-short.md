@@ -22,7 +22,8 @@ A panel that has nothing to do with its page moves to where it belongs (the app 
 Settings › Projects, not on the ESP Devices page).
 
 **Only places that hold something.** A place can say when it is in use (`inUse` in `NAV_ITEMS`): Designs
-when there is a design, Field when there is a site, a box or an incident. Until then it is not in the
+when there is a design, Field when there is a site, a box or an incident, Agent conversations once two
+agents wrote to each other (its badge counts the held ones). Until then it is not in the
 sidebar, unless it is the page open now. So the list is Inbox, Devices and Memory on a new computer, and the
 conversations get the room. Every page stays one Ctrl+K away (`OTHER_PAGES` lists the ones without an item
 of their own). A place appears by itself the moment it has something in it.

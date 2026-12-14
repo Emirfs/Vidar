@@ -59,6 +59,8 @@ const ITEM_SWITCH: Record<InboxKind, keyof GatewayNotify | undefined> = {
   // A goal waits for the owner like an approval does (ADR 0038).
   goal: "approvals",
   report: "reports",
+  // A held conversation between agents waits for the owner like an approval does.
+  talk: "approvals",
   approval: undefined,
 };
 

@@ -1,118 +1,68 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage, CallRequest } from "@vidar/llm";
 import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
-import { AGENT_HOPS, type RunEvent } from "@vidar/protocol";
-import { AgentDirectory } from "./agents.ts";
+import {
+  type BotView,
+  type ChatSummary,
+  type RunEvent,
+  type RunSummary,
+  TALK_PAIR_PER_MINUTE,
+  TALK_WITHOUT_OWNER,
+} from "@vidar/protocol";
+import { formatForReceiver, freeHandle, guard, handleBase, slug } from "./agent-talk.ts";
+import { AgentDirectory, type AgentRef } from "./agents.ts";
 import { openDatabase, type ServiceDatabase } from "./db.ts";
 import type { RunningService } from "./server.ts";
 import { connect, hello, startTestService } from "./testing.ts";
 
-let dir: string;
-let db: ServiceDatabase;
-let service: RunningService;
-let calls: CallRequest[];
-let script: AssistantMessage[];
+const signal = new AbortController().signal;
 
-beforeEach(() => {
-  dir = realpathSync.native(mkdtempSync(join(tmpdir(), "vidar-agents-")));
-  db = openDatabase(":memory:");
-  calls = [];
-  script = [];
-  service = startTestService(db, dir, { calls, script }).service;
-});
-
-afterEach(async () => {
-  await service.stop();
-  db.close();
-  rmSync(dir, { recursive: true, force: true });
-});
-
-const messagesOf = (chatId: string) =>
-  db.listChatMessages(chatId).flatMap((m) => (m.event?.kind === "agent_message" ? [m.event] : []));
-
-test("one chat asks another and waits for its answer; both keep the messages and the canvas draws them", async () => {
-  const c = await connect(service.port);
-  c.send(hello);
-  await c.next("state");
-  // The chat that answers, at rest after its first turn (the fake model echoes).
-  const b = (
-    await c.request({ type: "chat_create", model: "fake/echo-1", text: "You keep the shopping list." })
-  ).createdId as string;
-  await c.next("state", (s) => s.state.chats.find((chat) => chat.id === b)?.status === "idle");
-
-  script.push(
-    scriptedAnswer(
-      toolCallBlock(
-        "agent_send",
-        { to: `chat:${b}`, message: "What is on the list?", wait: true },
-        { id: "s1" },
-      ),
-    ),
-    scriptedAnswer("Milk and eggs."),
-    scriptedAnswer("B says: milk and eggs."),
-  );
-  const a = (await c.request({ type: "chat_create", model: "fake/echo-1", text: "Ask the other chat" }))
-    .createdId as string;
-  const done = await c.next(
-    "state",
-    (s) =>
-      s.state.chats.find((chat) => chat.id === a)?.status === "idle" &&
-      messagesOf(a).some((m) => m.direction === "in"),
-  );
-
-  // B got the message as a follow-up that names the sender and says it waits.
-  const toB = calls.find((call) => JSON.stringify(call.context.messages).includes("What is on the list?"));
-  expect(JSON.stringify(toB?.context.messages)).toContain(`[Message from Ask the other chat (chat:${a})]`);
-  expect(JSON.stringify(toB?.context.messages)).toContain("The sender waits for your answer");
-  // A's tool result is B's answer.
-  const result = db
-    .listChatMessages(a)
-    .find((m) => m.event?.kind === "tool_result" && m.event.callId === "s1")?.event as
-    | Extract<RunEvent, { kind: "tool_result" }>
-    | undefined;
-  expect(result?.output).toContain("Milk and eggs.");
-
-  expect(messagesOf(a).map((m) => [m.direction, m.text])).toEqual([
-    ["out", "What is on the list?"],
-    ["in", "Milk and eggs."],
-  ]);
-  expect(messagesOf(b).map((m) => [m.direction, m.text])).toEqual([
-    ["in", "What is on the list?"],
-    ["out", "Milk and eggs."],
-  ]);
-  const edges = done.state.agentGraph.edges.filter((edge) => edge.kind === "message");
-  expect(edges.map((edge) => [edge.from, edge.to])).toEqual([
-    [`chat:${a}`, `chat:${b}`],
-    [`chat:${b}`, `chat:${a}`],
-  ]);
-  expect(done.state.agentGraph.nodes.map((node) => node.id)).toEqual(
-    expect.arrayContaining([`chat:${a}`, `chat:${b}`]),
-  );
-  c.close();
-});
-
-test(`a chain of agent messages stops after ${AGENT_HOPS}`, async () => {
-  const recorded: string[] = [];
+/**
+ * A directory over fake chats, runs and bots. A message reaches its receiver at once unless `hold` keeps
+ * it, as a busy receiver's queue would; `release` lets the held ones reach it.
+ */
+function fakeDirectory() {
+  const db = openDatabase(":memory:");
+  let now = Date.parse("2026-12-14T10:00:00Z");
+  const iso = () => new Date(now).toISOString();
+  const chats = new Map<string, ChatSummary>();
+  const runs = new Map<string, RunSummary>();
+  const bots: BotView[] = [];
+  const sent: { to: string; text: string }[] = [];
+  const recorded: { conversation: string; event: RunEvent }[] = [];
+  const inbox: { title: string; thread?: string; waitingOn: string }[] = [];
+  const settled: string[] = [];
+  const held: ((reached: boolean) => void)[] = [];
+  let hold = false;
+  let answers = "";
+  let arrived = Promise.withResolvers<void>();
+  const arrive = (to: string, text: string, reached?: (reached: boolean) => void) => {
+    sent.push({ to, text });
+    arrived.resolve();
+    arrived = Promise.withResolvers<void>();
+    if (hold && reached) held.push(reached);
+    else reached?.(true);
+  };
   const directory = new AgentDirectory({
     db,
     chats: {
-      summaries: () => [],
-      send: async () => {},
-      record: (chatId, event) => recorded.push(`${chatId}:${event.kind}`),
-      statusOf: () => "idle",
+      summaries: () => [...chats.values()],
+      send: async ({ chatId, text, reached }) => arrive(`chat:${chatId}`, text, reached),
+      record: (chatId, event) => recorded.push({ conversation: `chat:${chatId}`, event }),
+      statusOf: (chatId) => chats.get(chatId)?.status,
       lastSeq: () => 0,
-      answersAfter: () => "",
+      answersAfter: () => answers,
     },
     runs: {
-      summaries: () => [],
-      send: () => {},
-      record: () => {},
-      statusOf: () => "idle",
+      summaries: () => [...runs.values()],
+      send: (runId, text, _mode, reached) => arrive(`run:${runId}`, text, reached),
+      record: (runId, event) => recorded.push({ conversation: `run:${runId}`, event }),
+      statusOf: (runId) => runs.get(runId)?.status,
       lastSeq: () => 0,
-      answersAfter: () => "",
+      answersAfter: () => answers,
     },
     devices: { view: () => ({ list: [] }) },
     deviceAgents: { message: async () => "c" },
@@ -120,12 +70,62 @@ test(`a chain of agent messages stops after ${AGENT_HOPS}`, async () => {
     bots: { list: () => [], message: async () => "c", chatOf: async () => "c" },
     owner: "owner",
     changed: () => {},
+    now: () => now,
   });
-  const signal = new AbortController().signal;
-  // x and y answer each other: every message goes one hop further.
-  for (let hop = 1; hop <= AGENT_HOPS; hop++) {
-    const [from, to] = hop % 2 === 1 ? ["x", "chat:y"] : ["y", "chat:x"];
-    await directory.send({ kind: "chat", id: from as string }, to as string, `hop ${hop}`, false, signal);
+  return {
+    db,
+    directory,
+    sent,
+    recorded,
+    inbox,
+    settled,
+    tick: (ms: number) => {
+      now += ms;
+    },
+    hold: () => {
+      hold = true;
+    },
+    release: () => {
+      hold = false;
+      for (const reached of held.splice(0)) reached(true);
+    },
+    answer: (text: string) => {
+      answers = text;
+    },
+    /** Resolves when the next message reaches a receiver's queue. */
+    arrival: () => arrived.promise,
+    chat(id: string, title: string, minutesAgo = 0): AgentRef {
+      const at = new Date(now - minutesAgo * 60_000).toISOString();
+      chats.set(id, { id, title, status: "idle", createdAt: at, updatedAt: at } as ChatSummary);
+      return { kind: "chat", id };
+    },
+    run(id: string, title: string, engine: RunSummary["engine"]): AgentRef {
+      runs.set(id, { id, title, engine, status: "idle", createdAt: iso(), updatedAt: iso() } as RunSummary);
+      return { kind: "run", id };
+    },
+    bot(id: string, handle: string): AgentRef {
+      bots.push({ id, handle, name: handle, state: "listening", job: "A job" } as BotView);
+      return { kind: "bot", id };
+    },
+  };
+}
+
+/** Alternating messages between two agents, `ms` apart, until one is held; returns its error. */
+async function talkUntilHeld(
+  directory: AgentDirectory,
+  tick: (ms: number) => void,
+  [x, xHandle]: [AgentRef, string],
+  [y, yHandle]: [AgentRef, string],
+  ms: number,
+  most: number,
+): Promise<Error | undefined> {
+  for (let i = 0; i < most; i++) {
+    tick(ms);
+    try {
+      await directory.send(i % 2 ? y : x, i % 2 ? xHandle : yHandle, `m${i}`, false, signal);
+    } catch (error) {
+      return error as Error;
+    }
   }
   await expect(
     directory.send({ kind: "chat", id: "x" }, "chat:y", "one more", false, signal),

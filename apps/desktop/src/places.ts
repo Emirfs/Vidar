@@ -96,6 +96,13 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
       "A live map of every agent at work: conversations with their helpers on the left, device agents on the right, and the messages passing between them. Click a card to see its thinking, plan and decisions.",
     ),
   },
+  talk: {
+    label: msg("Agent conversations"),
+    hint: msg("What your agents say to each other"),
+    about: msg(
+      "Every message your agents send each other, a conversation per pair, with whether it reached the other one yet. Write into a conversation as yourself; when two agents write too fast or too long without you, Vidar holds it until you let it continue or drop what it held.",
+    ),
+  },
   devices: {
     label: msg("Devices"),
     hint: msg("ESP boards: status and controls"),

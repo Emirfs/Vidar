@@ -16,6 +16,7 @@ import { PLACES } from "./tr/places.ts";
 import { PREVIEW } from "./tr/preview.ts";
 import { SETTINGS } from "./tr/settings.ts";
 import { SHELL } from "./tr/shell.ts";
+import { TALK } from "./tr/talk.ts";
 import { WORK } from "./tr/work.ts";
 
 export const TR: Readonly<Record<string, string>> = {
@@ -31,5 +32,6 @@ export const TR: Readonly<Record<string, string>> = {
   ...CAD,
   ...PCB,
   ...PREVIEW,
+  ...TALK,
   ...PLACES,
 };

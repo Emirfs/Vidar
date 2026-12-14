@@ -403,6 +403,14 @@ export const BotIcon = () => (
   </Icon>
 );
 
+/** Two speech bubbles: agents talking to each other (the Conversations page). */
+export const TalkIcon = () => (
+  <Icon>
+    <path d="M1.75 3.25A1.25 1.25 0 0 1 3 2h6a1.25 1.25 0 0 1 1.25 1.25v3.5A1.25 1.25 0 0 1 9 8H5.5L3 10V8a1.25 1.25 0 0 1-1.25-1.25z" />
+    <path d="M12.5 6h.5a1.25 1.25 0 0 1 1.25 1.25v3.5A1.25 1.25 0 0 1 13 12v2l-2.5-2H7a1.25 1.25 0 0 1-1.25-1.25V10.5" />
+  </Icon>
+);
+
 export const AgentIcon = () => (
   <Icon>
     <circle cx="8" cy="8" r="6" />
