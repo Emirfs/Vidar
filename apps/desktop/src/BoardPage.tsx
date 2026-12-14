@@ -38,7 +38,7 @@ import {
 /** What a dragged card carries: its task id. */
 const TASK_TYPE = "application/x-vidar-task";
 
-const PRIORITY_RANK: Record<TaskPriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
+export const PRIORITY_RANK: Record<TaskPriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 /**
  * Where a task works: its project's name when its folder belongs to one, else the folder, prefixed with the

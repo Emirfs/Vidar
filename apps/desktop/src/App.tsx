@@ -259,6 +259,7 @@ const OTHER_PAGES = [
   { page: "overview", label: msg("Overview") },
   { page: "runs", label: msg("Runs") },
   { page: "board", label: msg("Board") },
+  { page: "jira", label: msg("Jira"), ownerOnly: true },
   { page: "notebook", label: msg("Notebook") },
   { page: "artifacts", label: msg("Artifacts") },
   { page: "bots", label: msg("Bots"), ownerOnly: true },
@@ -289,7 +290,8 @@ const NAV_ITEMS: {
     label: msg("Inbox"),
     icon: <InboxIcon />,
     view: () => ({ page: "inbox" }),
-    current: (view) => view.page === "inbox" || view.page === "board" || view.page === "task",
+    current: (view) =>
+      view.page === "inbox" || view.page === "board" || view.page === "jira" || view.page === "task",
     badge: (workspace) => workspace?.inboxUnread ?? 0,
   },
   {
@@ -905,7 +907,7 @@ function Shell() {
         title: t("Sync Jira now"),
         run: () =>
           void request({ type: "jira_sync" }).then((ack) => {
-            // The palette has closed; Settings › Jira shows why the sync failed.
+            // The palette has closed; the Jira page shows why the sync failed.
             if (!ack.ok) openView({ page: "jira" }, here);
           }),
       });

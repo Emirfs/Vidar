@@ -23,6 +23,9 @@ test("each request type is read, change, ask or never", () => {
   expect(control.kindOf({ type: "run_start" }).kind).toBe("change");
   expect(control.kindOf({ type: "chat_delete", chatId: "other" }).kind).toBe("ask");
   expect(control.kindOf({ type: "jira_comment" }).kind).toBe("ask");
+  // Assigning a Jira issue stays inside Vidar (never written to Jira): a change like any other.
+  for (const type of ["jira_assign", "jira_hand", "jira_unhand"])
+    expect(control.kindOf({ type }).kind).toBe("change");
   expect(control.kindOf({ type: "account_add_key" })).toMatchObject({
     kind: "never",
     reason: expect.stringContaining("sign-ins"),

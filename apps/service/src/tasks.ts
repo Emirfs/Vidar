@@ -10,9 +10,11 @@ import { excerpt } from "@vidar/gateways";
 import {
   type EngineId,
   isBusy,
+  type JiraAssignment,
   OWNER_USER_ID,
   type RunEvent,
   type Task,
+  type TaskJira,
   type TaskPriority,
   type TaskStatus,
   type TaskView,
@@ -70,6 +72,8 @@ export class TaskManager {
   readonly #turns = new Map<string, Turn>();
   /** Told every card that was saved, with what it was before (bots wake on cards handed to them). */
   onCard?: (task: Task, before: Task | undefined) => void;
+  /** The assignments of these Jira tasks, by task id (the Jira manager's, set once it exists). */
+  jiraAssignments?: (linked: readonly { task: Task; jira: TaskJira }[]) => Map<string, JiraAssignment>;
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -89,7 +93,14 @@ export class TaskManager {
       list.push(run);
       runs.set(taskId, list);
     }
-    return this.db.listTasks().map((row) => {
+    const rows = this.db.listTasks();
+    const assignments = this.jiraAssignments?.(
+      rows.flatMap((row) => {
+        const jira = links.get(row.task.id);
+        return jira ? [{ task: row.task, jira }] : [];
+      }),
+    );
+    return rows.map((row) => {
       const linked = runs.get(row.task.id) ?? [];
       // A task on another machine works in that machine's folders, never in a project of this one.
       const projectId =
@@ -102,6 +113,7 @@ export class TaskManager {
         ...(projectId === undefined ? {} : { projectId }),
         ...(row.scheduleId === undefined ? {} : { scheduleId: row.scheduleId }),
         ...(links.has(row.task.id) ? { jira: links.get(row.task.id) } : {}),
+        ...(assignments?.has(row.task.id) ? { jiraAssignment: assignments.get(row.task.id) } : {}),
         runs: linked,
         costUsd: linked.reduce((sum, run) => sum + run.costUsd, 0),
         costIsEstimate: linked.some((run) => run.costIsEstimate),
@@ -161,9 +173,10 @@ export class TaskManager {
   /**
    * Starts a run for the task on its machine; returns its id. A member who starts it gets the run (they
    * answer its approvals, and it may use only what is shared with them): pass them as `startedBy`. Started
-   * by the owner or a schedule, the run is the assignee's, else the creator's.
+   * by the owner or a schedule, the run is the assignee's, else the creator's. `prompt` replaces the one
+   * made from the title and description (a Jira task's brief).
    */
-  start(taskId: string, startedBy?: string): string {
+  start(taskId: string, startedBy?: string, prompt?: string): string {
     const row = this.#require(taskId);
     // A run still on its turn: a second one is not started next to it (a comment draft does not count).
     const busy = this.db.listTaskRuns().find((r) => r.taskId === taskId && !r.quiet && isBusy(r.status));
@@ -171,7 +184,7 @@ export class TaskManager {
     const { task } = row;
     const runId = this.actions.startRun({
       engine: task.engine,
-      prompt: taskPrompt(task, this.db.getJiraLink(taskId)?.jira.key),
+      prompt: prompt ?? taskPrompt(task, this.db.getJiraLink(taskId)?.jira.key),
       ownerUserId: startedBy ?? task.assigneeId ?? row.ownerUserId,
       ...(task.machineId === undefined ? {} : { machineId: task.machineId }),
       ...(task.cwd === undefined ? {} : { cwd: task.cwd }),

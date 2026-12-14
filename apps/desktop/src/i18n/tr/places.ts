@@ -93,9 +93,9 @@ export const PLACES: Readonly<Record<string, string>> = {
   "Connect Telegram or WhatsApp to talk to your agents from your phone. Both are optional.":
     "Ajanlarınızla telefonunuzdan konuşmak için Telegram veya WhatsApp bağlayın. İkisi de isteğe bağlıdır.",
   Jira: "Jira",
-  "Jira issues as tasks": "Jira kayıtları görev olarak",
-  "Connect Jira so its issues show on the Board as tasks, and moving a card moves the issue too.":
-    "Jira'yı bağlayın; kayıtları Görev panosunda görev olarak görünsün, bir kartı taşıyınca kayıt da taşınsın.",
+  "Your Jira issues in Jira's own columns": "Jira kayıtlarınız, Jira'nın kendi sütunlarında",
+  "The Jira issues assigned to you, in columns named after your projects' statuses. Drag a card to move the issue in Jira; open it to read it, answer what waits on it and give it to an agent: a new session, a bot or one of your chats.":
+    "Size atanan Jira kayıtları, projelerinizin durumlarıyla adlandırılmış sütunlarda. Kaydı Jira'da taşımak için kartı sürükleyin; okumak, bekleyenleri yanıtlamak ve bir ajana vermek için açın: yeni bir oturum, bir bot ya da sohbetlerinizden biri.",
   "Mail accounts": "Posta hesapları",
   "Mailboxes your agents may use": "Ajanlarınızın kullanabileceği posta kutuları",
   "Connect Gmail or any IMAP mailbox so agents can read, sort and draft replies. Each bot uses only the accounts you give it, and sending always asks you first.":

@@ -364,6 +364,10 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   jira_move: "owner",
   jira_transition: "owner",
   jira_draft_comment: "owner",
+  // A Jira task's assignment is the owner's too: it hands their issue to their bots and chats.
+  jira_assign: "owner",
+  jira_hand: "owner",
+  jira_unhand: "owner",
   // Mail accounts are the owner's mailboxes: their tokens and passwords (ADR 0033).
   mail_client_set: "owner",
   mail_login: "owner",

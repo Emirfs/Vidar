@@ -4728,6 +4728,254 @@ h1 {
   flex: 0 1 200px;
 }
 
+/* The Jira board: columns named after Jira's statuses, and the side panel of the open issue beside them. A
+   narrow pane shows the panel in the board's place. */
+
+.jira-settings {
+  display: grid;
+  gap: var(--gap);
+}
+
+.jira-settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jira-settings-toggle[data-problem] {
+  border-color: var(--negative);
+}
+
+.jira-board-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--gap);
+}
+
+.jira-board-page[data-drawer] .jira-board-body {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+}
+
+/* A long folder or agent name never widens a column past the pane. */
+.jira-board-body > .board,
+.jira-board-page .board-column {
+  min-width: 0;
+}
+
+.jira-column-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One track no wider than the column: a long folder or agent name is cut, never pushes the card out. */
+.jira-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.jira-card[aria-pressed="true"] {
+  border-color: var(--signal);
+}
+
+.jira-card-where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--fs-small);
+}
+
+.jira-card-where .task-label {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jira-handoff {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.jira-handoff svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.jira-handoff-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jira-handoff-state {
+  flex: none;
+  white-space: nowrap;
+}
+
+.jira-handoff[data-gone] .jira-handoff-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.jira-drawer {
+  position: sticky;
+  top: 0;
+  display: grid;
+  gap: var(--gap);
+  max-height: calc(100vh - 120px);
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--raised);
+}
+
+.jira-drawer .panel {
+  min-width: 0;
+}
+
+.jira-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.jira-drawer-close {
+  margin-left: auto;
+}
+
+.jira-drawer-title {
+  margin: 0;
+  font-size: var(--fs-section);
+  overflow-wrap: anywhere;
+}
+
+.jira-issue-meta {
+  margin: 0 0 8px;
+  font-size: var(--fs-small);
+}
+
+.jira-approvals {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jira-approval {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.jira-approval + .jira-approval {
+  border-top: 1px solid var(--rule);
+}
+
+.jira-approval-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.jira-approval-text {
+  margin: 0;
+  max-height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.jira-assign-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.jira-warning {
+  color: var(--pill-warning-ink);
+}
+
+.jira-assign-subtitle {
+  margin: 14px 0 6px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+
+.jira-agent-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.jira-assign-rows {
+  display: grid;
+  gap: 6px;
+}
+
+.jira-assign-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.jira-assign-row select {
+  grid-column: span 2;
+  min-width: 0;
+}
+
+.jira-assign-label {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.jira-assign-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container pane (max-width: 900px) {
+  .jira-board-page[data-drawer] .jira-board-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .jira-board-page[data-drawer] .board {
+    display: none;
+  }
+
+  .jira-drawer {
+    position: static;
+    max-height: none;
+  }
+}
+
+@container pane (max-width: 440px) {
+  .jira-assign-row {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .jira-assign-label {
+    flex-basis: 100%;
+  }
+
+  .jira-assign-value,
+  .jira-assign-row select {
+    flex: 1 1 0;
+  }
+}
+
 .task-dialog-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5709,6 +5957,13 @@ h1 {
 
   .board-column {
     scroll-snap-align: start;
+  }
+
+  /* The Jira board has as many columns as its projects have statuses. */
+  .jira-board-page .board {
+    grid-template-columns: none;
+    grid-auto-columns: 85vw;
+    grid-auto-flow: column;
   }
 
   .device-row {

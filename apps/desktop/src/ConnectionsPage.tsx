@@ -3,7 +3,7 @@
  * they are doing; the rest are one line each with a button that opens their page to add them. Every
  * connection stays optional (AGENTS.md): the page only lists them.
  */
-import type { WorkspaceState } from "@vidar/protocol";
+import type { PaneView, WorkspaceState } from "@vidar/protocol";
 import type { ReactNode } from "react";
 import { msg, plural, t } from "./i18n.tsx";
 import { BranchIcon, GatewayIcon, JiraIcon, MailIcon, PullIcon, RemoteIcon } from "./icons.tsx";
@@ -12,7 +12,8 @@ import { type SettingsPage, settingsPages } from "./Settings.tsx";
 import { useStore } from "./store.tsx";
 
 interface Connection {
-  page: SettingsPage;
+  /** Its settings page, or the Jira board, which holds Jira's connection behind its Connection button. */
+  page: SettingsPage | Extract<PaneView["page"], "jira">;
   label: string;
   /** What it is for, in plain words. */
   description: string;
@@ -106,7 +107,7 @@ export function ConnectionsPage() {
   const { go } = useNav();
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
   const mine = new Set(settingsPages(owner).map((info) => info.page));
-  const rows = CONNECTIONS.filter((c) => mine.has(c.page)).map((c) => ({
+  const rows = CONNECTIONS.filter((c) => (c.page === "jira" ? owner : mine.has(c.page))).map((c) => ({
     ...c,
     now: workspace ? c.status(workspace) : undefined,
   }));

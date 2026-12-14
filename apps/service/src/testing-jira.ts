@@ -1,7 +1,7 @@
 /**
  * A fake Jira Cloud for tests and visual checks: a local Bun server with the REST v3 calls Vidar makes
- * (myself, search/jql, issue, comments, transitions), Basic auth, and a log of every request. Never a real
- * Jira.
+ * (myself, search/jql, issue, comments, transitions, a project's statuses), Basic auth, and a log of every
+ * request. Never a real Jira.
  */
 import type { AdfNode } from "./adf.ts";
 
@@ -29,6 +29,12 @@ export interface FakeIssue {
   comments?: { id: string; author: string; authorId: string; created: string; body: AdfNode }[];
 }
 
+/** One issue type's statuses of a project, as `/project/{key}/statuses` lists them. */
+export interface FakeIssueTypeStatuses {
+  issueType: string;
+  statuses: { name: string; category: "new" | "indeterminate" | "done" }[];
+}
+
 export interface FakeRequest {
   method: string;
   path: string;
@@ -50,6 +56,11 @@ export class FakeJira {
   readonly requests: FakeRequest[] = [];
   /** Issues per search page, to exercise paging. */
   pageSize = 50;
+  /**
+   * Each project's statuses per issue type. A project not listed here answers with the statuses its issues
+   * have or lead to, as one issue type.
+   */
+  readonly statuses = new Map<string, FakeIssueTypeStatuses[]>();
   #server: ReturnType<typeof Bun.serve> | undefined;
   #nextComment = 100;
 
@@ -125,6 +136,35 @@ export class FakeJira {
         issues: page.map((issue) => ({ id: issue.id, key: issue.key, fields: this.#fields(issue) })),
         ...(next < scoped.length ? { nextPageToken: String(next), isLast: false } : { isLast: true }),
       });
+    }
+    const project = /^\/project\/([^/]+)\/statuses$/.exec(path);
+    if (project && request.method === "GET") {
+      const key = decodeURIComponent(project[1] ?? "");
+      const ofProject = [...this.issues.values()].filter((issue) => issue.key.startsWith(`${key}-`));
+      if (!this.statuses.has(key) && ofProject.length === 0)
+        return Response.json(
+          { errorMessages: [`No project could be found with key '${key}'.`] },
+          { status: 404 },
+        );
+      const derived = new Map<string, FakeTransition["category"]>();
+      for (const issue of ofProject) {
+        derived.set(issue.status, issue.category);
+        for (const t of issue.transitions ?? []) derived.set(t.to, t.category);
+      }
+      const types = this.statuses.get(key) ?? [
+        { issueType: "Task", statuses: [...derived].map(([name, category]) => ({ name, category })) },
+      ];
+      return Response.json(
+        types.map((type, n) => ({
+          id: String(n + 1),
+          name: type.issueType,
+          statuses: type.statuses.map((status, m) => ({
+            id: String(m + 1),
+            name: status.name,
+            statusCategory: { key: status.category },
+          })),
+        })),
+      );
     }
     const match = /^\/issue\/([^/]+)(\/comment|\/transitions)?$/.exec(path);
     const issue = match ? this.issues.get(decodeURIComponent(match[1] ?? "")) : undefined;

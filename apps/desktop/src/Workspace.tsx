@@ -332,8 +332,6 @@ function SettingsBody({ page }: { page: SettingsPage }) {
       <ConnectionsPage />
     ) : page === "gateways" ? (
       <GatewaysPage />
-    ) : page === "jira" ? (
-      <JiraPage />
     ) : page === "mail" ? (
       <MailPage />
     ) : page === "github" ? (
@@ -378,7 +376,6 @@ function PaneBody({
     case "accounts":
     case "connections":
     case "gateways":
-    case "jira":
     case "mail":
     case "github":
     case "schedules":
@@ -412,6 +409,12 @@ function PaneBody({
       return (
         <Page>
           <BoardPage />
+        </Page>
+      );
+    case "jira":
+      return (
+        <Page>
+          <JiraPage />
         </Page>
       );
     case "notebook":
