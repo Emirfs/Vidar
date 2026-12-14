@@ -495,6 +495,13 @@ export function startService({
       designs: designs.visibleTo(actor),
       cad: solidcraft.view(),
       devServers: owner ? devServers.list() : [],
+      talk: owner
+        ? agents.talk()
+        : {
+            agents: [],
+            threads: [],
+            limits: { pairPerMinute: TALK_PAIR_PER_MINUTE, withoutOwner: TALK_WITHOUT_OWNER },
+          },
       reach: owner
         ? reports.view()
         : { settings: DEFAULT_REACH_SETTINGS, reports: [], escalations: [], held: 0, quietNow: false },

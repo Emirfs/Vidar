@@ -246,6 +246,30 @@ export class AgentDirectory {
     return out;
   }
 
+  /** Every agent of the owner that can be written to, `self` left out. */
+  list(self?: AgentRef): AgentListing[] {
+    const roster = this.#roster();
+    return self ? roster.filter((agent) => agent.id !== key(self)) : roster;
+  }
+
+  /** An agent's handle, engine and whether it can write back, listed or not (a chat quiet for a week). */
+  #member(
+    ref: AgentRef,
+    roster = this.#roster(),
+  ): { handle: string; engine: TalkEngine; title: string; sends: boolean } {
+    const listed = roster.find((agent) => agent.id === key(ref));
+    if (listed) return listed;
+    const title = this.#title(ref);
+    if (ref.kind === "chat")
+      return { handle: handleBase(title, "chat"), engine: "vidar", title, sends: true };
+    if (ref.kind === "run") {
+      const engine = this.deps.runs.summaries().find((r) => r.id === ref.id)?.engine ?? "vidar";
+      return { handle: handleBase(title, "run"), engine, title, sends: engine === "vidar" };
+    }
+    const bot = this.deps.bots.list().find((b) => (ref.kind === "bot" ? b.id : b.deviceId) === ref.id);
+    return { handle: bot?.handle ?? ref.id, engine: "bot", title, sends: true };
+  }
+
   /** Chats that belong to a device agent or a bot: they are listed as that agent, not as chats. */
   #ownChats(): Set<string> {
     return new Set([
@@ -317,6 +341,36 @@ export class AgentDirectory {
     this.deps.changed();
   }
 
+  /**
+   * Whether the loop guard holds one more message between the thread's two agents: a held thread holds
+   * every new one; else `guard` decides, and the message that trips it starts the hold (`first`).
+   */
+  #hold(thread: string): { reason: TalkHoldReason; note: string; first: boolean } | undefined {
+    const held = this.#store.held(thread)[0];
+    if (held)
+      return {
+        reason: this.#store.heldReason(thread) ?? "quiet",
+        note: held.note ?? QUIET_NOTE,
+        first: false,
+      };
+    const verdict = guard(this.#store.agentTimes(thread), this.#now(), this.#store.ownerSince(thread));
+    return verdict.ok ? undefined : { reason: verdict.reason, note: verdict.note, first: true };
+  }
+
+  /** Vidar's own line in a thread; one from the owner counts as the owner stepping in. */
+  #notice(thread: string, from: string, text: string, code: NoticeCode): void {
+    this.#store.add({
+      at: this.#iso(),
+      thread,
+      kind: "notice",
+      fromHandle: from,
+      toHandle: "",
+      text,
+      state: "delivered",
+      note: code,
+    });
+  }
+
   /** Delivers a message from `from` to `to`; with `wait`, resolves with the answer. */
   async send(
     from: AgentRef,
@@ -367,16 +421,63 @@ export class AgentDirectory {
       }
       this.deps.changed();
       throw new RequestError(
-        `This chain of agent messages reached ${AGENT_HOPS}; it stops here so agents do not answer each other forever. Finish with what you have, or ask the user.`,
+        `Held: ${held.note} The owner has to let this conversation go on. Do not retry.`,
       );
-    const fromTitle = this.#title(from);
-    const toTitle = this.#title(target);
-    const messageId = crypto.randomUUID();
-    const fromConversation = await this.#conversation(from);
-    const toConversation = await this.#conversation(target);
-    this.#record(fromConversation, {
-      kind: "agent_message",
-      messageId,
+    }
+    // An answer to an agent that waits for this one: it is read as that answer, never delivered again.
+    const waiter = [...this.#waiters].find(
+      (w) => w.from === toId && w.to === fromId && w.afterSeq !== undefined,
+    );
+    if (waiter) {
+      const at = this.#iso();
+      this.#store.add({ ...message, at, state: "read", deliveredAt: at });
+      await this.#recordBoth(from, target, `${waiter.messageId}:reply`, message.text, false);
+      this.#waiters.delete(waiter);
+      waiter.resolve({ text: message.text, message: true });
+      this.deps.changed();
+      return undefined;
+    }
+    const id = this.#store.add({ ...message, at: this.#iso(), state: "pending" });
+    const answer = wait ? this.#wait(id, fromId, toId, await this.#conversation(target), signal) : undefined;
+    try {
+      await this.#go(id, from, target, message.text, wait);
+    } catch (error) {
+      // The refusal is the caller's answer; the waiter it rejected has nobody else to tell.
+      answer?.catch(() => {});
+      throw error;
+    }
+    if (!answer) return undefined;
+    const reply = await answer;
+    // An answer from its turn goes back along the same edge, so the canvas shows both ways.
+    if (!reply.message) await this.#recordBoth(target, from, `${id}:reply`, reply.text, false);
+    return reply.text;
+  }
+
+  /** Stores a message that goes in both conversations, draws it, and hands it to the receiver. */
+  async #go(id: number, from: AgentRef, target: AgentRef, text: string, wait: boolean): Promise<void> {
+    const sender = this.#member(from);
+    await this.#recordBoth(from, target, String(id), text, wait);
+    await this.#deliver(
+      id,
+      target,
+      formatForReceiver(
+        { from: sender.handle, fromEngine: sender.engine, text },
+        { answers: this.#member(target).sends, wait },
+      ),
+    );
+  }
+
+  /** An `agent_message` in the sender's conversation (`out`) and the receiver's (`in`), and its arrow. */
+  async #recordBoth(
+    from: AgentRef,
+    to: AgentRef,
+    messageId: string,
+    text: string,
+    wait: boolean,
+  ): Promise<void> {
+    const event = { kind: "agent_message", messageId, text, ...(wait ? { wait } : {}) } as const;
+    this.#record(await this.#conversation(from), {
+      ...event,
       direction: "out",
       peer: { kind: to.kind, id: to.id, title: this.#title(to) },
     });
@@ -457,9 +558,7 @@ export class AgentDirectory {
   /** A conversation's status changed: a waiter whose message reached it gets the answer once its turn ends. */
   status(kind: "chat" | "run", id: string, status: RunStatus): void {
     for (const waiter of this.#waiters) {
-      if (waiter.conversation !== `${kind}:${id}`) continue;
-      if (!isEnded(status)) {
-        waiter.started = true;
+      if (waiter.conversation !== `${kind}:${id}` || waiter.afterSeq === undefined || isBusy(status))
         continue;
       this.#waiters.delete(waiter);
       if (status === "failed" || status === "cancelled" || status === "interrupted") {
@@ -473,6 +572,108 @@ export class AgentDirectory {
       waiter.resolve({ text, message: false });
     }
     this.deps.changed();
+  }
+
+  // The owner.
+
+  /**
+   * The owner writes as themself to an agent (a handle or an id); with `thread`, a thread between that agent
+   * and another, into it, which starts the loop guard's count over. Resolves with the message's id.
+   */
+  async ownerSend(to: string, text: string, thread?: string): Promise<number> {
+    const target = this.#parse(to);
+    const toId = key(target);
+    const receiver = this.#member(target);
+    const sides = thread?.split("|") ?? [];
+    const inPair =
+      thread !== undefined && sides.length === 2 && sides.includes(toId) && !sides.includes(OWNER_HANDLE);
+    const other = inPair ? refOf(sides.find((side) => side !== toId) ?? "") : undefined;
+    const about = other ? this.#member(other).handle : undefined;
+    const body = text.trim().slice(0, TALK_MAX_TEXT);
+    const id = this.#store.add({
+      at: this.#iso(),
+      thread: inPair ? thread : threadKey(OWNER_HANDLE, toId),
+      kind: "message",
+      fromHandle: OWNER_HANDLE,
+      toHandle: receiver.handle,
+      toAgent: toId,
+      toEngine: receiver.engine,
+      text: body,
+      state: "pending",
+    });
+    this.deps.changed();
+    await this.#deliver(
+      id,
+      target,
+      formatForReceiver(
+        { from: OWNER_HANDLE, text: body, ...(about ? { about } : {}) },
+        { answers: receiver.sends },
+      ),
+    );
+    return id;
+  }
+
+  /** The owner lets a held thread go on: its held messages go out in order, and the count starts over. */
+  async resume(thread: string): Promise<void> {
+    const held = this.#store.held(thread);
+    if (held.length === 0) throw new RequestError("Nothing in this conversation waits for you any more.");
+    this.#notice(thread, OWNER_HANDLE, "The owner let the conversation go on.", "resumed");
+    this.deps.inbox.settle(`talk:${thread}`);
+    for (const row of held) {
+      const from = refOf(row.fromAgent ?? "");
+      const target = refOf(row.toAgent ?? "");
+      if (!from || !target || !this.#store.move(row.id, ["held"], "pending", { note: null })) continue;
+      // One that cannot go (its receiver is gone) is dropped; the rest still go.
+      await this.#go(row.id, from, target, row.text, false).catch(() => {});
+    }
+    this.deps.changed();
+  }
+
+  /** The owner drops what a held thread holds: nothing of it reaches the receiver. */
+  drop(thread: string): void {
+    const held = this.#store.held(thread);
+    if (held.length === 0) throw new RequestError("Nothing in this conversation waits for you any more.");
+    for (const row of held) this.#store.move(row.id, ["held"], "dropped", { note: "Dropped by the owner." });
+    this.#notice(thread, OWNER_HANDLE, "The owner dropped the held messages.", "dropped");
+    this.deps.inbox.settle(`talk:${thread}`);
+    this.deps.changed();
+  }
+
+  /** The owner's `talk` section: who can talk, and the threads, newest first. */
+  talk(): TalkView {
+    const roster = this.#roster();
+    const open = this.#store.open();
+    const side = (id: string, rows: readonly AgentMessageRow[]): TalkSide => {
+      if (id === OWNER_HANDLE) return { id, handle: OWNER_HANDLE };
+      const listed = roster.find((agent) => agent.id === id);
+      if (listed) return { id, handle: listed.handle, engine: listed.engine };
+      // An agent no longer listed keeps the handle it last wrote or was written to with.
+      const row = rows.findLast((r) => r.fromAgent === id || r.toAgent === id);
+      const mine = row?.fromAgent === id;
+      const engine = mine ? row?.fromEngine : row?.toEngine;
+      return { id, handle: (mine ? row?.fromHandle : row?.toHandle) ?? id, ...(engine ? { engine } : {}) };
+    };
+    const threads = this.#store.threads(THREADS_SHOWN).map((thread): TalkThread => {
+      const rows = this.#store.latest(thread, MESSAGES_SHOWN);
+      const [a = "", b = ""] = thread.split("|");
+      const counts = open.get(thread);
+      return {
+        key: thread,
+        a: side(a, rows),
+        b: side(b, rows),
+        lastAt: rows.at(-1)?.at ?? this.#iso(),
+        messages: rows.map(talkMessage),
+        pending: counts?.pending ?? 0,
+        ...(counts?.held
+          ? { held: { reason: this.#store.heldReason(thread) ?? "quiet", count: counts.held } }
+          : {}),
+      };
+    });
+    return {
+      agents: roster.map(({ detail: _detail, ...agent }) => agent),
+      threads,
+      limits: { pairPerMinute: TALK_PAIR_PER_MINUTE, withoutOwner: TALK_WITHOUT_OWNER },
+    };
   }
 
   /** A conversation's event: device tool calls become edges to the device. */
