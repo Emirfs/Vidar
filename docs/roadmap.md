@@ -1,5 +1,8 @@
 # Roadmap
 
+> **Archived on 2026-12-14.** Vidar is no longer developed. Its ESP device flows, device bots, field and GitHub bots and Jira automation continue in a new, terminal-first project, Zuro (`Emirfs/zuro`). The code and ADRs here stay readable; nothing new lands.
+> Every phase below, built, current or planned, is closed as of the archive. What carries over is listed in Zuro's `docs/backlog.md` and roadmap.
+
 A phase closes when its exit criterion has been demonstrated. Only the current phase is worked on.
 
 | Phase                           | Content                                                                                              | Exit criterion                                                                                |
