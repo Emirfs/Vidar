@@ -1,8 +1,11 @@
 # CONTEXT.md
 
-Status: ARCHIVED (2026-12-14)
+Status: ACTIVE
 
-> **Archived on 2026-12-14.** Vidar is no longer developed. Its ESP device flows, device bots, field and GitHub bots and Jira automation continue in a new, terminal-first project, Zuro (`Emirfs/zuro`). The code and ADRs here stay readable; nothing new lands.
+## Back from Zuro
+
+Vidar is developed again after a short trial of a separate repository, Zuro. A few of its pieces come over as
+extensions of what Vidar already has; the list and their state are in `docs/roadmap.md`, "Back from Zuro".
 
 ## Role
 

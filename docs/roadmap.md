@@ -1,8 +1,5 @@
 # Roadmap
 
-> **Archived on 2026-12-14.** Vidar is no longer developed. Its ESP device flows, device bots, field and GitHub bots and Jira automation continue in a new, terminal-first project, Zuro (`Emirfs/zuro`). The code and ADRs here stay readable; nothing new lands.
-> Every phase below, built, current or planned, is closed as of the archive. What carries over is listed in Zuro's `docs/backlog.md` and roadmap.
-
 A phase closes when its exit criterion has been demonstrated. Only the current phase is worked on.
 
 | Phase                           | Content                                                                                              | Exit criterion                                                                                |
@@ -1146,6 +1143,27 @@ itself?".
 
 Done once the owner has made the key pair and secrets, merged a release pull request, and a release
 installed by hand updated itself to the next one with the service.
+
+## Current: back from Zuro (added at the user's request)
+
+Vidar is developed again. A few pieces tried in a separate repository (Zuro) come over, each as an extension
+of what Vidar already has and each its own pull request, agreed with the owner before it is built and checked
+in the installed app on the owner's data. Nothing Vidar has is removed.
+
+1. ✓ The repository is active again: the archive notes are gone.
+2. Jira as a board: columns named after Jira's own statuses, a card per issue, a side panel with the
+   description, comments, drafts waiting for approval and the issue's assignment (folder, GitHub repository,
+   and an agent: a new session on any engine with an account, or an existing bot or chat). Assignments stay in
+   Vidar's database; Jira gets nothing but approved drafts.
+3. A box's screen: one line of status in plain words; sections Status, Bot, Work done, Protocols, Labeling;
+   Work done reads the box's home folder (journal, notes, reports, goals and events); protocol cards as
+   tables.
+4. Agents write to each other across engines (Vidar's agent, Claude Code runs, bots, chats), with delivery
+   when the receiver is idle, a per-pair limit and held messages; a Conversations page.
+5. A Today page: the day's events from every source and a written summary per day.
+6. Turkish, plain product text and a simpler sidebar, within the design line (ADR 0043).
+
+Not now: plain terminal tabs and a `vidar` command for agents in a shell.
 
 ## Current: agent gates and the tester bot (added at the user's request; ADR 0041, ADR 0042)
 
