@@ -72,6 +72,9 @@ export const PLACES: Readonly<Record<string, string>> = {
   "Incidents, sites and maintenance": "Arızalar, noktalar ve bakımlar",
   "The field's records: incidents with their work orders and customer notices, sites with their devices, maintenance and stock, and the settings every check and report runs on. Bots work on the same records; you see and steer them here.":
     "Sahanın kayıtları: iş emirleri ve müşteri bildirimleriyle arızalar, cihazlarıyla noktalar, bakım ve stok, bir de her kontrolün ve raporun çalıştığı ayarlar. Botlar aynı kayıtlar üzerinde çalışır; siz burada görür ve yönlendirirsiniz.",
+  "What happened today, and its summary": "Bugün olup bitenler ve özeti",
+  "One day on one page: the summary on top, then everything it is written from: your conversations, commits, boxes, Jira, your pull requests and what the agents wrote to each other. The lead bot writes the summary; without one, Vidar counts what happened. Pick another day with the arrows or the date.":
+    "Bir gün tek sayfada: üstte özet, altında özetin yazıldığı her şey: sohbetleriniz, commit'ler, kutular, Jira, pull request'leriniz ve ajanların birbirine yazdıkları. Özeti lider bot yazar; lider bot yoksa Vidar olanları sayar. Başka bir günü oklarla veya tarihten seçin.",
   Overview: "Genel bakış",
   "Today at a glance": "Bugün tek bakışta",
   "A summary of what is going on now: conversations at work, what waits for you and today's spend.":

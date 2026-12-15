@@ -759,7 +759,7 @@ export function fieldTools(access: FieldAccess): HarnessTool[] {
       name: "report",
       description:
         "Reports and questions about how the field went. op facts {days 1-30}: the counted facts of the last days: incidents opened and resolved, mean repair time, what waits on whom, forecasts that came true, uptime per box and site, what each bot resolved, work orders, notices, low stock. " +
-        "Use it to answer the user's questions with numbers. op publish {id, text}: the words of a report you were asked to write (Markdown, short); it goes to the user's inbox and phone.",
+        "Use it to answer the user's questions with numbers. op publish {id, text}: the words of a report or a day summary (id day:YYYY-MM-DD) you were asked to write (Markdown, short); it goes to the user's inbox and phone.",
       parameters: {
         type: "object",
         properties: {

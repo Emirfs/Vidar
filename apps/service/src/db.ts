@@ -129,6 +129,27 @@ export function applyMigration(db: Database, step: string | MigrationStep): void
   else db.run(step);
 }
 
+/** The Today page's tables (migration 54); box events get an index by time for a day's range across boxes. */
+export const TODAY_MIGRATION = `CREATE TABLE IF NOT EXISTS day_summaries (
+     day TEXT PRIMARY KEY,
+     text TEXT NOT NULL,
+     made_at TEXT NOT NULL,
+     by TEXT NOT NULL
+   ) WITHOUT ROWID;
+   CREATE TABLE IF NOT EXISTS today_settings (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);
+   CREATE INDEX IF NOT EXISTS device_events_by_at ON device_events(at);`;
+
+/** Comments posted and transitions made through Vidar (migration 55): Jira keeps no "what I did today". */
+export const JIRA_ACTIVITY_MIGRATION = `CREATE TABLE IF NOT EXISTS jira_activity (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     at TEXT NOT NULL,
+     key TEXT NOT NULL,
+     kind TEXT NOT NULL,
+     text TEXT NOT NULL,
+     by TEXT NOT NULL
+   );
+   CREATE INDEX IF NOT EXISTS jira_activity_by_at ON jira_activity(at);`;
+
 /**
  * Ordered schema migrations. Index + 1 is the schema version the migration produces.
  * Append only: never edit a migration that has shipped.
@@ -645,6 +666,10 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
    ) WITHOUT ROWID;`,
   // 53: messages between agents and the owner's lines in their threads, with delivery states (ADR 0021).
   AGENT_MESSAGES_MIGRATION,
+  // 54: the Today page: each day's summary, its settings, and box events by time.
+  TODAY_MIGRATION,
+  // 55: Jira comments posted and transitions made through Vidar, for the Today page.
+  JIRA_ACTIVITY_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -921,6 +946,8 @@ export interface ServiceDatabase {
   readonly findings: FindingStore;
   /** Messages between agents, a thread per pair (ADR 0021). */
   readonly agentMessages: AgentMessageStore;
+  /** The Today page's records by time range, its summaries and settings. */
+  readonly day: DayStore;
   countWorkspaces(): number;
   /** The user's notes, pinned first, then the most recently changed. */
   listNotes(userId: string): NoteSummary[];
@@ -2206,6 +2233,7 @@ export function openDatabase(path: string): ServiceDatabase {
     uiFlows: uiFlowStore(db),
     findings: findingStore(db),
     agentMessages: agentMessageStore(db),
+    day: dayStore(db),
     countWorkspaces: () => countWorkspaces.get()?.count ?? 0,
     memoryRoute: (userId) => {
       const raw = readRoute.get(userId)?.memory_route;
@@ -2948,5 +2976,163 @@ export function openDatabase(path: string): ServiceDatabase {
     },
     accounts,
     close: () => db.close(),
+  };
+}
+
+/** One prompt or answer of the owner's runs and chats; `text` is cut to `DAY_TEXT_CHARS`. */
+export interface DayMessageRow {
+  source: "chat" | "run";
+  id: string;
+  title: string;
+  cwd: string | null;
+  at: string;
+  role: "user" | "assistant";
+  text: string;
+}
+
+/** One agent's message to another, from the sender's conversation. */
+export interface DayAgentMessageRow {
+  source: "chat" | "run";
+  id: string;
+  title: string;
+  cwd: string | null;
+  at: string;
+  peer: string;
+  text: string;
+}
+
+/** comment: a comment posted · move: a transition made; `by` is "you" or the agent's conversation. */
+export interface JiraActivity {
+  at: string;
+  key: string;
+  kind: "comment" | "move";
+  text: string;
+  by: string;
+}
+
+/** What the Today page stores besides summaries: its settings, the last automatic day, the lead's open asks. */
+export interface TodayState {
+  autoOn?: boolean;
+  autoTime?: string;
+  morningInclude?: boolean;
+  /** The local day today's summary was last made by itself. */
+  lastAuto?: string;
+  /** Days the lead was asked to write, with when it was asked. */
+  pending?: Record<string, string>;
+}
+
+/** How much of one message's text a day's query reads. */
+export const DAY_TEXT_CHARS = 2_000;
+
+/** A local day's records, read by time range (`from` inclusive, `to` exclusive, ISO). */
+export interface DayStore {
+  /** The owner's prompts and answers in runs and chats, newest `limit`, oldest first. */
+  messages(from: string, to: string, limit: number): DayMessageRow[];
+  /** Agents' messages to each other (each once, from its sender), newest `limit`, oldest first. */
+  agentMessages(from: string, to: string, limit: number): DayAgentMessageRow[];
+  /** Folders the ledger saw model calls in on `day`. */
+  usageFolders(day: string): string[];
+  /** Every box's events but heartbeats and samples, newest `limit`, oldest first. */
+  deviceEvents(from: string, to: string, limit: number): DeviceEventRecord[];
+  reports(from: string, to: string): Report[];
+  addJiraActivity(entry: JiraActivity): void;
+  jiraActivity(from: string, to: string): JiraActivity[];
+  summary(day: string): { day: string; text: string; madeAt: string; by: string } | undefined;
+  saveSummary(summary: { day: string; text: string; madeAt: string; by: string }): void;
+  /** Days with a summary, newest first. */
+  summaryDays(limit: number): string[];
+  state(): TodayState;
+  saveState(state: TodayState): void;
+}
+
+export function dayStore(db: Database): DayStore {
+  type Range = { from: string; to: string; limit: number };
+  const messages = db.query<DayMessageRow, Range>(
+    `SELECT * FROM (
+       SELECT 'chat' AS source, c.id AS id, c.title AS title, c.cwd AS cwd, m.at AS at, m.role AS role,
+              substr(m.text, 1, ${DAY_TEXT_CHARS}) AS text
+         FROM chats c JOIN chat_messages m ON m.chat_id = c.id
+        WHERE c.owner_user_id = 'owner' AND c.updated_at >= $from AND m.at >= $from AND m.at < $to
+          AND m.role IN ('user', 'assistant') AND m.text <> ''
+       UNION ALL
+       SELECT 'run', r.id, r.title, r.cwd, e.at, json_extract(e.event, '$.role'),
+              substr(json_extract(e.event, '$.text'), 1, ${DAY_TEXT_CHARS})
+         FROM runs r JOIN run_events e ON e.run_id = r.id
+        WHERE r.owner_user_id = 'owner' AND r.updated_at >= $from AND e.at >= $from AND e.at < $to
+          AND e.event LIKE '{"kind":"message"%'
+       ORDER BY at DESC LIMIT $limit
+     ) ORDER BY at`,
+  );
+  const agentMessages = db.query<DayAgentMessageRow, Range>(
+    `SELECT * FROM (
+       SELECT 'chat' AS source, c.id AS id, c.title AS title, c.cwd AS cwd, m.at AS at,
+              json_extract(m.event, '$.peer.title') AS peer,
+              substr(json_extract(m.event, '$.text'), 1, ${DAY_TEXT_CHARS}) AS text
+         FROM chats c JOIN chat_messages m ON m.chat_id = c.id
+        WHERE c.owner_user_id = 'owner' AND c.updated_at >= $from AND m.at >= $from AND m.at < $to
+          AND m.event LIKE '{"kind":"agent_message"%' AND json_extract(m.event, '$.direction') = 'out'
+       UNION ALL
+       SELECT 'run', r.id, r.title, r.cwd, e.at, json_extract(e.event, '$.peer.title'),
+              substr(json_extract(e.event, '$.text'), 1, ${DAY_TEXT_CHARS})
+         FROM runs r JOIN run_events e ON e.run_id = r.id
+        WHERE r.owner_user_id = 'owner' AND r.updated_at >= $from AND e.at >= $from AND e.at < $to
+          AND e.event LIKE '{"kind":"agent_message"%' AND json_extract(e.event, '$.direction') = 'out'
+       ORDER BY at DESC LIMIT $limit
+     ) ORDER BY at`,
+  );
+  const usageFolders = db.query<{ cwd: string }, [string]>(
+    "SELECT DISTINCT cwd FROM usage WHERE day = ? AND cwd IS NOT NULL AND cwd <> ''",
+  );
+  const deviceEvents = db.query<{ record: string }, Range>(
+    `SELECT record FROM (
+       SELECT record, at FROM device_events
+        WHERE at >= $from AND at < $to AND json_extract(record, '$.kind') = 'event'
+          AND json_extract(record, '$.name') <> 'heartbeat'
+        ORDER BY at DESC LIMIT $limit
+     ) ORDER BY at`,
+  );
+  const reports = db.query<{ report: string }, [string, string]>(
+    "SELECT report FROM reports WHERE created_at >= ? AND created_at < ? ORDER BY created_at",
+  );
+  const addJiraActivity = db.query(
+    "INSERT INTO jira_activity (at, key, kind, text, by) VALUES ($at, $key, $kind, $text, $by)",
+  );
+  const jiraActivity = db.query<JiraActivity, [string, string]>(
+    "SELECT at, key, kind, text, by FROM jira_activity WHERE at >= ? AND at < ? ORDER BY at, id",
+  );
+  const summary = db.query<{ day: string; text: string; made_at: string; by: string }, [string]>(
+    "SELECT day, text, made_at, by FROM day_summaries WHERE day = ?",
+  );
+  const saveSummary = db.query(
+    `INSERT INTO day_summaries (day, text, made_at, by) VALUES ($day, $text, $madeAt, $by)
+     ON CONFLICT(day) DO UPDATE SET text = excluded.text, made_at = excluded.made_at, by = excluded.by`,
+  );
+  const summaryDays = db.query<{ day: string }, [number]>(
+    "SELECT day FROM day_summaries ORDER BY day DESC LIMIT ?",
+  );
+  const state = db.query<{ settings: string }, []>("SELECT settings FROM today_settings WHERE id = 1");
+  const saveState = db.query(
+    "INSERT INTO today_settings (id, settings) VALUES (1, $settings) ON CONFLICT(id) DO UPDATE SET settings = $settings",
+  );
+  return {
+    messages: (from, to, limit) => messages.all({ from, to, limit }),
+    agentMessages: (from, to, limit) => agentMessages.all({ from, to, limit }),
+    usageFolders: (day) => usageFolders.all(day).map((row) => row.cwd),
+    deviceEvents: (from, to, limit) =>
+      deviceEvents.all({ from, to, limit }).map((row) => DeviceEventRecord.parse(JSON.parse(row.record))),
+    reports: (from, to) => reports.all(from, to).map((row) => Report.parse(JSON.parse(row.report))),
+    addJiraActivity: (entry) => addJiraActivity.run({ ...entry }),
+    jiraActivity: (from, to) => jiraActivity.all(from, to),
+    summary: (day) => {
+      const row = summary.get(day);
+      return row ? { day: row.day, text: row.text, madeAt: row.made_at, by: row.by } : undefined;
+    },
+    saveSummary: (s) => saveSummary.run({ day: s.day, text: s.text, madeAt: s.madeAt, by: s.by }),
+    summaryDays: (limit) => summaryDays.all(limit).map((row) => row.day),
+    state: () => {
+      const row = state.get();
+      return row ? (JSON.parse(row.settings) as TodayState) : {};
+    },
+    saveState: (next) => saveState.run({ settings: JSON.stringify(next) }),
   };
 }

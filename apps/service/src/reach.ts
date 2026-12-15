@@ -298,6 +298,8 @@ export interface ReachDeps {
   inbox: { add(item: NewInboxItem, userId: string): unknown };
   /** The owner's paired gateways. */
   gateways(): readonly ReachGateway[];
+  /** What the morning report carries besides its facts: the previous day's summary when the owner wants it. */
+  morningExtra?(): string | undefined;
   changed(): void;
   now?: () => number;
 }
@@ -434,11 +436,12 @@ export class Reach {
   /** Makes a report now: the lead writes it when it is on, else it goes out at once. */
   make(kind: ReportKind): string {
     const facts = this.facts(kind === "morning" ? 1 : 7);
+    const extra = kind === "morning" ? this.deps.morningExtra?.() : undefined;
     const report: Report = {
       id: crypto.randomUUID().slice(0, 8),
       kind,
       facts,
-      text: reportText(kind, facts),
+      text: `${reportText(kind, facts)}${extra ? `\n\n${extra}` : ""}`.slice(0, 12_000),
       by: "vidar",
       createdAt: new Date(this.#now()).toISOString(),
     };
@@ -454,6 +457,9 @@ export class Reach {
           "",
           "Facts:",
           JSON.stringify(facts),
+          ...(extra
+            ? ["", "The user wants the day summary below in the report as well; keep its words:", extra]
+            : []),
         ].join("\n"),
       );
     else this.#deliver(report);

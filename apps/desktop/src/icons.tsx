@@ -36,6 +36,15 @@ export const OverviewIcon = () => (
   </Icon>
 );
 
+/** Today: a calendar page. */
+export const TodayIcon = () => (
+  <Icon>
+    <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" />
+    <path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" />
+    <circle cx="8" cy="10" r="1" />
+  </Icon>
+);
+
 export const RunsIcon = () => (
   <Icon>
     <path d="M4 3l8 5-8 5z" />

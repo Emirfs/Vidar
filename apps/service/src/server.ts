@@ -121,6 +121,7 @@ import { detectTestHosts } from "./test-hosts.ts";
 import { Tester } from "./tester.ts";
 import { testerExec } from "./tester-env.ts";
 import { fixPrompt, WATCH_MINUTES, watchMain } from "./tester-watch.ts";
+import { DAY_REPORT_PREFIX, TodayManager } from "./today.ts";
 import { flowsText, outcomeText, runFlow, UiFlows } from "./ui-flows.ts";
 import { HeadlessPreviews } from "./ui-headless.ts";
 import { pinsText, UiPins, fixMessage as uiFixMessage } from "./ui-pins.ts";
@@ -1810,6 +1811,16 @@ export function startService({
     bots: { list: () => bots.list(), notify: (botId, text) => bots.notify(botId, text) },
     changed: publishState,
   });
+  /** The Today page: a day's timeline, and its summary written by the lead (else counted). */
+  const today = new TodayManager({
+    db,
+    boxes: () => espDevices.list().map((device) => ({ id: device.id, label: device.label })),
+    journal: (deviceId, day) => deviceHomes.journalOf(deviceId, day),
+    lead: () => bots.list().find((bot) => bot.role === "lead" && bot.enabled && !bot.paused),
+    wake: (botId, text) => bots.schedule(botId, text),
+    inbox,
+    changed: (view) => publish({ type: "today", view }, (actor) => actor.role === "owner"),
+  });
   reach = new Reach({
     db,
     field,
@@ -1819,6 +1830,7 @@ export function startService({
     users: () => db.listUsers().map((user) => ({ id: user.id, name: user.name })),
     inbox,
     gateways: () => gateways().filter((gateway) => gateway.forOwner),
+    morningExtra: () => today.morningPart(),
     changed: publishState,
   });
   const reports: Reach = reach;
@@ -1829,7 +1841,11 @@ export function startService({
     engineering: () => engineering.view(),
     fieldOps: (by) => fieldOps.tools(by),
     reportFacts: (days) => reports.facts(days),
-    publishReport: (id, text, by) => reports.publish(id, text, by),
+    // The lead writes day summaries with the same tool: `day:<day>` names one.
+    publishReport: (id, text, by) =>
+      id.startsWith(DAY_REPORT_PREFIX)
+        ? today.publish(id.slice(DAY_REPORT_PREFIX.length), text, by)
+        : reports.publish(id, text, by),
     engineeringPoll: () => engineering.poll().then(() => engineering.view()),
     infraCheck: () => infra.scan(true).then(() => infra.reading),
     snapshot: (deviceId, by) => scanner.snapshot(deviceId, "asked for", by),
@@ -3177,6 +3193,15 @@ export function startService({
         return undefined;
       case "report_make":
         return reports.make(request.kind);
+      case "today_get":
+        send(ws, { type: "today", view: await today.view(request.day) });
+        return undefined;
+      case "today_make":
+        await today.make(request.day);
+        return undefined;
+      case "today_settings_set":
+        today.setSettings(request.settings);
+        return undefined;
       case "incident_ack":
         if (!field.openIncidents().some((i) => i.id === request.incidentId))
           throw new RequestError("That incident is resolved or gone.");
@@ -3679,6 +3704,7 @@ export function startService({
   infra.start();
   engineering.start();
   reports.start();
+  today.start();
   void jira.start();
   void mail.start();
   void github.start();
@@ -3759,6 +3785,7 @@ export function startService({
       infra.stop();
       engineering.stop();
       reports.stop();
+      today.stop();
       jira.stop();
       github.stop();
       statusWidget.stop();

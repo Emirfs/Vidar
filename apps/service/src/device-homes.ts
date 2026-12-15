@@ -313,6 +313,16 @@ export class DeviceHomes {
     appendFileSync(file, head + text.replaceAll("{time}", timeOf(at)));
   }
 
+  /** A day's journal (`YYYY-MM-DD`) and when it was last written; undefined without a home or an entry. */
+  journalOf(deviceId: string, day: string): { text: string; at: Date } | undefined {
+    const folder = this.pathOf(deviceId);
+    if (!folder) return undefined;
+    const file = join(folder, "journal", `${day}.md`);
+    if (!existsSync(file)) return undefined;
+    const text = readFileSync(file, "utf8").trim();
+    return text ? { text, at: statSync(file).mtime } : undefined;
+  }
+
   // What the bot keeps.
 
   memory(deviceId: string): string | undefined {

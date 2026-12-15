@@ -66,6 +66,7 @@ import {
   TalkIcon,
   TeamIcon,
   TerminalIcon,
+  TodayIcon,
   ZoomIcon,
 } from "./icons.tsx";
 import { JiraPage } from "./JiraPage.tsx";
@@ -97,6 +98,7 @@ import { type Connection, useStore } from "./store.tsx";
 import { TalkPage } from "./TalkPage.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
+import { TodayPage } from "./TodayPage.tsx";
 import {
   ENGINE_LABEL,
   folderLabel,
@@ -162,6 +164,8 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
     }
     case "overview":
       return { title: "Overview", icon: <OverviewIcon /> };
+    case "today":
+      return { title: "Today", icon: <TodayIcon /> };
     case "runs":
       return { title: "Runs", icon: <RunsIcon /> };
     case "projects":
@@ -407,6 +411,12 @@ function PaneBody({
       return (
         <Page>
           <Overview />
+        </Page>
+      );
+    case "today":
+      return (
+        <Page>
+          <TodayPage day={view.day} />
         </Page>
       );
     case "runs":
