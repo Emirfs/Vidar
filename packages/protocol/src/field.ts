@@ -125,6 +125,35 @@ export const DeviceEventRecord = z.object({
 });
 export type DeviceEventRecord = z.infer<typeof DeviceEventRecord>;
 
+/**
+ * One cell of a box's history strip (the Boxes board's "last 14 days"): `on` online the whole cell · `fault`
+ * online with a fault active · `flap` online only part of it (it went away, or came back) · `off` silent the
+ * whole cell · `none` before the box was added.
+ */
+export const HistoryCell = z.enum(["on", "fault", "flap", "off", "none"]);
+export type HistoryCell = z.infer<typeof HistoryCell>;
+
+/** A number a box reports, over the hours before its newest telemetry sample. */
+export const DeviceReading = z.object({
+  /** The heartbeat field: a temperature (a field named like `temp`) when the box sends one, else `rssi`. */
+  name: z.string(),
+  points: z.array(z.object({ at: z.iso.datetime(), value: z.number() })),
+});
+export type DeviceReading = z.infer<typeof DeviceReading>;
+
+/** A box's history from its stored records: its strip of cells, oldest first, and its latest reading. */
+export const DeviceHistory = z.object({
+  deviceId: z.string(),
+  cells: z.array(HistoryCell),
+  /** How often it went offline in the period. */
+  drops: z.number().int().nonnegative(),
+  reading: DeviceReading.optional(),
+});
+export type DeviceHistory = z.infer<typeof DeviceHistory>;
+
+/** The longest strip `device_history` draws. */
+export const HISTORY_CELLS_MAX = 1_000;
+
 /** How many records each box keeps; the oldest go first. */
 export const DEVICE_EVENTS_KEPT = 2_000;
 /** Longest maintenance window, in hours. */

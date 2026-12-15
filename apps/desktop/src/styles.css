@@ -5133,33 +5133,6 @@ h1 {
   overflow-wrap: anywhere;
 }
 
-.esp-list {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.esp-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.esp-row:last-child {
-  border-bottom: 0;
-}
-
-.esp-main {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
 .esp-dot {
   flex: none;
   width: 8px;
@@ -5173,18 +5146,6 @@ h1 {
 .esp-dot[data-online] {
   border-color: var(--signal);
   background: var(--signal);
-}
-
-.esp-text {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  min-width: 0;
-}
-
-.esp-label {
-  font-weight: 500;
-  overflow-wrap: anywhere;
 }
 
 .esp-meta {
@@ -5242,21 +5203,19 @@ h1 {
   margin-top: 0;
 }
 
-.esp-actions {
+/* Renaming a box, in place of its pane's chips. */
+.dp-rename {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  align-items: center;
   gap: var(--space-2);
+  min-width: 0;
 }
 
-.esp-rename {
-  display: grid;
-  gap: var(--space-2);
-  width: min(100%, 420px);
-}
-
-.esp-rename input {
-  width: 100%;
+.dp-rename input {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .esp-wide {
@@ -5528,12 +5487,8 @@ h1 {
 }
 
 @container pane (max-width: 560px) {
-  .esp-row,
   .esp-fields {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .esp-actions {
-    justify-content: flex-start;
   }
 }
 
@@ -10832,27 +10787,6 @@ select option {
   border-radius: 8px;
   background: var(--ground);
   font-size: calc(12px * var(--text-scale));
-}
-
-.esp-agent {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 12px;
-}
-
-/* The goal can be a paragraph: two lines inside the card, the whole of it in the tooltip. It wrapped on one
-   line before, and a `nowrap` line in this flex row widened the page past the window. */
-.esp-agent-goal {
-  display: -webkit-box;
-  flex: 1 1 100%;
-  min-width: 0;
-  overflow: hidden;
-  font-size: calc(12.5px * var(--text-scale));
-  overflow-wrap: break-word;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
 }
 
 @container pane (max-width: 640px) {
@@ -16811,83 +16745,9 @@ button.connection-row:hover {
   --id-c: 0.13;
 }
 
-.dev-avatar,
 .dp {
   --id: oklch(var(--id-l) var(--id-c) var(--id-hue, 250));
   --id-soft: color-mix(in oklch, var(--id) 16%, transparent);
-}
-
-.dev-avatar {
-  position: relative;
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--id-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--id) 45%, transparent);
-  color: var(--id);
-  font-family: var(--font-display, var(--font));
-  font-size: calc(14px * var(--text-scale));
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1;
-}
-
-.dev-avatar[data-size="small"] {
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  font-size: 9px;
-  letter-spacing: 0;
-}
-
-/* Offline, the face loses its colour: a wall shows the silent boards as grey tiles. */
-.dev-avatar:not([data-online]) {
-  filter: grayscale(1);
-  opacity: 0.6;
-}
-
-/* The agent works: a ring of its colour breathes around the face. */
-.dev-avatar[data-busy]::after {
-  content: "";
-  position: absolute;
-  inset: -3px;
-  border: 2px solid var(--id);
-  border-radius: 12px;
-  animation: dev-ring 1.6s ease-in-out infinite;
-}
-
-.dev-avatar[data-size="small"][data-busy]::after {
-  inset: -2px;
-  border-width: 1.5px;
-  border-radius: 6px;
-}
-
-/* One beat for each message from the board: remounted with a new key, it plays once. */
-.dev-avatar-beat {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  animation: dev-beat 0.9s ease-out 1 both;
-}
-
-@keyframes dev-ring {
-  50% {
-    opacity: 0.25;
-    transform: scale(1.06);
-  }
-}
-
-@keyframes dev-beat {
-  from {
-    box-shadow: 0 0 0 0 color-mix(in oklch, var(--id) 70%, transparent);
-  }
-  to {
-    box-shadow: 0 0 0 9px transparent;
-  }
 }
 
 /* The pane: its colour down the left edge, nothing that scrolls as a whole; the tabs take what is left. */
@@ -16930,7 +16790,7 @@ button.connection-row:hover {
   min-width: 0;
 }
 
-.dp-id > .dev-avatar {
+.dp-id > .box-face {
   grid-row: 1 / span 2;
   align-self: start;
 }
@@ -17553,8 +17413,6 @@ button.connection-row:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dev-avatar[data-busy]::after,
-  .dev-avatar-beat,
   .dp-now[data-live] .dp-now-what::before,
   .dp-plan-cells > span[data-status="in_progress"],
   .dp-ticker {
@@ -18232,15 +18090,6 @@ body,
   }
 }
 
-@keyframes vidar-fade {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
 .working-wave {
   display: inline-flex;
   flex: none;
@@ -18302,7 +18151,6 @@ body,
 .preview-agent[data-busy="true"] .preview-agent-dot,
 .preview-dev[data-status="starting"] .preview-dev-dot,
 .preview-recording-dot,
-.dev-avatar[data-busy]::after,
 .dp-plan-cells > span[data-status="in_progress"],
 .jira-sync:disabled > :first-child {
   animation: vidar-wave 1.2s ease-in-out infinite both;
@@ -18319,12 +18167,6 @@ body,
   opacity: 0;
 }
 
-/* One beat per message from a board: a ring that fades once, its shadow never animated. */
-.dev-avatar-beat {
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--id, var(--live)) 55%, transparent);
-  animation: vidar-fade 0.7s ease-out 1 both;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .working-wave > span,
   .status-mark::before,
@@ -18336,8 +18178,6 @@ body,
   .preview-agent-dot,
   .preview-dev-dot,
   .preview-recording-dot,
-  .dev-avatar[data-busy]::after,
-  .dev-avatar-beat,
   .dp-plan-cells > span,
   .jira-sync:disabled > :first-child {
     animation: none;
@@ -18554,129 +18394,6 @@ body,
   color: var(--meta);
   font-size: var(--fs-small);
   -webkit-line-clamp: 1;
-}
-
-/* ==========================================================================================================
- * Devices as a board (ADR 0043): columns by state (working, waiting for you, online, offline), each board a
- * live card: its dot, name, what its agent does and the last few things it said. Watch opens the whole board
- * beside the page. A card opened to its details takes the board's full width.
- * ======================================================================================================== */
-.esp-board {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  align-items: start;
-  gap: 12px;
-  margin-top: 4px;
-}
-
-.esp-column {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  min-height: 120px;
-  padding: 10px;
-  border-radius: 12px;
-  background: var(--side);
-  box-shadow: inset 0 0 0 1px var(--edge);
-}
-
-.esp-column:has(.esp-detail) {
-  grid-column: 1 / -1;
-}
-
-.esp-board .esp-column .esp-column-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 2px 4px;
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-
-.esp-column[data-column="working"] .esp-column-head::before {
-  content: "*";
-  color: var(--live);
-  font-family: var(--font-mono);
-  animation: vidar-wave 1.2s ease-in-out infinite both;
-}
-
-.esp-column[data-column="waiting"] .esp-column-head::before {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--attention);
-  content: "";
-}
-
-.esp-column-count {
-  margin-left: auto;
-  color: var(--meta);
-  font-weight: 400;
-}
-
-.esp-board .esp-list {
-  gap: 8px;
-}
-
-.esp-board .esp-row {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding: 12px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--raised, var(--rise));
-  box-shadow: inset 0 0 0 1px var(--edge);
-  animation: side-enter 260ms var(--ease) both;
-  transition: box-shadow var(--fast) var(--ease);
-}
-
-.esp-board .esp-row:hover {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent);
-}
-
-.esp-board .esp-main {
-  gap: 10px;
-}
-
-.esp-board .esp-meta {
-  color: var(--meta);
-}
-
-.esp-board .esp-actions {
-  justify-content: flex-start;
-}
-
-.esp-board .esp-events {
-  gap: 2px;
-  padding: 8px 0 0;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-}
-
-.esp-board .esp-events li:first-child {
-  color: var(--text);
-}
-
-.esp-board .esp-events li > :first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.esp-board .esp-events .muted {
-  flex: none;
-  color: var(--meta);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .esp-board .esp-row,
-  .esp-column[data-column="working"] .esp-column-head::before {
-    animation: none;
-  }
 }
 
 /* ==========================================================================================================
@@ -18998,7 +18715,6 @@ body,
 .chat-item,
 .chat-item-main,
 .tab,
-.esp-row,
 .git-ref-open,
 .dp-tab,
 .segment,
@@ -19473,7 +19189,7 @@ body,
 }
 
 /* The device pane's status line: the board in plain words under its header, parts split by a dot. */
-.dp-id > .dev-avatar {
+.dp-id > .box-face {
   grid-row: 1 / span 3;
 }
 

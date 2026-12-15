@@ -1,39 +1,54 @@
 /**
- * ESP devices (ADR 0017): boards anywhere on the internet that reach Vidar through public MQTT brokers,
- * the same ESP32 field devices Hermes talks to. Each row shows whether the board is live, what it said about
- * itself in its last `online` event and its Telegram topic. "Watch" opens a board live in a pane beside this
- * one; the row's ⋯ holds its chat, rename, remove and "Details", which opens everything else about it under
- * the row (`DeviceDetail.tsx`): status, commands, the OLED, Wi-Fi, camera, arm and firmware. "Add" above the
- * list opens a menu: add one, import a devices.json, or generate a key. Keys go to the service once and never
- * come back, except a generated one, shown here once to flash into the board.
+ * The Boxes place (ADR 0017): every ESP box as a card on a board, in columns by state (Sorunlu, Çevrimiçi,
+ * Çevrimdışı) or by site. A card shows the box's face, its name and board, a sentence about its state, its
+ * faults as red chips, a line of its temperature or signal over the last hours, when it was last heard, its
+ * bot's current step and, on hover, a line to message its bot. Under the columns, "last 14 days": a strip per
+ * box in 2-hour cells from its stored history (`device_history`). A box silent for a week stays offline, not
+ * in trouble: a fault counts only while the box is online.
+ *
+ * Opening a box shows its own screen (`DevicePane`: Status, Bot, Work done, Protocols, Labeling and the rest)
+ * inside the board, with "Boxes · Esc" back and the boxes' faces to switch between them. "Add a box" opens a
+ * menu: add one, import a devices.json, or generate a key. Keys go to the service once and never come back,
+ * except a generated one, shown here once to flash into the board.
  */
-import type { DeviceEvent, DeviceSummary } from "@vidar/protocol";
-import { useEffect, useState } from "react";
-import { AgentStateBadge } from "./DeviceAgentPanel.tsx";
-import { DeviceDetail } from "./DeviceDetail.tsx";
-import { DevicePlaceLine } from "./DeviceIdentity.tsx";
-import { UsbPanel, UsbPortPicker } from "./DeviceUsb.tsx";
-import { msg, t } from "./i18n.tsx";
-import { ChevronIcon } from "./icons.tsx";
+import type { DeviceHistory, DeviceSummary } from "@vidar/protocol";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useState } from "react";
+import { DeviceFace } from "./BoxFace.tsx";
+import {
+  type BoxColumn,
+  CELL_MINUTES,
+  columnOf,
+  historyNote,
+  readingLabel,
+  readingLine,
+  readingValue,
+  STRIP_DAYS,
+  stripStart,
+} from "./boxBoard.ts";
+import { STATE_LABEL } from "./DeviceAgentPanel.tsx";
+import { BOARD_TITLES } from "./DeviceDetail.tsx";
+import { faultTitle } from "./DeviceFaults.tsx";
+import { useDeviceHue } from "./DeviceIdentity.tsx";
+import { DevicePane } from "./DevicePane.tsx";
+import { UsbPanel } from "./DeviceUsb.tsx";
+import { statusSentence } from "./deviceWords.ts";
+import { Face, type Mood } from "./Face.tsx";
+import { useField } from "./fieldData.ts";
+import { locale, msg, t } from "./i18n.tsx";
+import { ArrowUpIcon, BackIcon, ChevronIcon, PinIcon, PlusIcon, PreviewIcon } from "./icons.tsx";
 import { useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { RolloutsPanel } from "./Rollouts.tsx";
 import { useStore } from "./store.tsx";
-import { timeAgo, useAction, useNow } from "./ui.tsx";
+import { stopwatch, timeAgo, useAction, useNow } from "./ui.tsx";
 
 const KEY_HEX = /^[0-9a-fA-F]{64}$/;
-/** Events that only say the board is alive; the row's "last seen" already tells that. */
-const LIVENESS = new Set(["online", "offline", "heartbeat"]);
-/** The latest events a card shows: what the board did just now. */
-const EVENTS_SHOWN = 3;
-const BOARD_NAMES: Record<string, string> = {
-  lg: msg("Wired bus adapter"),
-  mhi: msg("VRF bus adapter A"),
-  toshiba: msg("VRF bus adapter B"),
-  rf: msg("RF board"),
-  arm: msg("arm and camera"),
-};
+/** How often the strips are read again while the board is open. */
+const HISTORY_EVERY_MS = 5 * 60_000;
+const GROUP_KEY = "vidar.boxes.group";
+/** The opened box, kept for this window's session: the board remounts when the window crosses the phone width. */
+const OPEN_KEY = "vidar.boxes.open";
 
 function ErrorLine({ error }: { error: string | undefined }) {
   return error ? (
@@ -43,26 +58,13 @@ function ErrorLine({ error }: { error: string | undefined }) {
   ) : null;
 }
 
-function eventText(event: DeviceEvent): string {
-  if (event.name === "usb_host")
-    return event.data.connected === true ? t("A computer was plugged into its USB port") : t("USB unplugged");
-  if (event.name === "firmware") {
-    const kind = String(event.data.kind ?? t("firmware"));
-    const version = String(event.data.version ?? "");
-    return event.data.ok === true
-      ? t("{kind} {version} installed", { kind, version })
-      : t("{kind} {version} failed: {error}", { kind, version, error: String(event.data.error ?? "") });
-  }
-  return event.name.replaceAll("_", " ");
-}
-
 type Form = "add" | "import" | "generate" | undefined;
 
-/** Set by Ctrl+K "Add an ESP device…" until a Devices page takes it, mounted already or about to be. */
+/** Set by Ctrl+K "Add an ESP device…" until a Boxes page takes it, mounted already or about to be. */
 let addRequested = false;
 const ADD_EVENT = "vidar:add-device";
 
-/** Opens the add form on the Devices page that is (or is about to be) shown. */
+/** Opens the add form on the Boxes page that is (or is about to be) shown. */
 export function requestAddDevice(): void {
   addRequested = true;
   window.dispatchEvent(new Event(ADD_EVENT));
@@ -74,33 +76,35 @@ function takeAddRequest(): boolean {
   return asked;
 }
 
-/** Devices Ctrl+K asked to open in detail, until their row on the Devices page takes the request. */
-const openRequested = new Set<string>();
+/** The box Ctrl+K asked to open, until the Boxes page takes the request. */
+let openRequested: string | undefined;
 const OPEN_EVENT = "vidar:open-device";
 
-/** Opens a device's detail on the Devices page that is (or is about to be) shown. */
+/** Opens a box on the Boxes page that is (or is about to be) shown. */
 export function requestOpenDevice(deviceId: string): void {
-  openRequested.add(deviceId);
+  openRequested = deviceId;
   window.dispatchEvent(new Event(OPEN_EVENT));
 }
 
-function takeOpenRequest(deviceId: string): boolean {
-  return openRequested.delete(deviceId);
+function takeOpenRequest(): string | undefined {
+  const asked = openRequested;
+  openRequested = undefined;
+  return asked;
 }
 
-/** Errors of actions run elsewhere (Ctrl+K), by device, until that device's row shows them. */
-const pendingErrors = new Map<string, string>();
+/** The error of an action run elsewhere (Ctrl+K), until the Boxes page shows it over that box. */
+let pendingError: { deviceId: string; error: string } | undefined;
 const ERROR_EVENT = "vidar:device-error";
 
-/** Shows `error` on the device's row of the Devices page that is (or is about to be) shown. */
+/** Opens the box on the Boxes page that is (or is about to be) shown, with `error` over it. */
 export function showDeviceError(deviceId: string, error: string): void {
-  pendingErrors.set(deviceId, error);
+  pendingError = { deviceId, error };
   window.dispatchEvent(new Event(ERROR_EVENT));
 }
 
-function takeDeviceError(deviceId: string): string | undefined {
-  const error = pendingErrors.get(deviceId);
-  pendingErrors.delete(deviceId);
+function takeDeviceError(): { deviceId: string; error: string } | undefined {
+  const error = pendingError;
+  pendingError = undefined;
   return error;
 }
 
@@ -286,423 +290,690 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
-  const { request, deviceEvents } = useStore();
-  const { open } = useNav();
-  const menu = useMenu();
-  const [renaming, setRenaming] = useState(false);
-  /** The USB port picker, shown while a board has no port or when asked for from the menu. */
-  const [pickingPort, setPickingPort] = useState(false);
-  const [names, setNames] = useState({ label: device.label, aliases: device.aliases.join(", ") });
-  const [confirming, setConfirming] = useState(false);
-  const [expanded, setExpanded] = useState(
-    () => takeOpenRequest(device.id) || device.job?.state === "running",
-  );
-  const [notice, setNotice] = useState(() => takeDeviceError(device.id));
-  useEffect(() => {
-    const onError = () => {
-      const error = takeDeviceError(device.id);
-      if (error) setNotice(error);
-    };
-    const onOpen = () => {
-      if (takeOpenRequest(device.id)) setExpanded(true);
-    };
-    window.addEventListener(ERROR_EVENT, onError);
-    window.addEventListener(OPEN_EVENT, onOpen);
-    return () => {
-      window.removeEventListener(ERROR_EVENT, onError);
-      window.removeEventListener(OPEN_EVENT, onOpen);
-    };
-  }, [device.id]);
-  const rename = useAction(
-    () =>
-      request({
-        type: "device_rename",
-        deviceId: device.id,
-        label: names.label,
-        aliases: names.aliases
-          .split(",")
-          .map((alias) => alias.trim())
-          .filter(Boolean),
-      }),
-    () => setRenaming(false),
-  );
-  const remove = useAction(() => request({ type: "device_remove", deviceId: device.id }));
-  const chat = useAction(
-    () => request({ type: "device_chat", deviceId: device.id }),
-    (ack) => {
-      if (ack.createdId) open({ page: "chat", chatId: ack.createdId });
-    },
-  );
-  // The device's home folder (ADR 0035) opens on the service computer, so only from there.
-  const openHome = useAction(() => request({ type: "device_home_open", deviceId: device.id }));
-  const events = (deviceEvents.get(device.id) ?? []).filter((event) => !LIVENESS.has(event.name));
-  const error = rename.error ?? remove.error ?? chat.error ?? openHome.error ?? notice;
-  const job = device.job;
-  const facts = [
-    device.info?.board && BOARD_NAMES[device.info.board] && t(BOARD_NAMES[device.info.board] as string),
-    device.info?.firmware && t("firmware {version}", { version: device.info.firmware }),
-    device.info?.ssid && t("Wi-Fi {ssid}", { ssid: device.info.ssid }),
-    device.info?.rssi !== undefined && `${device.info.rssi} dBm`,
-    device.port && t("USB {port}", { port: device.port }),
-    device.telegramTopic ? t("Telegram topic") : t("no Telegram topic"),
-    job?.state === "running" &&
-      t("updating {target} {version} ({stage})", {
-        target: job.target,
-        version: job.version,
-        stage: job.stage,
-      }),
-  ].filter(Boolean);
-
-  return (
-    <li className="esp-row">
-      <div className="esp-main">
-        <span
-          className="esp-dot"
-          data-online={device.online || undefined}
-          role="img"
-          aria-label={device.online ? t("Online") : t("Offline")}
-        />
-        <div className="esp-text">
-          {renaming ? (
-            <form
-              className="esp-rename"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (names.label.trim()) void rename.trigger();
-              }}
-            >
-              <input
-                aria-label={t("Name")}
-                value={names.label}
-                onChange={(event) => setNames((now) => ({ ...now, label: event.target.value }))}
-              />
-              <input
-                aria-label={t("Other names, separated by commas")}
-                placeholder={t("Other names, comma separated")}
-                value={names.aliases}
-                onChange={(event) => setNames((now) => ({ ...now, aliases: event.target.value }))}
-              />
-              <div className="row-actions">
-                <button type="submit" className="button button-primary button-small" disabled={rename.busy}>
-                  {t("Save")}
-                </button>
-                <button
-                  type="button"
-                  className="button button-secondary button-small"
-                  onClick={() => setRenaming(false)}
-                >
-                  {t("Cancel")}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <>
-              <strong className="esp-label">{device.label}</strong>
-              <span className="muted esp-meta">
-                <span className="num">{device.id}</span>
-                {device.aliases.length > 0 && ` · ${t("also {names}", { names: device.aliases.join(", ") })}`}
-              </span>
-            </>
-          )}
-          <span className="muted esp-meta">
-            {device.online ? t("Online") : t("Offline")} ·{" "}
-            {device.lastSeen
-              ? t("last seen {time}", { time: timeAgo(device.lastSeen, now) })
-              : t("never seen")}{" "}
-            · {facts.join(" · ")}
-          </span>
-          <DevicePlaceLine deviceId={device.id} />
-          {(!device.port || pickingPort) && <UsbPortPicker device={device} />}
-          {device.agent.enabled && (
-            <span className="esp-agent">
-              <AgentStateBadge device={device} />
-              {device.agent.goal && device.agent.goalState === "active" && (
-                <span className="muted esp-agent-goal" title={device.agent.goal}>
-                  {t("Goal: {goal}", { goal: device.agent.goal })}
-                </span>
-              )}
-            </span>
-          )}
-        </div>
-      </div>
-      {!renaming && (
-        <div className="esp-actions">
-          {confirming ? (
-            <>
-              <button
-                type="button"
-                className="button button-primary button-small"
-                disabled={remove.busy}
-                onClick={() => void remove.trigger()}
-              >
-                {t("Remove {device}", { device: device.label })}
-              </button>
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                onClick={() => setConfirming(false)}
-              >
-                {t("Keep")}
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="button button-primary button-small"
-                title={t("Opens this device live in a pane beside this one")}
-                onClick={(event) =>
-                  open(
-                    { page: "device", deviceId: device.id },
-                    event.ctrlKey || event.metaKey ? "tab" : "right",
-                  )
-                }
-              >
-                {t("Watch")}
-              </button>
-              <button
-                type="button"
-                className="button button-secondary button-small dp-more"
-                aria-label={t("More actions")}
-                title={t("More actions")}
-                aria-haspopup="menu"
-                onClick={(event) =>
-                  menu.below(event, [
-                    {
-                      label: t("Open device chat"),
-                      run: () => {
-                        setNotice(undefined);
-                        void chat.trigger();
-                      },
-                    },
-                    ...(device.home && !servedRemotely
-                      ? [{ label: t("Open folder"), run: () => void openHome.trigger() }]
-                      : []),
-                    {
-                      label: expanded ? t("Hide details") : t("Details"),
-                      run: () => setExpanded((now) => !now),
-                    },
-                    ...(device.port && !servedRemotely
-                      ? [{ label: t("Change its USB port"), run: () => setPickingPort((now) => !now) }]
-                      : []),
-                    null,
-                    {
-                      label: t("Rename"),
-                      run: () => {
-                        setNames({ label: device.label, aliases: device.aliases.join(", ") });
-                        setRenaming(true);
-                      },
-                    },
-                    { label: t("Remove"), run: () => setConfirming(true) },
-                  ])
-                }
-              >
-                ⋯
-              </button>
-            </>
-          )}
-        </div>
-      )}
-      {confirming && (
-        <p className="field-hint esp-wide">
-          {t("Removing deletes its key from the credential store. Its Telegram topic and chat stay.")}
-        </p>
-      )}
-      {error && (
-        <p className="esp-wide">
-          <ErrorLine error={error} />
-        </p>
-      )}
-      {expanded && <DeviceDetail device={device} />}
-      {events.length > 0 && (
-        <ul className="esp-events esp-wide" aria-label={t("Recent events of {name}", { name: device.label })}>
-          {events
-            .slice(-EVENTS_SHOWN)
-            .reverse()
-            .map((event) => (
-              <li key={`${event.at}-${event.name}`}>
-                <span>{eventText(event)}</span>
-                <span className="muted">{timeAgo(event.at, now)}</span>
-              </li>
-            ))}
-        </ul>
-      )}
-    </li>
-  );
-}
-
-type Column = "working" | "waiting" | "online" | "offline";
-
-/** The board's columns by state (ADR 0043): what works now and what waits for you first. */
-const COLUMNS: { id: Column; label: string }[] = [
-  { id: "working", label: msg("Working") },
-  { id: "waiting", label: msg("Waiting for you") },
+const COLUMNS: { id: BoxColumn; label: string }[] = [
+  { id: "fault", label: msg("With a fault") },
   { id: "online", label: msg("Online") },
   { id: "offline", label: msg("Offline") },
 ];
 
-function columnOf(device: DeviceSummary): Column {
+/** The face a box's bot wears for its state. */
+const BOT_MOOD: Record<DeviceSummary["agent"]["state"], Mood> = {
+  off: "asleep",
+  paused: "asleep",
+  listening: "awake",
+  slowed: "awake",
+  thinking: "busy",
+  acting: "busy",
+  waiting: "waiting",
+  offline: "offline",
+};
+
+/** The state as a pill on the card's head. */
+function StatePill({ column }: { column: BoxColumn }) {
+  return (
+    <span className="hc-pill bx-pill" data-column={column}>
+      {column !== "offline" && <i className="hc-dot" />}
+      {column === "fault" ? t("with a fault") : column === "online" ? t("online") : t("offline")}
+    </span>
+  );
+}
+
+/**
+ * A small line of numbers by time (at least two points); the newest value is the dot while the box is
+ * online, and the line is dashed once it is silent.
+ */
+function Spark({ points, live }: { points: readonly { at: number; value: number }[]; live: boolean }) {
+  const first = points[0] as { at: number; value: number };
+  const last = points.at(-1) as { at: number; value: number };
+  const values = points.map((p) => p.value);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const x = (at: number) => 1 + ((at - first.at) / (last.at - first.at || 1)) * 118;
+  const y = (value: number) => (high === low ? 13 : 23 - ((value - low) / (high - low)) * 19);
+  const line = points
+    .map((p, i) => `${i ? "L" : "M"}${x(p.at).toFixed(1)} ${y(p.value).toFixed(1)}`)
+    .join("");
+  return (
+    <svg className="bx-spark" data-live={live || undefined} viewBox="0 0 120 26" aria-hidden="true">
+      <path
+        className="bx-spark-area"
+        d={`${line}L${x(last.at).toFixed(1)} 26L${x(first.at).toFixed(1)} 26Z`}
+      />
+      <path className="bx-spark-line" d={line} />
+      {live && <circle cx={x(last.at)} cy={y(last.value)} r="2.4" />}
+    </svg>
+  );
+}
+
+/** A line to the box's bot from its card; it goes to the box's chat, made first if there is none yet. */
+function BoxMessage({ device }: { device: DeviceSummary }) {
+  const { request } = useStore();
+  const [text, setText] = useState("");
+  const send = useAction(
+    async (message: string) => {
+      let chatId = device.chatId;
+      if (!chatId) {
+        const made = await request({ type: "device_chat", deviceId: device.id });
+        if (!made.ok || !made.createdId) return made;
+        chatId = made.createdId;
+      }
+      return request({ type: "chat_send", chatId, text: message });
+    },
+    () => setText(""),
+  );
+  const label = t("Message {name}", { name: device.label });
+  return (
+    <form
+      className="hc-mini"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (text.trim()) void send.trigger(text.trim());
+      }}
+    >
+      <input
+        value={text}
+        placeholder={label}
+        aria-label={label}
+        disabled={send.busy}
+        onChange={(event) => setText(event.target.value)}
+      />
+      <button type="submit" className="hc-send" disabled={send.busy || !text.trim()} title={t("Send")}>
+        <ArrowUpIcon />
+      </button>
+      <ErrorLine error={send.error} />
+    </form>
+  );
+}
+
+/** What the box's bot does now: its turn's last step and its time, else its state and goal. */
+function BotLine({ device, now }: { device: DeviceSummary; now: number }) {
+  const { workspace } = useStore();
+  const hue = useDeviceHue(device.id);
   const { agent } = device;
-  if (agent.enabled && (agent.state === "waiting" || agent.pending > 0)) return "waiting";
-  if (
-    device.job?.state === "running" ||
-    (agent.enabled && (agent.state === "thinking" || agent.state === "acting"))
-  )
-    return "working";
-  return device.online ? "online" : "offline";
+  if (!agent.enabled) return null;
+  const turn = device.chatId ? workspace?.chats.find((c) => c.id === device.chatId)?.turn : undefined;
+  const step = turn?.steps.at(-1);
+  const busy = turn !== undefined || agent.state === "thinking" || agent.state === "acting";
+  const detail = step?.input ?? (agent.goalState === "active" ? agent.goal : undefined);
+  return (
+    <span className="hc-line bx-bot" data-running={busy || undefined}>
+      <Face
+        hue={hue}
+        mood={busy ? "busy" : BOT_MOOD[agent.state]}
+        seed={agent.botId ?? device.id}
+        size="xs"
+      />
+      <b>{step?.name ?? t(STATE_LABEL[agent.state])}</b>
+      {detail && (
+        <span className="bx-bot-detail" title={detail}>
+          {detail}
+        </span>
+      )}
+      {turn && <span className="hc-end num">{stopwatch(now - Date.parse(turn.startedAt))}</span>}
+    </span>
+  );
+}
+
+/** A box's card: a click anywhere but its message line opens the box. */
+function BoxCard({
+  device,
+  about,
+  history,
+  now,
+  onOpen,
+}: {
+  device: DeviceSummary;
+  about: string;
+  history: DeviceHistory | undefined;
+  now: number;
+  onOpen: (deviceId: string) => void;
+}) {
+  const { deviceEvents } = useStore();
+  const column = columnOf(device);
+  const live = deviceEvents.get(device.id) ?? [];
+  const line = readingLine(history?.reading, live);
+  const latest = line?.points.at(-1);
+  const faults = device.online ? (device.info?.faults ?? []) : [];
+  const stmError = device.online ? device.info?.status?.stmError : undefined;
+  return (
+    <section className="hc-card bx-card" data-column={column} aria-label={device.label}>
+      <button type="button" className="bx-open-card" onClick={() => onOpen(device.id)}>
+        <span className="hc-head">
+          <DeviceFace device={device} />
+          <span className="hc-who">
+            <b title={device.label}>{device.label}</b>
+            <span title={about}>{about}</span>
+          </span>
+          <StatePill column={column} />
+        </span>
+        <span className="hc-body bx-body">
+          <span className="bx-say">{statusSentence(device, now)}</span>
+          {(faults.length > 0 || stmError) && (
+            <span className="bx-faults">
+              {faults.map((fault) => (
+                <span key={fault.code} className="bx-fault" title={fault.detail ?? fault.code}>
+                  <i className="hc-dot" />
+                  {faultTitle(fault)}
+                </span>
+              ))}
+              {stmError && (
+                <span className="bx-fault" title={stmError}>
+                  <i className="hc-dot" />
+                  {t("STM32 silent")}
+                </span>
+              )}
+            </span>
+          )}
+          <span className="bx-reading">
+            {line && latest && (
+              <>
+                <span className="bx-reading-name">{readingLabel(line.name)}</span>
+                <Spark points={line.points} live={device.online} />
+                <b className="num">{readingValue(line.name, latest.value)}</b>
+              </>
+            )}
+            <span className="bx-heard num" title={t("Last heard")}>
+              <i />
+              {device.lastSeen ? timeAgo(device.lastSeen, now) : t("never seen")}
+            </span>
+          </span>
+          <BotLine device={device} now={now} />
+        </span>
+      </button>
+      <BoxMessage device={device} />
+    </section>
+  );
+}
+
+/** The last 14 days: one strip per box in 2-hour cells, a click opens the box. */
+function HistoryStrips({
+  devices,
+  histories,
+  from,
+  onOpen,
+}: {
+  devices: readonly DeviceSummary[];
+  histories: ReadonlyMap<string, DeviceHistory>;
+  from: number;
+  onOpen: (deviceId: string) => void;
+}) {
+  const cells = Math.max(0, ...[...histories.values()].map((h) => h.cells.length));
+  if (cells === 0) return null;
+  const week = new Date(from);
+  week.setDate(week.getDate() + 7);
+  const day = (date: Date) => date.toLocaleDateString(locale(), { day: "numeric", month: "short" });
+  // Where a week after the start falls on the strip.
+  const weekAt = (7 * 24 * 60) / CELL_MINUTES / cells;
+  return (
+    <section className="bx-history" aria-label={t("Last {days} days", { days: STRIP_DAYS })}>
+      <header className="bx-history-head">
+        <b>{t("Last {days} days", { days: STRIP_DAYS })}</b>
+        <span className="bx-legend">
+          <i data-cell="on" />
+          {t("online")}
+          <i data-cell="fault" />
+          {t("fault")}
+          <i data-cell="flap" />
+          {t("came and went")}
+          <i data-cell="off" />
+          {t("no word")}
+        </span>
+      </header>
+      {devices.map((device) => {
+        const history = histories.get(device.id);
+        const note = historyNote(device, history);
+        return (
+          <button key={device.id} type="button" className="bx-history-row" onClick={() => onOpen(device.id)}>
+            <DeviceFace device={device} size="xs" />
+            <span className="bx-history-name">{device.label}</span>
+            <span className="bx-strip">
+              {(history?.cells ?? []).map((cell, index) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a cell is its place in the strip.
+                <i key={index} data-cell={cell} />
+              ))}
+            </span>
+            <span className="bx-history-note" data-tone={note.tone}>
+              {note.text}
+            </span>
+          </button>
+        );
+      })}
+      <div className="bx-history-row bx-history-axis" aria-hidden="true">
+        <span className="bx-history-name" />
+        <span className="bx-strip">
+          <em style={{ left: 0 }}>{day(new Date(from))}</em>
+          <em style={{ left: `${(weekAt * 100).toFixed(2)}%` }}>{day(week)}</em>
+          <em style={{ right: 0 }}>{t("today")}</em>
+        </span>
+        <span className="bx-history-note" />
+      </div>
+    </section>
+  );
+}
+
+/** Every box's strip and reading, read when the board opens, when a box comes or goes, and every 5 minutes. */
+function useHistories(devices: readonly DeviceSummary[]) {
+  const { request } = useStore();
+  const [state, setState] = useState<{ from: number; rows: ReadonlyMap<string, DeviceHistory> }>({
+    from: stripStart(Date.now()).getTime(),
+    rows: new Map(),
+  });
+  const key = devices.map((d) => `${d.id}:${columnOf(d)}`).join(",");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the boxes and their states.
+  useEffect(() => {
+    let mounted = true;
+    const load = () => {
+      const from = stripStart(Date.now());
+      void request({ type: "device_history", from: from.toISOString(), cellMinutes: CELL_MINUTES }).then(
+        (ack) => {
+          if (mounted && ack.ok)
+            setState({
+              from: from.getTime(),
+              rows: new Map((ack.deviceHistory ?? []).map((h) => [h.deviceId, h])),
+            });
+        },
+      );
+    };
+    load();
+    const timer = window.setInterval(load, HISTORY_EVERY_MS);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, [request, key]);
+  return state;
+}
+
+type Group = "state" | "site";
+
+/** The opened box: back to the board, the boxes' faces to switch, and the box's own screen. */
+function OpenedBox({
+  device,
+  devices,
+  notice,
+  onOpen,
+  onClose,
+}: {
+  device: DeviceSummary;
+  devices: readonly DeviceSummary[];
+  notice: string | undefined;
+  onOpen: (deviceId: string) => void;
+  onClose: () => void;
+}) {
+  const { open } = useNav();
+  // Escape goes back, unless something inside took it (a question, a menu) or it was typed in a field.
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        target?.closest("input, textarea, select, [contenteditable='true'], [role='menu'], dialog")
+      )
+        return;
+      onClose();
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [onClose]);
+  return (
+    <div className="bx-opened">
+      <div className="bx-opened-bar">
+        <button type="button" className="button button-secondary bx-back" onClick={onClose}>
+          <BackIcon />
+          {t("Boxes")}
+          <kbd>Esc</kbd>
+        </button>
+        <div className="bx-switch" role="tablist" aria-label={t("Boxes")}>
+          {devices.map((other) => (
+            <button
+              key={other.id}
+              type="button"
+              role="tab"
+              className="bx-switch-box"
+              aria-selected={other.id === device.id}
+              title={other.label}
+              onClick={() => onOpen(other.id)}
+            >
+              <DeviceFace device={other} size="small" />
+              <span>{other.label}</span>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="button button-secondary bx-watch"
+          title={t("Opens this device live in a pane beside this one")}
+          onClick={(event) =>
+            open({ page: "device", deviceId: device.id }, event.ctrlKey || event.metaKey ? "tab" : "right")
+          }
+        >
+          <PreviewIcon />
+          {t("Watch")}
+        </button>
+      </div>
+      {notice && (
+        <p className="bx-notice">
+          <ErrorLine error={notice} />
+        </p>
+      )}
+      <div className="bx-opened-pane">
+        <DevicePane key={device.id} deviceId={device.id} />
+      </div>
+    </div>
+  );
+}
+
+/** The board's columns: by state, or one per site with the boxes without one last. */
+function useColumns(devices: readonly DeviceSummary[], group: Group) {
+  const { field } = useField();
+  return useMemo(() => {
+    if (group === "state")
+      return COLUMNS.map((column) => ({
+        id: column.id,
+        label: t(column.label),
+        column: column.id as BoxColumn | undefined,
+        boxes: devices.filter((device) => columnOf(device) === column.id),
+      }));
+    const siteOf = (device: DeviceSummary) => field.boxes.find((b) => b.deviceId === device.id)?.siteId;
+    const sites = field.sites.filter((site) => devices.some((device) => siteOf(device) === site.id));
+    const without = devices.filter((device) => !sites.some((site) => site.id === siteOf(device)));
+    return [
+      ...sites.map((site) => ({
+        id: site.id,
+        label: site.name,
+        column: undefined,
+        boxes: devices.filter((device) => siteOf(device) === site.id),
+      })),
+      ...(without.length > 0 ? [{ id: "", label: t("No site"), column: undefined, boxes: without }] : []),
+    ];
+  }, [devices, group, field]);
+}
+
+/** The opened box: a Ctrl+K request first, else the one this window had open. */
+function useOpened(): [string | undefined, (deviceId: string | undefined) => void] {
+  const [opened, setOpened] = useState<string | undefined>(() => {
+    const asked = takeOpenRequest();
+    if (asked) return asked;
+    try {
+      return sessionStorage.getItem(OPEN_KEY) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  const set = (deviceId: string | undefined) => {
+    setOpened(deviceId);
+    try {
+      if (deviceId) sessionStorage.setItem(OPEN_KEY, deviceId);
+      else sessionStorage.removeItem(OPEN_KEY);
+    } catch {
+      // A private window keeps it for this view only.
+    }
+  };
+  return [opened, set];
+}
+
+function useGroup(): [Group, (group: Group) => void] {
+  const [group, setGroup] = useState<Group>(() => {
+    try {
+      return localStorage.getItem(GROUP_KEY) === "site" ? "site" : "state";
+    } catch {
+      return "state";
+    }
+  });
+  const set = (next: Group) => {
+    setGroup(next);
+    try {
+      localStorage.setItem(GROUP_KEY, next);
+    } catch {
+      // A private window keeps the choice for this view only.
+    }
+  };
+  return [group, set];
+}
+
+/** What a card says the box is: its board and what it drives, else its id. */
+function useAbout() {
+  const { field } = useField();
+  return (device: DeviceSummary) => {
+    const board = device.info?.board;
+    const system = field.boxes.find((b) => b.deviceId === device.id)?.system;
+    return [system, board && t(BOARD_TITLES[board])].filter(Boolean).join(" · ") || device.id;
+  };
 }
 
 export function DevicesPage() {
   const { workspace } = useStore();
   const { openGrid } = useNav();
   const menu = useMenu();
-  const now = useNow(15_000);
+  const now = useNow(5_000);
   const [form, setForm] = useState<Form>(() => (takeAddRequest() ? "add" : undefined));
+  const [openId, setOpenId] = useOpened();
+  const [notice, setNotice] = useState<{ deviceId: string; error: string } | undefined>(takeDeviceError);
+  const [group, setGroup] = useGroup();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the opener writes the same state and key each render.
   useEffect(() => {
     const onAdd = () => {
-      if (takeAddRequest()) setForm("add");
+      if (takeAddRequest()) {
+        setOpenId(undefined);
+        setForm("add");
+      }
+    };
+    const onOpen = () => {
+      const asked = takeOpenRequest();
+      if (asked) setOpenId(asked);
+    };
+    const onError = () => {
+      const error = takeDeviceError();
+      if (!error) return;
+      setNotice(error);
+      setOpenId(error.deviceId);
     };
     window.addEventListener(ADD_EVENT, onAdd);
-    return () => window.removeEventListener(ADD_EVENT, onAdd);
+    window.addEventListener(OPEN_EVENT, onOpen);
+    window.addEventListener(ERROR_EVENT, onError);
+    return () => {
+      window.removeEventListener(ADD_EVENT, onAdd);
+      window.removeEventListener(OPEN_EVENT, onOpen);
+      window.removeEventListener(ERROR_EVENT, onError);
+    };
   }, []);
   const devices = workspace?.devices.list ?? [];
   const brokers = workspace?.devices.brokers ?? [];
+  const histories = useHistories(devices);
+  const columns = useColumns(devices, group);
+  const about = useAbout();
+  const opened = devices.find((device) => device.id === openId);
+  if (opened)
+    return (
+      <OpenedBox
+        device={opened}
+        devices={devices}
+        notice={notice?.deviceId === opened.id ? notice.error : undefined}
+        onOpen={setOpenId}
+        onClose={() => {
+          setOpenId(undefined);
+          setNotice(undefined);
+        }}
+      />
+    );
   const connected = brokers.filter((broker) => broker.state === "connected").length;
   const online = devices.filter((device) => device.online).length;
+  const troubled = devices.filter((device) => columnOf(device) === "fault").length;
   const done = () => setForm(undefined);
 
   return (
-    <div className="canvas-inner">
-      <div className="title-row">
-        <div>
+    <div className="pane-scroll pane-page">
+      <div className="canvas-inner bx-page">
+        <header className="hc-board-head bx-head">
           <h1>{t("Boxes")}</h1>
-          {devices.length > 0 && (
-            <p className="title-line">
-              {t("{online}/{total} online · {connected}/{brokers} brokers", {
+          <span className="hc-sum">
+            {devices.length > 0 &&
+              t("{online}/{total} online · {faults} with a fault · {connected}/{brokers} brokers", {
                 online,
                 total: devices.length,
+                faults: troubled,
                 connected,
                 brokers: brokers.length,
               })}
-            </p>
-          )}
-        </div>
-        {devices.length > 0 && (
-          <div className="title-actions">
-            <button
-              type="button"
-              className="button button-primary"
-              title={t("Opens every device live in a new tab, side by side")}
-              onClick={() => openGrid(devices.map((device) => ({ page: "device", deviceId: device.id })))}
-            >
-              {t("Watch all")}
-            </button>
-            {devices.some((device) => device.cameras?.length) && (
+          </span>
+          {devices.length > 0 && (
+            <>
+              <div className="segmented bx-group" role="radiogroup" aria-label={t("Columns")}>
+                {(
+                  [
+                    ["state", t("By state")],
+                    ["site", t("By site")],
+                  ] as const
+                ).map(([id, label]) => (
+                  <label key={id} className="segment">
+                    <input
+                      type="radio"
+                      name="boxes-group"
+                      checked={group === id}
+                      onChange={() => setGroup(id)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
               <button
                 type="button"
-                className="button button-secondary"
-                title={t("Opens every device camera in a new tab, side by side")}
-                onClick={() =>
-                  openGrid(
-                    devices.flatMap((device) =>
-                      (device.cameras ?? []).map((_, camera) => ({
-                        page: "camera" as const,
-                        deviceId: device.id,
-                        camera,
-                      })),
-                    ),
-                  )
-                }
+                className="button button-secondary bx-head-button"
+                title={t("Opens every device live in a new tab, side by side")}
+                onClick={() => openGrid(devices.map((device) => ({ page: "device", deviceId: device.id })))}
               >
-                {t("Watch cameras")}
+                <PreviewIcon />
+                {t("Watch all")}
               </button>
+              {devices.some((device) => device.cameras?.length) && (
+                <button
+                  type="button"
+                  className="button button-secondary bx-head-button"
+                  title={t("Opens every device camera in a new tab, side by side")}
+                  onClick={() =>
+                    openGrid(
+                      devices.flatMap((device) =>
+                        (device.cameras ?? []).map((_, camera) => ({
+                          page: "camera" as const,
+                          deviceId: device.id,
+                          camera,
+                        })),
+                      ),
+                    )
+                  }
+                >
+                  {t("Watch cameras")}
+                </button>
+              )}
+            </>
+          )}
+          <button
+            type="button"
+            className="button button-secondary bx-head-button"
+            aria-haspopup="menu"
+            onClick={(event) =>
+              menu.below(event, [
+                { label: t("Add a device"), run: () => setForm("add") },
+                { label: t("Import devices.json"), run: () => setForm("import") },
+                { label: t("Generate a key"), run: () => setForm("generate") },
+              ])
+            }
+          >
+            <PlusIcon />
+            {t("Add a box")}
+            <ChevronIcon />
+          </button>
+        </header>
+
+        {form && (
+          <section className="panel" aria-label={t("Add devices")}>
+            {form === "add" ? (
+              <AddForm onDone={done} />
+            ) : form === "import" ? (
+              <ImportForm onDone={done} />
+            ) : (
+              <GenerateForm onDone={done} />
             )}
-            <button
-              type="button"
-              className="button button-secondary"
-              aria-haspopup="menu"
-              onClick={(event) =>
-                menu.below(event, [
-                  { label: t("Add a device"), run: () => setForm("add") },
-                  { label: t("Import devices.json"), run: () => setForm("import") },
-                  { label: t("Generate a key"), run: () => setForm("generate") },
-                ])
-              }
-            >
-              {t("Add")}
-              <ChevronIcon />
-            </button>
-          </div>
+          </section>
+        )}
+
+        {devices.length === 0 ? (
+          !form && (
+            <section className="panel" aria-label={t("No devices")}>
+              <div className="empty">
+                <strong>{t("No device yet.")}</strong>
+                <span className="muted">
+                  {t(
+                    "An ESP device is a small board (an ESP32) at a site anywhere. It connects out to a public MQTT broker over the internet, and every message to and from it is encrypted with its own key, so no port or tunnel is needed. These are the same boards Hermes talks to; they need no new firmware. Add one with its id and key, or import the devices.json you already have.",
+                  )}
+                </span>
+                <div className="row-actions esp-empty-actions">
+                  <button type="button" className="button button-primary" onClick={() => setForm("add")}>
+                    {t("Add a device")}
+                  </button>
+                  <button type="button" className="button button-secondary" onClick={() => setForm("import")}>
+                    {t("Import devices.json")}
+                  </button>
+                </div>
+              </div>
+            </section>
+          )
+        ) : (
+          <>
+            <div className="hc-lanes bx-lanes" style={{ "--bx-columns": columns.length } as CSSProperties}>
+              {columns.map((column) => (
+                <Lane key={column.id} label={column.label} column={column.column} count={column.boxes.length}>
+                  {column.boxes.map((device) => (
+                    <BoxCard
+                      key={device.id}
+                      device={device}
+                      about={about(device)}
+                      history={histories.rows.get(device.id)}
+                      now={now}
+                      onOpen={setOpenId}
+                    />
+                  ))}
+                </Lane>
+              ))}
+            </div>
+            <HistoryStrips
+              devices={devices}
+              histories={histories.rows}
+              from={histories.from}
+              onOpen={setOpenId}
+            />
+            <UsbPanel />
+            <div className="panel">
+              <RolloutsPanel />
+            </div>
+          </>
         )}
       </div>
-
-      {form && (
-        <section className="panel" aria-label={t("Add devices")}>
-          {form === "add" ? (
-            <AddForm onDone={done} />
-          ) : form === "import" ? (
-            <ImportForm onDone={done} />
-          ) : (
-            <GenerateForm onDone={done} />
-          )}
-        </section>
-      )}
-
-      {devices.length === 0 ? (
-        !form && (
-          <section className="panel" aria-label={t("No devices")}>
-            <div className="empty">
-              <strong>{t("No device yet.")}</strong>
-              <span className="muted">
-                {t(
-                  "An ESP device is a small board (an ESP32) at a site anywhere. It connects out to a public MQTT broker over the internet, and every message to and from it is encrypted with its own key, so no port or tunnel is needed. These are the same boards Hermes talks to; they need no new firmware. Add one with its id and key, or import the devices.json you already have.",
-                )}
-              </span>
-              <div className="row-actions esp-empty-actions">
-                <button type="button" className="button button-primary" onClick={() => setForm("add")}>
-                  {t("Add a device")}
-                </button>
-                <button type="button" className="button button-secondary" onClick={() => setForm("import")}>
-                  {t("Import devices.json")}
-                </button>
-              </div>
-            </div>
-          </section>
-        )
-      ) : (
-        <section className="esp-board" aria-label={t("Boxes")}>
-          {COLUMNS.map((column) => {
-            const shown = devices.filter((device) => columnOf(device) === column.id);
-            return (
-              <section
-                key={column.id}
-                className="esp-column"
-                data-column={column.id}
-                aria-label={t(column.label)}
-              >
-                <h2 className="esp-column-head">
-                  {t(column.label)}
-                  <span className="esp-column-count">{shown.length}</span>
-                </h2>
-                {shown.length > 0 && (
-                  <ul className="esp-list">
-                    {shown.map((device) => (
-                      <DeviceRow key={device.id} device={device} now={now} />
-                    ))}
-                  </ul>
-                )}
-              </section>
-            );
-          })}
-        </section>
-      )}
-      {devices.length > 0 && <UsbPanel />}
-      {devices.length > 0 && (
-        <div className="panel">
-          <RolloutsPanel />
-        </div>
-      )}
     </div>
+  );
+}
+
+function Lane({
+  label,
+  column,
+  count,
+  children,
+}: {
+  label: string;
+  column: BoxColumn | undefined;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <section className="hc-lane bx-lane" aria-label={label}>
+      <h2 className="hc-lane-head bx-lane-head" data-column={column}>
+        {column ? <i className="hc-dot" /> : <PinIcon />}
+        {label}
+        <span className="num">{count}</span>
+      </h2>
+      {children}
+      {count === 0 && <p className="bx-empty">{t("No box here")}</p>}
+    </section>
   );
 }
