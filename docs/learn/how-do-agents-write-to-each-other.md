@@ -16,7 +16,7 @@ parts in `apps/service/src/agent-talk.ts`.
    `fix-the-login-2` for a younger chat with the same title (`freeHandle`). Nobody gets `owner`, `all`, `me`
    or `everyone`. Claude Code and omp runs are listed too, but they only receive: they have no tool to
    write back.
-2. **Storing.** Every message is a row in `agent_messages` (migration 52). Its thread is the pair of agent
+2. **Storing.** Every message is a row in `agent_messages` (migration 53). Its thread is the pair of agent
    ids, sorted (`threadKey`), so it is the same thread whoever writes first. Once the message goes, it is
    also an `agent_message` event in both conversations: `out` in the sender's, `in` in the receiver's.
 3. **Delivery.** The message joins the receiver's own queue as a follow-up; a bot or device agent is woken

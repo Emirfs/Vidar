@@ -80,7 +80,7 @@ state-changing work on a board to that board's own agent.
 A chain carried a hop count and stopped after 8, so two agents could not answer each other until the plan
 ran out. This was the one limit, and it was there for cost, not for safety.
 
-**Amended (protocol 87):** the hop chain is gone. Agents write to each other by handle, every message is a
+**Amended (protocol 89):** the hop chain is gone. Agents write to each other by handle, every message is a
 row with a delivery state in a thread per pair, it reaches the receiver only after its turn ends, and a loop
 guard holds a pair that writes more than 6 messages a minute or 12 since the owner last stepped in, until
 the owner lets it continue or drops what it held. Receivers read `[vidar] @<sender> (<engine>) says: …`.
