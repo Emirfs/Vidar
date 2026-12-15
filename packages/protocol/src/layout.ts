@@ -77,7 +77,7 @@ export const PaneView = z.preprocess(
     z.object({ page: z.literal("jira") }),
     /** Settings › Mail accounts (ADR 0033); the owner's. */
     z.object({ page: z.literal("mail") }),
-    /** The GitHub page: my pull requests and Vidar's GitHub App (ADR 0034); the owner's. */
+    /** The GitHub page: the pull request board and Vidar's GitHub App (ADR 0034); the owner's. */
     z.object({ page: z.literal("github") }),
     /** Settings › Workspace: quick actions, layouts, notifications, the status bar command. */
     z.object({ page: z.literal("workspace") }),

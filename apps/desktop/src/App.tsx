@@ -32,6 +32,7 @@ import { onOpenFiles } from "./desktop.ts";
 import { EscalationAlert } from "./EscalationAlert.tsx";
 import { botHue, chatFace, Face, moodOf } from "./Face.tsx";
 import { FileDrop } from "./FileDrop.tsx";
+import { useGithubPrs, usePrsPolling } from "./githubPrs.ts";
 import { useWaitingCount } from "./Home.tsx";
 import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
 import {
@@ -93,6 +94,7 @@ import { unique } from "./paletteMatch.ts";
 import { paneBacks } from "./paneHistory.ts";
 import { familyOf, PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
+import { waitingPulls } from "./prSteps.ts";
 import { lookSocket } from "./pwa.ts";
 import { RightPanel, usePanelTabs, useRightPanel } from "./RightPanel.tsx";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
@@ -273,6 +275,12 @@ function LanguageScope({ children }: { children: ReactNode }) {
  */
 type NavSpot = "main" | "boxes" | "tools" | "tabs" | "settings";
 
+/** What the rail's badges count: what waits for the owner in conversations, and on the GitHub board. */
+interface RailCounts {
+  waiting: number;
+  pulls: number;
+}
+
 /**
  * Every place, in the order it is listed. Each opens the first page of its family and shows the others as
  * tabs. `view` is what a click opens; `current` tells whether the focused pane shows it.
@@ -285,7 +293,7 @@ const NAV_ITEMS: {
   view: (owner: boolean) => PaneView;
   current: (view: PaneView) => boolean;
   /** A count worth a badge; `badgeLabel` says what it counts to a screen reader. */
-  badge?: (workspace: WorkspaceState | undefined, waiting: number) => number;
+  badge?: (workspace: WorkspaceState | undefined, counts: RailCounts) => number;
   badgeLabel?: string;
   /** The badge in red: it counts trouble, not things waiting for you. */
   badgeAlarm?: true;
@@ -301,7 +309,7 @@ const NAV_ITEMS: {
     icon: <HomeIcon />,
     view: () => ({ page: "home" }),
     current: (view) => view.page === "home",
-    badge: (_, waiting) => waiting,
+    badge: (_, counts) => counts.waiting,
     badgeLabel: msg("waiting for you"),
   },
   {
@@ -350,6 +358,8 @@ const NAV_ITEMS: {
     icon: <BranchIcon />,
     view: () => ({ page: "github" }),
     current: (view) => view.page === "github",
+    badge: (_, counts) => counts.pulls,
+    badgeLabel: msg("waiting for you"),
     ownerOnly: true,
   },
   {
@@ -512,6 +522,9 @@ function Shell() {
     madeHere.current = [];
   });
   const owner = (workspace?.team.me.role ?? "owner") === "owner";
+  // The GitHub board's reading, for its badge on the rail.
+  usePrsPolling(request, workspace?.team.me.role === "owner");
+  const pullsWaiting = waitingPulls(useGithubPrs().view);
   const [activeTabId, setActiveTabId] = useState(() => activeTabStore.getItem(ACTIVE_TAB_KEY) ?? "");
   /** On a phone: the sidebar's drawer is open over the chat. */
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1485,7 +1498,7 @@ function Shell() {
   const railButton = (item: (typeof NAV_ITEMS)[number]) => {
     const place = PLACES[item.view(owner).page];
     const label = t(item.label);
-    const count = item.badge?.(workspace, waitingCount) ?? 0;
+    const count = item.badge?.(workspace, { waiting: waitingCount, pulls: pullsWaiting }) ?? 0;
     return (
       <IconButton
         key={item.id}

@@ -115,7 +115,7 @@ export const GITHUB_REQUESTS = {
 } as const;
 
 /**
- * Where one of the owner's pull requests is on its way to the installed app (the pull request timeline) ·
+ * Where a pull request is on its way to the installed app (the GitHub board) ·
  * needs_you: open with a failing check, a run held for approval, changes requested or a conflict, or in a
  * release whose installer failed · open · merged: on `main`, not in a release yet · released: in a release
  * this computer does not run yet · installed: the running service is that release or newer · done: merged
@@ -133,6 +133,7 @@ export const PrCheck = z.object({
   name: z.string(),
   state: z.enum(["pending", "waiting", "passed", "failed", "skipped"]),
   url: z.string().optional(),
+  startedAt: z.iso.datetime().optional(),
   completedAt: z.iso.datetime().optional(),
 });
 export type PrCheck = z.infer<typeof PrCheck>;
@@ -158,6 +159,21 @@ export const PrRelease = z.object({
 });
 export type PrRelease = z.infer<typeof PrRelease>;
 
+/** A file a pull request changes, with its added and removed lines. */
+export const PrFile = z.object({
+  path: z.string(),
+  additions: z.number().int().nonnegative(),
+  deletions: z.number().int().nonnegative(),
+});
+export type PrFile = z.infer<typeof PrFile>;
+
+/** A reviewer's latest review of a pull request. */
+export const PrReview = z.object({
+  author: z.string(),
+  state: z.enum(["approved", "changes", "commented", "dismissed", "pending"]),
+});
+export type PrReview = z.infer<typeof PrReview>;
+
 export const MyPull = z.object({
   repo: z.string(),
   number: z.number().int().positive(),
@@ -171,10 +187,28 @@ export const MyPull = z.object({
   checks: z.array(PrCheck),
   /** The release it went into, or the open release pull request that will carry it (`PrRelease.version`). */
   release: z.string().optional(),
+  /** Who opened it (GitHub's login; an app's is `app/<name>`), and whether that is an app or a bot account. */
+  author: z.string(),
+  authorBot: z.boolean(),
+  /** Its head branch and the commit at its tip, which a merge from the page guards. */
+  branch: z.string(),
+  head: z.string(),
+  additions: z.number().int().nonnegative(),
+  deletions: z.number().int().nonnegative(),
+  changedFiles: z.number().int().nonnegative(),
+  /** The files it changes most, at most three. */
+  files: z.array(PrFile),
+  /** GitHub's review decision where the branch asks for reviews. */
+  review: z.enum(["approved", "changes", "required"]).optional(),
+  /** Each reviewer's latest review. */
+  reviews: z.array(PrReview),
 });
 export type MyPull = z.infer<typeof MyPull>;
 
-/** The owner's pull requests of the last 14 days through their own `gh`, read only (`github_prs`). */
+/**
+ * One repository's pull requests of the last 14 days, every author's, through the owner's own `gh`, read
+ * only (`github_prs`).
+ */
 export const GithubPrsView = z.object({
   /** When GitHub was read. */
   at: z.iso.datetime(),
@@ -184,6 +218,14 @@ export const GithubPrsView = z.object({
   version: z.string(),
   /** Vidar's repository, whose releases are followed. */
   releaseRepo: z.string(),
+  /** The repository read. */
+  repo: z.string(),
+  /** The login `gh` is signed in as: whose pull requests are the owner's own. */
+  login: z.string().optional(),
+  /**
+   * The owner's repositories to pick from: Vidar's, the saved projects' `origin`s and those the owner
+   * opened pull requests in lately.
+   */
   repos: z.array(z.string()),
   pulls: z.array(MyPull),
   /** Vidar's releases, newest first: an open release pull request, then merged ones. */
@@ -195,7 +237,21 @@ export const GithubPrsView = z.object({
 export type GithubPrsView = z.infer<typeof GithubPrsView>;
 
 /**
- * The owner's pull request timeline (`githubPrs` in the ack). Read from a copy at most two minutes old;
- * `refresh` reads GitHub again now.
+ * A repository's pull requests on their way to the installed app (`githubPrs` in the ack), Vidar's own
+ * when `repo` is left out. Read from a copy at most two minutes old; `refresh` reads GitHub again now.
  */
-export const GithubPrs = request("github_prs", { refresh: z.literal(true).optional() });
+export const GithubPrs = request("github_prs", {
+  repo: GithubRepoName.optional(),
+  refresh: z.literal(true).optional(),
+});
+
+/**
+ * Merges a pull request from the GitHub page through Vidar's GitHub App (squash, as the repository's
+ * history is kept), refused when the app is not installed on the repository or `head` is no longer the
+ * pull request's tip. Owner-only; agents merge with their own `github_merge`.
+ */
+export const GithubPrMerge = request("github_pr_merge", {
+  repo: GithubRepoName,
+  number: z.number().int().positive(),
+  head: z.string().regex(/^[0-9a-f]{40}$/),
+});

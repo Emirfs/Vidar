@@ -984,9 +984,13 @@ _Avoid_: spinner, pulse, loader
 A tagged version of Vidar on GitHub (`v0.2.0`) with the Windows installer, its updater signature and `latest.json` (ADR 0044). Made by merging the release pull request.
 _Avoid_: build, deploy, version (the number a release carries)
 
-**My pull requests** (the pull request timeline):
-The GitHub page's first tab: the owner's pull requests of the last 14 days on their way to the installed app, read through the owner's own `gh` (`github_prs`, never writing). Each is in one stage (needs you, open, merged and not in a release, in a release and not installed, installed, or merged where no releases are followed), one row with a bar on a time axis; the selected one shows its checks, links and the release it went into. A merged pull request is in the first release merged after it.
-_Avoid_: deploy pipeline, PR dashboard, Today's pull requests (those are a day's events)
+**The GitHub board**:
+The GitHub page: one repository's pull requests of the last 14 days (Vidar's unless another is picked), every author's, read through the owner's own `gh` (`github_prs`). Each row is on the stage track (open, CI, merged, release, installed; merged is the end where no releases are followed) with the one thing at its stage, in three groups: Pending, On the way and Installed here. What waits for the owner (a pull request to merge, a run to approve, a release to install) is counted on the rail. The selected one opens in the right panel; Merge goes through Vidar's GitHub App where it is installed. A merged pull request is in the first release merged after it.
+_Avoid_: deploy pipeline, PR dashboard, pull request timeline (the board replaced it), Today's pull requests (those are a day's events)
+
+**Stage track**:
+A pull request's five stages on the GitHub board, one dot each joined by segments: what is done glows in the stage's colour, the stage it is in shows how it goes (running, waiting for you, failed, waiting on something else, a draft).
+_Avoid_: pipeline, progress bar
 
 **Release pull request**:
 The one pull request release-please keeps open, "chore: release X.Y.Z", collecting the titles merged since the last release with the next version and changelog; merging it makes the release.
