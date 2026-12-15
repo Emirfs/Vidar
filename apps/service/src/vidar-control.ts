@@ -100,6 +100,13 @@ const NEVER: ReadonlyMap<string, string> = new Map([
     "talk_send",
     "talk_send writes as the user; an agent writes to another agent with agent_send, in its own name.",
   ] as const,
+  ...["note_list", "note_read", "note_search", "note_save", "note_delete", "note_pin"].map(
+    (type) =>
+      [
+        type,
+        "The notebook is private to the user: no agent reads or writes it. What agents should know, the user adds to memory from a note (Add to memory).",
+      ] as const,
+  ),
   [
     "plan_reminders_set",
     "How the agent is held to its plan is the user's to change in the app (Settings › Workspace › Plan reminders); an agent never loosens it for itself.",
@@ -171,6 +178,7 @@ const READS: ReadonlySet<string> = new Set([
   "box_snapshots_list",
   "chat_open",
   "chat_search",
+  "claude_code_session",
   "design_comments_list",
   "design_read",
   "dev_server_logs",
@@ -192,9 +200,6 @@ const READS: ReadonlySet<string> = new Set([
   "jira_transitions",
   "ledger_query",
   "memory_list",
-  "note_list",
-  "note_read",
-  "note_search",
   "part_list",
   "part_search",
   "part_sources",

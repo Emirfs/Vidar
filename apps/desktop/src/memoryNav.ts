@@ -1,38 +1,36 @@
 /**
- * What the memory page and Settings › Agent behaviour share: how many cards there are, said the same way in
- * both, which of the page's two views this browser last chose, and Settings' link straight to the page's
- * recent changes.
+ * What the notes app's memory and Settings › Agent behaviour share: how many cards there are, said the same
+ * way in both, whether this browser keeps the app's Info panel open, and Settings' link straight to the
+ * recent changes in that panel.
  */
 import type { MemoryView } from "@vidar/protocol";
 import { msg, plural, t } from "./i18n.tsx";
 
-export type MemoryViewMode = "list" | "graph";
+const INFO_KEY = "vidar.notes.info";
 
-const VIEW_KEY = "vidar.memory.view";
-
-/** The view this browser last chose; the list until one was. */
-export function storedMemoryView(): MemoryViewMode {
+/** Whether the notes app's Info panel was left open; closed until it was opened. */
+export function storedInfoOpen(): boolean {
   try {
-    return localStorage.getItem(VIEW_KEY) === "graph" ? "graph" : "list";
+    return localStorage.getItem(INFO_KEY) === "1";
   } catch {
-    return "list";
+    return false;
   }
 }
 
-export function keepMemoryView(mode: MemoryViewMode): void {
+export function keepInfoOpen(open: boolean): void {
   try {
-    localStorage.setItem(VIEW_KEY, mode);
+    localStorage.setItem(INFO_KEY, open ? "1" : "0");
   } catch {
-    // Not kept; the view stays chosen until the page closes.
+    // Not kept; the panel stays as it is until the app closes.
   }
 }
 
 let unfoldChanges = false;
 
-/** Settings' "Recent changes" link: the memory page opens next on its list, with the changes unfolded. */
+/** Settings' "Recent changes" link: the memory opens next with its Info panel and the changes unfolded. */
 export function openChangesNext(): void {
   unfoldChanges = true;
-  keepMemoryView("list");
+  keepInfoOpen(true);
 }
 
 /** Whether the changes should open unfolded; asking clears it. */

@@ -702,6 +702,86 @@ export const RecordIcon = () => (
   </Icon>
 );
 
+/** Memory cards: a card with another behind it. */
+export const CardsIcon = () => (
+  <Icon24>
+    <rect x="4" y="8" width="12" height="12" rx="2.5" />
+    <path d="M8 4.5h9.5A2.5 2.5 0 0 1 20 7v9.5M7.5 12.5h5M7.5 16h3" />
+  </Icon24>
+);
+
+/** Private: a padlock. */
+export const LockIcon = () => (
+  <Icon24>
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </Icon24>
+);
+
+/** About this: an i in a circle. */
+export const InfoIcon = () => (
+  <Icon24>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 8h.01" />
+  </Icon24>
+);
+
+/** Order: an arrow down beside shrinking lines. */
+export const SortIcon = () => (
+  <Icon24>
+    <path d="M7 4v16M3 16l4 4 4-4M14 6h7M14 12h5M14 18h3" />
+  </Icon24>
+);
+
+/** A link: two chain rings. */
+export const LinkIcon = () => (
+  <Icon24>
+    <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+    <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+  </Icon24>
+);
+
+/** Take back: an arrow turning back. */
+export const UndoIcon = () => (
+  <Icon24>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
+  </Icon24>
+);
+
+/** A table: a grid. */
+export const TableIcon = () => (
+  <Icon24>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <path d="M3 10h18M3 15h18M9 5v14M15 5v14" />
+  </Icon24>
+);
+
+/** A photo: a camera. */
+export const CameraIcon = () => (
+  <Icon24>
+    <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+    <circle cx="12" cy="13" r="3.5" />
+  </Icon24>
+);
+
+/** Text formatting: a large and a small a. */
+export const FormatIcon = () => (
+  <Icon24>
+    <path d="M3 18 8 6l5 12M5 14h6M15 12.5a2.5 2.5 0 1 1 5 0V18M20 15.5a2.5 2.5 0 1 1-2.5-2.5" />
+  </Icon24>
+);
+
+/** Linked cards: three dots joined. */
+export const GraphIcon = () => (
+  <Icon24>
+    <circle cx="6" cy="7" r="2.5" />
+    <circle cx="18" cy="6" r="2.5" />
+    <circle cx="12" cy="18" r="2.5" />
+    <path d="M8.3 8.2 10.8 15.8M15.8 7.3 13.2 15.9M8.5 6.8h7" />
+  </Icon24>
+);
+
 /** A pull request: a branch's commits with an arrow back into the line they leave. */
 export const PullRequestIcon = () => (
   <Icon>

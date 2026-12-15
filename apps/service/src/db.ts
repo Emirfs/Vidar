@@ -44,6 +44,7 @@ import {
   Rollout,
   RunEvent,
   type RunStatus,
+  readNote,
   Schedule,
   ScheduleFire,
   Site,
@@ -71,7 +72,7 @@ import {
   designStore,
 } from "./designs.ts";
 import { FINDINGS_MIGRATION, type FindingStore, findingStore } from "./findings.ts";
-import { excerptOf, NOTE_SEARCH_MIGRATION, noteSearch } from "./note-search.ts";
+import { NOTE_SEARCH_MIGRATION, noteSearch } from "./note-search.ts";
 import { PARTS_MIGRATION, type PartStore, partStore } from "./parts.ts";
 import { type MemoryPool, memoryPool, POOL_MIGRATION } from "./pool.ts";
 import { PUSH_MIGRATION, type PushStore, pushStore } from "./push.ts";
@@ -2374,7 +2375,7 @@ export function openDatabase(path: string): ServiceDatabase {
     listNotes: (userId) =>
       listNotes.all(userId).map((row) => {
         const { text, ...note } = noteOf(row);
-        return { ...note, excerpt: excerptOf(text) };
+        return { ...note, ...readNote(text) };
       }),
     searchNotes: (userId, query) => notesIndex.search(userId, query),
     getNote: (userId, noteId) => {

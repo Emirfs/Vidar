@@ -37,6 +37,7 @@ import {
   BackIcon,
   BoardIcon,
   BranchIcon,
+  CardsIcon,
   ChatIcon,
   ChipIcon,
   CloseIcon,
@@ -53,7 +54,7 @@ import {
   MailIcon,
   NewTabIcon,
   NewWindowIcon,
-  NotebookIcon,
+  NoteIcon,
   PinIcon,
   PlusIcon,
   PullIcon,
@@ -74,11 +75,11 @@ import { IconButton, Keys } from "./keys.tsx";
 import { LookPopover } from "./LookPopover.tsx";
 import { type DropEdge, leaves, type SplitPath } from "./layout.ts";
 import { MailPage } from "./MailPage.tsx";
-import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { useEnterOn } from "./motion.ts";
-import { NotebookPage } from "./NotebookPage.tsx";
+import { NotesPage } from "./NotesPage.tsx";
 import { type Nav, NavContext, PaneBackContext, PaneFocusContext, type Placement } from "./nav.tsx";
+import { isNotesView } from "./notesStore.ts";
 import { PaneError } from "./PaneError.tsx";
 import { PartsPage } from "./PartsPage.tsx";
 import { PlaceTabs } from "./PlaceTabs.tsx";
@@ -191,11 +192,11 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
     case "board":
       return { title: "Board", icon: <BoardIcon /> };
     case "notebook":
-      return { title: "Notebook", icon: <NotebookIcon /> };
+      return { title: "Notes", icon: <NoteIcon /> };
     case "artifacts":
       return { title: "Artifacts", icon: <ArtifactIcon /> };
     case "memory":
-      return { title: "Memory", icon: <DocIcon /> };
+      return { title: "Memory", icon: <CardsIcon /> };
     case "remote":
       return { title: "Remote access", icon: <RemoteIcon /> };
     case "team":
@@ -442,21 +443,16 @@ function PaneBody({
         </Page>
       );
     case "notebook":
+    case "memory":
       // A full-height app of its own, like the Git client: its list and editor scroll by themselves.
-      return <NotebookPage />;
+      return <NotesPage view={view} />;
     case "crew":
-      // A full-height map and goals board (and, on a phone, the conversation), like the notebook.
+      // A full-height map and goals board (and, on a phone, the conversation), like the notes app.
       return <CrewPage botId={view.botId} thread={view.thread} />;
     case "field":
       return (
         <Page>
           <FieldPage incidentId={view.incidentId} tab={view.tab} />
-        </Page>
-      );
-    case "memory":
-      return (
-        <Page>
-          <MemoryPage />
         </Page>
       );
     case "artifacts":
@@ -580,7 +576,8 @@ function Pane({
   const focused = tab.focus === leaf.id;
   const zoomed = tab.zoomed === leaf.id;
   const ref = useRef<HTMLElement>(null);
-  const viewKey = JSON.stringify(leaf.view);
+  // The notes app keeps itself (its open note, its editor) while its filter or group changes.
+  const viewKey = JSON.stringify(isNotesView(leaf.view) ? { page: "notebook" } : leaf.view);
   // A new view in this pane, or the pane itself arriving, fades in (ADR 0043).
   const bodyRef = useEnterOn<HTMLDivElement>(viewKey);
   const menu = useMenu();
@@ -694,6 +691,8 @@ function Pane({
       data-focused={focused && !single ? "true" : undefined}
       // A lone pane: with several tabs its name is already on its tab, so the header leaves it out.
       data-alone={lone ? "true" : undefined}
+      // The notes app alone draws its own cards and heads (ADR 0048): the pane around it steps back.
+      data-bare={(lone && isNotesView(leaf.view)) || undefined}
       data-dragging={dragging || undefined}
       aria-label={info.title}
       onDragOver={(event) => {

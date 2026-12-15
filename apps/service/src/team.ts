@@ -154,6 +154,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   claude_code_import: "owner",
   claude_code_sync: "owner",
   chat_search: "read",
+  claude_code_session: "read",
   memory_list: "read",
   memory_save: "member",
   memory_forget: "member",

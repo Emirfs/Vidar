@@ -136,14 +136,22 @@ test("notes survive restart, reject stale saves and never cross users", () => {
   db.close();
   const again = openDatabase(path);
   expect(again.getNote("member", note.id)).toMatchObject({ revision: 2, text: "first edit" });
-  const later = again.createNote("member", "Later", "# Heading\n\nSome *text*.");
+  const later = again.createNote(
+    "member",
+    "Later",
+    "# Heading\n\nSome *text*.\n\n#idea\n- [x] one\n- [ ] two",
+  );
   expect(again.pinNote("member", note.id, true)).toBe(true);
-  // Pinned first, then the most recent; the list carries an excerpt, not the text.
+  // Pinned first, then the most recent; the list carries an excerpt, the tags and the checklist, not the text.
   expect(again.listNotes("member").map((n) => [n.id, n.pinned])).toEqual([
     [note.id, true],
     [later.id, false],
   ]);
-  expect(again.listNotes("member")[1]?.excerpt).toBe("Heading Some text.");
+  expect(again.listNotes("member")[1]).toMatchObject({
+    excerpt: "Some text. one, two",
+    tags: ["idea"],
+    tasks: [1, 2],
+  });
   expect(again.deleteNote("owner", later.id)).toBe(false);
   expect(again.deleteNote("member", later.id)).toBe(true);
   again.removeUser("member");

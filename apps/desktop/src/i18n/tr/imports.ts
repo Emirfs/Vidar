@@ -51,8 +51,8 @@ export const IMPORTS: Readonly<Record<string, string>> = {
     "{date} tarihinde Claude'dan içe aktarıldı. Önceki yanıtlar Claude'a ait; bundan sonra yazdıklarınız {model} modeline gider. Claude'a yüklediğiniz dosyalar dışa aktarmada yer almıyor.",
   "Drop your Claude export to import it": "İçe aktarmak için Claude dışa aktarmanızı bırakın",
 
-  "Imported from Claude Code on {date}. The earlier answers and tool calls are Claude Code's; what you send now goes to {model}, in the same folder.":
-    "{date} tarihinde Claude Code'dan içe aktarıldı. Önceki yanıtlar ve araç çağrıları Claude Code'a ait; bundan sonra yazdıklarınız aynı klasörde {model} modeline gider.",
+  "Imported from Claude Code on {date}, to read only. What was decided and learned in it is in Memory as cards.":
+    "{date} tarihinde Claude Code'dan yalnızca okumak için içe aktarıldı. Burada verilen kararlar ve öğrenilenler Hafıza'da kart olarak duruyor.",
   "Claude Code on this computer": "Bu bilgisayardaki Claude Code",
   "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the Vidar service reads the folder itself. Sessions do not join your conversations: their text is kept for search and recall, and followed sessions become memory cards. Scratch, test and worktree folders are left out.":
     "Claude Code'un .claude klasörünüzde tuttuğu oturumları ve ajanının yazdığı hafızaları getirin. Dışa aktarma gerekmez: Vidar servisi klasörü kendisi okur. Oturumlar sohbetlerinize eklenmez: metinleri arama ve hatırlama için saklanır, takip edilen oturumlar hafıza kartlarına dönüşür. Geçici, test ve worktree klasörleri atlanır.",

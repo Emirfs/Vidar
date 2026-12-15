@@ -1,8 +1,8 @@
 /**
- * The foot of the memory page's list (ADR 0028): the timeline of recent changes to the cards, newest first,
- * each with Undo, and clearing the whole memory. The agent changes cards with its `memory` tool and the
- * distillation when a chat goes quiet; here the user takes back what is wrong. Viewers only read.
- * Settings › Agent behaviour links here (`openChangesNext`).
+ * In the notes app's Info panel beside the memory cards (ADR 0028, ADR 0048): the timeline of recent changes
+ * to the cards, newest first, each with Undo, and clearing the whole memory. The agent changes cards with its
+ * `memory` tool and the distillation when a chat goes quiet; here the user takes back what is wrong. Viewers
+ * only read. Settings › Agent behaviour links here (`openChangesNext`).
  */
 import type { MemoryChange } from "@vidar/protocol";
 import { useEffect, useRef, useState } from "react";

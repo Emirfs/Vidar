@@ -133,4 +133,9 @@ export const IMPORT_REQUESTS = {
   },
   /** The caller's imported chats whose messages match `query`, best first (`chatHits`). */
   chat_search: { query: z.string().trim().min(2).max(200) },
+  /**
+   * The chat a Claude Code session is kept as (ADR 0047), for a memory card's "Open the session": answered
+   * with `sessionChatId`, or an error once the session is gone.
+   */
+  claude_code_session: { sessionId: z.string().min(1).max(200) },
 };

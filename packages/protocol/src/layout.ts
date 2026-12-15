@@ -52,10 +52,15 @@ export const PaneView = z.preprocess(
     z.object({ page: z.literal("schedules") }),
     z.object({ page: z.literal("gateways") }),
     z.object({ page: z.literal("board") }),
-    z.object({ page: z.literal("notebook") }),
+    /** The notes app on its notes (ADR 0048): `filter` is `pinned`, `todo` or `tag:<tag>`; none is all of them. */
+    z.object({ page: z.literal("notebook"), filter: z.string().max(120).optional() }),
     /** Every artifact the agent made in the user's conversations, like Claude's Artifacts page. */
     z.object({ page: z.literal("artifacts") }),
-    z.object({ page: z.literal("memory") }),
+    /**
+     * The notes app on its memory cards (ADR 0048): `filter` is `claude-code`, a card kind, `graph` or `pool`;
+     * none is every card.
+     */
+    z.object({ page: z.literal("memory"), filter: z.string().max(120).optional() }),
     z.object({ page: z.literal("remote") }),
     z.object({ page: z.literal("team") }),
     /** The asker's own theme, text, reading width, fonts and shortcuts. */
