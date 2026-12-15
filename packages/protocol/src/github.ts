@@ -6,6 +6,7 @@
  * group; a bot only the repositories in its `github.repositories`.
  */
 import { z } from "zod";
+import { request } from "./request.ts";
 
 /** A repository as GitHub names it, `owner/name`. */
 export const GithubRepoName = z
@@ -112,3 +113,89 @@ export const GITHUB_REQUESTS = {
     allowedUsers: GithubSettings.shape.allowedUsers.optional(),
   },
 } as const;
+
+/**
+ * Where one of the owner's pull requests is on its way to the installed app (the pull request timeline) ·
+ * needs_you: open with a failing check, a run held for approval, changes requested or a conflict, or in a
+ * release whose installer failed · open · merged: on `main`, not in a release yet · released: in a release
+ * this computer does not run yet · installed: the running service is that release or newer · done: merged
+ * in a repository Vidar follows no releases of.
+ */
+export const PrStage = z.enum(["needs_you", "open", "merged", "released", "installed", "done"]);
+export type PrStage = z.infer<typeof PrStage>;
+
+/** Why a pull request needs the owner. */
+export const PrNeed = z.enum(["failing", "approval", "changes", "conflict", "installer"]);
+export type PrNeed = z.infer<typeof PrNeed>;
+
+/** One check on a pull request's latest commit · waiting: a run held until someone approves it. */
+export const PrCheck = z.object({
+  name: z.string(),
+  state: z.enum(["pending", "waiting", "passed", "failed", "skipped"]),
+  url: z.string().optional(),
+  completedAt: z.iso.datetime().optional(),
+});
+export type PrCheck = z.infer<typeof PrCheck>;
+
+/** A release of Vidar's repository and how far it got: tagged, its installer built, installed here. */
+export const PrRelease = z.object({
+  version: z.string(),
+  /** The release pull request ("chore: release X.Y.Z"). */
+  number: z.number().int().positive(),
+  url: z.string(),
+  /** When the release pull request was merged, which tags the release; absent while it is open. */
+  mergedAt: z.iso.datetime().optional(),
+  /** The tag's release on GitHub, once release-please made it. */
+  tag: z.string().optional(),
+  publishedAt: z.iso.datetime().optional(),
+  /** The release workflow's run for the merge: tagging and building the installer. */
+  installer: z.enum(["pending", "waiting", "passed", "failed"]).optional(),
+  installerUrl: z.string().optional(),
+  builtAt: z.iso.datetime().optional(),
+  /** The running service is this version or newer; `installedAt` when it first ran it, if seen. */
+  installed: z.boolean(),
+  installedAt: z.iso.datetime().optional(),
+});
+export type PrRelease = z.infer<typeof PrRelease>;
+
+export const MyPull = z.object({
+  repo: z.string(),
+  number: z.number().int().positive(),
+  title: z.string(),
+  url: z.string(),
+  draft: z.boolean(),
+  createdAt: z.iso.datetime(),
+  mergedAt: z.iso.datetime().optional(),
+  stage: PrStage,
+  needs: z.array(PrNeed),
+  checks: z.array(PrCheck),
+  /** The release it went into, or the open release pull request that will carry it (`PrRelease.version`). */
+  release: z.string().optional(),
+});
+export type MyPull = z.infer<typeof MyPull>;
+
+/** The owner's pull requests of the last 14 days through their own `gh`, read only (`github_prs`). */
+export const GithubPrsView = z.object({
+  /** When GitHub was read. */
+  at: z.iso.datetime(),
+  /** The start of the window. */
+  since: z.iso.datetime(),
+  /** The running service's version: a release up to it is installed. */
+  version: z.string(),
+  /** Vidar's repository, whose releases are followed. */
+  releaseRepo: z.string(),
+  repos: z.array(z.string()),
+  pulls: z.array(MyPull),
+  /** Vidar's releases, newest first: an open release pull request, then merged ones. */
+  releases: z.array(PrRelease),
+  /** gh is missing, or these repositories could not be read (no login, no access, rate limit). */
+  noGh: z.literal(true).optional(),
+  failed: z.array(z.string()).optional(),
+});
+export type GithubPrsView = z.infer<typeof GithubPrsView>;
+
+/**
+ * The owner's pull request timeline (`githubPrs` in the ack). Read from a copy at most two minutes old;
+ * `refresh` reads GitHub again now.
+ */
+export const GithubPrs = request("github_prs", { refresh: z.literal(true).optional() });

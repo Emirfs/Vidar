@@ -120,7 +120,7 @@ async function command(
 }
 
 /** Only a canonical public host name, never a credential-bearing remote URL, reaches gh or the client. */
-function githubSlug(remote: string): string {
+export function githubSlug(remote: string): string {
   const match =
     /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([A-Za-z0-9-]+)\/([\w.-]+?)\/?$/i.exec(
       remote.trim(),

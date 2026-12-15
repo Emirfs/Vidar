@@ -100,6 +100,7 @@ import { recallMessage } from "./memory-recall.ts";
 import { MemorySelector } from "./memory-selector.ts";
 import { Parts } from "./parts.ts";
 import { PlanReminders } from "./plan-reminders.ts";
+import { PrTimeline } from "./pr-timeline.ts";
 import { deleteProfile, listProfiles, RunControls, saveProfile } from "./profiles.ts";
 import { newProject, pathKey, projectFor, resolveFile, resolveFolder } from "./projects.ts";
 import { pushMessageOfItem, WebPush } from "./push.ts";
@@ -1908,6 +1909,8 @@ export function startService({
     bots: { list: () => bots.list(), notify: (botId, text) => bots.notify(botId, text) },
     onChange: publishState,
   });
+  /** The owner's pull requests on their way to the installed app, read through their own `gh`. */
+  const prTimeline = new PrTimeline({ db, version });
 
   const scheduler = new Scheduler(
     db,
@@ -3455,6 +3458,8 @@ export function startService({
         await github.refresh();
         await github.poll();
         return undefined;
+      case "github_prs":
+        return { githubPrs: await prTimeline.view(request.refresh === true) };
       case "github_settings_set": {
         const { type: _type, id: _id, ...change } = request;
         github.setSettings(change);

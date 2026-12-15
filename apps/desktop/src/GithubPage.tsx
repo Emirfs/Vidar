@@ -1,14 +1,15 @@
 /**
- * Settings › GitHub (ADR 0034): Vidar's own GitHub App, so bots review, triage and contribute as
- * `<slug>[bot]` rather than in the owner's name. The app is made in one click through GitHub's manifest
- * flow (or an app made by hand is pasted in); its private key goes to the service once and stays in the
- * OS credential store. Installing it on repositories happens on GitHub. Which bot works on which
- * repository is set on its page.
+ * The GitHub page: the owner's pull requests on their way to the installed app (`PrTimeline.tsx`), and
+ * Vidar's own GitHub App (ADR 0034), so bots review, triage and contribute as `<slug>[bot]` rather than in
+ * the owner's name. The app is made in one click through GitHub's manifest flow (or an app made by hand is
+ * pasted in); its private key goes to the service once and stays in the OS credential store. Installing it
+ * on repositories happens on GitHub. Which bot works on which repository is set on its page.
  */
 import type { GithubView } from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { LoginFlow } from "./AccountDialog.tsx";
-import { t } from "./i18n.tsx";
+import { msg, t } from "./i18n.tsx";
+import { PrTimeline } from "./PrTimeline.tsx";
 import { useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
@@ -314,19 +315,45 @@ function WakeSettings({ github }: { github: GithubView }) {
   );
 }
 
+const TABS = [
+  ["prs", msg("My pull requests")],
+  ["app", msg("Vidar's app")],
+] as const;
+type Tab = (typeof TABS)[number][0];
+const TAB_KEY = "vidar.github.tab";
+
 export function GithubPage() {
   const { workspace } = useStore();
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) === "app" ? "app" : "prs"));
   if (!workspace) return null;
   const { github } = workspace;
+  const choose = (next: Tab) => {
+    setTab(next);
+    localStorage.setItem(TAB_KEY, next);
+  };
   return (
-    <div className="canvas-inner">
+    <div className="canvas-inner github-page">
       <div className="title-row">
-        <div>
-          <h1>{t("GitHub")}</h1>
+        <h1>{t("GitHub")}</h1>
+        <div className="segmented" role="tablist">
+          {TABS.map(([id, label]) => (
+            <label key={id} className="segment">
+              <input type="radio" name="github-tab" checked={tab === id} onChange={() => choose(id)} />
+              {t(label)}
+            </label>
+          ))}
         </div>
       </div>
-      {github.app ? <AppSection github={github} /> : <SetUpSection />}
-      {github.app && <WakeSettings github={github} />}
+      {tab === "prs" ? (
+        <PrTimeline />
+      ) : github.app ? (
+        <>
+          <AppSection github={github} />
+          <WakeSettings github={github} />
+        </>
+      ) : (
+        <SetUpSection />
+      )}
     </div>
   );
 }
