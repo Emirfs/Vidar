@@ -64,6 +64,8 @@ const ACTION_LABEL: Record<string, string> = {
   changed: msg("Changed in Jira"),
   comment: msg("Comment posted"),
   move: msg("Moved"),
+  assign: msg("Assigned"),
+  edit: msg("Edited in Jira"),
   updated: msg("Updated"),
   merged: msg("Merged"),
   closed: msg("Closed"),

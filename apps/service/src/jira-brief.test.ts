@@ -71,7 +71,7 @@ test("Vidar's engine is told the GitHub and Jira tools; other engines get the sa
   expect(vidar).toContain(
     "start with github_checkout (repo octo/app, topic abc-1-fix-the-login), edit and commit in the folder it returns naming ABC-1 in each commit message, then github_push and github_pr. Never merge the pull request",
   );
-  expect(vidar).toContain("propose a comment with jira_comment (key ABC-1); the owner approves each one");
+  expect(vidar).toContain("with jira_comment, jira_transition, jira_assign and jira_edit (key ABC-1)");
   // Bots and chats run on Vidar's engine too; a bot may be elsewhere.
   const bot = issueBrief({ ...issue, target: { to: "bot" } });
   expect(bot).toContain("github_checkout");

@@ -489,6 +489,7 @@ export function startService({
             projectFolders: {},
             projects: [],
             statuses: {},
+            ask: false,
           },
       mail: owner ? mail.view() : { accounts: [], google: {} },
       github: owner ? github.view() : { installations: [], settings: github.settings() },
@@ -1371,7 +1372,7 @@ export function startService({
             ...(bot.github && github.connected ? ["github" as const] : []),
           ],
           noHandover: true,
-          ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
+          ...(jira.connected ? { jira: jira.access(() => undefined, { chatId: row.id }) } : {}),
           ...(bot.mailAccounts?.length
             ? { mail: mail.access(() => bots.botOfChat(row.id)?.mailAccounts ?? []) }
             : {}),
@@ -1399,7 +1400,7 @@ export function startService({
         ...(device
           ? { context: [espDevices.chatContext(device.id), deviceAgents.context(device.id)].join("\n") }
           : {}),
-        ...(jira.connected ? { jira: jira.access(() => undefined) } : {}),
+        ...(jira.connected ? { jira: jira.access(() => undefined, { chatId: row.id }) } : {}),
         ...(mail.any("all") ? { mail: mail.access(() => "all") } : {}),
         ...(github.connected
           ? {
@@ -3427,6 +3428,12 @@ export function startService({
       case "jira_set_interval":
         jira.setInterval(request.intervalMinutes);
         return undefined;
+      case "jira_set_ask":
+        jira.setAsk(request.ask);
+        return undefined;
+      case "jira_undo":
+        await jira.undo(request);
+        return undefined;
       case "jira_project_folder":
         jira.setProjectFolder(request.project, request.folder);
         return undefined;
@@ -3771,7 +3778,7 @@ export function startService({
               cad: cadAccessFor(() => runs.ownerOf(run.runId), { kind: "run", id: run.runId }),
             }),
         ...(jira.connected && owner === OWNER_USER_ID
-          ? { jira: jira.access(() => jira.keyOfRun(run.runId)) }
+          ? { jira: jira.access(() => jira.keyOfRun(run.runId), { runId: run.runId }) }
           : {}),
         ...(owner === OWNER_USER_ID && mail.any("all") ? { mail: mail.access(() => "all") } : {}),
         ...(owner === OWNER_USER_ID && github.connected

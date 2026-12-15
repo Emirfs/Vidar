@@ -13,6 +13,14 @@ import { t } from "./i18n.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { type Ack, useStore } from "./store.tsx";
 
+/** The agent's tools that write to Jira: each call that went through is a write the chat offers to undo. */
+export const JIRA_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  "jira_comment",
+  "jira_transition",
+  "jira_assign",
+  "jira_edit",
+]);
+
 /** A column Jira owns (Todo, In progress, Done); Backlog and Review stay Vidar's. */
 export const isJiraColumn = (status: TaskStatus): status is JiraColumn =>
   (JiraColumn.options as readonly string[]).includes(status);

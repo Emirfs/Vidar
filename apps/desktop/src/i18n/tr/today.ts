@@ -13,6 +13,8 @@ export const TODAY: Readonly<Record<string, string>> = {
   "Changed in Jira": "Jira'da değişti",
   "Comment posted": "Yorum gönderildi",
   Moved: "Taşındı",
+  Assigned: "Atandı",
+  "Edited in Jira": "Jira'da düzenlendi",
   Merged: "Birleştirildi",
   Closed: "Kapatıldı",
   "Weekly report": "Haftalık rapor",

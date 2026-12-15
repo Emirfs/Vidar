@@ -44,17 +44,20 @@ model's context window.
 Every tool has a **tier**, graded as omp grades its tools (`ToolTier` in `tools.ts`): `read` changes
 nothing (`read`, `grep`, `glob`, `web_search`, `cd`, read-only device commands), `write` changes files,
 in any folder (`write`, `edit`, `move`, `delete`), and `exec` runs code or acts beyond files (`shell`,
-device commands and the display, Jira comments). The turn's approval mode, omp's `tools.approvalMode`,
+device commands and the display, Jira writes). The turn's approval mode, omp's `tools.approvalMode`,
 decides which tiers wait (`needsApproval`):
 
 | Mode | Runs unasked | Waits for you |
 | --- | --- | --- |
 | Always ask | read | write, exec |
 | Write | read, write | exec |
-| YOLO (default) | everything else | a Jira comment |
+| YOLO (default) | everything else | sending mail, approving a pull request |
 
-One call waits in every mode: `jira_comment` sets `alwaysAsk` on its `PreparedCall`, because it is
-written in your name to other people. Device calls do not: in YOLO the agent works on a board by itself.
+Some calls wait in every mode: they set `alwaysAsk` on their `PreparedCall`, because they are written in
+your name to other people and cannot be taken back. Device calls do not: in YOLO the agent works on a board
+by itself. The Jira writes go the other way: they set `unasked` and run in every mode but plan, because
+each one shows under the turn with a button that takes it back (`JiraWrite` in `Turns.tsx`). With "Ask
+before writing to Jira" on they set `alwaysAsk` instead.
 
 A waiting call shows an approval card with the whole command (`commandSummary` in `tools.ts`) or the
 diff and *Allow* / *Deny* (`chat_answer`). Messages from gateways, calls or schedules carry no controls, so their turns run as

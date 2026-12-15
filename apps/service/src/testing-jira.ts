@@ -1,6 +1,7 @@
 /**
  * A fake Jira Cloud for tests and visual checks: a local Bun server with the REST v3 calls Vidar makes
- * (myself, search/jql, issue, comments, transitions, a project's statuses), Jira Software's Agile calls
+ * (myself, search/jql, issue, comments, transitions, a project's statuses, editing fields, the assignee and
+ * the people it may be, deleting a comment), Jira Software's Agile calls
  * (boards, a board's configuration, sprints, a sprint's issues, a board's issues and backlog; all 404 when
  * `agile` is off), Basic auth, and a log of every request. Never a real Jira.
  */
@@ -27,6 +28,7 @@ export interface FakeIssue {
   assigned?: boolean;
   /** Who it is assigned to when not the account; unassigned without. */
   otherAssignee?: string;
+  labels?: string[];
   /** The sprint it is in; without one (or in a future sprint) it is in its board's backlog unless done. */
   sprint?: number;
   /** What Jira offers from the current status; applying one changes the status. */
@@ -65,12 +67,22 @@ export interface FakeRequest {
   body?: FakeBody;
 }
 
-/** What Vidar posts to the fake: a search page token, a comment's ADF, a transition. */
+/** What Vidar sends the fake: a search page token, a comment's ADF, a transition, fields, an assignee. */
 export interface FakeBody {
   nextPageToken?: string;
   body?: AdfNode;
   transition?: { id?: string };
+  fields?: Record<string, unknown>;
+  accountId?: string | null;
 }
+
+/** The people an issue can be assigned to besides the account. */
+export const FAKE_PEOPLE = [
+  { accountId: "acc-ayse", displayName: "Ayşe Kaya", emailAddress: "ayse@example.com" },
+];
+
+/** The site's priorities: a priority is set by name or id and read back with both. */
+const PRIORITIES = ["Highest", "High", "Medium", "Low", "Lowest"];
 
 export const FAKE_ACCOUNT_ID = "acc-me";
 
@@ -142,7 +154,10 @@ export class FakeJira {
         statusCategory: { key: issue.category },
       },
       issuetype: { name: issue.issueType ?? "Task" },
-      priority: issue.priority ? { name: issue.priority } : null,
+      priority: issue.priority
+        ? { id: String(PRIORITIES.indexOf(issue.priority) + 1), name: issue.priority }
+        : null,
+      labels: issue.labels ?? [],
       assignee:
         issue.assigned !== false
           ? { displayName: this.displayName, accountId: FAKE_ACCOUNT_ID }
@@ -158,7 +173,7 @@ export class FakeJira {
     const url = new URL(request.url);
     // The fake trusts its only client, Vidar's own JiraClient, to post these shapes.
     const body =
-      request.method === "POST"
+      request.method === "POST" || request.method === "PUT"
         ? ((await request.json().catch(() => undefined)) as FakeBody | undefined)
         : undefined;
     const authorization = request.headers.get("authorization");
@@ -214,7 +229,28 @@ export class FakeJira {
         })),
       );
     }
-    const match = /^\/issue\/([^/]+)(\/comment|\/transitions)?$/.exec(path);
+    if (path === "/user/assignable/search" && request.method === "GET") {
+      const query = (url.searchParams.get("query") ?? "").toLowerCase();
+      return Response.json(
+        [
+          { accountId: FAKE_ACCOUNT_ID, displayName: this.displayName, emailAddress: this.email },
+          ...FAKE_PEOPLE,
+        ].filter(
+          (person) =>
+            person.displayName.toLowerCase().includes(query) ||
+            person.emailAddress.toLowerCase().includes(query),
+        ),
+      );
+    }
+    const commentOf = /^\/issue\/([^/]+)\/comment\/([^/]+)$/.exec(path);
+    if (commentOf && request.method === "DELETE") {
+      const issue = this.issues.get(decodeURIComponent(commentOf[1] ?? ""));
+      const at = issue?.comments?.findIndex((comment) => comment.id === commentOf[2]) ?? -1;
+      if (!issue || at < 0) return Response.json({ errorMessages: ["No such comment."] }, { status: 404 });
+      issue.comments?.splice(at, 1);
+      return new Response(null, { status: 204 });
+    }
+    const match = /^\/issue\/([^/]+)(\/comment|\/transitions|\/assignee)?$/.exec(path);
     const issue = match ? this.issues.get(decodeURIComponent(match[1] ?? "")) : undefined;
     if (!match || !issue)
       return Response.json(
@@ -225,6 +261,24 @@ export class FakeJira {
     switch (`${request.method} ${match[2] ?? ""}`) {
       case "GET ":
         return Response.json({ id: issue.id, key: issue.key, fields: this.#fields(issue) });
+      case "PUT ": {
+        const fields = body?.fields ?? {};
+        if (typeof fields.summary === "string") issue.summary = fields.summary;
+        if ("description" in fields) issue.description = (fields.description as AdfNode | null) ?? undefined;
+        if (Array.isArray(fields.labels)) issue.labels = fields.labels.map(String);
+        if ("priority" in fields) {
+          const priority = fields.priority as { id?: string; name?: string } | null;
+          issue.priority = priority?.name ?? (priority?.id ? PRIORITIES[Number(priority.id) - 1] : undefined);
+        }
+        return new Response(null, { status: 204 });
+      }
+      case "PUT /assignee": {
+        const person = FAKE_PEOPLE.find((known) => known.accountId === body?.accountId);
+        issue.assigned = body?.accountId === FAKE_ACCOUNT_ID;
+        if (person) issue.otherAssignee = person.displayName;
+        else delete issue.otherAssignee;
+        return new Response(null, { status: 204 });
+      }
       case "GET /comment": {
         const startAt = Number(url.searchParams.get("startAt") ?? 0);
         return Response.json({

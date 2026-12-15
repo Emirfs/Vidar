@@ -1,6 +1,6 @@
 /**
  * Home (ADR 0045): where the app starts, as cards in three lanes (`HomeCards`). Waiting for you: what a
- * conversation's agent asks with its buttons in place (approvals, questions, Jira comment drafts), goals in
+ * conversation's agent asks with its buttons in place (approvals, questions, Jira comments when you asked to approve them), goals in
  * review, held agent conversations, stopped bots, open incidents, box faults, budgets, a downloaded update.
  * Working: each conversation whose agent works now, with its live thinking, its last steps and its plan.
  * Done: those that answered lately. The side panel shows compact cards; the Home page the full board, with
