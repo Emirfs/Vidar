@@ -16,6 +16,7 @@ import type {
   TaskView,
 } from "@vidar/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import { STATE_LABEL } from "./BotsPage.tsx";
 import { FolderInput } from "./FolderInput.tsx";
 import { locale, t } from "./i18n.tsx";
@@ -26,15 +27,7 @@ import { MarkdownText } from "./markdown.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
-import {
-  ApprovalButtons,
-  ENGINE_LABEL,
-  folderLabel,
-  STATUS_LABEL,
-  TASK_STATUS_LABEL,
-  timeAgo,
-  useAction,
-} from "./ui.tsx";
+import { ENGINE_LABEL, folderLabel, STATUS_LABEL, TASK_STATUS_LABEL, timeAgo, useAction } from "./ui.tsx";
 
 /** The column each Jira status category puts a card in. */
 const JIRA_COLUMN = { new: "todo", indeterminate: "in_progress", done: "done" } as const satisfies Record<

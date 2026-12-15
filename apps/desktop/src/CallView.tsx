@@ -5,11 +5,12 @@
  */
 import type { ChatSummary } from "@vidar/protocol";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
+import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import type { CallClient, CallSnapshot } from "./call.ts";
 import { msg, t } from "./i18n.tsx";
 import { PhoneIcon } from "./icons.tsx";
 import { useStore } from "./store.tsx";
-import { ApprovalButtons, useAction } from "./ui.tsx";
+import { useAction } from "./ui.tsx";
 
 function statusText(snapshot: CallSnapshot): string {
   if (snapshot.state === "ended") return t("Call ended");

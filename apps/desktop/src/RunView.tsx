@@ -12,6 +12,7 @@ import {
 } from "@vidar/protocol";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
+import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import { ArtifactCard, type ArtifactEvent, collectArtifacts } from "./Artifacts.tsx";
 import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
@@ -27,7 +28,7 @@ import { useSideColumn } from "./SideColumn.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { failureReason } from "./threadNoise.ts";
 import { FolderChip } from "./UsageMeter.tsx";
-import { ApprovalButtons, StatusMark, useAction, useNow, WorkingWave } from "./ui.tsx";
+import { StatusMark, useAction, useNow, WorkingWave } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
 import { FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
 

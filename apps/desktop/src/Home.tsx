@@ -18,6 +18,7 @@ import type {
   WorkspaceState,
 } from "@vidar/protocol";
 import { type ReactNode, useEffect, useState } from "react";
+import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import { DayFlow, dayLine, dayOf } from "./DayFlow.tsx";
 import { faultTitle } from "./DeviceFaults.tsx";
 import { deviceHue } from "./DeviceIdentity.tsx";
@@ -27,7 +28,7 @@ import { useNav } from "./nav.tsx";
 import { budgetScopeLabel, money } from "./SpendPage.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
-import { ApprovalButtons, useAction } from "./ui.tsx";
+import { useAction } from "./ui.tsx";
 import { type UpdateState, useUpdate } from "./updater.ts";
 
 type Source = { source: "run"; item: RunSummary } | { source: "chat"; item: ChatSummary };
