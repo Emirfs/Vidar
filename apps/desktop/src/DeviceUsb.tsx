@@ -100,7 +100,7 @@ export function UsbPanel() {
             return (
               <li key={port.port}>
                 <span className="esp-dot" data-online={port.open || undefined} aria-hidden="true" />
-                <span className="mono">{port.port}</span>
+                <span className="num">{port.port}</span>
                 <span className="muted">
                   {port.vid}:{port.pid}
                 </span>

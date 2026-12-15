@@ -163,7 +163,7 @@ function CameraEditor({ device }: { device: DeviceSummary }) {
         {current.map((feed, index) => (
           <li key={`${feed.name} ${feed.url}`}>
             <span>{feed.name}</span>
-            <span className="muted mono">{feed.url}</span>
+            <span className="muted">{feed.url}</span>
             <span className="muted">{feed.kind === "stream" ? t("stream") : t("snapshots")}</span>
             <button
               type="button"
@@ -192,7 +192,6 @@ function CameraEditor({ device }: { device: DeviceSummary }) {
           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
         />
         <input
-          className="mono"
           aria-label={t("Camera address")}
           placeholder="http://192.168.1.50:81/stream"
           value={draft.url}

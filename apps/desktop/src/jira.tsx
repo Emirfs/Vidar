@@ -23,7 +23,7 @@ export function pointBelow(element: Element): Point {
 export function JiraKey({ jira, status = false }: { jira: TaskJira; status?: boolean }) {
   return (
     <span className="jira-key" title={t("{key} in Jira: {status}", { key: jira.key, status: jira.status })}>
-      <span className="mono">{jira.key}</span>
+      <span className="num">{jira.key}</span>
       {status && <span className="jira-key-status">{jira.status}</span>}
     </span>
   );

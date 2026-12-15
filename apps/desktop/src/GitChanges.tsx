@@ -389,7 +389,7 @@ export function GitChanges({ api }: { api: GitApi }) {
           </p>
         ) : (
           <>
-            <p className="git-diff-title mono">
+            <p className="git-diff-title num">
               {selected.path} · {selected.side === "index" ? t("staged") : t("not staged")}
             </p>
             <GitDiffView diff={diff} buttons={hunkButtons} disabled={api.busy} />

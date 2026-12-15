@@ -146,7 +146,7 @@ export function TaskPage({ taskId }: { taskId: string }) {
             <>
               <dt>{t("Folder")}</dt>
               <dd>
-                <span className="mono">{folderLabel(task.cwd ?? "~", workspace.homeDir)}</span>{" "}
+                <span className="num">{folderLabel(task.cwd ?? "~", workspace.homeDir)}</span>{" "}
                 <button type="button" className="link-button" onClick={() => editTask(task)}>
                   {t("Change")}
                 </button>
@@ -209,7 +209,7 @@ export function TaskPage({ taskId }: { taskId: string }) {
                 <strong>{item.title}</strong>
                 <span className="muted"> · {timeAgo(item.at)}</span>
                 {item.detail && <p className="inbox-detail">{item.detail}</p>}
-                {item.files && <p className="inbox-files mono">{item.files.join(", ")}</p>}
+                {item.files && <p className="inbox-files num">{item.files.join(", ")}</p>}
               </li>
             ))}
           </ul>

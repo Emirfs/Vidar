@@ -285,7 +285,7 @@ export function DeviceLabeling({ device }: { device: DeviceSummary }) {
           )}
         </div>
         {typeof network?.ap_ssid === "string" && (
-          <p className="mono">
+          <p className="num">
             {network.ap_ssid} · {String(network.ap_pass ?? "")} · http://192.168.4.1
           </p>
         )}

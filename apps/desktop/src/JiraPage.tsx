@@ -302,7 +302,7 @@ function ProjectFolderRow({ project, folder }: { project: string; folder: string
           if (typed !== stored) void save.trigger();
         }}
       >
-        <span className="mono jira-folder-project">{project}</span>
+        <span className="num jira-folder-project">{project}</span>
         <FolderInput
           value={value}
           onChange={setValue}
@@ -393,7 +393,7 @@ function IssueCard({ view, selected, onOpen }: { view: Issue; selected: boolean;
                 {folderLabel(task.cwd, workspace?.homeDir)}
               </span>
             )}
-            {repo && <span className="task-label mono">{repo}</span>}
+            {repo && <span className="task-label num">{repo}</span>}
           </span>
         )}
         <span className="task-card-foot">

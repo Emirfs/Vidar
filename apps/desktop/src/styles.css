@@ -453,10 +453,31 @@ textarea {
   font-variant-numeric: tabular-nums;
 }
 
+/* Monospace is for raw bytes and frames, the wire, and code (ADR 0043 §3, amended 2026-12-15). A bare <code>
+   holds a name, a path, an id, a key or a version: it reads in the text face with even digits. A <pre> keeps
+   a program's output, a file's source or a frame as it came, in the code face. */
+code,
+samp {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+pre {
+  font-family: var(--font-mono);
+}
+
+/* Raw bytes and frames inline: a protocol field's byte, a board event's name, a frame family. */
 .mono {
   font-family: var(--font-mono);
-  /* A step under the text around it, but never under the 12px floor (a path inside small text). */
+  /* A step under the text around it, but never under the 12px floor. */
   font-size: max(12px, 0.93em);
+}
+
+/* A command to paste into a terminal is code. */
+.shell-command,
+.label-changes code,
+.protocol-table code {
+  font-family: var(--font-mono);
 }
 
 .muted {
@@ -1302,7 +1323,6 @@ h1 {
   flex: 1;
   min-width: 0;
   color: var(--muted);
-  font-family: var(--font-mono);
   font-size: calc(12.5px * var(--text-scale));
   white-space: nowrap;
   overflow: hidden;
@@ -1613,7 +1633,8 @@ h1 {
 }
 
 .device-code {
-  font: 600 calc(24px * var(--text-scale)) / 1.2 var(--font-mono);
+  font: 600 calc(24px * var(--text-scale)) / 1.2 var(--font);
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.08em;
 }
 
@@ -4112,7 +4133,7 @@ h1 {
 }
 
 .checkpoint-path {
-  font: calc(12.5px * var(--text-scale)) / 1.5 var(--font-mono);
+  font: calc(12.5px * var(--text-scale)) / 1.5 var(--font);
   overflow-wrap: anywhere;
 }
 
@@ -4307,13 +4328,14 @@ h1 {
   margin-top: -8px;
 }
 
-/* Timing examples are specs to copy, so they keep the code face; the chip shape is the shared one. */
+/* Timing examples read as the words they are; the chip shape is the shared one. */
 .schedule-examples .chip {
   height: 22px;
   padding: 0 8px;
   border-color: var(--border);
   background: var(--raised);
-  font: calc(12px * var(--text-scale)) var(--font-mono);
+  font: calc(12px * var(--text-scale)) var(--font);
+  font-variant-numeric: tabular-nums;
 }
 
 .schedule-examples .chip:hover {
@@ -6956,7 +6978,6 @@ h1 {
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-family: var(--font-mono);
   font-size: calc(12px * var(--text-scale));
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -7485,7 +7506,6 @@ h1 {
 .git-status {
   flex: none;
   width: 16px;
-  font-family: var(--font-mono);
   font-weight: 600;
   text-align: center;
 }
@@ -7508,7 +7528,7 @@ h1 {
 .git-counts {
   flex: none;
   margin-left: auto;
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .git-add {
@@ -7525,7 +7545,7 @@ h1 {
 
 .git-commit-form textarea {
   width: 100%;
-  font-family: var(--font-mono);
+  font-family: inherit;
 }
 
 .git-commit-row {
@@ -11769,7 +11789,6 @@ select option {
 }
 
 .bot-work-doing code {
-  font-family: var(--font-mono);
   font-size: var(--fs-small);
 }
 
@@ -11778,7 +11797,6 @@ select option {
   border-radius: 8px;
   background: var(--paper-pill-negative-bg);
   color: var(--pill-negative-ink);
-  font-family: var(--font-mono);
   white-space: pre-wrap;
 }
 
@@ -12422,6 +12440,7 @@ select option {
 
 .box-history-data {
   min-width: 0;
+  font-family: var(--font-mono);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -13858,7 +13877,6 @@ select option {
   max-width: 45%;
   overflow: hidden;
   color: var(--meta);
-  font-family: var(--font-mono);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -13878,7 +13896,6 @@ select option {
 
 .follow-step[data-kind="tool"] .follow-step-text,
 .follow-step[data-kind="approval"] .follow-step-text {
-  font-family: var(--font-mono);
   font-size: 12px;
   -webkit-line-clamp: 2;
 }
@@ -14186,7 +14203,6 @@ select option {
 .preview-address input {
   flex: 1;
   min-width: 0;
-  font-family: var(--font-mono);
   font-size: var(--fs-small);
 }
 
@@ -14413,7 +14429,6 @@ select option {
 .preview-empty-row input {
   flex: 1;
   min-width: 0;
-  font-family: var(--font-mono);
 }
 
 .preview-hint {
@@ -14788,7 +14803,6 @@ select option {
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-family: var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -15927,7 +15941,6 @@ select option {
   border: 1px solid var(--glass-line);
   border-radius: 6px;
   background: var(--work-chip);
-  font-family: var(--font-mono);
   font-style: normal;
   content: "∴";
 }
@@ -16770,7 +16783,6 @@ button.connection-row:hover {
   border-radius: 999px;
   color: var(--muted);
   font-size: var(--fs-small);
-  font-family: var(--font-mono);
   white-space: nowrap;
 }
 
@@ -16819,7 +16831,6 @@ button.connection-row:hover {
 }
 
 .dp-tile-value {
-  font-family: var(--font-mono);
   font-size: calc(16px * var(--text-scale));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -17057,6 +17068,7 @@ button.connection-row:hover {
 .dp-file-text {
   margin: 0;
   max-height: none;
+  font-family: var(--font);
   font-size: var(--fs-small);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -17469,6 +17481,7 @@ button.connection-row:hover {
 .dp-event-data {
   flex: 1;
   min-width: 0;
+  font-family: var(--font-mono);
   overflow: hidden;
   color: var(--muted);
   text-overflow: ellipsis;
@@ -18085,7 +18098,6 @@ button.connection-row:hover {
 /* The numbers after the chips: plain values, no pill, so they read as readings and not as states. */
 .dp-reading {
   color: var(--muted);
-  font-family: var(--font-mono);
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -19743,7 +19755,6 @@ body,
   flex: none;
   width: 12px;
   color: var(--done);
-  font-family: var(--font-mono);
   text-align: center;
 }
 
@@ -19764,7 +19775,6 @@ body,
   min-width: 0;
   overflow: hidden;
   color: var(--meta);
-  font-family: var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -21257,7 +21267,6 @@ body,
 
 .files-tab-name {
   flex: none;
-  font-family: var(--font-mono);
   font-size: calc(12.5px * var(--text-scale));
 }
 

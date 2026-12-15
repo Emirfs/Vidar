@@ -19,7 +19,7 @@ function ProjectRow({ project, inspect }: { project: Project; inspect: () => voi
     <li className="project-row">
       <div className="project-text">
         <span className="project-name">{project.name}</span>
-        <span className="mono muted project-path">{project.path}</span>
+        <span className="num muted project-path">{project.path}</span>
       </div>
       <span className="muted">{working > 0 ? t("{count} working", { count: working }) : ""}</span>
       <div className="row-actions">
@@ -72,7 +72,7 @@ function Suggestion({ path }: { path: string }) {
     <li className="project-row">
       <div className="project-text">
         <span className="project-name">{path.split(/[\\/]/).pop()}</span>
-        <span className="mono muted project-path">{path}</span>
+        <span className="num muted project-path">{path}</span>
       </div>
       <span />
       <div className="row-actions">

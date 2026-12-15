@@ -236,7 +236,7 @@ function Telemetry({ device }: { device: DeviceSummary }) {
       </div>
       {others.map(([name, points]) => (
         <div className="dp-tile" key={name}>
-          <span className="dp-tile-name mono">{name}</span>
+          <span className="dp-tile-name">{name}</span>
           <span className="dp-tile-value">{points.at(-1)?.value.toLocaleString()}</span>
           <Sparkline points={points} />
         </div>
@@ -564,7 +564,7 @@ function Files({ device }: { device: DeviceSummary }) {
       {open ? (
         <div className="dp-file">
           <div className="dp-file-head">
-            <span className="mono">{open}</span>
+            <span className="num">{open}</span>
             <button
               type="button"
               className="button button-secondary button-small"
@@ -591,7 +591,7 @@ function Files({ device }: { device: DeviceSummary }) {
                 className="dp-file-row"
                 onClick={() => (file.folder ? setFolder(file.path) : setOpen(file.path))}
               >
-                <span className="mono">
+                <span className="num">
                   {file.folder ? "▸ " : ""}
                   {file.path.split("/").at(-1)}
                 </span>
@@ -699,7 +699,7 @@ function PlanMeter({ plan, onOpen }: { plan: readonly TodoItem[]; onOpen: () => 
           <span key={i} data-status={step.status} />
         ))}
       </span>
-      <span className="mono">
+      <span className="num">
         {done}/{plan.length}
       </span>
     </button>
@@ -767,7 +767,7 @@ function AgentNow({
           {activity ? (
             <>
               <span
-                className="dp-now-verb mono"
+                className="dp-now-verb"
                 data-ok={activity.ok === undefined ? undefined : String(activity.ok)}
               >
                 {activity.verb}
@@ -983,7 +983,7 @@ function DeviceStatus({ device, items }: { device: DeviceSummary; items: readonl
         <>
           <h3>{t("Firmware update")}</h3>
           <p className="dp-job" data-state={job.state}>
-            <span className="mono">
+            <span className="num">
               {job.kind} {job.target} {job.version}
             </span>{" "}
             · {job.state} · {job.stage}
