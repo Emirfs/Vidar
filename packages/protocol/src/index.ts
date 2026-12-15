@@ -254,7 +254,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 90;
+export const PROTOCOL_VERSION = 91;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -836,6 +836,11 @@ export const TaskMove = request("task_move", { taskId: z.string(), status: TaskS
 /** Deletes the task; its runs stay in the run list. */
 export const TaskRemove = request("task_remove", { taskId: z.string() });
 /**
+ * Deletes several of Vidar's own tasks at once (the board's selection, a column cleared), in one go. Refused
+ * whole when any of them is linked to a Jira issue. Owner only.
+ */
+export const TaskRemoveMany = request("task_remove_many", { taskIds: z.array(z.string()).min(1) });
+/**
  * Starts a run for the task with its engine, folder and model, the prompt built from its title and
  * description; the task moves to In progress. The ack's `createdId` is the run.
  */
@@ -1165,6 +1170,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   TaskSet,
   TaskMove,
   TaskRemove,
+  TaskRemoveMany,
   TaskStart,
   InboxRead,
   InboxArchive,

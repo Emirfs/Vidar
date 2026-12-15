@@ -1081,6 +1081,8 @@ export interface ServiceDatabase {
   saveTask(row: TaskRow): void;
   /** Deletes the task and its links to runs; the runs stay. */
   removeTask(id: string): void;
+  /** Deletes the tasks and their links to runs in one transaction; the runs stay. */
+  removeTasks(ids: readonly string[]): void;
   linkTaskRun(taskId: string, runId: string, startedAt: string, quiet?: boolean): void;
   /** Every task's runs with their current status and cost, newest first. */
   listTaskRuns(): TaskRunRow[];
@@ -2613,6 +2615,10 @@ export function openDatabase(path: string): ServiceDatabase {
         updatedAt: row.updatedAt,
       }),
     removeTask: (id) => deleteTask.run({ id }),
+    removeTasks: (ids) =>
+      db.transaction(() => {
+        for (const id of ids) deleteTask.run({ id });
+      })(),
     linkTaskRun: (taskId, runId, startedAt, quiet = false) =>
       linkTaskRun.run({ taskId, runId, startedAt, quiet: quiet ? 1 : 0 }),
     listTaskRuns: () =>

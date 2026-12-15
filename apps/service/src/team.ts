@@ -206,6 +206,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   task_set: "member",
   task_move: "member",
   task_remove: "member",
+  task_remove_many: "owner",
   task_start: "member",
   inbox_read: "member",
   inbox_archive: "member",
