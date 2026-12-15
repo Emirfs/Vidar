@@ -1,14 +1,37 @@
 /**
- * The Jira board's pure parts: its columns (Jira's own status names, To Do → In Progress → Done) and the
+ * The Jira board's pure parts: a Jira Software board's columns with their issues, the columns of the board by
+ * status a site without Jira Software gets (Jira's own status names, To Do → In Progress → Done), and the
  * approvals waiting on an issue, gathered from the task's runs and from the bot or chat it was handed to.
  */
 import type {
+  JiraBoardColumn,
   JiraStatusCategory,
   JiraStatusInfo,
   PendingApproval,
   RunSummary,
   TaskView,
 } from "@vidar/protocol";
+
+/**
+ * A board's columns, in its order, each with the issues whose status it holds. An issue whose status no
+ * column holds is left out, as Jira leaves it off the board. `moved` puts an issue in the named column while
+ * its move is on the way.
+ */
+export function placeIssues<Issue extends { key: string; statusId: string }>(
+  columns: readonly JiraBoardColumn[],
+  issues: readonly Issue[],
+  moved: Readonly<Record<string, string>> = {},
+): { column: JiraBoardColumn; issues: Issue[] }[] {
+  const placed = columns.map((column) => ({ column, issues: [] as Issue[] }));
+  for (const issue of issues) {
+    const target = moved[issue.key];
+    const into = placed.find(({ column }) =>
+      target === undefined ? column.statusIds.includes(issue.statusId) : column.name === target,
+    );
+    into?.issues.push(issue);
+  }
+  return placed;
+}
 
 const CATEGORY_ORDER: Record<JiraStatusCategory, number> = { new: 0, indeterminate: 1, done: 2 };
 

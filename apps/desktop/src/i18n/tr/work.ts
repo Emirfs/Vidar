@@ -119,16 +119,23 @@ export const WORK: Readonly<Record<string, string>> = {
   // The Jira board and an issue's side panel.
   "No agent yet": "Henüz ajan yok",
   "{key}: {title}": "{key}: {title}",
-  "Connect Jira to see the issues assigned to you here, in Jira's own columns.":
-    "Size atanan kayıtları burada, Jira'nın kendi sütunlarında görmek için Jira'yı bağlayın.",
   "No issues are assigned to you right now.": "Şu an size atanmış kayıt yok.",
+  "Only mine": "Yalnız benimkiler",
+  "Jira board": "Jira panosu",
+  "No active sprint on {board}.": "{board} panosunda etkin sprint yok.",
+  "Jira's board could not be read.": "Jira panosu okunamadı.",
+  "The board could not be chosen.": "Pano seçilemedi.",
+  "No Jira board found: issues are shown by status.":
+    "Jira panosu bulunamadı: kayıtlar durumlarına göre gösteriliyor.",
+  "This Jira site has no Jira Software: issues are shown by status.":
+    "Bu Jira sitesinde Jira Software yok: kayıtlar durumlarına göre gösteriliyor.",
+  "The backlog could not be read.": "Bekleyenler okunamadı.",
+  "The backlog is empty.": "Bekleyen kayıt yok.",
+  "Only issues assigned to you get a task here and can go to an agent.":
+    "Yalnızca size atanan kayıtlar burada görev olur ve bir ajana verilebilir.",
   "Jira is the owner's account: only they see its board.":
     "Jira sahibin hesabıdır: panosunu yalnızca sahip görür.",
   "{count} to approve": "{count} onay bekliyor",
-  "{count} issue assigned to you, in your projects' Jira statuses":
-    "Size atanmış {count} kayıt, projelerinizin Jira durumlarına göre",
-  "{count} issues assigned to you, in your projects' Jira statuses":
-    "Size atanmış {count} kayıt, projelerinizin Jira durumlarına göre",
   gone: "silindi",
   "Handed to a chat": "Bir sohbete verildi",
   "Waiting for your approval": "Onayınızı bekleyenler",

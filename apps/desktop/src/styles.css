@@ -4834,14 +4834,84 @@ h1 {
   gap: var(--gap);
 }
 
-.jira-board-page[data-drawer] .jira-board-body {
+.jira-board-body[data-drawer] {
   grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
 }
 
 /* A long folder or agent name never widens a column past the pane. */
 .jira-board-body > .board,
+.jira-board-main,
 .jira-board-page .board-column {
   min-width: 0;
+}
+
+.jira-board-main {
+  display: grid;
+  gap: var(--gap);
+}
+
+/* The sprint's name and dates, or why the board is shown by status: one line over the board. */
+.jira-sprint-line {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A toggle like Jira's quick filter: outlined at rest, filled while on. */
+.jira-mine {
+  border-color: var(--border);
+}
+
+.jira-mine[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+.jira-backlog > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.jira-backlog > summary::-webkit-details-marker {
+  display: none;
+}
+
+.jira-backlog-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jira-backlog-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.jira-backlog-row:hover {
+  background: var(--raised);
+}
+
+.jira-backlog-row[aria-pressed="true"] {
+  border-color: var(--signal);
+}
+
+.jira-backlog-title,
+.jira-backlog-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .jira-column-name {
@@ -5027,12 +5097,21 @@ h1 {
 }
 
 @container pane (max-width: 900px) {
-  .jira-board-page[data-drawer] .jira-board-body {
+  .jira-board-body[data-drawer] {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .jira-board-page[data-drawer] .board {
+  .jira-board-body[data-drawer] > .board,
+  .jira-board-body[data-drawer] > .jira-board-main {
     display: none;
+  }
+
+  .jira-backlog-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .jira-backlog-meta {
+    grid-column: 2;
   }
 
   .jira-drawer {

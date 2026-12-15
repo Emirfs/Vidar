@@ -87,7 +87,7 @@ export function JiraTaskActions({
     const ack = await request({ type: "jira_transitions", taskId });
     setBusy(undefined);
     if (!ack.ok) onError(ack.error ?? t("Jira's transitions could not be read."));
-    const jiraEntries = ack.ok ? entries(taskId, ack.transitions ?? [], onError) : [];
+    const jiraEntries = ack.ok ? entries({ taskId }, ack.transitions ?? [], onError) : [];
     // Jira's transitions first, then a separator and the columns Vidar keeps.
     menu.at(at, [
       ...(ack.ok && jiraEntries.length === 0
@@ -484,22 +484,26 @@ function usePostedAgentComments(runs: readonly TaskRun[]): number {
   return posted;
 }
 
+/** An issue without a task has no runs. */
+const NO_RUNS: readonly TaskRun[] = [];
+
 /**
  * The issue as Jira has it now: read on open, again when a sync sees it change, after posting, and when an
- * agent's approved comment was posted by one of the task's runs.
+ * agent's approved comment was posted by one of the task's runs. Without `taskId` (a board issue that has
+ * no task) it is named by its key.
  */
 export function JiraIssuePanel({
   taskId,
   jira,
-  runs,
-  fallback,
+  runs = NO_RUNS,
+  fallback = "",
 }: {
-  taskId: string;
-  jira: TaskJira;
+  taskId?: string;
+  jira: Pick<TaskJira, "key" | "updated" | "issueType" | "priority" | "assignee">;
   /** The task's runs: a comment drafted by one of them is read back once it is posted. */
-  runs: readonly TaskRun[];
+  runs?: readonly TaskRun[];
   /** The description from the last sync, shown until Jira answers. */
-  fallback: string;
+  fallback?: string;
 }) {
   const { request } = useStore();
   const [issue, setIssue] = useState<JiraIssueDetail>();
@@ -509,15 +513,16 @@ export function JiraIssuePanel({
   const agentComments = usePostedAgentComments(runs);
   const seenAgentComments = useRef(agentComments);
 
+  const key = jira.key;
   const load = useCallback(async () => {
     setLoading(true);
-    const ack = await request({ type: "jira_issue", taskId });
+    const ack = await request({ type: "jira_issue", ...(taskId ? { taskId } : { key }) });
     setLoading(false);
     if (ack.ok && ack.jiraIssue) {
       setIssue(ack.jiraIssue);
       setError(undefined);
     } else setError(ack.error ?? t("The issue could not be read from Jira."));
-  }, [request, taskId]);
+  }, [request, taskId, key]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `jira.updated` re-reads the issue when a sync saw it change.
   useEffect(() => {
@@ -531,7 +536,7 @@ export function JiraIssuePanel({
   }, [agentComments, load]);
 
   const post = useAction(
-    () => request({ type: "jira_comment", taskId, text: text.trim() }),
+    () => request({ type: "jira_comment", ...(taskId ? { taskId } : { key }), text: text.trim() }),
     () => {
       setText("");
       void load();

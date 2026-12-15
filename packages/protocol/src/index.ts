@@ -135,6 +135,11 @@ import {
 import { InfraSettings } from "./infra.ts";
 import {
   JiraAssign,
+  JiraBacklogOpen,
+  JiraBoardIssue,
+  JiraBoardOpen,
+  JiraBoardSet,
+  JiraBoardView,
   JiraCommentAdd,
   JiraConnect,
   JiraDraftComment,
@@ -254,7 +259,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 91;
+export const PROTOCOL_VERSION = 92;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1233,6 +1238,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   JiraSync,
   JiraSetInterval,
   JiraProjectFolder,
+  JiraBoardOpen,
+  JiraBacklogOpen,
+  JiraBoardSet,
   JiraIssueOpen,
   JiraCommentAdd,
   JiraMove,
@@ -1409,6 +1417,10 @@ export const AckMessage = z.object({
   reply: z.record(z.string(), z.unknown()).optional(),
   /** Set by `jira_issue`: the issue as Jira has it now. */
   jiraIssue: JiraIssueDetail.optional(),
+  /** Set by `jira_board`: the Jira page's board. */
+  jiraBoard: JiraBoardView.optional(),
+  /** Set by `jira_backlog`: the board's backlog. */
+  jiraBacklog: z.array(JiraBoardIssue).optional(),
   /**
    * Set by `jira_transitions` (every transition allowed now) and by `jira_move` when several transitions
    * lead into the column (nothing moved yet: pick one).

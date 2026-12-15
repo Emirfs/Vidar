@@ -114,8 +114,9 @@ export const JiraTransition = z.object({
   id: z.string(),
   /** The transition's own name, e.g. "Start progress". */
   name: z.string(),
-  /** The status it leads to. */
+  /** The status it leads to: its name and Jira's id (what a board column lists). */
   to: z.string(),
+  toId: z.string(),
   toCategory: JiraStatusCategory,
 });
 export type JiraTransition = z.infer<typeof JiraTransition>;
@@ -147,6 +148,66 @@ export const JiraIssueDetail = z.object({
   comments: z.array(JiraComment),
 });
 export type JiraIssueDetail = z.infer<typeof JiraIssueDetail>;
+
+/** One of a project's boards in Jira Software. */
+export const JiraBoardInfo = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  /** `scrum`, `kanban` or `simple` (a team-managed board). */
+  type: z.string(),
+});
+export type JiraBoardInfo = z.infer<typeof JiraBoardInfo>;
+
+/** A column of a Jira board, in the board's order: an issue is in it when its status id is listed. */
+export const JiraBoardColumn = z.object({ name: z.string(), statusIds: z.array(z.string()) });
+export type JiraBoardColumn = z.infer<typeof JiraBoardColumn>;
+
+export const JiraSprint = z.object({
+  id: z.number().int(),
+  name: z.string(),
+  startDate: z.iso.datetime().optional(),
+  endDate: z.iso.datetime().optional(),
+});
+export type JiraSprint = z.infer<typeof JiraSprint>;
+
+/** An issue on the board or in the backlog, as the Jira page shows it. */
+export const JiraBoardIssue = z.object({
+  key: z.string(),
+  url: z.string(),
+  summary: z.string(),
+  project: z.string(),
+  issueType: z.string(),
+  status: z.string(),
+  statusId: z.string(),
+  statusCategory: JiraStatusCategory,
+  priority: z.string().optional(),
+  assignee: z.string().optional(),
+  /** Assigned to the connected account. */
+  mine: z.boolean(),
+  updated: z.iso.datetime(),
+  /** The Jira task that mirrors it; absent for an issue not assigned to the owner (read only in Vidar). */
+  taskId: z.string().optional(),
+});
+export type JiraBoardIssue = z.infer<typeof JiraBoardIssue>;
+
+/**
+ * The Jira page's board as Jira Software has it now: a project's board, its columns, and the issues of its
+ * active sprints (a scrum board) or the not-done and recently done ones (a kanban board). `agile` is false
+ * when the site has no Jira Software; then, or without a board, the page shows the issues by status.
+ */
+export const JiraBoardView = z.object({
+  agile: z.boolean(),
+  /** The projects the page can show: those of the synced issues and the ones with a default folder. */
+  projects: z.array(z.string()),
+  project: z.string().optional(),
+  boards: z.array(JiraBoardInfo),
+  board: JiraBoardInfo.optional(),
+  columns: z.array(JiraBoardColumn),
+  /** The active sprints shown; empty on a kanban board. */
+  sprints: z.array(JiraSprint),
+  issues: z.array(JiraBoardIssue),
+});
+export type JiraBoardView = z.infer<typeof JiraBoardView>;
 
 const Site = z.url({ protocol: /^https?$/ });
 
@@ -180,11 +241,34 @@ export const JiraProjectFolder = request("jira_project_folder", {
   project: z.string().trim().min(1).max(40),
   folder: z.string().trim().min(1).optional(),
 });
-/** Reads the task's issue from Jira now; the ack's `jiraIssue` holds it. */
-export const JiraIssueOpen = request("jira_issue", { taskId: z.string() });
-/** Posts a comment (Markdown) on the task's issue. */
+/**
+ * The issue a request is about: a Jira task (`taskId`), or an issue of the board by its key (`key`), for one
+ * that has no task because it is not assigned to the owner. Exactly one of them.
+ */
+const issueRef = { taskId: z.string().optional(), key: z.string().max(40).optional() };
+export type JiraIssueRef = { taskId: string } | { key: string };
+
+/**
+ * The Jira page's board: the project's chosen board (`jira_board_set`), else its first scrum board, else its
+ * first. `project` defaults to the first known one; `mine` keeps the issues assigned to the owner. The ack's
+ * `jiraBoard` holds it.
+ */
+export const JiraBoardOpen = request("jira_board", {
+  project: z.string().trim().min(1).max(40).optional(),
+  mine: z.boolean(),
+});
+/** The board's backlog, never part of its columns; the ack's `jiraBacklog` holds it. */
+export const JiraBacklogOpen = request("jira_backlog", { boardId: z.number().int(), mine: z.boolean() });
+/** Chooses which of a project's boards the Jira page shows; kept in the Jira settings. */
+export const JiraBoardSet = request("jira_board_set", {
+  project: z.string().trim().min(1).max(40),
+  boardId: z.number().int(),
+});
+/** Reads the issue from Jira now; the ack's `jiraIssue` holds it. */
+export const JiraIssueOpen = request("jira_issue", issueRef);
+/** Posts a comment (Markdown) on the issue. */
 export const JiraCommentAdd = request("jira_comment", {
-  taskId: z.string(),
+  ...issueRef,
   text: z.string().trim().min(1).max(20_000),
 });
 /**
@@ -194,10 +278,10 @@ export const JiraCommentAdd = request("jira_comment", {
  */
 export const JiraMove = request("jira_move", { taskId: z.string(), status: JiraColumn });
 /** Lists every transition the issue allows now; the ack's `transitions` holds them. */
-export const JiraTransitionsList = request("jira_transitions", { taskId: z.string() });
+export const JiraTransitionsList = request("jira_transitions", issueRef);
 /** Applies one transition the issue allows now. */
 export const JiraTransitionApply = request("jira_transition", {
-  taskId: z.string(),
+  ...issueRef,
   transitionId: z.string(),
 });
 /**
