@@ -675,7 +675,7 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   // 56: search over each note's title and whole text, folded like memory's words (`note-search.ts`).
   NOTE_SEARCH_MIGRATION,
   // 57: what a user's chat message carried (images, text files), by kind and name (JSON).
-  "ALTER TABLE chat_messages ADD COLUMN attachments TEXT;",
+  addColumns("chat_messages", { attachments: "TEXT" }),
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
