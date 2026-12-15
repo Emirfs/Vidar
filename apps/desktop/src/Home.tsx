@@ -459,10 +459,12 @@ function WaitingRow({ item, workspace }: { item: Waiting; workspace: WorkspaceSt
   }
 }
 
+/** "Owner" is the name the database starts with; nobody is called that, so the greeting goes without it. */
 function greeting(name: string, hour: number): string {
-  if (hour >= 5 && hour < 12) return t("Good morning, {name}", { name });
-  if (hour >= 12 && hour < 18) return t("Good afternoon, {name}", { name });
-  return t("Good evening, {name}", { name });
+  const unnamed = !name.trim() || name === "Owner";
+  if (hour >= 5 && hour < 12) return unnamed ? t("Good morning") : t("Good morning, {name}", { name });
+  if (hour >= 12 && hour < 18) return unnamed ? t("Good afternoon") : t("Good afternoon, {name}", { name });
+  return unnamed ? t("Good evening") : t("Good evening, {name}", { name });
 }
 
 /** The team: each bot's face and state in a word; a click opens its chat. */
