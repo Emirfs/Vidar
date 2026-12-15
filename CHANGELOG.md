@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/Emirfs/Vidar/compare/v0.4.0...v0.5.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* the simple shell: Home, a plainer sidebar, five pages gone ([#83](https://github.com/Emirfs/Vidar/issues/83))
+* My pull requests: the owner's pull requests on their way to the installed app ([#82](https://github.com/Emirfs/Vidar/issues/82))
+
+### Features
+
+* **desktop:** Usage page with plan-limit forecasts ([#80](https://github.com/Emirfs/Vidar/issues/80)) ([acc4e6d](https://github.com/Emirfs/Vidar/commit/acc4e6d1227a0f412569694c520fffb0450000ca))
+* My pull requests: the owner's pull requests on their way to the installed app ([#82](https://github.com/Emirfs/Vidar/issues/82)) ([f96d7e1](https://github.com/Emirfs/Vidar/commit/f96d7e1ee347f832d57d990a3943ed549928d839))
+* the simple shell: Home, a plainer sidebar, five pages gone ([#83](https://github.com/Emirfs/Vidar/issues/83)) ([2d9313e](https://github.com/Emirfs/Vidar/commit/2d9313e23ebde412e62d1b3dfcf1364780986b0b))
+
 ## [0.4.0](https://github.com/Emirfs/Vidar/compare/v0.3.1...v0.4.0) (2026-12-15)
 
 
