@@ -42,14 +42,27 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-async function git(checkout: string, ...args: string[]): Promise<{ ok: boolean; out: string }> {
+async function git(checkout: string, ...args: string[]): Promise<{ ok: boolean; code: number; out: string }> {
   const child = Bun.spawn(["git", "-C", checkout, ...args], { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  return { ok: code === 0, out: (code === 0 ? out : err || out).trim() };
+  return { ok: code === 0, code, out: (code === 0 ? out : err || out).trim() };
+}
+
+/**
+ * Whether `ancestor` is in `of`'s history. `merge-base --is-ancestor` answers no with exit code 1; any other
+ * failure is git's error, said as it is, never read as "no".
+ */
+async function isAncestor(checkout: string, ancestor: string, of: string): Promise<boolean> {
+  const result = await git(checkout, "merge-base", "--is-ancestor", ancestor, of);
+  if (result.ok) return true;
+  if (result.code === 1) return false;
+  throw new SelfUpdateError(
+    `Comparing ${ancestor} with ${of}: ${result.out || `git exited with ${result.code}`}`,
+  );
 }
 
 async function must(checkout: string, what: string, ...args: string[]): Promise<string> {
@@ -97,13 +110,13 @@ export async function updateCheckout(
 
   await must(checkout, `Fetching ${tag}`, "fetch", "--quiet", "origin", `+refs/tags/${tag}:refs/tags/${tag}`);
   // The checkout may already hold the release (the owner pulled main since); then only a restart is due.
-  const holds = await git(checkout, "merge-base", "--is-ancestor", tag, "HEAD");
-  if (!holds.ok) {
-    const behind = await git(checkout, "merge-base", "--is-ancestor", "HEAD", tag);
-    if (!behind.ok)
+  if (!(await isAncestor(checkout, tag, "HEAD"))) {
+    if (!(await isAncestor(checkout, "HEAD", tag))) {
+      const head = await must(checkout, "Reading HEAD", "log", "-1", "--format=%h %s");
       throw new SelfUpdateError(
-        `The service's main has commits that ${tag} does not; it cannot move forward.`,
+        `The service's main (${head}) has commits that ${tag} does not; it cannot move forward.`,
       );
+    }
     await must(checkout, `Moving to ${tag}`, "merge", "--ff-only", "--quiet", tag);
   }
   await (options.install ?? bunInstall)(checkout);
