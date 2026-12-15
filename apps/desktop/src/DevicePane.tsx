@@ -15,7 +15,14 @@
  * - the work done on it, from its home folder: the journal as cards, notes, reports, goals and events;
  * - its home folder: the memory, the notebook, today's journal, protocols and files.
  */
-import type { DeviceEventRecord, DeviceSummary, HomeFile, HomeFileContent, TodoItem } from "@vidar/protocol";
+import {
+  type DeviceEventRecord,
+  type DeviceSummary,
+  type HomeFile,
+  type HomeFileContent,
+  type TodoItem,
+  toolInputLine,
+} from "@vidar/protocol";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChatPane } from "./Conversations.tsx";
 import {
@@ -43,7 +50,7 @@ import { MarkdownText } from "./markdown.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
 import { servedRemotely } from "./pwa.ts";
-import { Plan, toolInputLine } from "./RunView.tsx";
+import { Plan } from "./RunView.tsx";
 import { useStore, useStream } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 

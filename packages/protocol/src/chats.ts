@@ -4,6 +4,7 @@
  * run of the `vidar` engine; unlike a run it never ends and can be continued, with any model, at any time.
  */
 import { z } from "zod";
+import { BotTurn } from "./bots.ts";
 import { HelperView } from "./conveniences.ts";
 import { ChatImported } from "./imports.ts";
 import { ContextBreakdown, PendingApproval, PendingQuestion, QueuedMessage, RunEvent } from "./runs.ts";
@@ -37,6 +38,35 @@ export const ChatControls = z.object({
   profile: z.string().min(1).max(80).optional(),
 });
 export type ChatControls = z.infer<typeof ChatControls>;
+
+/** How many of a turn's last tool calls `LiveTurn.steps` keeps. */
+export const TURN_STEPS = 3;
+/** The longest `LastAnswer.text`. */
+export const LAST_ANSWER_CHARS = 140;
+
+/** One tool call of the agent in its turn: its input in one line, and how it ended once it did. */
+export const TurnStep = z.object({
+  name: z.string(),
+  /** The call's input in one readable line (`toolInputLine`). */
+  input: z.string(),
+  at: z.iso.datetime(),
+  /** Omitted while the call runs. */
+  ok: z.boolean().optional(),
+  /** How long it took; omitted while it runs. */
+  ms: z.number().int().nonnegative().optional(),
+});
+export type TurnStep = z.infer<typeof TurnStep>;
+
+/**
+ * The turn a chat's or run's agent works on now, as Home shows it on its card: what it does, how far its
+ * plan is, and its last tool calls (`TURN_STEPS`, the oldest first). Gone once the turn ends.
+ */
+export const LiveTurn = BotTurn.omit({ trigger: true }).extend({ steps: z.array(TurnStep) });
+export type LiveTurn = z.infer<typeof LiveTurn>;
+
+/** The agent's last answer, its start in one line (`LAST_ANSWER_CHARS`), for a finished card on Home. */
+export const LastAnswer = z.object({ text: z.string(), at: z.iso.datetime() });
+export type LastAnswer = z.infer<typeof LastAnswer>;
 
 export const ChatSummary = z.object({
   id: z.string(),
@@ -92,6 +122,10 @@ export const ChatSummary = z.object({
   queued: z.array(QueuedMessage),
   /** Brought in from another app (ADR 0025); it goes on in Vidar like any chat. */
   imported: ChatImported.optional(),
+  /** The turn in progress; omitted at rest. */
+  turn: LiveTurn.optional(),
+  /** Omitted until the agent answered with text. */
+  lastAnswer: LastAnswer.optional(),
 });
 export type ChatSummary = z.infer<typeof ChatSummary>;
 
