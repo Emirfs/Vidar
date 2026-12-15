@@ -114,9 +114,13 @@ export async function updateCheckout(
  * Starts a new service from the same entry with the same settings, which waits for this process to end
  * before it opens the port (`waitForPredecessor`), and writes to `service.log` in the data folder as the
  * sign-in launcher does. The caller then stops this service and exits.
+ *
+ * The sign-in launcher starts the service under `cmd … >> service.log`, and cmd opens that file without
+ * letting anyone else write to it; the running service holds that handle, so opening the log again fails
+ * (EBUSY on Windows). The successor then takes this service's own output, which is that same log.
  */
 export function spawnSuccessor(entry: string, dataDir: string): void {
-  const log = openSync(join(dataDir, "service.log"), "a");
+  const log = openLog(join(dataDir, "service.log")) ?? "inherit";
   const child = spawn(process.execPath, [entry], {
     detached: true,
     windowsHide: true,
@@ -124,6 +128,15 @@ export function spawnSuccessor(entry: string, dataDir: string): void {
     env: { ...process.env, VIDAR_RESTART_AFTER: String(process.pid) },
   });
   child.unref();
+}
+
+/** The log opened for appending, or nothing when another process holds it shut. */
+function openLog(path: string): number | undefined {
+  try {
+    return openSync(path, "a");
+  } catch {
+    return undefined;
+  }
 }
 
 /** A successor started by `spawnSuccessor` waits up to a minute for the service it replaces to end. */

@@ -133,3 +133,41 @@ await Bun.write(${JSON.stringify(join(root, "new-started"))}, String(Date.now())
   expect(Number(read("new-started"))).toBeGreaterThanOrEqual(Number(read("old-ended")) - 100);
   expect(read("service.log")).toContain(`successor up after ${old.pid}`);
 }, 30_000);
+
+// The sign-in launcher's own way: `cmd … >> service.log`, whose handle the service inherits and which
+// nobody else may open for writing. The successor used to fail opening the log and never start. What a
+// process under a console-less cmd prints does not reliably reach the file here, so only the start is
+// checked.
+test.if(process.platform === "win32")(
+  "the successor starts when the old service's log is held by cmd's redirect",
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "vidar-successor-"));
+    folders.push(root);
+    const selfUpdate = join(import.meta.dir, "self-update.ts").replaceAll("\\", "/");
+    writeFileSync(
+      join(root, "old.ts"),
+      `import { spawnSuccessor } from "${selfUpdate}";
+spawnSuccessor(${JSON.stringify(join(root, "new.ts"))}, ${JSON.stringify(root)});
+await Bun.sleep(600);`,
+    );
+    writeFileSync(
+      join(root, "new.ts"),
+      `import { waitForPredecessor } from "${selfUpdate}";
+await waitForPredecessor(Number(process.env.VIDAR_RESTART_AFTER));
+await Bun.write(${JSON.stringify(join(root, "new-started"))}, String(Date.now()));`,
+    );
+    // A batch file holds the line, so no argument quoting stands between it and cmd.
+    const start = join(root, "start.cmd");
+    writeFileSync(
+      start,
+      `@"${process.execPath}" "${join(root, "old.ts")}" >> "${join(root, "service.log")}" 2>&1\r\n`,
+    );
+    const old = spawn("cmd", ["/d", "/c", start], { detached: true, windowsHide: true, stdio: "ignore" });
+    await new Promise((done) => old.once("exit", done));
+    const read = (name: string) =>
+      existsSync(join(root, name)) ? readFileSync(join(root, name), "utf8") : "";
+    for (let i = 0; i < 200 && !read("new-started"); i++) await Bun.sleep(100);
+    expect(read("new-started")).not.toBe("");
+  },
+  30_000,
+);
