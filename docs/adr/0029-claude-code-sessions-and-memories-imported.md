@@ -1,5 +1,8 @@
 # Claude Code's sessions and memories imported
 
+> Amended by ADR 0047: sessions are kept for search and distilled into memory cards, not listed with the
+> conversations; throwaway folders and Vidar's own runs are left out; a memory file belongs to its project.
+
 ADR 0025 brought claude.ai conversations in and left Claude Code's own transcripts for later. People who
 worked in Claude Code before cockpit want those too, with what its agent learned about them: everything in
 one place, found by search and `/recall`, and able to go on here.

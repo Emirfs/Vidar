@@ -48,7 +48,7 @@ test("a quiet chat becomes cards once: distilled, sourced, secrets dropped, an o
     { kind: "nonsense", title: "x", text: "y" },
   ]);
   const { memories, requests, distiller } = setup(answer);
-  expect(await distiller.distill("chat:c1")).toBe(2);
+  expect((await distiller.distill("chat:c1")).cards).toBe(2);
   const cards = memories.views(OWNER_USER_ID);
   // Written in the same millisecond, so in either order.
   expect(cards.map((card) => [card.kind, card.source, card.distilled]).sort()).toEqual([
@@ -57,7 +57,7 @@ test("a quiet chat becomes cards once: distilled, sourced, secrets dropped, an o
   ]);
   expect(requests[0]?.model).toBe("fake/echo-1");
   // Nothing new since: no second call.
-  expect(await distiller.distill("chat:c1")).toBe(0);
+  expect((await distiller.distill("chat:c1")).cards).toBe(0);
   expect(requests).toHaveLength(1);
 });
 
@@ -99,8 +99,8 @@ test("a cut-off answer is not paid for again: the distiller moves past that part
       afterSeq >= 2 ? [] : [{ seq: 2, text: `### User\n${"Plan the board. ".repeat(200)}` }],
   };
   const distiller = new Distiller(db, llm, memories, () => source, 5);
-  expect(await distiller.distill("chat:c1")).toBe(0);
-  expect(await distiller.distill("chat:c1")).toBe(0);
+  expect((await distiller.distill("chat:c1")).cards).toBe(0);
+  expect((await distiller.distill("chat:c1")).cards).toBe(0);
   expect(requests).toHaveLength(1);
   // Room for the answer and the model's thinking, at low effort.
   expect(requests[0]?.context.outputTokenLimit).toBe(8_000);

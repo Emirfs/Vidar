@@ -174,7 +174,7 @@ import { Layout } from "./layout.ts";
 import { Budget, BudgetView, LedgerReport } from "./ledger.ts";
 import { MachinesView, WorkerLinkView } from "./machines.ts";
 import { MAIL_REQUESTS, MailView } from "./mail.ts";
-import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryRoute } from "./memory.ts";
+import { MemoryDraft, MemoryEntry, MemoryExcerpt, MemoryOrigin, MemoryRoute } from "./memory.ts";
 import { Note, NoteHit, NoteSave, NoteSummary } from "./notes.ts";
 import { PoolPage } from "./pool.ts";
 import { Preferences } from "./preferences.ts";
@@ -271,7 +271,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 102;
+export const PROTOCOL_VERSION = 103;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1076,7 +1076,12 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("ui_flow_save", PREVIEW_REQUESTS.ui_flow_save),
   request("ui_flow_delete", PREVIEW_REQUESTS.ui_flow_delete),
   request("ui_flow_run", PREVIEW_REQUESTS.ui_flow_run),
-  request("memory_list", { query: z.string().max(200), projectId: z.string().optional() }),
+  request("memory_list", {
+    query: z.string().max(200),
+    projectId: z.string().optional(),
+    /** Only the cards from there (ADR 0047). */
+    origin: MemoryOrigin.optional(),
+  }),
   request("memory_save", { draft: MemoryDraft }),
   request("memory_forget", { memoryId: MemoryDraft.shape.id, revision: z.number().int().positive() }),
   request("memory_route_set", { route: MemoryRoute.nullable() }),

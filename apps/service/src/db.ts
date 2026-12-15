@@ -58,6 +58,7 @@ import {
 import { AGENT_MESSAGES_MIGRATION, type AgentMessageStore, agentMessageStore } from "./agent-talk.ts";
 import {
   CLAUDE_CODE_IMPORTS_MIGRATION,
+  SESSION as CLAUDE_CODE_SESSION,
   IMPORTS_MIGRATION,
   type ImportStore,
   importStore,
@@ -1032,6 +1033,8 @@ export interface ServiceDatabase {
    */
   listRuns(limit: number, visibleTo?: string): RunRow[];
   getRun(id: string): RunRow | undefined;
+  /** The engine sessions runs went on in (a Claude Code run's is its Claude Code session id). */
+  runSessions(): Set<string>;
   /** Distinct folders of runs on this computer, newest run first; with `userId`, of that user's runs only. */
   recentFolders(limit: number, userId?: string): string[];
   appendEvent(runId: string, stored: StoredRunEvent): void;
@@ -1049,7 +1052,10 @@ export interface ServiceDatabase {
   /** Writes title, model, account, folder, update time, totals and forwarding. */
   updateChat(chat: ChatRow): void;
   getChat(id: string): ChatRow | undefined;
-  /** Newest message first; with `userId`, only that user's chats. */
+  /**
+   * Newest message first; with `userId`, only that user's chats. Claude Code sessions kept as chats are left
+   * out (ADR 0047): their text is for search, recall and memory, not the conversation list.
+   */
   listChats(limit: number, userId?: string): ChatRow[];
   /** Deletes the chat and its messages. */
   deleteChat(id: string): void;
@@ -1396,6 +1402,7 @@ export function openDatabase(path: string): ServiceDatabase {
      ORDER BY created_at DESC LIMIT ?2`,
   );
   const getRun = db.query<RunRecord, [string]>("SELECT * FROM runs WHERE id = ?");
+  const runSessions = db.query<{ session: string }, []>("SELECT session FROM runs WHERE session IS NOT NULL");
   const recentFolders = db.query<{ cwd: string }, [number]>(
     "SELECT cwd FROM runs WHERE machine_id IS NULL GROUP BY cwd ORDER BY max(created_at) DESC LIMIT ?",
   );
@@ -1485,9 +1492,12 @@ export function openDatabase(path: string): ServiceDatabase {
      WHERE id = $id`,
   );
   const getChat = db.query<ChatRecord, [string]>("SELECT * FROM chats WHERE id = ?");
-  const listChats = db.query<ChatRecord, [number]>("SELECT * FROM chats ORDER BY updated_at DESC LIMIT ?");
+  const listed = `id NOT IN (SELECT target_id FROM imports WHERE source = '${CLAUDE_CODE_SESSION}')`;
+  const listChats = db.query<ChatRecord, [number]>(
+    `SELECT * FROM chats WHERE ${listed} ORDER BY updated_at DESC LIMIT ?`,
+  );
   const listChatsOf = db.query<ChatRecord, [string, number]>(
-    "SELECT * FROM chats WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT ?",
+    `SELECT * FROM chats WHERE owner_user_id = ? AND ${listed} ORDER BY updated_at DESC LIMIT ?`,
   );
   const deleteChat = db.query("DELETE FROM chats WHERE id = $id");
   const deleteArchives = db.query("DELETE FROM context_archive WHERE session_id = $id");
@@ -2396,6 +2406,7 @@ export function openDatabase(path: string): ServiceDatabase {
     },
     listRuns: (limit, visibleTo) =>
       (visibleTo === undefined ? listRuns.all(limit) : listVisibleRuns.all(visibleTo, limit)).map(toRunRow),
+    runSessions: () => new Set(runSessions.all().map((row) => row.session)),
     getRun: (id) => {
       const record = getRun.get(id);
       return record ? toRunRow(record) : undefined;

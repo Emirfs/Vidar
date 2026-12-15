@@ -51,12 +51,11 @@ export const IMPORTS: Readonly<Record<string, string>> = {
     "{date} tarihinde Claude'dan içe aktarıldı. Önceki yanıtlar Claude'a ait; bundan sonra yazdıklarınız {model} modeline gider. Claude'a yüklediğiniz dosyalar dışa aktarmada yer almıyor.",
   "Drop your Claude export to import it": "İçe aktarmak için Claude dışa aktarmanızı bırakın",
 
-  "Imported from Claude Code": "Claude Code'dan içe aktarıldı",
   "Imported from Claude Code on {date}. The earlier answers and tool calls are Claude Code's; what you send now goes to {model}, in the same folder.":
     "{date} tarihinde Claude Code'dan içe aktarıldı. Önceki yanıtlar ve araç çağrıları Claude Code'a ait; bundan sonra yazdıklarınız aynı klasörde {model} modeline gider.",
   "Claude Code on this computer": "Bu bilgisayardaki Claude Code",
-  "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the Vidar service reads the folder itself. Each session becomes a chat in the folder it worked in; reading again later only brings what changed.":
-    "Claude Code'un .claude klasörünüzde tuttuğu oturumları ve ajanının yazdığı hafızaları getirin. Dışa aktarma gerekmez: Vidar servisi klasörü kendisi okur. Her oturum, çalıştığı klasörde bir sohbet olur; daha sonra yeniden okumak yalnızca değişenleri getirir.",
+  "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the Vidar service reads the folder itself. Sessions do not join your conversations: their text is kept for search and recall, and followed sessions become memory cards. Scratch, test and worktree folders are left out.":
+    "Claude Code'un .claude klasörünüzde tuttuğu oturumları ve ajanının yazdığı hafızaları getirin. Dışa aktarma gerekmez: Vidar servisi klasörü kendisi okur. Oturumlar sohbetlerinize eklenmez: metinleri arama ve hatırlama için saklanır, takip edilen oturumlar hafıza kartlarına dönüşür. Geçici, test ve worktree klasörleri atlanır.",
   "Look at Claude Code's sessions": "Claude Code oturumlarına bak",
   "Look again": "Yeniden bak",
   "Reading Claude Code's folder…": "Claude Code klasörü okunuyor…",
@@ -69,10 +68,10 @@ export const IMPORTS: Readonly<Record<string, string>> = {
   "Import {count} session": "{count} oturumu içe aktar",
   "Import {count} sessions": "{count} oturumu içe aktar",
   "Import the memories": "Hafızaları içe aktar",
-  "{count} session imported. It is in your conversations, by its date in Claude Code.":
-    "{count} oturum içe aktarıldı. Sohbetleriniz arasında, Claude Code'daki tarihiyle duruyor.",
-  "{count} sessions imported. They are in your conversations, by their dates in Claude Code.":
-    "{count} oturum içe aktarıldı. Sohbetleriniz arasında, Claude Code'daki tarihleriyle duruyor.",
+  "{count} session read. Its text is found by search; it does not show in your conversations.":
+    "{count} oturum okundu. Metni aramada bulunur; sohbetleriniz arasında görünmez.",
+  "{count} sessions read. Their text is found by search; they do not show in your conversations.":
+    "{count} oturum okundu. Metinleri aramada bulunur; sohbetleriniz arasında görünmez.",
   "{count} memory card kept.": "{count} hafıza kartı saklandı.",
   "{count} memory cards kept.": "{count} hafıza kartı saklandı.",
   "{count} session": "{count} oturum",
@@ -86,8 +85,8 @@ export const IMPORTS: Readonly<Record<string, string>> = {
   "{count} new or changed": "{count} yeni ya da değişmiş",
   "{count} empty session left out": "{count} boş oturum atlandı",
   "{count} empty sessions left out": "{count} boş oturum atlandı",
-  "Follow Claude Code live: new sessions, messages and memories come in by themselves":
-    "Claude Code'u canlı takip et: yeni oturumlar, mesajlar ve hafızalar kendiliğinden gelsin",
-  "Followed live. Chats from Claude Code go on here with {model}.":
-    "Canlı takip ediliyor. Claude Code'dan gelen sohbetler burada {model} ile sürer.",
+  "Follow Claude Code: each finished session becomes memory cards by itself":
+    "Claude Code'u takip et: biten her oturum kendiliğinden hafıza kartlarına dönüşsün",
+  "Followed. A session quiet for ten minutes becomes memory cards; the last 30 days are read once. They are distilled with {model} unless memory has its own model.":
+    "Takip ediliyor. On dakika sessiz kalan bir oturum hafıza kartlarına dönüşür; son 30 gün bir kez okunur. Hafızanın kendi modeli yoksa {model} ile damıtılır.",
 };

@@ -255,6 +255,9 @@ export const WORK: Readonly<Record<string, string>> = {
   "Showing the {shown} newest of {count}. Search to find the others.":
     "{count} kartın en yeni {shown} tanesi gösteriliyor. Diğerlerini bulmak için arayın.",
   "Search scope": "Arama kapsamı",
+  "Where from": "Nereden",
+  Everywhere: "Her yerden",
+  "By hand": "El ile",
   "{name} + personal": "{name} + kişisel",
   "Search memory": "Hafızada ara",
   Search: "Ara",

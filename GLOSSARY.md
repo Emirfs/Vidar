@@ -230,11 +230,11 @@ One user's cards that last across all chats and runs (ADR 0028), in `memory_item
 _Avoid_: notes (notes belong to one conversation), knowledge base
 
 **Memory card**:
-One entry of a user's memory: a title, one or two sentences, a kind (fact, decision, preference, lesson, project, task, log), tags and its source. A card can be pinned (shown to every new conversation) or replaced by a newer one (kept, out of recall). Agent cards have `m-…` ids, the memory page's entries UUIDs.
+One entry of a user's memory: a title, one or two sentences, a kind (fact, decision, preference, lesson, project, task, log), tags and its source. A card can be pinned (shown to every new conversation) or replaced by a newer one (kept, out of recall). A card of a project is shown only in that project's conversations' fixed block; a general card has no project. Where it came from (Claude Code, Vidar, by hand) is read from its source. Agent cards have `m-…` ids, the memory page's entries UUIDs.
 _Avoid_: memory entry (the older name for the memory page's cards), note
 
 **Distillation**:
-The one model call that turns a conversation which has been quiet for ten minutes into at most eight memory cards, reading what was said since the last distillation, oldest part first. Cards that look like secrets are refused.
+The one model call that turns a conversation which has been quiet for ten minutes into at most eight memory cards, reading what was said since the last distillation, oldest part first. Conversations are Vidar's chats and runs and Claude Code's sessions (ADR 0047), whose last 30 days are also distilled once, within a budget. Cards that look like secrets are refused.
 _Avoid_: summary (a summary replaces part of a conversation; distillation keeps facts for later ones)
 
 **Notebook**:
@@ -945,7 +945,7 @@ The fold under Home's day line ("Bugünün akışı", `DayFlow.tsx`): other days
 _Avoid_: Today page, daily log
 
 **Imported chat**:
-A chat brought in from Claude's data export (ADR 0025) or from a Claude Code session on this computer (ADR 0029), with its messages at their original dates; it is the importer's own and goes on in Vidar like any chat.
+A chat brought in from Claude's data export (ADR 0025) or from a Claude Code session on this computer (ADR 0029), with its messages at their original dates; it is the importer's own and goes on in Vidar like any chat. A Claude Code session's chat is not listed with the conversations (ADR 0047): search finds it and the distillation turns it into memory cards.
 _Avoid_: archive, synced chat, Claude chat (a chat with a Claude model made in Vidar)
 
 **Claude export**:

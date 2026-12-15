@@ -1,8 +1,9 @@
 /**
  * Claude Code followed live (ADR 0029 §4): with the owner's switch on, the service brings new Claude Code
  * work in by itself. It reads all of `~/.claude` when it starts and every `SCAN_MS`, and watches the
- * `projects` folder so a session that goes on in Claude Code shows its new messages in its Vidar chat a
- * moment after Claude Code writes them. Off by default; the setting lives in `ui_state`.
+ * `projects` folder so a session that goes on in Claude Code is kept up to date a moment after Claude Code
+ * writes to it. With its memories on, each read and each session that changed is handed to the memory
+ * distillation (`onScanned`, `onSession`; ADR 0047). Off by default; the setting lives in `ui_state`.
  */
 import { type FSWatcher, readFileSync, watch } from "node:fs";
 import { basename, join } from "node:path";
@@ -23,6 +24,10 @@ export class ClaudeCodeSync {
   #first: ReturnType<typeof setTimeout> | undefined;
   #scan: ReturnType<typeof setInterval> | undefined;
   readonly #pending = new Map<string, ReturnType<typeof setTimeout>>();
+  /** A whole read finished, with memories on. */
+  onScanned?: () => void;
+  /** A session gained messages while followed, with memories on. */
+  onSession?: (sessionId: string) => void;
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -102,7 +107,9 @@ export class ClaudeCodeSync {
       );
     } catch {
       // A folder that cannot be read now is tried again at the next scan.
+      return;
     }
+    if (settings.memories) this.onScanned?.();
   }
 
   /**
@@ -116,8 +123,17 @@ export class ClaudeCodeSync {
     if (parts.length === 2 && parts[1]?.endsWith(".jsonl")) {
       try {
         const id = basename(parts[1], ".jsonl");
-        const session = readSession(id, readFileSync(join(this.root, "projects", relative), "utf8"));
-        if (session) this.imports.followSession(OWNER_USER_ID, session, settings.model);
+        const session = readSession(
+          id,
+          readFileSync(join(this.root, "projects", relative), "utf8"),
+          parts[0],
+        );
+        if (
+          session &&
+          this.imports.followSession(OWNER_USER_ID, session, settings.model) &&
+          settings.memories
+        )
+          this.onSession?.(id);
       } catch {
         // Gone or locked for a moment: the next write or scan reads it.
       }

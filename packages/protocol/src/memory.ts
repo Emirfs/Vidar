@@ -35,6 +35,20 @@ export const MemoryEntry = MemoryDraft.extend({
 export type MemoryDraft = z.infer<typeof MemoryDraft>;
 export type MemoryEntry = z.infer<typeof MemoryEntry>;
 
+/**
+ * Where a card came from, as the memory page filters it (ADR 0047): distilled from or imported out of Claude
+ * Code (`claude-code`, `claude-code:<session>`), written by Vidar's agent or its distillation of a chat or
+ * run (`agent`, `chat:<id>`, `run:<id>`), or by hand on the memory page (any other source the person typed).
+ */
+export const MemoryOrigin = z.enum(["claude-code", "vidar", "manual"]);
+export type MemoryOrigin = z.infer<typeof MemoryOrigin>;
+
+export function memoryOrigin(source: string | undefined): MemoryOrigin {
+  if (source === "claude-code" || source?.startsWith("claude-code:")) return "claude-code";
+  if (source === "agent" || source?.startsWith("chat:") || source?.startsWith("run:")) return "vidar";
+  return "manual";
+}
+
 /** Null means index-only: selecting or searching memories sends no model request. */
 export const MemoryRoute = z.object({
   accountId: z.string().min(1).max(200),

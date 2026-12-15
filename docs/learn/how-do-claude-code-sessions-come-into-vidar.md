@@ -17,23 +17,28 @@ answer join into one message, and tool calls, their results and thinking become 
 shows them.
 
 **Reading memories.** Each `memory/*.md` file other than `MEMORY.md` is one memory: `readMemory` takes its
-front matter (`description`, `type`) and its text. `feedback` memories become preference cards, so they stay
-in view in every conversation; `project` ones project cards; the rest facts. Each is tagged `claude-code` and
-with its project's folder name.
+front matter (`description`, `type`) and its text. `feedback` memories become preference cards of the
+registered project their folder worked in (a lesson when there is none), so they stay in view in that
+project's conversations only (ADR 0047); `project` ones project cards; the rest facts. Each is tagged
+`claude-code` and with its project's folder name.
+
+**Leaving things out.** Sessions and memories in throwaway folders (the temp folder, scratch, smoke and spike
+folders, Vidar's talk test, worktrees) are not read in, and neither is a session that a Vidar run already
+shows (`isScratch`, `db.runSessions()`).
 
 **First a count, then the import.** A dry run says how many sessions, messages, tool calls and memory files
 there are, and how many are new or changed. Importing writes each session as a chat of the owner
 (`ChatImports.claudeCode` in `chat-imports.ts`): at Claude Code's dates, never forwarded to Telegram or
-WhatsApp, working in the session's folder. The `imports` table remembers each session and each memory file,
-so the next read only writes what changed; a changed memory file's new card replaces the old one.
+WhatsApp, working in the session's folder, and left out of the conversation list (`listChats`). The
+`imports` table remembers each session and each memory file, so the next read only writes what changed; a
+changed memory file's new card replaces the old one.
 
-**Following them live.** With "Follow Claude Code live" on, the service does all this by itself
-(`ClaudeCodeSync` in `claude-code-sync.ts`). It watches the `projects` folder; when Claude Code writes to a
-session file and then pauses for under a second, the file is read again. Claude Code only adds lines, so
-the session only gains messages at its end: `ChatImports.followSession` appends just those to the chat and
-sends each one to open windows, the way a Vidar answer arrives. A full read every ten minutes catches
-anything the watcher missed.
+**Following them.** With "Follow Claude Code" on, the service does all this by itself (`ClaudeCodeSync` in
+`claude-code-sync.ts`). It watches the `projects` folder; when Claude Code writes to a session file and then
+pauses for under a second, the file is read again. Claude Code only adds lines, so the session only gains
+messages at its end: `ChatImports.followSession` appends just those to the chat and sends each one to a
+window that has it open. A full read every ten minutes catches anything the watcher missed.
 
-**Using them.** They are imported chats like those from claude.ai: a "Claude Code" tag, a line on top,
-search and `/recall`. Writing in one goes on with the chosen model in the same folder; its cards reach the
-agent through memory recall.
+**Using them.** A session is not a conversation in the list: searching imported conversations finds its
+text and opens it, and the agent's recall quotes it. What lasts from it becomes memory cards once it has
+gone quiet, as "How does work done in Claude Code become Vidar's memory?" explains.

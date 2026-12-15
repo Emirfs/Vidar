@@ -168,7 +168,7 @@ function RowLine({
 }: {
   session: Session;
   title: string;
-  /** When it last moved ("Live" for a Claude Code session being written). */
+  /** When it last moved. */
   when: string;
   unseen: boolean;
 }) {
@@ -475,29 +475,21 @@ function RunListItem({
   );
 }
 
-/** Which conversations the list shows: those started here, or those imported from one source. */
-type ListTab = "here" | NonNullable<ChatSummary["imported"]>["source"];
-const LIST_TABS: readonly ListTab[] = ["here", "claude-code", "claude"];
+/**
+ * Which conversations the list shows: those started here, or those imported from claude.ai. Claude Code's
+ * sessions are not listed (ADR 0047): they become memory cards, and their text is found by search.
+ */
+type ListTab = "here" | "claude";
+const LIST_TABS: readonly ListTab[] = ["here", "claude"];
 const LIST_TAB_KEY = "vidar.recents.tab";
-/** A Claude Code session written to this recently counts as going on now. */
-const LIVE_MS = 2 * 60_000;
 
 function tabOf(session: Session): ListTab {
-  return session.kind === "chat" && session.item.imported ? session.item.imported.source : "here";
+  return session.kind === "chat" && session.item.imported?.source === "claude" ? "claude" : "here";
 }
 
 /** A tab's name: Vidar's own, or the product a chat was imported from. Product names stay as they are. */
 function tabLabel(tab: ListTab): string {
-  return tab === "here" ? "Vidar" : tab === "claude-code" ? "Claude Code" : "Claude";
-}
-
-/** Whether a Claude Code session is being written right now (followed live, ADR 0029 §4). */
-function isLive(session: Session, now: number): boolean {
-  return (
-    session.kind === "chat" &&
-    session.item.imported?.source === "claude-code" &&
-    now - Date.parse(session.item.updatedAt) < LIVE_MS
-  );
+  return tab === "here" ? "Vidar" : "Claude";
 }
 
 /** When a row last moved: the time today, Yesterday, the weekday within the week, else the date. */
@@ -759,7 +751,6 @@ export function ConversationList({
   const tab = tabs.includes(chosenTab) ? chosenTab : "here";
   const counts = new Map(tabs.map((each) => [each, found.filter((s) => tabOf(s) === each).length]));
   const waitingCount = sessions.filter((s) => s.kind === "run" && needsYou(s.item)).length;
-  const liveTabs = new Set(sessions.filter((s) => isLive(s, now.getTime())).map(tabOf));
 
   // Pinned chats come first. By project, runs waiting on an approval or an answer follow with their count
   // (what used to be the badge on Runs), then the rest by the folder it works in (ADR 0043), the folder that
@@ -854,7 +845,7 @@ export function ConversationList({
   const isFolded = (key: string) => !needle && folded.has(key);
 
   const row = (session: Session, topics: readonly string[]) => {
-    const when = isLive(session, now.getTime()) ? t("Live") : rowTime(session.item.updatedAt, now);
+    const when = rowTime(session.item.updatedAt, now);
     return session.kind === "chat" ? (
       <ChatListItem
         key={session.item.id}
@@ -926,16 +917,9 @@ export function ConversationList({
               role="tab"
               className="list-tab"
               aria-selected={each === tab}
-              title={
-                each === "claude-code"
-                  ? t("Imported from Claude Code")
-                  : each === "claude"
-                    ? t("Imported from Claude")
-                    : undefined
-              }
+              title={each === "claude" ? t("Imported from Claude") : undefined}
               onClick={() => chooseTab(each)}
             >
-              {liveTabs.has(each) && <span className="live-dot" title={t("Live")} />}
               <span className="list-tab-name">{tabLabel(each)}</span>
               {each === "here" && waitingCount > 0 ? (
                 <span
