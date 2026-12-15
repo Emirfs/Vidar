@@ -1443,6 +1443,9 @@ test("notes are the caller's own, saved by revision, pinned and deleted", async 
     text: "second",
   });
   expect(saved.note).toMatchObject({ revision: 2, title: "Plan" });
+  expect((await client.request({ type: "note_search", query: "SECOND" })).noteHits).toEqual([
+    { noteId: note.id, snippet: "second", mark: [0, 6] },
+  ]);
   // A save from an older revision is refused with the newer note, never written over it.
   const stale = await client.request({
     type: "note_save",

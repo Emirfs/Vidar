@@ -24,6 +24,17 @@ export type Note = z.infer<typeof Note>;
 export const NoteSummary = Note.omit({ text: true }).extend({ excerpt: z.string() });
 export type NoteSummary = z.infer<typeof NoteSummary>;
 
+/**
+ * A note that matches a search: the words around the first match in its text, `mark` the matching word's
+ * place in `snippet` (start, end). Matched only by its title, `snippet` is the start of the text, unmarked.
+ */
+export const NoteHit = z.object({
+  noteId: z.string(),
+  snippet: z.string(),
+  mark: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]).optional(),
+});
+export type NoteHit = z.infer<typeof NoteHit>;
+
 /** A save: `noteId` omitted creates a note (revision 0); otherwise `revision` is the one the edit started from. */
 export const NoteSave = z.object({
   noteId: z.string().optional(),

@@ -206,7 +206,7 @@ The one model call that turns a conversation which has been quiet for ten minute
 _Avoid_: summary (a summary replaces part of a conversation; distillation keeps facts for later ones)
 
 **Notebook**:
-One user's private Markdown notes in the app, each with a title, pinnable, saved by itself a moment after typing stops; a save from a stale revision is refused, never written over the newer one.
+One user's private Markdown notes in the app, each with a title, pinnable, searchable over titles and whole texts, saved by itself a moment after typing stops; a save from a stale revision is refused, never written over the newer one. Text not yet saved waits as a draft in the browser's local storage.
 _Avoid_: context notes (the agent's notebook inside one conversation)
 
 **Advisor**:

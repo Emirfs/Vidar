@@ -163,6 +163,43 @@ test("an old notebook becomes the user's first note", () => {
   const [first] = db.listNotes("owner");
   expect(first).toMatchObject({ title: "Notebook", revision: 1 });
   expect(db.getNote("owner", first?.id ?? "")?.text).toBe("kept text");
+  // Migration 56 indexed the notes already there.
+  expect(db.searchNotes("owner", "kept").map((hit) => hit.noteId)).toEqual([first?.id ?? ""]);
+  db.close();
+});
+
+test("note search reads the whole text, folds Turkish letters and shows where it matched", () => {
+  const db = openDatabase(tempDbPath());
+  db.addUser({ id: "member", name: "Member", role: "member", createdAt: new Date().toISOString() });
+  const filler = "Lorem ipsum dolor sit amet. ".repeat(20);
+  const long = db.createNote(
+    "owner",
+    "Long",
+    `${filler}Then the IŞIK sensor on the\nKuşadası board.\n\n${filler}`,
+  );
+  const trip = db.createNote("owner", "Iğdır trip", "Packing list");
+  const ligature = db.createNote("owner", "Release", "The ﬁnal ﬁx goes out in Şubat.");
+  db.createNote("member", "Theirs", "ışık too");
+  const marked = (query: string) =>
+    db.searchNotes("owner", query).map((hit) => [hit.noteId, hit.mark && hit.snippet.slice(...hit.mark)]);
+
+  // Far past the list's 160-character excerpt, any case, ı/I and ş/s folded, matched by a word's start.
+  expect(marked("ışık")).toEqual([[long.id, "IŞIK"]]);
+  expect(marked("isik")).toEqual([[long.id, "IŞIK"]]);
+  expect(marked("KUSADA")).toEqual([[long.id, "Kuşadası"]]);
+  expect(marked("subat")).toEqual([[ligature.id, "Şubat"]]);
+  const [hit] = db.searchNotes("owner", "sensor");
+  expect(hit?.snippet).toMatch(/^….*Then the IŞIK sensor on the Kuşadası board\. Lorem.*…$/);
+  // A title-only match shows the text's start, unmarked; every word must match; nobody else's notes.
+  expect(db.searchNotes("owner", "igdir")).toEqual([{ noteId: trip.id, snippet: "Packing list" }]);
+  expect(marked("igdir sensor")).toEqual([]);
+  expect(db.searchNotes("member", "isik").map((h) => h.noteId)).not.toContain(long.id);
+  // Saves and deletes keep the index current.
+  expect(db.updateNote("owner", trip.id, 1, "Iğdır trip", "Packing list and şemsiye")).toBe(true);
+  expect(marked("şemsiye")).toEqual([[trip.id, "şemsiye"]]);
+  expect(marked("packing")).toEqual([[trip.id, "Packing"]]);
+  expect(db.deleteNote("owner", trip.id)).toBe(true);
+  expect(marked("igdir")).toEqual([]);
   db.close();
 });
 
