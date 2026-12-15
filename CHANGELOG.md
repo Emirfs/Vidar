@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.9.0](https://github.com/Emirfs/Vidar/compare/v0.8.0...v0.9.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* notes and memory in one notes app with a live-preview Markdown editor ([#108](https://github.com/Emirfs/Vidar/issues/108))
+* the Usage page shows each plan's week by bot, at the recent pace (protocol 108, schema 62) ([#107](https://github.com/Emirfs/Vidar/issues/107))
+* the Crew page (Ekip) replaces the bots, the agent map and the agents' conversations ([#106](https://github.com/Emirfs/Vidar/issues/106))
+* the Boxes place becomes a board with box faces and a 14-day history strip (protocol 104) ([#105](https://github.com/Emirfs/Vidar/issues/105))
+* the GitHub page is a board of pull requests on a five-stage track ([#103](https://github.com/Emirfs/Vidar/issues/103))
+
+### Features
+
+* notes and memory in one notes app with a live-preview Markdown editor ([#108](https://github.com/Emirfs/Vidar/issues/108)) ([afd43ad](https://github.com/Emirfs/Vidar/commit/afd43ad1bfa6694ed7c1e63ea0e9c08b83fd5a3f))
+* the Boxes place becomes a board with box faces and a 14-day history strip (protocol 104) ([#105](https://github.com/Emirfs/Vidar/issues/105)) ([6cc3e3b](https://github.com/Emirfs/Vidar/commit/6cc3e3b923d4327469b006dd554f65d04c075c58))
+* the Crew page (Ekip) replaces the bots, the agent map and the agents' conversations ([#106](https://github.com/Emirfs/Vidar/issues/106)) ([9013086](https://github.com/Emirfs/Vidar/commit/90130860e137922f9c21fbdebbbb646370904851))
+* the GitHub page is a board of pull requests on a five-stage track ([#103](https://github.com/Emirfs/Vidar/issues/103)) ([d68c830](https://github.com/Emirfs/Vidar/commit/d68c830960235bd618af8f3268e93a525fd09bef))
+* the Usage page shows each plan's week by bot, at the recent pace (protocol 108, schema 62) ([#107](https://github.com/Emirfs/Vidar/issues/107)) ([a0968f1](https://github.com/Emirfs/Vidar/commit/a0968f1a7c3df3b399a66998f290621860d95387))
+
+
+### Fixes
+
+* **desktop:** a lone page that heads itself drops the pane header ([#110](https://github.com/Emirfs/Vidar/issues/110)) ([f9e4111](https://github.com/Emirfs/Vidar/commit/f9e4111daefb98d30bda05aced2e68fd523a64ed))
+* **test:** viewer and look-only sockets ask ledger_query in its new shape ([#109](https://github.com/Emirfs/Vidar/issues/109)) ([c4f1c91](https://github.com/Emirfs/Vidar/commit/c4f1c91f1bf1dd06230afa64ba6032ee30ffe5ff))
+
 ## [0.8.0](https://github.com/Emirfs/Vidar/compare/v0.7.0...v0.8.0) (2026-12-15)
 
 
