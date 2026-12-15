@@ -597,6 +597,17 @@ function Shell() {
       return !open;
     });
   }, []);
+  // A new sidebar choice in the look (full, rail, none) opens or collapses it; Ctrl+B still toggles it, and
+  // in "none" the collapsed sidebar takes no room at all (styles/look.css).
+  const sidebarMode = preferences.look.sidebar;
+  const lastSidebarMode = useRef(sidebarMode);
+  useEffect(() => {
+    if (lastSidebarMode.current === sidebarMode) return;
+    lastSidebarMode.current = sidebarMode;
+    const open = sidebarMode === "full";
+    localStorage.setItem(SIDEBAR_KEY, open ? "open" : "closed");
+    setSidebarOpen(open);
+  }, [sidebarMode]);
 
   /** Shows a tab: here, or in the window of the app that shows it. */
   const showTab = useCallback(
