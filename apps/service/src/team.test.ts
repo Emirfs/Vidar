@@ -274,9 +274,7 @@ test("viewers change nothing, members manage no team, and team changes come only
   ])
     expect(await vic.client.request(request)).toMatchObject(viewerRefusal);
   // Reading is fine; the layout is each user's own.
-  expect(
-    await vic.client.request({ type: "ledger_query", from: "2026-11-01", to: "2026-11-02" }),
-  ).toMatchObject({
+  expect(await vic.client.request({ type: "ledger_query", from: "2026-11-01T00:00:00.000Z" })).toMatchObject({
     ok: true,
   });
 
