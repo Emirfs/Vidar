@@ -6660,63 +6660,31 @@ h1 {
   margin: 8px 0 0;
 }
 
+/* A conversation in its pane: the thread over the composer. */
+.conversation {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
 /*
  * Flow panel (WorkflowPanel.tsx): the agent's plan, its tool calls per step, helpers and what it does now.
- * Beside the thread when the conversation's pane is wide, above it when narrow (the `flow` container).
+ * The right panel's Plan tab.
  */
-
-.flow-host {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  container: flow / inline-size;
-}
-
-.flow-split {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.flow-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
 
 .flow-panel {
   display: grid;
-  flex: 0 1 auto;
+  flex: 1;
   grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
-  max-height: 45%;
-  margin: 8px 8px 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-}
-
-@container flow (min-width: 900px) {
-  .flow-split {
-    flex-direction: row;
-  }
-  .flow-panel {
-    order: 1;
-    flex: 0 0 clamp(280px, 32%, 400px);
-    max-height: none;
-    margin: 8px 8px 20px 0;
-  }
+  min-height: 0;
 }
 
 .flow-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 2px 8px;
   padding: 8px 6px 8px 14px;
@@ -7811,10 +7779,6 @@ h1 {
   background: var(--raised);
 }
 
-.artifact-card[aria-pressed="true"] {
-  border-color: color-mix(in srgb, var(--clay) 55%, var(--border));
-}
-
 .artifact-card-icon {
   display: inline-grid;
   flex: none;
@@ -7841,20 +7805,6 @@ h1 {
 
 .artifact-card-text .muted {
   font-size: var(--fs-small);
-}
-
-.flow-panel.artifact-panel {
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  max-height: 60%;
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-@container flow (min-width: 900px) {
-  .flow-panel.artifact-panel {
-    flex: 0 0 clamp(380px, 52%, 980px);
-    max-height: none;
-  }
 }
 
 .artifact-head {
@@ -7891,13 +7841,6 @@ h1 {
 }
 
 .artifact-heading .muted {
-  font-size: var(--fs-small);
-}
-
-.artifact-version {
-  width: auto;
-  height: 28px;
-  padding: 0 6px;
   font-size: var(--fs-small);
 }
 
@@ -18296,233 +18239,6 @@ body,
   color: var(--meta);
 }
 
-/* The side column (SideColumn.tsx): one tabbed column beside the thread, Flow first, an artifact a tab after
- * it. A step wider for an artifact; under the thread's width it sits above it, as the Flow panel did. */
-.side-column {
-  display: grid;
-  flex: 0 1 auto;
-  grid-template-rows: auto minmax(0, 1fr);
-  min-width: 0;
-  max-height: 50%;
-  margin: 8px 8px 0;
-  border-radius: 12px;
-  background: var(--side);
-  box-shadow: inset 0 0 0 1px var(--edge);
-  /* clip, not hidden: a focused button inside must never scroll the column sideways. */
-  overflow: clip;
-}
-
-@container flow (min-width: 900px) {
-  .side-column {
-    order: 1;
-    flex: 0 0 clamp(280px, 30%, 340px);
-    max-height: none;
-    margin: 0;
-    border-radius: 0 var(--pane-radius) var(--pane-radius) 0;
-    box-shadow: inset 1px 0 0 var(--line);
-    transition: flex-basis var(--panel) var(--ease);
-  }
-
-  .side-column[data-tab="artifact"] {
-    flex-basis: clamp(380px, 46%, 760px);
-  }
-
-  .flow-host[data-focus] .side-column {
-    flex: 1 1 auto;
-  }
-
-  .flow-host[data-focus] .flow-main {
-    flex: 0 0 clamp(320px, 32%, 400px);
-  }
-}
-
-.side-tabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  height: 44px;
-  padding: 0 6px 0 10px;
-  border-bottom: 1px solid var(--line);
-}
-
-.side-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 180px;
-  height: 28px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--fs-body);
-  cursor: pointer;
-  transition:
-    background-color var(--fast) var(--ease),
-    color var(--fast) var(--ease);
-  animation: side-enter 260ms var(--ease) both;
-}
-
-.side-tab:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.side-tab[aria-selected="true"] {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.side-tab-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.side-tab-dot {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--live);
-  animation: side-pop 320ms var(--ease) both;
-}
-
-.side-tabs-end {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-}
-
-.side-action {
-  height: 26px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--hover);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-small);
-  cursor: pointer;
-}
-
-.side-body {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: auto;
-}
-
-/* Inside the column the Flow and artifact panels lose their own sheet: the column is the sheet. */
-.side-body > .flow-panel,
-.side-body > .flow-panel.artifact-panel {
-  flex: 1;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-/* The column has one close button; the panels' own ones would repeat it. */
-.side-body .flow-head > .icon-button,
-.side-body .artifact-head > .icon-button:last-child {
-  display: none;
-}
-
-.side-body .flow-body {
-  min-width: 0;
-  overflow-x: clip;
-}
-
-/* The flow strip: the plan in one line above the composer while another tab of the column is open. */
-.flow-strip {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: calc(100% - 32px);
-  max-width: var(--thread-width);
-  margin: 0 auto 8px;
-  padding: 7px 12px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--well);
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--fs-small);
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  white-space: nowrap;
-  animation: side-enter 260ms var(--ease) both;
-  transition: background-color var(--fast) var(--ease);
-}
-
-.flow-strip:hover {
-  background: var(--hover);
-}
-
-.flow-strip-label {
-  color: var(--meta);
-}
-
-.flow-strip-steps {
-  display: flex;
-  gap: 14px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.flow-strip-step {
-  display: inline-flex;
-  flex: none;
-  gap: 5px;
-  color: var(--meta);
-}
-
-.flow-strip-step[data-status="current"] {
-  color: var(--text);
-  font-weight: 500;
-}
-
-.flow-strip-step[data-status="done"] .flow-strip-mark {
-  color: var(--done);
-}
-
-.flow-strip-step[data-status="current"] .flow-strip-mark {
-  color: var(--live);
-}
-
-.flow-strip-meter {
-  flex: none;
-  width: 48px;
-  height: 3px;
-  margin-left: auto;
-  border-radius: 2px;
-  background: var(--chip);
-  overflow: hidden;
-}
-
-.flow-strip-meter > span {
-  display: block;
-  height: 100%;
-  background: var(--live);
-  transform-origin: left;
-  transition: transform 600ms var(--ease);
-}
-
-.flow-strip-count {
-  flex: none;
-  color: var(--meta);
-}
-
 @keyframes side-enter {
   from {
     opacity: 0;
@@ -18538,18 +18254,6 @@ body,
   60% {
     opacity: 1;
     transform: scale(1.18);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .side-tab,
-  .side-tab-dot,
-  .flow-strip {
-    animation: none;
-  }
-  .side-column,
-  .flow-strip-meter > span {
-    transition: none;
   }
 }
 
@@ -19271,16 +18975,9 @@ body,
 
 /* ==========================================================================================================
  * Motion (ADR 0043, motion.ts): nothing appears or goes at once. A view fades in where it changes (the pane
- * body, by motion.ts); the side column and peek slide in and out; what arrives in a thread rises in; a turn
+ * body, by motion.ts); peek slides in and out; what arrives in a thread rises in; a turn
  * that ends gets a check that pops once; buttons give under a press. Opacity and transform only.
  * ======================================================================================================== */
-@keyframes vidar-in-right {
-  from {
-    opacity: 0;
-    transform: translateX(14px);
-  }
-}
-
 @keyframes vidar-out-right {
   to {
     opacity: 0;
@@ -19299,16 +18996,6 @@ body,
     opacity: 0;
     transform: translateY(6px);
   }
-}
-
-.side-column {
-  animation: vidar-in-right 260ms var(--ease) both;
-}
-
-.side-column[data-leaving],
-.flow-panel[data-leaving] {
-  pointer-events: none;
-  animation: vidar-out-right 180ms var(--ease) forwards;
 }
 
 .peek-layer[data-leaving] {
@@ -19341,20 +19028,11 @@ body,
 }
 
 /* Buttons give a little under a press. */
-:is(
-  .button,
-  .icon-button,
-  .side-tab,
-  .topic-chip,
-  .side-action,
-  .tool-peek,
-  .flow-strip,
-  .left-off-row
-):active:not(:disabled) {
+:is(.button, .icon-button, .topic-chip, .tool-peek, .left-off-row):active:not(:disabled) {
   transform: scale(0.97);
 }
 
-:is(.button, .icon-button, .side-tab, .topic-chip, .side-action, .tool-peek, .flow-strip, .left-off-row) {
+:is(.button, .icon-button, .topic-chip, .tool-peek, .left-off-row) {
   transition-property: background-color, color, box-shadow, opacity, transform;
   transition-duration: var(--fast);
   transition-timing-function: var(--ease);
@@ -19382,25 +19060,13 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .side-column,
-  .side-column[data-leaving],
-  .flow-panel[data-leaving],
   .peek-layer[data-leaving] .peek,
   .peek-layer[data-leaving] .peek-backdrop,
   .chat-thread > *,
   .turn-done {
     animation: none;
   }
-  :is(
-    .button,
-    .icon-button,
-    .side-tab,
-    .topic-chip,
-    .side-action,
-    .tool-peek,
-    .flow-strip,
-    .left-off-row
-  ):active {
+  :is(.button, .icon-button, .topic-chip, .tool-peek, .left-off-row):active {
     transform: none;
   }
 }
@@ -19708,75 +19374,10 @@ body,
   }
 }
 
-/* The side column's Files tab (SideColumn.tsx `FilesTab`): the files the agent changed, a row each; a click
- * peeks at the last change. */
-.files-tab {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 10px;
-  list-style: none;
-}
-
-.files-tab-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  animation: vidar-rise 220ms var(--ease) both;
-}
-
-.files-tab-row:hover {
-  background: var(--hover);
-}
-
-.files-tab-row[data-ok="false"] .files-tab-name {
-  color: var(--error);
-}
-
-.files-tab-name {
-  flex: none;
-  font-size: calc(12.5px * var(--text-scale));
-}
-
-.files-tab-dir {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--meta);
-  font-size: var(--fs-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl;
-  text-align: left;
-}
-
-.files-tab-count {
-  flex: none;
-  margin-left: auto;
-  color: var(--meta);
-  font-size: var(--fs-small);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .files-tab-row {
-    animation: none;
-  }
-}
-
-/* The plan right above the composer while the side column is closed (ADR 0043): one quiet line with the
- * step in progress and its meter; opened, the list grows upward at most a third of the pane and scrolls. */
+/* The plan right above the composer (ADR 0043): one quiet line with the step in progress and its meter;
+ * opened, the list grows upward at most a third of the pane and scrolls. */
 .chat-start .plan,
-.flow-main .plan {
+.conversation .plan {
   width: calc(100% - 32px);
   max-width: var(--thread-width);
   margin: 0 auto 8px;
@@ -19787,13 +19388,13 @@ body,
   animation: vidar-rise 260ms var(--ease) both;
 }
 
-.flow-main .plan[open] > :not(summary) {
+.conversation .plan[open] > :not(summary) {
   max-height: 34vh;
   overflow-y: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flow-main .plan {
+  .conversation .plan {
     animation: none;
   }
 }
@@ -19841,19 +19442,19 @@ body,
 
 /* The plan above the composer stays small (RunView.tsx `Plan compact`): a thin head, one line a step, the
    finished steps folded into one row, a step's proof or check on hover. The whole plan with its notes is
-   the Flow tab of the side column. */
-.flow-main .plan summary {
+   the right panel's Plan tab. */
+.conversation .plan summary {
   gap: 8px;
   padding: 5px 12px;
   font-size: var(--fs-small);
 }
 
-.flow-main .plan .plan-progress {
+.conversation .plan .plan-progress {
   width: 48px;
   height: 3px;
 }
 
-.flow-main .plan[open] > .plan-list[data-compact] {
+.conversation .plan[open] > .plan-list[data-compact] {
   gap: 0;
   max-height: min(150px, 22vh);
   padding: 0 12px 6px;
@@ -19903,16 +19504,14 @@ body,
   color: var(--text);
 }
 
-/* The plan and the flow strip line up with the composer under them. */
-.flow-main .plan,
-.flow-main .flow-strip {
+/* The plan lines up with the composer under it. */
+.conversation .plan {
   width: calc(100% - 48px);
   max-width: calc(var(--thread-width) - 48px);
 }
 
 @media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
-  .flow-main .plan,
-  .flow-main .flow-strip {
+  .conversation .plan {
     width: calc(100% - 16px);
   }
 }

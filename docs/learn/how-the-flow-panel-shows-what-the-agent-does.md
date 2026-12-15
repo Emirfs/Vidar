@@ -42,10 +42,6 @@ The turn's `helper_batch` events are drawn with the same `HelperGraph` as in the
 plain list with their time.
 
 ## 5. Opening it and finding a call
-The pane header's Flow button opens the panel for that one conversation; the open ones are a list in
-`localStorage` (`vidar.flowOpen`), so each device remembers its own. Clicking a call scrolls the thread
-to its card (each card's `<li>` has `data-seq`) and outlines it for a moment.
-
-The panel lays out by the conversation's own width: `.flow-host` is a CSS container, and only when it is at
-least 900 px wide does the panel sit beside the thread; narrower, it sits above the thread with its own
-scroll, so nothing ever scrolls sideways.
+The panel is the right panel's Plan tab: the focused conversation publishes it while its agent keeps a
+plan (`ConversationPanel.tsx`). Clicking a call scrolls the thread to its card (each card's `<li>` has
+`data-seq`) and outlines it for a moment.

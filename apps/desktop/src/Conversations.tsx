@@ -14,6 +14,7 @@ import { clockTime } from "./botWork.ts";
 import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY, rememberedControls } from "./Composer.tsx";
+import { useConversationPanel } from "./ConversationPanel.tsx";
 import { CallClient } from "./call.ts";
 import { chatFace, Face } from "./Face.tsx";
 import { FolderPicker } from "./FolderInput.tsx";
@@ -44,7 +45,6 @@ import {
   type CardHost,
   EventCard,
   type EventIndex,
-  editedFiles,
   FailureHint,
   indexEvents,
   Plan,
@@ -53,7 +53,6 @@ import {
   TurnStatus,
   UserMessage,
 } from "./RunView.tsx";
-import { useSideColumn } from "./SideColumn.tsx";
 import { isUnseen as movedSince, useSeen } from "./seen.ts";
 import { type Ack, type Request, useDraft, useStore } from "./store.tsx";
 import { AgentTurn, LiveThinking } from "./Turns.tsx";
@@ -77,7 +76,7 @@ import {
   useScope,
 } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
-import { type FlowEntry, FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
+import type { FlowEntry } from "./WorkflowPanel.tsx";
 
 /** A group's name in the list: the folder the conversations work in, the home folder as "Home folder". */
 function folderGroup(place: string): string {
@@ -1292,17 +1291,13 @@ function Conversation({
       ),
     [messages],
   );
-  const [flowOpen, setFlowOpen] = useFlowOpen(`chat:${chat.id}`);
-  const files = useMemo(() => editedFiles(index), [index]);
-  const side = useSideColumn({
+  useConversationPanel({
     conversation: `chat:${chat.id}`,
-    artifacts: index.artifacts,
-    files,
+    host,
+    entries: flowEntries,
+    index,
     plan: plan?.kind === "todo" ? plan.items : undefined,
     loaded: messages !== undefined,
-    flowOpen,
-    setFlowOpen,
-    flow: <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />,
   });
   const speaker = useSpeaker();
   const threadRow = (item: ThreadItem<ChatMessage>): ReactNode =>
@@ -1340,7 +1335,7 @@ function Conversation({
           events={events}
           loaded={messages !== undefined}
         >
-          <FlowLayout panel={side.panel} focus={side.focus}>
+          <div className="conversation">
             <ThreadScroll
               id={chat.id}
               follow={messages?.length ?? 0}
@@ -1401,13 +1396,11 @@ function Conversation({
               since={messages?.findLast((message) => message.role === "user")?.at}
               lastStep={messages?.at(-1)?.at}
             />
-            {/* With another tab of the side column open the plan is the flow strip. */}
-            {showPlan && side.strip}
             <Composer
               key={chat.id}
               conversation={`chat:${chat.id}`}
-              // With the side column closed the plan is the composer's top line, folded until opened (ADR 0043).
-              {...(showPlan && !side.open && plan?.kind === "todo" && plan.items.length > 0
+              // The plan is the composer's top line, folded until opened (ADR 0043).
+              {...(showPlan && plan?.kind === "todo" && plan.items.length > 0
                 ? { plan: <Plan items={plan.items} chatId={chat.id} compact /> }
                 : {})}
               cwd={folder.trim() || "~"}
@@ -1471,7 +1464,7 @@ function Conversation({
               }}
             />
             {call && <CallView chat={chat} call={call} onClose={() => setCall(undefined)} />}
-          </FlowLayout>
+          </div>
         </MaybeAgents>
       </ChatDrawing>
     </ChatPreview>

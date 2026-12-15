@@ -92,8 +92,11 @@ The owner approved a unified design (Birleşik): Atölye's sidebar, Kontrol's ca
   Home is its first tab, always there: Home's compact cards with the usage bars at their foot. ⤢ widens Home
   into the board over the panes, with "Back to the chat · Esc"; ✕ or Ctrl+. (`right-panel`, rebindable:
   `KeyCombo` takes a period) closes it. The rail's Home opens and closes it. Other tabs come from
-  `publishPanelTabs`, which a later change fills with a conversation's changes and document; until then
-  the conversation's own side column stays. On a phone the panel is a sheet over the chat.
+  `publishPanelTabs`: the focused conversation's Changes (its files with their diffs, Undo, Commit in a
+  project), Document (its artifacts with a v1 v2 v3 switch) and Plan (the Flow panel, while the agent keeps
+  a plan), each there while it has something to show and closable until that changes. They replace the
+  conversation's own side column (ADR 0043), its Flow strip and focus; the thread's file chips and
+  artifact cards open them. On a phone the panel is a sheet over the chat.
 - **Pane header.** A conversation's face, its title and folder, and a pill with its turn's time while it
   works ("question" while it waits).
 - A fresh workspace and a new window start on a new chat, with Home in the panel beside it. Protocol 100.

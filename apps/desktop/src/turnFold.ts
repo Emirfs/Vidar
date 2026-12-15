@@ -222,3 +222,37 @@ export function editCounts(
   const added = diff.filter((line) => line.sign === "+").length;
   return { added, removed: diff.length - added };
 }
+
+/** What a tool does, by its name, for the step's verb: Claude Code's names and Vidar's own alike. */
+export type ToolKind = "shell" | "search" | "read" | "edit" | "other";
+
+const TOOL_KINDS: Record<string, ToolKind> = {
+  bash: "shell",
+  shell: "shell",
+  powershell: "shell",
+  command: "shell",
+  bashoutput: "shell",
+  grep: "search",
+  glob: "search",
+  find: "search",
+  search: "search",
+  web_search: "search",
+  websearch: "search",
+  toolsearch: "search",
+  lsp: "search",
+  read: "read",
+  read_file: "read",
+  ls: "read",
+  fetch: "read",
+  webfetch: "read",
+  notebookread: "read",
+  edit: "edit",
+  multiedit: "edit",
+  write: "edit",
+  notebookedit: "edit",
+  apply_patch: "edit",
+};
+
+/** An MCP tool (`mcp__server__name`) counts by its own name. */
+export const toolKind = (name: string): ToolKind =>
+  TOOL_KINDS[name.toLowerCase().replace(/^mcp__.*__/, "")] ?? "other";

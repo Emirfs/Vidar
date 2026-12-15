@@ -1,20 +1,29 @@
 /**
  * An agent's turn as the thread shows it (`foldTurn` in `turnFold.ts`): one fold for its thoughts with how long
  * it thought, one fold for its tool calls with a verb, an input and a time per step (edits as a card with a
- * short diff), what it answered, and chips for the files it changed. The same in a chat's thread and a
- * run's. Styled in `styles/thread.css`.
+ * short diff), what it answered, and chips for the files it changed (a click opens the file's diff in the
+ * right panel's Changes tab). The same in a chat's thread and a run's. Styled in `styles/thread.css`.
  */
 import { type RunEvent, toolInputLine } from "@vidar/protocol";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
+import { relativeTo } from "./changes.ts";
 import { chatFace, Face } from "./Face.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ChevronIcon, DocIcon } from "./icons.tsx";
 import { MarkdownText } from "./markdown.tsx";
-import { peek } from "./Peek.tsx";
-import { atRest, type CardHost, type EventIndex, summaryOf, type ToolKind, toolKind } from "./RunView.tsx";
+import { openConversationTab } from "./panelTabs.ts";
+import { atRest, type CardHost, type EventIndex, summaryOf } from "./RunView.tsx";
 import { useStore, useStream } from "./store.tsx";
 import { failureReason } from "./threadNoise.ts";
-import { type DiffLine, editCounts, editDiff, type Turn, type TurnStep } from "./turnFold.ts";
+import {
+  type DiffLine,
+  editCounts,
+  editDiff,
+  type ToolKind,
+  type Turn,
+  type TurnStep,
+  toolKind,
+} from "./turnFold.ts";
 import { StatusMark, useAction, useNow } from "./ui.tsx";
 
 type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;
@@ -75,26 +84,10 @@ const VERB: Record<ToolKind, string | undefined> = {
 /** The most diff lines an edit card shows; the rest is in the file. */
 const DIFF_ROWS = 8;
 
-/** The file a chip or an edit names, under the conversation's folder unless the path is absolute. */
-const filePath = (cwd: string, path: string): string =>
-  /^([a-zA-Z]:[\\/]|[\\/]|~)/.test(path) ? path : `${cwd.replace(/[\\/]+$/, "")}/${path}`;
-
-/** Opens a file the turn changed in peek, as it is now. */
-function usePeekFile(host: CardHost): (path: string) => void {
-  const { request } = useStore();
-  const cwd = summaryOf(host).cwd;
-  return (path) =>
-    void request({ type: "doc_read", path: filePath(cwd, path) }).then((ack) =>
-      peek({
-        title: path,
-        kind: t("File"),
-        body: (
-          <pre className="peek-pre">
-            {ack.ok && ack.doc ? ack.doc.text : (ack.error ?? t("The file could not be read."))}
-          </pre>
-        ),
-      }),
-    );
+/** Opens a file the turn changed in the conversation's Changes tab. */
+function openChange(host: CardHost, path: string): void {
+  const conversation = host.kind === "run" ? `run:${host.run.id}` : `chat:${host.chat.id}`;
+  openConversationTab(conversation, "changes", relativeTo(summaryOf(host).cwd, path));
 }
 
 const baseName = (path: string): string => path.split(/[\\/]/).pop() || path;
@@ -323,7 +316,7 @@ export function AgentTurn<T>({
   renderItem: (item: T) => ReactNode;
 }) {
   const mode = useThinkingMode();
-  const onFile = usePeekFile(host);
+  const onFile = (path: string) => openChange(host, path);
   const open = turn.live || turn.failed;
   const thinks = turn.thoughts.length > 0 && mode !== "hidden";
   const slot = <TurnFace host={host} live={turn.live} />;
@@ -416,7 +409,7 @@ const CHANGE_LABEL: Record<Of<"checkpoint">["files"][number]["change"], string> 
 const FILES_SHOWN = 6;
 
 /**
- * The files one turn changed as chips with their line counts (a click opens the file in peek), how long the
+ * The files one turn changed as chips with their line counts (a click opens its diff), how long the
  * turn took, and the way back: undo puts the files as they were before the turn.
  */
 export function TurnFiles({
@@ -432,7 +425,6 @@ export function TurnFiles({
   ms?: number;
 }) {
   const { request } = useStore();
-  const onFile = usePeekFile(host);
   const [confirming, setConfirming] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const { checkpointId } = checkpoint;
@@ -465,7 +457,7 @@ export function TurnFiles({
             className="turn-chip"
             data-change={file.change}
             title={`${file.path} · ${t(CHANGE_LABEL[file.change])}`}
-            onClick={() => onFile(file.path)}
+            onClick={() => openChange(host, file.path)}
           >
             <DocIcon />
             <span className="turn-chip-name">{baseName(file.path)}</span>

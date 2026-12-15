@@ -63,7 +63,9 @@ Home lives in the **right panel** (`RightPanel.tsx`), beside the panes of every 
 with the usage bars at their foot. Whether the panel is open and which tab it shows are kept per window in
 localStorage (`useRightPanel`); Ctrl+. and its ✕ close it. ⤢ widens Home into the board over the panes
 (`HomeBoard`, three columns of full cards); "Back to the chat" or Esc narrows it again. On a phone the panel
-is a sheet over the chat. More tabs can join Home in the panel: whoever owns one calls `publishPanelTabs`.
+is a sheet over the chat. More tabs join Home in the panel through `publishPanelTabs`: the focused
+conversation's Changes, Document and Plan (see
+[how-does-the-right-panel-show-what-a-chat-changed.md](how-does-the-right-panel-show-what-a-chat-changed.md)).
 
 The Home page (`{page: "home"}`, reached from Ctrl+K) shows the same board with the owner's day in one line
 (`dayLine` in `DayFlow.tsx`) and "Today's flow" folded under it. A stored layout that names a removed page

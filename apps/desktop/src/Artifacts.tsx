@@ -1,6 +1,6 @@
 /**
- * Artifacts, as in Claude: what the agent made with its `artifact` tool. A card in the thread, a panel
- * beside the conversation with Preview and Code, versions, copy and download, and the Artifacts page that
+ * Artifacts, as in Claude: what the agent made with its `artifact` tool. A card in the thread, the right
+ * panel's Document tab with Preview and Code, versions, copy and download, and the Artifacts page that
  * lists them all. Pages and images preview in an iframe the service hosts (`artifact_preview`), so their
  * scripts run in an opaque origin and never in Vidar's own document.
  */
@@ -8,11 +8,12 @@ import type { ArtifactSummary, ArtifactType, RunEvent } from "@vidar/protocol";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AsciiScene } from "./AsciiIntro.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
-import { ArtifactIcon, CheckIcon, CloseIcon, CodeIcon, DocIcon, PickIcon } from "./icons.tsx";
+import { ArtifactIcon, CheckIcon, CodeIcon, DocIcon, PickIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { showArtifactInPreview } from "./PreviewPane.tsx";
+import { openConversationTab } from "./panelTabs.ts";
 import { SERVICE_URL } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 
@@ -47,7 +48,7 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Shows an artifact beside a conversation (`chat:<id>` or `run:<id>`), or closes the panel. */
+/** Picks the artifact a conversation's (`chat:<id>` or `run:<id>`) Document tab shows; the latest when none. */
 export function showArtifact(conversation: string, next: Shown | undefined): void {
   shown.set(conversation, next);
   snapshot = new Map(shown);
@@ -182,7 +183,10 @@ function ArtifactBody({ artifact, view }: { artifact: ArtifactEvent; view: "prev
 
 // --- Panel -------------------------------------------------------------------------------------------
 
-/** The artifact beside a conversation: Preview or Code, its versions, copy, download, close. */
+/**
+ * The Document tab: the artifact picked (the latest made when none is), Preview or Code, its versions as
+ * v1 v2 v3, copy, download, and the conversation's other artifacts at its foot.
+ */
 export function ArtifactPanel({
   conversation,
   artifacts,
@@ -191,23 +195,21 @@ export function ArtifactPanel({
   artifacts: Map<string, ArtifactEvent[]>;
 }) {
   const { request, workspace } = useStore();
-  const current = useShownArtifact(conversation);
-  const versions = current ? (artifacts.get(current.artifactId) ?? []) : [];
-  const index = Math.min(current?.version ?? versions.length - 1, versions.length - 1);
+  const picked = useShownArtifact(conversation);
+  const current =
+    picked && artifacts.has(picked.artifactId) ? picked : { artifactId: [...artifacts.keys()].at(-1) ?? "" };
+  const versions = artifacts.get(current.artifactId) ?? [];
+  const index = Math.min(current.version ?? versions.length - 1, versions.length - 1);
   const artifact = versions[index];
   const [view, setView] = useState<"preview" | "code">("preview");
   const [copied, setCopied] = useState(false);
   // Code has no separate preview; a new artifact starts on its preview.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when another artifact is shown.
-  useEffect(() => setView("preview"), [current?.artifactId]);
-  if (!current || !artifact) return null;
-  const close = () => showArtifact(conversation, undefined);
+  useEffect(() => setView("preview"), [current.artifactId]);
+  if (!artifact) return null;
   const others = [...artifacts.keys()].filter((id) => id !== current.artifactId);
   return (
-    <aside
-      className="flow-panel artifact-panel"
-      aria-label={t("Artifact: {title}", { title: artifact.title })}
-    >
+    <section className="artifact-panel" aria-label={t("Artifact: {title}", { title: artifact.title })}>
       <header className="artifact-head">
         <span className="artifact-type" title={t(TYPE_LABEL[artifact.type])}>
           <TypeIcon type={artifact.type} />
@@ -219,28 +221,6 @@ export function ArtifactPanel({
             {artifact.language ? ` · ${artifact.language}` : ""}
           </span>
         </div>
-        {versions.length > 1 && (
-          <select
-            className="artifact-version"
-            aria-label={t("Version")}
-            value={index}
-            onChange={(event) =>
-              showArtifact(conversation, {
-                artifactId: current.artifactId,
-                version: Number(event.target.value),
-              })
-            }
-          >
-            {versions.map((_, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: versions are numbered by their position.
-              <option key={i} value={i}>
-                {i === versions.length - 1
-                  ? t("Version {n} (latest)", { n: i + 1 })
-                  : t("Version {n}", { n: i + 1 })}
-              </option>
-            ))}
-          </select>
-        )}
         {artifact.type !== "code" && (
           <fieldset className="segmented artifact-views">
             <legend className="visually-hidden">{t("Show")}</legend>
@@ -292,10 +272,29 @@ export function ArtifactPanel({
         >
           <DownloadGlyph />
         </IconButton>
-        <IconButton label={t("Close")} onClick={close}>
-          <CloseIcon />
-        </IconButton>
       </header>
+      {versions.length > 1 && (
+        <fieldset className="artifact-versions">
+          <legend className="visually-hidden">{t("Version")}</legend>
+          {versions.map((_, i) => (
+            <button
+              // biome-ignore lint/suspicious/noArrayIndexKey: versions are numbered by their position.
+              key={i}
+              type="button"
+              className="artifact-version"
+              aria-pressed={i === index}
+              title={
+                i === versions.length - 1
+                  ? t("Version {n} (latest)", { n: i + 1 })
+                  : t("Version {n}", { n: i + 1 })
+              }
+              onClick={() => showArtifact(conversation, { artifactId: current.artifactId, version: i })}
+            >
+              v{i + 1}
+            </button>
+          ))}
+        </fieldset>
+      )}
       <div className="artifact-body">
         <ArtifactBody artifact={artifact} view={artifact.type === "code" ? "preview" : view} />
       </div>
@@ -317,7 +316,7 @@ export function ArtifactPanel({
           })}
         </footer>
       )}
-    </aside>
+    </section>
   );
 }
 
@@ -354,7 +353,7 @@ const DownloadGlyph = () => (
 
 // --- Card in the thread ------------------------------------------------------------------------------
 
-/** One version of an artifact in the thread: clicking it shows that version beside the conversation. */
+/** One version of an artifact in the thread: clicking it opens that version in the Document tab. */
 export function ArtifactCard({
   conversation,
   artifact,
@@ -367,17 +366,14 @@ export function ArtifactCard({
   const versions = artifacts.get(artifact.artifactId) ?? [artifact];
   const found = versions.indexOf(artifact);
   const version = found === -1 ? versions.length - 1 : found;
-  const current = useShownArtifact(conversation);
-  const open =
-    current?.artifactId === artifact.artifactId && (current.version ?? versions.length - 1) === version;
   return (
     <button
       type="button"
       className="artifact-card"
-      aria-pressed={open}
-      onClick={() =>
-        showArtifact(conversation, open ? undefined : { artifactId: artifact.artifactId, version })
-      }
+      onClick={() => {
+        showArtifact(conversation, { artifactId: artifact.artifactId, version });
+        openConversationTab(conversation, "doc");
+      }}
     >
       <span className="artifact-card-icon">
         <TypeIcon type={artifact.type} />
@@ -388,7 +384,7 @@ export function ArtifactCard({
           {t(TYPE_LABEL[artifact.type])}
           {versions.length > 1 ? ` · ${t("Version {n}", { n: version + 1 })}` : ""}
           {" · "}
-          {open ? t("Shown beside the chat") : t("Click to open")}
+          {t("Click to open")}
         </span>
       </span>
     </button>
@@ -481,6 +477,7 @@ export function ArtifactsPage() {
                 className="artifact-tile"
                 onClick={(event) => {
                   showArtifact(key, { artifactId: item.artifactId });
+                  openConversationTab(key, "doc");
                   open(
                     item.conversation.kind === "chat"
                       ? { page: "chat", chatId: item.conversation.id }
