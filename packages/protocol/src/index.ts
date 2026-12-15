@@ -259,7 +259,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 95;
+export const PROTOCOL_VERSION = 96;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;

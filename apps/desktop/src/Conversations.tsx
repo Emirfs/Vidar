@@ -17,7 +17,7 @@ import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY, rememberedControls } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
 import { FolderPicker } from "./FolderInput.tsx";
-import { locale, msg, plural, t } from "./i18n.tsx";
+import { locale, msg, t } from "./i18n.tsx";
 import {
   ChatIcon,
   ChevronIcon,
@@ -54,7 +54,9 @@ import {
 } from "./RunView.tsx";
 import { useSideColumn } from "./SideColumn.tsx";
 import { type Ack, type Request, useDraft, useStore } from "./store.tsx";
+import { AgentTurn, LiveThinking } from "./Turns.tsx";
 import { foldNews, type NewsRun, type NewsState, type ThreadItem } from "./threadNoise.ts";
+import { foldTurn, type TurnRow, toolResults } from "./turnFold.ts";
 import {
   ENGINE_LABEL,
   FORWARD_LABEL,
@@ -1067,7 +1069,7 @@ const MessageView = memo(function MessageView({
 }) {
   switch (message.role) {
     case "user":
-      return <UserMessage text={message.text} />;
+      return <UserMessage text={message.text} at={message.at} />;
     case "assistant":
       // An answer that only called tools has no text: its tool cards follow.
       if (message.text === "") return null;
@@ -1106,83 +1108,14 @@ function DraftAnswer({ chatId }: { chatId: string }) {
   );
 }
 
-/** A thread item: a message, a folded run of board news, or a folded run of tool calls. */
-type FoldedItem =
-  | { kind: "message"; message: ChatMessage }
-  | { kind: "news"; run: NewsRun<ChatMessage> }
-  | { kind: "steps"; steps: readonly ChatMessage[] };
+/** How a chat's thread item reads as a row for `foldTurn`: a folded run of board news is a note. */
+const chatRow = (item: ThreadItem<ChatMessage>): TurnRow =>
+  item.run
+    ? { role: "note", at: (item.run.lines[0] as ChatMessage).at }
+    : { role: item.message.role, at: item.message.at, text: item.message.text, event: item.message.event };
 
-const isStep = (message: ChatMessage | undefined): boolean =>
-  message?.role === "event" && message.event?.kind === "tool_call";
-
-/**
- * Tool calls in a row fold into one line (ADR 0043): details stay folded until asked for. A lone call stays
- * as it is.
- */
-function foldSteps(items: readonly ThreadItem<ChatMessage>[]): FoldedItem[] {
-  const out: FoldedItem[] = [];
-  let steps: ChatMessage[] = [];
-  const close = () => {
-    if (steps.length >= 2) out.push({ kind: "steps", steps });
-    else for (const message of steps) out.push({ kind: "message", message });
-    steps = [];
-  };
-  for (const item of items) {
-    if (item.message && isStep(item.message)) {
-      steps.push(item.message);
-      continue;
-    }
-    close();
-    out.push(item.run ? { kind: "news", run: item.run } : { kind: "message", message: item.message });
-  }
-  close();
-  return out;
-}
-
-/**
- * Tool calls in a row as one line: how many, which tools, and whether they went through; the calls open
- * under it. It opens by itself while one failed, so a failure is never folded away.
- */
-function StepFold({
-  steps,
-  host,
-  index,
-  speaker,
-  working,
-}: {
-  steps: readonly ChatMessage[];
-  host: CardHost;
-  index: EventIndex;
-  speaker: Speaker;
-  working: boolean;
-}) {
-  const calls = steps.flatMap((step) => (step.event?.kind === "tool_call" ? [step.event] : []));
-  const results = calls.map((call) => index.results.get(call.callId));
-  const failed = results.some((result) => result?.ok === false);
-  const running = working && results.some((result) => result === undefined);
-  const names = [...new Set(calls.map((call) => call.name))].join(", ");
-  return (
-    <li className="step-fold" data-state={failed ? "failed" : running ? "running" : "done"}>
-      <details open={failed || undefined}>
-        <summary>
-          <span className="step-fold-mark" aria-hidden="true">
-            {failed ? "!" : running ? "…" : "✓"}
-          </span>
-          <span className="step-fold-count">{plural(steps.length, "{count} step", "{count} steps")}</span>
-          <span className="step-fold-names">{names}</span>
-          <span className="step-fold-chevron" aria-hidden="true">
-            <ChevronIcon />
-          </span>
-        </summary>
-        <ol className="step-fold-list">
-          {steps.map((step) => (
-            <MessageView key={step.seq} message={step} host={host} index={index} speaker={speaker} />
-          ))}
-        </ol>
-      </details>
-    </li>
-  );
-}
+const itemKey = (item: ThreadItem<ChatMessage>): string =>
+  item.run ? `news:${(item.run.lines[0] as ChatMessage).seq}` : String(item.message.seq);
 
 /** What the last line of a folded run was, after "last:". */
 const NEWS_STATE: Record<NewsState, string> = {
@@ -1293,8 +1226,8 @@ function Conversation({
       const before = messages?.[position - 1]?.event;
       return !(message.role === "user" && before?.kind === "wake" && message.text.startsWith(before.text));
     });
-    return foldSteps(foldNews(shown));
-  }, [messages, index, planShown]);
+    return foldTurn(foldNews(shown), chatRow, toolResults(messages ?? []), chat.status !== "idle");
+  }, [messages, index, planShown, chat.status]);
   // A bot's chat (a device's included): a model or account pick is the bot's at once.
   const bot = workspace?.bots.find((b) => b.chatId === chat.id);
   // The flow's timeline: the event rows, plus the user's messages that start each turn.
@@ -1322,6 +1255,19 @@ function Conversation({
     flow: <WorkflowPanel host={host} entries={flowEntries} onClose={() => setFlowOpen(false)} />,
   });
   const speaker = useSpeaker();
+  const threadRow = (item: ThreadItem<ChatMessage>): ReactNode =>
+    item.run ? (
+      <NewsRunLine key={itemKey(item)} run={item.run} />
+    ) : (
+      <MessageView
+        key={item.message.seq}
+        message={item.message}
+        host={host}
+        index={index}
+        speaker={speaker}
+        onContinue={item.message.seq === continueAt ? continueTurn : undefined}
+      />
+    );
   const [call, setCall] = useState<CallClient>();
   const { open } = useNav();
 
@@ -1366,29 +1312,20 @@ function Conversation({
                 )}
                 {messages === undefined && <li className="muted">{t("Loading the chat…")}</li>}
                 {chat.imported && <ImportedNote chat={chat} />}
-                {thread.map((item) =>
-                  item.kind === "steps" ? (
-                    <StepFold
-                      key={`steps:${(item.steps[0] as ChatMessage).seq}`}
-                      steps={item.steps}
+                {thread.map((entry) =>
+                  entry.kind === "turn" ? (
+                    <AgentTurn
+                      key={`turn:${itemKey(entry.turn.first)}`}
+                      turn={entry.turn}
                       host={host}
                       index={index}
-                      speaker={speaker}
-                      working={chat.status === "working"}
+                      renderItem={threadRow}
                     />
-                  ) : item.kind === "news" ? (
-                    <NewsRunLine key={`news:${(item.run.lines[0] as ChatMessage).seq}`} run={item.run} />
                   ) : (
-                    <MessageView
-                      key={item.message.seq}
-                      message={item.message}
-                      host={host}
-                      index={index}
-                      speaker={speaker}
-                      onContinue={item.message.seq === continueAt ? continueTurn : undefined}
-                    />
+                    threadRow(entry.item)
                   ),
                 )}
+                {chat.status === "working" && <LiveThinking stream={`chat:${chat.id}`} />}
                 {chat.status === "working" && <DraftAnswer chatId={chat.id} />}
                 {speaker.error && (
                   <li className="timeline-error" role="alert">

@@ -448,7 +448,7 @@ Something the agent asks the user mid-run, with options to click; the run waits 
 Several questions the agent asks in one `ask` call. They show as one card with a separate answer for each, sent together; the agent goes on once every one is answered. Gateways and calls ask them one by one, numbered ("question 2 of 3").
 
 **Checkpoint**:
-The files one turn changed, with their content from before, so the turn can be undone.
+The files one turn changed, with their content from before and the lines added and removed in each, so the turn can be undone.
 _Avoid_: snapshot, backup
 
 **Helper agent**:
@@ -875,6 +875,22 @@ _Avoid_: dashboard, overview, inbox (the inbox is the service's stored list)
 **Face**:
 How a bot or a box looks in the sidebar and on Home (`Face.tsx`): a soft tile in its colour with two eyes; the eyes show the mood (aside while working, closed while asleep or offline) and a corner dot the state's colour.
 _Avoid_: avatar (a box's monogram on its own pane), icon
+
+**Agent turn**:
+What the agent did between two things that start a turn (the user's message, a wake), shown as one block in the thread (`AgentTurn`, `Turns.tsx`): the thinking fold, the tool fold, its answer and cards, then a file chip per changed file. Its folds open while it is live or when it failed.
+_Avoid_: response, reply block
+
+**Thinking fold**:
+The line "12 sn düşündü" at the top of an agent turn: the main agent's thinking time summed over its model calls, opening to its thoughts in italics. While the agent thinks it reads "Düşünüyor… 0:08" with the thoughts streaming (`LiveThinking`). `data-thinking` on the page (fold, open, hidden) decides how it starts.
+_Avoid_: reasoning panel, thought card
+
+**Tool fold**:
+The line "N araç çağrısı · 1 dk 12 sn" under the thinking fold: one row per step with a verb (Okudu, Aradı, Düzenledi, Çalıştırdı), its input and its time; an edit is a card with a short diff from the call's input.
+_Avoid_: step fold, tool log
+
+**File chip**:
+A changed file under an agent turn's answer, from its checkpoint: the name and its line counts (`mqtt_link.c +9 −3`). A click shows the file as it is now in peek.
+_Avoid_: attachment, file badge
 
 **Tools row**:
 The row of icons at the foot of the sidebar: Mail accounts, Designs, Memory, Notebook, Artifacts.

@@ -25,7 +25,7 @@ function assistantEnd(content: unknown[], model = "claude-haiku-4-5", provider =
 }
 
 describe("OmpTranslator.translate", () => {
-  test("assistant message_end: model once, text without thinking, usage with cost", () => {
+  test("assistant message_end: model once, thinking, text, usage with cost", () => {
     const translator = new OmpTranslator();
     const frame = assistantEnd([
       { type: "thinking", thinking: "The user is asking…", thinkingSignature: "x" },
@@ -33,6 +33,7 @@ describe("OmpTranslator.translate", () => {
     ]);
     expect(translator.translate(frame, true)).toEqual([
       { kind: "model", model: "claude-haiku-4-5", provider: "anthropic" },
+      { kind: "thinking", text: "The user is asking…" },
       { kind: "message", role: "assistant", text: "hello there" },
       {
         kind: "usage",
@@ -47,7 +48,7 @@ describe("OmpTranslator.translate", () => {
       },
     ]);
     // Same model again: no second `model` event.
-    expect(translator.translate(frame).map((event) => event.kind)).toEqual(["message", "usage"]);
+    expect(translator.translate(frame).map((event) => event.kind)).toEqual(["thinking", "message", "usage"]);
   });
 
   test("a tool-call-only message yields usage but no message", () => {

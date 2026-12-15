@@ -1,0 +1,529 @@
+/**
+ * An agent's turn as the thread shows it (`foldTurn` in `turnFold.ts`): one fold for its thoughts with how long
+ * it thought, one fold for its tool calls with a verb, an input and a time per step (edits as a card with a
+ * short diff), what it answered, and chips for the files it changed. The same in a chat's thread and a
+ * run's. Styled in `styles/thread.css`.
+ */
+import type { RunEvent } from "@vidar/protocol";
+import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
+import { locale, msg, plural, t } from "./i18n.tsx";
+import { ChevronIcon, DocIcon } from "./icons.tsx";
+import { MarkdownText } from "./markdown.tsx";
+import { peek } from "./Peek.tsx";
+import {
+  atRest,
+  type CardHost,
+  type EventIndex,
+  summaryOf,
+  type ToolKind,
+  toolInputLine,
+  toolKind,
+} from "./RunView.tsx";
+import { useStore, useStream } from "./store.tsx";
+import { failureReason } from "./threadNoise.ts";
+import { type DiffLine, editCounts, editDiff, type Turn, type TurnStep } from "./turnFold.ts";
+import { StatusMark, useAction, useNow } from "./ui.tsx";
+
+type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;
+
+/** How thoughts show (`data-thinking` on <html>, set by the look settings): folded, open or not at all. */
+export type ThinkingMode = "fold" | "open" | "hidden";
+
+const thinkingListeners = new Set<() => void>();
+let thinkingObserver: MutationObserver | undefined;
+
+function subscribeThinking(listener: () => void): () => void {
+  thinkingListeners.add(listener);
+  if (!thinkingObserver) {
+    thinkingObserver = new MutationObserver(() => {
+      for (const each of thinkingListeners) each();
+    });
+    thinkingObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-thinking"],
+    });
+  }
+  return () => {
+    thinkingListeners.delete(listener);
+    if (thinkingListeners.size > 0) return;
+    thinkingObserver?.disconnect();
+    thinkingObserver = undefined;
+  };
+}
+
+function thinkingMode(): ThinkingMode {
+  const mode = document.documentElement.dataset.thinking;
+  return mode === "open" || mode === "hidden" ? mode : "fold";
+}
+
+export function useThinkingMode(): ThinkingMode {
+  return useSyncExternalStore(subscribeThinking, thinkingMode);
+}
+
+/** A span of time as a step shows it: "0,4 s" under ten seconds (0,1 s at least), "41 s", "1 min 12 s". */
+export function spanText(ms: number): string {
+  const seconds = Math.max(0.1, ms / 1000);
+  if (seconds < 10) return t("{n} s", { n: seconds.toLocaleString(locale(), { maximumFractionDigits: 1 }) });
+  const whole = Math.round(seconds);
+  return whole < 60
+    ? t("{n} s", { n: whole })
+    : t("{m} min {s} s", { m: Math.floor(whole / 60), s: whole % 60 });
+}
+
+/** What a step did, in the thread's words; a tool of no known kind shows its own name. */
+const VERB: Record<ToolKind, string | undefined> = {
+  read: msg("Viewed"),
+  search: msg("Searched"),
+  edit: msg("Edited"),
+  shell: msg("Ran"),
+  other: undefined,
+};
+
+/** The most diff lines an edit card shows; the rest is in the file. */
+const DIFF_ROWS = 8;
+
+/** The file a chip or an edit names, under the conversation's folder unless the path is absolute. */
+const filePath = (cwd: string, path: string): string =>
+  /^([a-zA-Z]:[\\/]|[\\/]|~)/.test(path) ? path : `${cwd.replace(/[\\/]+$/, "")}/${path}`;
+
+/** Opens a file the turn changed in peek, as it is now. */
+function usePeekFile(host: CardHost): (path: string) => void {
+  const { request } = useStore();
+  const cwd = summaryOf(host).cwd;
+  return (path) =>
+    void request({ type: "doc_read", path: filePath(cwd, path) }).then((ack) =>
+      peek({
+        title: path,
+        kind: t("File"),
+        body: (
+          <pre className="peek-pre">
+            {ack.ok && ack.doc ? ack.doc.text : (ack.error ?? t("The file could not be read."))}
+          </pre>
+        ),
+      }),
+    );
+}
+
+const baseName = (path: string): string => path.split(/[\\/]/).pop() || path;
+
+/** The thinking fold's head: how long the agent thought, or that it did. */
+function ThinkFold({
+  thoughts,
+  ms,
+  open,
+  face,
+}: {
+  thoughts: readonly Of<"thinking">[];
+  ms: number | undefined;
+  open: boolean;
+  face: ReactNode;
+}) {
+  return (
+    <div className="turn-think">
+      <details open={open || undefined}>
+        <summary className="turn-fold-head">
+          {face}
+          <span className="turn-spin" aria-hidden="true" />
+          <span className="turn-fold-label">
+            {ms === undefined
+              ? t("Thought it over")
+              : t("Thought for {time}", { time: spanText(Math.max(1000, ms)) })}
+          </span>
+          <span className="turn-chevron" aria-hidden="true">
+            <ChevronIcon />
+          </span>
+        </summary>
+        <div className="turn-think-body">
+          {thoughts.map((thought, position) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a turn's thoughts only grow at the end.
+            <p key={position}>
+              {thought.agent && <span className="agent-tag">{thought.agent}</span>}
+              {thought.text}
+            </p>
+          ))}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/** A step's end: how it went and how long it took. */
+function StepEnd({ state, ms }: { state: string; ms: number | undefined }) {
+  return (
+    <span className="turn-step-end">
+      {state === "running" && <StatusMark status="working" />}
+      {state === "done" && (
+        <span className="turn-ok">
+          <span aria-hidden="true">✓</span>
+          <span className="sr-only">{t("done")}</span>
+        </span>
+      )}
+      {state === "failed" && <span className="turn-failed">{t("failed")}</span>}
+      {ms !== undefined && <span>{spanText(ms)}</span>}
+    </span>
+  );
+}
+
+function stepState(step: Extract<TurnStep<unknown>, { kind: "call" }>, live: boolean): string {
+  if (step.result) return step.result.ok ? "done" : "failed";
+  return live ? "running" : "stopped";
+}
+
+/** One tool call as a row of the fold: verb, input, time; it opens to the call's output. */
+function ToolStep({ step, live }: { step: Extract<TurnStep<unknown>, { kind: "call" }>; live: boolean }) {
+  const { call, result } = step;
+  const kind = toolKind(call.name);
+  const state = stepState(step, live);
+  const input = toolInputLine(call.input);
+  const reason = result && !result.ok ? failureReason(result.output) : undefined;
+  const verb = VERB[kind];
+  return (
+    <li className="turn-step" data-kind={kind} data-state={state}>
+      <details>
+        <summary title={input}>
+          {call.agent && <span className="agent-tag">{call.agent}</span>}
+          <b className="turn-step-verb" title={call.name}>
+            {verb ? t(verb) : call.name}
+          </b>
+          <code className="turn-step-input">{input}</code>
+          <StepEnd state={state} ms={step.ms} />
+        </summary>
+        <pre className="turn-step-output">{result?.output || t("No output yet.")}</pre>
+      </details>
+      {reason && (
+        <span className="turn-step-reason" title={reason}>
+          {reason}
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** An edit as a card: the file, the lines it added and removed, and a short diff from the call's input. */
+function EditStep({
+  step,
+  live,
+  onFile,
+}: {
+  step: Extract<TurnStep<unknown>, { kind: "call" }>;
+  live: boolean;
+  onFile: (path: string) => void;
+}) {
+  const { call, result } = step;
+  const state = stepState(step, live);
+  const path = toolInputLine(call.input);
+  const diff = editDiff(call.input);
+  const counts = editCounts(result?.output, diff);
+  const reason = result && !result.ok ? failureReason(result.output) : undefined;
+  const shown: readonly DiffLine[] = diff?.slice(0, DIFF_ROWS) ?? [];
+  const hidden = (diff?.length ?? 0) - shown.length;
+  return (
+    <li className="turn-edit" data-state={state}>
+      <div className="turn-edit-head">
+        {call.agent && <span className="agent-tag">{call.agent}</span>}
+        <b className="turn-step-verb" title={call.name}>
+          {t("Edited")}
+        </b>
+        <button type="button" className="turn-edit-path" title={path} onClick={() => onFile(path)}>
+          {path}
+        </button>
+        {counts && counts.added > 0 && <span className="turn-add">+{counts.added}</span>}
+        {counts && counts.removed > 0 && <span className="turn-del">−{counts.removed}</span>}
+        <StepEnd state={state} ms={step.ms} />
+      </div>
+      {reason && (
+        <span className="turn-step-reason" title={reason}>
+          {reason}
+        </span>
+      )}
+      {shown.length > 0 && (
+        <div className="turn-diff">
+          {shown.map((line, position) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a diff never reorders.
+            <span key={position} data-sign={line.sign}>
+              {line.sign} {line.text}
+            </span>
+          ))}
+          {hidden > 0 && (
+            <span className="turn-diff-more">
+              {plural(hidden, "{count} more line", "{count} more lines")}
+            </span>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The tool fold: how many calls and how long, opening to one row per step. */
+function ToolFold<T>({
+  turn,
+  open,
+  face,
+  onFile,
+}: {
+  turn: Turn<T>;
+  open: boolean;
+  face: ReactNode;
+  onFile: (path: string) => void;
+}) {
+  const label = plural(turn.calls, "{count} tool call", "{count} tool calls");
+  const running = turn.live && turn.steps.some((step) => step.kind === "call" && !step.result);
+  return (
+    <div className="turn-tools" data-state={turn.failed ? "failed" : running ? "running" : "done"}>
+      <details open={open || undefined}>
+        <summary className="turn-fold-head">
+          {face}
+          <span className="turn-fold-label">
+            {turn.toolsMs === undefined || turn.live ? label : `${label} · ${spanText(turn.toolsMs)}`}
+          </span>
+          <span className="turn-chevron" aria-hidden="true">
+            <ChevronIcon />
+          </span>
+        </summary>
+        <ol className="turn-steps">
+          {turn.steps.map((step, position) =>
+            step.kind === "say" ? (
+              // biome-ignore lint/suspicious/noArrayIndexKey: steps only grow at the end.
+              <li key={position} className="turn-say">
+                <MarkdownText text={step.text} />
+              </li>
+            ) : toolKind(step.call.name) === "edit" ? (
+              <EditStep key={step.call.callId} step={step} live={turn.live} onFile={onFile} />
+            ) : (
+              <ToolStep key={step.call.callId} step={step} live={turn.live} />
+            ),
+          )}
+        </ol>
+      </details>
+    </div>
+  );
+}
+
+/**
+ * One agent turn. Its folds open while it is live or when it failed; `face` fills the slot at the head of its
+ * first fold. `renderItem` draws what shows as it is (answers, cards, notes, errors), each with its key.
+ */
+export function AgentTurn<T>({
+  turn,
+  host,
+  index,
+  face,
+  renderItem,
+}: {
+  turn: Turn<T>;
+  host: CardHost;
+  index: EventIndex;
+  face?: ReactNode;
+  renderItem: (item: T) => ReactNode;
+}) {
+  const mode = useThinkingMode();
+  const onFile = usePeekFile(host);
+  const open = turn.live || turn.failed;
+  const thinks = turn.thoughts.length > 0 && mode !== "hidden";
+  const slot = (
+    <span className="turn-face" aria-hidden="true">
+      {face}
+    </span>
+  );
+  return (
+    <li className="turn turn-agent" data-live={turn.live || undefined} data-failed={turn.failed || undefined}>
+      {!thinks && turn.steps.length === 0 && slot}
+      {thinks && (
+        <ThinkFold thoughts={turn.thoughts} ms={turn.thinkingMs} open={open || mode === "open"} face={slot} />
+      )}
+      {turn.steps.length > 0 && (
+        <ToolFold turn={turn} open={open} face={thinks ? null : slot} onFile={onFile} />
+      )}
+      {turn.rest.length > 0 && <ol className="turn-rest">{turn.rest.map(renderItem)}</ol>}
+      {turn.checkpoints.map((checkpoint) => (
+        <TurnFiles
+          key={checkpoint.checkpointId}
+          host={host}
+          checkpoint={checkpoint}
+          index={index}
+          ms={turn.ms}
+        />
+      ))}
+    </li>
+  );
+}
+
+/** A clock as a live line counts: "0:08", "12:40". */
+const clock = (ms: number): string => {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+/**
+ * What the agent is thinking right now (`stream`: `chat:<id>` or `run:<id>`), open with a running clock;
+ * once its answer starts, folded to how long it thought. The stored thought replaces it when the call ends.
+ */
+export function LiveThinking({ stream }: { stream: string }) {
+  const live = useStream(stream);
+  const mode = useThinkingMode();
+  const thinking = live?.thinking ?? "";
+  const answering = (live?.text ?? "") !== "";
+  const since = useRef<number | undefined>(undefined);
+  const until = useRef<number | undefined>(undefined);
+  if (thinking === "") {
+    since.current = undefined;
+    until.current = undefined;
+  } else {
+    since.current ??= Date.now();
+    if (answering) until.current ??= Date.now();
+  }
+  const now = useNow(1000);
+  if (thinking === "" || mode === "hidden") return null;
+  const elapsed = (until.current ?? Math.max(now, since.current ?? now)) - (since.current ?? now);
+  return (
+    <li className="turn turn-agent" data-live="true" aria-live="polite">
+      <div className="turn-think" data-live={answering ? undefined : "true"}>
+        <details open={!answering || mode === "open" || undefined}>
+          <summary className="turn-fold-head">
+            <span className="turn-face" aria-hidden="true" />
+            <span className="turn-spin" aria-hidden="true" />
+            <span className="turn-fold-label">
+              {answering ? (
+                t("Thought for {time}", { time: spanText(Math.max(1000, elapsed)) })
+              ) : (
+                <>
+                  <span className="turn-shimmer">{t("Thinking…")}</span> {clock(elapsed)}
+                </>
+              )}
+            </span>
+            <span className="turn-chevron" aria-hidden="true">
+              <ChevronIcon />
+            </span>
+          </summary>
+          <div className="turn-think-body">
+            <p>{thinking}</p>
+          </div>
+        </details>
+      </div>
+    </li>
+  );
+}
+
+const CHANGE_LABEL: Record<Of<"checkpoint">["files"][number]["change"], string> = {
+  added: msg("added"),
+  modified: msg("changed"),
+  deleted: msg("deleted"),
+};
+
+/** How many file chips a turn shows before "show more": a long row would bury the answer above it. */
+const FILES_SHOWN = 6;
+
+/**
+ * The files one turn changed as chips with their line counts (a click opens the file in peek), how long the
+ * turn took, and the way back: undo puts the files as they were before the turn.
+ */
+export function TurnFiles({
+  host,
+  checkpoint,
+  index,
+  ms,
+}: {
+  host: CardHost;
+  checkpoint: Of<"checkpoint">;
+  index: EventIndex;
+  /** How long the turn took. */
+  ms?: number;
+}) {
+  const { request } = useStore();
+  const onFile = usePeekFile(host);
+  const [confirming, setConfirming] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const { checkpointId } = checkpoint;
+  const undone = index.undone.has(checkpointId);
+  // Undoing this turn takes the later ones along.
+  const laterKept = index.checkpointIds
+    .slice(index.checkpointIds.indexOf(checkpointId) + 1)
+    .filter((id) => !index.undone.has(id)).length;
+  const undo = useAction(
+    () =>
+      request(
+        host.kind === "run"
+          ? { type: "run_undo", runId: host.run.id, checkpointId }
+          : { type: "chat_undo", chatId: host.chat.id, checkpointId },
+      ),
+    () => setConfirming(false),
+  );
+  // The agent keeps its checkpoints in memory: those of an agent that was released or restarted are gone.
+  const undoable = summaryOf(host).undoable.includes(checkpointId);
+  const idle = atRest(host);
+  const count = checkpoint.files.length;
+  return (
+    <div className="turn-files" data-undone={undone || undefined}>
+      <div className="turn-files-row">
+        {ms !== undefined && ms > 0 && <span className="turn-files-time">{spanText(ms)}</span>}
+        {(showAll ? checkpoint.files : checkpoint.files.slice(0, FILES_SHOWN)).map((file) => (
+          <button
+            key={file.path}
+            type="button"
+            className="turn-chip"
+            data-change={file.change}
+            title={`${file.path} · ${t(CHANGE_LABEL[file.change])}`}
+            onClick={() => onFile(file.path)}
+          >
+            <DocIcon />
+            <span className="turn-chip-name">{baseName(file.path)}</span>
+            {file.added ? <span className="turn-add">+{file.added}</span> : null}
+            {file.removed ? <span className="turn-del">−{file.removed}</span> : null}
+          </button>
+        ))}
+        {!showAll && count > FILES_SHOWN && (
+          <button type="button" className="link-button" onClick={() => setShowAll(true)}>
+            {plural(count - FILES_SHOWN, "Show {count} more file", "Show {count} more files")}
+          </button>
+        )}
+        {undone && <span className="turn-files-undone">{t("Undone")}</span>}
+        {!undone && undoable && !confirming && (
+          <button
+            type="button"
+            className="link-button turn-files-undo"
+            disabled={!idle}
+            title={idle ? undefined : t("Possible once the agent finishes its turn")}
+            onClick={() => setConfirming(true)}
+          >
+            {laterKept > 0 ? t("Undo changes of this turn and later ones") : t("Undo changes of this turn")}
+          </button>
+        )}
+      </div>
+      {confirming && !undone && (
+        <div className="approval-actions">
+          <span>
+            {laterKept > 0
+              ? t(
+                  "Put these and the later turns' files back as they were before this turn? Edits made since are lost.",
+                )
+              : count === 1
+                ? t("Put this file back as it was before this turn? Edits made since are lost.")
+                : t("Put these files back as they were before this turn? Edits made since are lost.")}
+          </span>
+          <button
+            type="button"
+            className="button button-primary button-small"
+            disabled={undo.busy || !idle}
+            onClick={() => undo.trigger()}
+          >
+            {t("Undo")}
+          </button>
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={undo.busy}
+            onClick={() => setConfirming(false)}
+          >
+            {t("Cancel")}
+          </button>
+        </div>
+      )}
+      {undo.error && (
+        <span className="inline-error" role="alert">
+          {undo.error}
+        </span>
+      )}
+    </div>
+  );
+}

@@ -95,6 +95,9 @@ export type QuestionSet = z.infer<typeof QuestionSet>;
 export const CheckpointFile = z.object({
   path: z.string(),
   change: z.enum(["added", "modified", "deleted"]),
+  /** Lines the turn added and removed in the file; absent for binary files and engines that don't count. */
+  added: z.number().int().nonnegative().optional(),
+  removed: z.number().int().nonnegative().optional(),
 });
 export type CheckpointFile = z.infer<typeof CheckpointFile>;
 
@@ -303,8 +306,9 @@ export const RunEvent = z.discriminatedUnion("kind", [
   /**
    * What the model thought before one of its answers or tool calls, as the provider streamed it (some
    * models send a summary, some nothing). Stored once the call ends; `agent_stream` shows it live.
+   * `ms`: how long the model call took, when the engine measures it.
    */
-  z.object({ kind: z.literal("thinking"), text: z.string(), agent }),
+  z.object({ kind: z.literal("thinking"), text: z.string(), ms: z.number().nonnegative().optional(), agent }),
   /**
    * A device agent or a bot woke up on its own: why (`WakeTrigger`) and what it was told. Each one starts
    * an entry of its decision log.
