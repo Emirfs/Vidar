@@ -4540,6 +4540,60 @@ h1 {
   list-style: none;
 }
 
+/* A card's checkbox for deleting several at once: in its corner on hover, and on every card while any is
+   picked. */
+.task-card-item {
+  position: relative;
+}
+
+.task-card-pick {
+  position: absolute;
+  inset: 8px 8px auto auto;
+  width: 16px;
+  height: 16px;
+  z-index: 1;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.task-card-item:hover .task-card-pick,
+.task-card-pick:focus-visible,
+.task-card-item[data-picked] .task-card-pick,
+.board[data-picking] .task-card-pick {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .task-card-pick {
+    opacity: 1;
+  }
+}
+
+.task-card-item[data-picked] .task-card {
+  border-color: var(--signal);
+}
+
+.task-card-item .task-card-title {
+  padding-right: 18px;
+}
+
+/* "N selected · Delete · Cancel", and the one confirmation before a delete. */
+.board-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+
+.board-selection > span {
+  margin-right: auto;
+}
+
 .task-card {
   display: grid;
   gap: 6px;
@@ -13979,37 +14033,6 @@ select option {
   }
 }
 
-/* What a page is for (PageIntro.tsx), above the page until "Got it". */
-.page-intro {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 10px 12px 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  color: var(--muted);
-}
-
-.page-intro > svg {
-  flex: 0 0 auto;
-  margin-top: 2px;
-  color: var(--accent);
-}
-
-.page-intro p {
-  flex: 1;
-  max-width: 58ch;
-  margin: 0;
-  line-height: 1.5;
-}
-
-.page-intro .button {
-  flex: 0 0 auto;
-}
-
 /*
  * A narrow conversation (a phone, beside a design, a small pane): the folder and Git chips show only their
  * icon (the pane header names the project, the tooltip the folder) and the model's name gets shorter, so
@@ -16289,10 +16312,10 @@ select option {
 }
 
 /* ==========================================================================================================
- * Narrow panes. Beside another pane a page reads like a side panel: its intro shrinks to two lines, its
+ * Narrow panes. Beside another pane a page reads like a side panel: its
  * title, gutters, cards and controls step down, and nothing it holds may push past the pane's edge (long
  * words and paths wrap, fields and selects shrink with the pane). `sheet` is the whole pane body, so the
- * intro and the place tabs above the page follow it too. Layered last.
+ * place tabs above the page follow it too. Layered last.
  * ======================================================================================================== */
 .pane-body {
   container: sheet / inline-size;
@@ -16310,33 +16333,6 @@ select option {
 }
 
 @container sheet (max-width: 720px) {
-  .page-intro {
-    gap: 8px;
-    margin: 8px 10px 0;
-    padding: 7px 10px;
-    font-size: var(--fs-small);
-  }
-
-  .page-intro > svg {
-    width: 14px;
-    height: 14px;
-    margin-top: 1px;
-  }
-
-  .page-intro p {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-
-  .page-intro .button {
-    height: 24px;
-    padding: 0 8px;
-    font-size: var(--fs-small);
-  }
-
   .place-tabs {
     padding: 4px 10px 0;
   }
@@ -19076,7 +19072,7 @@ button.connection-row:hover {
   }
 }
 
-/* The agent map in a narrow pane (it sits in the pane body, `sheet`): its intro takes the whole width, the
+/* The agent map in a narrow pane (it sits in the pane body, `sheet`): its heading takes the whole width, the
    zoom goes under it, and its gutters step down. */
 @container sheet (max-width: 480px) {
   .agent-canvas-main {
@@ -19115,8 +19111,7 @@ button.connection-row:hover {
 /* ==========================================================================================================
  * Sections, not cards. A pane is already a sheet, so a page's panels are sections of it: a hairline above
  * each and the heading carrying the structure, no box of their own (a card inside a card says nothing).
- * The page intro is a line of muted text under the tabs, not a box either. Layered last, after the
- * density and narrow-pane rules it overrides.
+ * Layered last, after the density and narrow-pane rules it overrides.
  * ======================================================================================================== */
 .pane .panel,
 .pane .pane-page .panel,
@@ -19130,19 +19125,11 @@ button.connection-row:hover {
   box-shadow: none;
 }
 
-.page-intro {
-  padding: 4px 4px 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-
 /* ==========================================================================================================
  * A page says its name once. A place's pages are tabs in the pane header (`PlaceTabs`) in place of its
- * title; a lone pane leaves the name to the page's own title; the intro says what the page is for without
- * the name; and the line under the title that says the same in other words (`data-about`) steps aside while
- * the intro shows. A lone pane's header keeps its buttons in view, since nothing beside it competes. Every
- * page title wears one face: Geist, or in Bone the brand's Cinzel (ADR 0030). Layered last.
+ * title; a lone pane leaves the name to the page's own title. A lone pane's header keeps its buttons in
+ * view, since nothing beside it competes. Every page title wears one face: Geist, or in Bone the brand's
+ * Cinzel (ADR 0030). Layered last.
  * ======================================================================================================== */
 .pane-head > .place-tabs {
   flex: 0 1 auto;
@@ -19171,10 +19158,6 @@ button.connection-row:hover {
 
 .pane[data-alone] .pane-actions {
   opacity: 1;
-}
-
-.pane-body:has(> .page-intro) [data-about] {
-  display: none;
 }
 
 .title-row h1:not(.task-title),

@@ -1,8 +1,9 @@
 # How do tasks and the inbox work?
 
 A **task** is a piece of work you hand to an agent: "Fix the login button on Safari", in this folder, done by
-Claude Code. The **board** shows every task in a column, and the **inbox** collects what is waiting for you,
-including each task's result.
+Claude Code. The **board** shows Vidar's own tasks in columns, and the **inbox** collects what is waiting for
+you, including each task's result. Jira's issues are tasks too, but they live on the Jira page and never on
+the board.
 
 ## 1. What a task holds
 A task (`packages/protocol/src/tasks.ts`) has a title and a description, a folder (home when none is given),
@@ -43,6 +44,17 @@ id (`application/x-vidar-task`); a column that receives it sends `task_move`. Th
 app because Tauri's own file drop is switched off (`dragDropEnabled: false`), which leaves drag and drop to
 the web page. The card's right-click menu offers the same moves, plus Start, Edit and Delete. Filters narrow
 the board by project (derived from the folder, like a run's), label or engine.
+
+The board holds only the tasks made in Vidar, by you or by the bots: every task linked to a Jira issue is
+left out, so nothing on the board can change or delete anything in Jira.
+
+**Deleting many at once.** The owner sees a checkbox on a card on hover, and on every card once one is
+picked; shift-click picks every card between the last one picked and this one in the same column. A bar
+above the columns then says "3 selected" with Delete and Clear selection. A column's ⋯ menu has **Clear
+column**, which takes every card in it (as filtered). Both ask once, naming the count, then send one
+`task_remove_many {taskIds}` (owner only). `TaskManager.removeMany` refuses the whole batch if any id is
+linked to a Jira issue, deletes the rest in one transaction (`removeTasks` in `db.ts`) and sends one state
+update. The runs of deleted tasks stay in the run list.
 
 ## 5. The inbox
 `Inbox` (`apps/service/src/inbox.ts`) writes a row in `inbox_items` whenever there is news:
