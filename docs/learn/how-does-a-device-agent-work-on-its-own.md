@@ -2,8 +2,7 @@
 
 A device's agent is a bot (ADR 0032): when you add an ESP device, Vidar makes it a bot with the role
 "device agent", named after the device (`North VRF` → `@north-vrf`), off until you turn it on. It sits on the
-Bots page under the field technician (`@tech`), and the device's **Agent** tab on the Devices page shows the
-same bot. Its chat is the device's chat, the one the device's Telegram topic talks to.
+Bots page under the field technician (`@tech`), and the **Agent** tab of a box's Details shows the same bot. Its chat is the device's chat, the one the device's Telegram topic talks to.
 
 Turn on "Agent works on its own" in the Agent tab, or the bot on the Bots page. The service then writes to
 that chat by itself. A wake is a message that starts with what woke the agent:

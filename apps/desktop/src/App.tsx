@@ -23,6 +23,7 @@ import {
 } from "react";
 import { AccountDialog } from "./AccountDialog.tsx";
 import { AsciiIntro } from "./AsciiIntro.tsx";
+import { columnOf } from "./boxBoard.ts";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
 import { requestAddDevice, requestOpenDevice, showDeviceError } from "./DevicesPage.tsx";
@@ -296,6 +297,8 @@ const NAV_ITEMS: {
   /** A count worth a badge; `badgeLabel` says what it counts to a screen reader. */
   badge?: (workspace: WorkspaceState | undefined, counts: RailCounts) => number;
   badgeLabel?: string;
+  /** The badge in red: it counts trouble, not things waiting for you. */
+  badgeAlarm?: true;
   /** Listed only while this says so, e.g. Field once the field has records. */
   shown?: (workspace: WorkspaceState | undefined) => boolean;
   /** Shown to the owner only, like the owner's settings sections. */
@@ -319,6 +322,9 @@ const NAV_ITEMS: {
     view: () => ({ page: "devices" }),
     // A box's own pane lights its row below this one.
     current: (view) => view.page === "camera" || familyOf("devices")?.includes(view.page) === true,
+    badge: (workspace) => workspace?.devices.list.filter((d) => columnOf(d) === "fault").length ?? 0,
+    badgeLabel: msg("with a fault"),
+    badgeAlarm: true,
     ownerOnly: true,
   },
   {
@@ -1512,7 +1518,7 @@ function Shell() {
       >
         {item.icon}
         {count > 0 && (
-          <span className="side-badge num">
+          <span className="side-badge num" data-alarm={item.badgeAlarm}>
             {count}
             {item.badgeLabel && <span className="visually-hidden"> {t(item.badgeLabel)}</span>}
           </span>

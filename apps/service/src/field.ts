@@ -19,6 +19,7 @@ import {
   type BoxSnapshot,
   type DeviceEvent,
   type DeviceEventRecord,
+  type DeviceHistory,
   type DevicePhoto,
   type FieldTarget,
   type FieldView,
@@ -34,6 +35,7 @@ import {
   type SiteDraft,
 } from "@vidar/protocol";
 import type { EspDeviceRow, ServiceDatabase } from "./db.ts";
+import { historyCells, latestReading, READING_MS } from "./device-history.ts";
 import type { FieldOps } from "./field-ops.ts";
 import type { NewInboxItem } from "./inbox.ts";
 
@@ -147,6 +149,29 @@ export class FieldManager {
 
   history(deviceId: string, limit: number, since?: string): DeviceEventRecord[] {
     return this.deps.db.listDeviceEvents(deviceId, limit, since);
+  }
+
+  /** Every box's history strip since `from` in cells of `cellMinutes`, and its reading of the last hours. */
+  histories(from: string, cellMinutes: number): DeviceHistory[] {
+    const now = this.#now();
+    const start = Date.parse(from);
+    // The reading reaches back further than a short strip.
+    const since = new Date(Math.min(start, now - READING_MS)).toISOString();
+    return this.deps.devices.list().map((device) => {
+      const records = this.deps.db.listDeviceActivity(device.id, since);
+      const reading = latestReading(records);
+      return {
+        deviceId: device.id,
+        ...historyCells(records, {
+          from: start,
+          cellMs: cellMinutes * 60_000,
+          now,
+          createdAt: Date.parse(device.createdAt),
+          onlineNow: device.online,
+        }),
+        ...(reading ? { reading } : {}),
+      };
+    });
   }
 
   // Lookup.

@@ -10,13 +10,13 @@ import { AgentCanvas } from "./AgentCanvas.tsx";
 import { ArtifactsPage } from "./Artifacts.tsx";
 import { BoardPage } from "./BoardPage.tsx";
 import { BotsPage } from "./BotsPage.tsx";
+import { DeviceFace } from "./BoxFace.tsx";
 import { DesignPane } from "./CadPanel.tsx";
 import { ClaudeImportPage } from "./ClaudeImportPage.tsx";
 import { ConnectionsPage } from "./ConnectionsPage.tsx";
 import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
 import { DesignsPage } from "./DesignsPage.tsx";
 import { CameraPane } from "./DeviceCameras.tsx";
-import { DeviceAvatar } from "./DeviceIdentity.tsx";
 import { DevicePane } from "./DevicePane.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { DocPane } from "./DocView.tsx";
@@ -224,7 +224,7 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
       // the boards apart at a glance. The pane itself shows whether it is online.
       return {
         title: device?.label ?? t("Device"),
-        icon: device ? <DeviceAvatar device={device} size="small" /> : <ChipIcon />,
+        icon: device ? <DeviceFace device={device} size="xs" /> : <ChipIcon />,
       };
     }
     case "agents":
@@ -481,11 +481,8 @@ function PaneBody({
         </Page>
       );
     case "devices":
-      return (
-        <Page>
-          <DevicesPage />
-        </Page>
-      );
+      // The board scrolls as a page; an opened box is a full-height screen of its own.
+      return <DevicesPage />;
     case "device":
       // A full-height live view of its own, like the Git client.
       return <DevicePane deviceId={view.deviceId} />;

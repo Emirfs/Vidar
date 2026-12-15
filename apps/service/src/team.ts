@@ -314,6 +314,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   incident_open: "owner",
   incident_update: "owner",
   device_events_list: "owner",
+  device_history: "owner",
   field_settings_set: "owner",
   field_scan: "owner",
   box_snapshot_take: "owner",

@@ -39,7 +39,8 @@ bot (`read`). Windows get new lines in batches every 250 ms as `device_serial` f
 ## 4. Which board is on which port?
 
 A port is linked to a device in its home's `.vidar/device.json` (`usbPort`), never in SQLite. The owner
-picks a port on the Devices page, or presses "Find boards on USB" (`device_usb_identify`, `identify`):
+picks a port in the box's pane (its ⋯ menu: "Change its USB port"), or presses "Find boards on USB" on the
+Boxes board (`device_usb_identify`, `identify`):
 
 1. take the ESP ports that are not linked;
 2. for each one: open it, reset the board, and wait up to 45 s for an `online` event over MQTT from a
