@@ -114,6 +114,7 @@ import { RunFailure } from "./failures.ts";
 import {
   BoxSnapshot,
   DeviceEventRecord,
+  DeviceHistory,
   FieldSettings,
   FieldTarget,
   FieldView,
@@ -271,7 +272,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 105;
+export const PROTOCOL_VERSION = 107;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -735,6 +736,14 @@ export const DeviceEventsList = request("device_events_list", {
   deviceId: z.string(),
   limit: z.number().int().min(1).max(2_000).optional(),
 });
+/**
+ * Every box's history since `from` in cells of `cellMinutes` up to now, and its reading of the last hours;
+ * answered in the ack's `deviceHistory`.
+ */
+export const DeviceHistoryList = request("device_history", {
+  from: z.iso.datetime(),
+  cellMinutes: z.number().int().min(30).max(1_440),
+});
 /** Changes the health rules' limits (only what is given); the next check uses them. */
 export const FieldSettingsSet = request("field_settings_set", { settings: FieldSettings.partial() });
 /** Runs the health rules now instead of at the next check. */
@@ -1178,6 +1187,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   IncidentOpen,
   IncidentUpdate,
   DeviceEventsList,
+  DeviceHistoryList,
   FieldSettingsSet,
   FieldScan,
   BoxSnapshotTake,
@@ -1451,6 +1461,8 @@ export const AckMessage = z.object({
   deviceNotes: DeviceNotes.optional(),
   /** Set by `device_events_list`: the box's events and samples, newest first. */
   deviceEvents: z.array(DeviceEventRecord).optional(),
+  /** Set by `device_history`: each box's history strip and reading. */
+  deviceHistory: z.array(DeviceHistory).optional(),
   /** Set by `box_snapshots_list`: the box's backups, newest first. */
   boxSnapshots: z.array(BoxSnapshot).optional(),
   /** Set by `protocol_card_list`: the device's protocol cards, newest first. */

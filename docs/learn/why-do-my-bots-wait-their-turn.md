@@ -2,7 +2,7 @@
 
 Your bots share your model accounts. A subscription login takes only so many requests at once, and a limit
 that is hit is hit for every bot on it. So the service decides when each bot may start a turn (ADR 0037). It
-also tells you, on the Bots page and beside your chats, what each bot does and how far it is.
+also tells you, on the Crew page and beside your chats, what each bot does and how far it is.
 
 ## Who decides when a bot works
 

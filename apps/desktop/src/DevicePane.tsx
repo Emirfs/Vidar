@@ -24,6 +24,7 @@ import {
   toolInputLine,
 } from "@vidar/protocol";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { DeviceFace } from "./BoxFace.tsx";
 import { ChatPane } from "./Conversations.tsx";
 import {
   AgentStateBadge,
@@ -37,9 +38,9 @@ import {
   useTimeline,
 } from "./DeviceAgentPanel.tsx";
 import { DeviceCameras } from "./DeviceCameras.tsx";
-import { DeviceOverview } from "./DeviceDetail.tsx";
+import { DeviceDetail, DeviceOverview } from "./DeviceDetail.tsx";
 import { FaultChip, FaultList, StmTile } from "./DeviceFaults.tsx";
-import { DeviceAvatar, identityStyle, useDeviceHue } from "./DeviceIdentity.tsx";
+import { identityStyle, useDeviceHue } from "./DeviceIdentity.tsx";
 import { DeviceLabeling } from "./DeviceLabeling.tsx";
 import { UsbPortPicker } from "./DeviceUsb.tsx";
 import { DeviceWorklog } from "./DeviceWorklog.tsx";
@@ -71,7 +72,17 @@ const CHART_MS = 6 * 60 * 60_000;
 const WIRE_SHOWN = 800;
 
 type WireSource = "all" | "mqtt" | "usb";
-type Section = "status" | "bot" | "worklog" | "protocols" | "label" | "wire" | "cameras" | "files" | "memory";
+type Section =
+  | "status"
+  | "bot"
+  | "worklog"
+  | "protocols"
+  | "label"
+  | "wire"
+  | "cameras"
+  | "files"
+  | "memory"
+  | "details";
 type BotView = "chat" | "steps";
 /**
  * A remembered section, and a tab remembered before sections were (`vidar.devicePane.tab.*` keeps its key):
@@ -89,6 +100,7 @@ const SECTION_OF: Record<string, Section> = {
   cameras: "cameras",
   files: "files",
   memory: "memory",
+  details: "details",
 };
 
 interface WireItem {
@@ -1054,6 +1066,7 @@ function Side({
     ],
     ["files", t("Files")],
     ["memory", t("Memory")],
+    ["details", t("Details")],
   ];
   const shown: Section =
     (section === "wire" && !wireTab) || (section === "label" && !labeling) ? "bot" : section;
@@ -1157,6 +1170,7 @@ function Side({
             )}
             {shown === "memory" && device.home && <Memory device={device} stamp={stamp} />}
             {shown === "memory" && !device.home && <DeviceNotebook device={device} />}
+            {shown === "details" && <DeviceDetail device={device} />}
           </div>
         )}
       </div>
@@ -1186,40 +1200,100 @@ function StatusLine({ device }: { device: DeviceSummary }) {
   );
 }
 
+/** Its name and other names, edited in place of the header's chips. */
+function RenameForm({ device, onDone }: { device: DeviceSummary; onDone: () => void }) {
+  const { request } = useStore();
+  const [names, setNames] = useState({ label: device.label, aliases: device.aliases.join(", ") });
+  const rename = useAction(
+    () =>
+      request({
+        type: "device_rename",
+        deviceId: device.id,
+        label: names.label,
+        aliases: names.aliases
+          .split(",")
+          .map((alias) => alias.trim())
+          .filter(Boolean),
+      }),
+    onDone,
+  );
+  return (
+    <form
+      className="dp-rename"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (names.label.trim()) void rename.trigger();
+      }}
+    >
+      <input
+        aria-label={t("Name")}
+        value={names.label}
+        onChange={(event) => setNames((now) => ({ ...now, label: event.target.value }))}
+      />
+      <input
+        aria-label={t("Other names, separated by commas")}
+        placeholder={t("Other names, comma separated")}
+        value={names.aliases}
+        onChange={(event) => setNames((now) => ({ ...now, aliases: event.target.value }))}
+      />
+      <button type="submit" className="button button-primary button-small" disabled={rename.busy}>
+        {t("Save")}
+      </button>
+      <button type="button" className="button button-secondary button-small" onClick={onDone}>
+        {t("Cancel")}
+      </button>
+      {rename.error && (
+        <span className="inline-error" role="alert">
+          {rename.error}
+        </span>
+      )}
+    </form>
+  );
+}
+
 /**
- * The board's state as chips (and, opened, its numbers), then the actions: the wire beside the rest (when the
- * pane is wide enough) and a menu with the rest. Reset is the menu's last entry and asks first: the header's
- * buttons turn into Reset and Keep. The name is the pane's own title, with the device's face beside it.
+ * The board's state as chips (and, opened, its numbers), then the actions: "Check again" while it is offline,
+ * the wire beside the rest (when the pane is wide enough) and a menu with the rest. Reset and Remove ask
+ * first: the header's buttons turn into Reset (or Remove) and Keep. Rename edits its names in place of the
+ * chips. The name is the pane's own title, with the device's face beside it.
  */
 function Header({
   device,
   beside,
   wire,
   onWire,
+  check,
   readings = false,
 }: {
   device: DeviceSummary;
   beside: boolean;
   wire: boolean;
   onWire: (shown: boolean) => void;
+  /** Reads its status again: "Check again" on an offline board. */
+  check: { busy: boolean; error?: string; trigger: () => Promise<void> };
   /** Signal, uptime and last heard after the chips. */
   readings?: boolean;
 }) {
   const { request } = useStore();
   const { open } = useNav();
   const menu = useMenu();
-  const [confirming, setConfirming] = useState(false);
+  const [asking, setAsking] = useState<"reset" | "remove">();
+  const [renaming, setRenaming] = useState(false);
+  const [pickingPort, setPickingPort] = useState(false);
   const keep = useRef<HTMLButtonElement>(null);
-  // Asking: the safe answer takes the focus (Enter keeps the board running) and Escape answers it too.
+  // Asking: the safe answer takes the focus (Enter keeps the board) and Escape answers it too, before the
+  // Boxes board would take Escape as "back".
   useEffect(() => {
-    if (!confirming) return;
+    if (!asking) return;
     keep.current?.focus();
     const keys = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setConfirming(false);
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setAsking(undefined);
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [confirming]);
+  }, [asking]);
   const chat = useAction(
     () => request({ type: "device_chat", deviceId: device.id }),
     (ack) => {
@@ -1228,76 +1302,111 @@ function Header({
   );
   const reset = useAction(
     () => request({ type: "device_serial_reset", deviceId: device.id }),
-    () => setConfirming(false),
+    () => setAsking(undefined),
   );
-  const refresh = useAction(() => request({ type: "device_refresh", deviceId: device.id }));
+  const remove = useAction(() => request({ type: "device_remove", deviceId: device.id }));
   const folder = useAction(() => request({ type: "device_home_open", deviceId: device.id }));
-  const error = chat.error ?? reset.error ?? refresh.error ?? folder.error;
+  // An offline board that still does not answer: said plainly, not as the request's timeout.
+  const checked = check.error && (device.online ? check.error : t("Still no word · checked just now"));
+  const error = chat.error ?? reset.error ?? remove.error ?? folder.error ?? checked;
   const entries: MenuEntry[] = [
-    ...(device.online ? [{ label: t("Read status"), run: () => void refresh.trigger() }] : []),
+    ...(device.online ? [{ label: t("Read status"), run: () => void check.trigger() }] : []),
     { label: t("Open its chat in a pane"), run: () => void chat.trigger() },
     ...(device.home && !servedRemotely
       ? [{ label: t("Open its folder"), run: () => void folder.trigger() }]
       : []),
     { label: t("Copy its id"), run: () => void navigator.clipboard?.writeText(device.id) },
-    ...(device.port
-      ? [null, { label: t("Reset the board"), danger: true, run: () => setConfirming(true) }]
+    { label: t("Rename"), run: () => setRenaming(true) },
+    ...(device.port && !servedRemotely
+      ? [{ label: t("Change its USB port"), run: () => setPickingPort((now) => !now) }]
       : []),
+    null,
+    ...(device.port ? [{ label: t("Reset the board"), danger: true, run: () => setAsking("reset") }] : []),
+    { label: t("Remove"), danger: true, run: () => setAsking("remove") },
   ];
   const job = device.job?.state === "running" ? device.job : undefined;
   return (
     <header className="dp-head">
-      <div className="dp-chips">
-        <span className="dp-chip" data-on={device.online || undefined}>
-          {device.online ? t("online") : t("offline")}
-        </span>
-        {device.port && (
-          <span className="dp-chip" data-on={device.serialOpen || undefined} title={t("USB serial port")}>
-            {device.port}
-            {device.serialOpen ? "" : ` · ${t("closed")}`}
+      {renaming ? (
+        <RenameForm device={device} onDone={() => setRenaming(false)} />
+      ) : (
+        <div className="dp-chips">
+          <span className="dp-chip" data-on={device.online || undefined}>
+            {device.online ? t("online") : t("offline")}
           </span>
-        )}
-        {device.info?.status?.stmError && (
-          <span
-            className="dp-chip"
-            data-warn
-            title={t("The STM32 did not answer: {error}", { error: device.info.status.stmError })}
-          >
-            {t("STM32 silent")}
-          </span>
-        )}
-        <FaultChip device={device} />
-        {job && (
-          <span className="dp-chip dp-chip-job" data-on>
-            {t("updating {stage}", { stage: job.stage })}
-            {job.total ? ` ${Math.round(((job.done ?? 0) / job.total) * 100)} %` : ""}
-          </span>
-        )}
-        {!device.port && <UsbPortPicker device={device} />}
-        {readings && <Readings device={device} />}
-      </div>
-      {confirming ? (
+          {device.port && (
+            <span className="dp-chip" data-on={device.serialOpen || undefined} title={t("USB serial port")}>
+              {device.port}
+              {device.serialOpen ? "" : ` · ${t("closed")}`}
+            </span>
+          )}
+          {device.info?.status?.stmError && (
+            <span
+              className="dp-chip"
+              data-warn
+              title={t("The STM32 did not answer: {error}", { error: device.info.status.stmError })}
+            >
+              {t("STM32 silent")}
+            </span>
+          )}
+          <FaultChip device={device} />
+          {job && (
+            <span className="dp-chip dp-chip-job" data-on>
+              {t("updating {stage}", { stage: job.stage })}
+              {job.total ? ` ${Math.round(((job.done ?? 0) / job.total) * 100)} %` : ""}
+            </span>
+          )}
+          {(!device.port || pickingPort) && <UsbPortPicker device={device} />}
+          {readings && <Readings device={device} />}
+        </div>
+      )}
+      {asking ? (
         <div className="dp-actions">
-          <button
-            type="button"
-            className="button button-danger button-small"
-            title={t("Restarts the board through its USB port; what it was doing stops.")}
-            disabled={reset.busy}
-            onClick={() => void reset.trigger()}
-          >
-            {t("Reset {device}", { device: device.label })}
-          </button>
+          {asking === "reset" ? (
+            <button
+              type="button"
+              className="button button-danger button-small"
+              title={t("Restarts the board through its USB port; what it was doing stops.")}
+              disabled={reset.busy}
+              onClick={() => void reset.trigger()}
+            >
+              {t("Reset {device}", { device: device.label })}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="button button-danger button-small"
+              title={t(
+                "Removing deletes its key from the credential store. Its Telegram topic and chat stay.",
+              )}
+              disabled={remove.busy}
+              onClick={() => void remove.trigger()}
+            >
+              {t("Remove {device}", { device: device.label })}
+            </button>
+          )}
           <button
             type="button"
             className="button button-secondary button-small"
             ref={keep}
-            onClick={() => setConfirming(false)}
+            onClick={() => setAsking(undefined)}
           >
             {t("Keep")}
           </button>
         </div>
       ) : (
         <div className="dp-actions">
+          {!device.online && (
+            <button
+              type="button"
+              className="button button-primary button-small"
+              title={t("Asks the board for its status; it answers if it is back")}
+              disabled={check.busy}
+              onClick={() => void check.trigger()}
+            >
+              {check.busy ? t("Checking…") : t("Check again")}
+            </button>
+          )}
           {beside && (
             <button
               type="button"
@@ -1413,7 +1522,7 @@ function tierOf(size: { width: number; height: number }) {
 }
 
 export function DevicePane({ deviceId }: { deviceId: string }) {
-  const { workspace } = useStore();
+  const { workspace, request } = useStore();
   const device = workspace?.devices.list.find((d) => d.id === deviceId);
   const hue = useDeviceHue(deviceId);
   const [ref, size] = usePaneSize();
@@ -1429,6 +1538,7 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
     [device?.chatId],
   );
   const items = useTimeline(target);
+  const check = useAction(() => request({ type: "device_refresh", deviceId }));
   if (!workspace) return null;
   if (!device)
     return (
@@ -1460,12 +1570,14 @@ export function DevicePane({ deviceId }: { deviceId: string }) {
       style={identityStyle(hue)}
     >
       <div className="dp-id">
-        <DeviceAvatar device={device} />
+        {/* While it is checked, an offline box wakes for a moment and looks around for its board. */}
+        <DeviceFace device={device} size="large" mood={check.busy ? "on" : undefined} />
         <Header
           device={device}
           beside={beside}
           wire={wire === "shown"}
           onWire={(on) => setWire(on ? "shown" : "hidden")}
+          check={check}
           readings
         />
         <StatusLine device={device} />

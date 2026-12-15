@@ -1603,3 +1603,14 @@
 .crew[data-segment] .crew-stats span:nth-child(n + 4) {
   display: none;
 }
+
+fieldset.crew-seg,
+fieldset.crew-give-who {
+  min-width: 0;
+  margin: 0;
+}
+
+fieldset.crew-give-who {
+  padding: 0;
+  border: 0;
+}

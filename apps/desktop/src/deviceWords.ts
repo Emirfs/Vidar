@@ -58,6 +58,26 @@ export function statusLine(
   return parts;
 }
 
+/**
+ * The status line as one sentence, for a box's card: offline and when it was last seen; online with what is
+ * wrong (its faults, its STM32 silent); else online with its software and signal.
+ */
+export function statusSentence(
+  device: Pick<DeviceSummary, "online" | "lastSeen" | "info">,
+  now = Date.now(),
+): string {
+  const [first, ...rest] = statusLine(device, now);
+  if (!device.online || !first) return first?.text ?? "";
+  const faults = device.info?.faults ?? [];
+  const [fault] = faults;
+  if (fault)
+    return t("Online, but: {problem}", {
+      problem: faults.length === 1 ? faultTitle(fault) : t("{count} faults", { count: faults.length }),
+    });
+  if (device.info?.status?.stmError) return t("Online, but: {problem}", { problem: t("STM32 silent") });
+  return [first, ...rest.filter((part) => part.tone !== "good")].map((part) => part.text).join(" · ");
+}
+
 const num = (value: unknown) => (typeof value === "number" ? value : undefined);
 const str = (value: unknown) => (typeof value === "string" && value ? value : undefined);
 

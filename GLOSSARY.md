@@ -633,9 +633,15 @@ _Avoid_: tagging, key event, label (alone: a device's label is its name)
 The Wi-Fi network an ESP device opens itself (`FIELD-AI-xxxx`, ESP 0.8.0) for 10 minutes after power-on, on a 3 s BOOT press, on `ap_open` and whenever no saved network is reachable. Its page (`192.168.4.1`) adds Wi-Fi networks and runs labeling without Vidar.
 _Avoid_: setup portal (its old name), hotspot (that is the phone's)
 
-**Agents canvas**:
-The Agents page: every agent at work as a card and what passes between them as arrows, with an inspector for live thinking, the decision log, the plan, the notebook and the cards.
-_Avoid_: agent map, graph view
+**Crew**:
+The Crew page ("Ekip" in Turkish): the owner's bots on one map, a line for who wrote to whom today (live while they talk, amber while Vidar holds a message for the owner, a question while a bot asks them), the conversation and the chosen bot in the right panel, and the goals board (To do, Doing, Finished) under the map. It replaced the Bots page, the Agents canvas and the agents' conversations page.
+_Avoid_: agent map, Bots page, Agents canvas (all three are gone)
+
+**Working hours (bot)**:
+When a bot works on its own initiative: always, office hours (weekdays 9–18) or at night (22–7). Outside them its goal steps wait and its checks are skipped; messages reach it at any time.
+
+**Ask first (bot)**:
+A bot's setting that makes its box commands and mail changes wait for the owner's approval even though bots run in YOLO; sending mail asks either way (ADR 0033).
 
 **Agents panel**:
 The panel beside a conversation's thread, inside the conversation's own pane, that follows the agents it works with: each chat, run, bot or device agent it exchanged agent messages with, with its live status and the latest steps of its thread. Related agents sit under one heading (a bot under its lead, an agent under the one that wrote to it). It opens when the agent writes to another agent; Hide folds it away and the agents button on the thread brings it back.
@@ -670,7 +676,7 @@ A problem the tester saw, with the page, the width, the journey and pictures bef
 _Avoid_: bug report, issue (an issue is GitHub's), incident (an incident is the field's)
 
 **Job description**:
-What a bot owns, what it does on its own and when it must ask; the first part of its prompt, edited on the Bots page.
+What a bot owns, what it does on its own and when it must ask; the first part of its prompt, edited under More in the Crew page's bot panel.
 _Avoid_: system prompt, persona
 
 **Lead**:
@@ -917,8 +923,20 @@ How a conversation's thread is drawn, a look choice: reader (the owner's bubbles
 _Avoid_: chat theme, view mode
 
 **Face**:
-How a bot, a box or a chat looks (`Face.tsx`, `styles/faces.css`): a soft tile in its colour with two eyes; the eyes show the mood (glancing aside while working, up at the question while waiting, lines while asleep or offline, arcs for a few seconds after the work finished) and a corner dot the state's colour. Each face blinks on its own beat. A chat wears its bot's or its box's face, else the plain grey one (`chatFace`).
-_Avoid_: avatar (a box's monogram on its own pane), icon
+How a bot or a chat looks (`Face.tsx`, `styles/faces.css`): a soft tile in its colour with two eyes; the eyes show the mood (glancing aside while working, up at the question while waiting, lines while asleep or offline, arcs for a few seconds after the work finished) and a corner dot the state's colour. Each face blinks on its own beat. A chat wears its bot's or its box's colour, else the plain grey one (`chatFace`).
+_Avoid_: avatar, icon
+
+**Box face**:
+How a box itself looks (`BoxFace.tsx`): a small device in the box's colour with a screen, an LED and an antenna; the eyes on its screen show its mood (`boxMood`): awake and looking around while online, glancing over the work while its bot or a firmware update works, worried with a red screen and LED while a fault is active, asleep while offline (eyes closed, LED dark, antenna drooping, a "z"). A ring goes out each time the board says something. Its bot still wears a Face.
+_Avoid_: avatar, monogram
+
+**Boxes board**:
+The Boxes place (`DevicesPage.tsx`): a card per box in columns by state (with a fault, online, offline) or by site, and under them each box's history strip. A box counts as having a fault only while it is online: a box silent for a week is offline. Opening a box shows its pane inside the board, with the boxes' faces to switch.
+_Avoid_: device list, Devices page
+
+**History strip**:
+A box's last 14 days on the Boxes board in 2-hour cells (`device_history`): online, a fault, came and went, silent, or before it was added; counted from its stored online and offline events and heartbeat samples, nothing stored for it alone.
+_Avoid_: uptime bar, heartbeat bar
 
 **Agent turn**:
 What the agent did between two things that start a turn (the user's message, a wake), shown as one block in the thread (`AgentTurn`, `Turns.tsx`): the thinking fold, the tool fold, its answer and cards, then a file chip per changed file. Its folds open while it is live or when it failed.

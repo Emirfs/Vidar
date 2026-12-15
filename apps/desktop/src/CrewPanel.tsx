@@ -512,7 +512,7 @@ function Choice({
       </select>
     );
   return (
-    <div className="crew-seg" role="group" aria-label={label}>
+    <fieldset className="crew-seg" aria-label={label}>
       {options.map(([id, name, hint]) => (
         <button
           key={id}
@@ -525,7 +525,7 @@ function Choice({
           {name}
         </button>
       ))}
-    </div>
+    </fieldset>
   );
 }
 

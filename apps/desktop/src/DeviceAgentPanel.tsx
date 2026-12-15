@@ -70,7 +70,8 @@ export function timelineOf(
   );
 }
 
-const STATE_LABEL: Record<DeviceAgentState, string> = {
+/** A device agent's state in a word or two. */
+export const STATE_LABEL: Record<DeviceAgentState, string> = {
   off: msg("Off"),
   listening: msg("Listening"),
   thinking: msg("Thinking"),

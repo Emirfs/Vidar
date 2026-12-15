@@ -802,7 +802,7 @@ function GiveGoal({
         aria-label={t("Goal")}
         onChange={(event) => setGoal(event.target.value)}
       />
-      <div className="crew-give-who" role="group" aria-label={t("Whose goal")}>
+      <fieldset className="crew-give-who" aria-label={t("Whose goal")}>
         {bots.map((bot) => (
           <button
             key={bot.id}
@@ -814,7 +814,7 @@ function GiveGoal({
             <Face hue={botHue(bot, devices)} mood="awake" seed={bot.id} size="small" />
           </button>
         ))}
-      </div>
+      </fieldset>
       <div className="crew-give-bar">
         <span className="muted">{chosen?.name}</span>
         {give.error && (
