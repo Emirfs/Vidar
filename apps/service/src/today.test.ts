@@ -219,6 +219,18 @@ test("the collector gathers the day's conversations, commits, boxes, Jira, GitHu
   expect(items).toEqual([...items].sort((a, b) => a.at.localeCompare(b.at)));
 });
 
+test("the owner's words lose the blocks apps wrap around them, and a prompt of nothing else is left out", async () => {
+  seedChat(
+    "w1",
+    9,
+    '<artifact-view-context artifact="a1"> {"mode":"canvas"} </artifact-view-context>\nmake the logo bigger',
+  );
+  seedChat("w2", 10, "<system-reminder>\nToday is …\n</system-reminder>");
+  seedChat("w3", 11, "use <b>bold</b> here");
+  const prompts = (await today.collect(DAY)).filter((i) => i.kind === "prompt").map((i) => i.title);
+  expect(prompts).toEqual(["make the logo bigger", "use <b>bold</b> here"]);
+});
+
 test("without a lead the counted summary is kept at once; an empty day writes nothing", async () => {
   await today.make("2026-12-01");
   expect(db.day.summary("2026-12-01")).toBeUndefined();

@@ -93,6 +93,12 @@ const oneLine = (text: string, max = 300) => {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 };
+/**
+ * Blocks an app or a harness wraps around the owner's words (`<artifact-view-context …>`,
+ * `<system-reminder>`, `<command-name>`): tags with a hyphen in their name, which HTML's own never have.
+ */
+const WRAPPER =
+  /<([a-z][a-z0-9]*-[a-z0-9-]*)\b[^>]*>[\s\S]*?<\/\1\s*>|<[a-z][a-z0-9]*-[a-z0-9-]*\b[^>]*\/>/gi;
 const inRange = (iso: string | undefined, from: string, to: string) =>
   iso !== undefined && iso >= from && iso < to;
 const isoOf = (value: string) => {
@@ -442,11 +448,13 @@ export class TodayManager {
     const folders = new Set(db.day.usageFolders(day));
     for (const m of db.day.messages(fromIso, toIso, MAX_MESSAGES)) {
       if (m.cwd) folders.add(m.cwd);
+      const text = m.text.replace(WRAPPER, " ").trim();
+      if (!text) continue;
       items.push({
         at: m.at,
         kind: m.role === "user" ? "prompt" : "answer",
-        title: oneLine(m.text, 240),
-        ...(m.text.length > 240 ? { detail: m.text } : {}),
+        title: oneLine(text, 240),
+        ...(text.length > 240 ? { detail: text } : {}),
         ...(m.cwd ? { folder: m.cwd } : {}),
         who: m.title,
         ...(m.source === "chat" ? { chatId: m.id } : { runId: m.id }),
