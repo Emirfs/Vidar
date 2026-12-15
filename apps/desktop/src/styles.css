@@ -16957,9 +16957,10 @@ button.connection-row:hover {
   font-weight: 500;
 }
 
+/* The wire's own words (nothing yet) are prose, not a line from the board. */
 .dp-quiet {
   padding: var(--space-3);
-  font-family: var(--font-sans, inherit);
+  font-family: var(--font);
 }
 
 .dp-send {
@@ -18838,7 +18839,7 @@ button.connection-row:hover {
     gap: 6px;
   }
 
-  .sidebar-group-head {
+  .sidebar-group > .sidebar-group-head {
     flex-basis: 100%;
     height: 20px;
   }
