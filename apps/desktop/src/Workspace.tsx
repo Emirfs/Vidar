@@ -99,6 +99,7 @@ import { TalkPage } from "./TalkPage.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
 import { TodayPage } from "./TodayPage.tsx";
+import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import {
   ENGINE_LABEL,
   folderLabel,
@@ -111,7 +112,7 @@ import {
   StatusMark,
   TASK_STATUS_LABEL,
 } from "./ui.tsx";
-import { UPDATES_ENABLED, useAppVersion, useUpdate } from "./updater.ts";
+import { checkForUpdate, UPDATES_ENABLED, type UpdateState, useAppVersion, useUpdate } from "./updater.ts";
 import { WindowControls } from "./WindowControls.tsx";
 import { FlowButton } from "./WorkflowPanel.tsx";
 import { AppearanceSettings, WorkspaceSettings } from "./WorkspaceSettings.tsx";
@@ -1248,16 +1249,15 @@ export function StatusBar({
   onOpenRuns,
   onOpenSpend,
   onOpenAccounts,
-  onOpenOverview,
 }: {
   onOpenRuns: () => void;
   onOpenSpend: () => void;
   onOpenAccounts: () => void;
-  onOpenOverview: () => void;
 }) {
   const { connection, workspace } = useStore();
   const appVersion = useAppVersion();
   const update = useUpdate();
+  const restartToUpdate = useRestartToUpdate();
   const paletteKeys = useShortcut("palette");
   const runs = workspace?.runs ?? [];
   const waiting = runs.filter(needsYou).length;
@@ -1350,12 +1350,18 @@ export function StatusBar({
         <button
           type="button"
           className="status-item status-button status-version"
-          data-update={update.phase === "ready" ? "ready" : undefined}
+          data-update={update.phase === "ready" ? "ready" : update.phase === "failed" ? "failed" : undefined}
+          disabled={update.phase === "installing"}
           title={`${t("App v{version}", { version: appVersion })} · ${UPDATES_ENABLED ? updateLine(update) : t("A development build; it does not update itself")}`}
-          onClick={onOpenOverview}
+          onClick={
+            !UPDATES_ENABLED
+              ? undefined
+              : update.phase === "ready"
+                ? restartToUpdate
+                : () => void checkForUpdate()
+          }
         >
-          {`v${appVersion}`}
-          {update.phase === "ready" && ` · ${t("{version} ready", { version: update.version })}`}
+          {versionLabel(appVersion, update)}
         </button>
       )}
       <span className="status-item status-hints">
@@ -1363,4 +1369,22 @@ export function StatusBar({
       </span>
     </footer>
   );
+}
+
+/** The status bar's version button says the update's state; a click takes its next step (check, or restart). */
+function versionLabel(version: string, update: UpdateState): string {
+  switch (update.phase) {
+    case "checking":
+      return t("Checking for updates…");
+    case "downloading":
+      return t("Downloading {version}…", { version: update.version });
+    case "ready":
+      return t("{version} ready · Restart", { version: update.version });
+    case "installing":
+      return t("Installing {version}…", { version: update.version });
+    case "failed":
+      return t("v{version} · update failed", { version });
+    default:
+      return `v${version}`;
+  }
 }

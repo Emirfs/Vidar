@@ -1,6 +1,7 @@
 /**
- * Updates from GitHub Releases (ADR 0044). The installed desktop app looks for a newer release at start and
- * every hour, downloads it in the background, and then asks before it restarts. On "Restart now" it
+ * Updates from GitHub Releases (ADR 0044). The installed desktop app looks for a newer release at start,
+ * every 5 minutes and when its window comes back, downloads it in the background, and then asks before it
+ * restarts (the prompt, or the version in the status bar). On "Restart now" it
  * first asks the service to move to the same release (`service_update`), so the two never speak different
  * protocol versions, then installs and opens the new app. Outside Tauri, and in a dev build, it does nothing.
  */
@@ -13,9 +14,11 @@ import { IN_TAURI } from "./shortcuts.ts";
 /** Updates are only for the installed app: a dev build has no release to move to. */
 export const UPDATES_ENABLED = IN_TAURI && !import.meta.env.DEV;
 
-const FIRST_CHECK_MS = 20_000;
-/** Hourly, so a release made after the app opened shows up the same morning, not hours later. */
-const CHECK_EVERY_MS = 60 * 60 * 1000;
+const FIRST_CHECK_MS = 3_000;
+/** A release reaches the app within minutes of its installer being built. */
+const CHECK_EVERY_MS = 5 * 60 * 1000;
+/** Coming back to the window checks again, at most this often. */
+const FOCUS_CHECK_AFTER_MS = 60 * 1000;
 
 export type UpdateState =
   | { phase: "idle" }
@@ -29,6 +32,7 @@ export type UpdateState =
   | { phase: "failed"; version?: string; error: string; service?: boolean };
 
 let state: UpdateState = { phase: "idle" };
+let lastCheck = 0;
 let pending: Update | undefined;
 let appVersion = "";
 const listeners = new Set<() => void>();
@@ -59,6 +63,7 @@ export async function checkForUpdate(): Promise<void> {
     return;
   }
   set({ phase: "checking" });
+  lastCheck = Date.now();
   try {
     const update = await check();
     if (!update) {
@@ -118,8 +123,13 @@ export function startUpdateChecks(): () => void {
   if (!UPDATES_ENABLED) return () => {};
   const first = window.setTimeout(() => void checkForUpdate(), FIRST_CHECK_MS);
   const every = window.setInterval(() => void checkForUpdate(), CHECK_EVERY_MS);
+  const onFocus = () => {
+    if (Date.now() - lastCheck >= FOCUS_CHECK_AFTER_MS) void checkForUpdate();
+  };
+  window.addEventListener("focus", onFocus);
   return () => {
     window.clearTimeout(first);
     window.clearInterval(every);
+    window.removeEventListener("focus", onFocus);
   };
 }

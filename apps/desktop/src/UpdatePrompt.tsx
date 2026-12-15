@@ -7,15 +7,19 @@ import { t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
 import { installUpdate, updateLater, useUpdate } from "./updater.ts";
 
-export function UpdatePrompt() {
-  const update = useUpdate();
+/** Restart now: the service moves to the release first, unless the app cannot reach it, then the app installs. */
+export function useRestartToUpdate(): () => void {
   const { connection, request } = useStore();
-
   const moveService = async (version: string): Promise<string | undefined> => {
     const ack = await request({ type: "service_update", version });
     return ack.ok ? undefined : (ack.error ?? t("The service could not update."));
   };
-  const restart = () => void installUpdate(connection.state === "connected" ? moveService : undefined);
+  return () => void installUpdate(connection.state === "connected" ? moveService : undefined);
+}
+
+export function UpdatePrompt() {
+  const update = useUpdate();
+  const restart = useRestartToUpdate();
 
   if (update.phase === "ready" && !update.later) {
     return (
