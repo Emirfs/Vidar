@@ -796,9 +796,6 @@ export function GatewaysPage() {
       <div className="title-row">
         <div>
           <h1>{t("Telegram & WhatsApp")}</h1>
-          <p className="title-line">
-            {t("Reach Vidar from your phone and by voice: approvals, results and questions.")}
-          </p>
         </div>
       </div>
       <ForwardingSection />

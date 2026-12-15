@@ -531,13 +531,6 @@ export const SlidersIcon = () => (
   </Icon>
 );
 
-export const InfoIcon = () => (
-  <Icon>
-    <circle cx="8" cy="8" r="6" />
-    <path d="M8 7.25v3.5M8 5.25v.01" />
-  </Icon>
-);
-
 /** A browser window: the UI preview pane (ADR 0026). */
 export const PreviewIcon = () => (
   <Icon>

@@ -904,10 +904,6 @@ _Avoid_: tag, label (a label belongs to a task), project (a project is a folder)
 The characters `. : - = + *` rising and brightening in turn beside what an agent is doing now; the one sign of work in the app (ADR 0043), with `*` for a working row or tab.
 _Avoid_: spinner, pulse, loader
 
-**Page intro**:
-The short description at the top of a place saying what it is for, folded away with "Got it" and brought back with the ⓘ button in the pane header.
-_Avoid_: help, tooltip (the one-line hint on a sidebar item), onboarding
-
 **Release**:
 A tagged version of Vidar on GitHub (`v0.2.0`) with the Windows installer, its updater signature and `latest.json` (ADR 0044). Made by merging the release pull request.
 _Avoid_: build, deploy, version (the number a release carries)

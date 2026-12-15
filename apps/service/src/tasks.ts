@@ -171,6 +171,20 @@ export class TaskManager {
   }
 
   /**
+   * Deletes several tasks at once, with one state broadcast. Refused whole when any is linked to a Jira
+   * issue: what lives in Jira is never deleted from the board.
+   */
+  removeMany(taskIds: readonly string[]): void {
+    const ids = [...new Set(taskIds)];
+    if (ids.some((id) => this.db.getJiraLink(id)))
+      throw new RequestError("Jira tasks are not deleted here: they stay on the Jira page.");
+    this.db.removeTasks(ids);
+    const gone = new Set(ids);
+    for (const [runId, turn] of this.#turns) if (gone.has(turn.taskId)) this.#turns.delete(runId);
+    this.listener.changed();
+  }
+
+  /**
    * Starts a run for the task on its machine; returns its id. A member who starts it gets the run (they
    * answer its approvals, and it may use only what is shared with them): pass them as `startedBy`. Started
    * by the owner or a schedule, the run is the assignee's, else the creator's. `prompt` replaces the one

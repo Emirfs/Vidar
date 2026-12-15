@@ -1,9 +1,11 @@
 /**
- * The board: every task in its column (Backlog, Todo, In progress, Review, Done). Drag a card to another
- * column, or right-click it for the same moves; click it to open the task. Filters narrow the board to a
- * project, a label, an engine or where a task comes from (Jira or Vidar). Starting a task moves it to
- * In progress; when its run's turn ends it moves to Review by itself. A Jira task moved into Todo, In
- * progress or Done moves its issue in Jira through a transition.
+ * The board: Vidar's own tasks, made by you or by the bots, in their columns (Backlog, Todo, In progress,
+ * Review, Done). Jira's issues never appear here: they live on the Jira page, and nothing on this board
+ * changes or deletes anything in Jira. Drag a card to another column, or right-click it for the same moves;
+ * click it to open the task. Filters narrow the board to a project, a label or an engine. Starting a task
+ * moves it to In progress; when its run's turn ends it moves to Review by itself. The owner picks cards with
+ * their checkboxes (shift-click picks a range in a column) or clears a whole column from its menu, and
+ * deletes them at once after one confirmation.
  */
 import {
   type PaneView,
@@ -13,9 +15,8 @@ import {
   type WorkspaceState,
 } from "@vidar/protocol";
 import { useEffect, useState } from "react";
-import { msg, t } from "./i18n.tsx";
-import { EditIcon, PlusIcon, RunsIcon, SyncIcon, TrashIcon } from "./icons.tsx";
-import { isJiraColumn, JiraKey, type Point, useJiraMove } from "./jira.tsx";
+import { plural, t } from "./i18n.tsx";
+import { EditIcon, MoreIcon, PlusIcon, RunsIcon, TrashIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
@@ -54,29 +55,17 @@ export function taskPlace(view: TaskView, workspace: WorkspaceState | undefined)
   return project?.name ?? folderLabel(cwd ?? workspace?.homeDir ?? "~", workspace?.homeDir);
 }
 
-/**
- * Right-click entries of a task: open, start, edit, move to another column, delete. `at` is where the menu
- * opened: a Jira move that needs a transition picked opens its choice there.
- */
-export function useTaskMenu() {
+/** Right-click entries of a card: open, start, edit, move to another column, delete. */
+function useTaskMenu() {
   const { request } = useStore();
   const { open, editTask } = useNav();
-  const jiraMove = useJiraMove();
-  return (view: TaskView, onError: (error: string) => void, at: Point): MenuEntry[] => {
-    const { task, jira } = view;
+  return (view: TaskView, onError: (error: string) => void): MenuEntry[] => {
+    const { task } = view;
     const report = (ack: { ok: boolean; error?: string }) => {
       if (!ack.ok) onError(ack.error ?? t("The request failed."));
     };
     return [
       { label: t("Open task"), run: () => open({ page: "task", taskId: task.id }) },
-      ...(jira
-        ? [
-            {
-              label: t("Open {key} in Jira", { key: jira.key }),
-              run: () => void request({ type: "open_external", url: jira.url }),
-            },
-          ]
-        : []),
       {
         label: view.runs.length > 0 ? t("Start again") : t("Start"),
         icon: <RunsIcon />,
@@ -92,10 +81,7 @@ export function useTaskMenu() {
         .filter((status) => status !== task.status)
         .map((status) => ({
           label: t("Move to {status}", { status: t(TASK_STATUS_LABEL[status]) }),
-          run: () =>
-            view.jira && isJiraColumn(status)
-              ? void jiraMove(task.id, status, at, onError)
-              : void request({ type: "task_move", taskId: task.id, status }).then(report),
+          run: () => void request({ type: "task_move", taskId: task.id, status }).then(report),
         })),
       null,
       {
@@ -108,15 +94,36 @@ export function useTaskMenu() {
   };
 }
 
-function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) => void }) {
+function TaskCard({
+  view,
+  onError,
+  picked,
+  onPick,
+}: {
+  view: TaskView;
+  onError: (error: string) => void;
+  /** Whether the card is in the selection; absent when this user may not delete in bulk. */
+  picked?: boolean;
+  onPick: (shift: boolean) => void;
+}) {
   const { workspace } = useStore();
   const { open } = useNav();
   const menu = useMenu();
   const entries = useTaskMenu();
-  const { task, jira } = view;
+  const { task } = view;
   const latest = view.runs[0];
   return (
-    <li>
+    <li className="task-card-item" data-picked={picked || undefined}>
+      {picked !== undefined && (
+        <input
+          type="checkbox"
+          className="task-card-pick"
+          aria-label={t("Select {title}", { title: task.title })}
+          checked={picked}
+          onChange={() => undefined}
+          onClick={(event) => onPick(event.shiftKey)}
+        />
+      )}
       <button
         type="button"
         className="task-card"
@@ -126,26 +133,14 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
           event.dataTransfer.effectAllowed = "move";
         }}
         onClick={(event) => open({ page: "task", taskId: task.id }, event)}
-        onContextMenu={(event) =>
-          menu.onContextMenu(entries(view, onError, { x: event.clientX, y: event.clientY }))(event)
-        }
+        onContextMenu={(event) => menu.onContextMenu(entries(view, onError))(event)}
       >
-        {jira && (
-          <span className="task-card-jira">
-            <JiraKey jira={jira} />
-            <span className="task-card-jira-meta">
-              {jira.issueType}
-              {jira.priority ? ` · ${jira.priority}` : ""}
-            </span>
-          </span>
-        )}
         <span className="task-card-title">{task.title}</span>
         <span className="task-card-meta">
           {t(ENGINE_LABEL[task.engine])}
           {task.model ? ` · ${task.model}` : ""} · {taskPlace(view, workspace)}
         </span>
         <span className="task-card-foot">
-          {jira && !jira.inScope && <span className="pill pill-warning">{t("No longer assigned")}</span>}
           {latest ? (
             <span className="task-card-run" data-status={latest.status}>
               <StatusMark status={latest.status} />
@@ -184,15 +179,6 @@ function TaskCard({ view, onError }: { view: TaskView; onError: (error: string) 
   );
 }
 
-/** Where a task comes from: Jira, or made in Vidar. */
-type Source = "all" | "jira" | "local";
-
-const SOURCES: readonly [Source, string][] = [
-  ["all", msg("All")],
-  ["jira", msg("Jira only")],
-  ["local", msg("Local only")],
-];
-
 /** The label the next Board to open starts filtered to; the board's view itself carries no filters. */
 let nextLabel = "";
 
@@ -205,7 +191,7 @@ export function boardWithLabel(label: string): PaneView {
 export function BoardPage() {
   const { workspace, request } = useStore();
   const { editTask } = useNav();
-  const jiraMove = useJiraMove();
+  const menu = useMenu();
   const [project, setProject] = useState("");
   const [label, setLabel] = useState(() => nextLabel);
   // Taken once: the Board opened from the sidebar or Ctrl+K later starts unfiltered.
@@ -213,18 +199,23 @@ export function BoardPage() {
     nextLabel = "";
   }, []);
   const [engine, setEngine] = useState("");
-  const [source, setSource] = useState<Source>("all");
   const [scope, setScope] = useScope("board");
   /** The column a card is dragged over. */
   const [over, setOver] = useState<TaskStatus>();
   /** Moves sent but not yet in the state, so a dropped card does not jump back meanwhile. */
   const [moved, setMoved] = useState<Record<string, TaskStatus>>({});
   const [error, setError] = useState<string>();
+  /** The cards picked for deleting, and the last one picked (where a shift-click's range starts). */
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [anchor, setAnchor] = useState<string>();
+  /** The tasks waiting for the delete to be confirmed: the selection, or a column being cleared. */
+  const [confirming, setConfirming] = useState<readonly string[]>();
+  const [deleting, setDeleting] = useState(false);
 
-  const tasks = workspace?.tasks ?? [];
+  // Jira's issues stay on the Jira page: the board holds only Vidar's own tasks.
+  const tasks = (workspace?.tasks ?? []).filter((view) => !view.jira);
   const me = workspace?.team.me.userId;
-  const jiraState = workspace?.jira.state ?? "off";
-  const hasJira = jiraState !== "off" || tasks.some((t) => t.jira);
+  const owner = workspace?.team.me.role === "owner";
   const labels = [...new Set(tasks.flatMap((t) => t.task.labels))].sort((a, b) => a.localeCompare(b));
   const shown = tasks
     .filter(
@@ -232,7 +223,6 @@ export function BoardPage() {
         (!project || t.projectId === project) &&
         (!label || t.task.labels.includes(label)) &&
         (!engine || t.task.engine === engine) &&
-        (source === "all" || (source === "jira") === Boolean(t.jira)) &&
         (scope === "all" || !isTeam(workspace) || t.ownerUserId === me || t.task.assigneeId === me),
     )
     .sort(
@@ -241,21 +231,53 @@ export function BoardPage() {
         b.updatedAt.localeCompare(a.updatedAt),
     );
   const statusOf = (view: TaskView) => moved[view.task.id] ?? view.task.status;
+  // Picked cards a filter hides or another window deleted are not deleted with the rest.
+  const selection = shown.filter((view) => picked.has(view.task.id)).map((view) => view.task.id);
 
-  const drop = (taskId: string, status: TaskStatus, at: Point) => {
+  const drop = (taskId: string, status: TaskStatus) => {
     const view = tasks.find((t) => t.task.id === taskId);
     if (!view || statusOf(view) === status) return;
     setError(undefined);
     setMoved((current) => ({ ...current, [taskId]: status }));
-    const settle = () => setMoved(({ [taskId]: _done, ...rest }) => rest);
-    if (view.jira && isJiraColumn(status)) {
-      // With several transitions nothing moved yet: the card goes back until one is picked.
-      void jiraMove(taskId, status, at, setError).then(settle);
-      return;
-    }
     void request({ type: "task_move", taskId, status }).then((ack) => {
-      settle();
+      setMoved(({ [taskId]: _done, ...rest }) => rest);
       if (!ack.ok) setError(ack.error ?? t("The task could not be moved."));
+    });
+  };
+
+  /** Toggles a card; with shift, picks every card between the last one picked and this one in its column. */
+  const pick = (column: readonly TaskView[], taskId: string, shift: boolean) => {
+    const ids = column.map((view) => view.task.id);
+    const from = anchor === undefined ? -1 : ids.indexOf(anchor);
+    const to = ids.indexOf(taskId);
+    setPicked((current) => {
+      const next = new Set(current);
+      if (shift && from >= 0) {
+        for (const id of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(id);
+      } else if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+    setAnchor(taskId);
+  };
+
+  const clearSelection = () => {
+    setPicked(new Set());
+    setAnchor(undefined);
+    setConfirming(undefined);
+  };
+
+  const remove = (taskIds: readonly string[]) => {
+    setDeleting(true);
+    setError(undefined);
+    void request({ type: "task_remove_many", taskIds: [...taskIds] }).then((ack) => {
+      setDeleting(false);
+      if (!ack.ok) {
+        setConfirming(undefined);
+        setError(ack.error ?? t("The tasks could not be deleted."));
+        return;
+      }
+      clearSelection();
     });
   };
 
@@ -264,27 +286,17 @@ export function BoardPage() {
       <div className="title-row">
         <div>
           <h1>{t("Board")}</h1>
-          <p className="title-line" data-about={tasks.length === 0 ? "" : undefined}>
-            {tasks.length === 0
-              ? t("Tasks for your agents: pick an engine and a folder, start it, review the result.")
-              : t("{review} to review · {progress} in progress", {
-                  review: tasks.filter((v) => v.task.status === "review").length,
-                  progress: tasks.filter((v) => v.task.status === "in_progress").length,
-                })}
-          </p>
+          {tasks.length > 0 && (
+            <p className="title-line">
+              {t("{review} to review · {progress} in progress", {
+                review: tasks.filter((v) => v.task.status === "review").length,
+                progress: tasks.filter((v) => v.task.status === "in_progress").length,
+              })}
+            </p>
+          )}
         </div>
         <div className="title-actions">
           <ScopeFilter workspace={workspace} scope={scope} onChange={setScope} />
-          {hasJira && (
-            <div className="segmented" role="radiogroup" aria-label={t("Source")}>
-              {SOURCES.map(([value, text]) => (
-                <label key={value} className="segment">
-                  <input type="radio" checked={source === value} onChange={() => setSource(value)} />
-                  {t(text)}
-                </label>
-              ))}
-            </div>
-          )}
           <select
             aria-label={t("Project")}
             value={project}
@@ -313,28 +325,6 @@ export function BoardPage() {
               </option>
             ))}
           </select>
-          {jiraState !== "off" && (
-            <IconButton
-              label={
-                jiraState === "syncing"
-                  ? t("Syncing Jira…")
-                  : jiraState === "error"
-                    ? t("Sync Jira (the last sync failed: {error})", {
-                        error: workspace?.jira.error ?? t("unknown error"),
-                      })
-                    : t("Sync Jira")
-              }
-              className="jira-sync"
-              disabled={jiraState === "syncing"}
-              onClick={() =>
-                void request({ type: "jira_sync" }).then((ack) => {
-                  if (!ack.ok) setError(ack.error ?? t("Jira could not sync."));
-                })
-              }
-            >
-              <SyncIcon />
-            </IconButton>
-          )}
           {workspace?.team.me.role !== "viewer" && (
             <button type="button" className="button button-primary" onClick={() => editTask()}>
               {t("New task")}
@@ -347,15 +337,55 @@ export function BoardPage() {
           {error}
         </p>
       )}
+      {(confirming || selection.length > 0) && (
+        <div className="board-selection" role="toolbar" aria-label={t("Selected tasks")}>
+          {confirming ? (
+            <>
+              <span>{plural(confirming.length, "Delete {count} task?", "Delete {count} tasks?")}</span>
+              <button
+                type="button"
+                className="button button-danger button-small"
+                disabled={deleting}
+                onClick={() => remove(confirming)}
+              >
+                {t("Delete")}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-small"
+                disabled={deleting}
+                onClick={() => setConfirming(undefined)}
+              >
+                {t("Don't delete")}
+              </button>
+            </>
+          ) : (
+            <>
+              <span>{t("{count} selected", { count: selection.length })}</span>
+              <button
+                type="button"
+                className="button button-danger button-small"
+                onClick={() => setConfirming(selection)}
+              >
+                {t("Delete")}
+              </button>
+              <button type="button" className="button button-secondary button-small" onClick={clearSelection}>
+                {t("Clear selection")}
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
-      <div className="board">
+      <div className="board" data-picking={selection.length > 0 || undefined}>
         {TaskStatus.options.map((status) => {
           const column = shown.filter((t) => statusOf(t) === status);
+          const name = t(TASK_STATUS_LABEL[status]);
           return (
             <section
               key={status}
               className="board-column"
-              aria-label={t(TASK_STATUS_LABEL[status])}
+              aria-label={name}
               data-over={over === status || undefined}
               onDragOver={(event) => {
                 if (!event.dataTransfer.types.includes(TASK_TYPE)) return;
@@ -373,25 +403,48 @@ export function BoardPage() {
                 if (!taskId) return;
                 event.preventDefault();
                 event.stopPropagation();
-                drop(taskId, status, { x: event.clientX, y: event.clientY });
+                drop(taskId, status);
               }}
             >
               <header className="board-column-head">
-                <span>{t(TASK_STATUS_LABEL[status])}</span>
+                <span>{name}</span>
                 <span className="num muted">{column.length}</span>
                 <button
                   type="button"
                   className="icon-button board-add"
-                  aria-label={t("New task in {status}", { status: t(TASK_STATUS_LABEL[status]) })}
-                  title={t("New task in {status}", { status: t(TASK_STATUS_LABEL[status]) })}
+                  aria-label={t("New task in {status}", { status: name })}
+                  title={t("New task in {status}", { status: name })}
                   onClick={() => editTask(undefined, status)}
                 >
                   <PlusIcon />
                 </button>
+                {owner && column.length > 0 && (
+                  <IconButton
+                    label={t("{status} options", { status: name })}
+                    onClick={(event) =>
+                      menu.below(event, [
+                        {
+                          label: t("Clear column"),
+                          icon: <TrashIcon />,
+                          danger: true,
+                          run: () => setConfirming(column.map((view) => view.task.id)),
+                        },
+                      ])
+                    }
+                  >
+                    <MoreIcon />
+                  </IconButton>
+                )}
               </header>
               <ul className="board-cards">
                 {column.map((view) => (
-                  <TaskCard key={view.task.id} view={view} onError={setError} />
+                  <TaskCard
+                    key={view.task.id}
+                    view={view}
+                    onError={setError}
+                    picked={owner ? picked.has(view.task.id) : undefined}
+                    onPick={(shift) => pick(column, view.task.id, shift)}
+                  />
                 ))}
               </ul>
             </section>

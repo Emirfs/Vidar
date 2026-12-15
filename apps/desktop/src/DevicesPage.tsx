@@ -577,16 +577,16 @@ export function DevicesPage() {
       <div className="title-row">
         <div>
           <h1>{t("Boxes")}</h1>
-          <p className="title-line" data-about={devices.length === 0 ? "" : undefined}>
-            {devices.length === 0
-              ? t("ESP boards that Vidar's agent can read and control from anywhere.")
-              : t("{online} of {total} online · {connected} of {brokers} brokers connected.", {
-                  online,
-                  total: devices.length,
-                  connected,
-                  brokers: brokers.length,
-                })}
-          </p>
+          {devices.length > 0 && (
+            <p className="title-line">
+              {t("{online}/{total} online · {connected}/{brokers} brokers", {
+                online,
+                total: devices.length,
+                connected,
+                brokers: brokers.length,
+              })}
+            </p>
+          )}
         </div>
         {devices.length > 0 && (
           <div className="title-actions">

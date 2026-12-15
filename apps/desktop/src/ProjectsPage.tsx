@@ -122,7 +122,6 @@ export function ProjectsPage() {
       <div className="title-row">
         <div>
           <h1>{t("Projects")}</h1>
-          <p className="title-line">{t("Folders runs can work in. Each run works inside one project.")}</p>
         </div>
       </div>
 

@@ -89,8 +89,6 @@ export const CAD: Readonly<Record<string, string>> = {
   "Untitled design": "Adsız tasarım",
   "The design could not be made.": "Tasarım oluşturulamadı.",
   "The file could not be brought in.": "Dosya içeri alınamadı.",
-  "3D parts made in the CAD pane with SolidCraft and circuit boards made in the board pane, by you or the agent. Each keeps every saved revision.":
-    "CAD bölmesinde SolidCraft ile yapılan 3B parçalar ve kart bölmesinde yapılan devre kartları; sizin ya da ajanın. Her biri kaydedilen tüm revizyonları saklar.",
   "New design name": "Yeni tasarım adı",
   "New design": "Yeni tasarım",
   "New circuit board name": "Yeni devre kartı adı",

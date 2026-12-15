@@ -179,18 +179,16 @@ export function SchedulesPage() {
       <div className="title-row">
         <div>
           <h1>{t("Schedules")}</h1>
-          <p className="title-line">
-            {schedules.length === 0
-              ? t(
-                  "Start runs, write to chats or start tasks (autopilots) at set times, even while you are away.",
-                )
-              : next?.nextFireAt
+          {schedules.length > 0 && (
+            <p className="title-line">
+              {next?.nextFireAt
                 ? t("Next: {name}, {when}.", {
                     name: next.schedule.name,
                     when: fireTime(next.nextFireAt, now).toLocaleLowerCase(locale()),
                   })
                 : t("Every schedule is off.")}
-          </p>
+            </p>
+          )}
         </div>
         <button type="button" className="button button-primary" onClick={() => editSchedule()}>
           {t("New schedule")}

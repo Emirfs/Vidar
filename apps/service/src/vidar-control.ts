@@ -188,7 +188,7 @@ const READS: ReadonlySet<string> = new Set([
 
 /** Changes that wait for the user in every approval mode: to other people, or not to be undone. */
 const OUTWARD: ReadonlySet<string> = new Set(["jira_comment", "room_send", "room_retract", "pool_propose"]);
-const DESTRUCTIVE = /_(delete|remove|clear|forget)$/;
+const DESTRUCTIVE = /_(delete|remove|clear|forget)(_many)?$/;
 
 /** Requests about one conversation, by the field that names it. */
 const ABOUT_CHAT = /^chat_/;

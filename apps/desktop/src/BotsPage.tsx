@@ -1028,15 +1028,13 @@ export function BotsPage({ botId }: { botId: string | undefined }) {
           {workspace && bots.length > 0 ? (
             <BotsSummary bots={bots} />
           ) : (
-            <p className="title-line" data-about={workspace ? "" : undefined}>
-              {!workspace
-                ? connection.state === "connected"
+            !workspace && (
+              <p className="title-line">
+                {connection.state === "connected"
                   ? t("Loading bots…")
-                  : t("Connect to the Vidar service to see your bots.")
-                : t(
-                    "Teammates that hold a job and work in your place: hand them cards, write to them from your phone as @handle, and follow what they do here.",
-                  )}
-            </p>
+                  : t("Connect to the Vidar service to see your bots.")}
+              </p>
+            )
           )}
         </div>
         {bots.length > 0 && (

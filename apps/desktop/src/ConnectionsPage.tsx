@@ -119,9 +119,6 @@ export function ConnectionsPage() {
       <div className="title-row">
         <div>
           <h1>{t("Connections")}</h1>
-          <p className="title-line">
-            {t("Everything Vidar can connect to. Each one is optional; Vidar works with none of them.")}
-          </p>
         </div>
       </div>
       {inUse.length > 0 && (

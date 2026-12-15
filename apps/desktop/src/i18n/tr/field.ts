@@ -334,7 +334,6 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Reports ({count})": "Raporlar ({count})",
   Reports: "Raporlar",
   "Reports and alerts": "Raporlar ve uyarılar",
-  "The field, the team and the reports, live.": "Saha, ekip ve raporlar, canlı.",
   "Critical, nobody took it up:": "Kritik, kimse üstlenmedi:",
   "since {time}": "{time} beri",
   "I'm on it": "Ben ilgileniyorum",
@@ -399,8 +398,6 @@ export const FIELD: Readonly<Record<string, string>> = {
   "reports to {name}": "{name} botuna bağlı",
   "Loading bots…": "Botlar yükleniyor…",
   "Connect to the Vidar service to see your bots.": "Botlarınızı görmek için Vidar servisine bağlanın.",
-  "Teammates that hold a job and work in your place: hand them cards, write to them from your phone as @handle, and follow what they do here.":
-    "Bir işi üstlenip sizin yerinize çalışan ekip arkadaşları: onlara görev verin, telefonunuzdan @kullanıcıadı ile yazın ve burada ne yaptıklarını izleyin.",
   "{n} work on their own": "{n} tanesi kendi başına çalışıyor",
   "Work order": "İş emri",
   "Customer notice": "Müşteri bildirimi",

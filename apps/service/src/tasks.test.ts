@@ -252,3 +252,36 @@ test("a card dragged to another column keeps it after a restart, and removing a 
   });
   again.close();
 });
+
+test("several tasks are removed at once, and a Jira-linked one refuses the whole batch", async () => {
+  const client = await connect(service.port);
+  client.send(hello);
+  for (const id of ["t1", "t2", "t3"]) await client.request({ type: "task_set", task: { ...fixLogin, id } });
+  db.saveJiraLink({
+    taskId: "t3",
+    issueId: "10003",
+    jira: {
+      key: "ABC-3",
+      url: "https://example.atlassian.net/browse/ABC-3",
+      project: "ABC",
+      issueType: "Task",
+      status: "To Do",
+      statusCategory: "new",
+      updated: "2026-01-01T00:00:00.000Z",
+      syncedAt: "2026-01-01T00:00:00.000Z",
+      inScope: true,
+    },
+  });
+
+  expect(await client.request({ type: "task_remove_many", taskIds: ["t1", "t3"] })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("Jira"),
+  });
+  expect(db.getTask("t1")).toBeDefined();
+
+  expect(await client.request({ type: "task_remove_many", taskIds: ["t1", "t2", "t1"] })).toMatchObject({
+    ok: true,
+  });
+  await client.next("state", (s) => s.state.tasks.map((view) => view.task.id).join() === "t3");
+  client.close();
+});

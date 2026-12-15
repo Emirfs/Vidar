@@ -323,11 +323,6 @@ export function GithubPage() {
       <div className="title-row">
         <div>
           <h1>{t("GitHub")}</h1>
-          <p className="title-line">
-            {t(
-              "Vidar's own identity on GitHub: bots review pull requests, triage issues and open pull requests as the app, never in your name. Each bot works only on the repositories you give it on its page.",
-            )}
-          </p>
         </div>
       </div>
       {github.app ? <AppSection github={github} /> : <SetUpSection />}

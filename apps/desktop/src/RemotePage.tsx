@@ -354,11 +354,6 @@ export function RemotePage() {
       <div className="title-row">
         <div>
           <h1>{t("Remote access")}</h1>
-          <p className="title-line">
-            {t(
-              "Vidar on your phone: chats, inbox, approvals and calls, from anywhere, for paired devices only.",
-            )}
-          </p>
         </div>
       </div>
       {servedRemotely && (

@@ -2996,6 +2996,9 @@ export function startService({
       case "task_remove":
         tasks.remove(request.taskId);
         return undefined;
+      case "task_remove_many":
+        tasks.removeMany(request.taskIds);
+        return undefined;
       case "task_start": {
         const task = db.getTask(request.taskId)?.task;
         // A finding's card is started by approving its fix: on a branch of its own, with the tester checking it.

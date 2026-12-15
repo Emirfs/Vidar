@@ -1538,7 +1538,7 @@ function Shell() {
         key={item.id}
         type="button"
         className="nav-item"
-        title={place ? `${label}: ${t(place.hint)}` : label}
+        title={place?.hint ? `${label}: ${t(place.hint)}` : label}
         aria-current={item.current(focused.view) ? "page" : undefined}
         onClick={(event) => openFromSidebar(item.view(owner), event, item.current)}
       >
