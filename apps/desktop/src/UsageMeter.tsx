@@ -1,7 +1,8 @@
 /**
  * What a conversation is using, under its message box: how full the agent's context is, and how much of
  * the model account's 5-hour and weekly plan windows is spent, with when each resets. Plan windows come
- * from the provider's own response headers (`AccountView.quota`); Vidar makes no extra calls for them.
+ * from the plan's usage endpoint, read every five minutes, and each call's response headers
+ * (`AccountView.quota`).
  */
 import type { AccountView, ContextBreakdown, ModelView } from "@vidar/protocol";
 import type { ReactNode } from "react";
@@ -9,7 +10,7 @@ import { shortFolder } from "./FolderInput.tsx";
 import { locale, percent, t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
-import { isStale, windowLabel } from "./quota.ts";
+import { isStale, startedOver, windowLabel } from "./quota.ts";
 import { useStore } from "./store.tsx";
 import { folderLabel, formatCost, useNow } from "./ui.tsx";
 
@@ -156,6 +157,7 @@ function useUsage({ model, provider, accountId, contextTokens }: UsageProps) {
     },
   ];
   for (const w of quota ? [...quota.windows].sort((a, b) => a.minutes - b.minutes) : []) {
+    const over = startedOver(w, now);
     const stale = quota ? isStale(quota, w, now) : false;
     rows.push({
       key: String(w.minutes),
@@ -165,9 +167,11 @@ function useUsage({ model, provider, accountId, contextTokens }: UsageProps) {
           : w.minutes % 60 === 0
             ? t("{hours} hours", { hours: w.minutes / 60 })
             : windowLabel(w.minutes),
-      percent: w.usedPercent,
-      value: `${stale ? "~" : ""}${percent(Math.round(w.usedPercent))}`,
-      detail: `${w.resetAt ? t("Resets {when}", { when: resetText(w.resetAt, now) }) : t("Reset unknown")}${stale ? t(" · last reported a while ago") : ""}`,
+      percent: over ? 0 : w.usedPercent,
+      value: over ? "–" : `${stale ? "~" : ""}${percent(Math.round(w.usedPercent))}`,
+      detail: over
+        ? t("Started over; the new use shows within minutes")
+        : `${w.resetAt ? t("Resets {when}", { when: resetText(w.resetAt, now) }) : t("Reset unknown")}${stale ? t(" · last reported a while ago") : ""}`,
       stale,
     });
   }

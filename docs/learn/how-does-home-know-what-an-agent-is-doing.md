@@ -42,6 +42,10 @@ hours is done. On a working card:
 A board card also has a line to its agent: it sends `chat_send` (or `run_send`), as the conversation's own
 composer would.
 
-`UsageBars` reads the accounts' weekly windows (`quota.windows`, 10 080 minutes): the most used Claude and
-Codex account each get a bar with a tick where an even pace through the week would be, from the window's
-reset time.
+`UsageBars` gives every subscription login with a weekly window (`quota.windows`, 10 080 minutes) a row on
+a solid sheet: its use, where the mean pace since the reset takes it (`forecastWindow`), a bar whose filled
+part is split by the folders the week's calls worked in (the ledger's rows of this login; calls read from
+Claude Code's or omp's logs name no login, so they count only when the login is its provider's only one),
+the hatched part the pace adds by the reset, a tick where an even pace would be, the reset time, and the
+5-hour and model windows. A window past its reset shows "started over". The foot says when the readings were
+taken and ↻ asks for new ones (`quota_refresh`).

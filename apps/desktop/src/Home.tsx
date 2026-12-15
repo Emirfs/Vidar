@@ -906,7 +906,6 @@ export function HomeCards({ variant, children }: { variant: HomeVariant; childre
             working: cards.work.length,
           })}
         </span>
-        <UsageBars variant="board" />
       </header>
       {children}
       <div className="hc-lanes">
@@ -920,6 +919,7 @@ export function HomeCards({ variant, children }: { variant: HomeVariant; childre
           </section>
         ))}
       </div>
+      <UsageBars variant="board" />
     </div>
   );
 }

@@ -7,11 +7,13 @@ type QuotaWindow = PlanQuota["windows"][number];
 /** A snapshot older than this, or a window past its reset, no longer tells the current usage. */
 const STALE_MS = 15 * 60_000;
 
+/** The window reset after the reading: its stored use is the old window's, and says nothing of the new one. */
+export function startedOver(window: QuotaWindow, now: number): boolean {
+  return window.resetAt !== undefined && Date.parse(window.resetAt) <= now;
+}
+
 export function isStale(quota: PlanQuota, window: QuotaWindow, now: number): boolean {
-  return (
-    now - Date.parse(quota.observedAt) >= STALE_MS ||
-    (window.resetAt !== undefined && Date.parse(window.resetAt) <= now)
-  );
+  return now - Date.parse(quota.observedAt) >= STALE_MS || startedOver(window, now);
 }
 
 export function windowLabel(minutes: number): string {
@@ -24,14 +26,18 @@ function shortLabel(minutes: number): string {
   return minutes % 60 === 0 ? t("{hours}h", { hours: minutes / 60 }) : t("{minutes}m", { minutes });
 }
 
-/** `5h 40% · wk 62%`, shortest window first; `~` marks a stale number. Undefined without windows. */
+/**
+ * `5h 40% · wk 62%`, shortest window first; `~` marks a stale number, `–` a window that started over since.
+ * Undefined without windows.
+ */
 export function quotaSummary(quota: PlanQuota | undefined, now: number): string | undefined {
   if (!quota || quota.windows.length === 0) return undefined;
   return [...quota.windows]
     .sort((a, b) => a.minutes - b.minutes)
-    .map(
-      (w) =>
-        `${shortLabel(w.minutes)} ${isStale(quota, w, now) ? "~" : ""}${percent(Math.round(w.usedPercent))}`,
+    .map((w) =>
+      startedOver(w, now)
+        ? `${shortLabel(w.minutes)} –`
+        : `${shortLabel(w.minutes)} ${isStale(quota, w, now) ? "~" : ""}${percent(Math.round(w.usedPercent))}`,
     )
     .join(" · ");
 }

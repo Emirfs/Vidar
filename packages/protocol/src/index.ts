@@ -271,7 +271,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 101;
+export const PROTOCOL_VERSION = 102;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -503,6 +503,11 @@ export const ProviderFallbackSet = request("provider_fallback_set", {
 export const OpenExternal = request("open_external", { url: z.url({ protocol: /^https?$/ }) });
 /** Lets members use an account for their own runs and chats (owner only). */
 export const AccountShare = request("account_share", { accountId: z.string(), shared: z.boolean() });
+/**
+ * Reads the plan windows of subscription logins from their providers' usage endpoints now, rather than at the
+ * next five-minute poll: one account, or every one the caller sees. Answers once the readings are stored.
+ */
+export const QuotaRefresh = request("quota_refresh", { accountId: z.string().optional() });
 
 /**
  * Starts a chat with its first message; the ack's `createdId` is the chat id. The chat's agent works in
@@ -1122,6 +1127,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ProviderFallbackSet,
   OpenExternal,
   AccountShare,
+  QuotaRefresh,
   ChatCreate,
   ChatSend,
   ChatUnqueue,
@@ -1537,17 +1543,24 @@ export const RunSummary = z.object({
 });
 export type RunSummary = z.infer<typeof RunSummary>;
 
+const PlanWindow = z.object({
+  minutes: z.number().int().positive(),
+  usedPercent: z.number().min(0).max(100),
+  resetAt: z.iso.datetime().optional(),
+});
+/**
+ * A subscription's plan windows at `observedAt`: from the plan's usage endpoint, polled every five minutes
+ * (`plan-usage.ts`), or from a call's response headers. `windows` are the account's own (5-hour, weekly);
+ * `modelWindows` count one model family only (Claude's weekly Opus), and only the usage endpoint names them.
+ * A window past its `resetAt` has started over: its `usedPercent` is the old window's.
+ */
 export const PlanQuota = z.object({
   observedAt: z.iso.datetime(),
-  windows: z
-    .array(
-      z.object({
-        minutes: z.number().int().positive(),
-        usedPercent: z.number().min(0).max(100),
-        resetAt: z.iso.datetime().optional(),
-      }),
-    )
-    .max(2),
+  windows: z.array(PlanWindow).max(2),
+  modelWindows: z
+    .array(PlanWindow.extend({ model: z.string().min(1) }))
+    .max(4)
+    .optional(),
 });
 /** An account as clients see it: never the secret. Mirrors `Account` in packages/llm, plus `shared`. */
 export const AccountView = z.object({

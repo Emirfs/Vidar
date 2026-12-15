@@ -106,11 +106,13 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Plan kotası: kısa ve haftalık pencereler bu bağlantı için desteklenmiyor.",
   "Provider quota · {time}": "Sağlayıcı kotası · {time}",
   "{label}: {percent}% used": "{label}: %{percent} kullanıldı",
+  "{label}: started over; the new use shows within minutes":
+    "{label}: sıfırlandı; yeni kullanım birkaç dakika içinde görünür",
   "resets {time}": "{time} sıfırlanır",
   "Short window not reported. ": "Kısa pencere bildirilmedi. ",
   "Weekly window not reported. ": "Haftalık pencere bildirilmedi. ",
-  "Source: provider response headers; no background model calls.":
-    "Kaynak: sağlayıcı yanıt başlıkları; arka planda model çağrısı yok.",
+  "Source: the plan's usage endpoint every 5 minutes, and each call's response headers.":
+    "Kaynak: 5 dakikada bir planın kullanım uç noktası ve her çağrının yanıt başlıkları.",
   "Forecast unavailable: {reason}": "Tahmin yok: {reason}",
   "At this week's average pace: about {percent}% demand by reset in {days} days. Estimate, not a guarantee.":
     "Bu haftaki ortalama hızla: {days} gün sonraki sıfırlanmaya kadar yaklaşık %{percent} talep. Tahmindir, garanti değildir.",
@@ -212,8 +214,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "started over": "yeniden başladı",
   estimate: "tahmin",
   "as of {time}": "{time} itibarıyla",
-  "Plan limits show after a subscription's next call.":
-    "Plan sınırları aboneliğin bir sonraki yanıtından sonra görünür.",
+  "Plan limits show within minutes of signing in to a subscription.":
+    "Plan sınırları bir aboneliğe giriş yaptıktan birkaç dakika sonra görünür.",
   "Plan limits": "Plan sınırları",
   "{tokens} tokens": "{tokens} token",
   "Billed · estimated at API prices": "Faturalanan · API fiyatlarıyla tahmini",

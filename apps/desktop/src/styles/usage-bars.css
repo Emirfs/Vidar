@@ -1,0 +1,391 @@
+/* ==========================================================================================================
+ * Where each subscription's week is heading (`UsageBars.tsx`), after herdr's Agent Usage: per plan login its
+ * name and use, the pace line, a bar of the week's use in parts by folder with the hatched part the pace adds
+ * by the reset and a tick where an even pace would be, then the 5-hour window and the model windows. Each
+ * block sits on its own solid sheet (`--float`), so no text is read over the blurred glass. Compact at the
+ * foot of the side panel (`data-variant="panel"`); roomier, side by side, at the foot of Home's board.
+ * ======================================================================================================== */
+.ub {
+  --ub-claude: #e8845c;
+  --ub-codex: #8b93ff;
+  --ub-1: #e8845c;
+  --ub-2: #d98bd0;
+  --ub-3: #7aa7ff;
+  --ub-4: #3fc2b4;
+  --ub-5: #8a8f9c;
+  --ub-track: color-mix(in srgb, var(--text) 9%, transparent);
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.ub[data-variant="panel"] {
+  margin: 0 8px 8px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-card, 12px);
+  background: var(--float);
+}
+
+.ub[data-variant="board"] {
+  padding: 2px 0 4px;
+}
+
+.ub-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ub[data-variant="board"] .ub-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 12px;
+}
+
+.ub-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ub-plan[data-tone="claude"] {
+  --ub-tone: var(--ub-claude);
+}
+
+.ub-plan[data-tone="codex"] {
+  --ub-tone: var(--ub-codex);
+}
+
+.ub-plan[data-tone="other"] {
+  --ub-tone: var(--live);
+}
+
+.ub[data-variant="board"] .ub-plan {
+  gap: 7px;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-card, 14px);
+  background: var(--float);
+}
+
+.ub-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ub-mark {
+  flex: none;
+  align-self: center;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--ub-tone);
+}
+
+.ub-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ub-brief {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ub-plan[data-risk="tight"] .ub-brief {
+  color: var(--attention);
+}
+
+.ub-plan[data-risk="out"] .ub-brief {
+  color: var(--error);
+}
+
+.ub-reset {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ub-value {
+  margin-left: auto;
+  color: var(--text);
+  font-size: 15px;
+  font-style: normal;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.ub-reset + .ub-value {
+  margin-left: 10px;
+}
+
+.ub[data-variant="board"] .ub-value {
+  font-size: 20px;
+}
+
+.ub-line {
+  margin: -2px 0 2px 17px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.ub[data-variant="board"] .ub-line {
+  margin-left: 17px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.ub-plan[data-risk="tight"] .ub-line {
+  color: var(--attention);
+}
+
+.ub-plan[data-risk="out"] .ub-line,
+.ub-plan[data-risk="out"] .ub-value {
+  color: var(--error);
+}
+
+/* The bar: parts of the use, the hatched forecast after them, the pace tick over all. */
+.ub-track {
+  position: relative;
+  display: flex;
+  height: 8px;
+  overflow: visible;
+  border-radius: 4px;
+  background: var(--ub-track);
+}
+
+.ub[data-variant="board"] .ub-track {
+  height: 18px;
+  border-radius: 5px;
+}
+
+.ub-part {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ub-tone);
+  font-style: normal;
+}
+
+.ub-part:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.ub-part + .ub-part {
+  box-shadow: inset 1px 0 0 rgb(0 0 0 / 0.35);
+}
+
+.ub-part[data-part="1"] {
+  background: var(--ub-1);
+}
+
+.ub-part[data-part="2"] {
+  background: var(--ub-2);
+}
+
+.ub-part[data-part="3"] {
+  background: var(--ub-3);
+}
+
+.ub-part[data-part="4"] {
+  background: var(--ub-4);
+}
+
+.ub-part[data-part="5"] {
+  background: var(--ub-5);
+}
+
+.ub-plan[data-tone="codex"] .ub-part[data-part="1"] {
+  background: var(--ub-codex);
+}
+
+.ub-part > span {
+  display: block;
+  padding: 0 6px;
+  overflow: hidden;
+  color: rgb(14 14 20 / 0.88);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ub-part > span b {
+  font-weight: 700;
+}
+
+/* What the mean pace since the reset adds by the next one. */
+.ub-ahead {
+  flex: none;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--ub-tone) 70%, transparent) 0 2px,
+    transparent 2px 5px
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ub-tone) 35%, transparent);
+}
+
+.ub-plan[data-risk="out"] .ub-ahead {
+  --ub-tone: var(--error);
+}
+
+/* Where an even pace through the week would be by now. */
+.ub-pace {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--text);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45);
+}
+
+.ub-days {
+  position: relative;
+  height: 14px;
+  color: var(--meta);
+  font-size: 11px;
+}
+
+.ub-days span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.ub-days span[data-today] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ub-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 12px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.ub-short {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.ub-mini {
+  display: inline-block;
+  width: 42px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ub-track);
+}
+
+.ub-mini i {
+  display: block;
+  height: 100%;
+  background: var(--ub-tone);
+}
+
+.ub-short[data-risk="tight"] .ub-mini i {
+  background: var(--attention);
+}
+
+.ub-short[data-risk="out"] .ub-mini i {
+  background: var(--error);
+}
+
+.ub-model {
+  white-space: nowrap;
+}
+
+.ub-model[data-risk="out"] {
+  color: var(--error);
+}
+
+.ub-foot .ub-reset {
+  margin-left: auto;
+}
+
+/* When the readings were taken, and a way to read them now. */
+.ub-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--meta);
+  font-size: 11px;
+}
+
+.ub[data-variant="board"] .ub-status {
+  justify-content: flex-end;
+  padding-right: 4px;
+}
+
+.ub-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--done);
+}
+
+.ub-dot[data-stale] {
+  background: var(--meta);
+}
+
+.ub-refresh {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ub-refresh:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.ub-refresh[data-busy] {
+  animation: ub-spin 0.9s linear infinite;
+}
+
+@keyframes ub-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ub-refresh[data-busy] {
+    animation: none;
+  }
+}

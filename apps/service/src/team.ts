@@ -241,6 +241,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   account_move: "owner",
   account_rename: "owner",
   account_share: "owner",
+  // Reads the plan windows of the accounts the caller sees; it changes no setting.
+  quota_refresh: "member",
   rotation_set: "owner",
   provider_fallback_set: "owner",
   open_external: "owner",

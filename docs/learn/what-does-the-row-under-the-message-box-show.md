@@ -30,12 +30,12 @@ context window (`ModelView.contextWindow`). Past 75% Vidar's agent summarises ol
 (`COMPACT_AT` in `packages/harness/src/compaction.ts`), so the bar drops after a long session.
 
 ## 5-hour and weekly limits
-A subscription account (Claude, ChatGPT) reports its plan windows in the headers of every answer. The
-service keeps the latest as `AccountView.quota`: each window's used percent and when it resets. The meter
-shows the windows of the account the conversation uses: the one you picked, or with automatic rotation the
-provider's account that reported last. Vidar makes no extra calls for these numbers, so they are as fresh
-as the last answer; a `~` marks a number older than 15 minutes or past its reset. An API key has no plan
-windows.
+A subscription account (Claude, ChatGPT) reports its plan windows in the headers of every answer, and the
+service reads them from the plan's usage endpoint every five minutes. It keeps the latest as
+`AccountView.quota`: each window's used percent and when it resets. The meter shows the windows of the
+account the conversation uses: the one you picked, or with automatic rotation the provider's account that
+reported last. A `~` marks a number older than 15 minutes; a window past its reset shows `–` until the next
+reading. An API key has no plan windows.
 
 ## Folder and model
 The folder chip is the agent's working directory. When the agent moves itself with `cd`, the service

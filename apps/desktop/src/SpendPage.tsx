@@ -17,6 +17,7 @@ import { locale, msg, percent, t } from "./i18n.tsx";
 import {
   forecastAccount,
   forecastLine,
+  forecastWindow,
   moreUrgent,
   planLabel,
   type WindowForecast,
@@ -190,14 +191,13 @@ function PlanFace({ forecast }: { forecast: WindowForecast }) {
   );
 }
 
-function WindowBar({ forecast, now }: { forecast: WindowForecast; now: number }) {
-  const name = windowLabel(forecast.minutes);
+function WindowBar({ forecast, now, name }: { forecast: WindowForecast; now: number; name?: string }) {
   // A window that started over after the reading holds nothing known yet.
   const used = forecast.risk === "unknown" ? 0 : Math.min(100, forecast.used);
   const ahead = forecast.projected === undefined ? 0 : Math.min(100, forecast.projected) - used;
   return (
     <div className="usage-window" data-risk={forecast.risk}>
-      <span className="usage-window-name">{name}</span>
+      <span className="usage-window-name">{name ?? windowLabel(forecast.minutes)}</span>
       <div className="usage-bar" aria-hidden="true">
         <span className="usage-used" style={{ width: `${used}%` }} />
         {ahead > 0 && <span className="usage-ahead" style={{ left: `${used}%`, width: `${ahead}%` }} />}
@@ -227,9 +227,10 @@ function WindowBar({ forecast, now }: { forecast: WindowForecast; now: number })
 }
 
 function PlanCard({ account, now }: { account: AccountView; now: number }) {
-  const forecasts = forecastAccount(account.quota, now);
+  const quota = account.quota;
+  const forecasts = forecastAccount(quota, now);
   const top = [...forecasts].sort(moreUrgent)[0];
-  if (!top || !account.quota) return null;
+  if (!top || !quota) return null;
   const estimate = top.projected !== undefined && top.used < 100;
   return (
     <li className="usage-plan" data-risk={top.risk}>
@@ -240,13 +241,21 @@ function PlanCard({ account, now }: { account: AccountView; now: number }) {
         {forecasts.some((f) => f.stale) && (
           <span className="usage-meta">
             {t("as of {time}", {
-              time: whenLabel(Date.parse(account.quota.observedAt), now),
+              time: whenLabel(Date.parse(quota.observedAt), now),
             })}
           </span>
         )}
       </div>
       {forecasts.map((f) => (
         <WindowBar key={f.minutes} forecast={f} now={now} />
+      ))}
+      {(quota.modelWindows ?? []).map((w) => (
+        <WindowBar
+          key={w.model}
+          forecast={forecastWindow(quota, w, now)}
+          now={now}
+          name={`${windowLabel(w.minutes)} · ${w.model}`}
+        />
       ))}
     </li>
   );
@@ -259,7 +268,7 @@ function PlanLimits({ accounts, now }: { accounts: readonly AccountView[]; now: 
   );
   if (reported.length === 0)
     return subscriptions.length === 0 ? null : (
-      <p className="usage-meta">{t("Plan limits show after a subscription's next call.")}</p>
+      <p className="usage-meta">{t("Plan limits show within minutes of signing in to a subscription.")}</p>
     );
   const order = reported
     .map((account) => ({ account, top: [...forecastAccount(account.quota, now)].sort(moreUrgent)[0] }))

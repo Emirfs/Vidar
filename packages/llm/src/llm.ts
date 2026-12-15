@@ -12,7 +12,7 @@ import {
   type Provider,
   providerInfo,
 } from "./providers.ts";
-import { planQuota } from "./quota.ts";
+import { keepModelWindows, planQuota } from "./quota.ts";
 import { EventChannel, finalMessage } from "./stream.ts";
 import { thinkingLevels } from "./thinking.ts";
 import type {
@@ -25,6 +25,7 @@ import type {
   ProviderInfo,
   SecretStore,
 } from "./types.ts";
+import { readPlanUsage, USAGE_URL } from "./usage.ts";
 import { BURST_WAIT_MS } from "./wire/http.ts";
 
 export interface LlmDeps {
@@ -32,6 +33,8 @@ export interface LlmDeps {
   secrets: SecretStore;
   /** Providers offered besides `local`; defaults to the built-in set. Tests pass scripted providers here. */
   providers?: readonly Provider[];
+  /** Reads plan usage endpoints (`usage.ts`); tests pass recorded answers. Defaults to `fetch`. */
+  fetch?: typeof fetch;
 }
 
 /**
@@ -282,8 +285,13 @@ export function createLlm(deps: LlmDeps): Llm {
         account.kind === "oauth" && meta.recordQuota
           ? (headers) => {
               if (loginRevision.get(account.id) !== identity) return;
-              const snapshot = planQuota(account.provider, headers, new Date());
-              if (snapshot) meta.recordQuota?.(account.id, snapshot);
+              const at = new Date();
+              const snapshot = planQuota(account.provider, headers, at);
+              if (snapshot)
+                meta.recordQuota?.(
+                  account.id,
+                  keepModelWindows(snapshot, find(account.id)?.quota, at.getTime()),
+                );
             }
           : undefined,
     });
@@ -638,6 +646,21 @@ export function createLlm(deps: LlmDeps): Llm {
       meta.setFallbackModel(provider, model);
     },
     fallbackModel: (provider) => meta.fallbackModel(provider),
+
+    async refreshQuota(accountId, signal) {
+      const account = find(accountId);
+      const entry = account && catalog.get(account.provider);
+      if (!account || !entry || account.kind !== "oauth" || account.needsLogin || !meta.recordQuota) return;
+      if (USAGE_URL[account.provider] === undefined) return;
+      const identity = loginRevision.get(accountId);
+      const credential = await vault.usable(accountId, entry.oauth?.refresh, entry.name, signal);
+      if (credential.type !== "oauth") return;
+      const quota = await readPlanUsage(account.provider, credential, deps.fetch ?? fetch, signal);
+      // A new login while the read was out makes its answer another login's.
+      if (!quota || loginRevision.get(accountId) !== identity) return;
+      meta.recordQuota(accountId, quota);
+      return quota;
+    },
 
     call(request): ModelCall {
       const out = new EventChannel();
