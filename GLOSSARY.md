@@ -130,7 +130,7 @@ _Avoid_: options, admin; preferences (those are one user's own look and keys, th
 The settings page that lists everything Vidar can connect to (Telegram & WhatsApp, Jira, mail, GitHub, remote access, imports from Claude): those in use first with how they are doing, the rest one line each with Add. Each opens its own page; every one is optional.
 
 **Preferences**:
-One user's own look and keys: theme, text size, density, reading width, accent, fonts and shortcut overrides. Each value is chosen from a fixed list. The service keeps them for each user, and the user changes them in Settings → Appearance. They can be exported, imported and reset.
+One user's own look and keys: theme, text size, density, reading width, accent, fonts, the glass look and shortcut overrides. Each value is chosen from a fixed list. The service keeps them for each user, and the user changes them in Settings → Appearance. They can be exported, imported and reset.
 _Avoid_: settings (settings set up Vidar for everyone), theme (one of the preferences), user CSS
 
 **Chip**:
@@ -871,6 +871,14 @@ _Avoid_: sub-page, group
 **Home**:
 The page the app starts on (`{page: "home"}`, `Home.tsx`, ADR 0045): a greeting, the day in one line with its flow folded under it, every thing waiting for the owner as a row with its buttons in place, and the team as faces. Its count is the sidebar badge and the status bar's "need you".
 _Avoid_: dashboard, overview, inbox (the inbox is the service's stored list)
+
+**Glass look**:
+How the dark theme looks since ADR 0046: panes of tinted glass over a coloured wallpaper. The user's look preference (`Preferences.look`) picks the palette (Gece, Aurora, Gün batımı, Orman, Lavanta, Grafit), how solid the glass is, the blur (0 turns it off), the wallpaper, the chat layout, the thinking display, the sidebar and the corners; the Look panel (Görünüm, `LookPopover.tsx`) and Settings → Appearance change it.
+_Avoid_: theme (light or dark), skin, transparency
+
+**Chat layout**:
+How a conversation's thread is drawn, a look choice: reader (the owner's bubbles on the right), spine (a line joins the parts; the owner's messages are accent cards on it) or console (monospace, the owner's lines as `❯` prompts).
+_Avoid_: chat theme, view mode
 
 **Face**:
 How a bot or a box looks in the sidebar and on Home (`Face.tsx`): a soft tile in its colour with two eyes; the eyes show the mood (aside while working, closed while asleep or offline) and a corner dot the state's colour.

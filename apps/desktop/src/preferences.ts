@@ -1,10 +1,12 @@
 /**
  * The user's preferences (packages/protocol/src/preferences.ts) applied to the page: as data attributes and
- * one CSS variable on <html>, which styles.css maps to tokens. The service owns them; the last ones seen
- * are kept in localStorage only so the first paint before the connection already looks right.
+ * CSS variables on <html>, which styles.css (and styles/look.css for the glass look) map to tokens. The
+ * service owns them; the last ones seen are kept in localStorage only so the first paint before the
+ * connection already looks right.
  */
 import { DEFAULT_PREFERENCES, Preferences } from "@vidar/protocol";
 import { useCallback, useEffect, useState } from "react";
+import { applyLook } from "./look.ts";
 import { useStore } from "./store.tsx";
 
 const CACHE_KEY = "vidar.preferences";
@@ -40,6 +42,7 @@ export function applyPreferences(preferences: Preferences, theme: "light" | "dar
   root.dataset.uiFont = preferences.uiFont;
   root.dataset.codeFont = preferences.codeFont;
   root.style.setProperty("--text-scale", String(preferences.textScale));
+  applyLook(preferences.look, theme);
 }
 
 /** The app shell's hook: applies the preferences and saves changes through the service. */

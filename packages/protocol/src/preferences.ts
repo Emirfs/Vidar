@@ -9,6 +9,46 @@ import { z } from "zod";
 export const ACCENTS = ["auto", "blue", "green", "violet", "orange", "rose", "graphite"] as const;
 /** The colours of every surface: Vidar's black and bone, neutral graphite, blue slate, true black, warm sand. */
 export const PALETTES = ["bone", "graphite", "slate", "black", "sand"] as const;
+/**
+ * The glass look's colours (ADR 0046), dark only: each is a ground, three lights of a wallpaper behind the
+ * panes and an accent. The colour values live in the desktop app (`apps/desktop/src/look.ts`).
+ */
+export const LOOK_PALETTES = ["night", "aurora", "sunset", "forest", "lavender", "graphite"] as const;
+export const GLASS_MIN = 0.2;
+export const BLUR_MAX = 60;
+
+/**
+ * The glass look (ADR 0046), applied in the dark theme: panes as tinted glass over a coloured wallpaper.
+ * glass is how opaque a pane is (1 = solid); blur 0 turns the backdrop blur off, for a weak graphics card.
+ */
+export const Look = z.object({
+  palette: z.enum(LOOK_PALETTES),
+  glass: z.number().min(GLASS_MIN).max(1),
+  blur: z.number().int().min(0).max(BLUR_MAX),
+  /** The coloured wallpaper behind the panes; off leaves the palette's flat ground. */
+  wallpaper: z.boolean(),
+  /** reader: the owner's bubbles on the right; spine: a line joins a turn's parts; console: monospace prompts. */
+  chatStyle: z.enum(["reader", "spine", "console"]),
+  /** How the agent's thinking shows in a conversation: folded, open, or not at all. */
+  thinking: z.enum(["fold", "open", "hidden"]),
+  /** full: icons and the chats; rail: icons only; none: hidden until shown again. */
+  sidebar: z.enum(["full", "rail", "none"]),
+  /** The pane and card corner radius in pixels. */
+  corners: z.union([z.literal(6), z.literal(12), z.literal(18)]),
+});
+export type Look = z.infer<typeof Look>;
+
+export const DEFAULT_LOOK: Look = {
+  palette: "night",
+  glass: 0.5,
+  blur: 30,
+  wallpaper: true,
+  chatStyle: "reader",
+  thinking: "fold",
+  sidebar: "full",
+  corners: 12,
+};
+
 /** The languages the app's own text comes in. */
 export const LANGUAGES = ["en", "tr"] as const;
 export type Language = (typeof LANGUAGES)[number];
@@ -30,7 +70,7 @@ export const Preferences = z.object({
   language: z.enum(LANGUAGES).default("en"),
   theme: z.enum(["system", "light", "dark"]),
   textScale: z.number().min(TEXT_SCALE_MIN).max(TEXT_SCALE_MAX),
-  density: z.enum(["comfortable", "compact"]),
+  density: z.enum(["compact", "comfortable", "roomy"]),
   /** How wide conversations and documents run: about 62, 72 or 92 characters a line. */
   lineLength: z.enum(["narrow", "medium", "wide"]),
   accent: z.enum(ACCENTS),
@@ -38,6 +78,8 @@ export const Preferences = z.object({
   palette: z.enum(PALETTES).default("graphite"),
   uiFont: z.enum(["geist", "system", "legible", "serif"]),
   codeFont: z.enum(["geist", "system"]),
+  /** Preferences saved before the glass look existed read as its defaults. */
+  look: Look.default(DEFAULT_LOOK),
   /** Replaces the keys of a command, by its id; a command not listed keeps its defaults. */
   shortcuts: z
     .record(z.string().regex(/^[a-z][a-z0-9-]{0,39}$/), KeyCombo)
@@ -48,7 +90,7 @@ export type Preferences = z.infer<typeof Preferences>;
 export const DEFAULT_PREFERENCES: Preferences = {
   version: 1,
   language: "en",
-  theme: "system",
+  theme: "dark",
   textScale: 1,
   density: "comfortable",
   lineLength: "medium",
@@ -56,5 +98,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   palette: "bone",
   uiFont: "geist",
   codeFont: "geist",
+  look: DEFAULT_LOOK,
   shortcuts: {},
 };
