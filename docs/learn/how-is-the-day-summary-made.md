@@ -22,8 +22,8 @@ by time range, through `db.day` (`dayStore` in `apps/service/src/db.ts`):
   makes this one query across all boxes), incidents opened or resolved that day, and each device home's
   `journal/<day>.md` (`DeviceHomes.journalOf`).
 - **Jira.** Synced issues that changed that day, plus `jira_activity`: `JiraManager` writes a row there
-  whenever a comment is posted (by you or by an agent after your approval) or a transition is made. Jira
-  itself keeps no "what I did today" list.
+  whenever a comment is posted, a transition is made, or the assignee or fields change (by you or by an
+  agent); one that was taken back drops out. Jira itself keeps no "what I did today" list.
 - **GitHub.** Your own pull requests, from `gh search prs --author @me`. This is read only, and the day goes
   on without it when `gh` is not installed.
 - **Reports** made that day.

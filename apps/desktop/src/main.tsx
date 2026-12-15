@@ -10,6 +10,7 @@ import "./styles/composer.css";
 import "./styles/shell.css";
 import "./styles/panel.css";
 import "./styles/nav.css";
+import "./styles/jira-writes.css";
 import "./styles/look.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

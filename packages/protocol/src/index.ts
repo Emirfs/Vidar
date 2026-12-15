@@ -159,12 +159,14 @@ import {
   JiraMove,
   JiraProjectFolder,
   JiraRemove,
+  JiraSetAsk,
   JiraSetInterval,
   JiraSync,
   JiraTest,
   JiraTransition,
   JiraTransitionApply,
   JiraTransitionsList,
+  JiraUndo,
   JiraUnhand,
   JiraView,
 } from "./jira.ts";
@@ -269,7 +271,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 100;
+export const PROTOCOL_VERSION = 101;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1282,6 +1284,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   JiraAssign,
   JiraHand,
   JiraUnhand,
+  JiraSetAsk,
+  JiraUndo,
   QuickActionSave,
   QuickActionDelete,
   LayoutTemplateSave,

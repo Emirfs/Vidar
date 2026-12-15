@@ -11,6 +11,11 @@
  * page's board comes from Jira Software's Agile API (`/rest/agile/1.0`), read when the page asks: a
  * project's board, its columns, the issues of its active sprints (or a kanban board's open ones) and its
  * backlog.
+ *
+ * Agents write to the issues in the synced scope (`access`) without asking unless the owner turned on "Ask
+ * before writing to Jira" (`ask`). Every write through Vidar, the owner's too, goes to `jira_activity` with
+ * how to take it back (`JiraUndo`): delete the comment, move the issue back, assign it back, put the old
+ * field values back. The client has no call that deletes or archives an issue.
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,6 +26,7 @@ import {
   type ChatStatus,
   type EngineId,
   JIRA_DEFAULT_INTERVAL_MINUTES,
+  type JiraAction,
   type JiraAssignment,
   type JiraBoardColumn,
   type JiraBoardInfo,
@@ -44,7 +50,7 @@ import {
   type TaskStatus,
 } from "@vidar/protocol";
 import { adfToMarkdown, markdownToAdf } from "./adf.ts";
-import type { JiraAssignmentRow, JiraLinkRow, ServiceDatabase } from "./db.ts";
+import type { JiraActivity, JiraActivityRow, JiraAssignmentRow, JiraLinkRow, ServiceDatabase } from "./db.ts";
 import { type BriefTarget, cleanRepo, issueBrief } from "./jira-brief.ts";
 import { resolveFolder } from "./projects.ts";
 import { RequestError, type RunParams } from "./runs.ts";
@@ -70,9 +76,14 @@ const FIELDS = [
   "updated",
   "description",
   "project",
+  "labels",
 ];
+/** The fields `jira_edit` changes, read raw before it so an undo can put them back. */
+const EDITABLE = ["summary", "description", "priority", "labels"] as const;
 /** Comments the agent reads with an issue: the most recent ones. */
 const AGENT_COMMENTS = 8;
+/** The writes the issue panel lists. */
+const ACTIONS_SHOWN = 30;
 /** A project's statuses are asked of Jira again after this long, or sooner when an issue shows a new one. */
 const STATUSES_MS = 6 * 60 * 60_000;
 const TITLE_MAX = 200;
@@ -107,6 +118,46 @@ interface JiraSettings {
   statuses?: Record<string, { at: string; list: JiraStatusInfo[] }>;
   /** The board the Jira page shows for a project, when the owner chose one. */
   boards?: Record<string, number>;
+  /** "Ask before writing to Jira": agents' writes wait for approval. Off (absent) by default. */
+  ask?: boolean;
+}
+
+/** How a write to Jira is taken back, stored with it in `jira_activity.undo`. */
+type JiraUndo =
+  | { kind: "comment"; commentId: string }
+  | { kind: "move"; statusId: string; status: string }
+  | { kind: "assign"; accountId: string | null; name: string }
+  | { kind: "edit"; fields: Record<string, unknown> };
+
+/** Who wrote: the owner in the app, or an agent's tool call in a chat or run. */
+type Writer =
+  | { by: "you" }
+  | {
+      by: "agent";
+      callId: string | undefined;
+      conversation: { chatId: string } | { runId: string } | undefined;
+    };
+
+const YOU: Writer = { by: "you" };
+
+function undoOf(value: unknown): JiraUndo | undefined {
+  const undo = obj(value);
+  switch (undo.kind) {
+    case "comment":
+      return typeof undo.commentId === "string" ? { kind: "comment", commentId: undo.commentId } : undefined;
+    case "move":
+      return typeof undo.statusId === "string" && typeof undo.status === "string"
+        ? { kind: "move", statusId: undo.statusId, status: undo.status }
+        : undefined;
+    case "assign":
+      return (typeof undo.accountId === "string" || undo.accountId === null) && typeof undo.name === "string"
+        ? { kind: "assign", accountId: undo.accountId, name: undo.name }
+        : undefined;
+    case "edit":
+      return { kind: "edit", fields: obj(undo.fields) };
+    default:
+      return undefined;
+  }
 }
 
 /** Jira answered with an error status; `status` tells a missing Jira Software (404) from the rest. */
@@ -170,6 +221,7 @@ interface Issue {
   priority?: string;
   assignee?: string;
   assigneeId?: string;
+  labels: string[];
   updated: string;
 }
 
@@ -194,6 +246,7 @@ function parseIssue(raw: unknown): Issue | undefined {
     ...(priority ? { priority } : {}),
     ...(assignee ? { assignee } : {}),
     ...(assigneeId ? { assigneeId } : {}),
+    labels: Array.isArray(fields.labels) ? fields.labels.filter((label) => typeof label === "string") : [],
     updated: isoTime(fields.updated),
   };
 }
@@ -283,7 +336,7 @@ export class JiraClient {
 
   async #api(
     route: string,
-    method: "GET" | "POST" = "GET",
+    method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
     body?: unknown,
     root = this.#root,
   ): Promise<unknown> {
@@ -398,6 +451,42 @@ export class JiraClient {
       await this.#api(`/issue/${encodeURIComponent(key)}/comment`, "POST", { body: markdownToAdf(markdown) }),
     );
     return text(added.id);
+  }
+
+  /** Deletes one comment: only to take back a comment posted through Vidar. */
+  async deleteComment(key: string, commentId: string): Promise<void> {
+    await this.#api(`/issue/${encodeURIComponent(key)}/comment/${encodeURIComponent(commentId)}`, "DELETE");
+  }
+
+  /** Fields of the issue as Jira stores them (a description as ADF), for putting them back. */
+  async rawFields(key: string, names: readonly string[]): Promise<Record<string, unknown>> {
+    return obj(obj(await this.#api(`/issue/${encodeURIComponent(key)}?fields=${names.join(",")}`)).fields);
+  }
+
+  async editFields(key: string, fields: Record<string, unknown>): Promise<void> {
+    await this.#api(`/issue/${encodeURIComponent(key)}`, "PUT", { fields });
+  }
+
+  /** Assigns the issue; null leaves it unassigned. */
+  async setAssignee(key: string, accountId: string | null): Promise<void> {
+    await this.#api(`/issue/${encodeURIComponent(key)}/assignee`, "PUT", { accountId });
+  }
+
+  /** The people the issue can be assigned to whose name or e-mail matches `query`. */
+  async assignable(
+    key: string,
+    query: string,
+  ): Promise<{ accountId: string; name: string; email?: string }[]> {
+    const reply = await this.#api(
+      `/user/assignable/search?issueKey=${encodeURIComponent(key)}&query=${encodeURIComponent(query)}&maxResults=20`,
+    );
+    return (Array.isArray(reply) ? reply.map(obj) : []).flatMap((user) => {
+      const accountId = text(user.accountId);
+      const email = text(user.emailAddress);
+      return accountId
+        ? [{ accountId, name: text(user.displayName) || accountId, ...(email ? { email } : {}) }]
+        : [];
+    });
   }
 
   /**
@@ -632,6 +721,7 @@ export class JiraManager {
       statuses: Object.fromEntries(
         Object.entries(s.statuses ?? {}).map(([project, known]) => [project, known.list]),
       ),
+      ask: s.ask === true,
     };
   }
 
@@ -696,10 +786,18 @@ export class JiraManager {
     clearTimeout(this.#timer);
     await this.#deps.secrets.delete(JIRA_SECRET);
     this.#client = undefined;
-    const { intervalMinutes, projectFolders } = this.#settings;
-    this.#settings = { intervalMinutes, projectFolders };
+    const { intervalMinutes, projectFolders, ask } = this.#settings;
+    this.#settings = { intervalMinutes, projectFolders, ...(ask ? { ask } : {}) };
     this.#save();
     this.#state = "off";
+    this.#deps.changed();
+  }
+
+  /** "Ask before writing to Jira"; a session's tools read it at each call. */
+  setAsk(ask: boolean): void {
+    if (ask) this.#settings.ask = true;
+    else delete this.#settings.ask;
+    this.#save();
     this.#deps.changed();
   }
 
@@ -934,18 +1032,95 @@ export class JiraManager {
           mine: authorId !== "" && authorId === this.#settings.accountId,
         }),
       ),
+      actions: this.#deps.db.day.jiraActions(issue.key, ACTIONS_SHOWN).map(actionView),
     };
   }
 
   async comment(ref: IssueRef, markdown: string): Promise<void> {
-    const { key } = this.#target(ref);
-    await this.#require().addComment(key, markdown);
-    this.#record(key, "comment", markdown, "you");
+    await this.#comment(this.#target(ref).key, markdown, YOU);
   }
 
-  /** What was written to Jira, for the Today page: Jira keeps no list of what the user did on a day. */
-  #record(key: string, kind: "comment" | "move", text: string, by: string): void {
-    this.#deps.db.day.addJiraActivity({ at: new Date().toISOString(), key, kind, text, by });
+  async #comment(key: string, markdown: string, writer: Writer): Promise<string> {
+    const commentId = await this.#require().addComment(key, markdown);
+    this.#record(key, "comment", markdown, writer, commentId ? { kind: "comment", commentId } : undefined);
+    return commentId;
+  }
+
+  /**
+   * What was written to Jira and how to take it back: the issue panel's log, the chat's undo, and the Today
+   * page (Jira keeps no list of what the user did on a day).
+   */
+  #record(key: string, kind: JiraActivity["kind"], text: string, writer: Writer, undo?: JiraUndo): void {
+    this.#deps.db.day.addJiraActivity({
+      at: new Date().toISOString(),
+      key,
+      kind,
+      text,
+      by: writer.by,
+      ...(writer.by === "agent"
+        ? { ...writer.conversation, ...(writer.callId ? { callId: writer.callId } : {}) }
+        : {}),
+      ...(undo ? { undo } : {}),
+    });
+  }
+
+  /**
+   * Takes back one write: deletes the comment (only one posted through Vidar, so only the account's own),
+   * moves the issue back to the status it left, assigns it back, or puts the old field values back.
+   */
+  async undo(ref: {
+    actionId?: number | undefined;
+    callId?: string | undefined;
+    chatId?: string | undefined;
+    runId?: string | undefined;
+  }): Promise<void> {
+    const { day } = this.#deps.db;
+    const conversation =
+      ref.chatId !== undefined
+        ? { chatId: ref.chatId }
+        : ref.runId !== undefined
+          ? { runId: ref.runId }
+          : undefined;
+    if (ref.actionId === undefined && (ref.callId === undefined || conversation === undefined))
+      throw new RequestError("Name the Jira write by its id, or by the tool call with its chat or run.");
+    const found =
+      ref.actionId !== undefined
+        ? day.jiraAction(ref.actionId)
+        : ref.callId !== undefined && conversation !== undefined
+          ? day.jiraActionOfCall(ref.callId, conversation)
+          : undefined;
+    if (!found) throw new RequestError("No such write to Jira.");
+    if (found.undoneAt !== undefined) throw new RequestError("This was already taken back.");
+    const undo = undoOf(found.undo);
+    if (!undo) throw new RequestError("Jira does not let Vidar take this one back; change it in Jira.");
+    const client = this.#require();
+    const { key } = found;
+    switch (undo.kind) {
+      case "comment":
+        await client.deleteComment(key, undo.commentId);
+        break;
+      case "move": {
+        const back = (await client.transitions(key)).find(
+          (transition) => transition.toId === undo.statusId || transition.to === undo.status,
+        );
+        if (!back)
+          throw new RequestError(
+            `Jira allows no transition back to "${undo.status}" for ${key} now; move it in Jira.`,
+          );
+        await client.transition(key, back.id);
+        break;
+      }
+      case "assign":
+        await client.setAssignee(key, undo.accountId);
+        break;
+      case "edit":
+        await client.editFields(key, undo.fields);
+        break;
+    }
+    day.markJiraUndone(found.id, new Date().toISOString());
+    const link = this.#deps.db.listJiraLinks().find((known) => known.jira.key === key);
+    if (link && undo.kind !== "comment") await this.#refresh(link);
+    this.#deps.changed();
   }
 
   async transitions(ref: IssueRef): Promise<JiraTransition[]> {
@@ -993,9 +1168,19 @@ export class JiraManager {
   }
 
   /** Applies a transition and, for a Jira task, reads its issue back. */
-  async #apply(target: { key: string; link?: JiraLinkRow }, transition: JiraTransition): Promise<void> {
-    await this.#require().transition(target.key, transition.id);
-    this.#record(target.key, "move", transition.to, "you");
+  async #apply(
+    target: { key: string; link?: JiraLinkRow },
+    transition: { id: string; to: string },
+    writer: Writer = YOU,
+  ): Promise<void> {
+    const client = this.#require();
+    const before = await client.issue(target.key);
+    await client.transition(target.key, transition.id);
+    this.#record(target.key, "move", transition.to, writer, {
+      kind: "move",
+      statusId: before.statusId,
+      status: before.status,
+    });
     if (target.link) await this.#refresh(target.link);
   }
 
@@ -1108,7 +1293,7 @@ export class JiraManager {
 
   /**
    * Starts a vidar-engine run in the task's folder that reads the issue, looks at the folder and posts a
-   * short progress comment (which waits for approval). Model and account: the task's, else the last used.
+   * short progress comment (asked first only with `ask` on). Model and account: the task's, else the last used.
    */
   draftComment(taskId: string): string {
     const link = this.#linked(taskId);
@@ -1310,7 +1495,8 @@ export class JiraManager {
 
   #handoff(handed: { kind: "bot" | "chat"; id: string; handedAt?: string }, key: string): JiraHandoff {
     const { agents } = this.#deps;
-    // An approval concerns the issue when it names it: a `jira_comment` draft says "Comment on ABC-1".
+    // An approval concerns the issue when it names it: with "Ask before writing to Jira" on, a `jira_comment`
+    // says "Comment on ABC-1".
     const about = (chat: JiraChat | undefined) =>
       chat ? chat.approvals.filter((approval) => approval.summary.includes(key)) : [];
     const base = {
@@ -1342,18 +1528,36 @@ export class JiraManager {
   }
 
   /**
-   * The tools' view of Jira for one session: `linkedKey` names the issue its task mirrors. Only issues in
-   * the synced scope can be read or commented on.
+   * The tools' view of Jira for one session: `linkedKey` names the issue its task mirrors, `conversation` the
+   * chat or run whose calls write (so the chat can offer each write's undo). Only issues in the synced scope
+   * can be read or written. Every write is recorded with its undo.
    */
-  access(linkedKey: () => string | undefined): JiraAccess {
+  access(
+    linkedKey: () => string | undefined,
+    conversation?: { chatId: string } | { runId: string },
+  ): JiraAccess {
     const inScope = (key: string) =>
       this.#deps.db.listJiraLinks().some((link) => link.jira.key === key && link.jira.inScope);
+    // Checked again at each write: the issue may have left the scope while an approval waited.
+    const scoped = (key: string) => {
+      if (!inScope(key)) throw new RequestError(`${key} is no longer assigned to the user.`);
+      return this.#require();
+    };
+    const writer = (callId: string | undefined): Writer => ({ by: "agent", callId, conversation });
+    const transitions = async (key: string) =>
+      (await this.#require().transitions(key)).map(({ id, name, to }) => ({ id, name, to }));
     return {
       linkedKey,
       inScope,
+      ask: () => this.#settings.ask === true,
+      transitions,
       issue: async (key): Promise<JiraIssueForAgent> => {
         const client = this.#require();
-        const [issue, comments] = await Promise.all([client.issue(key), client.comments(key)]);
+        const [issue, comments, offered] = await Promise.all([
+          client.issue(key),
+          client.comments(key),
+          transitions(key),
+        ]);
         return {
           key: issue.key,
           url: `${client.site}/browse/${issue.key}`,
@@ -1362,21 +1566,96 @@ export class JiraManager {
           issueType: issue.issueType,
           ...(issue.priority ? { priority: issue.priority } : {}),
           ...(issue.assignee ? { assignee: issue.assignee } : {}),
+          labels: issue.labels,
           description: issue.description,
           comments: comments
             .slice(-AGENT_COMMENTS)
             .map(({ author, created, body }) => ({ author, created, body })),
+          transitions: offered,
         };
       },
-      comment: async (key, markdown) => {
-        // Checked again here: the issue may have left the scope while the approval waited.
-        if (!inScope(key)) throw new RequestError(`${key} is no longer assigned to the user.`);
-        const client = this.#require();
-        const id = await client.addComment(key, markdown);
-        this.#record(key, "comment", markdown, "agent");
-        return `${client.site}/browse/${key}${id ? `?focusedCommentId=${id}` : ""}`;
+      comment: async (key, markdown, callId) => {
+        const client = scoped(key);
+        const id = await this.#comment(key, markdown, writer(callId));
+        return `Posted the comment on ${key}: ${client.site}/browse/${key}${id ? `?focusedCommentId=${id}` : ""}`;
+      },
+      transition: async (key, transition, callId) => {
+        scoped(key);
+        const link = this.#deps.db.listJiraLinks().find((known) => known.jira.key === key);
+        await this.#apply({ key, ...(link ? { link } : {}) }, transition, writer(callId));
+        return `Moved ${key} to ${transition.to}.`;
+      },
+      assign: async (key, who, callId) => {
+        const client = scoped(key);
+        const to =
+          who === null
+            ? { accountId: null, name: "nobody" }
+            : who.toLowerCase() === "me"
+              ? { accountId: this.#me(), name: this.#settings.account ?? "the user" }
+              : await this.#person(client, key, who);
+        const before = await client.issue(key);
+        await client.setAssignee(key, to.accountId);
+        this.#record(key, "assign", to.name, writer(callId), {
+          kind: "assign",
+          accountId: before.assigneeId ?? null,
+          name: before.assignee ?? "nobody",
+        });
+        return to.accountId === null ? `${key} is unassigned now.` : `Assigned ${key} to ${to.name}.`;
+      },
+      edit: async (key, fields, callId) => {
+        const client = scoped(key);
+        const before = await client.rawFields(key, EDITABLE);
+        const sent: Record<string, unknown> = {
+          ...(fields.summary === undefined ? {} : { summary: fields.summary }),
+          ...(fields.description === undefined ? {} : { description: markdownToAdf(fields.description) }),
+          ...(fields.priority === undefined ? {} : { priority: { name: fields.priority } }),
+          ...(fields.labels === undefined ? {} : { labels: fields.labels }),
+        };
+        await client.editFields(key, sent);
+        const old: Record<string, unknown> = {};
+        for (const name of Object.keys(sent)) {
+          const value = before[name] ?? null;
+          // A priority goes back by its id: its name may be translated.
+          old[name] = name === "priority" && value !== null ? { id: text(obj(value).id) } : value;
+        }
+        const changed = [
+          fields.summary === undefined ? [] : [`summary "${fields.summary}"`],
+          fields.priority === undefined ? [] : [`priority ${fields.priority}`],
+          fields.labels === undefined ? [] : [`labels ${fields.labels.join(", ") || "none"}`],
+          fields.description === undefined ? [] : ["description"],
+        ].flat();
+        // The log names the fields only (the app says them in the user's language); Jira has the values.
+        this.#record(key, "edit", Object.keys(sent).join(", "), writer(callId), {
+          kind: "edit",
+          fields: old,
+        });
+        const link = this.#deps.db.listJiraLinks().find((known) => known.jira.key === key);
+        if (link) await this.#refresh(link);
+        return `Changed ${key}'s ${changed.join(", ")}.`;
       },
     };
+  }
+
+  #me(): string {
+    if (!this.#settings.accountId)
+      throw new RequestError("Jira's account is not known yet: sync Jira first.");
+    return this.#settings.accountId;
+  }
+
+  /** The one assignable person a name or e-mail means; several or none is the agent's to sort out. */
+  async #person(client: JiraClient, key: string, who: string): Promise<{ accountId: string; name: string }> {
+    const found = await client.assignable(key, who);
+    const wanted = who.toLowerCase();
+    const exact = found.filter(
+      (user) => user.name.toLowerCase() === wanted || user.email?.toLowerCase() === wanted,
+    );
+    const chosen = exact.length === 1 ? exact[0] : found.length === 1 ? found[0] : undefined;
+    if (chosen) return chosen;
+    throw new RequestError(
+      found.length === 0
+        ? `No one Jira lets ${key} be assigned to matches "${who}".`
+        : `Several people match "${who}": ${found.map((user) => user.name).join(", ")}. Give the full name or e-mail.`,
+    );
   }
 
   /** The Jira key of the task a run was started for, if that task is a Jira task. */
@@ -1420,9 +1699,26 @@ export class JiraManager {
 /** What the drafting run is asked to do. */
 export function draftPrompt(key: string, title: string): string {
   return [
-    `Draft a progress comment for Jira issue ${key} ("${title}").`,
+    `Write a progress comment for Jira issue ${key} ("${title}").`,
     `1. Read the issue and its recent comments with jira_issue (key ${key}).`,
     "2. Look at this folder, the repository the issue is worked on in: recent commits, uncommitted changes and the files the issue is about. Change nothing.",
-    `3. Post one concise comment with jira_comment (key ${key}): what is done, what is next, open questions. Markdown, at most about 120 words, no greeting, nothing the earlier comments already say. The user approves it before it is posted.`,
+    `3. Post one concise comment with jira_comment (key ${key}): what is done, what is next, open questions. Markdown, at most about 120 words, no greeting, nothing the earlier comments already say. The user sees it on the issue and can take it back.`,
   ].join("\n");
+}
+
+/** A stored write as the issue panel lists it. */
+function actionView(row: JiraActivityRow): JiraAction {
+  return {
+    id: row.id,
+    at: row.at,
+    key: row.key,
+    kind: row.kind,
+    text: row.text,
+    by: row.by,
+    ...(row.chatId === undefined ? {} : { chatId: row.chatId }),
+    ...(row.runId === undefined ? {} : { runId: row.runId }),
+    ...(row.callId === undefined ? {} : { callId: row.callId }),
+    undoable: row.undoneAt === undefined && undoOf(row.undo) !== undefined,
+    ...(row.undoneAt === undefined ? {} : { undoneAt: row.undoneAt }),
+  };
 }

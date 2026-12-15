@@ -210,7 +210,7 @@ export interface AgentStart {
   tester?: TesterAccess;
   /** Sites, boxes, their history, incidents and maintenance (ADR 0022), through the field tools. */
   field?: FieldAccess;
-  /** The user's Jira issues, offered through jira_issue and jira_comment (ADR 0019). */
+  /** The user's Jira issues, offered through the jira tools (ADR 0019). */
   jira?: JiraAccess;
   /** The user's mailboxes this session may use (ADR 0033), through the mail_* tools. */
   mail?: MailAccess;
@@ -610,7 +610,10 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   ): Promise<ToolOutcome> => {
     try {
       const args: Record<string, unknown> = validateArguments(tool.definition, call);
-      const prepared = await tool.prepare(args, agent.name === undefined ? mainToolContext : toolContext);
+      const context: ToolContext = Object.create(agent.name === undefined ? mainToolContext : toolContext, {
+        callId: { value: id },
+      });
+      const prepared = await tool.prepare(args, context);
       const tier = prepared.tier ?? tool.tier;
       const name = tool.definition.name;
       if (planning() && tier !== "read") return { ok: false, output: PLAN_MODE_REFUSAL };
@@ -626,11 +629,12 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         handOff();
       }
       // Without controls (runs, gateways, schedules) every change asks, as before approval modes. A call
-      // that says `alwaysAsk` (a Jira comment) waits in every mode, like one the advisor objects to.
+      // that says `alwaysAsk` waits in every mode, like one the advisor objects to; one that says `unasked`
+      // (an agent's Jira write, logged with an undo) waits in none.
       if (
         blocker !== undefined ||
         prepared.alwaysAsk === true ||
-        needsApproval(tier, controls?.approvals ?? "always-ask")
+        (prepared.unasked !== true && needsApproval(tier, controls?.approvals ?? "always-ask"))
       ) {
         const summary =
           blocker === undefined ? prepared.summary : `${prepared.summary}\n\nAdvisor's blocker: ${blocker}`;

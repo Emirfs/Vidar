@@ -57,6 +57,10 @@ _Avoid_: ticket, Jira card, issue (the issue is Jira's; the task is Vidar's copy
 A move Jira allows from an issue's current status to another ("Start progress", "Resolve"). A Jira task changes status only through one; dropping it on a column applies the one transition into that column, asks when there are several, and refuses when there is none.
 _Avoid_: status change, workflow step
 
+**Jira write**:
+A comment, transition, assignment or field edit made to a Jira issue through Vidar, by the owner or an agent. Agents make them without asking unless "Ask before writing to Jira" is on; each is logged in `jira_activity` and shown in the agent's chat and on the issue's panel with its undo (delete the comment, move back, assign back, put the old values back). Nothing deletes or archives an issue (ADR 0019).
+_Avoid_: Jira draft, Jira action
+
 **Jira board**:
 The Jira page: a project's board as Jira Software has it, its columns in its order, with the active sprint's issues (only the owner's unless "Only mine" is off) and the sprint's name and dates above; the backlog sits folded below, never in the columns. A card opens the issue in a side panel (description, comments, and for the owner's own issues what waits for approval and the assignment); dragging it to a column moves the issue in Jira. A site without Jira Software gets the owner's issues by status instead. Jira's connection settings sit behind its Connection button.
 _Avoid_: Jira settings, Jira view

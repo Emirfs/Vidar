@@ -1,7 +1,7 @@
 # How does the Jira page talk to Jira?
 
 Vidar asks Jira what is assigned to you every few minutes, keeps a task for each issue, and writes back
-only when you (or an agent you approved) tell it to. The Jira page reads Jira's own board each time it
+when you or an agent working on your issues does, keeping a list of each write with a way back. The Jira page reads Jira's own board each time it
 opens. Jira never calls Vidar.
 
 ## Logging in without a password
@@ -81,10 +81,28 @@ ids:
 
 ## The agent and Jira
 
-Vidar's own agent gets two tools from `packages/harness/src/jira.ts`: `jira_issue` reads the issue and its
-latest comments; `jira_comment` posts one. The harness only sees a `JiraAccess` object the service hands it,
-never the token. `jira_comment` always stops for your approval, and the approval card (or the Telegram
-message with buttons) shows the exact text. "Draft a comment with AI" on the task page starts such a run in
-the task's folder: it reads the card, looks at the repository, and proposes a short progress comment.
+Vidar's own agent gets five tools from `packages/harness/src/jira.ts`: `jira_issue` reads the issue, its
+latest comments and the transitions Jira allows now; `jira_comment`, `jira_transition`, `jira_assign` and
+`jira_edit` write to it. The harness only sees a `JiraAccess` object the service hands it, never the token,
+and only issues assigned to you can be written.
+
+The writes do not ask. Each one tells the engine `unasked`, so no approval card appears in any mode but
+plan. Instead `JiraManager` stores it in `jira_activity` (migration 59 added the chat or run, the tool
+call's id, and an `undo` column) with what it takes to reverse it, read just before the write:
+
+- a comment: its id; undo deletes it (`DELETE /issue/{key}/comment/{id}`, the only DELETE Vidar sends);
+- a transition: the status the issue left; undo applies the transition Jira offers back to it, or says
+  that Jira offers none;
+- an assignment: who had it; undo assigns it back;
+- an edit: the old summary, description (as ADF), priority (by id) and labels; undo writes them back.
+
+The chat shows each write under the agent's turn with its button (`JiraWrite` in `Turns.tsx`, which sends
+`jira_undo` with the call's id), and the issue's side panel lists every write with the same buttons
+(`jira_undo` with the row's id). Your own comments and moves from the app land in the same list. There is no
+call that deletes or archives an issue. "Ask before writing to Jira" on the Jira page (`jira_set_ask`)
+switches the writes to `alwaysAsk`: each then waits for you, with exactly what changes.
+
+"Comment with AI" on the task page starts a run in the task's folder: it reads the card, looks at the
+repository, and posts a short progress comment.
 
 Claude Code and omp runs do not have these tools; they see the issue only through the task's prompt.

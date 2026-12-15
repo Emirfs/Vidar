@@ -368,6 +368,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   jira_remove: "owner",
   jira_sync: "owner",
   jira_set_interval: "owner",
+  jira_set_ask: "owner",
+  jira_undo: "owner",
   jira_project_folder: "owner",
   jira_board: "owner",
   jira_backlog: "owner",
