@@ -1,6 +1,11 @@
 /** Turkish for the sidebar, the places of the app (`places.ts`), page intros, file drops and the language picker. */
 export const PLACES: Readonly<Record<string, string>> = {
   unread: "okunmamış",
+  held: "bekletilen",
+  open: "açık",
+  Work: "İşler",
+  "All boxes": "Tüm kutular",
+  "More places": "Diğer bölümler",
   Language: "Dil",
   "About this page": "Bu sayfa hakkında",
   "Got it": "Anladım",

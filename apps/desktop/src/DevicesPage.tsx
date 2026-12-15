@@ -576,7 +576,7 @@ export function DevicesPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>{t("Devices")}</h1>
+          <h1>{t("Boxes")}</h1>
           <p className="title-line" data-about={devices.length === 0 ? "" : undefined}>
             {devices.length === 0
               ? t("ESP boards that Vidar's agent can read and control from anywhere.")
@@ -671,7 +671,7 @@ export function DevicesPage() {
           </section>
         )
       ) : (
-        <section className="esp-board" aria-label={t("Devices")}>
+        <section className="esp-board" aria-label={t("Boxes")}>
           {COLUMNS.map((column) => {
             const shown = devices.filter((device) => columnOf(device) === column.id);
             return (

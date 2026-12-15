@@ -20,6 +20,8 @@ export interface MenuItem {
   icon?: ReactNode;
   /** Shown as keycaps on the right, so the menu also teaches the shortcut. */
   combo?: string;
+  /** A count worth a badge, as on the sidebar item it stands for. */
+  badge?: number;
   danger?: boolean;
   run: () => void;
 }
@@ -133,6 +135,7 @@ function Menu({
           >
             <span className="menu-icon">{entry.icon}</span>
             <span className="menu-label">{entry.label}</span>
+            {entry.badge ? <span className="nav-badge nav-badge-quiet">{entry.badge}</span> : null}
             {entry.combo && <Keys combo={entry.combo} />}
           </button>
         ) : (

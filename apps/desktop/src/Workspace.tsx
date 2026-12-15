@@ -205,7 +205,7 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
     case "import":
       return { title: "Import", icon: <PullIcon /> };
     case "devices":
-      return { title: "Devices", icon: <ChipIcon /> };
+      return { title: "Boxes", icon: <ChipIcon /> };
     case "camera": {
       const device = workspace?.devices.list.find((d) => d.id === view.deviceId);
       const feed = view.camera >= 0 ? device?.cameras?.[view.camera] : undefined;
