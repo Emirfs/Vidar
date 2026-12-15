@@ -60,6 +60,8 @@ const UNDERLINE = /<u>(.+?)<\/u>/g;
 const KEYWORDS =
   /\b(if|else|for|while|do|return|switch|case|break|continue|const|let|var|function|class|struct|enum|typedef|static|void|int|char|bool|float|double|uint8_t|uint16_t|uint32_t|int32_t|size_t|true|false|null|NULL|import|from|export|def|async|await|new|try|catch|throw|public|private|fn|pub|use|impl|match|mut)\b/g;
 const IMAGE_SRC = /^(https?:|data:image\/)/;
+/** A line that holds only `#tags`. */
+export const TAG_LINE = /^\s*(#\p{L}[\p{L}\p{N}_\-/]*\s*)+$/u;
 
 const hide = Decoration.replace({});
 const mark = (className: string) => Decoration.mark({ class: className });
@@ -422,6 +424,9 @@ function decorate(view: EditorView, hooks: NoteEditorHooks): DecorationSet {
         );
       }
       if (/^\s*#{1,6}\s/.test(text) && !text.includes(" #")) continue;
+      // A line of tags only reads as the note's tag chips, as Bear shows them under the title.
+      const chips = TAG_LINE.test(text) && !touches(state, row.from, row.to);
+      if (chips) out.push(line("cm-tagline").range(row.from));
       for (const match of text.matchAll(NOTE_TAG)) {
         const a = row.from + match.index;
         const b = a + match[0].length;
@@ -429,7 +434,7 @@ function decorate(view: EditorView, hooks: NoteEditorHooks): DecorationSet {
         const tag = match[1] as string;
         out.push(
           Decoration.mark({
-            class: "cm-tag",
+            class: chips ? "cm-tag cm-tag-chip" : "cm-tag",
             attributes: { "data-tag": tag, style: `--tc: ${tagColour(tag)}` },
           }).range(a, b),
         );

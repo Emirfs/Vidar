@@ -921,6 +921,7 @@ button.notes-tag {
 }
 
 .notes-doc {
+  position: relative;
   width: min(680px, 100% - 120px);
   margin: 0 auto;
   padding: 34px 0 70px;
@@ -955,6 +956,36 @@ button.notes-tag {
   gap: 6px;
   min-height: 22px;
   margin-bottom: 22px;
+}
+
+/* Only "+ tag" left: it waits beside the title instead of taking a row. */
+.notes-tagrow[data-empty] {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  margin: 0;
+}
+
+.notes-title {
+  padding-right: 72px;
+}
+
+/* A line of tags only: the note's chips under its title. */
+.notes-cm .cm-line.cm-tagline {
+  padding-bottom: 2px;
+}
+
+.notes-cm .cm-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  margin-right: 2px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tc) 14%, transparent);
+  font-size: 12px;
+  line-height: 1;
+  vertical-align: 1px;
 }
 
 .notes-blank {
@@ -1145,7 +1176,7 @@ button.notes-tag {
   margin-right: 11px;
   border: 1.5px solid color-mix(in srgb, var(--text) 32%, transparent);
   border-radius: 5px;
-  vertical-align: -3px;
+  vertical-align: -2px;
   cursor: pointer;
   transition:
     background 0.15s,
@@ -1367,6 +1398,7 @@ button.notes-tag {
   display: flex;
   align-items: center;
   gap: 1px;
+  white-space: nowrap;
   padding: 3px;
   border: 1px solid var(--edge);
   border-radius: 10px;

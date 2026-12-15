@@ -24,6 +24,7 @@ import {
   type WorkspaceState,
 } from "@vidar/protocol";
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { chatFace, Face } from "./Face.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import {
@@ -63,7 +64,14 @@ import { cardCount, keepInfoOpen, kindLabel, storedInfoOpen } from "./memoryNav.
 import { useMenu } from "./menu.tsx";
 import { PaneFocusContext, useNav, usePaneBack } from "./nav.tsx";
 import { dropDraft, readDraft, writeDraft } from "./noteDrafts.ts";
-import { createNoteEditor, formatNote, insertBlock, type NoteFormat, replaceText } from "./noteEditor.ts";
+import {
+  createNoteEditor,
+  formatNote,
+  insertBlock,
+  type NoteFormat,
+  replaceText,
+  TAG_LINE,
+} from "./noteEditor.ts";
 import {
   cardsIn,
   createNote,
@@ -189,7 +197,26 @@ function NotesApp({ view, workspace }: { view: NotesView; workspace: WorkspaceSt
   }, []);
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   const searchRef = useRef<HTMLInputElement>(null);
-  usePaneBack(show === "item" ? () => setShow("list") : undefined);
+  // One column at a time below this width (as `notes.css` lays it out): there Back returns to the list.
+  const root = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const element = root.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setNarrow((entry?.contentRect.width ?? 1000) <= 640));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const backToList = useCallback(() => setShow("list"), []);
+  usePaneBack(narrow && show === "item" ? backToList : undefined);
+
+  // With no note of the list open, its first one opens, as a notes app does.
+  const listed = notes && view.page === "notebook" ? notesIn(notes, view.filter) : undefined;
+  const firstShown = listed?.[0]?.id;
+  const selectedListed = listed?.some((note) => note.id === selected) ?? true;
+  useEffect(() => {
+    if (firstShown && !selectedListed) selectNote(firstShown);
+  }, [firstShown, selectedListed]);
 
   // Ctrl+K inside the app searches notes and memory, in place of the command palette.
   useEffect(() => {
@@ -244,7 +271,7 @@ function NotesApp({ view, workspace }: { view: NotesView; workspace: WorkspaceSt
   const memoryWide = view.page === "memory" && (view.filter === "graph" || view.filter === "pool");
 
   return (
-    <div className="notes-app" data-show={show} data-info={infoOpen || undefined}>
+    <div ref={root} className="notes-app" data-show={show} data-info={infoOpen || undefined}>
       <div className="notes-top">
         {show === "item" && (
           <IconButton label={t("Back")} className="notes-back" onClick={() => setShow("list")}>
@@ -254,7 +281,7 @@ function NotesApp({ view, workspace }: { view: NotesView; workspace: WorkspaceSt
         <SearchBox inputRef={searchRef} notes={notes ?? []} onNote={openNote} onCard={openCard} />
         <IconButton
           label={t("Info")}
-          combo="Mod+."
+          combo="mod+."
           pressed={infoOpen}
           className="notes-info-toggle"
           onClick={() => setInfoOpen(!infoOpen)}
@@ -444,7 +471,7 @@ function SearchBox({
           }
         }}
       />
-      <kbd className="notes-kbd">{keyLabel("Mod+K")}</kbd>
+      <kbd className="notes-kbd">{keyLabel("mod+k")}</kbd>
       {open && hits !== undefined && (
         <div className="notes-results" role="listbox" aria-label={t("Search results")}>
           {noteHits.length > 0 && (
@@ -864,17 +891,25 @@ function NoteEditor({
     const target = editor.current;
     if (!clean || !target || outline.tags.includes(clean)) return;
     const doc = target.state.doc;
-    // Into the first line that holds only tags, else a line of its own at the end.
+    // Into the first line that holds only tags, else a line of its own on top, under the title.
     for (let n = 1; n <= doc.lines; n++) {
       const row = doc.line(n);
-      if (/^\s*(#\p{L}[\p{L}\p{N}_\-/]*\s*)+$/u.test(row.text)) {
+      if (TAG_LINE.test(row.text)) {
         target.dispatch({ changes: { from: row.to, insert: ` #${clean}` } });
         return;
       }
     }
-    const lead = doc.length === 0 ? "" : doc.toString().endsWith("\n") ? "\n" : "\n\n";
-    target.dispatch({ changes: { from: doc.length, insert: `${lead}#${clean}` } });
+    target.dispatch({ changes: { from: 0, insert: `#${clean}\n\n` } });
   }
+  // Tags written in the prose get a chip under the title too; a line of tags is its own row of chips.
+  const looseTags = useMemo(() => {
+    const lined = new Set(
+      text
+        .split("\n")
+        .flatMap((row) => (TAG_LINE.test(row) ? [...row.matchAll(NOTE_TAG)].map((m) => m[1]) : [])),
+    );
+    return outline.tags.filter((tag) => !lined.has(tag));
+  }, [text, outline.tags]);
 
   async function remove() {
     if (!base) return;
@@ -1098,8 +1133,8 @@ function NoteEditor({
                   }
                 }}
               />
-              <div className="notes-tagrow">
-                {outline.tags.map((tag) => (
+              <div className="notes-tagrow" data-empty={looseTags.length === 0 || undefined}>
+                {looseTags.map((tag) => (
                   <button
                     key={tag}
                     type="button"
@@ -1191,52 +1226,55 @@ function NoteEditor({
           </div>
         )}
       </section>
-      {selection && !readOnly && (
-        <div
-          className="notes-fbar"
-          role="toolbar"
-          aria-label={t("Formatting")}
-          style={{
-            left: Math.max(
-              8,
-              Math.min(
-                window.innerWidth - (asking ? 380 : 420),
-                (selection.left + selection.right) / 2 - 190,
+      {selection &&
+        !readOnly &&
+        createPortal(
+          <div
+            className="notes-fbar"
+            role="toolbar"
+            aria-label={t("Formatting")}
+            style={{
+              left: Math.max(
+                8,
+                Math.min(
+                  window.innerWidth - (asking ? 380 : 420),
+                  (selection.left + selection.right) / 2 - 190,
+                ),
               ),
-            ),
-            top: Math.max(52, selection.top - 44),
-          }}
-          onMouseDown={(event) => event.preventDefault()}
-        >
-          {asking ? (
-            <>
-              <span className="notes-fbar-ask">{t("Keep as")}</span>
-              {ADD_KINDS.map((kind) => (
-                <button key={kind} type="button" onClick={() => void addToMemory(kind)}>
-                  <KindChip kind={kind} />
+              top: Math.max(52, selection.top - 44),
+            }}
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            {asking ? (
+              <>
+                <span className="notes-fbar-ask">{t("Keep as")}</span>
+                {ADD_KINDS.map((kind) => (
+                  <button key={kind} type="button" onClick={() => void addToMemory(kind)}>
+                    <KindChip kind={kind} />
+                  </button>
+                ))}
+                <button type="button" className="notes-fbar-cancel" onClick={() => setAsking(false)}>
+                  {t("Cancel")}
                 </button>
-              ))}
-              <button type="button" className="notes-fbar-cancel" onClick={() => setAsking(false)}>
-                {t("Cancel")}
-              </button>
-            </>
-          ) : (
-            <>
-              <FormatButtons format={format} />
-              <span className="notes-fbar-sep" />
-              <button
-                type="button"
-                className="notes-fbar-memory"
-                title={t("Add the selection to memory as a card")}
-                onClick={() => setAsking(true)}
-              >
-                <CardsIcon />
-                {t("Add to memory")}
-              </button>
-            </>
-          )}
-        </div>
-      )}
+              </>
+            ) : (
+              <>
+                <FormatButtons format={format} />
+                <span className="notes-fbar-sep" />
+                <button
+                  type="button"
+                  className="notes-fbar-memory"
+                  title={t("Add the selection to memory as a card")}
+                  onClick={() => setAsking(true)}
+                >
+                  <CardsIcon />
+                  {t("Add to memory")}
+                </button>
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
       {infoOpen && base && (
         <aside className="notes-card notes-info" aria-label={t("Info")}>
           <header className="notes-head">

@@ -1470,6 +1470,12 @@ function Shell() {
         openView(view, here, "here");
         return;
       }
+      // Notes and Memory are one app (ADR 0048): from one, the other's icon switches the same pane.
+      if (mine.includes(activeTab) && isNotesView(view) && isNotesView(focused.view)) {
+        if (focused.view.page !== view.page || focused.view.filter !== undefined)
+          openView(view, here, "here");
+        return;
+      }
       const existing = findView(layout, matches);
       if (existing) {
         update((current) => focusPane(current, existing.tabId, existing.paneId));

@@ -82,7 +82,7 @@ export function readNote(text: string): Omit<NoteSummary, keyof Note | "text"> {
       .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
       .replace(/\[\[([^\]]+)\]\]/g, "$1")
       .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-      .replace(/<\/?u>|[*_`~]/g, "")
+      .replace(/<\/?u>|[*`~]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
       .trim();
     if (!words) continue;
     // A list reads as one line: its items with commas, like Bear's preview.
