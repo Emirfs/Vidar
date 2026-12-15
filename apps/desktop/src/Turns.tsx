@@ -4,7 +4,7 @@
  * short diff), what it answered, and chips for the files it changed. The same in a chat's thread and a
  * run's. Styled in `styles/thread.css`.
  */
-import type { RunEvent } from "@vidar/protocol";
+import { type RunEvent, toolInputLine } from "@vidar/protocol";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ChevronIcon, DocIcon } from "./icons.tsx";
@@ -16,7 +16,6 @@ import {
   type EventIndex,
   summaryOf,
   type ToolKind,
-  toolInputLine,
   toolKind,
 } from "./RunView.tsx";
 import { useStore, useStream } from "./store.tsx";

@@ -649,7 +649,15 @@ test("a chat answers, continues with its whole history, survives reopening, and 
     model: "fake/echo-1",
   });
   const idle = await client.next("state", (s) => s.state.chats[0]?.status === "idle");
-  expect(idle.state.chats[0]).toMatchObject({ id: chatId, title: "Hello", inputTokens: 10, costUsd: 0.01 });
+  expect(idle.state.chats[0]).toMatchObject({
+    id: chatId,
+    title: "Hello",
+    inputTokens: 10,
+    costUsd: 0.01,
+    lastAnswer: { text: "echo: Hello more (1)" },
+  });
+  // The turn is over: Home shows the answer, not a turn.
+  expect(idle.state.chats[0]?.turn).toBeUndefined();
 
   expect(await client.request({ type: "chat_send", chatId, text: "again" })).toMatchObject({ ok: true });
   // The second call carried the first question, its answer and the new message.

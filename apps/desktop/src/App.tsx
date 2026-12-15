@@ -24,12 +24,11 @@ import { AccountDialog } from "./AccountDialog.tsx";
 import { AsciiIntro } from "./AsciiIntro.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
-import { deviceHue } from "./DeviceIdentity.tsx";
 import { requestAddDevice, requestOpenDevice, showDeviceError } from "./DevicesPage.tsx";
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
 import { EscalationAlert } from "./EscalationAlert.tsx";
-import { boxState, Face } from "./Face.tsx";
+import { boxState, deviceHue, Face } from "./Face.tsx";
 import { FileDrop } from "./FileDrop.tsx";
 import { useWaitingCount } from "./Home.tsx";
 import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
@@ -598,6 +597,17 @@ function Shell() {
       return !open;
     });
   }, []);
+  // A new sidebar choice in the look (full, rail, none) opens or collapses it; Ctrl+B still toggles it, and
+  // in "none" the collapsed sidebar takes no room at all (styles/look.css).
+  const sidebarMode = preferences.look.sidebar;
+  const lastSidebarMode = useRef(sidebarMode);
+  useEffect(() => {
+    if (lastSidebarMode.current === sidebarMode) return;
+    lastSidebarMode.current = sidebarMode;
+    const open = sidebarMode === "full";
+    localStorage.setItem(SIDEBAR_KEY, open ? "open" : "closed");
+    setSidebarOpen(open);
+  }, [sidebarMode]);
 
   /** Shows a tab: here, or in the window of the app that shows it. */
   const showTab = useCallback(

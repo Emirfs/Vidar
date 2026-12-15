@@ -36,9 +36,12 @@ import { logFailure } from "./log.ts";
 import { chatTurnControls } from "./profiles.ts";
 import { pathKey, resolveFolder } from "./projects.ts";
 import { RequestError } from "./runs.ts";
+import { TurnTracker } from "./turn-tracker.ts";
 
 /** How many chats the workspace state lists, newest message first. */
 const LISTED_CHATS = 200;
+/** How many of a chat's last stored messages are searched for its last answer after a start. */
+const ANSWER_LOOKBACK = 40;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
 
 export interface ChatListener {
@@ -146,6 +149,8 @@ export class ChatManager {
   readonly #contextBreakdown = new Map<string, ContextBreakdown>();
   /** Queued messages whose sender wants to know whether they reached the model, by queue id. */
   readonly #tracked = new Map<string, (reached: boolean) => void>();
+  /** Each chat's turn in progress and last answer, for Home (`ChatSummary.turn`, `lastAnswer`). */
+  readonly #turns = new TurnTracker();
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -554,6 +559,7 @@ export class ChatManager {
       await session.handle.stop();
     }
     this.db.deleteChat(chatId);
+    this.#turns.forget(chatId);
     this.listener.deleted(chatId);
     this.listener.changed();
   }
@@ -604,6 +610,12 @@ export class ChatManager {
     const imported = this.importedOf(stored.id);
     const after = continuedIn.get(stored.id);
     const before = continuedFrom.get(stored.id);
+    const turn = this.#turns.turn(stored.id);
+    const lastAnswer = this.#turns.lastAnswer(stored.id, () =>
+      this.db
+        .listChatMessagesTail(stored.id, ANSWER_LOOKBACK)
+        .findLast((message) => message.role === "assistant" && message.text.trim() !== ""),
+    );
     return {
       ...row,
       ...(contextTokens === undefined ? {} : { contextTokens }),
@@ -619,6 +631,8 @@ export class ChatManager {
       undoable: session ? [...session.undoable] : [],
       helpers: session ? session.helpers.list() : [],
       queued: session ? [...session.queue] : [],
+      ...(turn ? { turn } : {}),
+      ...(lastAnswer ? { lastAnswer } : {}),
     };
   }
 
@@ -811,6 +825,7 @@ export class ChatManager {
     switch (event.kind) {
       case "status":
         session.status = event.status;
+        this.#turns.status(row.id, event.status, at);
         if (event.status === "idle") session.helpers.endTurn(at);
         this.listener.status(row.id, event.status);
         // A failed agent is spent; the next message starts a new one with the stored conversation.
@@ -891,7 +906,8 @@ export class ChatManager {
         break;
     }
     this.#append(session, "event", "", { event });
-    if (SUMMARY_EVENTS[event.kind] || helpersChanged) this.listener.changed();
+    const turnChanged = this.#turns.event(row.id, event, at);
+    if (SUMMARY_EVENTS[event.kind] || helpersChanged || turnChanged) this.listener.changed();
   }
 
   /** What the model saw, stored so the conversation can be replayed after a restart. */
@@ -912,10 +928,11 @@ export class ChatManager {
         .flatMap((block) => (block.type === "text" ? [block.text] : []))
         .join("\n")
         .trim();
-      this.#append(session, "assistant", text, {
+      const message = this.#append(session, "assistant", text, {
         model: session.model ?? session.row.model,
         payload: change.message,
       });
+      if (this.#turns.answer(session.row.id, text, message.at)) this.listener.changed();
       return;
     }
     if (change.kind === "directory") {

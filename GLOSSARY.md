@@ -130,7 +130,7 @@ _Avoid_: options, admin; preferences (those are one user's own look and keys, th
 The settings page that lists everything Vidar can connect to (Telegram & WhatsApp, Jira, mail, GitHub, remote access, imports from Claude): those in use first with how they are doing, the rest one line each with Add. Each opens its own page; every one is optional.
 
 **Preferences**:
-One user's own look and keys: theme, text size, density, reading width, accent, fonts and shortcut overrides. Each value is chosen from a fixed list. The service keeps them for each user, and the user changes them in Settings → Appearance. They can be exported, imported and reset.
+One user's own look and keys: theme, text size, density, reading width, accent, fonts, the glass look and shortcut overrides. Each value is chosen from a fixed list. The service keeps them for each user, and the user changes them in Settings → Appearance. They can be exported, imported and reset.
 _Avoid_: settings (settings set up Vidar for everyone), theme (one of the preferences), user CSS
 
 **Chip**:
@@ -869,11 +869,23 @@ Places that show each other as tabs at the top of the pane (`PLACE_FAMILIES`): J
 _Avoid_: sub-page, group
 
 **Home**:
-The page the app starts on (`{page: "home"}`, `Home.tsx`, ADR 0045): a greeting, the day in one line with its flow folded under it, every thing waiting for the owner as a row with its buttons in place, and the team as faces. Its count is the sidebar badge and the status bar's "need you".
+The page the app starts on (`{page: "home"}`, `Home.tsx`, ADR 0045): cards in three lanes, Waiting for you (every thing waiting for the owner, with its buttons in place), Working and Done, as a board of columns (`HomeCards` `board`), with the owner's day in one line folded over its flow. The side panel shows the same cards compact (`panel`). Its waiting count is the sidebar badge and the status bar's "need you".
 _Avoid_: dashboard, overview, inbox (the inbox is the service's stored list)
 
+**Live turn**:
+What a chat's or run's agent does in its turn right now, on its summary (`turn`, `TurnTracker`): when it began, what it runs, its plan's progress and its last three tool calls with their outcome and time. Gone once the turn ends; the summary's `lastAnswer` keeps the start of its last answer. Home's cards are drawn from both.
+_Avoid_: activity, progress (a bot's `BotTurn` is the same idea with what woke it)
+
+**Glass look**:
+How the dark theme looks since ADR 0046: panes of tinted glass over a coloured wallpaper. The user's look preference (`Preferences.look`) picks the palette (Gece, Aurora, Gün batımı, Orman, Lavanta, Grafit), how solid the glass is, the blur (0 turns it off), the wallpaper, the chat layout, the thinking display, the sidebar and the corners; the Look panel (Görünüm, `LookPopover.tsx`) and Settings → Appearance change it.
+_Avoid_: theme (light or dark), skin, transparency
+
+**Chat layout**:
+How a conversation's thread is drawn, a look choice: reader (the owner's bubbles on the right), spine (a line joins the parts; the owner's messages are accent cards on it) or console (monospace, the owner's lines as `❯` prompts).
+_Avoid_: chat theme, view mode
+
 **Face**:
-How a bot or a box looks in the sidebar and on Home (`Face.tsx`): a soft tile in its colour with two eyes; the eyes show the mood (aside while working, closed while asleep or offline) and a corner dot the state's colour.
+How a bot, a box or a chat looks (`Face.tsx`, `styles/faces.css`): a soft tile in its colour with two eyes; the eyes show the mood (glancing aside while working, up at the question while waiting, lines while asleep or offline, arcs for a few seconds after the work finished) and a corner dot the state's colour. Each face blinks on its own beat. A chat wears its bot's or its box's face, else the plain grey one (`chatFace`).
 _Avoid_: avatar (a box's monogram on its own pane), icon
 
 **Agent turn**:

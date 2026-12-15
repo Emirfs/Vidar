@@ -364,3 +364,26 @@ export type QueueMode = z.infer<typeof QueueMode>;
 /** A message waiting for the agent, as summaries list it; `run_unqueue`/`chat_unqueue` drop it by its `id`. */
 export const QueuedMessage = z.object({ id: z.string(), text: z.string(), mode: QueueMode });
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
+
+/** The longest line a tool's input gets on its row; the whole input is one click away. */
+const INPUT_LINE_CHARS = 140;
+
+/**
+ * A tool's input in one readable line: its main argument when it has one (a command, a path, a query),
+ * otherwise its fields as `key value` pairs, lists by their length, never raw JSON.
+ */
+export function toolInputLine(input: unknown): string {
+  if (!input || typeof input !== "object") return input === undefined ? "" : String(input);
+  const fields = input as Record<string, unknown>;
+  for (const key of ["command", "file_path", "path", "pattern", "url", "query", "title", "topic", "name"]) {
+    const value = fields[key];
+    if (typeof value === "string") return value.slice(0, INPUT_LINE_CHARS);
+  }
+  const parts = Object.entries(fields).flatMap(([key, value]): string[] => {
+    if (typeof value === "string") return [`${key} ${value.split("\n", 1)[0]?.slice(0, 48) ?? ""}`];
+    if (typeof value === "number" || typeof value === "boolean") return [`${key} ${value}`];
+    if (Array.isArray(value)) return [`${key} (${value.length})`];
+    return [];
+  });
+  return parts.join(" · ").slice(0, INPUT_LINE_CHARS);
+}

@@ -9,6 +9,7 @@ import {
   type RunSummary,
   type StoredRunEvent,
   type TodoItem,
+  toolInputLine,
 } from "@vidar/protocol";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
@@ -52,29 +53,6 @@ export const atRest = (host: CardHost): boolean =>
 const EXPIRED_TITLE = msg(
   "The agent was restarted before this was answered, so it no longer waits for it. Send a message to go on.",
 );
-
-/** The longest line a tool's input gets on its row; the whole input is one click away. */
-const INPUT_LINE_CHARS = 140;
-
-/**
- * A tool's input in one readable line: its main argument when it has one (a command, a path, a query),
- * otherwise its fields as `key value` pairs, lists by their length, never raw JSON.
- */
-export function toolInputLine(input: unknown): string {
-  if (!input || typeof input !== "object") return input === undefined ? "" : String(input);
-  const fields = input as Record<string, unknown>;
-  for (const key of ["command", "file_path", "path", "pattern", "url", "query", "title", "topic", "name"]) {
-    const value = fields[key];
-    if (typeof value === "string") return value.slice(0, INPUT_LINE_CHARS);
-  }
-  const parts = Object.entries(fields).flatMap(([key, value]): string[] => {
-    if (typeof value === "string") return [`${key} ${value.split("\n", 1)[0]?.slice(0, 48) ?? ""}`];
-    if (typeof value === "number" || typeof value === "boolean") return [`${key} ${value}`];
-    if (Array.isArray(value)) return [`${key} (${value.length})`];
-    return [];
-  });
-  return parts.join(" · ").slice(0, INPUT_LINE_CHARS);
-}
 
 /** A file the agent changed in a conversation, for the side column's Files tab. */
 export interface EditedFile {

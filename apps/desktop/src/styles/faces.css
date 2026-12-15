@@ -1,0 +1,172 @@
+/* ==========================================================================================================
+ * A teammate's face (ADR 0045, `Face.tsx`): a soft tile in its own colour with two eyes. The eyes are the
+ * mood: aside and glancing over the work while busy, up at the question while waiting, lines while asleep
+ * or offline, arcs with a small hop for a few seconds after the work finished. Each face blinks on its own
+ * beat (`--bl` the period, `--bd` the offset, from `blinkBeat`). The corner dot is the state's colour.
+ * Every size scales from `--s`.
+ * ======================================================================================================= */
+.face {
+  --face: oklch(0.8 0.09 var(--face-hue, 250));
+  --s: 32px;
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--s);
+  height: var(--s);
+  border-radius: calc(var(--s) * 0.3);
+  background: color-mix(in srgb, var(--face) 22%, var(--raised));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--face) 35%, transparent);
+}
+
+.face[data-plain] {
+  --face: var(--meta);
+}
+
+.face[data-size="large"] {
+  --s: 44px;
+}
+
+.face[data-size="small"] {
+  --s: 22px;
+}
+
+.face[data-size="xs"] {
+  --s: 18px;
+}
+
+.face-eyes {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--s) * 0.19);
+  transition: translate 0.5s ease;
+}
+
+.face-eyes i {
+  display: block;
+  width: 4px;
+  height: 7px;
+  border-radius: 1.5px;
+  background: var(--face);
+  animation: face-blink var(--bl, 5s) var(--bd, 0s) infinite;
+}
+
+.face[data-size="large"] .face-eyes i {
+  width: 5px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+.face[data-size="small"] .face-eyes i {
+  width: 3px;
+  height: 5px;
+  border-radius: 1px;
+}
+
+.face[data-size="xs"] .face-eyes i {
+  width: 2.5px;
+  height: 4.5px;
+  border-radius: 1px;
+}
+
+@keyframes face-blink {
+  0%,
+  96.5%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  98.2% {
+    transform: scaleY(0.1);
+  }
+}
+
+/* Busy: eyes aside, glancing slowly over the work. */
+.face[data-mood="busy"] .face-eyes {
+  translate: calc(var(--s) * 0.08) 0;
+  animation: face-glance 6s var(--bd, 0s) ease-in-out infinite;
+}
+
+@keyframes face-glance {
+  0%,
+  38%,
+  100% {
+    translate: calc(var(--s) * 0.08) 0;
+  }
+
+  50%,
+  88% {
+    translate: calc(var(--s) * -0.08) 0;
+  }
+}
+
+/* Waiting: eyes up, toward the question. */
+.face[data-mood="waiting"] .face-eyes {
+  translate: 0 calc(var(--s) * -0.08);
+}
+
+/* Happy, just after the work finished: arcs for eyes and a small hop. */
+.face[data-mood="happy"] .face-eyes i {
+  width: calc(var(--s) * 0.2);
+  height: calc(var(--s) * 0.13);
+  border: calc(var(--s) * 0.055) solid var(--face);
+  border-bottom: 0;
+  border-radius: 99px 99px 0 0;
+  background: none;
+  animation: none;
+}
+
+.face[data-mood="happy"] .face-eyes {
+  animation: face-hop 0.5s ease-out 2;
+}
+
+@keyframes face-hop {
+  50% {
+    translate: 0 calc(var(--s) * -0.07);
+  }
+}
+
+/* Asleep or offline: closed eyes, a quieter tile. */
+.face[data-mood="asleep"],
+.face[data-mood="offline"] {
+  opacity: 0.7;
+}
+
+.face[data-mood="asleep"] .face-eyes i,
+.face[data-mood="offline"] .face-eyes i {
+  height: 2px;
+  border-radius: 1px;
+  animation: none;
+}
+
+.face[data-size="xs"][data-mood="asleep"] .face-eyes i,
+.face[data-size="xs"][data-mood="offline"] .face-eyes i {
+  height: 1.5px;
+}
+
+.face-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: clamp(6px, calc(var(--s) * 0.27), 8px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--meta);
+  box-shadow: 0 0 0 1.5px var(--paper);
+}
+
+.face[data-mood="busy"] .face-dot {
+  background: var(--live);
+}
+
+.face[data-mood="waiting"] .face-dot {
+  background: var(--attention);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face[data-mood] .face-eyes,
+  .face[data-mood] .face-eyes i {
+    animation: none;
+    transition: none;
+  }
+}
