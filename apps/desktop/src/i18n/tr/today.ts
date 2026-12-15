@@ -3,7 +3,7 @@ export const TODAY: Readonly<Record<string, string>> = {
   "Agent messages": "Ajan mesajları",
   "Agent message": "Ajan mesajı",
   Boxes: "Kutular",
-  "You asked": "Sizin isteminiz",
+  "You asked": "İsteğiniz",
   "Agent's answer": "Ajanın yanıtı",
   "Box event": "Kutu olayı",
   Journal: "Günlük",

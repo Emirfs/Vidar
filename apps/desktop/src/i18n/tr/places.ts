@@ -1,6 +1,11 @@
 /** Turkish for the sidebar, the places of the app (`places.ts`), page intros, file drops and the language picker. */
 export const PLACES: Readonly<Record<string, string>> = {
   unread: "okunmamış",
+  held: "bekletilen",
+  open: "açık",
+  Work: "İşler",
+  "All boxes": "Tüm kutular",
+  "More places": "Diğer bölümler",
   Language: "Dil",
   "About this page": "Bu sayfa hakkında",
   "Got it": "Anladım",
@@ -55,23 +60,23 @@ export const PLACES: Readonly<Record<string, string>> = {
   "Agent map": "Ajan haritası",
   "Every agent at work, live": "Çalışan tüm ajanlar, canlı",
   "A live map of every agent at work: conversations with their helpers on the left, device agents on the right, and the messages passing between them. Click a card to see its thinking, plan and decisions.":
-    "Çalışan tüm ajanların canlı haritası: solda sohbetler ve yardımcıları, sağda cihaz ajanları, aralarında da gidip gelen mesajlar. Düşüncesini, planını ve kararlarını görmek için bir karta tıklayın.",
+    "Çalışan tüm ajanların canlı haritası: solda sohbetler ve yardımcıları, sağda kutu ajanları, aralarında da gidip gelen mesajlar. Düşüncesini, planını ve kararlarını görmek için bir karta tıklayın.",
   "Agent conversations": "Konuşmalar",
   "What your agents say to each other": "Ajanlarınızın birbirine söyledikleri",
   "Every message your agents send each other, a conversation per pair, with whether it reached the other one yet. Write into a conversation as yourself; when two agents write too fast or too long without you, Vidar holds it until you let it continue or drop what it held.":
     "Ajanlarınızın birbirine gönderdiği her mesaj, her ikili için bir konuşmada, karşı tarafa ulaşıp ulaşmadığıyla birlikte. Bir konuşmaya kendi adınıza yazın; iki ajan çok hızlı ya da sizsiz çok uzun yazışırsa Vidar konuşmayı, devam etmesine izin verene ya da bekletileni atana kadar bekletir.",
   Devices: "Cihazlar",
-  "ESP boards: status and controls": "ESP kartları: durum ve kontroller",
+  "ESP boards: status and controls": "Kutularınız: durum ve kontroller",
   "Your ESP boards on the internet. See which are online and what they report; Watch opens a board live beside this page, and its ⋯ menu holds the details: commands, the screen, Wi-Fi, the camera, the arm and firmware updates.":
-    "İnternetteki ESP kartlarınız. Hangilerinin çevrimiçi olduğunu ve ne bildirdiklerini görün; İzle bir kartı bu sayfanın yanında canlı açar, ⋯ menüsü ise ayrıntıları tutar: komutlar, ekran, Wi-Fi, kamera, kol ve yazılım güncellemeleri.",
+    "İnternete bağlı kutularınız (ESP kartları). Hangilerinin çevrimiçi olduğunu ve ne bildirdiklerini görün; İzle bir kutuyu bu sayfanın yanında canlı açar, ⋯ menüsünde ayrıntılar var: komutlar, ekran, Wi-Fi, kamera, kol ve yazılım güncellemeleri.",
   "Field overview": "Saha özeti",
   "The field at a glance, and reports": "Sahaya genel bakış ve raporlar",
   "The field at a glance: sites and devices, open incidents, maintenance and what each bot is doing, live, with the daily and weekly reports. Their settings are in Field records › Settings.":
-    "Sahaya tek bakışta: noktalar ve cihazlar, açık arızalar, bakımlar ve her botun o an ne yaptığı, canlı; günlük ve haftalık raporlarla birlikte. Ayarları Saha kayıtları › Ayarlar altında.",
+    "Sahaya tek bakışta: noktalar ve kutular, açık arızalar, bakımlar ve her botun o an ne yaptığı, canlı; günlük ve haftalık raporlarla birlikte. Ayarları Saha kayıtları › Ayarlar altında.",
   "Field records": "Saha kayıtları",
   "Incidents, sites and maintenance": "Arızalar, noktalar ve bakımlar",
   "The field's records: incidents with their work orders and customer notices, sites with their devices, maintenance and stock, and the settings every check and report runs on. Bots work on the same records; you see and steer them here.":
-    "Sahanın kayıtları: iş emirleri ve müşteri bildirimleriyle arızalar, cihazlarıyla noktalar, bakım ve stok, bir de her kontrolün ve raporun çalıştığı ayarlar. Botlar aynı kayıtlar üzerinde çalışır; siz burada görür ve yönlendirirsiniz.",
+    "Sahanın kayıtları: iş emirleri ve müşteri bildirimleriyle arızalar, kutularıyla noktalar, bakım ve stok, bir de her kontrolün ve raporun çalıştığı ayarlar. Botlar aynı kayıtlar üzerinde çalışır; siz burada görür ve yönlendirirsiniz.",
   "What happened today, and its summary": "Bugün olup bitenler ve özeti",
   "One day on one page: the summary on top, then everything it is written from: your conversations, commits, boxes, Jira, your pull requests and what the agents wrote to each other. The lead bot writes the summary; without one, Vidar counts what happened. Pick another day with the arrows or the date.":
     "Bir gün tek sayfada: üstte özet, altında özetin yazıldığı her şey: sohbetleriniz, commit'ler, kutular, Jira, pull request'leriniz ve ajanların birbirine yazdıkları. Özeti lider bot yazar; lider bot yoksa Vidar olanları sayar. Başka bir günü oklarla veya tarihten seçin.",

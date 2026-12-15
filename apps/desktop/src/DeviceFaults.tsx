@@ -134,7 +134,7 @@ export function FaultList({ device }: { device: DeviceSummary }) {
             data-critical={CRITICAL.has(fault.code) || undefined}
             title={hint ? t(hint) : undefined}
           >
-            <span className="dp-fault-code mono">{fault.code}</span>
+            <span className="dp-fault-code num">{fault.code}</span>
             <div className="dp-fault-body">
               <span className="dp-fault-title">
                 {faultTitle(fault)}

@@ -6,11 +6,11 @@ The sidebar holds what you come back to many times a day, and nothing else:
 2. **The conversation list**: every chat and run, newest first, grouped by day. Runs that are waiting on
    you (an approval, a question, or a finished turn that takes a follow-up) are pinned above the days in a
    **Waiting for you** group with their count. This count used to be a badge on the Runs page.
-3. **Three places**: Inbox (with its unread count), Board and Settings. The theme switch sits beside
-   Settings.
+3. **The places in groups**: Boxes, Work and a More menu with every other place, Inbox and Settings
+   included ("How is the sidebar grouped?").
 
-The list of places is a small array, `NAV_ITEMS` in `apps/desktop/src/App.tsx`. Each entry says which
-view it opens, when it counts as the current one, and an optional badge. Adding a place is one entry.
+The list of places is a small array, `NAV_ITEMS` in `apps/desktop/src/App.tsx`. Each entry says its group,
+which view it opens, when it counts as the current one, and an optional badge. Adding a place is one entry.
 
 ## Settings is a frame, not a new page
 Accounts, Telegram & WhatsApp, Schedules, Projects, Spend, Remote access and Team are still separate page
@@ -25,8 +25,8 @@ before; the service refuses them anyway. The frame remembers the section you las
 (`vidar.settingsSection` in localStorage), so the sidebar's Settings item opens that section. The first
 time, it opens Accounts, or the first section you may see.
 
-## Pages that left the sidebar
-Overview and Runs are still pages. Ctrl+K has "Open Overview" and "Open Runs", and the status bar's
+## Pages in More
+Overview and Runs sit in More's menu. Ctrl+K has "Open Overview" and "Open Runs", and the status bar's
 "working" figure opens Runs, as before. Every settings section also has its own Ctrl+K entry ("Open
 Accounts", "Open Telegram & WhatsApp", …).
 

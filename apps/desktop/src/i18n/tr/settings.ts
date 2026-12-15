@@ -262,7 +262,7 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Ardından Vidar'ın göstereceği kodla sohbetinizi eşleştirin.",
   "Remove Telegram": "Telegram'ı kaldır",
   "The token is kept in the system's credential store, not in Vidar's database. Vidar asks Telegram for new messages itself (long polling), so nothing has to reach this computer from the internet. From the paired chat: /status, /runs, /stop <id>, /new, any message or a voice note to talk to Vidar's agent.":
-    "Belirteç sistemin kimlik bilgisi deposunda saklanır, Vidar'ın veritabanında değil. Vidar yeni mesajları Telegram'dan kendisi ister (uzun yoklama), bu yüzden internetten bu bilgisayara hiçbir şeyin ulaşması gerekmez. Eşleşen sohbetten: /status, /runs, /stop <id>, /new; Vidar'ın ajanıyla konuşmak için herhangi bir mesaj veya sesli not.",
+    "Belirteç sistemin parola kasasında saklanır, Vidar'ın veritabanında değil. Vidar yeni mesajları Telegram'dan kendisi ister (uzun yoklama), bu yüzden internetten bu bilgisayara hiçbir şeyin ulaşması gerekmez. Eşleşen sohbetten: /status, /runs, /stop <id>, /new; Vidar'ın ajanıyla konuşmak için herhangi bir mesaj veya sesli not.",
   "Access token": "Erişim belirteci",
   "A system user's permanent token with whatsapp_business_messaging.":
     "whatsapp_business_messaging yetkili bir sistem kullanıcısının kalıcı belirteci.",
@@ -308,7 +308,7 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Oturum Vidar'ın veri klasöründe saklanır, bu yüzden yeniden başlatınca yeni bir okutma olmadan tekrar bağlanır. WhatsApp'ı kaldırmak Vidar'ın telefonla bağlantısını keser.",
   "Remove WhatsApp": "WhatsApp'ı kaldır",
   "WhatsApp has no buttons: approvals and questions come numbered (\"1 = Allow, 2 = Deny\"); reply with the number. The Cloud API's token and secrets are kept in the system's credential store. With the Cloud API, Meta lets a business write freely only within 24 hours of your last message.":
-    "WhatsApp'ta düğme yok: onaylar ve sorular numaralı gelir (\"1 = İzin ver, 2 = Reddet\"); numarayla yanıtlayın. Cloud API'nin belirteci ve sırları sistemin kimlik bilgisi deposunda saklanır. Cloud API ile Meta, bir işletmenin yalnızca son mesajınızdan sonraki 24 saat içinde serbestçe yazmasına izin verir.",
+    "WhatsApp'ta düğme yok: onaylar ve sorular numaralı gelir (\"1 = İzin ver, 2 = Reddet\"); numarayla yanıtlayın. Cloud API'nin belirteci ve sırları sistemin parola kasasında saklanır. Cloud API ile Meta, bir işletmenin yalnızca son mesajınızdan sonraki 24 saat içinde serbestçe yazmasına izin verir.",
   "Speech to text (whisper.cpp on this computer)": "Konuşmadan metne (bu bilgisayarda whisper.cpp)",
   "Speech model": "Konuşma modeli",
   "Downloading {step}…": "{step} indiriliyor…",
@@ -343,7 +343,7 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "A token is stored; type a new one to replace it": "Bir belirteç saklı; değiştirmek için yenisini yazın",
   "Your API token": "API belirteciniz",
   "Create one at id.atlassian.com › Security › API tokens. It is kept in this computer's credential store and never shown again.":
-    "id.atlassian.com › Güvenlik › API belirteçleri bölümünden oluşturun. Bu bilgisayarın kimlik bilgisi deposunda saklanır ve bir daha gösterilmez.",
+    "id.atlassian.com › Güvenlik › API belirteçleri bölümünden oluşturun. Bu bilgisayarın parola kasasında saklanır ve bir daha gösterilmez.",
   "Checking with Jira…": "Jira ile denetleniyor…",
   "Reads the e-mail (first line) and the token (second line) from that file on this computer":
     "E-postayı (ilk satır) ve belirteci (ikinci satır) bu bilgisayardaki o dosyadan okur",

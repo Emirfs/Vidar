@@ -136,7 +136,7 @@ export function DocPane({ path }: { path: string }) {
   return (
     <div ref={scroller} className="pane-scroll doc-pane">
       <div className="doc-bar">
-        <span className="doc-path mono" title={docPath}>
+        <span className="doc-path num" title={docPath}>
           {folderLabel(docPath, workspace?.homeDir)}
         </span>
         {doc && (

@@ -35,7 +35,9 @@ What stays as is:
 
 Write natural, short Turkish the way a good Turkish app does:
 - buttons and menu items in the plain imperative (`Kaydet`, `Sil`, `Yeniden dene`);
-- explanations and questions addressed with "siz" (`Kaydetmek istiyor musunuz?`);
+- explanations and questions addressed with "siz" (`Kaydetmek istiyor musunuz?`), never "sen" (`bağla` → `bağlayın`);
+- plain words a non-developer understands over technical ones: `Kutu ekle`, not `ESP cihazı ekle`; `parola kasası`,
+  not `kimlik bilgisi deposu`; `yeniden başlat`, not `resetle`; no English loanwords like `pane` in Turkish text;
 - `…` stays `…`.
 
 Use these words consistently:
@@ -62,10 +64,21 @@ Use these words consistently:
 | notebook / note | not defteri / not |
 | memory | hafıza |
 | team pool | ekip havuzu |
-| device | cihaz |
+| device (a paired phone or computer) | cihaz |
+| box: an ESP device, and its place Boxes / All boxes | kutu: Kutular / Tüm kutular (never cihaz) |
 | board (an ESP or STM board) | kart |
+| reset (a board) | yeniden başlat |
+| broker (MQTT) | bağlantı sunucusu |
+| credential store | parola kasası |
 | firmware | yazılım (firmware) on first use, then yazılım |
-| field / site / box | saha / nokta / kutu |
+| field / site | saha / nokta |
+| Work (the sidebar group) / More / Places (in Ctrl+K) | İşler / Daha fazla / Bölümler |
+| Work done (a box's section) | Yapılan işler |
+| online / offline | çevrimiçi / çevrimdışı |
+| an agent's turn, in plain text | elindeki iş (`İşini bitirdi`, `Elindeki işi bitince ulaşır`) |
+| Jira transition | durum değişikliği |
+| pull request | pull request (kept in English) |
+| check for updates | güncelleme var mı bak |
 | incident | arıza |
 | maintenance | bakım |
 | rollout | dağıtım |

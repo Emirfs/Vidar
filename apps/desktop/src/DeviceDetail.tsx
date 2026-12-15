@@ -91,7 +91,7 @@ function Reply({
   return (
     <details className="esp-reply" open={open}>
       <summary>{title}</summary>
-      <pre className="mono">{JSON.stringify(reply, null, 2)}</pre>
+      <pre>{JSON.stringify(reply, null, 2)}</pre>
     </details>
   );
 }
@@ -233,7 +233,7 @@ export function DeviceOverview({ device }: { device: DeviceSummary }) {
               .filter(([key]) => key !== "kind" && key !== "device")
               .map(([key, value]) => (
                 <div key={key} className="esp-fact">
-                  <dt className="mono">{key}</dt>
+                  <dt className="num">{key}</dt>
                   <dd>{shown(value)}</dd>
                 </div>
               ))}
@@ -357,7 +357,6 @@ function DisplayForm({ device }: { device: DeviceSummary }) {
           <input
             // biome-ignore lint/suspicious/noArrayIndexKey: the rows are fixed
             key={index}
-            className="mono"
             aria-label={t("Row {n}", { n: index + 2 })}
             maxLength={21}
             value={text}
@@ -444,7 +443,7 @@ function WifiPanel({ device }: { device: DeviceSummary }) {
           {typeof reply.ap_ssid === "string" && (
             <div className="esp-fact">
               <dt>{t("Setup portal")}</dt>
-              <dd className="mono">
+              <dd className="num">
                 {reply.ap_ssid} · {shown(reply.ap_pass)}
               </dd>
             </div>
@@ -597,7 +596,7 @@ function CameraPanel({ device }: { device: DeviceSummary }) {
           />
           <figcaption className="muted esp-meta">
             {photo.width}×{photo.height} · {Math.round(photo.size / 1024)} KB · {t("saved to")}{" "}
-            <span className="mono">{photo.path}</span>
+            <span className="num">{photo.path}</span>
           </figcaption>
         </figure>
       )}
@@ -724,7 +723,7 @@ function ArmPanel({ device }: { device: DeviceSummary }) {
           {Object.entries(poses).map(([name, deg]) => (
             <li key={name}>
               <span>
-                <strong>{name}</strong> <span className="muted mono">{deg.join(", ")}</span>
+                <strong>{name}</strong> <span className="muted num">{deg.join(", ")}</span>
               </span>
               <span className="row-actions">
                 <button
@@ -877,7 +876,7 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
             <li key={release.path}>
               <span>
                 {t(KIND_TITLES[release.kind])} <strong>{release.version}</strong>{" "}
-                <span className="muted mono">
+                <span className="muted num">
                   {release.target} · {Math.round(release.size / 1024)} KB
                 </span>
               </span>
@@ -905,7 +904,6 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
           <label className="field">
             <span className="field-label">{t("Image on this computer (.bin)")}</span>
             <input
-              className="mono"
               spellCheck={false}
               value={custom.path}
               placeholder="C:\…\firmware.bin"
@@ -965,7 +963,6 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
               }}
             >
               <input
-                className="mono"
                 aria-label={t("Releases folder")}
                 spellCheck={false}
                 placeholder="C:\firmware\releases"
@@ -992,7 +989,6 @@ function FirmwarePanel({ device }: { device: DeviceSummary }) {
               }}
             >
               <input
-                className="mono"
                 aria-label={t("Signing key file")}
                 spellCheck={false}
                 placeholder="C:\keys\fw_signing.pem"

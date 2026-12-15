@@ -35,7 +35,10 @@ with these tokens, never with a raw colour. Names are the CSS custom properties 
 
 - `--font`: Geist. Chrome 13.5 px, conversation 14 to 14.5 px with line height 1.7, meta 12.5 px, never under
   12 px. Two weights: 400 and 500.
-- `--font-mono`: Geist Mono, for code, file names, ids, SHAs, columns of numbers and the characters.
+- `--font-mono`: Geist Mono, for raw bytes and frames, the wire and serial lines, code (Markdown code, code
+  editors, diffs, file contents, program output) and the characters; nothing else (ADR 0043, amended
+  2026-12-15). Ids, SHAs, paths, file names, versions and columns of numbers use `--font` with
+  `font-variant-numeric: tabular-nums` (`.num`).
 - `--font-brand`: Cinzel, for the wordmark and the start screen's greeting (30 px) only.
 - Sentence case everywhere; labels are words ("Flow", "Changes"), not capitals.
 

@@ -57,9 +57,9 @@ function PairingBox({ workspace, user }: { workspace: WorkspaceState; user: User
           time: formatClock(pairing.expiresAt),
         })}
         <br />
-        <code className="mono pairing-command">{pairing.url}</code>
+        <code className="pairing-command">{pairing.url}</code>
         <br />
-        {t("Code:")} <code className="mono">{pairing.code}</code>
+        {t("Code:")} <code>{pairing.code}</code>
       </p>
     </div>
   );
@@ -377,7 +377,7 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
                             })
                           }
                         />
-                        {project.name} <span className="muted mono">{project.path}</span>
+                        {project.name} <span className="muted num">{project.path}</span>
                       </label>
                     ))}
                   </details>
@@ -400,7 +400,7 @@ function MachinesSection({ workspace }: { workspace: WorkspaceState }) {
           {t("On the second PC, with its Vidar service running, run once (valid until {time}):", {
             time: formatClock(machines.pairing.expiresAt),
           })}
-          <code className="mono pairing-command">{machines.pairing.command}</code>
+          <code className="shell-command pairing-command">{machines.pairing.command}</code>
           {t("or enter this address and code on its Team page.")}
         </div>
       )}

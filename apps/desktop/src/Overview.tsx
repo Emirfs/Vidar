@@ -100,7 +100,7 @@ export function Overview() {
           <h2 className="panel-title" id="service-title">
             {t("Service")}
           </h2>
-          <span className="panel-note mono">{SERVICE_URL}</span>
+          <span className="panel-note num">{SERVICE_URL}</span>
         </div>
         <div className="strip">
           <div className="cell">

@@ -18,7 +18,7 @@ export const MAIL: Readonly<Record<string, string>> = {
   "A secret is stored; type a new one to replace it":
     "Bir gizli anahtar kayıtlı; değiştirmek için yenisini yazın",
   "Kept in this computer's credential store and never shown again.":
-    "Bu bilgisayarın kimlik deposunda saklanır ve bir daha gösterilmez.",
+    "Bu bilgisayarın parola kasasında saklanır ve bir daha gösterilmez.",
   "used by {bots}": "{bots} kullanıyor",
   Test: "Dene",
   "Remove {label}": "{label} hesabını kaldır",

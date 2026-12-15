@@ -81,7 +81,7 @@ function ListenerSection({ view }: { view: RemoteView }) {
       {!view.webApp && (
         <p className="pairing-code">
           {t("The web app is not built yet, so a phone would get only the connection. Build it with:")}{" "}
-          <code>bun run --cwd apps/desktop build</code>.
+          <code className="shell-command">bun run --cwd apps/desktop build</code>.
         </p>
       )}
       <form
@@ -191,9 +191,9 @@ function PairSection({ view }: { view: RemoteView }) {
           <p>
             {t("Valid until {time}, for one device.", { time: formatClock(pairing.expiresAt) })}
             <br />
-            <code className="mono pairing-command">{pairing.url}</code>
+            <code className="pairing-command">{pairing.url}</code>
             <br />
-            {t("Code:")} <code className="mono">{pairing.code}</code>
+            {t("Code:")} <code>{pairing.code}</code>
           </p>
         </div>
       )}
@@ -286,7 +286,7 @@ function TunnelsSection({ view }: { view: RemoteView }) {
               "Only your own devices in your tailnet can reach it. With remote access on 127.0.0.1, run once in a terminal:",
             )}
           </p>
-          <code className="mono pairing-command">{tailscale.command}</code>
+          <code className="shell-command pairing-command">{tailscale.command}</code>
           <p className="field-hint">
             {tailscale.dnsName
               ? t("Then open https://{name} on the phone (Tailscale installed and signed in there too).", {
@@ -313,7 +313,7 @@ function TunnelsSection({ view }: { view: RemoteView }) {
               "A random public https://….trycloudflare.com address while it runs, no account needed. Anyone who finds it reaches only the pairing page; everything else needs a paired device.",
             )}
           </p>
-          {cloudflared.url && <code className="mono pairing-command">{cloudflared.url}</code>}
+          {cloudflared.url && <code className="pairing-command">{cloudflared.url}</code>}
           {cloudflared.state === "starting" && <p className="muted">{t("Starting the tunnel…")}</p>}
           {cloudflared.error && (
             <p className="inline-error" role="alert">

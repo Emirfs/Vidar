@@ -1163,7 +1163,7 @@ export function GitClient({ projectId }: { projectId: string }) {
                           ? t("detached {commit}", { commit: worktree.commit.slice(0, 8) })
                           : t("bare"))}
                     </span>
-                    <small className="muted mono">{worktree.path}</small>
+                    <small className="muted num">{worktree.path}</small>
                   </li>
                 ))}
               </ul>
@@ -1179,7 +1179,7 @@ export function GitClient({ projectId }: { projectId: string }) {
               {mode.path && (
                 <div className="git-history-bar">
                   <span>
-                    {t("History of")} <span className="mono">{mode.path}</span>
+                    {t("History of")} <span className="num">{mode.path}</span>
                   </span>
                   <button
                     type="button"

@@ -147,7 +147,7 @@ export function RepositoryInspector({ project, close }: { project: Project; clos
       </div>
       <div className="repo-controls">
         {query.pullNumber && <strong>{t("Pull request #{number}", { number: query.pullNumber })}</strong>}
-        {heading && <strong className="mono">{heading}</strong>}
+        {heading && <strong className="num">{heading}</strong>}
         {trail.length > 0 && (
           <button type="button" className="button button-secondary button-small" onClick={back}>
             {t("Back")}

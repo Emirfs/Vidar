@@ -179,7 +179,7 @@ function Pairing({
                   time: until,
                 })}
           </span>
-          <code className="mono pairing-command">/start {view.pairingCode}</code>
+          <code className="pairing-command">/start {view.pairingCode}</code>
           {link && (
             <button
               type="button"
@@ -602,7 +602,7 @@ function WhatsAppSection() {
                       "Webhook: Meta must reach this over public HTTPS. Turn on Remote access and start its Cloudflare tunnel, then enter the address shown here and the verify token in Meta's webhook settings. Sending works without it.",
                     )}
               </span>
-              <code className="mono pairing-command">{webhookUrl}</code>
+              <code className="pairing-command">{webhookUrl}</code>
             </div>
           )}
           <Notifications gateway="whatsapp" view={view} />

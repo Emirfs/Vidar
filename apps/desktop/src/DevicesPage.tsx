@@ -240,9 +240,9 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
         </p>
         <dl className="details">
           <dt>{t("Device id")}</dt>
-          <dd className="mono">{made.id}</dd>
+          <dd className="num">{made.id}</dd>
           <dt>{t("Key")}</dt>
-          <dd className="mono esp-key">{made.key}</dd>
+          <dd className="num esp-key">{made.key}</dd>
         </dl>
         <div className="row-actions">
           <button
@@ -400,7 +400,7 @@ function DeviceRow({ device, now }: { device: DeviceSummary; now: number }) {
             <>
               <strong className="esp-label">{device.label}</strong>
               <span className="muted esp-meta">
-                <span className="mono">{device.id}</span>
+                <span className="num">{device.id}</span>
                 {device.aliases.length > 0 && ` · ${t("also {names}", { names: device.aliases.join(", ") })}`}
               </span>
             </>
@@ -576,7 +576,7 @@ export function DevicesPage() {
     <div className="canvas-inner">
       <div className="title-row">
         <div>
-          <h1>{t("Devices")}</h1>
+          <h1>{t("Boxes")}</h1>
           <p className="title-line" data-about={devices.length === 0 ? "" : undefined}>
             {devices.length === 0
               ? t("ESP boards that Vidar's agent can read and control from anywhere.")
@@ -671,7 +671,7 @@ export function DevicesPage() {
           </section>
         )
       ) : (
-        <section className="esp-board" aria-label={t("Devices")}>
+        <section className="esp-board" aria-label={t("Boxes")}>
           {COLUMNS.map((column) => {
             const shown = devices.filter((device) => columnOf(device) === column.id);
             return (

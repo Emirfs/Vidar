@@ -80,7 +80,7 @@ export function GitCommitView({
           {body.join("\n").trim() && <pre className="git-commit-body">{body.join("\n").trim()}</pre>}
           <dl className="git-commit-meta">
             <dt>{t("Commit")}</dt>
-            <dd className="mono">{detail.id}</dd>
+            <dd className="num">{detail.id}</dd>
             <dt>{t("Author")}</dt>
             <dd>
               {detail.author} &lt;{detail.authorEmail}&gt; · {when(detail.authorDate)}
@@ -101,7 +101,7 @@ export function GitCommitView({
                     <button
                       key={parent}
                       type="button"
-                      className="git-link mono"
+                      className="git-link num"
                       onClick={() => openCommit(parent)}
                     >
                       {parent.slice(0, 10)}
@@ -140,7 +140,7 @@ export function GitCommitView({
       <div className="git-commit-diff">
         {file && (
           <div className="git-diff-title">
-            <span className="mono">{file.path}</span>
+            <span className="num">{file.path}</span>
             <button
               type="button"
               className="button button-secondary button-small"

@@ -145,9 +145,7 @@ function InboxRow({
           <span className="inbox-title">{item.title}</span>
           {item.detail && <span className="inbox-detail">{item.detail}</span>}
           {item.files && (
-            <span className="inbox-files mono">
-              {t("Changed: {files}", { files: item.files.join(", ") })}
-            </span>
+            <span className="inbox-files num">{t("Changed: {files}", { files: item.files.join(", ") })}</span>
           )}
         </span>
         <span className="inbox-side">
@@ -288,7 +286,7 @@ function InboxDetail({ item, now }: { item: InboxItem; now: number }) {
       {item.files && item.files.length > 0 && (
         <ul className="inbox-detail-files">
           {item.files.map((file) => (
-            <li key={file} className="mono">
+            <li key={file} className="num">
               {file}
             </li>
           ))}

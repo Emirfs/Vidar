@@ -104,7 +104,7 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
     ),
   },
   devices: {
-    label: msg("Devices"),
+    label: msg("Boxes"),
     hint: msg("ESP boards: status and controls"),
     about: msg(
       "Your ESP boards on the internet. See which are online and what they report; Watch opens a board live beside this page, and its ⋯ menu holds the details: commands, the screen, Wi-Fi, the camera, the arm and firmware updates.",

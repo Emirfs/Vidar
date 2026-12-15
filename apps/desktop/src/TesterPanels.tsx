@@ -66,7 +66,6 @@ export function TesterSoul({ bot }: { bot: BotView }) {
         <span className="field-label">soul.md</span>
         <textarea
           rows={18}
-          className="mono"
           value={shown}
           placeholder={t("Draft it from your history, or write it yourself.")}
           onChange={(event) => setText(event.target.value)}
@@ -216,7 +215,7 @@ export function TesterSetup({ bot }: { bot: BotView }) {
         {view.env.webUrl && (
           <p className="field-hint bots-form-wide">
             {t("Its web app:")}{" "}
-            <a href={view.env.webUrl} target="_blank" rel="noreferrer" className="mono">
+            <a href={view.env.webUrl} target="_blank" rel="noreferrer" className="num">
               {view.env.webUrl}
             </a>
           </p>
@@ -263,13 +262,13 @@ export function TesterSetup({ bot }: { bot: BotView }) {
         {view.env.log.length > 0 && (
           <details className="bots-form-wide">
             <summary>{t("Latest output")}</summary>
-            <pre className="tester-env-log mono">{view.env.log.slice(-30).join("\n")}</pre>
+            <pre className="tester-env-log">{view.env.log.slice(-30).join("\n")}</pre>
           </details>
         )}
         <h3 className="agent-section-label bots-form-wide">{t("Look-only page of this Vidar")}</h3>
         <p className="field-hint bots-form-wide">
           {view.lookUrl ? (
-            <span className="mono tester-look">{view.lookUrl}</span>
+            <span className="num tester-look">{view.lookUrl}</span>
           ) : (
             t("Build the web app (bun run --cwd apps/desktop build) to give the tester a look-only page.")
           )}
@@ -375,7 +374,7 @@ export function FindingPanel({ findingId }: { findingId: string }) {
         <dt>{t("Where")}</dt>
         <dd>
           {finding.place === "real" ? t("your Vidar") : t("test Vidar")} ·{" "}
-          <span className="mono finding-page">{finding.page}</span> ·{" "}
+          <span className="num finding-page">{finding.page}</span> ·{" "}
           {finding.widths.map((w) => `${w} px`).join(", ")}
         </dd>
         {finding.journey && (
@@ -394,7 +393,7 @@ export function FindingPanel({ findingId }: { findingId: string }) {
           <>
             <dt>{t("Fix")}</dt>
             <dd>
-              <span className="mono">{finding.branch}</span>
+              <span className="num">{finding.branch}</span>
               {finding.runId && (
                 <>
                   {" "}

@@ -255,7 +255,7 @@ export function GitGraph({
               <span className="git-date" title={date(commit.time)}>
                 {ago(commit.time)}
               </span>
-              <span className="git-sha mono">{commit.id.slice(0, 8)}</span>
+              <span className="git-sha num">{commit.id.slice(0, 8)}</span>
             </div>
           );
         })}

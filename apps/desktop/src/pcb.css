@@ -114,7 +114,8 @@
 
 .pcb-text {
   fill: var(--pcb-silk);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 
@@ -435,7 +436,8 @@
 }
 
 .pcb-flow-label {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
   fill: #fff;
   stroke: rgba(0, 0, 0, 0.75);

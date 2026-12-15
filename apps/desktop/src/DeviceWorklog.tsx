@@ -80,7 +80,7 @@ function StepRow({ step }: { step: JournalStep }) {
     );
   return (
     <li className="wl-step" data-kind={step.kind} data-failed={step.failed !== undefined || undefined}>
-      <span className="wl-step-at mono">{step.time}</span>
+      <span className="wl-step-at num">{step.time}</span>
       {step.kind === "tool" && <code className="wl-step-name">{step.name}</code>}
       {step.kind === "peer" && (
         <span className="wl-step-name">
@@ -90,7 +90,7 @@ function StepRow({ step }: { step: JournalStep }) {
         </span>
       )}
       {step.kind === "error" && <span className="wl-step-name">{t("Error")}</span>}
-      <span className={step.kind === "tool" ? "wl-step-text mono" : "wl-step-text"}>{step.text}</span>
+      <span className="wl-step-text">{step.text}</span>
       {step.failed !== undefined && (
         <span className="wl-step-failed">{t("Failed: {output}", { output: step.failed })}</span>
       )}
@@ -108,7 +108,7 @@ function EntryCard({ entry }: { entry: JournalEntry }) {
   return (
     <article className="wl-entry">
       <header className="wl-entry-head">
-        <span className="wl-entry-at mono">{entry.time}</span>
+        <span className="wl-entry-at num">{entry.time}</span>
         {/* A wake's title already is its trigger; the owner's words get theirs marked. */}
         {message && <span className="pill">{t("Your message")}</span>}
         <strong className="wl-entry-title">{title}</strong>
@@ -205,7 +205,7 @@ function Notes({ device, stamp }: { device: DeviceSummary; stamp: unknown }) {
             key={d.name}
             type="button"
             role="tab"
-            className="wl-chip mono"
+            className="wl-chip num"
             aria-selected={doc?.name === d.name}
             onClick={() => setName(d.name)}
           >
@@ -231,7 +231,7 @@ function Report({ device, name, onBack }: { device: DeviceSummary; name: string;
   return (
     <div className="dp-file">
       <div className="dp-file-head">
-        <span className="mono">{name}</span>
+        <span className="num">{name}</span>
         <button type="button" className="button button-secondary button-small" onClick={onBack}>
           {t("Back")}
         </button>
@@ -266,7 +266,7 @@ function Reports({ device }: { device: DeviceSummary }) {
             title={file.text ? undefined : t("Not a text file; open it from the folder.")}
             onClick={() => setOpen(file.name)}
           >
-            <span className="mono">{file.name}</span>
+            <span className="num">{file.name}</span>
             <span className="muted">{file.text ? sizeText(file.size) : t("not text")}</span>
             <span className="muted">{timeAgo(file.modifiedAt, now)}</span>
           </button>
