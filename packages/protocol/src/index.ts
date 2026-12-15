@@ -250,7 +250,7 @@ export * from "./tester.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 87;
+export const PROTOCOL_VERSION = 88;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
