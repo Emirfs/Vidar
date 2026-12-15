@@ -46,11 +46,12 @@ you, and when they are resolved. You can switch this off with "Field incidents" 
 
 A site is a place with devices: the customer, the address, who to call, notes. The contact details stay on
 this computer. The Sites tab lists each site with its devices, and a "No site" card for the rest;
-a device's name opens it on the Devices page.
+a device's name opens it on the Boxes board.
 
 Each device has an identity card: its site, what it drives (e.g. "rooftop unit 2"), when it was
-installed, and notes. It is kept with the device (`DeviceIdentity.tsx`): its row on the Devices page says
-where it is, what it drives and whether it is in maintenance, and its Overview holds the card to edit. Bots
+installed, and notes. It is kept with the device (`DeviceIdentity.tsx`): its card on the Boxes board says
+what it drives, "By site" puts it in its site's column, and the Overview tab of its Details holds the card
+to edit. Bots
 read and fill these in with the `site` and `box` tools.
 
 ## Maintenance

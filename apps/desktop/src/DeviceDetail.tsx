@@ -31,7 +31,7 @@ import { servedRemotely } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
-const BOARD_TITLES: Record<BoardKind, string> = {
+export const BOARD_TITLES: Record<BoardKind, string> = {
   lg: msg("Wired bus adapter"),
   mhi: msg("VRF bus adapter A"),
   toshiba: msg("VRF bus adapter B"),

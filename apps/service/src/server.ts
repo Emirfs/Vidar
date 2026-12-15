@@ -3232,6 +3232,8 @@ export function startService({
         return undefined;
       case "device_events_list":
         return { deviceEvents: field.history(request.deviceId, request.limit ?? 500) };
+      case "device_history":
+        return { deviceHistory: field.histories(request.from, request.cellMinutes) };
       case "field_settings_set":
         scanner.setSettings(request.settings);
         return undefined;

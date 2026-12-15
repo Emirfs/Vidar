@@ -13,6 +13,7 @@ import "./styles/nav.css";
 import "./styles/jira-writes.css";
 import "./styles/usage-bars.css";
 import "./styles/github.css";
+import "./styles/boxes.css";
 import "./styles/look.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

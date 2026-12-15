@@ -1,0 +1,596 @@
+/* ==========================================================================================================
+ * The Boxes board (`DevicesPage.tsx`): Home's lanes and cards (`home-cards.css`) with a box's face, its
+ * faults as red chips, a line of its reading, its bot's step, and under the columns the "last 14 days" strips.
+ * An opened box is the box's own screen (`DevicePane`) in a card under a bar: back, and the boxes' faces.
+ * Column colours: red with a fault, green online, grey offline.
+ * ======================================================================================================= */
+.bx-page {
+  --bx-fault: var(--error);
+  --bx-on: var(--done);
+  display: flex;
+  flex-direction: column;
+  max-width: 1480px;
+  min-height: 100%;
+}
+
+.bx-head h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.bx-group .segment {
+  padding: 4px 12px;
+  font-size: 12.5px;
+}
+
+.bx-head-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bx-head-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- Columns ---------- */
+.bx-lanes {
+  flex: none;
+  grid-template-columns: repeat(var(--bx-columns, 3), minmax(0, 1fr));
+  align-items: start;
+}
+
+.bx-page .bx-lane-head {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.bx-lane-head[data-column="fault"] .hc-dot {
+  color: var(--bx-fault);
+}
+
+.bx-lane-head[data-column="online"] .hc-dot {
+  color: var(--bx-on);
+}
+
+.bx-lane-head[data-column="offline"] .hc-dot {
+  color: var(--meta);
+}
+
+.bx-lane-head svg {
+  width: 13px;
+  height: 13px;
+  color: var(--meta);
+}
+
+.bx-empty {
+  margin: 0;
+  padding: 18px 0;
+  border: 1px dashed var(--hc-line);
+  border-radius: calc(var(--radius-card) - 2px);
+  color: var(--meta);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ---------- A box's card ---------- */
+.bx-card[data-column="fault"] {
+  border-color: color-mix(in srgb, var(--bx-fault) 38%, var(--hc-line));
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--bx-fault) 9%, transparent), transparent 70%), var(--page);
+}
+
+.bx-open-card {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bx-open-card:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+  border-radius: var(--radius-card);
+}
+
+.bx-card .hc-head {
+  padding: 14px 12px 8px;
+}
+
+.bx-pill[data-column="fault"] {
+  color: var(--bx-fault);
+}
+
+.bx-pill[data-column="online"] {
+  color: var(--bx-on);
+}
+
+.bx-pill[data-column="offline"] {
+  color: var(--meta);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.bx-body {
+  gap: 7px;
+}
+
+.bx-body > span {
+  display: flex;
+}
+
+.bx-say {
+  color: var(--text-2);
+  line-height: 1.45;
+}
+
+.bx-card[data-column="offline"] .hc-who b {
+  color: var(--text-2);
+}
+
+.bx-card[data-column="offline"] .bx-say {
+  color: var(--muted);
+}
+
+.bx-faults {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bx-fault {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--bx-fault) 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bx-fault) 18%, transparent);
+  color: color-mix(in srgb, var(--bx-fault) 35%, #fff);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.bx-fault .hc-dot {
+  color: var(--bx-fault);
+}
+
+/* Its reading: a word, the line, the newest value; when it was last heard at the end. */
+.bx-reading {
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--meta);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.bx-reading-name {
+  flex: none;
+  width: 52px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bx-reading > b {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.bx-card[data-column="offline"] .bx-reading > b {
+  color: var(--meta);
+}
+
+.bx-heard {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.bx-heard i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bx-on);
+}
+
+.bx-card[data-column="fault"] .bx-heard i {
+  background: var(--bx-fault);
+  animation: hc-breathe 2s ease-in-out infinite;
+}
+
+.bx-card[data-column="offline"] .bx-heard i {
+  background: var(--meta);
+  opacity: 0.6;
+}
+
+.bx-spark {
+  flex: none;
+  width: 120px;
+  height: 26px;
+  overflow: visible;
+  --bx-line: oklch(0.78 0.11 160);
+}
+
+.bx-card[data-column="fault"] .bx-spark {
+  --bx-line: oklch(0.78 0.11 25);
+}
+
+.bx-spark-line {
+  fill: none;
+  stroke: var(--bx-line);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.bx-spark-area {
+  fill: color-mix(in srgb, var(--bx-line) 14%, transparent);
+}
+
+.bx-spark circle {
+  fill: var(--bx-line);
+  filter: drop-shadow(0 0 3px var(--bx-line));
+}
+
+.bx-spark:not([data-live]) .bx-spark-line {
+  stroke: var(--meta);
+  stroke-dasharray: 2 2.5;
+  opacity: 0.8;
+}
+
+.bx-spark:not([data-live]) .bx-spark-area {
+  fill: rgb(255 255 255 / 0.03);
+}
+
+/* Its bot: face, what it does, the detail, the time. */
+.bx-bot {
+  margin-top: 1px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.bx-bot-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bx-card[data-column="offline"] .bx-bot b {
+  color: var(--muted);
+}
+
+/* ---------- Last 14 days ---------- */
+.bx-history {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 12px 16px 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--text) 2%, transparent);
+}
+
+.bx-history-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.bx-history-head b {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.bx-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  color: var(--meta);
+  font-size: 11.5px;
+}
+
+.bx-legend i {
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  border-radius: 2px;
+}
+
+.bx-history-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% + 12px);
+  height: 26px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bx-history-row:hover {
+  background: var(--hover);
+}
+
+.bx-history-name {
+  flex: none;
+  width: 92px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bx-history-axis {
+  height: 16px;
+  cursor: default;
+}
+
+.bx-history-axis:hover {
+  background: none;
+}
+
+.bx-history-axis .bx-history-name {
+  width: 118px;
+}
+
+.bx-strip {
+  position: relative;
+  display: flex;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+  height: 16px;
+}
+
+.bx-strip i {
+  flex: 1;
+  border-radius: 1.5px;
+}
+
+:is(.bx-strip, .bx-legend) i[data-cell="on"] {
+  background: color-mix(in srgb, var(--done) 62%, transparent);
+}
+
+:is(.bx-strip, .bx-legend) i[data-cell="fault"] {
+  background: var(--error);
+}
+
+:is(.bx-strip, .bx-legend) i[data-cell="flap"] {
+  background: var(--attention);
+}
+
+:is(.bx-strip, .bx-legend) i[data-cell="off"] {
+  background: rgb(255 255 255 / 0.09);
+}
+
+.bx-strip i[data-cell="none"] {
+  background: none;
+}
+
+.bx-strip em {
+  position: absolute;
+  top: 0;
+  color: var(--meta);
+  font-size: 11px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.bx-history-note {
+  flex: none;
+  width: 120px;
+  overflow: hidden;
+  color: var(--meta);
+  font-size: 11.5px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bx-history-note[data-tone="bad"] {
+  color: color-mix(in srgb, var(--error) 70%, #fff);
+}
+
+.bx-history-note[data-tone="good"] {
+  color: var(--done);
+}
+
+/* ---------- An opened box ---------- */
+.bx-opened {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 14px 14px;
+}
+
+.bx-opened-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.bx-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+}
+
+.bx-back svg,
+.bx-watch svg {
+  width: 14px;
+  height: 14px;
+}
+
+.bx-watch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.bx-back kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--meta);
+  font-family: inherit;
+  font-size: 10.5px;
+}
+
+.bx-switch {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.bx-switch-box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: none;
+  color: var(--meta);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bx-switch-box:hover {
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.bx-switch-box[aria-selected="true"] {
+  border-color: var(--line);
+  background: var(--active);
+  color: var(--text);
+}
+
+.bx-notice {
+  margin: 0;
+}
+
+.bx-opened-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius-card) + 4px);
+  background: var(--page);
+}
+
+/* ---------- A narrow pane (the phone) ---------- */
+@container pane (max-width: 820px) {
+  .bx-lanes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .bx-empty {
+    display: none;
+  }
+}
+
+@container pane (max-width: 640px) {
+  .bx-head .hc-sum {
+    flex: 1 0 60%;
+  }
+
+  .bx-head-button {
+    display: none;
+  }
+
+  .bx-group {
+    order: 3;
+    width: 100%;
+  }
+
+  .bx-group .segment {
+    flex: 1;
+    text-align: center;
+  }
+
+  .bx-legend,
+  .bx-history-name {
+    display: none;
+  }
+
+  .bx-history {
+    padding: 10px 12px;
+  }
+
+  .bx-strip {
+    gap: 0;
+  }
+
+  .bx-history-axis .bx-history-name {
+    display: block;
+    width: 16px;
+  }
+
+  .bx-history-note {
+    width: auto;
+    max-width: 110px;
+  }
+}
+
+@media (max-width: 640px) {
+  .bx-opened {
+    padding: 6px 4px 4px;
+  }
+
+  .bx-switch-box > span:not(.box-face) {
+    display: none;
+  }
+
+  .bx-switch-box {
+    padding: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bx-card[data-column="fault"] .bx-heard i {
+    animation: none;
+  }
+}
