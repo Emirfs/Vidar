@@ -58,7 +58,7 @@ A move Jira allows from an issue's current status to another ("Start progress", 
 _Avoid_: status change, workflow step
 
 **Jira board**:
-The Jira page: the owner's Jira tasks in columns named after their projects' own Jira statuses, To Do → In Progress → Done, beside the shared Board's five columns. A card opens the issue in a side panel (description, comments, what waits for approval, assignment); Jira's connection settings sit behind its Connection button.
+The Jira page: a project's board as Jira Software has it, its columns in its order, with the active sprint's issues (only the owner's unless "Only mine" is off) and the sprint's name and dates above; the backlog sits folded below, never in the columns. A card opens the issue in a side panel (description, comments, and for the owner's own issues what waits for approval and the assignment); dragging it to a column moves the issue in Jira. A site without Jira Software gets the owner's issues by status instead. Jira's connection settings sit behind its Connection button.
 _Avoid_: Jira settings, Jira view
 
 **Assignment** (of a Jira issue):
