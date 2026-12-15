@@ -241,7 +241,7 @@ test("the look-only page carries its socket, and that socket reads the owner's s
   expect(await look.request({ type: "chat_create", model: "fake/echo-1", text: "hi" })).toMatchObject({
     ok: false,
   });
-  expect(await look.request({ type: "ledger_query", from: "2026-12-01", to: "2026-12-08" })).toMatchObject({
+  expect(await look.request({ type: "ledger_query", from: "2026-12-01T00:00:00.000Z" })).toMatchObject({
     ok: true,
   });
   // The owner's own app is not held back.
