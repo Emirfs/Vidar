@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.1](https://github.com/Emirfs/Vidar/compare/v0.3.0...v0.3.1) (2026-12-15)
+
+
+### Features
+
+* **desktop:** a grouped sidebar, monospace only for bytes and code, and plainer Turkish ([#71](https://github.com/Emirfs/Vidar/issues/71)) ([39bfd00](https://github.com/Emirfs/Vidar/commit/39bfd00c791b0700cba1efdb0bd02f20eedbaae6))
+
+
+### Fixes
+
+* **service:** a self-update starts its successor even when cmd holds service.log ([#72](https://github.com/Emirfs/Vidar/issues/72)) ([14f6d50](https://github.com/Emirfs/Vidar/commit/14f6d50fa700fe4200da4865f3cc2842a9e4a9b9))
+* **today:** the day's prompts leave out the blocks apps wrap around the owner's words ([#73](https://github.com/Emirfs/Vidar/issues/73)) ([47bb13f](https://github.com/Emirfs/Vidar/commit/47bb13f2de4651954bd811ef518313165bbbdd25))
+
 ## [0.3.0](https://github.com/Emirfs/Vidar/compare/v0.2.1...v0.3.0) (2026-12-15)
 
 
