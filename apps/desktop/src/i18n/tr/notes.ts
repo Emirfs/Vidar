@@ -57,6 +57,8 @@ export const NOTES: Readonly<Record<string, string>> = {
   // Memory cards.
   "Team pool": "Ekip havuzu",
   "No cards here.": "Burada kart yok.",
+  "{count} card": "{count} kart",
+  "{count} cards": "{count} kart",
   "In every chat": "Her sohbette",
   "in every chat": "her sohbette",
   "Showing the 30 newest. Search to find the others.": "En yeni 30 kart gösteriliyor. Diğerleri için ara.",

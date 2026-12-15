@@ -27,7 +27,7 @@ import {
   PartSources,
   SimulationResult,
 } from "./boards.ts";
-import { Bot, BotDraft, BotView, GoalCriteria, GoalTemplate } from "./bots.ts";
+import { Bot, BotDraft, BotHours, BotView, GoalCriteria, GoalTemplate } from "./bots.ts";
 import { AgentGraph, AgentStreamMessage } from "./canvas.ts";
 import {
   BuildMode,
@@ -661,6 +661,10 @@ export const BotSet = request("bot_set", {
   mailAccounts: z.array(z.string()).max(50).optional(),
   /** Its GitHub work (ADR 0034); null takes the GitHub tools away. */
   github: BotGithub.nullable().optional(),
+  /** When it works on its own initiative. */
+  hours: BotHours.optional(),
+  /** Whether its box commands and mail changes wait for the owner's approval. */
+  askFirst: z.boolean().optional(),
   goal: z.string().trim().min(1).max(4_000).nullable().optional(),
   /** With a new goal: what it must reach (ADR 0038). */
   criteria: GoalCriteria.optional(),
@@ -816,9 +820,8 @@ export const IncidentAck = request("incident_ack", { incidentId: z.string() });
 export const LayoutSet = request("layout_set", { layout: Layout });
 /** Replaces the asker's own preferences; every window and device of theirs gets them back in `state`. */
 export const PreferencesSet = request("preferences_set", { preferences: Preferences });
-const LocalDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-/** Asks for the ledger between two local days (inclusive); answered with `ledger_report` to this client. */
-export const LedgerQuery = request("ledger_query", { from: LocalDay, to: LocalDay });
+/** Asks for the ledger hour by hour since `from`; answered with `ledger_report` to this client. */
+export const LedgerQuery = request("ledger_query", { from: z.iso.datetime() });
 /** Adds a budget, or replaces the one with the same id. */
 export const BudgetSet = request("budget_set", { budget: Budget });
 export const BudgetRemove = request("budget_remove", { budgetId: z.string() });

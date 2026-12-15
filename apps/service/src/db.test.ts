@@ -10,6 +10,7 @@ import {
   LEGACY_ENGINE_MIGRATION,
   MIGRATIONS,
   openDatabase,
+  USAGE_SESSION_MIGRATION,
 } from "./db.ts";
 
 const dirs: string[] = [];
@@ -347,5 +348,39 @@ test("runs and chats from before cache reads were kept apart get theirs from the
     { id: "r2", cached: 400 },
   ]);
   expect(after.query("SELECT cache_read_tokens AS cached FROM chats").get()).toEqual({ cached: 300 });
+  after.close();
+});
+
+test("earlier calls get their chat or run from their id, and a bot's chat its bot", () => {
+  const path = tempDbPath();
+  openDatabase(path).close();
+  const raw = new Database(path);
+  raw.run("INSERT INTO bots (id, bot, chat_id, updated_at) VALUES ('b1', '{}', 'c-bot', '2026-12-10')");
+  const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const usage = (id: string, source: string) =>
+    raw.run(
+      `INSERT INTO usage (id, workspace_id, at, day, source, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_is_estimate)
+       VALUES (?, 'personal', '2026-12-10T10:00:00.000Z', '2026-12-10', ?, 'm', 1, 1, 0, 0, 1)`,
+      [id, source],
+    );
+  usage(`chat:c-bot:${uuid}`, "chat");
+  usage(`memory:distill:chat:c-bot:${uuid}`, "memory");
+  usage(`cockpit:r:1:${uuid}`, "vidar");
+  usage(`chat:c-mine:${uuid}`, "chat");
+  usage("claude-code:msg:req", "claude-code");
+  raw.run(`PRAGMA user_version = ${MIGRATIONS.indexOf(USAGE_SESSION_MIGRATION)}`);
+  raw.close();
+
+  openDatabase(path).close();
+  const after = new Database(path);
+  expect(
+    after.query("SELECT source, session_id AS session, bot_id AS bot FROM usage ORDER BY id").all(),
+  ).toEqual([
+    { source: "chat", session: "c-bot", bot: "b1" },
+    { source: "chat", session: "c-mine", bot: null },
+    { source: "claude-code", session: null, bot: null },
+    { source: "vidar", session: "r:1", bot: null },
+    { source: "memory", session: "c-bot", bot: "b1" },
+  ]);
   after.close();
 });

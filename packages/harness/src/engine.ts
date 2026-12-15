@@ -107,7 +107,7 @@ import {
   type ToolGroupName,
   unwrapCall,
 } from "./tool-groups.ts";
-import { type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
+import { askingFirst, type HarnessTool, needsApproval, type ToolContext, type ToolOutcome } from "./tools.ts";
 import { TOOLS } from "./toolset.ts";
 import { type TopicAccess, topicContext, topicTool } from "./topic.ts";
 import type { AgentProfile, MemoryAccess, TurnControls } from "./turn.ts";
@@ -1435,7 +1435,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
               group(
                 "devices",
                 "the user's ESP field boxes: status, commands, Wi-Fi, arm, camera, firmware, notebooks",
-                deviceTools(session.devices),
+                askingFirst(deviceTools(session.devices), session.devices.ask?.bind(session.devices)),
                 DEVICE_RULES,
               ),
             ]
@@ -1458,7 +1458,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
               group(
                 "mail",
                 "the user's mailboxes: list, search, read, label, move, mark, archive, drafts, send (asks), trash",
-                mailTools(session.mail),
+                askingFirst(mailTools(session.mail), session.mail.ask?.bind(session.mail)),
                 MAIL_RULES,
               ),
             ]

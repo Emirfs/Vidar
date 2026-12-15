@@ -312,7 +312,7 @@ Billed: money actually charged (API-key calls). Estimated: what a call would cos
 _Avoid_: cost (alone, when it is unclear which)
 
 **Plan window / usage forecast**:
-A subscription's allowance over a stretch of time, as the provider reports it: the 5-hour and the weekly window (and, for Claude, a weekly window of one model family such as Opus), each with the share used and its reset. Vidar reads them from the plan's usage endpoint every five minutes, so use outside Vidar counts too; a window past its reset has *started over* and shows no share until the next reading. The forecast carries the share used at the last reading on in a straight line to the reset (the mean rate since the window opened) and calls the window fine, tight (80% or more) or running out; it is always an estimate. The Usage page shows every window, the status bar only the most urgent one.
+A subscription's allowance over a stretch of time, as the provider reports it: the 5-hour and the weekly window (and, for Claude, a weekly window of one model family such as Opus), each with the share used and its reset. Vidar reads them from the plan's usage endpoint every five minutes, so use outside Vidar counts too; a window past its reset has *started over* and shows no share until the next reading. The forecast carries the share used at the last reading on in a straight line to the reset (the mean rate since the window opened) and calls the window fine, tight (80% or more) or running out; it is always an estimate. For a week, Home and the Usage page carry on the last 24 hours' pace instead (the share of the week's calls in Vidar's ledger made in that day), the mean only in the week's first day. The Usage page shows every window and what each bot used of it ("Direct" is the owner's own chats and tools), the status bar only the most urgent one.
 _Avoid_: quota (in product text), budget (that is dollars per day), credits
 
 **Fallback chain**:
@@ -633,9 +633,15 @@ _Avoid_: tagging, key event, label (alone: a device's label is its name)
 The Wi-Fi network an ESP device opens itself (`FIELD-AI-xxxx`, ESP 0.8.0) for 10 minutes after power-on, on a 3 s BOOT press, on `ap_open` and whenever no saved network is reachable. Its page (`192.168.4.1`) adds Wi-Fi networks and runs labeling without Vidar.
 _Avoid_: setup portal (its old name), hotspot (that is the phone's)
 
-**Agents canvas**:
-The Agents page: every agent at work as a card and what passes between them as arrows, with an inspector for live thinking, the decision log, the plan, the notebook and the cards.
-_Avoid_: agent map, graph view
+**Crew**:
+The Crew page ("Ekip" in Turkish): the owner's bots on one map, a line for who wrote to whom today (live while they talk, amber while Vidar holds a message for the owner, a question while a bot asks them), the conversation and the chosen bot in the right panel, and the goals board (To do, Doing, Finished) under the map. It replaced the Bots page, the Agents canvas and the agents' conversations page.
+_Avoid_: agent map, Bots page, Agents canvas (all three are gone)
+
+**Working hours (bot)**:
+When a bot works on its own initiative: always, office hours (weekdays 9–18) or at night (22–7). Outside them its goal steps wait and its checks are skipped; messages reach it at any time.
+
+**Ask first (bot)**:
+A bot's setting that makes its box commands and mail changes wait for the owner's approval even though bots run in YOLO; sending mail asks either way (ADR 0033).
 
 **Agents panel**:
 The panel beside a conversation's thread, inside the conversation's own pane, that follows the agents it works with: each chat, run, bot or device agent it exchanged agent messages with, with its live status and the latest steps of its thread. Related agents sit under one heading (a bot under its lead, an agent under the one that wrote to it). It opens when the agent writes to another agent; Hide folds it away and the agents button on the thread brings it back.
@@ -670,7 +676,7 @@ A problem the tester saw, with the page, the width, the journey and pictures bef
 _Avoid_: bug report, issue (an issue is GitHub's), incident (an incident is the field's)
 
 **Job description**:
-What a bot owns, what it does on its own and when it must ask; the first part of its prompt, edited on the Bots page.
+What a bot owns, what it does on its own and when it must ask; the first part of its prompt, edited under More in the Crew page's bot panel.
 _Avoid_: system prompt, persona
 
 **Lead**:

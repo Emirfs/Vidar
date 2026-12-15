@@ -24,6 +24,7 @@ import {
 } from "@vidar/protocol";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { ApprovalButtons } from "./ApprovalButtons.tsx";
+import { budgetScopeLabel, money } from "./Budgets.tsx";
 import { clockTime, formatSpan } from "./botWork.ts";
 import { DayFlow, dayLine, dayOf } from "./DayFlow.tsx";
 import { faultTitle } from "./DeviceFaults.tsx";
@@ -32,7 +33,6 @@ import { formatDuration } from "./format.ts";
 import { msg, plural, t } from "./i18n.tsx";
 import { ArrowUpIcon } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
-import { budgetScopeLabel, money } from "./SpendPage.tsx";
 import { type Request, useStore, useStream } from "./store.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import { UsageBars } from "./UsageBars.tsx";
@@ -151,7 +151,7 @@ const DONE_SHOWN: Record<HomeVariant, number> = { panel: 3, board: Number.POSITI
 export type HomeVariant = "panel" | "board";
 
 type Conversation = Source;
-type Ask = Extract<Waiting, { kind: "approval" | "question" }>;
+export type Ask = Extract<Waiting, { kind: "approval" | "question" }>;
 type Other = Exclude<Waiting, Ask>;
 
 /** A card in the waiting lane: a conversation with what it asks, or one of the other things that wait. */
@@ -373,7 +373,7 @@ function QuestionAnswer({
  * What a conversation asks: a line of context (the ask's own, else `fallback`), the question in bold, and its
  * answers in place.
  */
-function AskBody({ ask, who, fallback }: { ask: Ask; who: string; fallback?: string }) {
+export function AskBody({ ask, who, fallback }: { ask: Ask; who: string; fallback?: string }) {
   const id = ask.item.id;
   if (ask.kind === "question") {
     const { question } = ask;
@@ -699,14 +699,14 @@ function OtherCard({
         item.bot.name,
         t("@{handle} says its goal is reached", { handle: item.bot.handle }),
         item.bot.goalSummary ?? item.bot.goal,
-        { page: "bots", botId: item.bot.id },
+        { page: "crew", botId: item.bot.id },
         <>
           <ActionButton
             primary
             label={t("Approve")}
             send={() => ({ type: "goal_review", botId: item.bot.id, decision: "approve" })}
           />
-          <OpenButton label={t("Look first")} view={{ page: "bots", botId: item.bot.id }} />
+          <OpenButton label={t("Look first")} view={{ page: "crew", botId: item.bot.id }} />
         </>,
       );
     case "talk": {
@@ -720,7 +720,7 @@ function OtherCard({
         held
           ? `${held.reason === "rate" ? t("Too many messages in a minute") : t("Long talk without you")} · ${plural(held.count, "{count} message waits", "{count} messages wait")}`
           : undefined,
-        { page: "talk", thread: thread.key },
+        { page: "crew", thread: thread.key },
         <>
           <ActionButton
             primary
@@ -738,7 +738,7 @@ function OtherCard({
         bot.name,
         t("@{handle} stopped after errors", { handle: bot.handle }),
         bot.failure?.message,
-        bot.chatId ? { page: "chat", chatId: bot.chatId } : { page: "bots", botId: bot.id },
+        bot.chatId ? { page: "chat", chatId: bot.chatId } : { page: "crew", botId: bot.id },
         <ActionButton primary label={t("Try again")} send={() => ({ type: "bot_retry", botId: bot.id })} />,
       );
     }

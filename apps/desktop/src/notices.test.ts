@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ChatMessage, ChatSummary, RunSummary, WorkspaceState } from "@vidar/protocol";
+import type { AccountView, ChatMessage, ChatSummary, RunSummary, WorkspaceState } from "@vidar/protocol";
 import { noticesBetween, statusesOf } from "./notices.ts";
 
 const chat = (id: string, status: ChatSummary["status"], extra: Partial<ChatSummary> = {}) =>
@@ -24,8 +24,8 @@ const run = (id: string, status: RunSummary["status"], extra: Partial<RunSummary
     ...extra,
   }) as RunSummary;
 
-const state = (chats: ChatSummary[], runs: RunSummary[]) =>
-  ({ team: { me: { userId: "me" } }, chats, runs }) as unknown as WorkspaceState;
+const state = (chats: ChatSummary[], runs: RunSummary[], accounts: AccountView[] = []) =>
+  ({ team: { me: { userId: "me" } }, chats, runs, accounts }) as unknown as WorkspaceState;
 
 const message = (seq: number, role: ChatMessage["role"], text: string): ChatMessage => ({
   seq,
@@ -75,6 +75,38 @@ test("a run finishes only after working; stopping or losing it is no notice; an 
     ["failed", "Failed: 429 Too Many Requests"],
     ["failed", "Failed: 429 Too Many Requests"],
   ]);
+});
+
+test("a plan's week past 80%, its 5-hour window about to fill and a week running out each tell once", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  const hour = 3_600_000;
+  const plan = (week: number, short: number) =>
+    ({
+      id: "p",
+      provider: "anthropic",
+      label: "Personal",
+      kind: "oauth",
+      quota: {
+        observedAt: new Date(now).toISOString(),
+        windows: [
+          // Four of five hours gone: 60% ends the window at 75%, 90% fills it in under half an hour.
+          { minutes: 300, usedPercent: short, resetAt: new Date(now + hour).toISOString() },
+          // Half the week gone.
+          { minutes: 10_080, usedPercent: week, resetAt: new Date(now + 84 * hour).toISOString() },
+        ],
+      },
+    }) as AccountView;
+  const calm = statusesOf(state([], [], [plan(30, 60)]), now);
+  const hot = state([], [], [plan(82, 90)]);
+  expect(noticesBetween(calm, hot, new Map(), now).map((n) => n.event)).toEqual([
+    "planHigh",
+    "planWindow",
+    "planPace",
+  ]);
+  // Still true in the next snapshot: nothing new.
+  expect(noticesBetween(statusesOf(hot, now), hot, new Map(), now)).toEqual([]);
+  // A login seen for the first time only sets the baseline.
+  expect(noticesBetween(statusesOf(state([], []), now), hot, new Map(), now)).toEqual([]);
 });
 
 test("an opened chat tells a failed turn from an answered one; an unopened one counts as answered", () => {

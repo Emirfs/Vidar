@@ -191,9 +191,7 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   Chats: "Sohbetler",
   "Memory selection": "Hafıza seçimi",
   "Consultations answered": "Yanıtlanan danışmalar",
-  "No account (other engines)": "Hesap yok (diğer motorlar)",
   "Removed account": "Kaldırılmış hesap",
-  "No folder (chats)": "Klasör yok (sohbetler)",
   "All spend": "Tüm harcama",
   "Only warn": "Yalnızca uyar",
   "Stop calls until midnight": "Gece yarısına kadar çağrıları durdur",
@@ -212,49 +210,11 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Add budget": "Bütçe ekle",
   "An even pace would be at {percent} now": "Eşit bir hızla şu an {percent} olurdu",
   "started over": "yeniden başladı",
-  estimate: "tahmin",
-  "as of {time}": "{time} itibarıyla",
-  "Plan limits show within minutes of signing in to a subscription.":
-    "Plan sınırları bir aboneliğe giriş yaptıktan birkaç dakika sonra görünür.",
-  "Plan limits": "Plan sınırları",
-  "{tokens} tokens": "{tokens} token",
-  "Billed · estimated at API prices": "Faturalanan · API fiyatlarıyla tahmini",
-  "{tokens} tokens · busiest {day}": "{tokens} token · en yoğun gün {day}",
-  "Tokens per day over the last {range} days": "Son {range} günde günlük token",
-  "{day}: {tokens} tokens, {billed} billed, ≈{estimated} estimated":
-    "{day}: {tokens} token, {billed} faturalandı, ≈{estimated} tahmini",
-  "Tokens and cost": "Token ve maliyet",
   "This week": "Bu hafta",
-  "This month": "Bu ay",
-  "Month end ≈{billed} · ≈{estimated} (estimate)": "Ay sonu ≈{billed} · ≈{estimated} (tahmin)",
-  "Per day, last {count} days": "Günlük ortalama, son {count} gün",
-  "Cost per day": "Günlük maliyet",
-  "Billed: money spent": "Faturalanan: harcanan para",
-  "Estimated: subscriptions and other engines at API prices":
-    "Tahmini: abonelikler ve diğer motorlar, API fiyatlarıyla",
-  "Daily average: {billed} · ≈{estimated}": "Günlük ortalama: {billed} · ≈{estimated}",
-  "Claude Code and omp are read from their own logs, last at {time}.":
-    "Claude Code ve omp kendi kayıtlarından okunur, son okuma {time}.",
-  "Claude Code and omp are read from their own logs.": "Claude Code ve omp kendi kayıtlarından okunur.",
   "Billed dollars of the day; a warning from 80%. Stopping and switching apply to Vidar's agent and chats.":
     "Günün faturalanan doları sayılır; %80'den itibaren uyarır. Durdurma ve geçiş Vidar'ın ajanı ve sohbetleri için geçerlidir.",
-  "Days shown": "Gösterilen günler",
-  "{count} days": "{count} gün",
-  "Last {range} days": "Son {range} gün",
-  "{billed} billed · ≈{estimated} estimated": "{billed} faturalandı · ≈{estimated} tahmini",
-  "Spend per day over the last {range} days": "Son {range} günde günlük harcama",
-  "{day}: {billed} billed, ≈{estimated} estimated, {tokens} tokens":
-    "{day}: {billed} faturalandı, ≈{estimated} tahmini, {tokens} token",
-  Breakdown: "Döküm",
-  "Group by": "Grupla",
-  "No model calls in these days.": "Bu günlerde model çağrısı yok.",
-  "Spend by group": "Gruba göre harcama",
   Calls: "Çağrı",
-  Input: "Girdi",
   Output: "Çıktı",
-  Cache: "Önbellek",
-  "Calls to models without a known price": "Fiyatı bilinmeyen modellere yapılan çağrılar",
-  "+{count} unpriced": "+{count} fiyatsız",
   "Daily budgets": "Günlük bütçeler",
   "Approvals and questions, with choices to answer (from every conversation)":
     "Onaylar ve sorular, yanıtlanacak seçeneklerle (her sohbetten)",
@@ -614,6 +574,12 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "A conversation waits for an approval or an answer": "Bir sohbet onay veya yanıt bekliyor",
   "A conversation finishes its turn": "Bir sohbet turunu bitiriyor",
   "A conversation fails": "Bir sohbet başarısız oluyor",
+  "A plan passes 80% of its week": "Bir plan %80'i geçince",
+  "30 minutes before a 5-hour window fills": "5 saatlik pencere dolmadan 30 dk önce",
+  "At this pace a week runs out before its reset": "Bu hızla hafta bitmeden dolacaksa",
+  "{account} has used {percent} of its week": "{account} haftasının {percent} kadarını kullandı",
+  "Only your own conversations and plans, and only while this window is hidden or not focused. Clicking a notification opens what it is about where the system reports the click.":
+    "Yalnızca kendi sohbetleriniz ve planlarınız, ve yalnızca bu pencere gizliyken veya odakta değilken. Bir bildirime tıklamak, sistemin tıklamayı bildirdiği yerlerde ilgili şeyi açar.",
   "The system asks for permission when you turn notifications on or send a test.":
     "Bildirimleri açtığınızda veya test gönderdiğinizde sistem izin ister.",
   "Notifications are blocked for Vidar; allow them in the browser's or the system's settings.":
@@ -624,8 +590,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Notify me while Vidar is in the background": "Vidar arka plandayken bana bildir",
   "Play a sound": "Ses çal",
   "Tell me when": "Şu durumlarda bildir",
-  "Only your own conversations, and only while this window is hidden or not focused. Clicking a notification opens its conversation where the system reports the click.":
-    "Yalnızca kendi sohbetleriniz ve yalnızca bu pencere gizliyken veya odakta değilken. Bir bildirime tıklamak, sistemin tıklamayı bildirdiği yerlerde ilgili sohbeti açar.",
   "Could not show it: {error}": "Gösterilemedi: {error}",
   "Send test notification": "Test bildirimi gönder",
   Shared: "Paylaşıldı",
@@ -738,8 +702,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Tur bitmeden planı mesajlarınızla karşılaştır",
   "One more model call compares your words with the finished plan. What is missing becomes an open step, at most twice per message.":
     "Bir model çağrısı daha sözlerinizi biten planla karşılaştırır. Eksik kalan şey açık adım olur; mesaj başına en fazla iki kez.",
-  "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the Accounts page. Members' spend shows by person on the Spend page, where each person can have a daily budget.":
-    "Claude Code ve omp bu bilgisayarın kendi oturumlarını kullanır. Üyeler bunları yalnızca burada paylaştığınızda başlatabilir. Vidar'ın kendi motoru hesapları kullanır: her birini Hesaplar sayfasında paylaşın. Üyelerin harcaması Harcama sayfasında kişiye göre görünür; orada her kişiye günlük bir bütçe verilebilir.",
+  "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the Accounts page. Each person can have a daily budget under Usage › Details.":
+    "Claude Code ve omp bu bilgisayarın kendi oturumlarını kullanır. Üyeler bunları yalnızca burada paylaştığınızda başlatabilir. Vidar'ın kendi motoru hesapları kullanır: her birini Hesaplar sayfasında paylaşın. Her kişiye Kullanım › Ayrıntılar altında günlük bir bütçe verilebilir.",
   "Open remote access": "Uzaktan erişimi aç",
   "Open Accounts": "Hesapları aç",
   // Font names stay as they are.

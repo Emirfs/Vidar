@@ -35,14 +35,14 @@ The bot's prompt gets:
   description, and hands the card to another bot or back to you. When it moves a card to Review, the card
   lands in your Inbox.
 - **Lessons:** when you correct it, it calls `lesson` and the rule is in its instructions from then on. From
-  your phone, `/feedback @tech call me before restarting a box` does the same. The Bots page lists every
+  your phone, `/feedback @tech call me before restarting a box` does the same. The Crew page lists every
   lesson, and you can make it forget one.
 - **Recipes:** when a job works, it saves the steps with `skill_save`, as a skill in its folder. Next time it
   loads that recipe instead of working it out again. `skill_used` counts how often each recipe worked.
 
 ## A team
 
-A bot can have a lead. "Set up the field operations team" on the Bots page makes five, all off:
+A bot can have a lead. "Set up the field operations team" on the Crew page makes five, all off:
 
 - **`@lead`:** takes any work, hands it on, follows up and reports to you.
 - **`@tech`:** the boxes and the systems they drive.
@@ -53,7 +53,7 @@ A bot can have a lead. "Set up the field operations team" on the Bots page makes
 Every ESP device has a bot of its own too, the device's agent (see "How does a device's agent work on its
 own?"): made with the device, it joins `@tech`'s team, and `@tech` hands it deep work on its device.
 
-Read each job, change what does not fit, and turn the bots on one by one. On the Agents canvas they sit
+Read each job, change what does not fit, and turn the bots on one by one. On the Crew page they sit
 between your conversations and your devices, with lines from the lead to its team.
 
 ## From your phone

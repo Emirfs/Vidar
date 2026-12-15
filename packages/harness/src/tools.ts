@@ -98,6 +98,24 @@ export interface HarnessTool {
   prepare(args: ToolArgs, context: ToolContext): Promise<PreparedCall>;
 }
 
+/**
+ * The tools with every call that changes something waiting for the user while `ask` says so, in every approval
+ * mode: a bot told to ask before box commands and mail changes. Read at each call, so the setting takes effect at
+ * once.
+ */
+export function askingFirst(tools: readonly HarnessTool[], ask: (() => boolean) | undefined): HarnessTool[] {
+  if (!ask) return [...tools];
+  return tools.map((tool) => ({
+    ...tool,
+    async prepare(args, context) {
+      const prepared = await tool.prepare(args, context);
+      if ((prepared.tier ?? tool.tier) === "read" || !ask()) return prepared;
+      const { unasked: _unasked, ...rest } = prepared;
+      return { ...rest, alwaysAsk: true };
+    },
+  }));
+}
+
 export function stringArg(args: ToolArgs, key: string): string {
   const value = args[key];
   if (typeof value !== "string") throw new ToolError(`"${key}" must be a string.`);

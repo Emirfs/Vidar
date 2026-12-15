@@ -21,7 +21,6 @@ import {
   Incident,
   InfraSettings,
   Layout,
-  type LedgerDay,
   type LedgerRow,
   type LedgerSource,
   MachineInfo,
@@ -143,6 +142,21 @@ const addColumns =
     for (const [name, type] of Object.entries(columns))
       if (!have.has(name)) db.run(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   };
+
+/**
+ * Schema 61: each call's chat or run and, for a bot's chat, its bot, for the Usage page's "where it went".
+ * Vidar's own records carry the session in their id (`<source>:<session>:<uuid>`); a distillation
+ * (`distill:chat:<id>`) counts for what it distilled. Calls read from other engines' logs name none.
+ */
+export const USAGE_SESSION_MIGRATION: MigrationStep = (db) => {
+  addColumns("usage", { session_id: "TEXT", bot_id: "TEXT" })(db);
+  db.run(`UPDATE usage SET session_id = substr(id, instr(id, ':') + 1, length(id) - instr(id, ':') - 37)
+    WHERE source IN ('vidar', 'chat', 'consult', 'memory') AND length(id) - instr(id, ':') > 37`);
+  db.run("UPDATE usage SET session_id = substr(session_id, 14) WHERE session_id LIKE 'distill:chat:%'");
+  db.run("UPDATE usage SET session_id = substr(session_id, 13) WHERE session_id LIKE 'distill:run:%'");
+  db.run("UPDATE usage SET bot_id = bots.id FROM bots WHERE bots.chat_id = usage.session_id");
+  db.run("CREATE INDEX IF NOT EXISTS usage_by_at ON usage(at)");
+};
 
 /** Runs one migration, SQL or a step. */
 export function applyMigration(db: Database, step: string | MigrationStep): void {
@@ -711,6 +725,8 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   // 60: runs and chats from before migration 47 counted their cache reads as new input, so their token totals
   // were many times too large; the ledger kept each call's cache reads apart all along.
   CACHE_READ_REPAIR_MIGRATION,
+  // 61: each call's chat or run and, for a bot's chat, its bot.
+  USAGE_SESSION_MIGRATION,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -804,8 +820,11 @@ export interface EspDeviceRow {
   topics: { telegram?: TelegramTopic };
 }
 
-/** A usage record and the user whose run or chat made the call (none: read from another engine's logs). */
-export type UserUsageRecord = UsageRecord & { userId?: string };
+/**
+ * A usage record with the user whose run or chat made the call (none: read from another engine's logs), the
+ * chat or run itself and the bot whose chat it is.
+ */
+export type UserUsageRecord = UsageRecord & { userId?: string; sessionId?: string; botId?: string };
 
 /** One day's billed spend by scope, for budgets, and its estimated spend, also per user. */
 export type DaySpend = SpendByScope & { estimated: number; estimatedByUser: ReadonlyMap<string, number> };
@@ -1096,12 +1115,10 @@ export interface ServiceDatabase {
   /** Writes usage records; a record with a known id replaces the old one. */
   recordUsage(records: readonly UserUsageRecord[]): void;
   /**
-   * Usage grouped by source, provider, model, account, folder and user between two local days
-   * (inclusive); with `userId`, that user's calls only.
+   * Usage grouped by hour, source, provider, model, account, folder, user, bot and session since the ISO time
+   * `from`, oldest hour first; with `userId`, that user's calls only.
    */
-  ledgerRows(from: string, to: string, userId?: string): LedgerRow[];
-  /** Totals per local day that has usage, between two days (inclusive); with `userId`, theirs only. */
-  ledgerDays(from: string, to: string, userId?: string): LedgerDay[];
+  ledgerRows(from: string, userId?: string): LedgerRow[];
   /** One day's billed spend by scope, for budgets, and its estimated spend. Logs count as the owner's. */
   daySpend(day: string): DaySpend;
   logCursor(path: string): LogCursor | undefined;
@@ -1690,17 +1707,21 @@ export function openDatabase(path: string): ServiceDatabase {
 
   const recordUsage = db.query(
     `INSERT OR REPLACE INTO usage (id, workspace_id, at, day, source, provider, model, account_id, cwd, user_id,
-       input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, cost_is_estimate)
-     VALUES ($id, $workspace, $at, $day, $source, $provider, $model, $accountId, $cwd, $userId, $inputTokens,
-       $outputTokens, $cacheReadTokens, $cacheWriteTokens, $costUsd, $costIsEstimate)`,
+       session_id, bot_id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd,
+       cost_is_estimate)
+     VALUES ($id, $workspace, $at, $day, $source, $provider, $model, $accountId, $cwd, $userId, $sessionId,
+       $botId, $inputTokens, $outputTokens, $cacheReadTokens, $cacheWriteTokens, $costUsd, $costIsEstimate)`,
   );
   interface LedgerRowRecord {
+    hour: string;
     source: LedgerSource;
     provider: string | null;
     model: string;
     account_id: string | null;
     cwd: string | null;
     user_id: string | null;
+    bot_id: string | null;
+    session_id: string | null;
     calls: number;
     input: number;
     output: number;
@@ -1712,23 +1733,15 @@ export function openDatabase(path: string): ServiceDatabase {
   }
   const sums = `sum(CASE WHEN cost_is_estimate = 0 THEN coalesce(cost_usd, 0) ELSE 0 END) AS billed,
      sum(CASE WHEN cost_is_estimate = 1 THEN coalesce(cost_usd, 0) ELSE 0 END) AS estimated`;
-  // `?3` is a user id, or NULL for everyone's usage. Calls read from logs (no user) are the owner's.
-  const ofUser = `(?3 IS NULL OR coalesce(user_id, '${OWNER_USER_ID}') = ?3)`;
-  const ledgerRows = db.query<LedgerRowRecord, [string, string, string | null]>(
-    `SELECT source, provider, model, account_id, cwd, user_id, count(*) AS calls, sum(input_tokens) AS input,
-       sum(output_tokens) AS output, sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write,
-       ${sums}, sum(cost_usd IS NULL) AS unpriced
-     FROM usage WHERE day BETWEEN ?1 AND ?2 AND ${ofUser}
-     GROUP BY source, provider, model, account_id, cwd, user_id
-     ORDER BY billed + estimated DESC, calls DESC`,
-  );
-  const ledgerDays = db.query<
-    { day: string; billed: number; estimated: number; tokens: number },
-    [string, string, string | null]
-  >(
-    `SELECT day, ${sums},
-       sum(input_tokens + output_tokens + cache_write_tokens) AS tokens
-     FROM usage WHERE day BETWEEN ?1 AND ?2 AND ${ofUser} GROUP BY day ORDER BY day`,
+  // `?2` is a user id, or NULL for everyone's usage. Calls read from logs (no user) are the owner's.
+  const ledgerRows = db.query<LedgerRowRecord, [string, string | null]>(
+    `SELECT strftime('%Y-%m-%dT%H:00:00.000Z', at) AS hour, source, provider, model, account_id, cwd, user_id,
+       bot_id, session_id, count(*) AS calls, sum(input_tokens) AS input, sum(output_tokens) AS output,
+       sum(cache_read_tokens) AS cache_read, sum(cache_write_tokens) AS cache_write, ${sums},
+       sum(cost_usd IS NULL) AS unpriced
+     FROM usage WHERE at >= ?1 AND (?2 IS NULL OR coalesce(user_id, '${OWNER_USER_ID}') = ?2)
+     GROUP BY hour, source, provider, model, account_id, cwd, user_id, bot_id, session_id
+     ORDER BY hour, billed + estimated DESC, calls DESC`,
   );
   const daySpend = db.query<
     { provider: string | null; account_id: string | null; user: string; billed: number; estimated: number },
@@ -2564,6 +2577,8 @@ export function openDatabase(path: string): ServiceDatabase {
             accountId: r.accountId ?? null,
             cwd: r.cwd ?? null,
             userId: r.userId ?? null,
+            sessionId: r.sessionId ?? null,
+            botId: r.botId ?? null,
             inputTokens: r.inputTokens,
             outputTokens: r.outputTokens,
             cacheReadTokens: r.cacheReadTokens,
@@ -2573,14 +2588,17 @@ export function openDatabase(path: string): ServiceDatabase {
           });
         }
       })(),
-    ledgerRows: (from, to, userId) =>
-      ledgerRows.all(from, to, userId ?? null).map((r) => ({
+    ledgerRows: (from, userId) =>
+      ledgerRows.all(from, userId ?? null).map((r) => ({
+        hour: r.hour,
         source: r.source,
         ...(r.provider === null ? {} : { provider: r.provider }),
         model: r.model,
         ...(r.account_id === null ? {} : { accountId: r.account_id }),
         ...(r.cwd === null ? {} : { cwd: r.cwd }),
         ...(r.user_id === null ? {} : { userId: r.user_id }),
+        ...(r.bot_id === null ? {} : { botId: r.bot_id }),
+        ...(r.session_id === null ? {} : { sessionId: r.session_id }),
         calls: r.calls,
         inputTokens: r.input,
         outputTokens: r.output,
@@ -2590,10 +2608,6 @@ export function openDatabase(path: string): ServiceDatabase {
         estimatedUsd: r.estimated,
         unpricedCalls: r.unpriced,
       })),
-    ledgerDays: (from, to, userId) =>
-      ledgerDays
-        .all(from, to, userId ?? null)
-        .map((d) => ({ day: d.day, billedUsd: d.billed, estimatedUsd: d.estimated, tokens: d.tokens })),
     daySpend: (day) => {
       const byProvider = new Map<string, number>();
       const byAccount = new Map<string, number>();

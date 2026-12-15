@@ -56,4 +56,4 @@ like a new token.
 
 ## Why token counts leave cache reads out
 
-Every model call reads the whole cached prefix again, so adding cache reads up counts the context once per step: a 40-step turn on a 100k context would read as 4M tokens. Wherever the app shows a run's or chat's tokens (the run list, the flow panel's header, a helper's count, a day on the Spend page) it counts what was sent new, written to the cache and answered (`newTokens` in `apps/desktop/src/ui.tsx`); the run list shows cache reads beside it as "+N from the cache". The cost still prices cache reads, at their lower rate.
+Every model call reads the whole cached prefix again, so adding cache reads up counts the context once per step: a 40-step turn on a 100k context would read as 4M tokens. Wherever the app shows a run's or chat's tokens (the run list, the flow panel's header, a helper's count, a bot's day on the Usage page) it counts what was sent new, written to the cache and answered (`newTokens` in `apps/desktop/src/ui.tsx`); the run list shows cache reads beside it as "+N from the cache". The cost still prices cache reads, at their lower rate.

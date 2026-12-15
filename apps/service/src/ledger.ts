@@ -10,8 +10,8 @@ import {
   type Budget,
   type BudgetView,
   classifyFailure,
-  type LedgerDay,
   type LedgerReport,
+  type LedgerSession,
   OWNER_USER_ID,
   type WorkspaceState,
 } from "@vidar/protocol";
@@ -32,15 +32,9 @@ export const defaultLogRoots = (home: string): LogRoot[] => [
 /** How often the other engines' logs are read again. */
 const IMPORT_EVERY_MS = 60_000;
 
-/** Every local day from `from` to `to`, inclusive. Steps by calendar day, so daylight saving cannot skip one. */
-function daysBetween(from: string, to: string): string[] {
-  const days: string[] = [];
-  const [year = 0, month = 1, day = 1] = from.split("-").map(Number);
-  for (let at = new Date(year, month - 1, day); localDay(at) <= to; at.setDate(at.getDate() + 1)) {
-    days.push(localDay(at));
-  }
-  return days;
-}
+/** A distillation's session (`distill:chat:<id>`, `distill:run:<id>`) counts for the chat or run it distilled. */
+const sessionOf = (sessionId: string): string =>
+  /^distill:(?:chat|run):(.+)$/.exec(sessionId)?.[1] ?? sessionId;
 
 /** What a budget covers, in words: "all spend", a provider's name, or an account's label in quotes. */
 export function scopeLabel(budget: Budget, llm: Llm): string {
@@ -109,17 +103,25 @@ export class Ledger {
     this.onChange();
   }
 
-  /** The ledger between two days; with `userId`, that user's calls only. */
-  report(from: string, to: string, userId?: string): LedgerReport {
-    const known = new Map(this.db.ledgerDays(from, to, userId).map((d) => [d.day, d]));
-    const days = daysBetween(from, to).map(
-      (day): LedgerDay => known.get(day) ?? { day, billedUsd: 0, estimatedUsd: 0, tokens: 0 },
-    );
+  /**
+   * The ledger hour by hour from the start of `from`'s hour; with `userId`, that user's calls only. The chats
+   * and runs the rows name come with their titles while they exist.
+   */
+  report(from: string, userId?: string): LedgerReport {
+    const start = new Date(from);
+    start.setUTCMinutes(0, 0, 0);
+    const rows = this.db.ledgerRows(start.toISOString(), userId);
+    const sessions: LedgerSession[] = [];
+    for (const id of new Set(rows.flatMap((r) => (r.sessionId === undefined ? [] : [r.sessionId])))) {
+      const chat = this.db.getChat(id);
+      const run = chat ? undefined : this.db.getRun(id);
+      if (chat) sessions.push({ id, kind: "chat", title: chat.title });
+      else if (run) sessions.push({ id, kind: "run", title: run.title });
+    }
     return {
-      from,
-      to,
-      days,
-      rows: this.db.ledgerRows(from, to, userId),
+      from: start.toISOString(),
+      rows,
+      sessions,
       ...(this.importedAt ? { importedAt: this.importedAt } : {}),
     };
   }
@@ -145,8 +147,7 @@ export class Ledger {
    * too); the owner for anything else.
    */
   #userOf(sessionId: string): string {
-    const distilled = /^distill:(?:chat|run):(.+)$/.exec(sessionId)?.[1];
-    const id = distilled ?? sessionId;
+    const id = sessionOf(sessionId);
     return (this.db.getRun(id) ?? this.db.getChat(id))?.ownerUserId ?? OWNER_USER_ID;
   }
 
@@ -163,7 +164,7 @@ export class Ledger {
       const view = views.find((v) => v.budget.id === decision.budget.id);
       return refusedCall(
         request.model,
-        `The daily budget for ${scopeLabel(decision.budget, this.llm)} is used up ($${view?.spentUsd.toFixed(2)} of $${decision.budget.dailyUsd.toFixed(2)}). Calls wait until midnight; raise or remove the budget on the Spend page to go on now.`,
+        `The daily budget for ${scopeLabel(decision.budget, this.llm)} is used up ($${view?.spentUsd.toFixed(2)} of $${decision.budget.dailyUsd.toFixed(2)}). Calls wait until midnight; raise or remove the budget under Usage › Details to go on now.`,
       );
     }
     if (decision.kind === "fallback" && !fellBackFrom) {
@@ -208,6 +209,8 @@ export class Ledger {
         : request.sessionId.startsWith("consult:")
           ? "consult"
           : "chat";
+    const sessionId = sessionOf(request.sessionId);
+    const botId = this.db.listBots().find((b) => b.chatId === sessionId)?.bot.id;
     const record: UserUsageRecord = {
       id: `${source}:${request.sessionId}:${crypto.randomUUID()}`,
       at: new Date().toISOString(),
@@ -218,6 +221,8 @@ export class Ledger {
       // A chat works in a folder too; one from before chat folders has none (its home folder).
       cwd: memory ? undefined : (run?.cwd ?? this.db.getChat(request.sessionId)?.cwd),
       userId,
+      sessionId,
+      ...(botId === undefined ? {} : { botId }),
       inputTokens: usage.input,
       outputTokens: usage.output,
       cacheReadTokens: usage.cacheRead,

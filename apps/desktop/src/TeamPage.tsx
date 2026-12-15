@@ -268,7 +268,7 @@ function SharingSection({ workspace }: { workspace: WorkspaceState }) {
       </div>
       <p className="field-hint">
         {t(
-          "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the Accounts page. Members' spend shows by person on the Spend page, where each person can have a daily budget.",
+          "Claude Code and omp use this computer's own logins. Members may start them only when you share them here. Vidar's own engine uses accounts: share each one on the Accounts page. Each person can have a daily budget under Usage › Details.",
         )}
       </p>
       {(["claude", "omp"] as const).map((engine) => (

@@ -1,0 +1,61 @@
+/** Turkish for the Usage page (`UsagePage.tsx`): each plan's week, where it went, the details. */
+export const USAGE: Readonly<Record<string, string>> = {
+  Direct: "Doğrudan",
+  "Removed bot": "Kaldırılmış bot",
+  "your chats and other tools": "sohbetlerin ve diğer araçlar",
+  tomorrow: "yarın",
+  "At this pace {day} {percent}": "Bu hızla {day} {percent}",
+  "Easy · {day} {percent}": "Rahat · {day} {percent}",
+  "{percent} went in the last 24 hours": "Son 24 saatte {percent} gitti",
+  "About {percent} a day": "Günde {percent} gidiyor",
+  "at most {percent} a day": "günde en çok {percent}",
+  "plenty to spare": "bol pay var",
+  "room for {percent} a day": "günde {percent} pay var",
+  "{points} points to spare": "{points} puan pay",
+  "{points} points ahead of even pace": "eşit hızın {points} puan önünde",
+  "At this pace {percent}": "Bu hızla {percent}",
+  "Now: past this line the use is ahead of an even pace":
+    "Şu an. Dolgu bu çizgiyi geçerse eşit hızın önündesin.",
+  "{used} · at this pace {percent}": "{used} · bu hızla {percent}",
+  "even pace": "eşit hız",
+  "Plan share": "Plan payı",
+  Tokens: "Token",
+  "Subscriptions charge nothing per token": "Abonelikte token başına ödeme yok",
+  "At API prices ≈": "API'de ≈",
+  "No model calls this week.": "Bu hafta model çağrısı yok.",
+  "off · did not work this week": "kapalı · bu hafta çalışmadı",
+  "paused · did not work this week": "duraklatıldı · bu hafta çalışmadı",
+  "did not work this week": "bu hafta çalışmadı",
+  Total: "Toplam",
+  "Subscriptions charge nothing per token. “At API prices ≈” is what the same work would cost at API list prices, an estimate of what the plan's fee bought; calls with an API key are money spent.":
+    "Aboneliklerde token başına ödeme yok. “API'de ≈” aynı işin API fiyatıyla tahmini karşılığı; plan ücretinin ne kadar işe yaradığını gösterir. API anahtarıyla yapılan çağrılar gerçek harcamadır.",
+  "Weekly · all models": "Haftalık · tüm modeller",
+  "Weekly · {model}": "Haftalık · {model}",
+  "Input / output": "Giriş / çıkış",
+  "Read from the cache": "Önbellekten okunan",
+  "From the {plan} account · {time}": "{plan} hesabından · {time}",
+  "Tell me": "Haber ver",
+  "Desktop notifications on this device, while Vidar is in the background.":
+    "Bu cihazın masaüstü bildirimleri, Vidar arka plandayken.",
+  "Notifications are off on this device; Settings › Notifications turns them on.":
+    "Bu cihazda bildirimler kapalı; Ayarlar › Bildirimler'den açılır.",
+  "windows, models, where the numbers come from, budgets": "pencereler, modeller, kaynak, bütçeler",
+  "Where the numbers come from": "Rakamlar nereden geliyor",
+  "The percentages are read from Claude's and ChatGPT's own meters; Vidar does not work them out. Tokens and dollars come from Vidar's own ledger, which also reads Claude Code's and omp's logs.":
+    "Yüzdeler Claude'un ve ChatGPT'nin kendi sayacından okunur; Vidar bunları hesaplamaz. Tokenlar ve $ Vidar'ın kendi kayıtlarından gelir; Claude Code ve omp kayıtları da okunur.",
+  "The forecast carries the last 24 hours' pace on to the reset; in a week's first day, the pace since it began. The ledger tells how much of the week's use was in the last 24 hours.":
+    "Tahmin son 24 saatin hızıyla sıfırlanmaya kadar sürdürülür; haftanın ilk gününde haftanın başından beri olan hızla. Haftanın ne kadarının son 24 saatte gittiğini Vidar'ın kayıtları söyler.",
+  "Removed conversation": "Silinmiş sohbet",
+  "tokens this week": "token bu hafta",
+  "By day": "Günlere göre",
+  "Costliest conversations": "En çok harcayan sohbetler",
+  "Open the conversations": "Sohbetleri aç",
+  "fill: used · white line: now · hatched: at this pace":
+    "dolgu: harcanan · beyaz çizgi: şu an · taralı: bu hızla",
+  "Through the week": "Hafta boyunca",
+  "filled: used · dashed: even pace · coloured dashes: at this pace":
+    "dolgu: harcanan · kesik: eşit hız · renkli: bu hızla",
+  "No subscription with a weekly limit is signed in.": "Haftalık sınırı olan bir aboneliğe giriş yapılmamış.",
+  "Where this week went": "Bu hafta neye gitti",
+  "all plans together": "planların toplamı",
+};

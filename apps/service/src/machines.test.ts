@@ -354,8 +354,9 @@ test("a chat here consults a worker's project: the approved question alone cross
   expect(answered?.sessionId).toBe(chatId);
   expect(JSON.stringify(answered?.context.messages)).toContain("Answer from Lab PC");
   // The worker's ledger files the answer under consultations, on the worker's own accounts.
-  const day = new Date().toLocaleDateString("sv");
-  expect(workerDb.ledgerRows(day, day)).toEqual([expect.objectContaining({ source: "consult", calls: 1 })]);
+  expect(workerDb.ledgerRows("2000-01-01T00:00:00.000Z")).toEqual([
+    expect.objectContaining({ source: "consult", calls: 1 }),
+  ]);
 });
 
 test("a worker consults the main computer only in the projects its owner opened, until they are closed", async () => {
@@ -396,8 +397,7 @@ test("a worker consults the main computer only in the projects its owner opened,
   await second.request({ type: "chat_answer", chatId, approvalId: "w1", allow: true });
   await second.next("state", (s) => s.state.chats[0]?.status === "idle" && consultCalls().length === 1);
   expect(JSON.stringify(model.calls.at(-1)?.context.messages)).toContain("Answer from Main computer");
-  const day = new Date().toLocaleDateString("sv");
-  expect(mainDb.ledgerRows(day, day).filter((row) => row.source === "consult")).toEqual([
+  expect(mainDb.ledgerRows("2000-01-01T00:00:00.000Z").filter((row) => row.source === "consult")).toEqual([
     expect.objectContaining({ calls: 1, userId: "owner" }),
   ]);
 

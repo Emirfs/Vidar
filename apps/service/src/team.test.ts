@@ -389,11 +389,12 @@ test("each user's spend is their own; the owner sees everyone's by user", async 
     .createdId as string;
   await local.next("chat_message", (m) => m.chatId === ownChat && m.message.role === "assistant");
 
-  const day = new Date().toLocaleDateString("sv");
-  await ana.client.request({ type: "ledger_query", from: day, to: day });
+  const from = new Date(Date.now() - 3_600_000).toISOString();
+  await ana.client.request({ type: "ledger_query", from });
   const mine = (await ana.client.next("ledger_report")).report;
   expect(mine.rows.map((r) => r.userId)).toEqual([ana.userId]);
-  await local.request({ type: "ledger_query", from: day, to: day });
+  expect(mine.sessions.map((s) => s.id)).toEqual([chatId]);
+  await local.request({ type: "ledger_query", from });
   const all = (await local.next("ledger_report")).report;
   expect(all.rows.map((r) => r.userId).sort()).toEqual([OWNER_USER_ID, ana.userId].sort());
 

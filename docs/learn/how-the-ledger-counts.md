@@ -8,7 +8,8 @@ sum over rows.
 ## Where the rows come from
 - **Vidar's own agent and chats.** Every model call goes through one wrapper (`ledger.meter()` in
   `apps/service/src/ledger.ts`). When the call finishes it writes a row with the model, the account the
-  rotation picked, the folder of the run, the tokens and the cost.
+  rotation picked, the folder of the run, the chat or run that made it, the bot whose chat that is, the
+  tokens and the cost. A memory distillation of a chat (`distill:chat:<id>`) counts for that chat.
 - **Claude Code and omp.** These tools write a log line for every answer into files in your home folder.
   Vidar reads those files every minute, only the part added since the last read (it remembers a byte
   offset per file), and turns each answer into a row. The row's id comes from the log (the message id), so
@@ -23,9 +24,15 @@ sum over rows.
 
 The two are always shown side by side, never added together.
 
+## Reading it back
+`ledger_query` asks for the rows since a moment, grouped hour by hour (UTC) by engine, provider, model,
+account, folder, person, bot and conversation, with the titles of the chats and runs they name. Schema 61
+(`USAGE_SESSION_MIGRATION` in `db.ts`) gave the rows from before it their conversation from their id
+(`chat:<chat>:<uuid>`) and their bot from the bots' chats.
+
 ## Budgets
-A budget is a daily dollar limit on billed spend: for everything, one provider or one account. From 80% it
-warns (status bar, Usage page). At 100% it does what you chose:
+A budget is a daily dollar limit on billed spend: for everything, one provider, one account or one person.
+From 80% it warns (status bar, Home). At 100% it does what you chose:
 
 - **Only warn**.
 - **Stop calls until midnight**: Vidar refuses the next call with a message; a run stays ready to retry.
@@ -42,9 +49,9 @@ and chats from before schema 47 had no cache reads stored, so every cache read c
 run of 1 December showed 35.8M tokens for 1.1M new ones. The ledger kept each call's cache reads all along,
 so migration 60 (`CACHE_READ_REPAIR_MIGRATION` in `db.ts`) gives each run (`vidar:<run>:…`, `cockpit:<run>:…`)
 and chat (`chat:<chat>:…`) the ledger's sum of its cache reads where it stored less, never more than its
-input. The ledger itself, and so the Usage page's days and breakdown, was right and is not changed.
+input. The ledger itself was right and is not changed.
 
 ## Try it
-Open **Usage** (sidebar, or the status bar). Pick 7, 30 or 90 days, group by model, engine, account or
-folder, and add a budget at the bottom. How the plan cards on top are forecast:
-[how does Usage forecast a plan limit](how-does-usage-forecast-a-plan-limit.md).
+Open **Usage** (sidebar, or the status bar): "Bu hafta neye gitti" adds the week up per bot, and a click on
+one shows its days and its costliest conversations. Budgets are under **Details**. How the plans on top are
+forecast: [how does Usage forecast a plan limit](how-does-usage-forecast-a-plan-limit.md).

@@ -295,8 +295,6 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Critical, nobody took it up:": "Kritik, kimse üstlenmedi:",
   "since {time}": "{time} beri",
   "I'm on it": "Ben ilgileniyorum",
-  "{count} card": "{count} görev",
-  "{count} cards": "{count} görev",
 
   // Bots.
   "Team lead": "Ekip lideri",
@@ -327,11 +325,6 @@ export const FIELD: Readonly<Record<string, string>> = {
   Job: "İş",
   "What it owns, what it does on its own, when it must ask.":
     "Neye sahip, kendi başına ne yapar, ne zaman sormalı.",
-  "Works on its own": "Kendi başına çalışır",
-  "Last woke {ago} for {reason}": "Son uyanış {ago}, nedeni: {reason}",
-  "While it is off, cards handed to it wait; messages from you or other agents still reach it.":
-    "Kapalıyken ona verilen görevler bekler; sizden ya da diğer ajanlardan gelen mesajlar yine de ulaşır.",
-  "Give it a goal it works on until done": "Bitene kadar üzerinde çalışacağı bir hedef verin",
   "Handle (@ from your phone and other agents)": "Kullanıcı adı (telefonunuzdan ve diğer ajanlardan @ ile)",
   "Job: what it owns, what it does on its own, when it must ask":
     "İş: neye sahip, kendi başına ne yapar, ne zaman sormalı",
@@ -352,9 +345,6 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Recipes ({count})": "Tarifler ({count})",
   Recipes: "Tarifler",
   "reports to {name}": "{name} botuna bağlı",
-  "Loading bots…": "Botlar yükleniyor…",
-  "Connect to the Vidar service to see your bots.": "Botlarınızı görmek için Vidar servisine bağlanın.",
-  "{n} work on their own": "{n} tanesi kendi başına çalışıyor",
   "Work order": "İş emri",
   "Customer notice": "Müşteri bildirimi",
   "Nothing open: no incidents, work orders or customer notices.":
@@ -363,17 +353,12 @@ export const FIELD: Readonly<Record<string, string>> = {
   "Show the records": "Kayıtları göster",
   Advanced: "Gelişmiş",
   "Default: {value}": "Varsayılan: {value}",
-  "{n} busy now": "{n} tanesi şu an meşgul",
-  "{n} off": "{n} kapalı",
   "Or make one of your own": "Ya da kendiniz bir tane yapın",
   "A bot of your own": "Kendi botunuz",
-  "{count} bot": "{count} bot",
-  "{count} bots": "{count} bot",
   // Field records › Settings.
   "The field operations team": "Saha operasyon ekibi",
   "not set up": "kurulmadı",
   "{on} of {total} bots on": "{total} bottan {on} tanesi açık",
-  "Open Bots": "Botları aç",
   "New incidents go to the technician bot": "Yeni arızalar teknisyen botuna gider",
   "Infrastructure checks": "Altyapı kontrolleri",
   "The engineer's repository watcher": "Mühendisin depo izleyicisi",
@@ -395,39 +380,10 @@ export const FIELD: Readonly<Record<string, string>> = {
   "A release from the releases folder, device by device: the canary first, then the rest a few at a time. One device's Firmware tab updates that device alone.":
     "Sürümler klasöründen bir sürüm, kutu kutu: önce öncü kutu, sonra kalanlar birkaçar birkaçar. Bir kutunun Yazılım sekmesi yalnızca o kutuyu günceller.",
 
-  // BotsAtWork, botWork (ADR 0037)
-  "Bots view": "Bot görünümü",
-  "At work": "Çalışırken",
-  "Bots at work": "Çalışan botlar",
-  "Working or waiting": "Çalışan veya bekleyen",
-  "{n} waiting for a turn or a retry": "{n} sıra veya yeniden deneme bekliyor",
-  "{n} need you": "{n} sizi bekliyor",
-  "No bot needs you right now.": "Şu an sizi bekleyen bot yok.",
-  "No bot is working or waiting right now.": "Şu an çalışan veya bekleyen bot yok.",
+  // botWork (ADR 0037): what a bot does now and how far it is.
   "Plan done": "Planın biten kısmı",
   "Now:": "Şimdi:",
-  "Open {name}'s page": "{name} sayfasını aç",
-  "Woke for {reason}": "Uyandıran: {reason}",
-  "Goal:": "Hedef:",
-  "Asks to run {tool}": "{tool} çalıştırmak için onay istiyor",
-  "Go on now instead of waiting for the retry": "Yeniden denemeyi beklemeden şimdi devam etsin",
   "Retry now": "Şimdi yeniden dene",
-  "End the turn it is working on; what it wrote so far stays":
-    "Üzerinde çalıştığı turu bitir; şimdiye kadar yazdıkları kalır",
-  "Stop turn": "Turu durdur",
-  "It stops working on its own; messages still reach it":
-    "Kendi başına çalışmayı bırakır; mesajlar yine ona ulaşır",
-  "It works on its own: cards, checks, its goal": "Kendi başına çalışır: görevler, kontroller, hedefi",
-  Conversation: "Sohbet",
-  "Tell it something for after this turn…": "Bu turdan sonrası için bir şey söyleyin…",
-  "Tell it what to do…": "Ne yapacağını söyleyin…",
-  "Message to {name}": "{name} için mesaj",
-  "{count} more wake waits": "{count} uyandırma daha bekliyor",
-  "{count} more wakes wait": "{count} uyandırma daha bekliyor",
-  "{count} wake waits": "{count} uyandırma bekliyor",
-  "{count} wakes wait": "{count} uyandırma bekliyor",
-  "It asks you something": "Size bir şey soruyor",
-  "It asks you {count} things": "Size {count} şey soruyor",
   "{h} h": "{h} sa",
   "Step {n} of {total}: {step}": "Adım {n}/{total}: {step}",
   "{done} of {total} steps done": "{total} adımın {done} tanesi bitti",
