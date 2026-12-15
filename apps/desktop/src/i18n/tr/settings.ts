@@ -180,7 +180,34 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Model to switch to": "Geçilecek model",
   "Pick a model": "Bir model seçin",
   "Add budget": "Bütçe ekle",
-  "{billed} billed and ≈{estimated} estimated today.": "Bugün {billed} faturalandı, ≈{estimated} tahmini.",
+  "An even pace would be at {percent} now": "Eşit bir hızla şu an {percent} olurdu",
+  "started over": "yeniden başladı",
+  estimate: "tahmin",
+  "as of {time}": "{time} itibarıyla",
+  "Plan limits show after a subscription's next call.":
+    "Plan sınırları aboneliğin bir sonraki yanıtından sonra görünür.",
+  "Plan limits": "Plan sınırları",
+  "{tokens} tokens": "{tokens} token",
+  "Billed · estimated at API prices": "Faturalanan · API fiyatlarıyla tahmini",
+  "{tokens} tokens · busiest {day}": "{tokens} token · en yoğun gün {day}",
+  "Tokens per day over the last {range} days": "Son {range} günde günlük token",
+  "{day}: {tokens} tokens, {billed} billed, ≈{estimated} estimated":
+    "{day}: {tokens} token, {billed} faturalandı, ≈{estimated} tahmini",
+  "Tokens and cost": "Token ve maliyet",
+  "This week": "Bu hafta",
+  "This month": "Bu ay",
+  "Month end ≈{billed} · ≈{estimated} (estimate)": "Ay sonu ≈{billed} · ≈{estimated} (tahmin)",
+  "Per day, last {count} days": "Günlük ortalama, son {count} gün",
+  "Cost per day": "Günlük maliyet",
+  "Billed: money spent": "Faturalanan: harcanan para",
+  "Estimated: subscriptions and other engines at API prices":
+    "Tahmini: abonelikler ve diğer motorlar, API fiyatlarıyla",
+  "Daily average: {billed} · ≈{estimated}": "Günlük ortalama: {billed} · ≈{estimated}",
+  "Claude Code and omp are read from their own logs, last at {time}.":
+    "Claude Code ve omp kendi kayıtlarından okunur, son okuma {time}.",
+  "Claude Code and omp are read from their own logs.": "Claude Code ve omp kendi kayıtlarından okunur.",
+  "Billed dollars of the day; a warning from 80%. Stopping and switching apply to Vidar's agent and chats.":
+    "Günün faturalanan doları sayılır; %80'den itibaren uyarır. Durdurma ve geçiş Vidar'ın ajanı ve sohbetleri için geçerlidir.",
   "Days shown": "Gösterilen günler",
   "{count} days": "{count} gün",
   "Last {range} days": "Son {range} gün",
@@ -188,9 +215,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Spend per day over the last {range} days": "Son {range} günde günlük harcama",
   "{day}: {billed} billed, ≈{estimated} estimated, {tokens} tokens":
     "{day}: {billed} faturalandı, ≈{estimated} tahmini, {tokens} token",
-  "Billed: API-key calls, money spent.": "Faturalanan: API anahtarı çağrıları, harcanan para.",
-  "Estimated: what subscription calls and other engines' logs would cost at API prices.":
-    "Tahmini: abonelik çağrılarının ve diğer motorların kayıtlarının API fiyatlarıyla maliyeti.",
   Breakdown: "Döküm",
   "Group by": "Grupla",
   "No model calls in these days.": "Bu günlerde model çağrısı yok.",
@@ -201,12 +225,7 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   Cache: "Önbellek",
   "Calls to models without a known price": "Fiyatı bilinmeyen modellere yapılan çağrılar",
   "+{count} unpriced": "+{count} fiyatsız",
-  "Claude Code and omp are read from their own session logs{time}; runs Vidar starts with them are counted there.":
-    "Claude Code ve omp kendi oturum kayıtlarından okunur{time}; Vidar'ın onlarla başlattığı çalıştırmalar orada sayılır.",
-  ", last at {time}": ", son okuma {time}",
   "Daily budgets": "Günlük bütçeler",
-  "Budgets count billed dollars of the local day. They warn from 80%; stopping and switching apply to Vidar's own agent and chats. Claude Code and omp are only counted.":
-    "Bütçeler yerel günün faturalanan dolarlarını sayar. %80'den itibaren uyarırlar; durdurma ve geçiş yalnızca Vidar'ın kendi ajanı ve sohbetleri için geçerlidir. Claude Code ve omp yalnızca sayılır.",
   "Approvals and questions, with choices to answer (from every conversation)":
     "Onaylar ve sorular, yanıtlanacak seçeneklerle (her sohbetten)",
   "Agent answers when a turn ends or fails (for conversations set to forward)":

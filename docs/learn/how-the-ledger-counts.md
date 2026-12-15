@@ -25,7 +25,7 @@ The two are always shown side by side, never added together.
 
 ## Budgets
 A budget is a daily dollar limit on billed spend: for everything, one provider or one account. From 80% it
-warns (status bar, Spend page). At 100% it does what you chose:
+warns (status bar, Usage page). At 100% it does what you chose:
 
 - **Only warn**.
 - **Stop calls until midnight**: Vidar refuses the next call with a message; a run stays ready to retry.
@@ -36,5 +36,6 @@ Budgets check before each call, so a call that is already running finishes. They
 or omp, only count them.
 
 ## Try it
-Open **Spend** (sidebar, status bar, or Ctrl+K "Spend"). Pick 7, 30 or 90 days, group by engine, model,
-account or folder, and add a budget at the bottom.
+Open **Usage** (sidebar, or the status bar). Pick 7, 30 or 90 days, group by model, engine, account or
+folder, and add a budget at the bottom. How the plan cards on top are forecast:
+[how does Usage forecast a plan limit](how-does-usage-forecast-a-plan-limit.md).

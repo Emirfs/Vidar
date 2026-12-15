@@ -275,6 +275,10 @@ _Avoid_: quota, limit, cap
 Billed: money actually charged (API-key calls). Estimated: what a call would cost at API prices: subscription calls and every cost read from another engine's logs. Always shown apart, never added up.
 _Avoid_: cost (alone, when it is unclear which)
 
+**Plan window / usage forecast**:
+A subscription's allowance over a stretch of time, as the provider reports it: the 5-hour and the weekly window, each with the share used and its reset. The forecast carries the share used at the last reading on in a straight line to the reset (the mean rate since the window opened) and calls the window fine, tight (80% or more) or running out; it is always an estimate. The Usage page shows every window, the status bar only the most urgent one.
+_Avoid_: quota (in product text), budget (that is dollars per day), credits
+
 **Fallback chain**:
 The ordered list of models a run switches to when a budget or a provider limit stops its current model. Each provider can name one *fallback model* (another provider's model, Settings › Accounts) for when all its accounts are limited or signed out; the chain follows those until it reaches a provider it already tried.
 _Avoid_: backup model, failover

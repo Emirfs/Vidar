@@ -86,7 +86,7 @@ import { PlaceTabs } from "./PlaceTabs.tsx";
 import { PreviewButton } from "./PreviewPane.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
 import { familyOf, PLACES } from "./places.ts";
-import { quotaDetail, quotaSummary } from "./quota.ts";
+import { mostUrgent, urgentLine } from "./quota.ts";
 import { RemotePage } from "./RemotePage.tsx";
 import { RunsPage } from "./RunsPage.tsx";
 import { RunView } from "./RunView.tsx";
@@ -1243,15 +1243,7 @@ const CONNECTION_LABEL: Record<Connection["state"], string> = {
  * only while some work or wait, today's spend, plan quotas and the status widget on the left; the app's
  * version (and a downloaded update) and the command palette's key on the right.
  */
-export function StatusBar({
-  onOpenRuns,
-  onOpenSpend,
-  onOpenAccounts,
-}: {
-  onOpenRuns: () => void;
-  onOpenSpend: () => void;
-  onOpenAccounts: () => void;
-}) {
+export function StatusBar({ onOpenRuns, onOpenSpend }: { onOpenRuns: () => void; onOpenSpend: () => void }) {
   const { connection, workspace } = useStore();
   const appVersion = useAppVersion();
   const update = useUpdate();
@@ -1269,12 +1261,7 @@ export function StatusBar({
   const spend = workspace?.spendToday;
   const widget = workspace?.statusWidget;
   const now = Date.now();
-  const plans = (workspace?.accounts ?? []).flatMap((account) => {
-    const summary = quotaSummary(account.quota, now);
-    return summary && account.quota
-      ? [{ id: account.id, text: `${account.label} ${summary}`, detail: quotaDetail(account.quota, now) }]
-      : [];
-  });
+  const plan = mostUrgent(workspace?.accounts ?? [], now);
   // Before the first run "…"; a failed run keeps the last good line beside its error.
   const widgetText =
     widget && (widget.text === undefined ? (widget.error ? undefined : "…") : widget.text || t("No output"));
@@ -1321,17 +1308,17 @@ export function StatusBar({
         })}
         {budgetState && ` · ${budgetState === "reached" ? t("budget reached") : t("budget over 80%")}`}
       </button>
-      {plans.map((plan) => (
+      {plan && (
         <button
-          key={plan.id}
           type="button"
           className="status-item status-button"
-          title={`${plan.detail}\n${t("From the provider's last answer; ~ means stale.")}`}
-          onClick={onOpenAccounts}
+          data-risk={plan.forecast.risk}
+          title={t("The plan limit closest to running out; open Usage for all of them")}
+          onClick={onOpenSpend}
         >
-          {plan.text}
+          {urgentLine(plan.account, plan.forecast, now)}
         </button>
-      ))}
+      )}
       {widget && (
         <span
           className="status-item status-widget"
