@@ -38,6 +38,7 @@ import { locale, msg, t } from "./i18n.tsx";
 import { ArrowUpIcon, BackIcon, ChevronIcon, PinIcon, PlusIcon, PreviewIcon } from "./icons.tsx";
 import { useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
+import { PageBack } from "./PageBack.tsx";
 import { servedRemotely } from "./pwa.ts";
 import { RolloutsPanel } from "./Rollouts.tsx";
 import { useStore } from "./store.tsx";
@@ -806,6 +807,7 @@ export function DevicesPage() {
     <div className="pane-scroll pane-page">
       <div className="canvas-inner bx-page">
         <header className="hc-board-head bx-head">
+          <PageBack />
           <h1>{t("Boxes")}</h1>
           <span className="hc-sum">
             {devices.length > 0 &&

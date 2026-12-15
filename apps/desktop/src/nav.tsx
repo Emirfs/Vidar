@@ -49,6 +49,9 @@ export const PaneFocusContext = createContext(false);
 /** Registers a page's own step back with its pane; the returned function takes it away again. */
 export const PaneBackContext = createContext<((back: () => void) => () => void) | undefined>(undefined);
 
+/** The pane's way back while its header is hidden (`data-bare`): the page's own head shows it (`PageBack`). */
+export const PaneHeadBackContext = createContext<(() => void) | undefined>(undefined);
+
 /**
  * A step inside the page that the pane's Back (its ← button, Ctrl+[, the mouse's back button) undoes before
  * it leaves the page: an open Jira issue closes back to the board. `undefined` while there is none.

@@ -27,6 +27,7 @@ import {
   TruckIcon,
 } from "./icons.tsx";
 import { PaneFocusContext, useNav } from "./nav.tsx";
+import { PageBack } from "./PageBack.tsx";
 import {
   botOf,
   ciSpan,
@@ -824,6 +825,7 @@ export function PrBoard({ onSettings }: { onSettings: () => void }) {
   return (
     <div className="ghb">
       <div className="ghb-head">
+        <PageBack />
         <span className="ghb-icon">
           <PullRequestIcon />
         </span>

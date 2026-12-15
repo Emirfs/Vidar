@@ -188,16 +188,12 @@
 }
 
 /* ---------- The app: a search on top, the columns below ---------- */
-:root .shell .pane[data-bare][data-alone] {
+:root .shell .pane[data-bare="notes"] {
   border: 0;
   background: none;
   box-shadow: none;
   backdrop-filter: none;
   overflow: visible;
-}
-
-.pane[data-bare] > .pane-head {
-  display: none;
 }
 
 .notes-app {

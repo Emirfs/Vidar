@@ -31,6 +31,7 @@ import { type CrewState, filterPair, hoverPair, selectBot, useCrew } from "./cre
 import { botHue, Face } from "./Face.tsx";
 import { msg, plural, t } from "./i18n.tsx";
 import { ChatIcon, ChipIcon, PauseIcon, PlusIcon } from "./icons.tsx";
+import { PageBack } from "./PageBack.tsx";
 import { publishPanelTabs, showPanelTab } from "./RightPanel.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { useAction, useNarrow, useNow } from "./ui.tsx";
@@ -117,6 +118,7 @@ export function CrewPage({ botId, thread }: { botId?: string | undefined; thread
     <div className="crew" data-segment={narrow ? segment : undefined}>
       {narrow && (
         <div className="crew-segments" role="tablist">
+          <PageBack />
           {(
             [
               ["map", t("Map")],
@@ -140,6 +142,7 @@ export function CrewPage({ botId, thread }: { botId?: string | undefined; thread
       {(!narrow || segment === "map") && (
         <section className="crew-pane crew-map-pane" aria-label={t("Crew")}>
           <header className="crew-head">
+            {!narrow && <PageBack />}
             <h1>{t("Crew")}</h1>
             <Stats model={model} now={now} />
             <button
