@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.6.0](https://github.com/Emirfs/Vidar/compare/v0.5.0...v0.6.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **notebook:** search whole note texts and keep drafts across closing ([#88](https://github.com/Emirfs/Vidar/issues/88))
+
+### Features
+
+* **notebook:** search whole note texts and keep drafts across closing ([#88](https://github.com/Emirfs/Vidar/issues/88)) ([b786d76](https://github.com/Emirfs/Vidar/commit/b786d767d487e045a4536fa6f9a1890c9c17a0be))
+
+
+### Fixes
+
+* **service:** a self-update says git's own error instead of calling it unmerged commits ([#84](https://github.com/Emirfs/Vidar/issues/84)) ([4cb57ce](https://github.com/Emirfs/Vidar/commit/4cb57ce97e55b0f2ce7d44e37ab6a61c84d0031b))
+* **service:** timestamp the service log and write one line per failed turn ([#87](https://github.com/Emirfs/Vidar/issues/87)) ([42f6ced](https://github.com/Emirfs/Vidar/commit/42f6cedb820c03c63ab1f8dd58d0ad67808a1972))
+
+
+### Faster
+
+* **desktop:** a streaming answer redraws only itself ([#89](https://github.com/Emirfs/Vidar/issues/89)) ([5e68a83](https://github.com/Emirfs/Vidar/commit/5e68a83dabc8a13b1230d51f9b6f4b6f36ab2787))
+
 ## [0.5.0](https://github.com/Emirfs/Vidar/compare/v0.4.0...v0.5.0) (2026-12-15)
 
 
