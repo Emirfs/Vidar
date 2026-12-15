@@ -284,9 +284,14 @@ function linePath(from: Placed, to: Placed): { d: string; mid: [number, number] 
   const y1 = down ? from.y + NODE_H : from.y - 4;
   const y2 = down ? to.y - 6 : to.y + NODE_H + 2;
   const bend = (y2 - y1) * 0.55;
+  // The badge sits past the middle, towards the receiver, clear of the sender's name.
+  const s = 0.6;
+  const u = 1 - s;
+  const along = (a: number, b: number, c: number, d: number) =>
+    u * u * u * a + 3 * u * u * s * b + 3 * u * s * s * c + s * s * s * d;
   return {
     d: `M${from.x},${y1} C${from.x},${y1 + bend} ${to.x},${y2 - bend} ${to.x},${y2}`,
-    mid: [(from.x + to.x) / 2, (y1 + y2) / 2],
+    mid: [along(from.x, from.x, to.x, to.x), along(y1, y1 + bend, y2 - bend, y2)],
   };
 }
 
