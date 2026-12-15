@@ -1,4 +1,11 @@
-import type { ApprovalDecision, ApprovalMode, EngineId, QueueMode, RunEvent } from "@vidar/protocol";
+import type {
+  ApprovalDecision,
+  ApprovalMode,
+  Attachment,
+  EngineId,
+  QueueMode,
+  RunEvent,
+} from "@vidar/protocol";
 
 export interface RunStart {
   runId: string;
@@ -76,9 +83,10 @@ export interface RunHandle {
   /**
    * The next message. At rest it starts a turn; engines that queue (Vidar's own) take one while working
    * with `queue`. `controls` are the turn's controls for engines that take them (Vidar's own: the
-   * harness's `TurnControls`); other engines ignore them.
+   * harness's `TurnControls`); other engines ignore them. `attachments` (images, text files) go to the
+   * model after the text; only Vidar's own engine takes them, the service refuses them for the others.
    */
-  send(text: string, controls?: unknown, queue?: Queueing): void;
+  send(text: string, controls?: unknown, queue?: Queueing, attachments?: readonly Attachment[]): void;
   /**
    * Drops a queued message that has not reached the model; false when it already did or is unknown. Only
    * engines that queue implement it.

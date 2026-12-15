@@ -274,7 +274,18 @@ export function fakeLlm(model: FakeModel): Llm {
       const fallback = model.fallbacks?.shift();
       if (fallback !== undefined) request.onFallback?.(request.model, "fake/fallback-1", fallback);
       const last = request.context.messages.at(-1);
-      const text = `echo: ${typeof last?.content === "string" ? last.content : ""} (${request.context.messages.length})`;
+      // A user message with attachments echoes its text blocks and names each image's type and size.
+      const said =
+        typeof last?.content === "string"
+          ? last.content
+          : last?.role === "user"
+            ? last.content
+                .map((block) =>
+                  block.type === "text" ? block.text : `<${block.mimeType} ${block.data.length}>`,
+                )
+                .join(" ")
+            : "";
+      const text = `echo: ${said} (${request.context.messages.length})`;
       const message: AssistantMessage = model.script.shift() ?? {
         role: "assistant",
         content: [{ type: "text", text }],

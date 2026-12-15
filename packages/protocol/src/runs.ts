@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { ARTIFACT_CHARS, ArtifactId, ArtifactType } from "./artifacts.ts";
+import { AttachmentRef } from "./attachments.ts";
 
 export const EngineId = z.enum(["vidar", "claude", "omp"]);
 export type EngineId = z.infer<typeof EngineId>;
@@ -138,8 +139,13 @@ export const RunEvent = z.discriminatedUnion("kind", [
     name: z.string(),
     state: z.enum(["working", "done", "failed", "blocked"]),
   }),
-  /** A complete message. `user` messages are the prompts the user sent. */
-  z.object({ kind: z.literal("message"), role: z.enum(["user", "assistant"]), text: z.string() }),
+  /** A complete message. `user` messages are the prompts the user sent, with what they attached. */
+  z.object({
+    kind: z.literal("message"),
+    role: z.enum(["user", "assistant"]),
+    text: z.string(),
+    attachments: z.array(AttachmentRef).optional(),
+  }),
   /** `step`: the plan item (`todo`) that was in progress when the call started, if any. */
   z.object({
     kind: z.literal("tool_call"),
@@ -358,5 +364,10 @@ export const QueueMode = z.enum(["steer", "follow_up"]);
 export type QueueMode = z.infer<typeof QueueMode>;
 
 /** A message waiting for the agent, as summaries list it; `run_unqueue`/`chat_unqueue` drop it by its `id`. */
-export const QueuedMessage = z.object({ id: z.string(), text: z.string(), mode: QueueMode });
+export const QueuedMessage = z.object({
+  id: z.string(),
+  text: z.string(),
+  mode: QueueMode,
+  attachments: z.array(AttachmentRef).optional(),
+});
 export type QueuedMessage = z.infer<typeof QueuedMessage>;

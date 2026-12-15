@@ -4,6 +4,7 @@
  * from the provider's own response headers (`AccountView.quota`); Vidar makes no extra calls for them.
  */
 import type { AccountView, ContextBreakdown, ModelView } from "@vidar/protocol";
+import type { ReactNode } from "react";
 import { shortFolder } from "./FolderInput.tsx";
 import { locale, percent, t } from "./i18n.tsx";
 import { FolderIcon } from "./icons.tsx";
@@ -117,8 +118,6 @@ interface UsageProps {
 interface UsageRow {
   key: string;
   label: string;
-  /** The label for the small chip beside the model. */
-  short: string;
   percent: number | undefined;
   value: string;
   detail: string;
@@ -139,7 +138,6 @@ function useUsage({ model, provider, accountId, contextTokens }: UsageProps) {
     {
       key: "context",
       label: t("Context"),
-      short: t("Context"),
       percent: contextPercent,
       value:
         contextTokens === undefined
@@ -167,12 +165,6 @@ function useUsage({ model, provider, accountId, contextTokens }: UsageProps) {
           : w.minutes % 60 === 0
             ? t("{hours} hours", { hours: w.minutes / 60 })
             : windowLabel(w.minutes),
-      short:
-        w.minutes === 10_080
-          ? t("wk")
-          : w.minutes % 60 === 0
-            ? t("{hours}h", { hours: w.minutes / 60 })
-            : t("{minutes}m", { minutes: w.minutes }),
       percent: w.usedPercent,
       value: `${stale ? "~" : ""}${percent(Math.round(w.usedPercent))}`,
       detail: `${w.resetAt ? t("Resets {when}", { when: resetText(w.resetAt, now) }) : t("Reset unknown")}${stale ? t(" · last reported a while ago") : ""}`,
@@ -202,51 +194,34 @@ function breakdownParts(b: ContextBreakdown | undefined): [string, number][] {
   return parts.filter(([, tokens]) => tokens > 0).sort((x, y) => y[1] - x[1]);
 }
 
-/** Usage this high (context or a plan window, in percent) shows beside the model; lower stays in the menu. */
-export const USAGE_SHOWN_AT = 70;
-
 /**
- * The usage at a glance, beside the model: a ring for the context and one for the shortest plan window
- * (the weekly one joins when it gets high). A click shows every number with its reset time. With `quiet`
- * it shows only once something reaches {@link USAGE_SHOWN_AT}; the composer's menu has the details anyway.
+ * The composer's context ring, always there: how full the conversation's context is, "context N%" on
+ * hover, coloured as it nears full. A click shows the context's numbers and the spend here (and what
+ * `children` add, a chat's keep-warm choice); the plan windows stay in the status bar.
  */
-export function UsageIndicator(props: UsageProps & { quiet?: boolean }) {
-  const { rows } = useUsage(props);
-  const [context, ...windows] = rows;
-  const shown = windows.filter((row, index) => index === 0 || (row.percent ?? 0) >= USAGE_SHOWN_AT);
-  const summary = rows.map(
-    (row) => `${row.label} ${row.percent === undefined ? "—" : percent(Math.round(row.percent))}`,
-  );
-  if (props.quiet && !rows.some((row) => (row.percent ?? 0) >= USAGE_SHOWN_AT)) return null;
+export function ContextRing({ children, ...props }: UsageProps & { children?: ReactNode }) {
+  const { contextPercent } = useUsage(props);
   return (
     <Popover
-      label={t("Usage")}
-      title={summary.join(" · ")}
-      className="usage-indicator"
+      label={t("Context")}
+      title={
+        contextPercent === undefined
+          ? t("Context: shown after the agent's next model call")
+          : t("context {percent}", { percent: percent(contextPercent) })
+      }
+      className="context-ring"
       panelClassName="usage-panel"
       width={280}
-      trigger={
-        <>
-          <Ring percent={context?.percent} />
-          <span className="num">{context?.percent === undefined ? "—" : percent(context.percent)}</span>
-          {shown.map((row) => (
-            <span key={row.key} className="usage-indicator-window" data-stale={row.stale || undefined}>
-              <Ring percent={row.percent} />
-              <span className="num">
-                {row.short} {row.value}
-              </span>
-            </span>
-          ))}
-        </>
-      }
+      trigger={<Ring percent={contextPercent} />}
     >
-      <UsageDetails {...props} />
+      <UsageDetails {...props} contextOnly />
+      {children}
     </Popover>
   );
 }
 
 /**
- * Every usage number with its reset time and the spend here. With `contextOnly` (the composer's ⋯ menu) it
+ * Every usage number with its reset time and the spend here. With `contextOnly` (the composer's context ring) it
  * is about this conversation alone: the context row with its breakdown folded, and the spend; the plan
  * windows stay in the status bar and the ring beside the model.
  */
@@ -335,5 +310,5 @@ export function FolderChip({ cwd }: { cwd: string }) {
   );
 }
 
-/** What a conversation spent so far, as `UsageIndicator` shows it. */
+/** What a conversation spent so far, as `UsageDetails` shows it. */
 export type UsageSpend = NonNullable<UsageProps["spend"]>;

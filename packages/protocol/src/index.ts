@@ -16,6 +16,7 @@ import {
   MemoryView,
 } from "./agents.ts";
 import { ARTIFACT_CHARS, ArtifactSummary } from "./artifacts.ts";
+import { Attachments, FILES_SUGGEST_QUERY_MAX } from "./attachments.ts";
 import {
   BOARD_REQUESTS,
   BoardIssue,
@@ -217,6 +218,7 @@ import { ServiceUpdate } from "./updates.ts";
 
 export * from "./agents.ts";
 export * from "./artifacts.ts";
+export * from "./attachments.ts";
 export * from "./boards.ts";
 export * from "./bots.ts";
 export * from "./canvas.ts";
@@ -259,7 +261,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 95;
+export const PROTOCOL_VERSION = 96;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -405,6 +407,8 @@ export const RunStart = request("run_start", {
 export const RunSend = request("run_send", {
   runId: z.string(),
   text: z.string().min(1),
+  /** Images and text files for the model; only Vidar's own engine takes them. */
+  attachments: Attachments.optional(),
   controls: ChatControls.optional(),
   mode: QueueMode.optional(),
   model: z.string().min(1).optional(),
@@ -500,6 +504,8 @@ export const ChatCreate = request("chat_create", {
   cwd: z.string().min(1).optional(),
   controls: ChatControls.optional(),
   text: z.string().min(1),
+  /** Images and text files for the model, after the text. */
+  attachments: Attachments.optional(),
 });
 /**
  * The next message. `model` and `accountId` switch the chat to them from this message on; `cwd` too, but
@@ -509,6 +515,8 @@ export const ChatCreate = request("chat_create", {
 export const ChatSend = request("chat_send", {
   chatId: z.string(),
   text: z.string().min(1),
+  /** Images and text files for the model, after the text. */
+  attachments: Attachments.optional(),
   model: z.string().min(1).optional(),
   /** Empty string returns the chat to the provider's rotation. */
   accountId: z.string().optional(),
@@ -941,6 +949,15 @@ export const DocRead = request("doc_read", { path: z.string().trim().min(1) });
  * `dataUrl` holds it, because the desktop app may only show `data:` images. Owner only.
  */
 export const DocAsset = request("doc_asset", { path: z.string().trim().min(1) });
+/**
+ * Files under `cwd` (`~` is the home folder) whose path matches `query`, for the composer's @ list: at most
+ * `FILES_SUGGEST_LIMIT` paths relative to `cwd`, with `/`, best match first. The walk is bounded and skips
+ * `.git`, `node_modules` and other generated folders. The ack's `files` holds them. Owner only.
+ */
+export const FilesSuggest = request("files_suggest", {
+  cwd: z.string().trim().min(1),
+  query: z.string().max(FILES_SUGGEST_QUERY_MAX),
+});
 export const DOC_MAX_BYTES = 5 * 1024 * 1024;
 export const DOC_ASSET_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -1204,6 +1221,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   CallBarge,
   CallEnd,
   DocRead,
+  FilesSuggest,
   DocAsset,
   DeviceAdd,
   DeviceImport,
@@ -1392,6 +1410,8 @@ export const AckMessage = z.object({
   doc: z.object({ path: z.string(), text: z.string(), mtime: z.iso.datetime() }).optional(),
   /** Set by `doc_asset`: the image as a `data:` URL. */
   dataUrl: z.string().optional(),
+  /** Set by `files_suggest`: paths relative to the folder asked about, best match first. */
+  files: z.array(z.string()).optional(),
   /** Set by `device_generate`: the new device's key (64 hex), sent this once and never stored outside the credential store. */
   deviceKey: z.string().optional(),
   /** Set by `device_import`: the devices it added or updated. */

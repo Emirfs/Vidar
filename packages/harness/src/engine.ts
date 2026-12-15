@@ -17,8 +17,9 @@ import type {
   ModelCall,
   ToolCall,
   ToolResultMessage,
+  UserMessage,
 } from "@vidar/llm";
-import type { ApprovalDecision, RunEvent, RunStatus, TodoItem } from "@vidar/protocol";
+import type { ApprovalDecision, Attachment, RunEvent, RunStatus, TodoItem } from "@vidar/protocol";
 import { advise } from "./advisor.ts";
 import { AGENT_RULES, type AgentAccess, agentTools } from "./agents.ts";
 import {
@@ -281,6 +282,7 @@ export interface AgentHandle extends Required<RunHandle> {
    * A message; `controls` apply to the turn it starts, else `AgentStart.controls`, else always-ask. While
    * a turn works it waits: with `queue` steer it reaches the model after the running tool call (the
    * model message's remaining calls are skipped) and the turn goes on; otherwise after the turn ends.
+   * `attachments` follow the text in the same user message (`userContent`).
    */
   send(text: string, controls?: TurnControls, queue?: Queueing): void;
   /**
@@ -341,6 +343,29 @@ interface PendingMessage {
   id?: string;
   /** Written by the loop, not the user (the user's plan edit): not a new request to add to the plan. */
   fromLoop?: boolean;
+  attachments?: readonly Attachment[];
+}
+
+/**
+ * A user message's content: the text alone, or with attachments the text, then each text file in a
+ * `<file>` block and each image after a line naming it, so the model can tell which file is which.
+ */
+export function userContent(
+  text: string,
+  attachments: readonly Attachment[] | undefined,
+): UserMessage["content"] {
+  if (!attachments?.length) return text;
+  const content: Exclude<UserMessage["content"], string> = [{ type: "text", text }];
+  for (const attachment of attachments) {
+    const name = attachment.name.replaceAll('"', "'");
+    if (attachment.kind === "text")
+      content.push({ type: "text", text: `<file name="${name}">\n${attachment.text}\n</file>` });
+    else {
+      content.push({ type: "text", text: `[image: ${name}]` });
+      content.push({ type: "image", data: attachment.data, mimeType: attachment.mimeType });
+    }
+  }
+  return content;
 }
 
 function truncate(text: string, limit: number): string {
@@ -1027,7 +1052,11 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         planSettings().enabled && message.fromLoop !== true
           ? `${message.text}\n\n${STEER_TO_PLAN}`
           : message.text;
-      keep(agent, { role: "user", content: withNotices(text), timestamp: Date.now() });
+      keep(agent, {
+        role: "user",
+        content: userContent(withNotices(text), message.attachments),
+        timestamp: Date.now(),
+      });
     }
     return true;
   };
@@ -1764,7 +1793,7 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
         // A turn stopped mid-tools (or a replayed history) may leave calls without results.
         main.messages = closeOpenToolCalls(main.messages);
         if (next.id !== undefined && !stopping && !ended) sink.delivered?.(next.id);
-        keep(main, { role: "user", content, timestamp: Date.now() });
+        keep(main, { role: "user", content: userContent(content, next.attachments), timestamp: Date.now() });
         try {
           await runTurn(main);
           // The plan as this message left it, with proof or reason per step: the turn's report (ADR 0041 §4).
@@ -1810,12 +1839,13 @@ export function startAgent(llm: Llm, session: AgentStart, sink: AgentSink): Agen
   }
 
   return {
-    send(text, turnControls, queue) {
+    send(text, turnControls, queue, attachments) {
       if (stopping || ended || !modelOk) return;
       const message: PendingMessage = {
         text,
         ...(turnControls === undefined ? {} : { controls: turnControls }),
         ...(queue === undefined ? {} : { id: queue.id }),
+        ...(attachments?.length ? { attachments } : {}),
       };
       if (status === "idle") {
         inbox.push(message);

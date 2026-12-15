@@ -4,6 +4,7 @@
  * run of the `vidar` engine; unlike a run it never ends and can be continued, with any model, at any time.
  */
 import { z } from "zod";
+import { AttachmentRef } from "./attachments.ts";
 import { HelperView } from "./conveniences.ts";
 import { ChatImported } from "./imports.ts";
 import { ContextBreakdown, PendingApproval, PendingQuestion, QueuedMessage, RunEvent } from "./runs.ts";
@@ -111,6 +112,8 @@ export const ChatMessage = z.object({
   text: z.string(),
   /** assistant only: the model that wrote it, as `provider/modelId`. */
   model: z.string().optional(),
+  /** user only: what the user attached (images, text files), by name; the model got their content. */
+  attachments: z.array(AttachmentRef).optional(),
   /** event only: the run event, with the same meaning as in a run's timeline. */
   event: RunEvent.optional(),
 });

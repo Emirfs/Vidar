@@ -2,6 +2,8 @@ import type { CompactOutcome, Engine, RunHandle, RunResume, TranscriptMessage } 
 import {
   type ApprovalDecision,
   ApprovalMode,
+  type Attachment,
+  attachmentRefs,
   classifyFailure,
   type EngineId,
   isBusy,
@@ -38,6 +40,12 @@ export const RETRY_NOTE = "Retrying once after a temporary failure: ";
 export const RETRY_PROMPT =
   "The last attempt stopped on a temporary error. Please continue where you left off.";
 
+/** The stored event of a user's message: its text and, by name, what it carried. */
+function userMessage(text: string, files: readonly Attachment[] | undefined): RunEvent {
+  const attachments = attachmentRefs(files);
+  return { kind: "message", role: "user", text, ...(attachments ? { attachments } : {}) };
+}
+
 /** A run whose engine is loaded: it works, waits, or was at rest for less than the release delay. */
 interface LoadedRun {
   row: RunRow;
@@ -67,6 +75,8 @@ interface LoadedRun {
 interface QueuedRunMessage extends QueuedMessage {
   controls?: unknown;
   handed: boolean;
+  /** What the message carries to the model; `attachments` (the refs) is what the queue shows. */
+  files?: readonly Attachment[];
 }
 
 export interface RunListener {
@@ -259,19 +269,34 @@ export class RunManager {
    * a turn works it waits in the run's queue, as a steer unless `mode` says follow-up. `reached` hears once
    * whether it reached the model (false: it was taken out of the queue first).
    */
-  send(runId: string, text: string, mode?: QueueMode, reached?: (reached: boolean) => void): void {
+  send(
+    runId: string,
+    text: string,
+    mode?: QueueMode,
+    reached?: (reached: boolean) => void,
+    attachments?: readonly Attachment[],
+  ): void {
+    const files = attachments?.length ? attachments : undefined;
     const loaded = this.#loaded.get(runId);
+    const row = loaded?.row ?? this.db.getRun(runId);
+    if (!row) throw new RequestError("This conversation no longer exists.");
+    if (files && row.engine !== "vidar")
+      throw new RequestError("Only Vidar's own agent takes images and files; send the text alone.");
     if (loaded) {
-      if (isBusy(loaded.row.status)) this.#enqueue(loaded, text, mode ?? "steer", reached);
+      if (isBusy(loaded.row.status)) this.#enqueue(loaded, text, mode ?? "steer", reached, files);
       else {
         reached?.(true);
-        this.#deliver(loaded, text, this.#controls(runId));
+        this.#deliver(loaded, text, this.#controls(runId), files);
       }
       return;
     }
-    const row = this.db.getRun(runId);
-    if (!row) throw new RequestError("This conversation no longer exists.");
-    this.#resume(row, text, 0);
+    if (files) {
+      // A released engine starts at rest, then gets the message with what it carries.
+      this.#resume(row, undefined, 0);
+      const started = this.#loaded.get(runId);
+      if (!started) throw new RequestError("The run's agent could not start.");
+      this.#deliver(started, text, this.#controls(runId), files);
+    } else this.#resume(row, text, 0);
     reached?.(true);
   }
 
@@ -296,14 +321,14 @@ export class RunManager {
   }
 
   /** Starts a turn with `text` on the loaded engine, which is at rest. */
-  #deliver(loaded: LoadedRun, text: string, controls: unknown): void {
+  #deliver(loaded: LoadedRun, text: string, controls: unknown, files?: readonly Attachment[]): void {
     clearTimeout(loaded.release);
     // A new turn: its failure and retries start over.
     const failed = this.#failures.get(loaded.row.id) != null;
     this.#failures.set(loaded.row.id, null);
     loaded.retries = 0;
-    this.#record(loaded, { kind: "message", role: "user", text });
-    loaded.handle.send(text, controls);
+    this.#record(loaded, userMessage(text, files));
+    loaded.handle.send(text, controls, undefined, files);
     if (failed) this.listener.changed();
   }
 
@@ -311,18 +336,26 @@ export class RunManager {
    * Queues a message of a busy run. An engine that queues gets it at once and reports its delivery; during
    * an automatic retry, or for other engines, it waits here until the run is at rest (`#flush`).
    */
-  #enqueue(loaded: LoadedRun, text: string, mode: QueueMode, reached?: (reached: boolean) => void): void {
+  #enqueue(
+    loaded: LoadedRun,
+    text: string,
+    mode: QueueMode,
+    reached?: (reached: boolean) => void,
+    files?: readonly Attachment[],
+  ): void {
     const controls = this.#controls(loaded.row.id);
+    const refs = attachmentRefs(files);
     const message: QueuedRunMessage = {
       id: crypto.randomUUID(),
       text,
       mode,
       ...(controls === undefined ? {} : { controls }),
+      ...(files && refs ? { files, attachments: refs } : {}),
       handed: loaded.handle.unqueue !== undefined && loaded.retry === undefined,
     };
     loaded.queue.push(message);
     if (reached) this.#tracked.set(message.id, reached);
-    if (message.handed) loaded.handle.send(text, controls, { id: message.id, mode });
+    if (message.handed) loaded.handle.send(text, controls, { id: message.id, mode }, files);
     this.listener.changed();
   }
 
@@ -336,7 +369,7 @@ export class RunManager {
     // The user went on: earlier failures and retries no longer count.
     this.#failures.set(loaded.row.id, null);
     loaded.retries = 0;
-    this.#record(loaded, { kind: "message", role: "user", text: message.text });
+    this.#record(loaded, userMessage(message.text, message.files));
     this.listener.changed();
   }
 
@@ -347,7 +380,7 @@ export class RunManager {
     const [first] = index === -1 ? [] : loaded.queue.splice(index, 1);
     if (!first) return;
     this.#tellQueued(first.id, true);
-    this.#deliver(loaded, first.text, first.controls);
+    this.#deliver(loaded, first.text, first.controls, first.files);
     this.#handOver(loaded);
     this.listener.changed();
   }
@@ -518,7 +551,14 @@ export class RunManager {
         pendingQuestions: loaded ? [...loaded.questions.values()] : [],
         undoable: loaded ? [...loaded.undoable] : [],
         helpers: loaded ? loaded.helpers.list() : [],
-        queued: loaded ? loaded.queue.map(({ id, text, mode }) => ({ id, text, mode })) : [],
+        queued: loaded
+          ? loaded.queue.map(({ id, text, mode, attachments }) => ({
+              id,
+              text,
+              mode,
+              ...(attachments ? { attachments } : {}),
+            }))
+          : [],
         ...(failure === undefined ? {} : { failure }),
       };
     });

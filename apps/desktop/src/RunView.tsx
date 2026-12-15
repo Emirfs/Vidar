@@ -1,4 +1,5 @@
 import {
+  type AttachmentRef,
   type BuildMode,
   type ChatSummary,
   classifyFailure,
@@ -18,7 +19,16 @@ import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, plural, t } from "./i18n.tsx";
-import { ChevronIcon, CodeIcon, DocIcon, EditIcon, SearchIcon, TerminalIcon } from "./icons.tsx";
+import {
+  ChevronIcon,
+  CodeIcon,
+  DocIcon,
+  EditIcon,
+  ImageIcon,
+  NoteIcon,
+  SearchIcon,
+  TerminalIcon,
+} from "./icons.tsx";
 import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
@@ -1408,7 +1418,7 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
 }
 
 /** The user's words as typed, in a bubble on the right. */
-export function UserMessage({ text }: { text: string }) {
+export function UserMessage({ text, attachments }: { text: string; attachments?: readonly AttachmentRef[] }) {
   return (
     <li className="chat-msg chat-msg-user">
       <div className="chat-bubble">{text}</div>
@@ -1907,12 +1917,15 @@ export function RunView({
                   )}
                 </TurnStatus>
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
-                {/* The plan right above the composer while the side column is closed (ADR 0043). */}
-                {!side.open && planShown && <Plan items={plan.items} compact />}
                 {side.strip}
                 <Composer
                   key={run.id}
                   conversation={`run:${run.id}`}
+                  // The plan is the composer's top line while the side column is closed (ADR 0043).
+                  {...(!side.open && planShown ? { plan: <Plan items={plan.items} compact /> } : {})}
+                  cwd={run.cwd}
+                  // Only Vidar's own agent takes pictures and files.
+                  attach={run.engine === "vidar"}
                   // Vidar's own agent can go on with any provider's model from the next message.
                   withModel={controlled}
                   initialModel={controlled ? (run.modelRef ?? runModel?.ref ?? "") : ""}
@@ -1933,10 +1946,11 @@ export function RunView({
                     drop: (queuedId) => ({ type: "run_unqueue", runId: run.id, queuedId }),
                   }}
                   placeholder={t("Message the agent…")}
-                  onSend={(text, model, accountId, controls, mode) => ({
+                  onSend={(text, model, accountId, controls, mode, attachments) => ({
                     type: "run_send",
                     runId: run.id,
                     text,
+                    ...(attachments.length > 0 ? { attachments } : {}),
                     ...(controlled
                       ? { controls }
                       : approvable

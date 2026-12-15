@@ -2588,7 +2588,7 @@ export function startService({
         }
         if (request.model !== undefined || request.accountId !== undefined)
           runs.setModel(request.runId, request.model, request.accountId);
-        runs.send(request.runId, request.text, request.mode);
+        runs.send(request.runId, request.text, request.mode, undefined, request.attachments);
         return undefined;
       }
       case "run_plan_approve": {
@@ -2720,6 +2720,8 @@ export function startService({
         await chats.send({ ...request, text });
         return undefined;
       }
+      case "files_suggest":
+        return { files: await suggestFiles(resolveFolder(request.cwd), request.query) };
       case "chat_plan_approve": {
         if (!db.getChat(request.chatId)) throw new RequestError("This chat no longer exists.");
         await chats.send({

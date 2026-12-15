@@ -161,6 +161,14 @@ _Avoid_: auto mode, trust mode
 The messages a user sent to a chat or run while its turn was working, shown above the message box until the agent reads them. Each is a steer or a follow-up; Stop empties it and puts the texts back in the box.
 _Avoid_: backlog, buffer
 
+**Attachment**:
+A picture or a text file a message carries to the model next to its text (the composer's + menu, a pasted screenshot, a box's serial log). The stored message keeps only its kind and name. Only Vidar's own agent takes them.
+_Avoid_: upload, file (for a mention)
+
+**Mention**:
+A chip picked from the composer's @ list (a file, a bot, a box) that goes out as `@name` in front of the text; unlike an attachment it carries no content.
+_Avoid_: tag, reference
+
 **Steer**:
 A queued message that reaches the agent as soon as its running tool call finishes, in the same turn; the calls the agent had planned after that one are skipped. Enter while the agent works.
 _Avoid_: interrupt (Stop ends the turn), inject

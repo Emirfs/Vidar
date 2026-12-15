@@ -8,6 +8,7 @@
  * `WorkerToMain`, the main service sends `MainToWorker`.
  */
 import { z } from "zod";
+import { Attachments } from "./attachments.ts";
 import { EngineId, EngineInfo, RunEvent } from "./runs.ts";
 
 /** Where a worker trades its one-time code for a token (POST, JSON `{ code, name }`). */
@@ -166,7 +167,12 @@ export const MainRunStart = z.object({
   model: z.string().optional(),
   resume: z.boolean().optional(),
 });
-export const MainRunSend = z.object({ type: z.literal("run_send"), runId: z.string(), text: z.string() });
+export const MainRunSend = z.object({
+  type: z.literal("run_send"),
+  runId: z.string(),
+  text: z.string(),
+  attachments: Attachments.optional(),
+});
 export const MainRunAnswer = z.object({
   type: z.literal("run_answer"),
   runId: z.string(),
