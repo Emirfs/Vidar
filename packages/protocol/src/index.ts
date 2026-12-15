@@ -133,7 +133,7 @@ import {
   WhisperModel,
 } from "./gateways.ts";
 import { GitCancel, GitId, GitPath, GitRead, GitReply, GitRun } from "./git.ts";
-import { BotGithub, GITHUB_REQUESTS, GithubPrs, GithubPrsView, GithubView } from "./github.ts";
+import { BotGithub, GITHUB_REQUESTS, GithubPrMerge, GithubPrs, GithubPrsView, GithubView } from "./github.ts";
 import {
   ChatSearchHit,
   ClaudeCodeImportReport,
@@ -1040,6 +1040,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("github_refresh", GITHUB_REQUESTS.github_refresh),
   request("github_settings_set", GITHUB_REQUESTS.github_settings_set),
   GithubPrs,
+  GithubPrMerge,
   request("note_list", {}),
   request("note_read", { noteId: z.string().min(1) }),
   request("note_save", NoteSave.shape),

@@ -85,7 +85,7 @@ const FIXTURES: Record<string, unknown> = {
       updatedAt: "2026-12-08T08:25:00Z",
     },
   ],
-  [`pr list ${RELEASE_REPO} mine`]: [
+  [`pr list ${RELEASE_REPO} pulls`]: [
     // In 0.3.2, which this computer runs.
     pull(71, { mergedAt: "2026-12-07T10:00:00Z" }),
     // In 0.4.0: tagged, its installer failed.
@@ -96,8 +96,16 @@ const FIXTURES: Record<string, unknown> = {
     pull(82, { state: "OPEN", statusCheckRollup: [check("check", "", "WAITING")], mergeable: "CONFLICTING" }),
     pull(83, { state: "OPEN", isDraft: true, statusCheckRollup: [check("check", "", "IN_PROGRESS")] }),
     pull(84, { state: "CLOSED", mergedAt: null }),
+    // The release pull requests: the open one, and 0.4.0's.
+    pull(80, {
+      state: "OPEN",
+      title: "chore: release 0.4.1",
+      headRefName: "release-please--branches--main--components--vidar",
+    }),
+    pull(78, { title: "chore: release 0.4.0", mergedAt: "2026-12-12T08:00:00Z" }),
   ],
-  [`pr list ${OTHER} mine`]: [pull(5, { mergedAt: "2026-12-11T10:00:00Z" })],
+  [`pr list ${OTHER} pulls`]: [pull(5, { mergedAt: "2026-12-11T10:00:00Z" })],
+  "api user": "octo\n",
 };
 
 function fixtureGh(calls: string[][], answers = FIXTURES): Gh {
@@ -107,12 +115,14 @@ function fixtureGh(calls: string[][], answers = FIXTURES): Gh {
     const key =
       args[0] === "search"
         ? "search"
-        : args[0] === "pr"
-          ? `pr list ${repo} ${args.includes("--head") ? "release" : "mine"}`
-          : `${args[0]} list ${repo}`;
+        : args[0] === "api"
+          ? "api user"
+          : args[0] === "pr"
+            ? `pr list ${repo} ${args.includes("--head") ? "release" : "pulls"}`
+            : `${args[0]} list ${repo}`;
     const answer = answers[key];
     if (answer === undefined) throw new Error(`no access to ${repo}`);
-    return JSON.stringify(answer);
+    return typeof answer === "string" ? answer : JSON.stringify(answer);
   };
 }
 
@@ -129,23 +139,35 @@ const timeline = (gh: Gh, projectRepos: string[] = []) =>
 
 test("each pull request lands in the stage of its way to the installed app", async () => {
   const view = await timeline(fixtureGh([])).view();
-  const stages = Object.fromEntries(view.pulls.map((p) => [`${p.repo}#${p.number}`, [p.stage, p.needs]]));
+  const stages = Object.fromEntries(view.pulls.map((p) => [p.number, [p.stage, p.needs]]));
   expect(stages).toEqual({
-    [`${RELEASE_REPO}#71`]: ["installed", []],
-    [`${RELEASE_REPO}#75`]: ["needs_you", ["installer"]],
-    [`${RELEASE_REPO}#79`]: ["merged", []],
-    [`${RELEASE_REPO}#81`]: ["needs_you", ["failing"]],
-    [`${RELEASE_REPO}#82`]: ["needs_you", ["approval", "conflict"]],
-    [`${RELEASE_REPO}#83`]: ["open", []],
-    [`${OTHER}#5`]: ["done", []],
+    71: ["installed", []],
+    75: ["needs_you", ["installer"]],
+    78: ["needs_you", ["installer"]],
+    79: ["merged", []],
+    80: ["open", []],
+    81: ["needs_you", ["failing"]],
+    82: ["needs_you", ["approval", "conflict"]],
+    83: ["open", []],
   });
+  expect(view.repo).toBe(RELEASE_REPO);
+  expect(view.login).toBe("octo");
   expect(view.repos).toEqual([RELEASE_REPO, OTHER]);
 });
 
-test("a merged pull request goes into the first release merged after it", async () => {
+test("another repository's merged pull requests are done, and Vidar's releases are not read for it", async () => {
+  const calls: string[][] = [];
+  const view = await timeline(fixtureGh(calls)).view(OTHER);
+  expect(view.pulls.map((p) => [p.number, p.stage, p.release])).toEqual([[5, "done", undefined]]);
+  expect(view.releases).toEqual([]);
+  expect(calls.some((args) => args[0] === "release" || args.includes("--head"))).toBe(false);
+});
+
+test("a merged pull request goes into the first release merged after it, a release pull request its own", async () => {
   const view = await timeline(fixtureGh([])).view();
   const release = Object.fromEntries(view.pulls.map((p) => [p.number, p.release]));
-  expect(release).toMatchObject({ 71: "0.3.2", 75: "0.4.0", 79: "0.4.1", 81: undefined, 5: undefined });
+  expect(release).toMatchObject({ 71: "0.3.2", 75: "0.4.0", 78: "0.4.0", 79: "0.4.1", 80: "0.4.1" });
+  expect(release[81]).toBeUndefined();
   expect(view.releases.map((r) => r.version)).toEqual(["0.4.1", "0.4.0", "0.3.2"]);
   const [open, failed, installed] = view.releases;
   expect(open).toMatchObject({ number: 80, installed: false });
@@ -210,6 +232,45 @@ test("the version running when the timeline first looked has no known install ti
   }
 });
 
+test("a pull request names its author, branch, most changed files and latest reviews", async () => {
+  const answers = {
+    ...FIXTURES,
+    [`pr list ${RELEASE_REPO} pulls`]: [
+      pull(90, {
+        state: "OPEN",
+        author: { login: "app/dependabot", is_bot: true },
+        headRefName: "vidar/engineer/usage",
+        headRefOid: "a".repeat(40),
+        additions: 60,
+        deletions: 9,
+        changedFiles: 4,
+        files: [
+          { path: "a.ts", additions: 1, deletions: 0 },
+          { path: "b.ts", additions: 40, deletions: 2 },
+          { path: "c.ts", additions: 9, deletions: 7 },
+          { path: "d.ts", additions: 10, deletions: 0 },
+        ],
+        reviewDecision: "APPROVED",
+        latestReviews: [
+          { author: { login: "vidar-app[bot]" }, state: "APPROVED" },
+          { author: null, state: "COMMENTED" },
+        ],
+      }),
+    ],
+  };
+  const [pr] = (await timeline(fixtureGh([], answers)).view()).pulls;
+  expect(pr).toMatchObject({
+    author: "app/dependabot",
+    authorBot: true,
+    branch: "vidar/engineer/usage",
+    head: "a".repeat(40),
+    changedFiles: 4,
+    review: "approved",
+    reviews: [{ author: "vidar-app[bot]", state: "approved" }],
+  });
+  expect(pr?.files.map((file) => file.path)).toEqual(["b.ts", "c.ts", "d.ts"]);
+});
+
 test("checks keep their state and a held run counts as waiting", async () => {
   const view = await timeline(fixtureGh([])).view();
   const checks = Object.fromEntries(view.pulls.map((p) => [p.number, p.checks.map((c) => c.state)]));
@@ -219,10 +280,11 @@ test("checks keep their state and a held run counts as waiting", async () => {
   expect(view.pulls.find((p) => p.number === 83)?.checks[0]?.completedAt).toBeUndefined();
 });
 
-test("a repository gh cannot read is named, and the rest still shows", async () => {
-  const view = await timeline(fixtureGh([]), ["acme/secret"]).view();
+test("a repository gh cannot read is named and still offered", async () => {
+  const view = await timeline(fixtureGh([]), ["acme/secret"]).view("acme/secret");
   expect(view.failed).toEqual(["acme/secret"]);
-  expect(view.pulls.length).toBe(7);
+  expect(view.pulls).toEqual([]);
+  expect(view.repos).toContain("acme/secret");
 });
 
 test("without gh the view says so and is empty", async () => {
@@ -244,17 +306,23 @@ test("a reading is reused for two minutes unless refreshed, and never writes to 
     projectRepos: async () => [],
     now: () => now,
   });
+  const reads = () => calls.filter((args) => args[0] === "pr" && !args.includes("--head")).length;
   await Promise.all([prs.view(), prs.view()]);
-  const once = calls.length;
+  expect(reads()).toBe(1);
   now = new Date(NOW.getTime() + 60_000);
   await prs.view();
-  expect(calls.length).toBe(once);
-  await prs.view(true);
-  expect(calls.length).toBe(once * 2);
+  expect(reads()).toBe(1);
+  await prs.view(RELEASE_REPO, true);
+  expect(reads()).toBe(2);
   now = new Date(NOW.getTime() + 200_000);
   await prs.view();
-  expect(calls.length).toBe(once * 3);
+  expect(reads()).toBe(3);
+  // Each repository keeps its own reading.
+  await prs.view(OTHER);
+  expect(reads()).toBe(4);
   expect(new Set(calls.map((args) => args.slice(0, 2).join(" ")))).toEqual(
-    new Set(["search prs", "pr list", "release list", "run list"]),
+    new Set(["search prs", "api user", "pr list", "release list", "run list"]),
   );
+  // The login is read once.
+  expect(calls.filter((args) => args[0] === "api").length).toBe(1);
 });

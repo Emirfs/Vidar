@@ -402,6 +402,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   github_settings_set: "owner",
   // The owner's own pull requests, read through their gh login.
   github_prs: "owner",
+  // Merges as Vidar's app from the GitHub page.
+  github_pr_merge: "owner",
   // It runs a command on this computer every interval.
   status_widget_set: "owner",
   // How every conversation's agent is held to its plan.

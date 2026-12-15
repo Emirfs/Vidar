@@ -741,3 +741,32 @@ export const GraphIcon = () => (
     <path d="M8.3 8.2 10.8 15.8M15.8 7.3 13.2 15.9M8.5 6.8h7" />
   </Icon24>
 );
+
+/** A pull request: a branch's commits with an arrow back into the line they leave. */
+export const PullRequestIcon = () => (
+  <Icon>
+    <circle cx="4" cy="3.5" r="1.5" />
+    <circle cx="4" cy="12.5" r="1.5" />
+    <circle cx="12" cy="12.5" r="1.5" />
+    <path d="M4 5v6M12 11V6.5a1.5 1.5 0 0 0-1.5-1.5H7.5M9 3.25 7.25 5 9 6.75" />
+  </Icon>
+);
+
+/** A merge: a branch joining the line again. */
+export const MergeIcon = () => (
+  <Icon>
+    <circle cx="4" cy="3.5" r="1.5" />
+    <circle cx="4" cy="12.5" r="1.5" />
+    <circle cx="12" cy="8" r="1.5" />
+    <path d="M4 5v6M4 5c0 2.5 2.5 3 6.5 3" />
+  </Icon>
+);
+
+/** A release on its way: a small truck. */
+export const TruckIcon = () => (
+  <Icon>
+    <path d="M1.5 4h8v7h-8zM9.5 6.5h2.75l2.25 2.25V11H9.5" />
+    <circle cx="4.5" cy="12" r="1.25" />
+    <circle cx="11.5" cy="12" r="1.25" />
+  </Icon>
+);
