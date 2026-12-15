@@ -1224,6 +1224,8 @@ export interface ServiceDatabase {
   addDeviceEvent(record: DeviceEventRecord): void;
   /** A box's records, newest first; with `since`, only those at or after it. */
   listDeviceEvents(deviceId: string, limit: number, since?: string): DeviceEventRecord[];
+  /** A box's records since `since`, oldest first, read as written (the board's history reads them all). */
+  listDeviceActivity(deviceId: string, since: string): DeviceEventRecord[];
   listSites(): Site[];
   saveSite(site: Site): void;
   removeSite(id: string): boolean;
@@ -1898,6 +1900,9 @@ export function openDatabase(path: string): ServiceDatabase {
   );
   const listDeviceEvents = db.query<{ record: string }, [string, string, number]>(
     "SELECT record FROM device_events WHERE device_id = ? AND at >= ? ORDER BY id DESC LIMIT ?",
+  );
+  const listDeviceActivity = db.query<{ record: string }, [string, string]>(
+    "SELECT record FROM device_events WHERE device_id = ? AND at >= ? ORDER BY id",
   );
   const listSites = db.query<{ site: string }, []>("SELECT site FROM sites");
   const saveSite = db.query(
@@ -2821,6 +2826,8 @@ export function openDatabase(path: string): ServiceDatabase {
       })(),
     listDeviceEvents: (deviceId, limit, since = "") =>
       listDeviceEvents.all(deviceId, since, limit).map((r) => DeviceEventRecord.parse(JSON.parse(r.record))),
+    listDeviceActivity: (deviceId, since) =>
+      listDeviceActivity.all(deviceId, since).map((r) => JSON.parse(r.record) as DeviceEventRecord),
     listSites: () =>
       listSites
         .all()

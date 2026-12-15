@@ -1,8 +1,8 @@
 # How do I watch several devices at once?
 
-Open each one in a **device pane** and put the panes side by side (ADR 0035 phase 4). "Watch" on a
-device's row opens its pane to the right. "Watch all" on the Devices page opens every device in a new tab
-as a grid: the **device wall**.
+Open each one in a **device pane** and put the panes side by side (ADR 0035 phase 4). "Watch" on an opened
+box opens its pane to the right. "Watch all" on the Boxes board opens every device in a new tab as a grid:
+the **device wall**.
 
 ## 1. A pane is a view like any other
 
@@ -20,18 +20,18 @@ Two devices sit side by side, four make 2×2, nine make 3×3. `Nav.openGrid` add
 
 ## 2. Telling the boards apart: each device's face
 
-Every device gets a colour and a monogram:
+Every device gets a colour and a box face:
 
 - **The colour.** `deviceHue` (in `Face.tsx`, since boxes and bots share the face colours) sorts the devices by when they were added and gives the first ten a hue from
   a fixed list of ten far-apart hues; past ten the golden angle picks the next. The order never changes
   while a device lives, so its colour is the same on every screen. CSS turns the hue into `--id` with
   `oklch(...)`: every hue has the same lightness, so no board looks louder than another.
-- **The monogram.** `monogram` (`DeviceIdentity.tsx`) takes the initials of a two-word name, else its first two letters
-  ("Mitsubishi" → "Mi").
-- **`DeviceAvatar`** draws both. It is the pane's tab icon and sits at the top left of the pane. It beats
-  once each time the board says something (an event, a heartbeat, a serial line: `useBeat` keys a small
-  element on the newest one, so it remounts and its animation plays once), a ring breathes while the bot
-  thinks or acts, and it turns grey while the board is offline.
+- **`DeviceFace`** (`BoxFace.tsx`) draws the box face in that colour: a small device with a screen, an LED
+  and an antenna. It is the pane's tab icon and sits at the top left of the pane. A ring goes out once each
+  time the board says something (an event, a heartbeat, a serial line: `useBeat` keys a small element on
+  the newest one, so it remounts and its animation plays once); its eyes glance over the work while the bot
+  thinks or acts, it looks worried with a red LED while a fault is active, and it sleeps while the board is
+  offline (see `how-does-the-boxes-board-show-every-box.md`).
 
 The pane's left stripe, its sparklines, the `usb` column of its wire and the bot's live line wear the same
 colour.
@@ -81,8 +81,11 @@ zoom into a board to reach its tabs, so the card is gone.)
 While the chat is the open tab, the bot's line shows its last tool call by its target, as the chat's rows do
 (`toolInputLine` from `RunView.tsx`: "edit MEMORY.md", a command, an address), not its raw input.
 
-On the Devices page each board's row keeps **Watch** and puts the rest (its chat, its folder, details,
-another USB port, rename, remove) in a ⋯ menu. The USB picker shows only while a board has no port.
+The pane's ⋯ menu holds the rest: read status, its chat, its folder, its id, rename (its names in place of
+the chips), another USB port, reset and remove (both ask first). The USB picker shows only while a board
+has no port. An offline board has **Check again** beside the menu (`device_refresh`): the face wakes while
+it asks, and a board that still does not answer says so plainly. Its **Details** section (under More) holds
+`DeviceDetail.tsx`: the agent's settings, the identity card, commands, the display, Wi-Fi and firmware.
 
 ## 5. Big pane, small pane
 

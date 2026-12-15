@@ -917,8 +917,20 @@ How a conversation's thread is drawn, a look choice: reader (the owner's bubbles
 _Avoid_: chat theme, view mode
 
 **Face**:
-How a bot, a box or a chat looks (`Face.tsx`, `styles/faces.css`): a soft tile in its colour with two eyes; the eyes show the mood (glancing aside while working, up at the question while waiting, lines while asleep or offline, arcs for a few seconds after the work finished) and a corner dot the state's colour. Each face blinks on its own beat. A chat wears its bot's or its box's face, else the plain grey one (`chatFace`).
-_Avoid_: avatar (a box's monogram on its own pane), icon
+How a bot or a chat looks (`Face.tsx`, `styles/faces.css`): a soft tile in its colour with two eyes; the eyes show the mood (glancing aside while working, up at the question while waiting, lines while asleep or offline, arcs for a few seconds after the work finished) and a corner dot the state's colour. Each face blinks on its own beat. A chat wears its bot's or its box's colour, else the plain grey one (`chatFace`).
+_Avoid_: avatar, icon
+
+**Box face**:
+How a box itself looks (`BoxFace.tsx`): a small device in the box's colour with a screen, an LED and an antenna; the eyes on its screen show its mood (`boxMood`): awake and looking around while online, glancing over the work while its bot or a firmware update works, worried with a red screen and LED while a fault is active, asleep while offline (eyes closed, LED dark, antenna drooping, a "z"). A ring goes out each time the board says something. Its bot still wears a Face.
+_Avoid_: avatar, monogram
+
+**Boxes board**:
+The Boxes place (`DevicesPage.tsx`): a card per box in columns by state (with a fault, online, offline) or by site, and under them each box's history strip. A box counts as having a fault only while it is online: a box silent for a week is offline. Opening a box shows its pane inside the board, with the boxes' faces to switch.
+_Avoid_: device list, Devices page
+
+**History strip**:
+A box's last 14 days on the Boxes board in 2-hour cells (`device_history`): online, a fault, came and went, silent, or before it was added; counted from its stored online and offline events and heartbeat samples, nothing stored for it alone.
+_Avoid_: uptime bar, heartbeat bar
 
 **Agent turn**:
 What the agent did between two things that start a turn (the user's message, a wake), shown as one block in the thread (`AgentTurn`, `Turns.tsx`): the thinking fold, the tool fold, its answer and cards, then a file chip per changed file. Its folds open while it is live or when it failed.

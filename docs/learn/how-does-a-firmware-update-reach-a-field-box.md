@@ -55,10 +55,10 @@ update needs the signing key in Vidar. A power cut during the copy still needs a
 `DeviceManager.firmware` (`apps/service/src/esp-devices.ts`) checks the image, its manifest and the board's
 target, then runs the flow in the background as the device's *job*. Every step updates `job.stage`,
 `done` and `total`, which reach the app in the next state frame (at most every 400 ms while bytes flow).
-The Devices page's Firmware tab (`DeviceDetail.tsx`) shows it as a progress bar with Cancel. When the job
+The Firmware tab of a box's Details (`DeviceDetail.tsx`) shows it as a progress bar with Cancel. When the job
 ends, a `firmware` event goes to the device's chat and Telegram topic.
 
-To send one release to many devices, the Devices page has Rollouts under the list (`Rollouts.tsx`): the
+To send one release to many devices, the Boxes board has Rollouts under the boxes (`Rollouts.tsx`): the
 canary first, then the rest a few at a time, each backed up before and watched after its update (see "How
-does the health check find problems?"). Both live on the Devices page, so firmware is always found there; the
+does the health check find problems?"). Both live in the Boxes place, so firmware is always found there; the
 field overview only shows that a rollout runs.

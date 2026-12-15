@@ -98,6 +98,12 @@
   font-size: 10px;
 }
 
+/* A badge that counts trouble (boxes with a fault) is red. */
+.side-badge[data-alarm] {
+  background: var(--error);
+  color: #fff;
+}
+
 .side-rail hr {
   flex: none;
   width: 22px;
