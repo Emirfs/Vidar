@@ -336,7 +336,6 @@ export const SHELL: Readonly<Record<string, string>> = {
   "Waiting its turn": "Sırasını bekliyor",
   "Trying again": "Yeniden deniyor",
   Asleep: "Uyuyor",
-  Now: "Şimdi",
   "{waiting} waiting for you · {working} working": "{waiting} sizi bekliyor · {working} çalışıyor",
   "{who} wants to comment on {key}": "{who}, {key} işine yorum yazmak istiyor",
   "@{handle} says its goal is reached": "@{handle} hedefine ulaştığını söylüyor",
