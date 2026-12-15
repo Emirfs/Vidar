@@ -165,6 +165,7 @@ const READS: ReadonlySet<string> = new Set([
   "device_worklog",
   "device_releases",
   "doc_read",
+  "files_suggest",
   "github_prs",
   "git_read",
   "jira_backlog",

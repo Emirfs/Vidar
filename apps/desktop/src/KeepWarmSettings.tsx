@@ -2,7 +2,7 @@
  * Keep-warm for new chats (ADR 0028): how long a chat started on this device keeps its prompt cache warm
  * after each turn. Kept in localStorage, like the remembered thinking and approval choices; a new chat gets
  * it with `chat_keep_warm` right after `chat_create`. A chat that keeps its cache warm shows the choice in
- * its message box's ⋯ menu, where it can be changed for that chat alone.
+ * the panel of its message box's context ring, where it can be changed for that chat alone.
  */
 import { useState } from "react";
 import { msg, t } from "./i18n.tsx";
@@ -18,7 +18,7 @@ export const KEEP_WARM: readonly [number, string][] = [
   [240, msg("4 hours")],
 ];
 
-/** What keep-warm does, for the setting's hint and the ⋯ menu row's tooltip. */
+/** What keep-warm does, for the setting's hint and the context ring's row tooltip. */
 export const KEEP_WARM_HINT = msg(
   "Refreshes the prompt cache shortly before it expires, so a reply after a pause reads the conversation cheaply instead of writing it again. Each refresh costs a cache read.",
 );

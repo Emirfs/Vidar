@@ -1069,7 +1069,7 @@ const MessageView = memo(function MessageView({
 }) {
   switch (message.role) {
     case "user":
-      return <UserMessage text={message.text} at={message.at} />;
+      return <UserMessage text={message.text} at={message.at} attachments={message.attachments} />;
     case "assistant":
       // An answer that only called tools has no text: its tool cards follow.
       if (message.text === "") return null;
@@ -1351,15 +1351,16 @@ function Conversation({
               since={messages?.findLast((message) => message.role === "user")?.at}
               lastStep={messages?.at(-1)?.at}
             />
-            {/* With the side column closed the plan sits right above the composer, folded to one line until
-                opened (ADR 0043); with another tab open it is the flow strip. */}
-            {showPlan && !side.open && plan?.kind === "todo" && plan.items.length > 0 && (
-              <Plan items={plan.items} chatId={chat.id} compact />
-            )}
+            {/* With another tab of the side column open the plan is the flow strip. */}
             {showPlan && side.strip}
             <Composer
               key={chat.id}
               conversation={`chat:${chat.id}`}
+              // With the side column closed the plan is the composer's top line, folded until opened (ADR 0043).
+              {...(showPlan && !side.open && plan?.kind === "todo" && plan.items.length > 0
+                ? { plan: <Plan items={plan.items} chatId={chat.id} compact /> }
+                : {})}
+              cwd={folder.trim() || "~"}
               initialModel={chat.model}
               initialAccountId={chat.accountId ?? ""}
               {...(bot
@@ -1393,12 +1394,13 @@ function Conversation({
                 },
               }}
               placeholder={t("Reply…")}
-              onSend={(text, model, accountId, controls, mode) => {
+              onSend={(text, model, accountId, controls, mode, attachments) => {
                 const cwd = folder.trim() || "~";
                 return {
                   type: "chat_send",
                   chatId: chat.id,
                   text,
+                  ...(attachments.length > 0 ? { attachments } : {}),
                   controls,
                   ...(mode === undefined ? {} : { mode }),
                   ...(model === chat.model ? {} : { model }),
@@ -1556,10 +1558,12 @@ export function NewConversation() {
         leading={<FolderPicker value={folder} onChange={setFolder} />}
         withControls
         profileFolder={folder}
+        cwd={folder.trim() || "~"}
         placeholder={t("Ask anything…")}
-        onSend={(text, model, accountId, controls): Request => ({
+        onSend={(text, model, accountId, controls, _mode, attachments): Request => ({
           type: "chat_create",
           text,
+          ...(attachments.length > 0 ? { attachments } : {}),
           model,
           controls,
           ...(folder ? { cwd: folder } : {}),

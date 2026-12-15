@@ -686,6 +686,70 @@ test("a chat answers, continues with its whole history, survives reopening, and 
   client.close();
 });
 
+test("a chat message carries images and text files to the model, and the stored message names them", async () => {
+  const client = await connect();
+  client.send(hello);
+  const pixel = Buffer.from("not really a png").toString("base64");
+  const created = await client.request({
+    type: "chat_create",
+    model: "fake/echo-1",
+    text: "What is on the screen?",
+    attachments: [{ kind: "image", name: "ekran.png", mimeType: "image/png", data: pixel }],
+  });
+  const chatId = created.createdId as string;
+  const first = await client.next("chat_message", (m) => m.message.role === "user");
+  expect(first.message.attachments).toEqual([{ kind: "image", name: "ekran.png" }]);
+  await client.next("state", (s) => s.state.chats[0]?.status === "idle");
+  expect(calls.at(-1)?.context.messages.at(-1)?.content).toEqual([
+    { type: "text", text: "What is on the screen?" },
+    { type: "text", text: "[image: ekran.png]" },
+    { type: "image", data: pixel, mimeType: "image/png" },
+  ]);
+
+  expect(
+    await client.request({
+      type: "chat_send",
+      chatId,
+      text: "Compare with the log.",
+      attachments: [{ kind: "text", name: "seri-log.txt", text: "I (120) wifi: connected" }],
+    }),
+  ).toMatchObject({ ok: true });
+  await client.next("chat_message", (m) => m.message.text.startsWith("echo: Compare"));
+  expect(calls.at(-1)?.context.messages.at(-1)?.content).toEqual([
+    { type: "text", text: "Compare with the log." },
+    { type: "text", text: '<file name="seri-log.txt">\nI (120) wifi: connected\n</file>' },
+  ]);
+
+  // A picture alone needs no words; a message with neither is refused.
+  expect(
+    await client.request({
+      type: "chat_send",
+      chatId,
+      text: "",
+      attachments: [{ kind: "image", name: "router.png", mimeType: "image/png", data: pixel }],
+    }),
+  ).toMatchObject({ ok: true });
+  await client.next("chat_message", (m) => m.message.text.startsWith("echo: [image: router.png]"));
+  expect(calls.at(-1)?.context.messages.at(-1)?.content).toEqual([
+    { type: "text", text: "[image: router.png]" },
+    { type: "image", data: pixel, mimeType: "image/png" },
+  ]);
+  expect(await client.request({ type: "chat_send", chatId, text: " " })).toMatchObject({
+    ok: false,
+    error: "Write a message or attach something.",
+  });
+
+  // Reopened, the messages still name what they carried; the content stays with the model's copy.
+  client.send({ type: "chat_open", chatId, id: "h" });
+  const history = await client.next("chat_history");
+  expect(history.messages.filter((m) => m.role === "user").map((m) => m.attachments)).toEqual([
+    [{ kind: "image", name: "ekran.png" }],
+    [{ kind: "text", name: "seri-log.txt" }],
+    [{ kind: "image", name: "router.png" }],
+  ]);
+  client.close();
+});
+
 test("a chat keeps its prompt cache warm for the minutes the user set, and the setting is stored", async () => {
   const client = await connect();
   client.send(hello);

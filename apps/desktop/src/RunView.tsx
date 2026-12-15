@@ -1,4 +1,5 @@
 import {
+  type AttachmentRef,
   type BuildMode,
   type ChatSummary,
   classifyFailure,
@@ -20,7 +21,7 @@ import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, plural, t } from "./i18n.tsx";
-import { ChevronIcon } from "./icons.tsx";
+import { ChevronIcon, ImageIcon, NoteIcon } from "./icons.tsx";
 import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
@@ -1181,14 +1182,38 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
   }
 }
 
-/** The user's words as typed, in a bubble on the right, under who sent them and when. */
-export function UserMessage({ text, at }: { text: string; at?: string | undefined }) {
+/** The user's words as typed, in a bubble on the right, under who sent them and when, with what they attached. */
+export function UserMessage({
+  text,
+  at,
+  attachments,
+}: {
+  text: string;
+  at?: string | undefined;
+  attachments?: readonly AttachmentRef[] | undefined;
+}) {
   return (
     <li className="chat-msg chat-msg-user turn turn-user">
       <div className="chat-bubble">
         {at && <span className="chat-when">{t("You · {time}", { time: clockTime(at) })}</span>}
         {text}
       </div>
+      {/* What the message carried, by name; the model got the pictures and files themselves. */}
+      {attachments && attachments.length > 0 && (
+        <ul className="chat-attachments" aria-label={t("Attached")}>
+          {attachments.map((attachment, index) => (
+            <li
+              // biome-ignore lint/suspicious/noArrayIndexKey: two attachments may share a name.
+              key={index}
+              className="composer-chip"
+              data-look={attachment.kind === "image" ? "image" : "note"}
+            >
+              {attachment.kind === "image" ? <ImageIcon /> : <NoteIcon />}
+              <span className="composer-chip-name">{attachment.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -1389,7 +1414,7 @@ function RunThread({
     switch (event.kind) {
       case "message":
         return event.role === "user" ? (
-          <UserMessage key={seq} text={event.text} at={at} />
+          <UserMessage key={seq} text={event.text} at={at} attachments={event.attachments} />
         ) : (
           <AgentMessage key={seq} id={String(seq)} text={event.text} speaker={speaker} />
         );
@@ -1730,12 +1755,15 @@ export function RunView({
                   )}
                 </TurnStatus>
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
-                {/* The plan right above the composer while the side column is closed (ADR 0043). */}
-                {!side.open && planShown && <Plan items={plan.items} compact />}
                 {side.strip}
                 <Composer
                   key={run.id}
                   conversation={`run:${run.id}`}
+                  // The plan is the composer's top line while the side column is closed (ADR 0043).
+                  {...(!side.open && planShown ? { plan: <Plan items={plan.items} compact /> } : {})}
+                  cwd={run.cwd}
+                  // Only Vidar's own agent takes pictures and files.
+                  attach={run.engine === "vidar"}
                   // Vidar's own agent can go on with any provider's model from the next message.
                   withModel={controlled}
                   initialModel={controlled ? (run.modelRef ?? runModel?.ref ?? "") : ""}
@@ -1756,10 +1784,11 @@ export function RunView({
                     drop: (queuedId) => ({ type: "run_unqueue", runId: run.id, queuedId }),
                   }}
                   placeholder={t("Message the agent…")}
-                  onSend={(text, model, accountId, controls, mode) => ({
+                  onSend={(text, model, accountId, controls, mode, attachments) => ({
                     type: "run_send",
                     runId: run.id,
                     text,
+                    ...(attachments.length > 0 ? { attachments } : {}),
                     ...(controlled
                       ? { controls }
                       : approvable

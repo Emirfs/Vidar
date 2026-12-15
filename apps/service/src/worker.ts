@@ -275,7 +275,9 @@ export class WorkerLink {
         }
         return;
       case "run_send":
-        this.#try(message.runId, (runId) => runs.send(runId, message.text));
+        this.#try(message.runId, (runId) =>
+          runs.send(runId, message.text, undefined, undefined, message.attachments),
+        );
         return;
       case "run_answer":
         this.#try(message.runId, (runId) =>

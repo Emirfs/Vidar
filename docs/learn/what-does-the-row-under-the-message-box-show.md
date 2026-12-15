@@ -1,30 +1,25 @@
 # What does the row under the message box show?
 
-Under the text there is one row (`Composer.tsx`) with four things you use on every message: the folder
-the agent works in on the left; the model, voice input and Send on the right. Stop joins Send while the
-agent works.
+The message box (`Composer.tsx`) keeps one calm row under the text: **+** (attach a file, a picture, a
+screenshot from the clipboard or a box's serial log; a chat also starts a voice call here), the folder,
+the **mode chip** (the approval mode: Plan first, Always ask, Write, Without asking, plus the agent profile
+in the same menu), the **model chip** ("Opus 4.5 · medium": the model, its thinking level and the account
+in one menu), then the **context ring**, the microphone and Send. While the agent works and the box is
+empty, Send is Stop.
 
-Everything else sits behind one ⋯ button next to the folder. Its menu has two groups, each under a small
-title, and the context below them:
+Above the text sit the plan's one line (its bar, "Plan 3 of 5 done" and the step now; a click opens it)
+and the chips: attachments and @ mentions, each with ✕. Messages waiting for the agent show as one line on
+top of the box: "1 message queued · its text ✕".
 
-- **Actions**: Summarise, Clear, New conversation and, where the conversation has one, Call, two to a row
-  (each tooltip gives the typed form), then the quick actions;
-- **Settings**: the account, thinking level, approval mode and agent profile for the next turns;
-- **Context**: how full the agent's context is, with "Where the context goes" folded under it, and what the
-  conversation spent so far.
+Typing `@` lists the folder's files (`files_suggest`), the bots and the boxes; `/` at the start lists
+`/plan`, `/compact`, `/clear`, `/new` and the quick actions. Arrows move, Enter or Tab picks, Escape
+closes. A picked file, bot or box becomes a chip that goes out as `@path`, `@handle` or `@box` in front of
+the text; how attachments travel is in `how-does-a-message-carry-a-picture.md`.
 
-The 5-hour and weekly plan windows are not in this menu: the status bar shows them all the time, and the
-ring beside the model shows them once they get high. Leaving them out keeps the menu short enough to fit a
-1280x800 screen without scrolling (`.composer-options` may grow to 560px, other popovers stop at 460px).
-
-The button stays a plain ⋯ while the approval mode is YOLO, the default. A stricter mode shows its name on
-it, so asking before every change never comes as a surprise.
-
-The usage rings (`UsageIndicator` in `apps/desktop/src/UsageMeter.tsx`) appear beside the model only once
-the context or a plan window reaches 70% (`USAGE_SHOWN_AT`). They show the context fill and the shortest
-plan window (5 hours); the weekly window joins them past 70%. A ring turns amber at 70% and red at 90%. A
-click opens every number with its reset time (`UsageDetails`); the ⋯ menu shows the same component with
-`contextOnly`, the context row alone.
+The context ring (`ContextRing` in `apps/desktop/src/UsageMeter.tsx`) is always there, "context N%" on
+hover, amber at 70% and red at 90%. A click shows the context's numbers with "Where the context goes"
+folded under it, what the conversation spent, and a chat's keep-warm choice while it is on. The 5-hour and
+weekly plan windows are in the status bar.
 
 ## Context
 Every model call reads the whole conversation, so the size of the agent's latest call is how full its
@@ -51,8 +46,8 @@ provider changes). For Vidar's own agent the model picker works mid-conversation
 with that model, any provider's. Claude Code and omp runs choose their own model, so they have no picker.
 
 ## Compact, clear and new chat
-A chat, and a run of Vidar's own agent on this computer, has three commands at the top of the ⋯ menu,
-each with its typed form beside it; typing `/compact`, `/clear` or `/new` alone in the box does the same (the composer catches it, so
+A chat, and a run of Vidar's own agent on this computer, has three commands in the / list,
+typing `/compact`, `/clear` or `/new` alone in the box does the same (the composer catches it, so
 the agent never gets that text). A run sends `run_compact` and `run_clear` instead. A run's agent is
 released after ten minutes at rest; the service then starts it again at rest from the stored conversation
 (`RunStart.idle`, no turn) to compact or clear it. Claude Code and omp keep their own conversation, so
@@ -78,5 +73,5 @@ A chat can keep its prompt cache warm after each turn (ADR 0028), so a reply aft
 conversation cheaply. The choice for new chats is in Settings › Agent › Behaviour (`KeepWarmSettings.tsx`).
 It is kept on this device, in localStorage, like the remembered thinking and approval choices: when the
 start screen creates a chat (`chat_create`), it sends `chat_keep_warm` with those minutes right after. A
-chat whose cache is kept warm shows one more line at the bottom of its ⋯ menu, with the same choice for that
+chat whose cache is kept warm shows one more line under its context ring, with the same choice for that
 chat alone; what it does is the line's tooltip. A chat with keep-warm off has no such line.

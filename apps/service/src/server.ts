@@ -82,6 +82,7 @@ import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp
 import { BY_USER, FieldManager } from "./field.ts";
 import { FieldOps } from "./field-ops.ts";
 import { FieldScanner } from "./field-scan.ts";
+import { suggestFiles } from "./files-suggest.ts";
 import { FINDING_PATH, type Finding, Findings } from "./findings.ts";
 import { Gates } from "./gates.ts";
 import { type GatewayServices, readForwardByDefault, saveForwardByDefault } from "./gateway.ts";
@@ -246,6 +247,11 @@ const CLOSE_REVOKED = 4003;
  */
 /** The message an approved plan sends when the app gave no words of its own (ADR 0041 §3). */
 const PLAN_APPROVED = "The plan is approved. Go ahead with it, step by step, and prove each step.";
+
+/** A message needs words or something attached: with attachments the text may be empty. */
+function checkMessage({ text, attachments }: { text: string; attachments?: readonly unknown[] | undefined }) {
+  if (!text.trim() && !attachments?.length) throw new RequestError("Write a message or attach something.");
+}
 
 /** A page served from this computer, any port. */
 const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
@@ -2581,6 +2587,7 @@ export function startService({
         }
       }
       case "run_send": {
+        checkMessage(request);
         if (request.controls !== undefined) {
           const run = db.getRun(request.runId);
           if (!run) throw new RequestError("This conversation no longer exists.");
@@ -2588,7 +2595,7 @@ export function startService({
         }
         if (request.model !== undefined || request.accountId !== undefined)
           runs.setModel(request.runId, request.model, request.accountId);
-        runs.send(request.runId, request.text, request.mode);
+        runs.send(request.runId, request.text, request.mode, undefined, request.attachments);
         return undefined;
       }
       case "run_plan_approve": {
@@ -2691,6 +2698,7 @@ export function startService({
         openExternal(request.url);
         return undefined;
       case "chat_create": {
+        checkMessage(request);
         const text = recallMessage(request.text, forwardByDefault, true, (query) =>
           recallSearch(
             actor.userId,
@@ -2706,6 +2714,7 @@ export function startService({
         });
       }
       case "chat_send": {
+        checkMessage(request);
         const row = db.getChat(request.chatId);
         if (!row) throw new RequestError("This chat no longer exists.");
         const text = recallMessage(request.text, row.forward, row.ownerUserId === actor.userId, (query) =>
@@ -2720,6 +2729,8 @@ export function startService({
         await chats.send({ ...request, text });
         return undefined;
       }
+      case "files_suggest":
+        return { files: await suggestFiles(resolveFolder(request.cwd), request.query) };
       case "chat_plan_approve": {
         if (!db.getChat(request.chatId)) throw new RequestError("This chat no longer exists.");
         await chats.send({
