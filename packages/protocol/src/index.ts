@@ -124,7 +124,7 @@ import {
   WhisperModel,
 } from "./gateways.ts";
 import { GitCancel, GitId, GitPath, GitRead, GitReply, GitRun } from "./git.ts";
-import { BotGithub, GITHUB_REQUESTS, GithubView } from "./github.ts";
+import { BotGithub, GITHUB_REQUESTS, GithubPrs, GithubPrsView, GithubView } from "./github.ts";
 import {
   ChatSearchHit,
   ClaudeCodeImportReport,
@@ -259,7 +259,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 92;
+export const PROTOCOL_VERSION = 93;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1004,6 +1004,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   request("github_app_remove", GITHUB_REQUESTS.github_app_remove),
   request("github_refresh", GITHUB_REQUESTS.github_refresh),
   request("github_settings_set", GITHUB_REQUESTS.github_settings_set),
+  GithubPrs,
   request("note_list", {}),
   request("note_read", { noteId: z.string().min(1) }),
   request("note_save", NoteSave.shape),
@@ -1426,6 +1427,8 @@ export const AckMessage = z.object({
    * lead into the column (nothing moved yet: pick one).
    */
   transitions: z.array(JiraTransition).optional(),
+  /** Set by `github_prs`: the owner's pull requests on their way to the installed app. */
+  githubPrs: GithubPrsView.optional(),
 });
 export type Ack = z.infer<typeof AckMessage>;
 

@@ -392,6 +392,8 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   github_app_remove: "owner",
   github_refresh: "owner",
   github_settings_set: "owner",
+  // The owner's own pull requests, read through their gh login.
+  github_prs: "owner",
   // It runs a command on this computer every interval.
   status_widget_set: "owner",
   // How every conversation's agent is held to its plan.
