@@ -32,8 +32,8 @@ verb ("Bağla"); the device pane's stream is "The wire" ("Hat").
 
 **Searching in either language.** `english(shown)` in `i18n.tsx` turns a text `t` showed back into its
 English: the catalog read backwards, plus a small memory of the texts `t` filled in (whose values go back
-too, so "Harcama sayfasını aç" gives "Open Spend"). The Ctrl+K palette matches a command by either, so
-"spend" finds the Spend page with the app in Turkish.
+too, so "Kullanım sayfasını aç" gives "Open Usage"). The Ctrl+K palette matches a command by either, so
+"usage" finds the Usage page with the app in Turkish.
 
 **What stays English.** What the service or a model writes (messages, chat titles, error texts from the
 service), product names, and SolidCraft's own editor inside the CAD pane, which has its own language

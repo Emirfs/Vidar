@@ -36,16 +36,161 @@ export function quotaSummary(quota: PlanQuota | undefined, now: number): string 
     .join(" · ");
 }
 
-/** One line per window with its reset time, for a tooltip. */
-export function quotaDetail(quota: PlanQuota, now: number): string {
-  return [...quota.windows]
-    .sort((a, b) => a.minutes - b.minutes)
-    .map(
-      (w) =>
-        `${t("{window}: {percent}% used", { window: windowLabel(w.minutes), percent: Number(w.usedPercent.toFixed(2)) })}${isStale(quota, w, now) ? t(" (stale)") : ""}, ` +
-        (w.resetAt
-          ? t("resets {when}", { when: new Date(w.resetAt).toLocaleString(locale()) })
-          : t("reset unknown")),
-    )
-    .join("\n");
+/** From this share of a window, used or forecast, it reads as tight. */
+export const TIGHT_AT = 80;
+/** Before this share of a window has passed, one reading says too little about the pace to forecast. */
+const MIN_ELAPSED = 1 / 20;
+
+/**
+ * - `fine`: the forecast stays under {@link TIGHT_AT}.
+ * - `tight`: it ends between that and 100%.
+ * - `out`: it is used up, or will be before the reset.
+ * - `unknown`: the window started over after the last reading; nothing is known of it yet.
+ */
+export type WindowRisk = "fine" | "tight" | "out" | "unknown";
+
+export interface WindowForecast {
+  minutes: number;
+  /** Percent used at the last reading. */
+  used: number;
+  stale: boolean;
+  resetAt?: number;
+  /** Percent of the window gone by now: where an even pace would have the use. Needs the reset. */
+  pace?: number;
+  /**
+   * Percent used at the reset if use goes on at the mean rate since the window opened (linear). Undefined
+   * without a reset, after it, or while too little of the window has passed.
+   */
+  projected?: number;
+  /** When that rate reaches 100%, if before the reset; the reading's time when already used up. */
+  fullAt?: number;
+  risk: WindowRisk;
+}
+
+const riskOf = (share: number): WindowRisk => (share >= 100 ? "out" : share >= TIGHT_AT ? "tight" : "fine");
+
+/**
+ * A plan window's forecast: the use at the last reading spread evenly over the time the window has been
+ * open, carried on to its reset. A window lasts `minutes` and ends at `resetAt`, so it opened `minutes`
+ * before it.
+ */
+export function forecastWindow(quota: PlanQuota, window: QuotaWindow, now: number): WindowForecast {
+  const used = window.usedPercent;
+  const base = { minutes: window.minutes, used, stale: isStale(quota, window, now) };
+  if (!window.resetAt) return { ...base, risk: riskOf(used) };
+  const reset = Date.parse(window.resetAt);
+  if (reset <= now) return { ...base, resetAt: reset, risk: "unknown" };
+  const length = window.minutes * 60_000;
+  const start = reset - length;
+  const observed = Date.parse(quota.observedAt);
+  const pace = Math.min(100, Math.max(0, ((now - start) / length) * 100));
+  const withReset = { ...base, resetAt: reset, pace };
+  if (used >= 100) return { ...withReset, fullAt: observed, risk: "out" };
+  const elapsed = Math.min(length, observed - start);
+  if (elapsed < length * MIN_ELAPSED) return { ...withReset, risk: riskOf(used) };
+  const projected = (used * length) / elapsed;
+  if (projected < 100) return { ...withReset, projected, risk: riskOf(projected) };
+  return { ...withReset, projected, fullAt: start + (elapsed * 100) / used, risk: "out" };
+}
+
+/** Every window of an account, shortest first. Empty without a reading. */
+export function forecastAccount(quota: PlanQuota | undefined, now: number): WindowForecast[] {
+  if (!quota) return [];
+  return quota.windows.map((w) => forecastWindow(quota, w, now)).sort((a, b) => a.minutes - b.minutes);
+}
+
+const RANK: Record<WindowRisk, number> = { out: 3, tight: 2, fine: 1, unknown: 0 };
+
+/** Negative when `a` needs a look before `b`: the worse risk, then the earlier run-out, then the fuller. */
+export function moreUrgent(a: WindowForecast, b: WindowForecast): number {
+  return (
+    RANK[b.risk] - RANK[a.risk] ||
+    (a.fullAt ?? Number.POSITIVE_INFINITY) - (b.fullAt ?? Number.POSITIVE_INFINITY) ||
+    (b.projected ?? b.used) - (a.projected ?? a.used)
+  );
+}
+
+/** The window of these accounts that runs out first, with its account. Undefined when none reported one. */
+export function mostUrgent(
+  accounts: readonly AccountView[],
+  now: number,
+): { account: AccountView; forecast: WindowForecast } | undefined {
+  let best: { account: AccountView; forecast: WindowForecast } | undefined;
+  for (const account of accounts)
+    for (const forecast of forecastAccount(account.quota, now))
+      if (!best || moreUrgent(forecast, best.forecast) < 0) best = { account, forecast };
+  return best;
+}
+
+/** The subscription's name: what the owner calls the plan, not the company. */
+export function planName(account: AccountView): string {
+  return account.provider === "anthropic"
+    ? "Claude"
+    : account.provider === "openai"
+      ? "ChatGPT"
+      : account.provider;
+}
+
+/** `Claude (Personal)`, or the label alone when it already names the plan. */
+export function planLabel(account: AccountView): string {
+  const plan = planName(account);
+  return account.label.toLowerCase().includes(plan.toLowerCase())
+    ? account.label
+    : `${plan} (${account.label})`;
+}
+
+/** A moment ahead, as short as it reads: the time today, the weekday and time this week, else the date. */
+export function whenLabel(at: number, now: number): string {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === new Date(now).toDateString()) return time;
+  if (Math.abs(at - now) < 6 * 86_400_000)
+    return date.toLocaleString(locale(), { weekday: "long", hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleString(locale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+}
+
+/** `Claude 94% · Friday 14:00`: the plan, its use (`~` when stale) and the reset still ahead. */
+export function urgentLine(account: AccountView, forecast: WindowForecast, now: number): string {
+  const used = `${planName(account)} ${forecast.stale ? "~" : ""}${percent(Math.round(forecast.used))}`;
+  return forecast.resetAt !== undefined && forecast.resetAt > now
+    ? `${used} · ${whenLabel(forecast.resetAt, now)}`
+    : used;
+}
+
+/** One sentence for a window: where it is heading, or why that is not known. */
+export function forecastLine(name: string, forecast: WindowForecast, now: number): string {
+  const window = windowLabel(forecast.minutes).toLocaleLowerCase(locale());
+  const used = percent(Math.round(forecast.used));
+  if (forecast.risk === "unknown")
+    return t("{account}: the {window} window started over; its new use is not known yet", {
+      account: name,
+      window,
+    });
+  if (forecast.used >= 100)
+    return forecast.resetAt
+      ? t("{account}: the {window} limit is used up until {when}", {
+          account: name,
+          window,
+          when: whenLabel(forecast.resetAt, now),
+        })
+      : t("{account}: the {window} limit is used up", { account: name, window });
+  if (forecast.fullAt !== undefined)
+    return t("{account} will use up the {window} limit around {when}", {
+      account: name,
+      window,
+      when: whenLabel(forecast.fullAt, now),
+    });
+  if (forecast.projected !== undefined) {
+    const end = percent(Math.round(forecast.projected));
+    return forecast.minutes === 10_080
+      ? t("{account} will finish the week at {percent}", { account: name, percent: end })
+      : t("{account} will finish the {window} window at {percent}", { account: name, window, percent: end });
+  }
+  return forecast.resetAt
+    ? t("{account}: {percent} of the {window} limit used, too early to tell", {
+        account: name,
+        window,
+        percent: used,
+      })
+    : t("{account}: {percent} of the {window} limit used", { account: name, window, percent: used });
 }

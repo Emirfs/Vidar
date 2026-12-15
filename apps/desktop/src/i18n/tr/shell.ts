@@ -72,7 +72,20 @@ export const SHELL: Readonly<Record<string, string>> = {
   wk: "hf",
   "{hours}h": "{hours}sa",
   "{minutes}m": "{minutes}dk",
-  "{window}: {percent}% used": "{window}: %{percent} kullanıldı",
+  "{account}: the {window} window started over; its new use is not known yet":
+    "{account}: {window} sınır yeniden başladı; yeni kullanım henüz bilinmiyor",
+  "{account}: the {window} limit is used up until {when}":
+    "{account}: {window} sınır doldu, {when} sıfırlanır",
+  "{account}: the {window} limit is used up": "{account}: {window} sınır doldu",
+  "{account} will use up the {window} limit around {when}":
+    "{account} {window} sınırı {when} civarında dolduracak",
+  "{account} will finish the week at {percent}": "{account} haftayı {percent} ile bitirecek",
+  "{account} will finish the {window} window at {percent}":
+    "{account} {window} dönemi {percent} ile bitirecek",
+  "{account}: {percent} of the {window} limit used, too early to tell":
+    "{account}: {window} sınırın {percent} kadarı kullanıldı, tahmin için erken",
+  "{account}: {percent} of the {window} limit used":
+    "{account}: {window} sınırın {percent} kadarı kullanıldı",
   " (stale)": " (eski)",
   "resets {when}": "{when} sıfırlanır",
   "reset unknown": "sıfırlanma zamanı bilinmiyor",
@@ -345,7 +358,8 @@ export const SHELL: Readonly<Record<string, string>> = {
   "{billed} · ≈{estimated} today": "bugün {billed} · ≈{estimated}",
   "budget reached": "bütçeye ulaşıldı",
   "budget over 80%": "bütçe %80'in üzerinde",
-  "From the provider's last answer; ~ means stale.": "Sağlayıcının son yanıtından; ~ eski demektir.",
+  "The plan limit closest to running out; open Usage for all of them":
+    "Dolmaya en yakın plan sınırı; hepsi için Kullanım'ı açın",
   "At {time}": "Saat {time}",
   Commands: "Komutlar",
   Field: "Saha",

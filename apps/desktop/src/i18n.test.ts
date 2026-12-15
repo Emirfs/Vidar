@@ -73,10 +73,10 @@ test("placeholders fill by name", () => {
 test("a shown text goes back to its English for search", () => {
   setLanguage("tr");
   try {
-    const title = t("Open {label}", { label: t("Spend") });
-    expect(title).toBe("Harcama sayfasını aç");
-    expect(english(title)).toBe("Open Spend");
-    expect(english("Harcama")).toBe("Spend");
+    const title = t("Open {label}", { label: t("Usage") });
+    expect(title).toBe("Kullanım sayfasını aç");
+    expect(english(title)).toBe("Open Usage");
+    expect(english("Kullanım")).toBe("Usage");
     expect(english("a path/that is no text")).toBe("a path/that is no text");
   } finally {
     setLanguage("en");

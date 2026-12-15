@@ -1771,7 +1771,6 @@ function Shell() {
           <StatusBar
             onOpenRuns={() => openView({ page: "runs" }, here)}
             onOpenSpend={() => openView({ page: "spend" }, here)}
-            onOpenAccounts={() => openView({ page: "accounts" }, here)}
           />
         </main>
 

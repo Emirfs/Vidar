@@ -1,20 +1,40 @@
 /**
- * Spend: what the model calls of every engine cost, by day and by engine, model, account and folder,
- * with money spent (billed) and API-price estimates (subscriptions, other engines' logs) kept apart.
- * Daily budgets live here too.
+ * Usage: where each subscription's plan windows are heading, the tokens and money of today, this week and
+ * this month, a strip of the last 90 days, what the model calls cost by day and by engine, model, account
+ * and folder (money spent and API-price estimates kept apart), and the daily budgets.
  */
-import type { Budget, BudgetView, LedgerRow, LedgerSource, WorkspaceState } from "@vidar/protocol";
-import { useEffect, useMemo, useState } from "react";
-import { locale, msg, t } from "./i18n.tsx";
+import type {
+  AccountView,
+  Budget,
+  BudgetView,
+  LedgerReport,
+  LedgerRow,
+  LedgerSource,
+  WorkspaceState,
+} from "@vidar/protocol";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { locale, msg, percent, t } from "./i18n.tsx";
+import {
+  forecastAccount,
+  forecastLine,
+  moreUrgent,
+  planLabel,
+  type WindowForecast,
+  whenLabel,
+  windowLabel,
+} from "./quota.ts";
 import { useStore } from "./store.tsx";
 import { folderLabel, formatTokens, useAction } from "./ui.tsx";
+import { dayOf, type PeriodSum, perDay, periods } from "./usagePeriods.ts";
 
 const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
+/** The activity strip always shows this many days. */
+const STRIP_DAYS = 90;
 
 const GROUPS = {
-  source: msg("Engine"),
   model: msg("Model"),
+  source: msg("Engine"),
   account: msg("Account"),
   folder: msg("Folder"),
 } as const;
@@ -28,9 +48,6 @@ export const SOURCE_LABEL: Record<LedgerSource, string> = {
   "claude-code": "Claude Code",
   omp: "omp",
 };
-
-/** `YYYY-MM-DD` of a local day. */
-const dayOf = (at: Date) => at.toLocaleDateString("sv");
 
 export function money(usd: number): string {
   if (usd === 0) return "$0";
@@ -129,6 +146,202 @@ const ACTION_LABEL: Record<Budget["action"], string> = {
   fallback: msg("Switch to another model"),
 };
 
+/**
+ * Ledger reports by `from:to`, each asked for again whenever `moved` changes. The store keeps only the last
+ * report, so the ranges are asked one after another: the next only once the previous one has arrived.
+ */
+function useReports(keys: readonly string[], moved: string): (key: string) => LedgerReport | undefined {
+  const { ledger, request } = useStore();
+  // A report left from an earlier visit is asked for again rather than trusted.
+  const initial = useRef(ledger);
+  const askedFor = useRef(new Map<string, string>());
+  const [inFlight, setInFlight] = useState<string>();
+  const [reports, setReports] = useState<ReadonlyMap<string, { report: LedgerReport; moved?: string }>>(
+    new Map(),
+  );
+  useEffect(() => {
+    if (!ledger || ledger === initial.current) return;
+    const key = `${ledger.from}:${ledger.to}`;
+    setInFlight((current) => (current === key ? undefined : current));
+    setReports((map) => new Map(map).set(key, { report: ledger, moved: askedFor.current.get(key) }));
+  }, [ledger]);
+  const next = keys.find((key) => reports.get(key)?.moved !== moved);
+  useEffect(() => {
+    if (!next || inFlight !== undefined) return;
+    setInFlight(next);
+    askedFor.current.set(next, moved);
+    const [from = "", to = ""] = next.split(":");
+    void request({ type: "ledger_query", from, to }).then((ack) => {
+      if (!ack.ok) setInFlight((current) => (current === next ? undefined : current));
+    });
+  }, [next, moved, inFlight, request]);
+  return (key) => reports.get(key)?.report;
+}
+
+/** A plan's face: two eyes on a soft tile in the colour of its most urgent window; closed when used up. */
+function PlanFace({ forecast }: { forecast: WindowForecast }) {
+  return (
+    <span
+      className="usage-face"
+      data-risk={forecast.risk}
+      data-full={forecast.used >= 100 || undefined}
+      aria-hidden="true"
+    />
+  );
+}
+
+function WindowBar({ forecast, now }: { forecast: WindowForecast; now: number }) {
+  const name = windowLabel(forecast.minutes);
+  // A window that started over after the reading holds nothing known yet.
+  const used = forecast.risk === "unknown" ? 0 : Math.min(100, forecast.used);
+  const ahead = forecast.projected === undefined ? 0 : Math.min(100, forecast.projected) - used;
+  return (
+    <div className="usage-window" data-risk={forecast.risk}>
+      <span className="usage-window-name">{name}</span>
+      <div className="usage-bar" aria-hidden="true">
+        <span className="usage-used" style={{ width: `${used}%` }} />
+        {ahead > 0 && <span className="usage-ahead" style={{ left: `${used}%`, width: `${ahead}%` }} />}
+        {forecast.pace !== undefined && (
+          <span
+            className="usage-pace"
+            style={{ left: `${forecast.pace}%` }}
+            title={t("An even pace would be at {percent} now", {
+              percent: percent(Math.round(forecast.pace)),
+            })}
+          />
+        )}
+      </div>
+      <span className="usage-window-note num">
+        {forecast.risk === "unknown"
+          ? "–"
+          : `${forecast.stale ? "~" : ""}${percent(Math.round(forecast.used))}`}
+        {" · "}
+        {forecast.resetAt === undefined
+          ? t("reset unknown")
+          : forecast.resetAt > now
+            ? t("resets {when}", { when: whenLabel(forecast.resetAt, now) })
+            : t("started over")}
+      </span>
+    </div>
+  );
+}
+
+function PlanCard({ account, now }: { account: AccountView; now: number }) {
+  const forecasts = forecastAccount(account.quota, now);
+  const top = [...forecasts].sort(moreUrgent)[0];
+  if (!top || !account.quota) return null;
+  const estimate = top.projected !== undefined && top.used < 100;
+  return (
+    <li className="usage-plan" data-risk={top.risk}>
+      <div className="usage-plan-head">
+        <PlanFace forecast={top} />
+        <strong className="usage-plan-line">{forecastLine(planLabel(account), top, now)}</strong>
+        {estimate && <span className="pill">{t("estimate")}</span>}
+        {forecasts.some((f) => f.stale) && (
+          <span className="usage-meta">
+            {t("as of {time}", {
+              time: whenLabel(Date.parse(account.quota.observedAt), now),
+            })}
+          </span>
+        )}
+      </div>
+      {forecasts.map((f) => (
+        <WindowBar key={f.minutes} forecast={f} now={now} />
+      ))}
+    </li>
+  );
+}
+
+function PlanLimits({ accounts, now }: { accounts: readonly AccountView[]; now: number }) {
+  const reported = accounts.filter((a) => (a.quota?.windows.length ?? 0) > 0);
+  const subscriptions = accounts.filter(
+    (a) => a.kind === "oauth" && (a.provider === "anthropic" || a.provider === "openai"),
+  );
+  if (reported.length === 0)
+    return subscriptions.length === 0 ? null : (
+      <p className="usage-meta">{t("Plan limits show after a subscription's next call.")}</p>
+    );
+  const order = reported
+    .map((account) => ({ account, top: [...forecastAccount(account.quota, now)].sort(moreUrgent)[0] }))
+    .sort((a, b) => (a.top && b.top ? moreUrgent(a.top, b.top) : 0));
+  return (
+    <ul className="usage-plans" aria-label={t("Plan limits")}>
+      {order.map(({ account }) => (
+        <PlanCard key={account.id} account={account} now={now} />
+      ))}
+    </ul>
+  );
+}
+
+function Stat({ label, sum, note }: { label: string; sum: PeriodSum; note?: string }) {
+  return (
+    <div className="usage-stat">
+      <span className="usage-meta">{label}</span>
+      <strong className="num">{t("{tokens} tokens", { tokens: formatTokens(sum.tokens) })}</strong>
+      <span className="usage-meta num" title={t("Billed · estimated at API prices")}>
+        {money(sum.billedUsd)} · ≈{money(sum.estimatedUsd)}
+      </span>
+      {note && <span className="usage-meta num">{note}</span>}
+    </div>
+  );
+}
+
+function ActivityStrip({ report }: { report: LedgerReport | undefined }) {
+  const days = report?.days ?? [];
+  const peak = Math.max(1, ...days.map((d) => d.tokens));
+  const total = days.reduce((n, d) => n + d.tokens, 0);
+  const busiest = days.reduce<(typeof days)[number] | undefined>(
+    (best, d) => (d.tokens > (best?.tokens ?? 0) ? d : best),
+    undefined,
+  );
+  const dateOf = (day: string) =>
+    new Date(`${day}T12:00:00`).toLocaleDateString(locale(), { day: "numeric", month: "short" });
+  return (
+    <section className="panel" aria-labelledby="activity-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="activity-title">
+          {t("Last {range} days", { range: STRIP_DAYS })}
+        </h2>
+        <span className="panel-note num">
+          {busiest
+            ? t("{tokens} tokens · busiest {day}", { tokens: formatTokens(total), day: dateOf(busiest.day) })
+            : t("No model calls in these days.")}
+        </span>
+      </div>
+      <div
+        className="usage-strip"
+        role="img"
+        aria-label={t("Tokens per day over the last {range} days", { range: STRIP_DAYS })}
+      >
+        {days.map((d) => (
+          <span
+            key={d.day}
+            className="usage-strip-day"
+            data-first={d.day.endsWith("-01") || undefined}
+            title={t("{day}: {tokens} tokens, {billed} billed, ≈{estimated} estimated", {
+              day: dateOf(d.day),
+              tokens: formatTokens(d.tokens),
+              billed: money(d.billedUsd),
+              estimated: money(d.estimatedUsd),
+            })}
+          >
+            <span style={{ height: d.tokens > 0 ? `${Math.max(4, (d.tokens / peak) * 100)}%` : 0 }} />
+          </span>
+        ))}
+      </div>
+      <div className="usage-strip-months usage-meta" aria-hidden="true">
+        {days.map((d, index) =>
+          d.day.endsWith("-01") || index === 0 ? (
+            <span key={d.day} style={{ left: `${(index / Math.max(1, days.length)) * 100}%` }}>
+              {new Date(`${d.day}T12:00:00`).toLocaleDateString(locale(), { month: "short" })}
+            </span>
+          ) : null,
+        )}
+      </div>
+    </section>
+  );
+}
+
 function BudgetRow({ view }: { view: BudgetView }) {
   const { workspace, request } = useStore();
   const remove = useAction(() => request({ type: "budget_remove", budgetId: view.budget.id }));
@@ -169,7 +382,7 @@ function BudgetRow({ view }: { view: BudgetView }) {
   );
 }
 
-function BudgetForm() {
+function BudgetForm({ onSaved }: { onSaved: () => void }) {
   const { workspace, models, request } = useStore();
   const providers = (workspace?.providers ?? []).filter((p) =>
     workspace?.accounts.some((a) => a.provider === p.id),
@@ -180,7 +393,10 @@ function BudgetForm() {
   const [fallback, setFallback] = useState("");
   const save = useAction(
     (budget: Budget) => request({ type: "budget_set", budget }),
-    () => setDaily("5"),
+    () => {
+      setDaily("5");
+      onSaved();
+    },
   );
   const amount = Number(daily);
   const valid = amount > 0 && (action !== "fallback" || fallback !== "");
@@ -263,53 +479,78 @@ function BudgetForm() {
         </label>
       )}
       <button type="submit" className="button button-primary" disabled={!valid || save.busy}>
-        {t("Add budget")}
+        {t("Save")}
       </button>
       {save.error && <span className="inline-error">{save.error}</span>}
     </form>
   );
 }
 
-export function SpendPage() {
-  const { workspace, ledger, request } = useStore();
-  const [range, setRange] = useState<Range>(30);
-  const [group, setGroup] = useState<Group>("source");
-  const today = dayOf(new Date());
-  const from = dayOf(new Date(Date.now() - (range - 1) * 86_400_000));
-  const spendToday = workspace?.spendToday;
+function Budgets({ budgets }: { budgets: readonly BudgetView[] }) {
+  const [adding, setAdding] = useState(false);
+  return (
+    <section className="panel" aria-labelledby="budgets-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="budgets-title">
+          {t("Daily budgets")}
+        </h2>
+        <button
+          type="button"
+          className="button button-secondary"
+          aria-expanded={adding}
+          onClick={() => setAdding((open) => !open)}
+        >
+          {adding ? t("Cancel") : t("Add budget")}
+        </button>
+      </div>
+      {budgets.length > 0 && (
+        <ul className="budget-list">
+          {budgets.map((view) => (
+            <BudgetRow key={view.budget.id} view={view} />
+          ))}
+        </ul>
+      )}
+      {adding && <BudgetForm onSaved={() => setAdding(false)} />}
+      <p className="field-hint">
+        {t(
+          "Billed dollars of the day; a warning from 80%. Stopping and switching apply to Vidar's agent and chats.",
+        )}
+      </p>
+    </section>
+  );
+}
 
+export function SpendPage() {
+  const { workspace } = useStore();
+  const [range, setRange] = useState<Range>(30);
+  const [group, setGroup] = useState<Group>("model");
+  const now = new Date();
+  const today = dayOf(now);
+  const stripKey = `${dayOf(new Date(now.getTime() - (STRIP_DAYS - 1) * 86_400_000))}:${today}`;
+  const rangeKey = `${dayOf(new Date(now.getTime() - (range - 1) * 86_400_000))}:${today}`;
+  const spendToday = workspace?.spendToday;
   // Asks again whenever today's spend moves, so the page follows new calls and log imports.
   const moved = `${spendToday?.billedUsd}:${spendToday?.estimatedUsd}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `moved` is the refresh trigger.
-  useEffect(() => {
-    void request({ type: "ledger_query", from, to: today });
-  }, [request, from, today, moved]);
+  const report = useReports(stripKey === rangeKey ? [stripKey] : [stripKey, rangeKey], moved);
+  const strip = report(stripKey);
+  const ranged = report(rangeKey);
 
-  const report = ledger && ledger.from === from && ledger.to === today ? ledger : undefined;
-  const sums = useMemo(() => summarize(report?.rows ?? [], group), [report, group]);
+  const sums = useMemo(() => summarize(ranged?.rows ?? [], group), [ranged, group]);
   const totals = sums.reduce(
-    (t, s) => ({
-      billed: t.billed + s.billed,
-      estimated: t.estimated + s.estimated,
-      unpriced: t.unpriced + s.unpriced,
-    }),
-    { billed: 0, estimated: 0, unpriced: 0 },
+    (sum, s) => ({ billed: sum.billed + s.billed, estimated: sum.estimated + s.estimated }),
+    { billed: 0, estimated: 0 },
   );
-  const peak = Math.max(0.000001, ...(report?.days ?? []).map((d) => d.billedUsd + d.estimatedUsd));
-  const budgets = workspace?.budgets ?? [];
+  const days = ranged?.days ?? [];
+  const peak = Math.max(0.000001, ...days.map((d) => d.billedUsd + d.estimatedUsd));
+  const average = perDay(days);
+  const averageShare = (average.billedUsd + average.estimatedUsd) / peak;
+  const sum = periods(strip?.days ?? [], now);
+  const nowMs = now.getTime();
 
   return (
-    <div className="canvas-inner">
+    <div className="canvas-inner usage-page">
       <div className="title-row">
-        <div>
-          <h1>{t("Spend")}</h1>
-          <p className="title-line">
-            {t("{billed} billed and ≈{estimated} estimated today.", {
-              billed: money(spendToday?.billedUsd ?? 0),
-              estimated: money(spendToday?.estimatedUsd ?? 0),
-            })}
-          </p>
-        </div>
+        <h1>{t("Usage")}</h1>
         <div className="segmented" role="radiogroup" aria-label={t("Days shown")}>
           {RANGES.map((r) => (
             <label key={r} className="segment">
@@ -320,12 +561,34 @@ export function SpendPage() {
         </div>
       </div>
 
+      <PlanLimits accounts={workspace?.accounts ?? []} now={nowMs} />
+
+      <section className="usage-stats" aria-label={t("Tokens and cost")}>
+        <Stat label={t("Today")} sum={sum.today} />
+        <Stat label={t("This week")} sum={sum.week} />
+        <Stat
+          label={t("This month")}
+          sum={sum.month}
+          {...(sum.monthEnd
+            ? {
+                note: t("Month end ≈{billed} · ≈{estimated} (estimate)", {
+                  billed: money(sum.monthEnd.billedUsd),
+                  estimated: money(sum.monthEnd.estimatedUsd),
+                }),
+              }
+            : {})}
+        />
+        <Stat label={t("Per day, last {count} days", { count: range })} sum={average} />
+      </section>
+
+      <ActivityStrip report={strip} />
+
       <section className="panel" aria-labelledby="days-title">
         <div className="panel-head">
           <h2 className="panel-title" id="days-title">
-            {t("Last {range} days", { range })}
+            {t("Cost per day")}
           </h2>
-          <span className="panel-note">
+          <span className="panel-note num">
             {t("{billed} billed · ≈{estimated} estimated", {
               billed: money(totals.billed),
               estimated: money(totals.estimated),
@@ -337,7 +600,7 @@ export function SpendPage() {
           role="img"
           aria-label={t("Spend per day over the last {range} days", { range })}
         >
-          {(report?.days ?? []).map((d, index, days) => (
+          {days.map((d, index) => (
             <div
               key={d.day}
               className="spend-day"
@@ -351,6 +614,7 @@ export function SpendPage() {
               <div className="spend-stack">
                 <span className="spend-estimated" style={{ height: `${(d.estimatedUsd / peak) * 100}%` }} />
                 <span className="spend-billed" style={{ height: `${(d.billedUsd / peak) * 100}%` }} />
+                <span className="spend-average" style={{ bottom: `${averageShare * 100}%` }} />
               </div>
               <span className="spend-label">
                 {index % Math.ceil(days.length / 10) === 0 ? d.day.slice(8) : ""}
@@ -359,9 +623,14 @@ export function SpendPage() {
           ))}
         </div>
         <p className="field-hint">
-          <span className="legend legend-billed" /> {t("Billed: API-key calls, money spent.")}{" "}
+          <span className="legend legend-billed" /> {t("Billed: money spent")}{" "}
           <span className="legend legend-estimated" />{" "}
-          {t("Estimated: what subscription calls and other engines' logs would cost at API prices.")}
+          {t("Estimated: subscriptions and other engines at API prices")}{" "}
+          <span className="legend legend-average" />{" "}
+          {t("Daily average: {billed} · ≈{estimated}", {
+            billed: money(average.billedUsd),
+            estimated: money(average.estimatedUsd),
+          })}
         </p>
       </section>
 
@@ -421,38 +690,15 @@ export function SpendPage() {
           </section>
         )}
         <p className="field-hint">
-          {t(
-            "Claude Code and omp are read from their own session logs{time}; runs Vidar starts with them are counted there.",
-            {
-              time: report?.importedAt
-                ? t(", last at {time}", { time: new Date(report.importedAt).toLocaleTimeString(locale()) })
-                : "",
-            },
-          )}
+          {ranged?.importedAt
+            ? t("Claude Code and omp are read from their own logs, last at {time}.", {
+                time: new Date(ranged.importedAt).toLocaleTimeString(locale()),
+              })
+            : t("Claude Code and omp are read from their own logs.")}
         </p>
       </section>
 
-      <section className="panel" aria-labelledby="budgets-title">
-        <div className="panel-head">
-          <h2 className="panel-title" id="budgets-title">
-            {t("Daily budgets")}
-          </h2>
-          <span className="pill">{budgets.length}</span>
-        </div>
-        {budgets.length > 0 && (
-          <ul className="budget-list">
-            {budgets.map((view) => (
-              <BudgetRow key={view.budget.id} view={view} />
-            ))}
-          </ul>
-        )}
-        <BudgetForm />
-        <p className="field-hint">
-          {t(
-            "Budgets count billed dollars of the local day. They warn from 80%; stopping and switching apply to Vidar's own agent and chats. Claude Code and omp are only counted.",
-          )}
-        </p>
-      </section>
+      <Budgets budgets={workspace?.budgets ?? []} />
     </div>
   );
 }
