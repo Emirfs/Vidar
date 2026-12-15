@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0](https://github.com/Emirfs/Vidar/compare/v0.2.1...v0.3.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* a Today page with the day's timeline and a summary written by the lead ([#69](https://github.com/Emirfs/Vidar/issues/69))
+* agents write to each other by name, with delivery states, a loop guard and a conversations page ([#70](https://github.com/Emirfs/Vidar/issues/70))
+* a Jira board with Jira's own columns, and issues handed to agents with a brief ([#68](https://github.com/Emirfs/Vidar/issues/68))
+* the box screen: a status line, sections, work done and both protocol card shapes ([#67](https://github.com/Emirfs/Vidar/issues/67))
+
+### Features
+
+* a Jira board with Jira's own columns, and issues handed to agents with a brief ([#68](https://github.com/Emirfs/Vidar/issues/68)) ([56c5201](https://github.com/Emirfs/Vidar/commit/56c52012099dbb560e2bd24c961546830bf14bed))
+* a Today page with the day's timeline and a summary written by the lead ([#69](https://github.com/Emirfs/Vidar/issues/69)) ([799e1fc](https://github.com/Emirfs/Vidar/commit/799e1fc76a4a82aede313986417c2e33aba0fac9))
+* agents write to each other by name, with delivery states, a loop guard and a conversations page ([#70](https://github.com/Emirfs/Vidar/issues/70)) ([1e09427](https://github.com/Emirfs/Vidar/commit/1e0942743fea60613c99237e7838c29e46253786))
+* **desktop:** the app's version in the status bar, and hourly update checks ([#63](https://github.com/Emirfs/Vidar/issues/63)) ([9acb6f7](https://github.com/Emirfs/Vidar/commit/9acb6f77555b01a2658d2a479277604d8524a345))
+* the box screen: a status line, sections, work done and both protocol card shapes ([#67](https://github.com/Emirfs/Vidar/issues/67)) ([c15d03a](https://github.com/Emirfs/Vidar/commit/c15d03a7f880e0cc93c54f78151564b8f802e67f))
+
 ## [0.2.1](https://github.com/Emirfs/Vidar/compare/v0.2.0...v0.2.1) (2026-12-11)
 
 
