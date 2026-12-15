@@ -1,6 +1,7 @@
 # Roadmap
 
-A phase closes when its exit criterion has been demonstrated. Only the current phase is worked on.
+A phase closes when its exit criterion has been demonstrated. Only the current phase is worked on. Sections
+marked Paused were current before "a settled base"; they resume one at a time after it.
 
 | Phase                           | Content                                                                                              | Exit criterion                                                                                |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -16,7 +17,7 @@ A phase closes when its exit criterion has been demonstrated. Only the current p
 | F8+                             | Phone calls, team mode, second PC, final name ✓ (Vidar, ADR 0030, chosen early)                                                     | —                                                                                             |
 | F9 Visibility and quick wins    | Mermaid and PDF export in Markdown, desktop notifications with sound, quick actions, layout templates and snapshots, failure classes with a bounded retry, helper agents under their conversation, security model note, status bar command widget | A chat waiting for an approval raises a desktop notification with sound; a Mermaid fence renders; a failed run shows its failure class and a transient failure is retried once |
 | F10 Agent profiles and memory   | User-defined agent profiles, context notes that survive compaction, rewind, persistent memory, an advisor model, prewalk hand-off | A chat runs on a user profile; a note made before compaction is still known after it; the advisor flags a blocker in a real run; a prewalk run shows two models in the ledger |
-| **F10b Everyday use** (current) | No caps on the agent's work, YOLO and a message queue for runs and chats, account and model fallback on limits, plan windows in view, a workflow panel, parallel reads, auto-scroll, a Fork-like Git client | A long run finishes with no call cap while messages queued during it are delivered; a limited account falls back without the user's help; a branch is created, merged and pushed from the Git client |
+| F10b Everyday use               | No caps on the agent's work, YOLO and a message queue for runs and chats, account and model fallback on limits, plan windows in view, a workflow panel, parallel reads, auto-scroll, a Fork-like Git client | A long run finishes with no call cap while messages queued during it are delivered; a limited account falls back without the user's help; a branch is created, merged and pushed from the Git client |
 | F11 Other agents and tools      | ACP client engine (opencode first), MCP client, automation API and CLI                               | An opencode run finishes with an approval card; an MCP server's tool is used in a chat; a script gets a turn's result as JSON with `prompt --wait` |
 | F12 Session trees and teams     | Forking a conversation at any message, persistent helper workers and a lead agent                    | A chat forks at a message and both branches go on; a lead agent hands work to two persistent workers |
 | F13 Work automation             | Wake-up rules, plans with dependencies, column hand-off rules, webhook autopilots, GitHub channel     | A task waits for a webhook or CI result and resumes by itself; a GitHub comment starts a run  |
@@ -595,7 +596,7 @@ goal, writing its notebook and a protocol card, and a chat handing it work with 
 6. ✓ ADR 0021, learn notes "How does a device's agent work on its own?" and "How do agents write to each
    other?", glossary.
 
-## Current: F10b Everyday use (added at the user's request after a merge run stopped at the call cap)
+## Paused: F10b Everyday use (added at the user's request after a merge run stopped at the call cap)
 
 F10 and the agent workspace are merged into `main`. Protocol v34.
 
@@ -665,7 +666,7 @@ where the build differs, ADR 0043 "As built" says how. It closes once the user h
 3. Live blocks: panes that run a small program and keep their state.
 4. Extension system: extensions add tools, commands, hooks and blocks; trust model in an ADR first.
 
-## Current: Bots (added at the user's request; ADR 0022)
+## Paused: Bots (added at the user's request; ADR 0022)
 
 The first team is field operations: a lead, a field technician, infrastructure, a firmware engineer and
 field operations. It is built in seven phases, each shown to the user before the next:
@@ -795,7 +796,7 @@ phone with the app closed shows in the pane when it opens, and its STEP opens in
 
 Shown in the dev web app; the Explorer drop needs the rebuilt desktop app and a real drag by hand.
 
-## Current: UI preview pane (added at the user's request; ADR 0026)
+## Paused: UI preview pane (added at the user's request; ADR 0026)
 
 The interface being worked on opens beside the conversation; the owner uses it there, pins what should
 change and sends the pins to the agent, and watches the agent work on it. Built in four phases, each shown
@@ -843,7 +844,7 @@ Beyond the phases (at the user's request to keep growing it):
   and saved, recorded as three steps, then played back after a reload. A changed selector found again by its
   label, against a real Edge.
 
-## Current: Circuit boards (added at the user's request; ADR 0027)
+## Paused: Circuit boards (added at the user's request; ADR 0027)
 
 A PCB and circuit workspace that works like the CAD workspace, on tscircuit. Built in phases, each shown in
 the dev web app with a scripted example board (a 5 V regulator, an LED and its resistor) before the next:
@@ -936,7 +937,7 @@ Asked for by the owner during F10b: the `@mail` bot checks and sorts their Gmail
 Exit criterion: with one Gmail account connected and ticked for `@mail`, its hourly check lists new mail,
 labels and archives some, saves a reply draft, and a send waits for the owner's approval.
 
-## Current: device homes (added at the user's request; ADR 0035)
+## Paused: device homes (added at the user's request; ADR 0035)
 
 Every ESP device gets a folder of its own that holds its logs, its work, its memory and the protocols its
 bot decoded (reports and Excel sheets), so a bot can lose its chat and still know where it stopped. Built in
@@ -1015,7 +1016,7 @@ Checked with the tests (a Telegram end-to-end test included) and in a browser ag
 with a fake MHI box whose scripted bot wrote a card and proved its goal. Still to show: a bench board's bot
 decoding a real unit's bus, writing its card as it goes, and a goal approved from the phone.
 
-## Current: the phone app is the field channel (added at the user's request; ADR 0039)
+## Paused: the phone app is the field channel (added at the user's request; ADR 0039)
 
 The owner reaches the field boxes from an Android phone, wherever they are, through Vidar's own app instead
 of Telegram; Hermes is retired. Protocol 77, schema v49.
@@ -1144,7 +1145,7 @@ itself?".
 Done once the owner has made the key pair and secrets, merged a release pull request, and a release
 installed by hand updated itself to the next one with the service.
 
-## Current: back from Zuro (added at the user's request)
+## Done: back from Zuro (added at the user's request)
 
 Vidar is developed again. A few pieces tried in a separate repository (Zuro) come over, each as an extension
 of what Vidar already has and each its own pull request, agreed with the owner before it is built and checked
@@ -1187,11 +1188,18 @@ in the installed app on the owner's data. Nothing Vidar has is removed.
    - "Prepare the summary" kept the counted summary, because the lead bot was off.
 
    The counted summary quoted Claude Desktop's wrapper blocks; #73 leaves them out.
-6. Turkish, plain product text and a simpler sidebar, within the design line (ADR 0043).
+6. ✓ Turkish, plain product text and a simpler sidebar, within the design line (ADR 0043) (#71).
+7. ✓ After the owner used the installed app (added at the user's request):
+   - the task board without Jira, with bulk delete (#76);
+   - Jira's own sprint board with the backlog apart (#77);
+   - the version button that updates the app (#75);
+   - Usage with plan-limit forecasts (#80);
+   - the owner's pull requests on their way to the installed app (#82);
+   - the simple shell: Home, a plainer sidebar, five pages gone (ADR 0045, #83).
 
 Not now: plain terminal tabs and a `vidar` command for agents in a shell.
 
-## Current: agent gates and the tester bot (added at the user's request; ADR 0041, ADR 0042)
+## Paused: agent gates and the tester bot (added at the user's request; ADR 0041, ADR 0042)
 
 The owner cannot catch every bug alone, and Vidar's agent still starts without research, drops parts of a
 request and says "done" without checking. Two linked pieces:
@@ -1285,3 +1293,49 @@ width in the test Vidar and opens one card with its picture. Seen again, the pro
 The owner approves it, Vidar's agent fixes it through its gates (a plan with checks, proof per step, the
 review) and opens a pull request. After the merge the tester plays the journey again and closes the card
 with before and after pictures. A look-only round of the real Vidar runs the same day and changes nothing.
+
+## Current: a settled base, one memory and a calmer chat (added at the user's request)
+
+The owner wants to move all his work, chats and notes into Vidar. That needs a base that does not break;
+features can then grow while he uses it. The order below is his. Each step is its own pull request, agreed
+before it is built and checked in the installed app. No new pages are added during this phase.
+
+1. The base:
+   - a streaming answer redraws only itself;
+   - the notebook searches the whole text and keeps unsaved text;
+   - `service.log` lines carry the time, and failed turns are logged;
+   - this roadmap has one current phase.
+2. One memory:
+   - Vidar's memory cards stay the single store. A Vidar memory MCP server lets Claude Code and omp runs
+     inside Vidar, and the Claude Code, omp and Codex command lines outside it, read and write the same
+     cards; every change is logged and can be undone;
+   - a preference belongs to a project unless it is general;
+   - Claude Code sessions leave the conversation list. Each finished session is distilled into cards
+     (decisions, lessons, project state); scratch, test and worktree folders and Vidar's own runs are
+     skipped; the last 30 days are processed once; the raw text stays searchable but hidden;
+   - hafiza, the owner's earlier Markdown vault, is not used.
+3. The side column, the plan and artifacts:
+   - the agent is told what the owner sees: which artifact, which version, open or closed;
+   - the panel's known bugs: no reopening for a new version, stuck on an old version, opening on a chat
+     switch, the plan editable only with the column closed, no plan editing in runs, a save that overwrites
+     the agent's newer marks, an empty plan after a restart, previews that expire;
+   - one plan in one place with one look: the owner ticks and adds steps, drags to reorder, and comments
+     and asks for a refine before approving;
+   - the owner edits an artifact himself, or selects part of it and asks the agent to change it.
+4. The harness: Vidar's own engine stays and takes omp's useful ideas in its own way (MCP client, eval,
+   forking a session). The omp engine gets Vidar's approval mode, live text, its questions and Vidar's tools
+   through host tools.
+5. Ideas from Tern:
+   - the phone stays quiet while the owner is at the computer, and approvals can be answered from the
+     lock screen;
+   - comments on diffs and plans sent to the agent;
+   - Steer, Stop and Retry on helper agents;
+   - commit messages and commit explanations written by the agent in the Git client;
+   - `idf.py`, `esptool` and serial output shown as tables and badges;
+   - a quick-ask shortcut from anywhere and a tray icon.
+6. The chat, the Markdown reader and the notebook get a new look, decided with the owner surface by surface
+   from mockups, the chat first. The mockups are drawn beside steps 1–5.
+
+Exit criterion: on the installed app, a week of the owner's daily work (chats, Claude Code, notes, Jira and
+the boxes) runs in Vidar. Claude Code, omp and a Vidar chat recall the same card. No failure in that week is
+left without a line in `service.log`.
