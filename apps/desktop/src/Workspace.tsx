@@ -408,11 +408,8 @@ function PaneBody({
         </Page>
       );
     case "github":
-      return (
-        <Page>
-          <GithubPage />
-        </Page>
-      );
+      // The board fills the pane and scrolls its own list; the app's settings scroll as a page of their own.
+      return <GithubPage />;
     case "new":
       return <NewConversation />;
     case "home":

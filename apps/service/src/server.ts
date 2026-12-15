@@ -3535,7 +3535,22 @@ export function startService({
         await github.poll();
         return undefined;
       case "github_prs":
-        return { githubPrs: await prTimeline.view(request.refresh === true) };
+        return { githubPrs: await prTimeline.view(request.repo, request.refresh === true) };
+      case "github_pr_merge": {
+        // The bots' own merge path (ADR 0034), in the owner's hands: as Vidar's app, squashed, only while the
+        // head is the commit the page showed.
+        if (!github.connected)
+          throw new RequestError("Vidar's GitHub App is not set up. Set it up on the GitHub page.");
+        await github
+          .access(
+            () => "all",
+            () => "own",
+            "owner",
+          )
+          .merge(request.repo, request.number, { method: "squash", sha: request.head });
+        prTimeline.forget(request.repo);
+        return undefined;
+      }
       case "github_settings_set": {
         const { type: _type, id: _id, ...change } = request;
         github.setSettings(change);

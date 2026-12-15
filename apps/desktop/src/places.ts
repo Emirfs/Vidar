@@ -94,7 +94,7 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
   },
   github: {
     label: msg("GitHub"),
-    hint: msg("Vidar's own identity on GitHub"),
+    hint: msg("Pull requests on their way to this computer"),
   },
   projects: {
     label: msg("Projects"),

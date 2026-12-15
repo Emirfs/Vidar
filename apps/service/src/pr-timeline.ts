@@ -1,13 +1,23 @@
 /**
- * The owner's pull requests on their way to the installed app (`github_prs`): opened, checked, merged into
- * `main`, carried by a release pull request, tagged with its installer built, and installed here. Read
- * through the owner's own `gh`, never written; kept in memory for two minutes.
+ * A repository's pull requests on their way to the installed app (`github_prs`): opened, checked, merged
+ * into `main`, carried by a release pull request, tagged with its installer built, and installed here.
+ * Every author's, read through the owner's own `gh` (never written), one repository at a time, each reading
+ * kept in memory for two minutes.
  *
  * A merged pull request is in the first release whose release pull request merged after it, because
- * merging the release pull request tags `main` as it stands then (ADR 0044). It is installed once the
- * running service is that version or newer.
+ * merging the release pull request tags `main` as it stands then (ADR 0044); a release pull request is in
+ * its own release. It is installed once the running service is that version or newer.
  */
-import type { GithubPrsView, MyPull, PrCheck, PrNeed, PrRelease, PrStage } from "@vidar/protocol";
+import type {
+  GithubPrsView,
+  MyPull,
+  PrCheck,
+  PrFile,
+  PrNeed,
+  PrRelease,
+  PrReview,
+  PrStage,
+} from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { gitArgs, spawnText } from "./git-process.ts";
 import { githubSlug } from "./repository.ts";
@@ -20,7 +30,12 @@ const RELEASE_BRANCH = "release-please--branches--main--components--vidar";
 const WINDOW_DAYS = 14;
 /** How long a reading of GitHub is reused. */
 export const PRS_TTL_MS = 120_000;
+/** Repositories offered to pick from. */
 const MAX_REPOS = 12;
+/** Pull requests read from one repository. */
+const MAX_PULLS = 60;
+/** Files named per pull request. */
+const TOP_FILES = 3;
 const GH_TIMEOUT_MS = 20_000;
 /** `github_state` key: when this computer first ran each version, `{ "0.4.0": iso }` ("" when not known). */
 const INSTALLS_KEY = "prs:installs";
@@ -56,6 +71,7 @@ interface GhCheckRun {
   status: string;
   conclusion: string | null;
   detailsUrl?: string | null;
+  startedAt?: string | null;
   completedAt?: string | null;
 }
 interface GhStatusContext {
@@ -75,6 +91,14 @@ interface GhPull {
   statusCheckRollup?: (GhCheckRun | GhStatusContext)[] | null;
   reviewDecision?: string | null;
   mergeable?: string | null;
+  author?: { login: string; is_bot?: boolean } | null;
+  headRefName?: string;
+  headRefOid?: string;
+  additions?: number;
+  deletions?: number;
+  changedFiles?: number;
+  files?: PrFile[] | null;
+  latestReviews?: { author?: { login: string } | null; state: string }[] | null;
 }
 interface GhReleasePull {
   number: number;
@@ -97,8 +121,24 @@ interface GhRun {
   updatedAt: string;
 }
 
-const PULL_FIELDS =
-  "number,title,url,isDraft,state,createdAt,mergedAt,statusCheckRollup,reviewDecision,mergeable";
+const PULL_FIELDS = [
+  "number,title,url,isDraft,state,createdAt,mergedAt,statusCheckRollup,reviewDecision,mergeable",
+  "author,headRefName,headRefOid,additions,deletions,changedFiles,files,latestReviews",
+].join(",");
+
+const REVIEW_STATE: Record<string, PrReview["state"]> = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes",
+  COMMENTED: "commented",
+  DISMISSED: "dismissed",
+  PENDING: "pending",
+};
+
+const DECISION: Record<string, MyPull["review"]> = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes",
+  REVIEW_REQUIRED: "required",
+};
 
 const iso = (value: string | null | undefined) => {
   if (!value || value.startsWith("0001-")) return undefined;
@@ -132,11 +172,13 @@ export function checkOf(item: GhCheckRun | GhStatusContext): PrCheck {
           : conclusion === "ACTION_REQUIRED"
             ? "waiting"
             : "failed";
+  const startedAt = iso(item.startedAt);
   const completedAt = iso(item.completedAt);
   return {
     name: item.name,
     state,
     ...(item.detailsUrl ? { url: item.detailsUrl } : {}),
+    ...(startedAt ? { startedAt } : {}),
     ...(completedAt && status === "COMPLETED" ? { completedAt } : {}),
   };
 }
@@ -212,7 +254,7 @@ export function releaseFor(mergedAt: string, releases: readonly PrRelease[]): Pr
   return match;
 }
 
-/** One of the owner's pull requests and where it stands. Closed without merging gives none. */
+/** A pull request and where it stands. Closed without merging gives none. */
 export function pullOf(
   repo: string,
   pull: GhPull,
@@ -225,16 +267,19 @@ export function pullOf(
   const open = pull.state.toUpperCase() === "OPEN";
   if (!open && !mergedAt) return undefined;
   const checks = (pull.statusCheckRollup ?? []).map(checkOf);
+  const followed = repo === releaseRepo;
+  // A release pull request carries its own release, open or merged.
+  const own = followed ? releases.find((r) => r.number === pull.number) : undefined;
   let stage: PrStage;
   let needs: PrNeed[] = [];
-  let release: PrRelease | undefined;
+  let release: PrRelease | undefined = own;
   if (!mergedAt) {
     needs = needsOf(pull, checks);
     stage = needs.length > 0 ? "needs_you" : "open";
-  } else if (repo !== releaseRepo) {
+  } else if (!followed) {
     stage = "done";
   } else {
-    release = releaseFor(mergedAt, releases);
+    release ??= releaseFor(mergedAt, releases);
     if (!release?.mergedAt) stage = "merged";
     else if (release.installed) stage = "installed";
     else if (release.installer === "failed") {
@@ -242,6 +287,7 @@ export function pullOf(
       needs = ["installer"];
     } else stage = "released";
   }
+  const review = DECISION[pull.reviewDecision ?? ""];
   return {
     repo,
     number: pull.number,
@@ -254,6 +300,22 @@ export function pullOf(
     needs,
     checks,
     ...(release ? { release: release.version } : {}),
+    author: pull.author?.login ?? "",
+    authorBot: pull.author?.is_bot === true || (pull.author?.login ?? "").startsWith("app/"),
+    branch: pull.headRefName ?? "",
+    head: pull.headRefOid ?? "",
+    additions: pull.additions ?? 0,
+    deletions: pull.deletions ?? 0,
+    changedFiles: pull.changedFiles ?? 0,
+    files: [...(pull.files ?? [])]
+      .sort((a, b) => b.additions + b.deletions - (a.additions + a.deletions))
+      .slice(0, TOP_FILES)
+      .map(({ path, additions, deletions }) => ({ path, additions, deletions })),
+    ...(review ? { review } : {}),
+    reviews: (pull.latestReviews ?? []).flatMap((r) => {
+      const state = REVIEW_STATE[r.state.toUpperCase()];
+      return r.author?.login && state ? [{ author: r.author.login, state }] : [];
+    }),
   };
 }
 
@@ -277,8 +339,11 @@ async function originRepos(db: ServiceDatabase): Promise<string[]> {
 export class PrTimeline {
   readonly #deps: PrTimelineDeps;
   readonly #gh: Gh;
-  #cached: GithubPrsView | undefined;
-  #reading: Promise<GithubPrsView> | undefined;
+  /** The last reading of each repository, and the one under way. */
+  readonly #cached = new Map<string, GithubPrsView>();
+  readonly #reading = new Map<string, Promise<GithubPrsView>>();
+  /** The login gh is signed in as, once read. */
+  #login: string | undefined;
 
   constructor(deps: PrTimelineDeps) {
     this.#deps = deps;
@@ -306,32 +371,45 @@ export class PrTimeline {
     }
   }
 
-  /** The timeline, read again when `refresh` or when the last reading is older than two minutes. */
-  async view(refresh = false): Promise<GithubPrsView> {
-    const cached = this.#cached;
+  /**
+   * A repository's pull requests (Vidar's by default), read again when `refresh` or when the last reading
+   * is older than two minutes.
+   */
+  async view(repo = RELEASE_REPO, refresh = false): Promise<GithubPrsView> {
+    const key = repo.toLowerCase();
+    const cached = this.#cached.get(key);
     if (!refresh && cached && this.#now().getTime() - Date.parse(cached.at) < PRS_TTL_MS) return cached;
-    this.#reading ??= this.#read().finally(() => {
-      this.#reading = undefined;
-    });
-    return this.#reading;
+    let reading = this.#reading.get(key);
+    if (!reading) {
+      reading = this.#read(repo).finally(() => this.#reading.delete(key));
+      this.#reading.set(key, reading);
+    }
+    return reading;
+  }
+
+  /** Drops a repository's reading, after the page changed something there. */
+  forget(repo: string): void {
+    this.#cached.delete(repo.toLowerCase());
   }
 
   async #json<T>(args: string[]): Promise<T> {
     return JSON.parse(await this.#gh(args)) as T;
   }
 
-  async #read(): Promise<GithubPrsView> {
+  async #read(asked: string): Promise<GithubPrsView> {
+    const followed = asked.toLowerCase() === RELEASE_REPO.toLowerCase();
+    const repo = followed ? RELEASE_REPO : asked;
     const now = this.#now();
     const since = new Date(now.getTime() - WINDOW_DAYS * 86_400_000);
     const { version } = this.#deps;
     const failed = new Set<string>();
     let noGh = false;
-    const attempt = async <T>(repo: string, read: () => Promise<T>, fallback: T): Promise<T> => {
+    const attempt = async <T>(where: string, read: () => Promise<T>, fallback: T): Promise<T> => {
       try {
         return await read();
       } catch (error) {
         if (error instanceof GhMissing) noGh = true;
-        else failed.add(repo);
+        else failed.add(where);
         return fallback;
       }
     };
@@ -352,15 +430,77 @@ export class PrTimeline {
         ]),
       [],
     );
-    const [projectRepos, found] = await Promise.all([
+    const login = this.#login
+      ? Promise.resolve(this.#login)
+      : attempt("", () => this.#gh(["api", "user", "--jq", ".login"]), "").then((read) => {
+          this.#login = read.trim() || undefined;
+          return this.#login;
+        });
+    const releaseReads = followed
+      ? this.#releases(attempt)
+      : Promise.resolve([[], [], []] as [GhReleasePull[], GhRelease[], GhRun[]]);
+    const pullRead = attempt(
+      repo,
+      () =>
+        this.#json<GhPull[]>([
+          "pr",
+          "list",
+          "--repo",
+          repo,
+          "--state",
+          "all",
+          "--search",
+          `updated:>=${day(since)}`,
+          "--limit",
+          String(MAX_PULLS),
+          "--json",
+          PULL_FIELDS,
+        ]),
+      [],
+    );
+    const [projectRepos, found, me, [releasePulls, tags, runs], pulls] = await Promise.all([
       (this.#deps.projectRepos ?? (() => originRepos(this.#deps.db)))().catch(() => []),
       searched,
+      login,
+      releaseReads,
+      pullRead,
     ]);
     failed.delete("");
     const repos = [
-      ...new Set([RELEASE_REPO, ...projectRepos, ...found.map((pull) => pull.repository.nameWithOwner)]),
+      ...new Set([
+        RELEASE_REPO,
+        repo,
+        ...projectRepos,
+        ...found.map((pull) => pull.repository.nameWithOwner),
+      ]),
     ].slice(0, MAX_REPOS);
-    const releaseReads = Promise.all([
+    const releases = matchReleases(releasePulls, tags, runs, version, this.#installs());
+    const shown = pulls
+      .map((pull) => pullOf(repo, pull, RELEASE_REPO, releases))
+      .filter((pull): pull is MyPull => pull !== undefined)
+      .sort((a, b) => (b.mergedAt ?? b.createdAt).localeCompare(a.mergedAt ?? a.createdAt));
+    const view: GithubPrsView = {
+      at: now.toISOString(),
+      since: since.toISOString(),
+      version,
+      releaseRepo: RELEASE_REPO,
+      repo,
+      ...(me ? { login: me } : {}),
+      repos,
+      pulls: shown,
+      releases,
+      ...(noGh ? { noGh: true as const } : {}),
+      ...(failed.size > 0 ? { failed: [...failed] } : {}),
+    };
+    this.#cached.set(repo.toLowerCase(), view);
+    return view;
+  }
+
+  /** Vidar's release pull requests, its releases and the release workflow's runs. */
+  #releases(
+    attempt: <T>(repo: string, read: () => Promise<T>, fallback: T) => Promise<T>,
+  ): Promise<[GhReleasePull[], GhRelease[], GhRun[]]> {
+    return Promise.all([
       attempt(
         RELEASE_REPO,
         () =>
@@ -413,50 +553,5 @@ export class PrTimeline {
         [],
       ),
     ]);
-    const pullReads = Promise.all(
-      repos.map(async (repo) => ({
-        repo,
-        pulls: await attempt(
-          repo,
-          () =>
-            this.#json<GhPull[]>([
-              "pr",
-              "list",
-              "--repo",
-              repo,
-              "--author",
-              "@me",
-              "--state",
-              "all",
-              "--search",
-              `updated:>=${day(since)}`,
-              "--limit",
-              "50",
-              "--json",
-              PULL_FIELDS,
-            ]),
-          [],
-        ),
-      })),
-    );
-    const [[releasePulls, tags, runs], lists] = await Promise.all([releaseReads, pullReads]);
-    const releases = matchReleases(releasePulls, tags, runs, version, this.#installs());
-    const pulls = lists
-      .flatMap(({ repo, pulls }) => pulls.map((pull) => pullOf(repo, pull, RELEASE_REPO, releases)))
-      .filter((pull): pull is MyPull => pull !== undefined)
-      .sort((a, b) => (b.mergedAt ?? b.createdAt).localeCompare(a.mergedAt ?? a.createdAt));
-    const view: GithubPrsView = {
-      at: now.toISOString(),
-      since: since.toISOString(),
-      version,
-      releaseRepo: RELEASE_REPO,
-      repos,
-      pulls,
-      releases,
-      ...(noGh ? { noGh: true as const } : {}),
-      ...(failed.size > 0 ? { failed: [...failed] } : {}),
-    };
-    this.#cached = view;
-    return view;
   }
 }
