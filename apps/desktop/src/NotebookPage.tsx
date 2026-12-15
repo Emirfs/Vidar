@@ -1,21 +1,25 @@
 /**
  * The notebook: one user's private Markdown notes, as a notes app. The list on the left (pinned first,
- * then the most recent, with a search), the open note on the right with its title, an editor, a live
- * preview or both, and saves on their own a moment after typing stops. Saves are revision-checked: when
- * another window saved first, nothing is overwritten and both texts are offered. A tab keeps unsaved text
- * in sessionStorage, so a reload brings it back. Notes never reach agents, broadcasts or the team.
+ * then the most recent, with a search over titles and whole texts that shows where each matched), the open
+ * note on the right with its title, an editor, a live preview or both, and saves on their own a moment
+ * after typing stops. Saves are revision-checked: when another window saved first, nothing is overwritten
+ * and both texts are offered. Unsaved text waits in local storage (`noteDrafts.ts`), so a reload or a
+ * closed window brings it back. Notes never reach agents, broadcasts or the team.
  */
-import type { Note, NoteSummary } from "@vidar/protocol";
+import type { Note, NoteHit, NoteSummary } from "@vidar/protocol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { locale, t } from "./i18n.tsx";
 import { NotebookIcon, PlusIcon, SearchIcon, TrashIcon } from "./icons.tsx";
 import { IconButton } from "./keys.tsx";
 import { MarkdownText } from "./markdown.tsx";
+import { dropDraft, type NoteDraft, readDraft, writeDraft } from "./noteDrafts.ts";
 import { SERVICE_URL } from "./pwa.ts";
 import { useStore } from "./store.tsx";
 
 /** How long typing must pause before the note saves itself. */
 const AUTOSAVE_MS = 800;
+/** How long typing in the search must pause before the service is asked. */
+const SEARCH_MS = 200;
 const MODE_KEY = "vidar.notes.mode";
 const LAST_KEY = "vidar.notes.last";
 
@@ -51,17 +55,13 @@ export function NotebookPage() {
   return <Notes key={scope} scope={scope} readOnly={role === "viewer"} />;
 }
 
-interface Draft {
-  revision: number;
-  title: string;
-  text: string;
-}
-
 function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
   const { request } = useStore();
   const [list, setList] = useState<NoteSummary[]>();
   const [listError, setListError] = useState<string>();
   const [query, setQuery] = useState("");
+  /** The service's matches for `query`, by note; undefined while nothing is searched. */
+  const [hits, setHits] = useState<Map<string, NoteHit>>();
   const [selected, setSelected] = useState<string | undefined>(() => {
     try {
       return localStorage.getItem(`${LAST_KEY}:${scope}`) ?? undefined;
@@ -81,7 +81,6 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
   /** Narrow panes show the list or the note, not both. */
   const [narrowView, setNarrowView] = useState<"list" | "note">("list");
   const titleRef = useRef<HTMLInputElement>(null);
-  const draftKey = useCallback((noteId: string) => `${scope}:draft:${noteId}`, [scope]);
 
   const setMode = (next: Mode) => {
     setModeState(next);
@@ -104,7 +103,31 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
     void loadList();
   }, [loadList]);
 
-  // Opens the selected note, with an unsaved draft from this tab if there is one.
+  // Searches the whole text of every note on the service; again when the list changes (a save).
+  useEffect(() => {
+    const needle = query.trim();
+    if (!needle || !list) {
+      setHits(undefined);
+      return;
+    }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      void request({ type: "note_search", query: needle }).then((ack) => {
+        if (!live) return;
+        if (ack.ok) setHits(new Map((ack.noteHits ?? []).map((hit) => [hit.noteId, hit])));
+        else {
+          setHits(new Map());
+          setListError(ack.error ?? t("The search failed."));
+        }
+      });
+    }, SEARCH_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [request, query, list]);
+
+  // Opens the selected note, with its unsaved draft if there is one.
   useEffect(() => {
     if (!selected) {
       setBase(undefined);
@@ -127,17 +150,11 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
       setBase(note);
       setConflict(undefined);
       setConfirmDelete(false);
-      let draft: Draft | undefined;
-      try {
-        const raw = sessionStorage.getItem(draftKey(note.id));
-        draft = raw ? (JSON.parse(raw) as Draft) : undefined;
-      } catch {
-        draft = undefined;
-      }
+      const draft = readDraft(localStorage, scope, note.id);
       if (draft && !readOnly && (draft.title !== note.title || draft.text !== note.text)) {
         setTitle(draft.title);
         setText(draft.text);
-        setNotice(t("Recovered unsaved changes from this tab."));
+        setNotice(t("Recovered unsaved changes."));
         if (draft.revision !== note.revision) {
           setConflict(note);
           setState("conflict");
@@ -153,7 +170,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
     return () => {
       live = false;
     };
-  }, [request, selected, readOnly, scope, draftKey]);
+  }, [request, selected, readOnly, scope]);
 
   const dirty = base !== undefined && (title !== base.title || text !== base.text);
 
@@ -175,14 +192,10 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
     setBase(ack.note);
     setState("saved");
     setNotice("");
-    try {
-      sessionStorage.removeItem(draftKey(ack.note.id));
-    } catch {
-      /* The service holds the saved copy. */
-    }
+    dropDraft(localStorage, scope, ack.note.id);
     void loadList();
     return true;
-  }, [base, readOnly, conflict, title, text, request, loadList, draftKey]);
+  }, [base, readOnly, conflict, title, text, request, loadList, scope]);
 
   // Saves itself a moment after typing stops.
   useEffect(() => {
@@ -192,16 +205,12 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
     return () => window.clearTimeout(timer);
   }, [dirty, conflict, readOnly, save]);
 
-  function edit(next: Partial<Draft>) {
+  function edit(next: Partial<NoteDraft>) {
     if (!base) return;
-    const draft: Draft = { revision: base.revision, title, text, ...next };
     if (next.title !== undefined) setTitle(next.title);
     if (next.text !== undefined) setText(next.text);
-    try {
-      sessionStorage.setItem(draftKey(base.id), JSON.stringify(draft));
-    } catch {
-      setNotice(t("This tab cannot keep a draft; the note still saves itself."));
-    }
+    if (!writeDraft(localStorage, scope, base.id, { revision: base.revision, title, text, ...next }))
+      setNotice(t("This window cannot keep a draft; the note still saves itself."));
   }
 
   async function open(noteId: string) {
@@ -236,11 +245,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
       setNotice(ack.error ?? t("Could not delete the note."));
       return;
     }
-    try {
-      sessionStorage.removeItem(draftKey(base.id));
-    } catch {
-      /* Nothing left to recover. */
-    }
+    dropDraft(localStorage, scope, base.id);
     setSelected(undefined);
     setNarrowView("list");
     await loadList();
@@ -263,12 +268,11 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return (list ?? []).filter(
-      (note) => !needle || `${note.title} ${note.excerpt}`.toLowerCase().includes(needle),
-    );
-  }, [list, query]);
+  // The service orders hits like the list (pinned, then recent), so filtering keeps the list's order.
+  const filtered = useMemo(
+    () => (hits ? (list ?? []).filter((note) => hits.has(note.id)) : (list ?? [])),
+    [list, hits],
+  );
 
   const status =
     state === "saving"
@@ -317,29 +321,39 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
           </p>
         )}
         <ul>
-          {filtered.map((note) => (
-            <li key={note.id}>
-              <button
-                type="button"
-                className="note-item"
-                aria-current={note.id === selected ? "true" : undefined}
-                onClick={() => void open(note.id)}
-              >
-                <span className="note-item-title">
-                  {note.pinned && (
-                    <span className="note-pin" title={t("Pinned")}>
-                      <PinGlyph />
+          {filtered.map((note) => {
+            const hit = hits?.get(note.id);
+            return (
+              <li key={note.id}>
+                <button
+                  type="button"
+                  className="note-item"
+                  aria-current={note.id === selected ? "true" : undefined}
+                  onClick={() => void open(note.id)}
+                >
+                  <span className="note-item-title">
+                    {note.pinned && (
+                      <span className="note-pin" title={t("Pinned")}>
+                        <PinGlyph />
+                      </span>
+                    )}
+                    {note.title || t("Untitled")}
+                  </span>
+                  <span className="note-item-meta">
+                    <span className="note-item-date">{when(note.updatedAt)}</span>
+                    {!hit?.mark && <span className="note-item-excerpt">{note.excerpt || t("No text")}</span>}
+                  </span>
+                  {hit?.mark && (
+                    <span className="note-item-snippet">
+                      {hit.snippet.slice(0, hit.mark[0])}
+                      <mark>{hit.snippet.slice(hit.mark[0], hit.mark[1])}</mark>
+                      {hit.snippet.slice(hit.mark[1])}
                     </span>
                   )}
-                  {note.title || t("Untitled")}
-                </span>
-                <span className="note-item-meta">
-                  <span className="note-item-date">{when(note.updatedAt)}</span>
-                  <span className="note-item-excerpt">{note.excerpt || t("No text")}</span>
-                </span>
-              </button>
-            </li>
-          ))}
+                </button>
+              </li>
+            );
+          })}
         </ul>
         <p className="notes-private muted">{t("Private to you. Never sent to agents or the team.")}</p>
       </aside>
@@ -442,11 +456,7 @@ function Notes({ scope, readOnly }: { scope: string; readOnly: boolean }) {
                       setText(conflict.text);
                       setConflict(undefined);
                       setState("saved");
-                      try {
-                        sessionStorage.removeItem(draftKey(conflict.id));
-                      } catch {
-                        /* Nothing to drop. */
-                      }
+                      dropDraft(localStorage, scope, conflict.id);
                     }}
                   >
                     {t("Use the saved one")}

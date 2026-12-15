@@ -162,10 +162,10 @@ export const WORK: Readonly<Record<string, string>> = {
   unassigned: "atanmamış",
   "Waiting for the service…": "Servis bekleniyor…",
   "Could not load your notes.": "Notlarınız yüklenemedi.",
-  "Recovered unsaved changes from this tab.": "Bu sekmedeki kaydedilmemiş değişiklikler kurtarıldı.",
+  "Recovered unsaved changes.": "Kaydedilmemiş değişiklikler kurtarıldı.",
   "Saving failed. Your text is still here.": "Kaydedilemedi. Metniniz hâlâ burada.",
-  "This tab cannot keep a draft; the note still saves itself.":
-    "Bu sekme taslak tutamıyor; not yine de kendiliğinden kaydedilir.",
+  "This window cannot keep a draft; the note still saves itself.":
+    "Bu pencere taslak tutamıyor; not yine de kendiliğinden kaydedilir.",
   Untitled: "Başlıksız",
   "Could not create a note.": "Not oluşturulamadı.",
   "Could not delete the note.": "Not silinemedi.",
