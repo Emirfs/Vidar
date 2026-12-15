@@ -84,6 +84,7 @@ Use these words consistently:
 | quick action | hızlı eylem |
 | remote access | uzaktan erişim |
 | owner / member / viewer | sahip / üye / izleyici |
+| Jira issue / an issue's brief / assignment | kayıt / özet / atama |
 | share / shared with the team | paylaş / ekiple paylaşıldı |
 | export / import, bring in | dışa aktar / içe aktar, içeri al |
 | save / saved / cancel / delete / rename / close / open / search | kaydet / kaydedildi / iptal / sil / yeniden adlandır / kapat / aç / ara |

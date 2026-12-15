@@ -21,7 +21,7 @@ export interface Place {
  * the others as tabs above it (`PlaceTabs`), so related views do not each need a sidebar item of their own.
  */
 export const PLACE_FAMILIES: readonly (readonly PaneView["page"][])[] = [
-  ["inbox", "board"],
+  ["inbox", "board", "jira"],
   ["devices", "bots", "agents"],
   ["memory", "notebook", "artifacts"],
   ["designs", "parts"],
@@ -157,9 +157,9 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
   },
   jira: {
     label: msg("Jira"),
-    hint: msg("Jira issues as tasks"),
+    hint: msg("Your Jira issues in Jira's own columns"),
     about: msg(
-      "Connect Jira so its issues show on the Board as tasks, and moving a card moves the issue too.",
+      "The Jira issues assigned to you, in columns named after your projects' statuses. Drag a card to move the issue in Jira; open it to read it, answer what waits on it and give it to an agent: a new session, a bot or one of your chats.",
     ),
   },
   mail: {

@@ -5,30 +5,39 @@
  * mirrors each as a task (`jira_issues` links them), and writes back comments and transitions. Jira owns
  * an issue's title, description, priority and status; the task's folder, engine, model and labels stay
  * Vidar's. A task's column follows Jira only when Jira's status category changes, so a card the user put
- * in Review stays there until Jira moves on.
+ * in Review stays there until Jira moves on. Each project's statuses are kept for the Jira board's columns.
+ * A Jira task's assignment (its repository, and the bot or chat it was handed to, `jira_assignments`) is
+ * Vidar's own and never written to Jira; whoever gets the issue gets its brief (`jira-brief.ts`).
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { JiraAccess, JiraIssueForAgent } from "@vidar/harness";
 import type { SecretStore } from "@vidar/llm";
 import {
+  type BotState,
+  type ChatStatus,
   type EngineId,
   JIRA_DEFAULT_INTERVAL_MINUTES,
+  type JiraAssignment,
   type JiraColumn,
   type JiraComment,
+  type JiraHandoff,
   type JiraIssueDetail,
   type JiraState,
   type JiraStatusCategory,
+  type JiraStatusInfo,
   type JiraTransition,
   type JiraView,
   OWNER_USER_ID,
+  type PendingApproval,
   type Task,
   type TaskJira,
   type TaskPriority,
   type TaskStatus,
 } from "@vidar/protocol";
 import { adfToMarkdown, markdownToAdf } from "./adf.ts";
-import type { JiraLinkRow, ServiceDatabase } from "./db.ts";
+import type { JiraAssignmentRow, JiraLinkRow, ServiceDatabase } from "./db.ts";
+import { type BriefTarget, cleanRepo, issueBrief } from "./jira-brief.ts";
 import { resolveFolder } from "./projects.ts";
 import { RequestError, type RunParams } from "./runs.ts";
 import type { TaskManager } from "./tasks.ts";
@@ -51,6 +60,8 @@ const FIELDS = [
 ];
 /** Comments the agent reads with an issue: the most recent ones. */
 const AGENT_COMMENTS = 8;
+/** A project's statuses are asked of Jira again after this long, or sooner when an issue shows a new one. */
+const STATUSES_MS = 6 * 60 * 60_000;
 const TITLE_MAX = 200;
 const DESCRIPTION_MAX = 20_000;
 const KEY = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
@@ -79,6 +90,8 @@ interface JiraSettings {
   projectFolders: Record<string, string>;
   lastSyncAt?: string;
   error?: string;
+  /** Each project's statuses and when Jira listed them. */
+  statuses?: Record<string, { at: string; list: JiraStatusInfo[] }>;
 }
 
 // What Vidar reads of Jira's answers; everything is checked on arrival.
@@ -317,6 +330,21 @@ export class JiraClient {
     return text(added.id);
   }
 
+  /**
+   * A project's statuses as Jira lists them per issue type, merged in Jira's order: the names the Jira
+   * board's columns carry, each with its category.
+   */
+  async statuses(project: string): Promise<JiraStatusInfo[]> {
+    const reply = await this.#api(`/project/${encodeURIComponent(project)}/statuses`);
+    const seen = new Map<string, JiraStatusCategory>();
+    for (const type of Array.isArray(reply) ? reply.map(obj) : [])
+      for (const status of Array.isArray(type.statuses) ? type.statuses.map(obj) : []) {
+        const name = text(status.name);
+        if (name && !seen.has(name)) seen.set(name, category(status));
+      }
+    return [...seen].map(([name, statusCategory]) => ({ name, category: statusCategory }));
+  }
+
   async transitions(key: string): Promise<JiraTransition[]> {
     const reply = obj(await this.#api(`/issue/${encodeURIComponent(key)}/transitions`));
     return (Array.isArray(reply.transitions) ? reply.transitions : []).flatMap(
@@ -338,10 +366,33 @@ export interface JiraManagerOptions {
   timeoutMs?: number;
 }
 
+/** A chat as a hand-off needs it. */
+export interface JiraChat {
+  title: string;
+  status: ChatStatus;
+  ownerUserId: string;
+  approvals: readonly PendingApproval[];
+  /** A bot's own chat: the issue goes to the bot instead. */
+  bot: boolean;
+}
+
+/** The bots and chats a Jira task can be handed to, and where Vidar's GitHub App reaches. */
+export interface JiraAgents {
+  bot(botId: string): { handle: string; chatId?: string; state: BotState } | undefined;
+  /** Wakes the bot with the brief, even when off; resolves with its chat. */
+  wakeBot(botId: string, brief: string): Promise<string>;
+  chat(chatId: string): JiraChat | undefined;
+  /** Sends the brief as the chat's next message. */
+  sendChat(chatId: string, brief: string): Promise<void>;
+  /** The repositories Vidar's GitHub App is installed on, `owner/name`. */
+  repositories(): readonly string[];
+}
+
 export interface JiraManagerDeps {
   db: ServiceDatabase;
   secrets: SecretStore;
   tasks: TaskManager;
+  agents: JiraAgents;
   homeDir: string;
   /** The Vidar model (and account) used last, for drafting a comment when the task names none. */
   lastModel: () => { model: string; accountId?: string } | undefined;
@@ -418,6 +469,9 @@ export class JiraManager {
       intervalMinutes: s.intervalMinutes,
       projectFolders: s.projectFolders,
       projects: [...projects].sort(),
+      statuses: Object.fromEntries(
+        Object.entries(s.statuses ?? {}).map(([project, known]) => [project, known.list]),
+      ),
     };
   }
 
@@ -549,6 +603,8 @@ export class JiraManager {
       for (const link of links.values())
         if (link.jira.inScope)
           this.#deps.db.saveJiraLink({ ...link, jira: { ...link.jira, inScope: false } });
+      await this.#syncStatuses(client, issues);
+      if (this.#client !== client) return;
       delete this.#settings.error;
       this.#settings.lastSyncAt = now;
       this.#state = "ok";
@@ -563,6 +619,27 @@ export class JiraManager {
       this.#save();
       this.#deps.changed();
     }
+  }
+
+  /** Each project's statuses: asked again every few hours, or when an issue shows one not known yet. */
+  async #syncStatuses(client: JiraClient, issues: readonly Issue[]): Promise<void> {
+    const stored = this.#settings.statuses ?? {};
+    const now = Date.now();
+    for (const project of new Set(issues.map((issue) => issue.project))) {
+      const known = stored[project];
+      const unseen = issues.some(
+        (issue) => issue.project === project && !known?.list.some((status) => status.name === issue.status),
+      );
+      if (known && !unseen && now - Date.parse(known.at) < STATUSES_MS) continue;
+      try {
+        const list = await client.statuses(project);
+        if (list.length > 0) stored[project] = { at: new Date(now).toISOString(), list };
+      } catch (error) {
+        // Without the project's statuses the board shows the ones its issues have.
+        if (!(error instanceof RequestError)) throw error;
+      }
+    }
+    this.#settings.statuses = stored;
   }
 
   /** What a new Jira task works with: the engine, model and account of the newest task on this computer. */
@@ -666,6 +743,9 @@ export class JiraManager {
       summary: issue.summary,
       status: issue.status,
       statusCategory: issue.statusCategory,
+      issueType: issue.issueType,
+      ...(issue.priority ? { priority: issue.priority } : {}),
+      ...(issue.assignee ? { assignee: issue.assignee } : {}),
       description: issue.description,
       comments: comments.map(
         ({ id, authorId, author, created, body }): JiraComment => ({
@@ -761,6 +841,211 @@ export class JiraManager {
   }
 
   /**
+   * Sets a Jira task's folder (the task's own, checked) and the repository its pull request goes to; `null`
+   * clears one. Returns a warning when Vidar's GitHub App is not installed on that repository.
+   */
+  assign(taskId: string, change: { folder?: string | null; repo?: string | null }): string | undefined {
+    this.#linked(taskId);
+    const row = this.#deps.db.getTask(taskId);
+    if (!row) throw new RequestError("This task no longer exists.");
+    const repo = change.repo === undefined || change.repo === null ? change.repo : cleanRepo(change.repo);
+    if (change.folder !== undefined) {
+      const { cwd: _cwd, ...task } = row.task;
+      // `set` checks the folder on this computer and keeps what Jira owns.
+      this.#deps.tasks.set(change.folder === null ? task : { ...task, cwd: change.folder });
+    }
+    if (repo !== undefined) {
+      const { repo: _repo, ...kept } = this.#assignment(taskId);
+      this.#deps.db.saveJiraAssignment(repo === null ? kept : { ...kept, repo });
+      this.#deps.changed();
+    }
+    if (typeof repo !== "string") return undefined;
+    const installed = this.#deps.agents
+      .repositories()
+      .some((known) => known.toLowerCase() === repo.toLowerCase());
+    return installed
+      ? undefined
+      : `Vidar's GitHub App is not installed on ${repo}: an agent cannot push there or open a pull request until it is (Settings › GitHub).`;
+  }
+
+  /**
+   * The brief for whoever gets the task's issue: read from Jira now, else from the last sync (and the brief
+   * says so).
+   */
+  async brief(taskId: string, target: BriefTarget): Promise<string> {
+    const link = this.#linked(taskId);
+    const row = this.#deps.db.getTask(taskId);
+    if (!row) throw new RequestError("This task no longer exists.");
+    let live: { issue: Issue; comments: IssueComment[] } | undefined;
+    try {
+      const [issue, comments] = await Promise.all([
+        this.#refresh(link),
+        this.#require().comments(link.jira.key),
+      ]);
+      live = { issue, comments };
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+    }
+    const { jira } = link;
+    const priority = live ? live.issue.priority : jira.priority;
+    const repo = this.#deps.db.getJiraAssignment(taskId)?.repo;
+    return issueBrief({
+      key: live?.issue.key ?? jira.key,
+      summary: live?.issue.summary ?? row.task.title,
+      url: jira.url,
+      status: live?.issue.status ?? jira.status,
+      issueType: live?.issue.issueType ?? jira.issueType,
+      ...(priority ? { priority } : {}),
+      description: live?.issue.description ?? row.task.description,
+      comments: live?.comments ?? [],
+      ...(row.task.cwd === undefined || row.task.machineId !== undefined ? {} : { folder: row.task.cwd }),
+      ...(repo ? { repo } : {}),
+      target,
+      live: live !== undefined,
+    });
+  }
+
+  /** Starts a new session for the Jira task on its engine, model and account, the brief as its prompt. */
+  async startSession(taskId: string, startedBy?: string): Promise<string> {
+    const row = this.#deps.db.getTask(taskId);
+    if (!row) throw new RequestError("This task no longer exists.");
+    const prompt = await this.brief(taskId, { to: "session", engine: row.task.engine });
+    return this.#deps.tasks.start(taskId, startedBy, prompt);
+  }
+
+  /**
+   * Hands the Jira task to a bot (the card becomes the bot's and it wakes with the brief) or to an open chat
+   * of the owner's (the brief is its next message), and records it. Resolves with the chat that got it.
+   */
+  async hand(taskId: string, to: { botId?: string; chatId?: string }): Promise<string> {
+    if ((to.botId === undefined) === (to.chatId === undefined))
+      throw new RequestError("Hand the issue to one bot or one chat.");
+    this.#linked(taskId);
+    const row = this.#deps.db.getTask(taskId);
+    if (!row) throw new RequestError("This task no longer exists.");
+    if (row.task.machineId !== undefined)
+      throw new RequestError(
+        "This task works on another computer; bots and chats work on this one. Clear its machine first.",
+      );
+    const { agents } = this.#deps;
+    if (to.botId !== undefined && !agents.bot(to.botId)) throw new RequestError("This bot no longer exists.");
+    if (to.chatId !== undefined) {
+      const chat = agents.chat(to.chatId);
+      if (!chat || chat.ownerUserId !== OWNER_USER_ID) throw new RequestError("This chat no longer exists.");
+      if (chat.bot) throw new RequestError("This chat is a bot's: hand the issue to the bot instead.");
+    }
+    const brief = await this.brief(taskId, { to: to.botId === undefined ? "chat" : "bot" });
+    const now = new Date().toISOString();
+    // The card is the bot's (its card tool moves it), or no bot's once it goes to a chat. Saved without
+    // `tasks.set`: that would wake the bot a second time, with the card's text.
+    const current = this.#deps.db.getTask(taskId);
+    if (current && current.task.botId !== to.botId) {
+      const { botId: _botId, ...task } = current.task;
+      this.#deps.db.saveTask({
+        ...current,
+        task: to.botId === undefined ? task : { ...task, botId: to.botId },
+        updatedAt: now,
+      });
+    }
+    let chatId: string;
+    if (to.botId !== undefined) chatId = await agents.wakeBot(to.botId, brief);
+    else {
+      chatId = to.chatId as string;
+      await agents.sendChat(chatId, brief);
+    }
+    const { agent: _agent, ...kept } = this.#assignment(taskId);
+    this.#deps.db.saveJiraAssignment({
+      ...kept,
+      agent:
+        to.botId === undefined
+          ? { kind: "chat", id: chatId, handedAt: now }
+          : { kind: "bot", id: to.botId, handedAt: now },
+    });
+    this.#deps.changed();
+    return chatId;
+  }
+
+  /** Forgets who the task was handed to, its bot too; what the bot or chat was told stays with it. */
+  unhand(taskId: string): void {
+    this.#linked(taskId);
+    const { agent: _agent, ...kept } = this.#assignment(taskId);
+    this.#deps.db.saveJiraAssignment(kept);
+    const row = this.#deps.db.getTask(taskId);
+    if (row?.task.botId !== undefined) {
+      const { botId: _botId, ...task } = row.task;
+      this.#deps.db.saveTask({ ...row, task, updatedAt: new Date().toISOString() });
+    }
+    this.#deps.changed();
+  }
+
+  #assignment(taskId: string): JiraAssignmentRow {
+    return this.#deps.db.getJiraAssignment(taskId) ?? { taskId };
+  }
+
+  /**
+   * The assignments of Jira tasks as the board shows them. The card's bot is the task's `botId` (set by a
+   * hand-off, the engineer's auto-hand or the task dialog); a chat comes from the hand-off alone. A bot
+   * that was removed (which frees its cards) shows as gone; one taken off the card in the task dialog not.
+   */
+  assignments(linked: readonly { task: Task; jira: TaskJira }[]): Map<string, JiraAssignment> {
+    const stored = new Map(this.#deps.db.listJiraAssignments().map((row) => [row.taskId, row]));
+    const found = new Map<string, JiraAssignment>();
+    for (const { task, jira } of linked) {
+      const row = stored.get(task.id);
+      const handed: { kind: "bot" | "chat"; id: string; handedAt?: string } | undefined =
+        task.botId !== undefined
+          ? {
+              kind: "bot",
+              id: task.botId,
+              ...(row?.agent?.kind === "bot" && row.agent.id === task.botId
+                ? { handedAt: row.agent.handedAt }
+                : {}),
+            }
+          : row?.agent?.kind === "chat" ||
+              (row?.agent?.kind === "bot" && !this.#deps.agents.bot(row.agent.id))
+            ? row.agent
+            : undefined;
+      const agent = handed && this.#handoff(handed, jira.key);
+      if (row?.repo || agent)
+        found.set(task.id, { ...(row?.repo ? { repo: row.repo } : {}), ...(agent ? { agent } : {}) });
+    }
+    return found;
+  }
+
+  #handoff(handed: { kind: "bot" | "chat"; id: string; handedAt?: string }, key: string): JiraHandoff {
+    const { agents } = this.#deps;
+    // An approval concerns the issue when it names it: a `jira_comment` draft says "Comment on ABC-1".
+    const about = (chat: JiraChat | undefined) =>
+      chat ? chat.approvals.filter((approval) => approval.summary.includes(key)) : [];
+    const base = {
+      id: handed.id,
+      ...(handed.handedAt === undefined ? {} : { handedAt: handed.handedAt }),
+    };
+    if (handed.kind === "bot") {
+      const bot = agents.bot(handed.id);
+      const chat = bot?.chatId === undefined ? undefined : agents.chat(bot.chatId);
+      return {
+        kind: "bot",
+        ...base,
+        gone: bot === undefined,
+        name: bot ? `@${bot.handle}` : handed.id,
+        ...(bot ? { state: bot.state } : {}),
+        ...(chat && bot?.chatId ? { chatId: bot.chatId } : {}),
+        approvals: about(chat),
+      };
+    }
+    const chat = agents.chat(handed.id);
+    return {
+      kind: "chat",
+      ...base,
+      gone: chat === undefined,
+      title: chat?.title ?? "",
+      ...(chat ? { status: chat.status } : {}),
+      approvals: about(chat),
+    };
+  }
+
+  /**
    * The tools' view of Jira for one session: `linkedKey` names the issue its task mirrors. Only issues in
    * the synced scope can be read or commented on.
    */
@@ -810,7 +1095,7 @@ export class JiraManager {
   }
 
   #require(): JiraClient {
-    if (!this.#client) throw new RequestError("Jira is not connected: Settings › Jira.");
+    if (!this.#client) throw new RequestError("Jira is not connected: connect it on the Jira page.");
     return this.#client;
   }
 

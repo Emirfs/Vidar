@@ -28,7 +28,6 @@ export type SettingsPage =
   | "projects"
   | "connections"
   | "gateways"
-  | "jira"
   | "mail"
   | "github"
   | "remote"
@@ -53,7 +52,6 @@ export const SETTINGS_PAGES: readonly SettingsPageInfo[] = [
   { page: "projects", label: msg("Projects"), ownerOnly: true },
   { page: "connections", label: msg("Connections") },
   { page: "gateways", label: msg("Telegram & WhatsApp"), ownerOnly: true },
-  { page: "jira", label: msg("Jira"), ownerOnly: true },
   { page: "mail", label: msg("Mail accounts"), ownerOnly: true },
   { page: "github", label: msg("GitHub"), ownerOnly: true },
   { page: "remote", label: msg("Remote access"), ownerOnly: true },
@@ -111,7 +109,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     label: msg("Connections"),
     description: msg("Telegram, WhatsApp, Jira, mail, GitHub, remote access and imports, on one page"),
     icon: <GatewayIcon />,
-    pages: ["connections", "gateways", "jira", "mail", "github", "remote", "import"],
+    pages: ["connections", "gateways", "mail", "github", "remote", "import"],
     subpages: "back",
   },
   {

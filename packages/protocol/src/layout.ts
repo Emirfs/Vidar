@@ -53,7 +53,7 @@ export const PaneView = z.discriminatedUnion("page", [
     incidentId: z.string().optional(),
     tab: z.enum(["work_orders", "notices", "stock"]).optional(),
   }),
-  /** Settings › Jira (ADR 0019); the owner's. */
+  /** The Jira board with Jira's connection settings (ADR 0019); the owner's. */
   z.object({ page: z.literal("jira") }),
   /** Settings › Mail accounts (ADR 0033); the owner's. */
   z.object({ page: z.literal("mail") }),

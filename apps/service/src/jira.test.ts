@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { RunStart } from "@vidar/engines";
 import { type AssistantMessage, type CallRequest, memorySecretStore, type SecretStore } from "@vidar/llm";
 import { scriptedAnswer, toolCallBlock } from "@vidar/llm/testing";
 import type { TaskView } from "@vidar/protocol";
@@ -22,6 +23,8 @@ let secrets: SecretStore;
 let jira: FakeJira;
 let service: RunningService;
 const model: { calls: CallRequest[]; script: AssistantMessage[] } = { calls: [], script: [] };
+/** Every run the fake Claude Code engine started. */
+let starts: RunStart[];
 /** Everything the service printed while a test ran. */
 let logged: string[];
 const originals = { log: console.log, error: console.error, warn: console.warn };
@@ -32,6 +35,7 @@ beforeEach(() => {
   secrets = memorySecretStore();
   model.calls = [];
   model.script = [];
+  starts = [];
   logged = [];
   for (const level of ["log", "error", "warn"] as const)
     console[level] = (...args: unknown[]) => {
@@ -66,6 +70,7 @@ beforeEach(() => {
   jira.add({ id: "10003", key: "XYZ-7", summary: "Old work", status: "Done", category: "done" });
   service = startTestService(db, dir, model, {
     secrets,
+    starts,
     vidarEngine: true,
     jira: { tokenFile: join(dir, ".jira_token.txt"), timeoutMs: 2_000 },
   }).service;
@@ -308,7 +313,13 @@ test("the task page reads the issue and posts comments as ADF", async () => {
   expect(posted?.body?.body).toEqual(markdownToAdf("Docs are **half** done.\n\n- intro\n- API"));
 
   const read = await c.request({ type: "jira_issue", taskId });
-  expect(read.jiraIssue).toMatchObject({ key: "ABC-2", summary: "Write the docs", status: "In Progress" });
+  expect(read.jiraIssue).toMatchObject({
+    key: "ABC-2",
+    summary: "Write the docs",
+    status: "In Progress",
+    issueType: "Task",
+    assignee: "Test User",
+  });
   expect(read.jiraIssue?.comments).toEqual([
     { id: "1", author: "Ayşe", created: "2026-11-21T08:00:00.000Z", body: "Any news?", mine: false },
     {
@@ -433,6 +444,280 @@ test("Draft a comment with AI runs Vidar's engine on the task's issue and leaves
   expect(db.getTask(task.task.id)?.task.status).toBe("todo");
   expect(db.isQuietTaskRun(runId)).toBe(true);
   expect(await c.request({ type: "task_start", taskId: task.task.id })).toMatchObject({ ok: true });
+  close();
+});
+
+/** Requests that would change something in Jira. */
+const jiraWrites = () => jira.requests.filter((r) => r.method !== "GET" && !r.path.endsWith("/search/jql"));
+
+test("the Jira board's columns: each project's statuses, merged over issue types, read again only when needed", async () => {
+  jira.statuses.set("ABC", [
+    {
+      issueType: "Bug",
+      statuses: [
+        { name: "Yapılacaklar", category: "new" },
+        { name: "Devam Ediyor", category: "indeterminate" },
+        { name: "Tamam", category: "done" },
+      ],
+    },
+    {
+      issueType: "Task",
+      statuses: [
+        { name: "Yapılacaklar", category: "new" },
+        { name: "İncelemede", category: "indeterminate" },
+        { name: "Tamam", category: "done" },
+      ],
+    },
+  ]);
+  Object.assign(jira.issues.get("ABC-1") ?? {}, { status: "Yapılacaklar" });
+  Object.assign(jira.issues.get("ABC-2") ?? {}, { status: "Devam Ediyor" });
+  const asked = (project: string) =>
+    jira.requests.filter((r) => r.path === `/rest/api/3/project/${project}/statuses`).length;
+  const { c, close } = await client();
+  await connectJira(c);
+  const frame = await c.next("state", (s) => s.state.jira.statuses.ABC !== undefined);
+  expect(frame.state.jira.statuses).toEqual({
+    ABC: [
+      { name: "Yapılacaklar", category: "new" },
+      { name: "Devam Ediyor", category: "indeterminate" },
+      { name: "Tamam", category: "done" },
+      { name: "İncelemede", category: "indeterminate" },
+    ],
+    XYZ: [{ name: "Done", category: "done" }],
+  });
+  expect(asked("ABC")).toBe(1);
+
+  // Fresh and every issue's status known: not asked again.
+  await c.request({ type: "jira_sync" });
+  expect(asked("ABC")).toBe(1);
+  // A status the list does not have: asked again.
+  Object.assign(jira.issues.get("ABC-2") ?? {}, { status: "Engellendi", category: "indeterminate" });
+  await c.request({ type: "jira_sync" });
+  expect(asked("ABC")).toBe(2);
+  expect(asked("XYZ")).toBe(1);
+  // Kept in the settings row: a restarted service has them before its first sync.
+  expect(JSON.stringify(db.getGatewayConfig("jira"))).toContain("İncelemede");
+  expect(jiraWrites()).toHaveLength(0);
+  close();
+});
+
+test("an issue's folder and repository are checked, kept in Vidar and never written to Jira", async () => {
+  const { c, close } = await client();
+  await connectJira(c);
+  const taskId = (await synced(c, ["ABC-1"])).get("ABC-1")?.task.id as string;
+  const repo = join(dir, "app");
+  mkdirSync(repo);
+
+  const missing = await c.request({ type: "jira_assign", taskId, folder: join(dir, "nope") });
+  expect(missing).toMatchObject({ ok: false, error: `No folder at ${join(dir, "nope")}.` });
+  const file = join(dir, "file.txt");
+  writeFileSync(file, "");
+  expect(await c.request({ type: "jira_assign", taskId, folder: file })).toMatchObject({ ok: false });
+  expect(await c.request({ type: "jira_assign", taskId, repo: "not a repo" })).toMatchObject({
+    ok: false,
+    error: 'A GitHub repository is owner/name, e.g. octo/app; not "not a repo".',
+  });
+
+  // A repository the GitHub App does not reach is kept, with a warning.
+  const set = await c.request({
+    type: "jira_assign",
+    taskId,
+    folder: repo,
+    repo: "git@github.com:Octo/App.git",
+  });
+  expect(set).toMatchObject({ ok: true });
+  expect(set.text).toStartWith("Vidar's GitHub App is not installed on Octo/App");
+  const assigned = await c.next("state", (s) =>
+    s.state.tasks.some((t) => t.task.id === taskId && t.jiraAssignment?.repo === "Octo/App"),
+  );
+  const view = assigned.state.tasks.find((t) => t.task.id === taskId);
+  expect(view?.task.cwd).toBe(realpathSync.native(repo));
+  expect(view?.jiraAssignment).toEqual({ repo: "Octo/App" });
+  // Jira's fields stay Jira's.
+  expect(view?.task.title).toBe("Fix the login");
+
+  // Only what is given changes; null clears.
+  expect(await c.request({ type: "jira_assign", taskId, repo: null })).toMatchObject({ ok: true });
+  expect(db.getJiraAssignment(taskId)).toBeUndefined();
+  expect(db.getTask(taskId)?.task.cwd).toBe(realpathSync.native(repo));
+  expect(await c.request({ type: "jira_assign", taskId, folder: null })).toMatchObject({ ok: true });
+  expect(db.getTask(taskId)?.task.cwd).toBeUndefined();
+
+  await c.request({
+    type: "task_set",
+    task: {
+      id: "local",
+      title: "Local",
+      description: "",
+      engine: "claude",
+      status: "todo",
+      priority: "normal",
+      labels: [],
+    },
+  });
+  expect(await c.request({ type: "jira_assign", taskId: "local", repo: "octo/app" })).toMatchObject({
+    ok: false,
+    error: "This task is not linked to a Jira issue.",
+  });
+  expect(jiraWrites()).toHaveLength(0);
+  close();
+});
+
+test("a Jira task's run starts from the issue's brief; a local task's prompt stays its title and description", async () => {
+  const issue = jira.issues.get("ABC-1");
+  if (issue)
+    issue.comments = [
+      {
+        id: "1",
+        author: "Ayşe",
+        authorId: "acc-other",
+        created: "2026-11-21T08:00:00.000+0000",
+        body: markdownToAdf("Safari 17 only."),
+      },
+    ];
+  const { c, close } = await client();
+  await connectJira(c);
+  const tasks = await synced(c, ["ABC-1", "ABC-2"]);
+  const login = tasks.get("ABC-1") as TaskView;
+  // New Jira tasks take Claude Code without a local task to copy: the fake engine here.
+  expect(login.task.engine).toBe("claude");
+  await c.request({ type: "jira_assign", taskId: login.task.id, repo: "octo/app" });
+
+  expect(await c.request({ type: "task_start", taskId: login.task.id })).toMatchObject({ ok: true });
+  const prompt = starts[0]?.prompt ?? "";
+  expect(prompt).toStartWith(
+    `Jira issue ABC-1 is yours to work on: Fix the login\n${jira.url}/browse/ABC-1 · To Do · Bug · High`,
+  );
+  expect(prompt).toContain("The **login** fails.");
+  expect(prompt).toContain("### Ayşe, 2026-11-21 08:00\nSafari 17 only.");
+  expect(prompt).toContain("push the branch to octo/app");
+  expect(prompt).toContain("Propose any comment in your answer; the owner posts it.");
+  expect(prompt).not.toContain("jira_comment");
+
+  await c.request({
+    type: "task_set",
+    task: {
+      id: "local",
+      title: "Local",
+      description: "Do it",
+      engine: "claude",
+      status: "todo",
+      priority: "normal",
+      labels: [],
+    },
+  });
+  expect(await c.request({ type: "task_start", taskId: "local" })).toMatchObject({ ok: true });
+  expect(starts[1]?.prompt).toBe("Local\n\nDo it");
+
+  // Jira out of reach: the brief says so and carries the last sync's description.
+  await jira.stop();
+  const docs = tasks.get("ABC-2") as TaskView;
+  expect(await c.request({ type: "task_start", taskId: docs.task.id })).toMatchObject({ ok: true });
+  expect(starts[2]?.prompt).toContain("Jira could not be read just now");
+  expect(starts[2]?.prompt).toContain("Jira issue ABC-2 is yours to work on: Write the docs");
+  close();
+});
+
+test("an issue handed to a chat or a bot gets its brief, shows its agent and approvals, and a deleted one as gone", async () => {
+  const { c, close } = await client();
+  await connectJira(c);
+  const taskId = (await synced(c, ["ABC-1"])).get("ABC-1")?.task.id as string;
+  const agentOf = async (check: (agent: NonNullable<TaskView["jiraAssignment"]>["agent"]) => boolean) =>
+    (
+      await c.next("state", (s) => {
+        const view = s.state.tasks.find((t) => t.task.id === taskId);
+        return check(view?.jiraAssignment?.agent);
+      })
+    ).state.tasks.find((t) => t.task.id === taskId);
+
+  const chatId = (await c.request({ type: "chat_create", model: "fake/echo-1", text: "Hello" }))
+    .createdId as string;
+  await c.next("chat_message", (m) => m.chatId === chatId && m.message.role === "assistant");
+  // The chat drafts a comment on the issue: it waits for the owner, listed with the card.
+  model.script.push(
+    scriptedAnswer(toolCallBlock("jira_comment", { key: "ABC-1", text: "Looking at it." }, { id: "d1" })),
+    scriptedAnswer("Drafted."),
+  );
+  expect(await c.request({ type: "jira_hand", taskId, chatId })).toMatchObject({
+    ok: true,
+    createdId: chatId,
+  });
+  const inChat = await agentOf((agent) => agent?.kind === "chat" && agent.approvals.length === 1);
+  expect(inChat?.jiraAssignment?.agent).toMatchObject({
+    kind: "chat",
+    id: chatId,
+    title: "Hello",
+    gone: false,
+    approvals: [{ approvalId: "d1", tool: "jira_comment", summary: "Comment on ABC-1:\n\nLooking at it." }],
+  });
+  const sent =
+    model.calls
+      .at(-1)
+      ?.context.messages.map((m) => JSON.stringify(m))
+      .join("\n") ?? "";
+  expect(sent).toContain("Jira issue ABC-1 is yours to work on: Fix the login");
+  expect(sent).toContain("propose a comment with jira_comment (key ABC-1)");
+  await c.request({ type: "chat_answer", chatId, approvalId: "d1", allow: false });
+  await c.next("chat_message", (m) => m.chatId === chatId && m.message.text === "Drafted.");
+  expect(jiraWrites()).toHaveLength(0);
+
+  // To a bot: the card becomes the bot's, and the bot wakes with the brief.
+  const botId = (
+    await c.request({
+      type: "bot_create",
+      bot: {
+        name: "Coder",
+        handle: "coder",
+        role: "custom",
+        job: "Code.",
+        instructions: "",
+        model: "fake/echo-1",
+      },
+    })
+  ).createdId as string;
+  const handed = await c.request({ type: "jira_hand", taskId, botId });
+  expect(handed).toMatchObject({ ok: true });
+  const byBot = await agentOf((agent) => agent?.kind === "bot");
+  expect(byBot?.task.botId).toBe(botId);
+  expect(byBot?.jiraAssignment?.agent).toMatchObject({ kind: "bot", id: botId, name: "@coder", gone: false });
+  await c.next("chat_message", (m) => m.chatId === handed.createdId && m.message.role === "assistant");
+  const woke =
+    model.calls
+      .at(-1)
+      ?.context.messages.map((m) => JSON.stringify(m))
+      .join("\n") ?? "";
+  expect(woke).toContain("Jira issue ABC-1 is yours to work on");
+
+  // A deleted bot shows as gone; taking the issue back forgets it and frees the card.
+  await c.request({ type: "bot_remove", botId });
+  expect((await agentOf((agent) => agent?.gone === true))?.jiraAssignment?.agent).toMatchObject({
+    kind: "bot",
+    gone: true,
+  });
+  expect(await c.request({ type: "jira_unhand", taskId })).toMatchObject({ ok: true });
+  expect(db.getTask(taskId)?.task.botId).toBeUndefined();
+  expect(db.getJiraAssignment(taskId)).toBeUndefined();
+
+  // So does a deleted chat.
+  await c.request({ type: "jira_hand", taskId, chatId });
+  await c.request({ type: "chat_delete", chatId });
+  expect((await agentOf((agent) => agent?.kind === "chat" && agent.gone))?.jiraAssignment?.agent).toEqual({
+    kind: "chat",
+    id: chatId,
+    handedAt: expect.any(String),
+    gone: true,
+    title: "",
+    approvals: [],
+  });
+  expect(await c.request({ type: "jira_hand", taskId, chatId })).toMatchObject({
+    ok: false,
+    error: "This chat no longer exists.",
+  });
+  expect(await c.request({ type: "jira_hand", taskId })).toMatchObject({
+    ok: false,
+    error: "Hand the issue to one bot or one chat.",
+  });
+  expect(jiraWrites()).toHaveLength(0);
   close();
 });
 

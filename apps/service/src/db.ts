@@ -630,6 +630,18 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   FINDINGS_MIGRATION,
   // 51: a chat's topic, a sidebar heading inside its folder (ADR 0043).
   addColumns("chats", { topic: "TEXT" }),
+  // 52: a Jira task's assignment, Vidar's own and never written to Jira: the GitHub repository its pull
+  // request goes to, and the bot or chat it was handed to. A table of its own rather than columns on
+  // `jira_issues`, whose link the sync rewrites from Jira and drops when an issue moves to another task;
+  // the folder, engine and model stay the task's. No foreign key on the agent: a deleted bot or chat shows
+  // as gone on the card.
+  `CREATE TABLE IF NOT EXISTS jira_assignments (
+     task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+     repo TEXT,
+     agent_kind TEXT,
+     agent_id TEXT,
+     handed_at TEXT
+   ) WITHOUT ROWID;`,
 ];
 
 /** Backups kept per box; older ones are dropped as new ones are taken. */
@@ -752,6 +764,14 @@ export interface JiraLinkRow {
   /** Jira's issue id: stays when the key changes. */
   issueId: string;
   jira: TaskJira;
+}
+
+/** A Jira task's assignment: where its pull request goes and who it was handed to. */
+export interface JiraAssignmentRow {
+  taskId: string;
+  /** `owner/name`. */
+  repo?: string;
+  agent?: { kind: "bot" | "chat"; id: string; handedAt: string };
 }
 
 export interface ScheduleRow {
@@ -1041,6 +1061,10 @@ export interface ServiceDatabase {
   getJiraLink(taskId: string): JiraLinkRow | undefined;
   /** Inserts or replaces a task's link (by task, or by Jira's issue id). */
   saveJiraLink(row: JiraLinkRow): void;
+  listJiraAssignments(): JiraAssignmentRow[];
+  getJiraAssignment(taskId: string): JiraAssignmentRow | undefined;
+  /** Inserts or replaces a task's assignment; one with neither a repository nor an agent is deleted. */
+  saveJiraAssignment(row: JiraAssignmentRow): void;
   /**
    * Stores a new inbox item and keeps the newest `ARCHIVED_INBOX_KEPT` archived ones. `waitingOn` marks an
    * approval or question (`run:<id>:<approvalId>`) until `resolveInbox` archives it.
@@ -2067,6 +2091,31 @@ export function openDatabase(path: string): ServiceDatabase {
     `INSERT INTO jira_issues (task_id, issue_id, link) VALUES ($taskId, $issueId, $link)
      ON CONFLICT(task_id) DO UPDATE SET issue_id = $issueId, link = $link`,
   );
+  interface JiraAssignmentRecord {
+    task_id: string;
+    repo: string | null;
+    agent_kind: string | null;
+    agent_id: string | null;
+    handed_at: string | null;
+  }
+  const toJiraAssignment = (r: JiraAssignmentRecord): JiraAssignmentRow => ({
+    taskId: r.task_id,
+    ...(r.repo ? { repo: r.repo } : {}),
+    ...((r.agent_kind === "bot" || r.agent_kind === "chat") && r.agent_id && r.handed_at
+      ? { agent: { kind: r.agent_kind, id: r.agent_id, handedAt: r.handed_at } }
+      : {}),
+  });
+  const listJiraAssignments = db.query<JiraAssignmentRecord, []>("SELECT * FROM jira_assignments");
+  const getJiraAssignment = db.query<JiraAssignmentRecord, [string]>(
+    "SELECT * FROM jira_assignments WHERE task_id = ?",
+  );
+  const saveJiraAssignment = db.query(
+    `INSERT INTO jira_assignments (task_id, repo, agent_kind, agent_id, handed_at)
+     VALUES ($taskId, $repo, $kind, $agentId, $handedAt)
+     ON CONFLICT(task_id) DO UPDATE SET repo = $repo, agent_kind = $kind, agent_id = $agentId,
+       handed_at = $handedAt`,
+  );
+  const deleteJiraAssignment = db.query("DELETE FROM jira_assignments WHERE task_id = ?");
 
   interface InboxRecord {
     item: string;
@@ -2873,6 +2922,24 @@ export function openDatabase(path: string): ServiceDatabase {
         deleteJiraLinkOfIssue.run({ issueId: row.issueId, taskId: row.taskId });
         saveJiraLink.run({ taskId: row.taskId, issueId: row.issueId, link: JSON.stringify(row.jira) });
       })(),
+    listJiraAssignments: () => listJiraAssignments.all().map(toJiraAssignment),
+    getJiraAssignment: (taskId) => {
+      const record = getJiraAssignment.get(taskId);
+      return record ? toJiraAssignment(record) : undefined;
+    },
+    saveJiraAssignment: (row) => {
+      if (row.repo === undefined && row.agent === undefined) {
+        deleteJiraAssignment.run(row.taskId);
+        return;
+      }
+      saveJiraAssignment.run({
+        taskId: row.taskId,
+        repo: row.repo ?? null,
+        kind: row.agent?.kind ?? null,
+        agentId: row.agent?.id ?? null,
+        handedAt: row.agent?.handedAt ?? null,
+      });
+    },
     accounts,
     close: () => db.close(),
   };

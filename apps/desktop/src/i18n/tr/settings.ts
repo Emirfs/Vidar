@@ -368,8 +368,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Bir Jira projesinin görevlerinin çalıştığı klasör: ajanın okuyup değiştirdiği depo. Klasörü olmayan görevler bunu alır; kendi klasörü olan görev onu korur (görevde değiştirin). Eşlemeyi kaldırmak için klasörü boşaltın.",
   "The projects of your issues appear here after the first sync.":
     "Kayıtlarınızın projeleri ilk eşitlemeden sonra burada görünür.",
-  "Issues assigned to you become tasks on the board. Jira owns their title, description and status; the folder, engine and model stay yours.":
-    "Size atanan kayıtlar panoda görev olur. Başlık, açıklama ve durumlarına Jira sahiptir; klasör, motor ve model sizde kalır.",
   "127.0.0.1 · this computer only (for Tailscale or Cloudflare)":
     "127.0.0.1 · yalnızca bu bilgisayar (Tailscale veya Cloudflare için)",
   "{address} · {name} (Tailscale)": "{address} · {name} (Tailscale)",

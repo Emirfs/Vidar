@@ -4,7 +4,7 @@
  * for the user: task results, schedule results, approvals and questions, budget alerts.
  */
 import { z } from "zod";
-import { TaskJira } from "./jira.ts";
+import { JiraAssignment, TaskJira } from "./jira.ts";
 import { EngineId, RunStatus } from "./runs.ts";
 
 /** The board's columns, left to right. */
@@ -65,6 +65,8 @@ export const TaskView = z.object({
   scheduleId: z.string().optional(),
   /** The Jira issue the task mirrors (a Jira task); Jira owns its title, description and status. */
   jira: TaskJira.optional(),
+  /** A Jira task's repository and the agent it was handed to; absent when neither is set. */
+  jiraAssignment: JiraAssignment.optional(),
   /** Newest first. */
   runs: z.array(TaskRun),
   /** Over every run of the task. */

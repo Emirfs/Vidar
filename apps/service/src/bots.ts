@@ -805,6 +805,16 @@ export class BotManager {
     void this.#waker.wake(botId, "finding", incidentText(incident));
   }
 
+  /**
+   * A Jira issue was handed to the bot (`jira_hand`): it is woken with the issue's brief, even when off;
+   * resolves with its chat.
+   */
+  async takeIssue(botId: string, brief: string): Promise<string> {
+    const chatId = this.chatOf(botId);
+    await this.#waker.wake(botId, "card", brief, true);
+    return chatId;
+  }
+
   /** The user pressed Start on a card handed to a bot: it wakes even when off. */
   async takeCard(taskId: string): Promise<string> {
     const view = this.deps.tasks.views().find((v) => v.task.id === taskId);
@@ -1299,15 +1309,25 @@ export class BotManager {
     }));
   }
 
-  view(botId: string): BotView {
-    const row = this.#require(botId);
-    const { bot } = row;
+  /**
+   * A bot as a card handed to it shows it: its handle, chat and state. Light enough for every state frame
+   * (`view` lists the bot's cards, which would ask the board again).
+   */
+  glance(botId: string): { handle: string; chatId?: string; state: BotState } | undefined {
+    const row = this.#rows.get(botId);
+    if (!row) return undefined;
+    return {
+      handle: row.bot.handle,
+      ...(row.chatId ? { chatId: row.chatId } : {}),
+      state: this.#state(row.bot),
+    };
+  }
+
+  #state(bot: Bot): BotState {
     const slowed = this.#waker.slowedUntil(bot.id);
     const activity = this.#waker.activity(bot.id);
     const failure = this.#waker.failure(bot.id);
     const queuePosition = this.#waker.queuePosition(bot.id);
-    const turn = this.#waker.turn(bot.id);
-    const typicalTurnMs = this.#waker.typicalTurnMs(bot.id);
     const resting: BotState = failure?.gaveUp
       ? "stuck"
       : failure?.retryAt !== undefined && Date.parse(failure.retryAt) > this.#now()
@@ -1319,11 +1339,22 @@ export class BotManager {
             : slowed !== undefined
               ? "slowed"
               : "listening";
-    const state: BotState = !bot.enabled
+    return !bot.enabled
       ? (activity ?? (failure?.gaveUp ? "stuck" : "off"))
       : bot.paused
         ? "paused"
         : (activity ?? resting);
+  }
+
+  view(botId: string): BotView {
+    const row = this.#require(botId);
+    const { bot } = row;
+    const slowed = this.#waker.slowedUntil(bot.id);
+    const failure = this.#waker.failure(bot.id);
+    const queuePosition = this.#waker.queuePosition(bot.id);
+    const turn = this.#waker.turn(bot.id);
+    const typicalTurnMs = this.#waker.typicalTurnMs(bot.id);
+    const state = this.#state(bot);
     const last = this.#waker.last(bot.id);
     const waitUntil = this.#waker.waitUntil(bot.id);
     return {

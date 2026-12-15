@@ -5,7 +5,10 @@
  * engine, model and labels stay Vidar's.
  */
 import { z } from "zod";
+import { BotState } from "./bots.ts";
+import { ChatStatus } from "./chats.ts";
 import { request } from "./request.ts";
+import { PendingApproval } from "./runs.ts";
 
 /** The board's columns Jira owns: each matches one status category. Backlog and Review are Vidar's. */
 export const JiraColumn = z.enum(["todo", "in_progress", "done"]);
@@ -14,6 +17,10 @@ export type JiraColumn = z.infer<typeof JiraColumn>;
 /** Jira's status categories (`statusCategory.key`): To Do, In Progress, Done. */
 export const JiraStatusCategory = z.enum(["new", "indeterminate", "done"]);
 export type JiraStatusCategory = z.infer<typeof JiraStatusCategory>;
+
+/** One of a project's statuses: the name a column of the Jira board carries, with its category. */
+export const JiraStatusInfo = z.object({ name: z.string(), category: JiraStatusCategory });
+export type JiraStatusInfo = z.infer<typeof JiraStatusInfo>;
 
 /** What a Jira task carries from its issue, as of the last sync. */
 export const TaskJira = z.object({
@@ -59,8 +66,48 @@ export const JiraView = z.object({
   projectFolders: z.record(z.string(), z.string()),
   /** Project keys of the synced issues, for the folder mapping. */
   projects: z.array(z.string()),
+  /** Each project's statuses as Jira lists them (merged over its issue types, in Jira's order). */
+  statuses: z.record(z.string(), z.array(JiraStatusInfo)),
 });
 export type JiraView = z.infer<typeof JiraView>;
+
+/**
+ * The agent a Jira task was handed to, as the board shows it: a bot (woken with the issue's brief) or an
+ * open chat of the owner's (the brief sent as a message). `gone` once that bot or chat was deleted; then
+ * `state`/`status` are absent. A new session is not a hand-off: it is one of the task's runs.
+ */
+const handoff = {
+  id: z.string(),
+  /** Absent for a card a bot took over by itself (the engineer's auto-hand). */
+  handedAt: z.iso.datetime().optional(),
+  gone: z.boolean(),
+  /** Its waiting approvals that name the issue (a `jira_comment` draft, say). */
+  approvals: z.array(PendingApproval),
+};
+export const JiraHandoff = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("bot"),
+    ...handoff,
+    /** `@handle`, or the id when gone. */
+    name: z.string(),
+    state: BotState.optional(),
+    /** The bot's chat, where its approvals are answered. */
+    chatId: z.string().optional(),
+  }),
+  z.object({ kind: z.literal("chat"), ...handoff, title: z.string(), status: ChatStatus.optional() }),
+]);
+export type JiraHandoff = z.infer<typeof JiraHandoff>;
+
+/**
+ * Who works on a Jira task besides its folder, engine and model (the task's): the GitHub repository its
+ * pull request goes to, and the agent it was handed to. Kept in Vidar, never written to Jira.
+ */
+export const JiraAssignment = z.object({
+  /** `owner/name`. */
+  repo: z.string().optional(),
+  agent: JiraHandoff.optional(),
+});
+export type JiraAssignment = z.infer<typeof JiraAssignment>;
 
 /** A transition Jira allows from the issue's current status. */
 export const JiraTransition = z.object({
@@ -91,6 +138,9 @@ export const JiraIssueDetail = z.object({
   summary: z.string(),
   status: z.string(),
   statusCategory: JiraStatusCategory,
+  issueType: z.string(),
+  priority: z.string().optional(),
+  assignee: z.string().optional(),
   /** As Markdown. */
   description: z.string(),
   /** Oldest first. */
@@ -155,3 +205,26 @@ export const JiraTransitionApply = request("jira_transition", {
  * short progress comment, which waits for the user's approval. The ack's `createdId` is the run.
  */
 export const JiraDraftComment = request("jira_draft_comment", { taskId: z.string() });
+/**
+ * Sets where a Jira task's work goes: its folder (the task's own, checked to be a folder on this computer)
+ * and the GitHub repository its pull request goes to (`owner/name`, a github.com address or `git@` form).
+ * `null` clears one; an omitted one stays. A repository Vidar's GitHub App is not installed on is kept; the
+ * ack's `text` says so.
+ */
+export const JiraAssign = request("jira_assign", {
+  taskId: z.string(),
+  folder: z.string().trim().min(1).nullable().optional(),
+  repo: z.string().trim().min(1).max(300).nullable().optional(),
+});
+/**
+ * Hands a Jira task to an existing bot (woken with the issue's brief) or to an open chat of the owner's
+ * (the brief sent as its next message): exactly one of `botId` and `chatId`. The ack's `createdId` is the
+ * chat that got it.
+ */
+export const JiraHand = request("jira_hand", {
+  taskId: z.string(),
+  botId: z.string().optional(),
+  chatId: z.string().optional(),
+});
+/** Forgets who a Jira task was handed to; the bot or chat keeps what it was told. */
+export const JiraUnhand = request("jira_unhand", { taskId: z.string() });

@@ -134,9 +134,11 @@ import {
 } from "./imports.ts";
 import { InfraSettings } from "./infra.ts";
 import {
+  JiraAssign,
   JiraCommentAdd,
   JiraConnect,
   JiraDraftComment,
+  JiraHand,
   JiraImportTokenFile,
   JiraIssueDetail,
   JiraIssueOpen,
@@ -149,6 +151,7 @@ import {
   JiraTransition,
   JiraTransitionApply,
   JiraTransitionsList,
+  JiraUnhand,
   JiraView,
 } from "./jira.ts";
 import { Layout } from "./layout.ts";
@@ -247,7 +250,7 @@ export * from "./tester.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 87;
+export const PROTOCOL_VERSION = 88;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -1223,6 +1226,9 @@ export const ClientMessage = z.discriminatedUnion("type", [
   JiraTransitionApply,
   JiraTransitionsList,
   JiraDraftComment,
+  JiraAssign,
+  JiraHand,
+  JiraUnhand,
   QuickActionSave,
   QuickActionDelete,
   LayoutTemplateSave,
@@ -1295,7 +1301,7 @@ export const AckMessage = z.object({
   id: z.string(),
   ok: z.boolean(),
   error: z.string().optional(),
-  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start`, `team_invite` and `jira_draft_comment`: the id of what was created. */
+  /** Set by `run_start`, `task_start`, `project_add`, `account_login`, `chat_create`, `call_start`, `team_invite` and `jira_draft_comment`: the id of what was created; by `jira_hand`: the chat that got the issue. */
   createdId: z.string().optional(),
   repository: RepositoryPage.optional(),
   /** Set by `git_read` (what was asked) and `git_run` (the command's output). */
@@ -1349,7 +1355,7 @@ export const AckMessage = z.object({
   room: RoomPage.optional(),
   pool: PoolPage.optional(),
   testHosts: z.array(TestHost).optional(),
-  /** Set by `voice_transcribe` and `voice_test`: what was heard; by `jira_test`: who Jira says the account is. */
+  /** Set by `voice_transcribe` and `voice_test`: what was heard; by `jira_test`: who Jira says the account is; by `jira_assign`: a warning about the repository. */
   text: z.string().optional(),
   /** Set by `voice_speak`: the spoken text, base64. */
   audio: z.object({ mime: z.string(), data: z.string() }).optional(),

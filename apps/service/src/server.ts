@@ -472,7 +472,13 @@ export function startService({
       devices: owner ? espDevices.view() : { list: [], brokers: [], signingKey: false },
       jira: owner
         ? jira.view()
-        : { state: "off", intervalMinutes: JIRA_DEFAULT_INTERVAL_MINUTES, projectFolders: {}, projects: [] },
+        : {
+            state: "off",
+            intervalMinutes: JIRA_DEFAULT_INTERVAL_MINUTES,
+            projectFolders: {},
+            projects: [],
+            statuses: {},
+          },
       mail: owner ? mail.view() : { accounts: [], google: {} },
       github: owner ? github.view() : { installations: [], settings: github.settings() },
       quickActions: quickActions.visibleTo(actor.userId),
@@ -1824,6 +1830,25 @@ export function startService({
     db,
     secrets,
     tasks,
+    agents: {
+      bot: (botId) => bots.glance(botId),
+      wakeBot: (botId, brief) => bots.takeIssue(botId, brief),
+      chat: (chatId) => {
+        const chat = chats.summary(chatId);
+        return chat
+          ? {
+              title: chat.title,
+              status: chat.status,
+              ownerUserId: chat.ownerUserId,
+              approvals: chat.pendingApprovals,
+              bot: bots.botOfChat(chatId) !== undefined,
+            }
+          : undefined;
+      },
+      sendChat: (chatId, brief) => chats.send({ chatId, text: brief }),
+      // Read when a repository is assigned: the GitHub App's manager is made below.
+      repositories: () => github.repositories(),
+    },
     homeDir,
     // The model of the owner's latest chat, else of the latest Vidar run that called one (a run's summary
     // names the model without its provider, so its `model` event says which).
@@ -1841,6 +1866,7 @@ export function startService({
     changed: publishState,
     ...(jiraOptions ? { options: jiraOptions } : {}),
   });
+  tasks.jiraAssignments = (linked) => jira.assignments(linked);
 
   /** Mail accounts (ADR 0033): the owner's mailboxes, for the mail tools. */
   const mail = new MailManager({ db, secrets, onChange: publishState });
@@ -2940,18 +2966,25 @@ export function startService({
       case "task_remove":
         tasks.remove(request.taskId);
         return undefined;
-      case "task_start":
+      case "task_start": {
+        const task = db.getTask(request.taskId)?.task;
         // A finding's card is started by approving its fix: on a branch of its own, with the tester checking it.
-        if (db.getTask(request.taskId)?.task.findingId)
+        if (task?.findingId)
           throw new RequestError(
             "Approve the finding's fix on its card instead: it runs on a branch of its own.",
           );
-        // A card handed to a bot is the bot's to work on: Start wakes it instead of starting a run.
-        if (db.getTask(request.taskId)?.task.botId) {
-          await bots.takeCard(request.taskId);
+        // A card handed to a bot is the bot's to work on: Start wakes it instead of starting a run (with the
+        // issue's brief for a Jira card).
+        if (task?.botId) {
+          if (db.getJiraLink(request.taskId)) await jira.hand(request.taskId, { botId: task.botId });
+          else await bots.takeCard(request.taskId);
           return undefined;
         }
+        // A Jira task's run starts from the issue's brief.
+        if (db.getJiraLink(request.taskId))
+          return jira.startSession(request.taskId, actor.role === "owner" ? undefined : actor.userId);
         return tasks.start(request.taskId, actor.role === "owner" ? undefined : actor.userId);
+      }
       case "inbox_read":
         inbox.read(request.itemIds, request.read);
         return undefined;
@@ -3327,6 +3360,15 @@ export function startService({
       }
       case "jira_transition":
         await jira.transition(request.taskId, request.transitionId);
+        return undefined;
+      case "jira_assign": {
+        const warning = jira.assign(request.taskId, request);
+        return warning ? { text: warning } : undefined;
+      }
+      case "jira_hand":
+        return jira.hand(request.taskId, request);
+      case "jira_unhand":
+        jira.unhand(request.taskId);
         return undefined;
       case "github_app_create": {
         // Made through GitHub's manifest flow in the browser, with events to this window only (ADR 0034).

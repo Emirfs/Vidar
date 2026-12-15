@@ -21,7 +21,7 @@ assignee = currentUser() AND (statusCategory != Done OR resolved >= -14d)
 ```
 
 to `/rest/api/3/search/jql`. Jira answers one page at a time with a `nextPageToken`; `search` follows the
-tokens until `isLast`. That happens when the service starts, every 5 minutes (Settings › Jira changes it),
+tokens until `isLast`. That happens when the service starts, every 5 minutes (the Jira page's Connection changes it),
 and when you press Sync on the board or run "Sync Jira now".
 
 ## Turning an issue into a task
@@ -29,7 +29,7 @@ and when you press Sync on the board or run "Sync Jira now".
 For each issue `#mirror` finds the task linked to it in the `jira_issues` table (by Jira's numeric id,
 because the key `ABC-12` changes when an issue moves project) or creates one. Jira's fields win: title,
 description, priority. Your fields stay yours: folder, engine, model, labels. A new task's folder comes from
-the project's default folder in Settings › Jira, so its runs work in the right repository.
+the project's default folder (the Jira page's Connection), so its runs work in the right repository.
 
 Every status in Jira belongs to one of three *categories*: To Do, In Progress, Done. The category picks the
 column. The column only follows Jira when the category *changes*, so a card you moved to Review stays there
