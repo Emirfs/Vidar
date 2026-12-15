@@ -9,25 +9,36 @@
  */
 import {
   appendFileSync,
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
   ChatMessage,
   DeviceEvent,
   DeviceInfo,
+  DeviceWorklog,
   FindingEvidence,
+  HomeDoc,
+  HomeEvent,
   HomeFile,
   HomeFileContent,
+  HomeReport,
+  JournalEntry,
+  JournalStep,
   ProtocolCard,
   ProtocolCommand,
+  ProtocolView,
+  ProtocolViewEvidence,
 } from "@vidar/protocol";
 import { RequestError } from "./runs.ts";
 import { type Cell, type Sheet, writeXlsx } from "./xlsx.ts";
@@ -81,6 +92,20 @@ const ANSWER_CHARS = 4000;
 /** How much of the journal a briefing brings, and how many events. */
 const JOURNAL_TAIL_CHARS = 6000;
 const EVENTS_SHOWN = 15;
+/** What the work done view reads at most (ADR 0035): a day's journal, a note, a report, an events file's end. */
+export const WORKLOG_CAPS = {
+  journal: 1024 * 1024,
+  note: 256 * 1024,
+  report: 256 * 1024,
+  events: 1024 * 1024,
+  eventDays: 3,
+  eventCount: 200,
+  /** A protocol card file larger than this is not one. */
+  card: 4 * 1024 * 1024,
+};
+/** The notes the work done view shows, in this order, when they exist. */
+export const NOTE_FILES = ["NOTES.md", "MEMORY.md", "README.md", "COMMISSIONING.md"] as const;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface HomeDevice {
   id: string;
@@ -474,6 +499,119 @@ export class DeviceHomes {
       : { ...base, text };
   }
 
+  /**
+   * The work done on the board, read from its home and never written (`device_worklog`): a day's journal
+   * parsed into entries, the notes, the reports folder, one report, or the newest events. Every read stays
+   * inside the home and has a size cap (`WORKLOG_CAPS`), so a long log cannot stall the service.
+   */
+  worklog(
+    deviceId: string,
+    query: { view: DeviceWorklog["view"]; day?: string; name?: string },
+  ): DeviceWorklog {
+    const folder = this.#require(deviceId);
+    switch (query.view) {
+      case "journal": {
+        const days = filesIn(join(folder, "journal"))
+          .filter((name) => name.endsWith(".md") && DAY.test(name.slice(0, -3)))
+          .map((name) => name.slice(0, -3))
+          .sort()
+          .reverse();
+        const day = query.day && days.includes(query.day) ? query.day : days[0];
+        if (!day) return { view: "journal", days, entries: [], truncated: false };
+        const read = readCapped(join(folder, "journal", `${day}.md`), WORKLOG_CAPS.journal);
+        return { view: "journal", days, day, entries: parseJournal(read.text), truncated: read.truncated };
+      }
+      case "notes": {
+        const docs: HomeDoc[] = [];
+        for (const name of NOTE_FILES) {
+          const file = join(folder, name);
+          if (!existsSync(file) || !statSync(file).isFile()) continue;
+          const read = readCapped(file, WORKLOG_CAPS.note);
+          docs.push({
+            name,
+            text: read.text,
+            size: read.size,
+            modifiedAt: statSync(file).mtime.toISOString(),
+            truncated: read.truncated,
+          });
+        }
+        return { view: "notes", docs };
+      }
+      case "reports": {
+        const dir = join(folder, "reports");
+        const files = filesIn(dir)
+          .flatMap((name): HomeReport[] => {
+            try {
+              const stat = statSync(join(dir, name));
+              return [
+                {
+                  name,
+                  size: stat.size,
+                  modifiedAt: stat.mtime.toISOString(),
+                  text: isText(join(dir, name)),
+                },
+              ];
+            } catch {
+              return [];
+            }
+          })
+          .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+        return { view: "reports", files };
+      }
+      case "report": {
+        const name = query.name ?? "";
+        const { target } = this.#inside(deviceId, `reports/${name}`);
+        if (dirname(target) !== resolve(folder, "reports"))
+          throw new RequestError("That path is outside the device's reports folder.");
+        if (!existsSync(target) || !statSync(target).isFile())
+          throw new RequestError(`No report ${name} in the home.`);
+        if (!isText(target))
+          throw new RequestError("That report is not a text file; open it from the folder.");
+        // Logs grow at their end: the newest lines are the ones worth seeing.
+        const read = readCapped(target, WORKLOG_CAPS.report, /\.(log|jsonl)$/i.test(name));
+        return { view: "report", name, text: read.text, size: read.size, truncated: read.truncated };
+      }
+      case "events": {
+        const dir = join(folder, "events");
+        const days = filesIn(dir)
+          .filter((name) => name.endsWith(".jsonl") && DAY.test(name.slice(0, -6)))
+          .sort()
+          .reverse()
+          .slice(0, WORKLOG_CAPS.eventDays);
+        const events: HomeEvent[] = [];
+        for (const name of days) {
+          const lines = readCapped(join(dir, name), WORKLOG_CAPS.events, true).text.split("\n").reverse();
+          for (const line of lines) {
+            if (events.length >= WORKLOG_CAPS.eventCount) break;
+            if (!line.trim()) continue;
+            try {
+              const event = JSON.parse(line) as Record<string, unknown>;
+              if (
+                typeof event.at !== "string" ||
+                typeof event.name !== "string" ||
+                event.name === "heartbeat"
+              )
+                continue;
+              events.push({ at: event.at, name: event.name, data: smallFields(event) });
+            } catch {
+              // A torn line: skipped.
+            }
+          }
+        }
+        return { view: "events", events };
+      }
+    }
+  }
+
+  /**
+   * The device's protocol cards as the pane shows them: Vidar's (`cards`, from the database) and those found
+   * as JSON in the home's `protocols/` folder, Vidar's `vidar.protocol/1` files or Zuro's cards, merged by id.
+   */
+  protocolViews(deviceId: string, cards: readonly ProtocolCard[]): ProtocolView[] {
+    const folder = this.pathOf(deviceId);
+    return mergeProtocols(cards, folder ? homeProtocols(join(folder, "protocols")) : []);
+  }
+
   /** Where the board's camera photos go. */
   cameraFolder(deviceId: string): string | undefined {
     const folder = this.pathOf(deviceId);
@@ -646,6 +784,312 @@ function journalText(message: ChatMessage, lastWake: string | undefined): string
   }
   if (message.role === "error") return `- {time} error: ${oneLine(text, INPUT_CHARS)}\n`;
   return "";
+}
+
+/** The files (not folders) in a folder; none when it is missing. */
+function filesIn(folder: string): string[] {
+  try {
+    return readdirSync(folder, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name);
+  } catch {
+    return [];
+  }
+}
+
+/** At most `cap` bytes of a file: its start, or its end with `tail` (a log grows there); a cut line is dropped. */
+function readCapped(
+  file: string,
+  cap: number,
+  tail = false,
+): { text: string; size: number; truncated: boolean } {
+  const size = statSync(file).size;
+  const length = Math.min(size, cap);
+  const buffer = Buffer.alloc(length);
+  const fd = openSync(file, "r");
+  try {
+    readSync(fd, buffer, 0, length, tail ? size - length : 0);
+  } finally {
+    closeSync(fd);
+  }
+  let text = buffer.toString("utf8").replace(/^\uFEFF/, "");
+  if (size > cap)
+    text = tail ? text.slice(text.indexOf("\n") + 1) : text.slice(0, Math.max(0, text.lastIndexOf("\n")));
+  return { text, size, truncated: size > cap };
+}
+
+/** A file that reads as text: a known text extension, else no NUL and valid UTF-8 in its first 4 KB. */
+function isText(file: string): boolean {
+  const extension = extname(file).toLowerCase();
+  if (extension && TEXT_EXTENSIONS.has(extension)) return true;
+  if (IMAGE_TYPES[extension]) return false;
+  try {
+    const head = readCapped(file, 4096);
+    return !head.text.includes("\u0000") && !head.text.includes("\uFFFD");
+  } catch {
+    return false;
+  }
+}
+
+/** An event's small fields, flattened: `fault.code`, `result.error`, … (frames, lists and long blobs left out). */
+function smallFields(event: Record<string, unknown>): HomeEvent["data"] {
+  const out: HomeEvent["data"] = {};
+  const put = (key: string, value: unknown) => {
+    if (typeof value === "number" || typeof value === "boolean") out[key] = value;
+    else if (typeof value === "string" && value.length <= 160) out[key] = value;
+  };
+  for (const [key, value] of Object.entries(event)) {
+    if (key === "at" || key === "name") continue;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      if (key === "fault" || key === "result" || key === "stm")
+        for (const [inner, v] of Object.entries(value as Record<string, unknown>)) put(`${key}.${inner}`, v);
+    } else put(key, value);
+  }
+  return out;
+}
+
+const TIME = String.raw`(\d{1,2}:\d{2}(?::\d{2})?)`;
+const HEADING = new RegExp(`^## ${TIME} · (.*)$`);
+// No capture group here: `split` would put what it captured between the sections.
+const SECTION = /^(?=## \d{1,2}:\d{2}(?::\d{2})? · )/m;
+const TOOL_LINE = new RegExp(String.raw`^- ${TIME} \`([^\`]+)\`\s?(.*)$`);
+const PEER_LINE = new RegExp(`^- ${TIME} (from|to) (.+?): (.*)$`);
+const ERROR_LINE = new RegExp(`^- ${TIME} error: (.*)$`);
+
+/**
+ * A day of a device's journal (`journalText` writes it) as entries, newest first. Each `## HH:MM:SS · trigger`
+ * section starts with the owner's message or the wake's text; then tool calls (a `  - failed:` line under a
+ * failed one), messages with other bots and errors, one line each; and quotes (`> `) for what the bot said.
+ * The last quote is its answer; earlier ones are steps of their own, in their place.
+ */
+export function parseJournal(text: string): JournalEntry[] {
+  const entries: JournalEntry[] = [];
+  for (const section of text.replace(/\r/g, "").split(SECTION)) {
+    const lines = section.split("\n");
+    const head = HEADING.exec(lines[0] ?? "");
+    if (!head) continue;
+    lines.shift();
+    const prompt: string[] = [];
+    const items: ({ step: JournalStep } | { quote: string[] })[] = [];
+    let quoting = false;
+    for (const line of lines) {
+      const last = items.at(-1);
+      if (line.startsWith(">")) {
+        const body = line.replace(/^> ?/, "");
+        if (quoting && last && "quote" in last) last.quote.push(body);
+        else items.push({ quote: [body] });
+        quoting = true;
+        continue;
+      }
+      quoting = false;
+      if (!line.trim()) {
+        if (items.length === 0) prompt.push("");
+        continue;
+      }
+      const tool = TOOL_LINE.exec(line);
+      const peer = tool ? null : PEER_LINE.exec(line);
+      const error = tool || peer ? null : ERROR_LINE.exec(line);
+      if (tool)
+        items.push({ step: { kind: "tool", time: tool[1] ?? "", name: tool[2] ?? "", text: tool[3] ?? "" } });
+      else if (peer)
+        items.push({
+          step: {
+            kind: "peer",
+            time: peer[1] ?? "",
+            name: peer[3] ?? "",
+            direction: peer[2] === "from" ? "in" : "out",
+            text: peer[4] ?? "",
+          },
+        });
+      else if (error) items.push({ step: { kind: "error", time: error[1] ?? "", text: error[2] ?? "" } });
+      else if (/^\s+- /.test(line) && last && "step" in last && last.step.kind === "tool") {
+        const note = line.trim().replace(/^- (failed:\s*)?/, "");
+        last.step.failed = last.step.failed ? `${last.step.failed}\n${note}` : note;
+      } else if (items.length === 0) prompt.push(line);
+    }
+    const answerAt = items.findLastIndex((item) => "quote" in item);
+    let answer = "";
+    const steps = items.flatMap((item, i): JournalStep[] => {
+      if ("step" in item) return [item.step];
+      const said = item.quote.join("\n").trim();
+      if (i !== answerAt) return [{ kind: "said", time: "", text: said }];
+      answer = said;
+      return [];
+    });
+    entries.push({
+      time: head[1] ?? "",
+      trigger: (head[2] ?? "").trim() || "message",
+      prompt: prompt.join("\n").trim(),
+      steps,
+      answer,
+    });
+  }
+  return entries.reverse();
+}
+
+type Json = Record<string, unknown>;
+const textOf = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value : typeof value === "number" ? String(value) : undefined;
+const optional = <K extends string>(key: K, value: string | undefined) =>
+  value === undefined ? {} : ({ [key]: value } as Record<K, string>);
+
+function evidenceOf(value: unknown): ProtocolViewEvidence[] {
+  if (typeof value === "string") return value.trim() ? [{ detail: value }] : [];
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): ProtocolViewEvidence[] => {
+    if (typeof item === "string") return item.trim() ? [{ detail: item }] : [];
+    if (!item || typeof item !== "object" || !("detail" in item)) return [];
+    const detail = textOf(item.detail);
+    const kind = "kind" in item ? textOf(item.kind) : undefined;
+    return detail ? [{ ...optional("kind", kind), detail }] : [];
+  });
+}
+
+/** Values as one line: Vidar's are text already, Zuro's are `{ "1": "cool" }` → `1=cool, …`. */
+function valuesOf(value: unknown): string | undefined {
+  if (typeof value === "string") return value.trim() ? value : undefined;
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const pairs = Object.entries(value as Json).map(([key, meaning]) => `${key}=${String(meaning)}`);
+    return pairs.length > 0 ? pairs.join(", ") : undefined;
+  }
+  return undefined;
+}
+
+const statusOf = (row: Json) => textOf(row.status) ?? (row.verified === true ? "verified" : "guess");
+/** Zuro writes `tx`/`rx` where Vidar writes `to_unit`/`from_unit`. */
+const DIRECTIONS: Record<string, string> = { tx: "to_unit", rx: "from_unit" };
+const rows = (value: unknown): Json[] =>
+  Array.isArray(value) ? value.filter((row): row is Json => Boolean(row) && typeof row === "object") : [];
+
+/** A card in either shape (Vidar's `vidar.protocol/1` or Zuro's) as the pane shows it; undefined when it is none. */
+export function protocolView(
+  raw: Json,
+  fallbackId: string,
+  source: ProtocolView["source"],
+): ProtocolView | undefined {
+  const title = textOf(raw.title) ?? textOf(raw.name);
+  if (!title || (!Array.isArray(raw.commands) && !Array.isArray(raw.fields))) return undefined;
+  const commands = rows(raw.commands)
+    .filter((c) => textOf(c.name))
+    .map((c) => {
+      const direction = textOf(c.direction);
+      return {
+        name: textOf(c.name) as string,
+        ...optional("meaning", textOf(c.meaning) ?? textOf(c.does)),
+        ...optional("direction", direction ? (DIRECTIONS[direction] ?? direction) : undefined),
+        ...optional("frame", textOf(c.frame)),
+        ...optional("params", textOf(c.params)),
+        status: statusOf(c),
+        evidence: evidenceOf(c.evidence),
+      };
+    });
+  const fields = rows(raw.fields)
+    .filter((f) => textOf(f.name))
+    .map((f) => {
+      const values = valuesOf(f.values);
+      const does = textOf(f.does) ?? textOf(f.meaning);
+      return {
+        byte: textOf(f.byte) ?? "",
+        ...optional("bits", textOf(f.bits)),
+        name: textOf(f.name) as string,
+        ...optional("values", values && does ? `${values} (${does})` : (values ?? does)),
+        ...optional("unit", textOf(f.unit)),
+        status: statusOf(f),
+        evidence: evidenceOf(f.evidence),
+      };
+    });
+  return {
+    id: textOf(raw.id) ?? fallbackId,
+    title,
+    source,
+    ...optional("unit", textOf(raw.unit)),
+    ...optional("medium", textOf(raw.medium)),
+    ...optional("brand", textOf(raw.brand)),
+    ...optional("model", textOf(raw.model)),
+    ...optional("frequency", textOf(raw.frequency)),
+    ...optional("encoding", textOf(raw.encoding)),
+    ...optional("layout", textOf(raw.layout)),
+    ...optional("checksum", textOf(raw.checksum)),
+    ...optional("confidence", textOf(raw.confidence)),
+    ...optional("notes", textOf(raw.notes)),
+    examples: Array.isArray(raw.examples)
+      ? raw.examples.filter((e): e is string => typeof e === "string")
+      : [],
+    commands,
+    fields,
+    ...optional("updatedAt", textOf(raw.updatedAt)),
+  };
+}
+
+/** A value that says nothing: missing, empty text or an empty list. */
+const blank = (value: unknown) =>
+  value === undefined ||
+  value === null ||
+  (typeof value === "string" && !value.trim()) ||
+  (Array.isArray(value) && value.length === 0);
+
+/** Two copies of one card: `first` wins, `second` fills what it lacks. */
+function fill(first: Json, second: Json): Json {
+  const out: Json = { ...second };
+  for (const [key, value] of Object.entries(first)) if (!blank(value)) out[key] = value;
+  return out;
+}
+
+/** Of two copies of a card, the newer by `updatedAt` wins; `keep` (the first) wins a tie. */
+const newer = (keep: Json, other: Json) =>
+  String(other.updatedAt ?? "") > String(keep.updatedAt ?? "") ? fill(other, keep) : fill(keep, other);
+
+/**
+ * The cards in a home's `protocols/` folder, each with an id: Vidar's card files and the cards in its
+ * `protocols.json` index (one card, merged), and Zuro's cards (their file name is their id).
+ */
+export function homeProtocols(folder: string): Json[] {
+  const byId = new Map<string, Json>();
+  const add = (raw: Json, fallbackId: string) => {
+    const id = textOf(raw.id) ?? fallbackId;
+    const known = byId.get(id);
+    byId.set(id, known ? newer(known, raw) : { ...raw, id });
+  };
+  for (const name of filesIn(folder).filter((file) => file.toLowerCase().endsWith(".json"))) {
+    let raw: unknown;
+    try {
+      const file = join(folder, name);
+      if (statSync(file).size > WORKLOG_CAPS.card) continue;
+      raw = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+    } catch {
+      continue;
+    }
+    if (!raw || typeof raw !== "object") continue;
+    const json = raw as Json;
+    if (Array.isArray(json.protocols))
+      for (const card of rows(json.protocols)) add(card, `${name.slice(0, -5)}-${byId.size}`);
+    else add(json, name.slice(0, -5));
+  }
+  return [...byId.values()];
+}
+
+/**
+ * Vidar's cards and a home's, merged by id: the newer `updatedAt` wins and the other fills what it lacks;
+ * the database's copy wins a tie. Newest first.
+ */
+export function mergeProtocols(cards: readonly ProtocolCard[], home: readonly Json[]): ProtocolView[] {
+  const fromHome = new Map(home.map((raw) => [String(raw.id), raw]));
+  const views: ProtocolView[] = [];
+  for (const card of cards) {
+    const copy = fromHome.get(card.id);
+    fromHome.delete(card.id);
+    // A card from before ADR 0038 has no tables; it is a card all the same.
+    const raw: Json = { commands: [], fields: [], ...card };
+    const view = copy ? protocolView(newer(raw, copy), card.id, "both") : protocolView(raw, card.id, "vidar");
+    if (view) views.push(view);
+  }
+  for (const [id, raw] of fromHome) {
+    const view = protocolView(raw, id, "home");
+    if (view) views.push(view);
+  }
+  return views.sort(
+    (a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.title.localeCompare(b.title),
+  );
 }
 
 /** What one finding's evidence reads as in a cell or a table: "bus: A5 01 …; owner: it turned on". */

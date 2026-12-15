@@ -20666,3 +20666,398 @@ body,
     width: calc(100% - 16px);
   }
 }
+
+/* The device pane's status line: the board in plain words under its header, parts split by a dot. */
+.dp-id > .dev-avatar {
+  grid-row: 1 / span 3;
+}
+
+.dp-statusline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  margin: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.dp-statusline > span + span::before {
+  content: "·";
+  margin-right: var(--space-2);
+  color: var(--muted);
+}
+
+.dp-statusline > [data-tone="good"] {
+  color: var(--text);
+}
+
+.dp-statusline > [data-tone="bad"] {
+  color: var(--warning);
+  font-weight: 500;
+}
+
+/* The pane's sections: a list on the left of a wide side, the chosen section on the right. A narrow side
+   keeps the row of tabs above (`.dp-tabs`). */
+/* The side's body reaches into the pane's right gutter (its scrollbar sits there): the side neither clips it
+   nor scrolls, so a focused control at its edge cannot slide the section list out of sight. The pane itself
+   still clips. */
+.dp-side {
+  overflow: visible;
+}
+
+.dp-side[data-nav="list"] {
+  grid-template-columns: 132px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: var(--space-3);
+}
+
+.dp-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  padding: 8px var(--space-2) 8px 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--rule);
+}
+
+.dp-section-link {
+  padding: 5px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.dp-section-link:hover {
+  background: var(--paper-raised);
+  color: var(--text);
+}
+
+.dp-section-link[aria-selected="true"] {
+  background: var(--paper-active);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dp-sections-group {
+  margin: var(--space-3) 0 2px;
+  padding: 0 var(--space-2);
+  color: var(--muted);
+  font-size: calc(11px * var(--text-scale));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dp-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.dp-section[data-section="bot"] {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.dp-bot-switch {
+  margin-top: 8px;
+}
+
+.dp-section > .dp-wire {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+/* Work done: the journal as cards, the notes, reports, goals and events (DeviceWorklog.tsx). */
+.wl {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.wl-parts {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.wl-journal,
+.wl-notes,
+.wl-goals {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.wl-chip {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.wl-chip[aria-selected="true"] {
+  border-color: var(--control);
+  background: var(--paper-active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.wl-chips select {
+  font-size: var(--fs-small);
+}
+
+.wl-meta {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.wl-entry {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  min-width: 0;
+}
+
+.wl-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.wl-entry-at {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-entry-head .pill {
+  height: 20px;
+}
+
+.wl-entry-title {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.wl-answer {
+  overflow-wrap: anywhere;
+}
+
+.wl-fold > summary {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.wl-failed-count {
+  color: var(--negative);
+}
+
+.wl-steps ol {
+  display: grid;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.wl-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  padding: 2px var(--space-1);
+  border-radius: var(--radius-control);
+  min-width: 0;
+}
+
+.wl-step-at {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-step-name {
+  font-weight: 500;
+}
+
+.wl-step-text {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.wl-step[data-kind="said"] .wl-step-text {
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--rule);
+  color: var(--text);
+  font-style: italic;
+}
+
+.wl-step[data-kind="error"] .wl-step-name,
+.wl-step-failed {
+  color: var(--negative);
+}
+
+.wl-step-failed {
+  flex-basis: 100%;
+  padding-left: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.wl-step[data-failed] {
+  background: var(--pill-negative-bg);
+}
+
+.wl-goals h3 {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.wl-goal-summary {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.wl-events {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-small);
+}
+
+.wl-events li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  padding: 4px 0 4px var(--space-2);
+  border-left: 2px solid var(--rule);
+  border-bottom: 1px solid var(--paper-rule);
+}
+
+.wl-events li[data-tone="good"] {
+  border-left-color: var(--signal);
+}
+
+.wl-events li[data-tone="bad"] {
+  border-left-color: var(--warning);
+}
+
+.wl-event-text {
+  font-weight: 500;
+}
+
+.wl-event-at {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* Protocol cards: each row's state a tag (verified signal-blue, a guess amber, never red), its evidence a
+   row of its own opened by a click. */
+.protocol-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.protocol-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+  font: inherit;
+  font-size: calc(11.5px * var(--text-scale));
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+button.protocol-state {
+  cursor: pointer;
+}
+
+.protocol-state[data-status="verified"] {
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  color: var(--signal);
+}
+
+.protocol-state[data-status="guess"] {
+  background: var(--pill-warning-bg);
+  color: var(--pill-warning-ink);
+}
+
+/* The tag carries the colour now; the old cell colours stand down. */
+.protocol-table tr[data-status] td:last-child {
+  color: inherit;
+}
+
+.protocol-direction {
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.protocol-evidence td {
+  padding-top: 0;
+  background: var(--ground);
+}
+
+.protocol-evidence ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+
+.protocol-evidence .pill {
+  height: 18px;
+  font-size: calc(11px * var(--text-scale));
+}
+
+.protocol-confidence[data-confidence="partial"] {
+  color: var(--pill-warning-ink);
+}
+
+.protocol-confidence[data-confidence="confirmed"] {
+  color: var(--signal);
+}

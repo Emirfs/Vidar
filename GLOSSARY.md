@@ -511,8 +511,16 @@ _Avoid_: device folder (in code), workspace (that is any bot's folder), data fol
 
 **Device pane**:
 One device watched live in a pane of its own (ADR 0035): its numbers with small charts, the wire (MQTT events and the lines on its USB port), its bot's line (state, what it does now, a plan meter, pause and stop; goal and plan fold out), its chat, its bot's steps, its status, memory, files, protocols and cameras. Several sit side by side; **the device wall** is a tab of every device's pane in a grid ("Watch all").
-It lays out by its own size: roomy, glance (a pane of a wall) or tight.
+It lays out by its own size: roomy, glance (a pane of a wall) or tight. Its side is **sections** (Status, Bot, Work done, Protocols, Labeling; the wire, cameras, files and memory under More), a list on the left when there is room, a row of tabs when not.
 _Avoid_: device tab, dashboard, details (that is the Devices page's list view)
+
+**Status line**:
+The device pane's one line of plain words under its header: online (or offline and when it was last seen), its software version, its signal as a word (strong, good, weak, very weak) and its faults (none, the fault's text, or how many).
+_Avoid_: status bar (that is the app's bottom line), chips (those are the header's)
+
+**Work done**:
+The device pane's read-only view of what was done on a box, read from its device home: the journal day by day as cards (what was asked or what woke the bot, its answer, its steps folded), its notes, its reports, and its goal, incidents and events in words. Nothing there writes to the home.
+_Avoid_: work log, history (that is a conversation's), journal (that is the files it reads)
 
 **Device face**:
 A device's colour and two-letter monogram (`DeviceAvatar`). The colour comes from the order devices were added, so it never changes; the pane, its tab icon, its wire and its bot's line wear it. It beats with each message from the board, breathes while the bot works and goes grey offline.

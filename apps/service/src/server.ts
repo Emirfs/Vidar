@@ -3225,6 +3225,10 @@ export function startService({
         return { deviceNotes: deviceAgents.readNotes(request.deviceId, request.revision) };
       case "protocol_card_list":
         return { protocolCards: deviceAgents.cards(request.deviceId) };
+      case "protocol_view_list":
+        return {
+          protocolViews: deviceHomes.protocolViews(request.deviceId, deviceAgents.cards(request.deviceId)),
+        };
       case "device_rename":
         espDevices.rename(request);
         return undefined;
@@ -3253,6 +3257,9 @@ export function startService({
         return { homeFiles: deviceHomes.list(request.deviceId, request.folder) };
       case "device_home_read":
         return { homeFile: deviceHomes.read(request.deviceId, request.path) };
+      case "device_worklog":
+        deviceAgents.home(request.deviceId);
+        return { worklog: deviceHomes.worklog(request.deviceId, request) };
       case "device_cameras_set":
         deviceAgents.home(request.deviceId);
         cameraFeeds.set(request.deviceId, request.cameras);
