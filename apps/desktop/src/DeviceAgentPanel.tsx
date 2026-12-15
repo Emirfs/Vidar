@@ -19,7 +19,7 @@ import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
-import { useStore } from "./store.tsx";
+import { useDraft, useStore, useStream } from "./store.tsx";
 import { timeAgo, useAction, useNow } from "./ui.tsx";
 
 export type ConversationRef = { kind: "chat" | "run"; id: string };
@@ -195,10 +195,9 @@ export function DeviceAgentControls({ device }: { device: DeviceSummary }) {
 
 /** What the agent is thinking and writing right now, as it streams. */
 export function LiveThinking({ target }: { target: ConversationRef | undefined }) {
-  const { streams, drafts } = useStore();
-  const key = target ? `${target.kind}:${target.id}` : "";
-  const stream = streams.get(key);
-  const text = stream?.text || (target?.kind === "chat" ? drafts.get(target.id) : undefined) || "";
+  const stream = useStream(target ? `${target.kind}:${target.id}` : undefined);
+  const draft = useDraft(target?.kind === "chat" ? target.id : undefined);
+  const text = stream?.text || draft || "";
   if (!stream?.thinking && !text)
     return (
       <p className="muted agent-quiet">

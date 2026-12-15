@@ -8,7 +8,7 @@ import type {
   WorkspaceState,
 } from "@vidar/protocol";
 import { isBusy } from "@vidar/protocol";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { AsciiField, AsciiIntro } from "./AsciiIntro.tsx";
 import { clockTime } from "./botWork.ts";
@@ -53,7 +53,7 @@ import {
   UserMessage,
 } from "./RunView.tsx";
 import { useSideColumn } from "./SideColumn.tsx";
-import { type Ack, type Request, useStore } from "./store.tsx";
+import { type Ack, type Request, useDraft, useStore } from "./store.tsx";
 import { foldNews, type NewsRun, type NewsState, type ThreadItem } from "./threadNoise.ts";
 import {
   ENGINE_LABEL,
@@ -1050,7 +1050,8 @@ function ImportedNote({ chat }: { chat: ChatSummary }) {
   );
 }
 
-function MessageView({
+/** One row of a chat's thread; it redraws only when its own message or what its card reads changes. */
+const MessageView = memo(function MessageView({
   message,
   host,
   index,
@@ -1089,6 +1090,20 @@ function MessageView({
     case "note":
       return <li className="timeline-note">{message.text}</li>;
   }
+});
+
+/**
+ * The answer the chat's agent is writing right now. It reads the draft itself, so a streamed piece redraws
+ * this row alone, not the thread around it.
+ */
+function DraftAnswer({ chatId }: { chatId: string }) {
+  const draft = useDraft(chatId);
+  if (!draft) return null;
+  return (
+    <li className="chat-msg chat-msg-assistant" aria-live="polite">
+      <MarkdownText text={draft} className="chat-draft" />
+    </li>
+  );
 }
 
 /** A thread item: a message, a folded run of board news, or a folded run of tool calls. */
@@ -1249,12 +1264,11 @@ function Conversation({
   showPlan?: boolean;
   agents?: boolean;
 }) {
-  const { chatMessages, drafts, openChat, workspace, request, onCallEvent } = useStore();
+  const { chatMessages, openChat, workspace, request, onCallEvent } = useStore();
   const messages = chatMessages.get(chat.id);
-  const draft = drafts.get(chat.id);
   const home = workspace?.homeDir;
   const [folder, setFolder] = useState(() => folderLabel(chat.cwd, home));
-  const host: CardHost = { kind: "chat", chat };
+  const host = useMemo<CardHost>(() => ({ kind: "chat", chat }), [chat]);
   const events = useMemo(() => (messages ?? []).flatMap((m) => (m.event ? [m.event] : [])), [messages]);
   const index = useMemo(() => indexEvents(events), [events]);
   const plan = events.findLast((event) => event.kind === "todo");
@@ -1333,7 +1347,7 @@ function Conversation({
           <FlowLayout panel={side.panel} focus={side.focus}>
             <ThreadScroll
               id={chat.id}
-              follow={`${messages?.length ?? 0}:${draft?.length ?? 0}`}
+              follow={messages?.length ?? 0}
               pin={messages?.filter((message) => message.role === "user").length}
               busy={chat.status !== "idle"}
             >
@@ -1375,11 +1389,7 @@ function Conversation({
                     />
                   ),
                 )}
-                {chat.status === "working" && draft && (
-                  <li className="chat-msg chat-msg-assistant" aria-live="polite">
-                    <MarkdownText text={draft} className="chat-draft" />
-                  </li>
-                )}
+                {chat.status === "working" && <DraftAnswer chatId={chat.id} />}
                 {speaker.error && (
                   <li className="timeline-error" role="alert">
                     {speaker.error}

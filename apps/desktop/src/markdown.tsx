@@ -4,7 +4,7 @@
  * through the system browser. One renderer and one `.markdown` style for all three; `printMarkdown` prints
  * one piece of it on its own (to paper or a PDF).
  */
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useMemo, useRef, useState } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { MermaidDiagram, renderMermaid } from "./Mermaid.tsx";
@@ -116,9 +116,10 @@ const PLUGINS_WITH_IDS = [remarkGfm, remarkHeadingIds];
 
 /**
  * Markdown text in the shared style. `components` replace the defaults (a document resolves its own links
- * and images); `headingIds` gives headings anchors.
+ * and images); `headingIds` gives headings anchors. Parsing is the costly part, so it runs again only when
+ * the text (or how it is drawn) changes, not each time the store or the view around it redraws.
  */
-export function MarkdownText({
+export const MarkdownText = memo(function MarkdownText({
   text,
   className,
   components,
@@ -130,14 +131,18 @@ export function MarkdownText({
   headingIds?: boolean;
 }) {
   const defaults = useMarkdownComponents();
-  return (
-    <div className={className ? `markdown ${className}` : "markdown"}>
-      <Markdown remarkPlugins={headingIds ? PLUGINS_WITH_IDS : PLUGINS} components={components ?? defaults}>
+  const plugins = headingIds ? PLUGINS_WITH_IDS : PLUGINS;
+  const shown = components ?? defaults;
+  const rendered = useMemo(
+    () => (
+      <Markdown remarkPlugins={plugins} components={shown}>
         {text}
       </Markdown>
-    </div>
+    ),
+    [text, plugins, shown],
   );
-}
+  return <div className={className ? `markdown ${className}` : "markdown"}>{rendered}</div>;
+});
 
 const PRINT_ROOT = "print-root";
 

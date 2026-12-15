@@ -1494,7 +1494,6 @@ export function ThreadScroll({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const growth = useRef<ResizeObserver>(undefined);
   const wasBusy = useRef(busy);
   useEffect(() => {
     const ended = wasBusy.current === true && busy === false;
@@ -1522,22 +1521,26 @@ export function ThreadScroll({
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [id, pin, follow]);
-  // Content grows after it arrived (Markdown, Mermaid, tool output, plan): no count changes then.
+  // Content grows after it arrived (a streaming answer, Markdown, Mermaid, tool output, plan): no count
+  // changes then. A child that takes another's place (the thread after "Loading…") is observed as it
+  // arrives; observing an element twice is a no-op.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => {
+    const growth = new ResizeObserver(() => {
       if (stick.current) el.scrollTop = el.scrollHeight;
     });
-    growth.current = observer;
-    return () => observer.disconnect();
+    const observeChildren = () => {
+      for (const child of el.children) growth.observe(child);
+    };
+    observeChildren();
+    const arrivals = new MutationObserver(observeChildren);
+    arrivals.observe(el, { childList: true });
+    return () => {
+      arrivals.disconnect();
+      growth.disconnect();
+    };
   }, []);
-  // Children change between renders; observing an element twice is a no-op.
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el || !growth.current) return;
-    for (const child of el.children) growth.current.observe(child);
-  });
   return (
     <div
       ref={scroller}

@@ -9,7 +9,7 @@ import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import type { CallClient, CallSnapshot } from "./call.ts";
 import { msg, t } from "./i18n.tsx";
 import { PhoneIcon } from "./icons.tsx";
-import { useStore } from "./store.tsx";
+import { useDraft, useStore } from "./store.tsx";
 import { useAction } from "./ui.tsx";
 
 function statusText(snapshot: CallSnapshot): string {
@@ -40,7 +40,7 @@ export function CallView({
   call: CallClient;
   onClose: () => void;
 }) {
-  const { chatMessages, drafts, request } = useStore();
+  const { chatMessages, request } = useStore();
   const snapshot = useSyncExternalStore(call.subscribe, call.snapshot);
   const messages = chatMessages.get(chat.id);
   // Only what was said during this call; the chat keeps the rest.
@@ -48,7 +48,7 @@ export function CallView({
   const transcript = (messages ?? []).filter(
     (m) => m.seq > since && (m.role === "user" || m.role === "assistant") && m.text,
   );
-  const draft = drafts.get(chat.id);
+  const draft = useDraft(chat.id);
   const approval = chat.pendingApprovals[0];
   const question = chat.pendingQuestions[0];
   const reply = useAction((answer: string) =>
