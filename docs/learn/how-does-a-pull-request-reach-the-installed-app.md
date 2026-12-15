@@ -1,60 +1,75 @@
 # How does a pull request reach the installed app?
 
-In six steps: it is opened, its checks pass, it is merged into `main`, a release pull request carries it,
-merging that pull request tags a release and builds the installer, and the app here updates to that
-release. The GitHub page's first tab, My pull requests, shows where each of your pull requests is on that
-way. How the last two steps work is in [How does Vidar update itself?](how-does-vidar-update-itself.md).
+In five stages: it is opened, its checks (CI) pass, it is merged into `main`, a release pull request
+carries it into a release, and the app here updates to that release. The GitHub page is a board of one
+repository's pull requests (Vidar's unless you pick another) showing where each one is on that way. How the
+last stage works is in [How does Vidar update itself?](how-does-vidar-update-itself.md).
 
 ## What it reads
 
-The desktop sends `github_prs`; the answer comes back on the ack (`githubPrs`). `PrTimeline`
-(`apps/service/src/pr-timeline.ts`) reads GitHub through your own `gh` login and never writes:
+The desktop sends `github_prs` with the repository; the answer comes back on the ack (`githubPrs`).
+`PrTimeline` (`apps/service/src/pr-timeline.ts`) reads GitHub through your own `gh` login and never writes:
 
-- `gh search prs --author @me` finds the repositories you opened pull requests in over the last 14 days.
-  With Vidar's repository and the repositories of your saved projects (their `origin`), at most 12 are read.
-- `gh pr list --author @me` in each of them gives the pull requests, their checks
-  (`statusCheckRollup`), the review decision and whether they conflict.
-- In Vidar's repository only: the release pull requests (release-please's branch), the releases
-  (`gh release list`), and the release workflow's runs (`gh run list --workflow release.yml`).
+- `gh pr list --repo <repo> --state all` gives every author's pull requests updated in the last 14 days:
+  their checks (`statusCheckRollup`), the review decision and each reviewer's latest review, whether they
+  conflict, who opened them, their head branch and commit, and the lines and files they change (the three
+  most changed are kept).
+- `gh api user` gives your login once, so the page knows which pull requests are yours.
+- `gh search prs --author @me` and your saved projects' `origin`s give the repositories offered in the
+  picker, with Vidar's always first.
+- For Vidar's repository only: the release pull requests (release-please's branch), the releases
+  (`gh release list`) and the release workflow's runs (`gh run list --workflow release.yml`).
 
-The reading is kept in memory for two minutes. The page asks again every two minutes while it is open, and
-Refresh reads GitHub now.
+Each repository's reading is kept in memory for two minutes. Every window of yours reads the picked
+repository again every two minutes, which keeps the count on the rail's GitHub icon current; ↻ reads
+GitHub now.
 
 ## Which release a pull request went into
 
 Merging the release pull request tags `main` as it is at that moment. So a pull request merged at time *t*
 is in the oldest release whose release pull request was merged after *t* (`releaseFor`). When no release
-was merged after it, the open release pull request will carry it. The release workflow's run for the
-release pull request's merge commit builds the installer, so that run's result is the installer's state.
+was merged after it, the open release pull request will carry it. A release pull request is in its own
+release. The release workflow's run for the release pull request's merge commit builds the installer, so
+that run's result is the installer's state.
 
 A release is installed here when the running service's version is that version or newer. The service
-remembers when it first ran each version (`prs:installs` in `github_state`). That is where a pull request's
-bar turns solid. The version it ran when it first kept this list came earlier, at an unknown time, so it
-gets no install time.
+remembers when it first ran each version (`prs:installs` in `github_state`), the time shown under Installed.
 
-## The stages
+## Where it stands
 
-Each pull request is in one stage:
+`prSteps.ts` puts each pull request at one stage of the track and says what stands there:
 
-| Stage | When |
+| Stage | What stands there |
 | --- | --- |
-| Needs you | open with a failed check, a run held for approval, changes requested or a conflict; or in a release whose installer failed |
-| Open | open, nothing waiting on you |
-| Merged, not in a release | merged into Vidar's `main`, no release merged since |
-| In a release, not installed | released, and this computer runs an older version |
-| Installed | this computer runs that release or a newer one |
-| Merged | merged in a repository whose releases Vidar does not follow |
+| Open | a draft |
+| CI | checks running, a run held for approval (yours to approve), or a failed check |
+| Merged | a conflict, changes asked for, a review the branch requires, or nothing: ready for you to merge |
+| Release | on `main` waiting for the next release, its installer being built, or that build failed |
+| Installed | the release is out and this computer runs an older version: update to get it |
 
-A pull request closed without merging is left out.
+Through every stage, it is installed. A repository whose releases Vidar does not follow stops at Merged.
+A pull request closed without merging is left out. What waits for you is every pull request ready to merge
+or with a run to approve, and one release to install.
 
-## The view
+## The board
 
-`PrTimeline.tsx` shows one row per pull request, grouped by stage. Each row has its title, number and
-repository, the chips that say what is going on, and a bar on a time axis. The bar has one stretch each for
-open, merged, released and installed. The axis starts a little before your oldest pull request, at most 14
-days back, and ends just after the Now line. A row that needs you has one button: the failed check, the
-held run on GitHub, or the failed build.
+`PrBoard.tsx` shows one row per pull request: the face of the bot working its branch (`vidar/<handle>/…`
+from `github_checkout`, `bot/<handle>` for an engineer's own copy), else a truck for a release pull request,
+a bot's head for an app like dependabot, or a plain face for a person; the title without its Conventional
+Commits type, the number, the track, the one thing at its stage (Merge, CI 1/2, the failed check's name,
+draft), and how long since it last moved. The rows fall in three groups: Pending (open), On the way (merged,
+with the release they wait for and how it goes) and Installed here (folded until opened). My own (yours,
+your bots', Vidar's app's and the release pull requests), Still open and This week filter them, each with
+its count. A repository whose releases Vidar does not follow has Merged instead of Installed here.
 
-Clicking a row opens it beside the list: the steps so far with their times, every check, Open on GitHub and
-the release pull request. When the page is narrower than 1000 px, it opens under the row instead. On a phone
-(under 720 px) the axis is left out.
+j/k or the arrows move through the rows and Esc lets go. The selected one is a tab of the right panel: the
+big track with its times, what comes next in one sentence, the checks, the files with their added and
+removed lines, the reviews, and Open on GitHub, Go to the chat (the bot's) and Merge.
+
+## Merging from the page
+
+Merge sends `github_pr_merge` with the head commit the board showed. The service merges through Vidar's
+GitHub App, the same path a bot's `github_merge` takes, squashing, and GitHub refuses when the head moved
+or branch protection is not met. When the app is not set up or not installed on that repository, the page
+opens the pull request on GitHub instead and says so. Agents cannot send `github_pr_merge`: they merge with
+`github_merge` when their job says so.
