@@ -4,7 +4,7 @@
  */
 import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState } from "@vidar/protocol";
 import { isBusy } from "@vidar/protocol";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
 import { AgentCanvas } from "./AgentCanvas.tsx";
 import { ArtifactsPage } from "./Artifacts.tsx";
@@ -69,6 +69,7 @@ import {
 } from "./icons.tsx";
 import { JiraPage } from "./JiraPage.tsx";
 import { IconButton, Keys } from "./keys.tsx";
+import { LookPopover } from "./LookPopover.tsx";
 import { type DropEdge, leaves, type SplitPath } from "./layout.ts";
 import { MailPage } from "./MailPage.tsx";
 import { MemoryPage } from "./MemoryPage.tsx";
@@ -1225,6 +1226,8 @@ export function StatusBar({ onOpenHome, onOpenSpend }: { onOpenHome: () => void;
   // Before the first run "…"; a failed run keeps the last good line beside its error.
   const widgetText =
     widget && (widget.text === undefined ? (widget.error ? undefined : "…") : widget.text || t("No output"));
+  const [lookOpen, setLookOpen] = useState(false);
+  const closeLook = useCallback(() => setLookOpen(false), []);
   return (
     <footer className="statusbar">
       <span
@@ -1291,6 +1294,17 @@ export function StatusBar({ onOpenHome, onOpenSpend }: { onOpenHome: () => void;
         </span>
       )}
       <span className="status-spacer" />
+      {/* The look's panel lives here until the new shell's tab strip gets its button. */}
+      <button
+        type="button"
+        className="status-item status-button"
+        data-look-trigger
+        aria-expanded={lookOpen}
+        onClick={() => setLookOpen((open) => !open)}
+      >
+        <AppearanceIcon /> {t("Look")}
+      </button>
+      {lookOpen && <LookPopover onClose={closeLook} />}
       {appVersion && (
         <button
           type="button"

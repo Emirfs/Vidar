@@ -29,7 +29,15 @@ import {
 } from "./boards.ts";
 import { Bot, BotDraft, BotView, GoalCriteria, GoalTemplate } from "./bots.ts";
 import { AgentGraph, AgentStreamMessage } from "./canvas.ts";
-import { BuildMode, ChatControls, ChatMessage, ChatSummary, ThinkingEffort } from "./chats.ts";
+import {
+  BuildMode,
+  ChatControls,
+  ChatMessage,
+  ChatSummary,
+  LastAnswer,
+  LiveTurn,
+  ThinkingEffort,
+} from "./chats.ts";
 import {
   GatesSet,
   GatesView,
@@ -261,7 +269,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 96;
+export const PROTOCOL_VERSION = 99;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -406,8 +414,8 @@ export const RunStart = request("run_start", {
  */
 export const RunSend = request("run_send", {
   runId: z.string(),
-  text: z.string().min(1),
-  /** Images and text files for the model; only Vidar's own engine takes them. */
+  text: z.string(),
+  /** Images and text files for the model; only Vidar's own engine takes them. With them the text may be empty. */
   attachments: Attachments.optional(),
   controls: ChatControls.optional(),
   mode: QueueMode.optional(),
@@ -503,8 +511,8 @@ export const ChatCreate = request("chat_create", {
   accountId: z.string().optional(),
   cwd: z.string().min(1).optional(),
   controls: ChatControls.optional(),
-  text: z.string().min(1),
-  /** Images and text files for the model, after the text. */
+  text: z.string(),
+  /** Images and text files for the model, after the text. With them the text may be empty. */
   attachments: Attachments.optional(),
 });
 /**
@@ -514,8 +522,8 @@ export const ChatCreate = request("chat_create", {
  */
 export const ChatSend = request("chat_send", {
   chatId: z.string(),
-  text: z.string().min(1),
-  /** Images and text files for the model, after the text. */
+  text: z.string(),
+  /** Images and text files for the model, after the text. With them the text may be empty. */
   attachments: Attachments.optional(),
   model: z.string().min(1).optional(),
   /** Empty string returns the chat to the provider's rotation. */
@@ -1515,6 +1523,10 @@ export const RunSummary = z.object({
   failure: RunFailure.optional(),
   /** Messages sent while a turn worked that have not reached the agent yet, oldest first. */
   queued: z.array(QueuedMessage),
+  /** The turn in progress; omitted at rest. */
+  turn: LiveTurn.optional(),
+  /** Omitted until the agent answered with text. */
+  lastAnswer: LastAnswer.optional(),
 });
 export type RunSummary = z.infer<typeof RunSummary>;
 

@@ -178,3 +178,9 @@ Brought over from a plainer trial (Zuro) after the owner compared the two:
   icons; on a phone each group is a row of chips. Ctrl+K still reaches every page.
 - **Names.** The ESP boards' place is **Boxes** (Turkish **Kutular**); "device" stays for a paired phone
   or computer. Turkish product text uses plain words a non-developer understands (`i18n/TRANSLATING.md`).
+
+## Amendment (2026-12-15): the glass look
+
+ADR 0046 brings glass back for the dark theme as a user's choice: tinted panes over a coloured wallpaper,
+with the glass, the blur (0 turns it off), the palette and the corners in the user's look preference. §1's
+"no glass" and §2's opaque sheets now hold for the light theme and for glass set to solid.

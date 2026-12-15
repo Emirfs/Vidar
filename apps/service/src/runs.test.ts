@@ -225,3 +225,65 @@ test("finished helpers drop off the list after a while", async () => {
   await dropped;
   expect(helpers.list()).toEqual([]);
 });
+
+test("a working run shows its turn (plan, what it does, its last steps) and a finished one its last answer", async () => {
+  const { promise: called, resolve: onCalled } = Promise.withResolvers<() => void>();
+  turns = [
+    (emit) => {
+      emit({ kind: "status", status: "working" });
+      emit({
+        kind: "todo",
+        items: [
+          { text: "Read the log", status: "done" },
+          { text: "Flash the box", status: "in_progress" },
+          { text: "Watch it", status: "pending" },
+        ],
+      });
+      for (const [callId, command] of [
+        ["c1", "ls"],
+        ["c2", "make"],
+        ["c3", "make flash"],
+        ["c4", "tail -f log"],
+      ] as const) {
+        emit({ kind: "tool_call", callId, name: "bash", input: { command }, step: "Flash the box" });
+        if (callId !== "c4") emit({ kind: "tool_result", callId, ok: callId !== "c2", output: "" });
+      }
+      // A helper's call is its own, not the turn's step.
+      emit({ kind: "tool_call", callId: "h:1", name: "read", input: {}, agent: "helper" });
+      onCalled(() => {
+        emit({ kind: "tool_result", callId: "c4", ok: true, output: "" });
+        emit({
+          kind: "message",
+          role: "assistant",
+          text: "## Done\n\nThe box **reconnects** now; see [the log](x).",
+        });
+        emit({ kind: "status", status: "idle" });
+      });
+    },
+  ];
+  let runId = "";
+  const rest = restingAfter(() => {
+    runId = runs.start({ engine: "vidar", prompt: "Fix it" });
+    return runId;
+  });
+  const finish = await called;
+  const turn = summary(runId).turn;
+  expect(turn).toMatchObject({
+    doing: "bash · Flash the box",
+    plan: { done: 1, total: 3, current: "Flash the box" },
+  });
+  expect(turn?.steps.map(({ input, ok }) => ({ input, ok }))).toEqual([
+    { input: "make", ok: false },
+    { input: "make flash", ok: true },
+    { input: "tail -f log", ok: undefined },
+  ]);
+  expect(turn?.steps[1]?.ms).toBeGreaterThanOrEqual(0);
+
+  finish();
+  const run = await rest;
+  expect(run.turn).toBeUndefined();
+  expect(run.lastAnswer).toEqual({
+    text: "Done The box reconnects now; see the log.",
+    at: expect.any(String),
+  });
+});

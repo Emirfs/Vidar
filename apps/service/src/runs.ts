@@ -22,6 +22,7 @@ import type { RunRow, ServiceDatabase } from "./db.ts";
 import { HelperTracker } from "./helpers.ts";
 import { logFailure } from "./log.ts";
 import { projectFor, resolveFolder } from "./projects.ts";
+import { TurnTracker } from "./turn-tracker.ts";
 
 /** How many runs the workspace state lists: the newest ones up to this count. */
 const LISTED_RUNS = 50;
@@ -199,6 +200,8 @@ export class RunManager {
   readonly #failures = new Map<string, RunFailure | null>();
   /** Each run's latest main-agent usage; null when it reported none (`#contextOf`). */
   readonly #contextTokens = new Map<string, Extract<RunEvent, { kind: "usage" }> | null>();
+  /** Each run's turn in progress and last answer, for Home (`RunSummary.turn`, `lastAnswer`). */
+  readonly #turns = new TurnTracker();
 
   constructor(
     private readonly db: ServiceDatabase,
@@ -545,6 +548,15 @@ export class RunManager {
       const contextTokens = usage === undefined ? undefined : promptTokensOf(usage);
       // A Vidar run's model can change between messages, so clients see which one it is set to.
       const switchable = row.engine === "vidar" && row.machineId === undefined;
+      const turn = this.#turns.turn(row.id);
+      const lastAnswer = this.#turns.lastAnswer(row.id, () => {
+        const found = this.db
+          .listEvents(row.id)
+          .findLast(
+            ({ event }) => event.kind === "message" && event.role === "assistant" && event.text.trim() !== "",
+          );
+        return found?.event.kind === "message" ? { text: found.event.text, at: found.at } : undefined;
+      });
       return {
         ...row,
         ...(switchable && requestedModel !== undefined ? { modelRef: requestedModel } : {}),
@@ -565,6 +577,8 @@ export class RunManager {
             }))
           : [],
         ...(failure === undefined ? {} : { failure }),
+        ...(turn ? { turn } : {}),
+        ...(lastAnswer ? { lastAnswer } : {}),
       };
     });
   }
@@ -880,6 +894,8 @@ export class RunManager {
   /** Forgets the run's engine and stops it; the stored run stays. */
   #unload(loaded: LoadedRun): Promise<void> {
     if (this.#loaded.get(loaded.row.id) === loaded) this.#loaded.delete(loaded.row.id);
+    // No turn goes on without its engine.
+    this.#turns.end(loaded.row.id);
     clearTimeout(loaded.release);
     clearTimeout(loaded.retry);
     loaded.pending.clear();
@@ -902,6 +918,7 @@ export class RunManager {
     switch (event.kind) {
       case "status":
         row.status = event.status;
+        this.#turns.status(row.id, event.status, at);
         summaryChanged = true;
         if (event.status === "idle" || event.status === "done") loaded.helpers.endTurn(at);
         else if (!isBusy(event.status)) loaded.helpers.clear();
@@ -917,6 +934,7 @@ export class RunManager {
       case "message":
         // The agent answered, or a new prompt went in: earlier errors no longer end the turn.
         loaded.turnError = undefined;
+        if (event.role === "assistant" && this.#turns.answer(row.id, event.text, at)) summaryChanged = true;
         break;
       case "error":
         // A helper's errors go back to the agent that started it; only the main agent's can end the turn.
@@ -969,6 +987,7 @@ export class RunManager {
         summaryChanged = true;
         break;
     }
+    if (this.#turns.event(row.id, event, at)) summaryChanged = true;
     row.updatedAt = at;
     this.db.updateRun(row);
     this.listener.event(row.id, stored);

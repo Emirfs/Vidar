@@ -248,6 +248,11 @@ const CLOSE_REVOKED = 4003;
 /** The message an approved plan sends when the app gave no words of its own (ADR 0041 §3). */
 const PLAN_APPROVED = "The plan is approved. Go ahead with it, step by step, and prove each step.";
 
+/** A message needs words or something attached: with attachments the text may be empty. */
+function checkMessage({ text, attachments }: { text: string; attachments?: readonly unknown[] | undefined }) {
+  if (!text.trim() && !attachments?.length) throw new RequestError("Write a message or attach something.");
+}
+
 /** A page served from this computer, any port. */
 const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
 
@@ -2582,6 +2587,7 @@ export function startService({
         }
       }
       case "run_send": {
+        checkMessage(request);
         if (request.controls !== undefined) {
           const run = db.getRun(request.runId);
           if (!run) throw new RequestError("This conversation no longer exists.");
@@ -2692,6 +2698,7 @@ export function startService({
         openExternal(request.url);
         return undefined;
       case "chat_create": {
+        checkMessage(request);
         const text = recallMessage(request.text, forwardByDefault, true, (query) =>
           recallSearch(
             actor.userId,
@@ -2707,6 +2714,7 @@ export function startService({
         });
       }
       case "chat_send": {
+        checkMessage(request);
         const row = db.getChat(request.chatId);
         if (!row) throw new RequestError("This chat no longer exists.");
         const text = recallMessage(request.text, row.forward, row.ownerUserId === actor.userId, (query) =>

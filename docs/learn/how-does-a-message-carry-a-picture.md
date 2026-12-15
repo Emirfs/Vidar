@@ -2,7 +2,7 @@
 
 The composer's + menu, a paste and a dropped screenshot turn into **attachments** (`packages/protocol/src/attachments.ts`):
 an image (`kind: "image"`, its type and base64) or a text file (`kind: "text"`, its name and text).
-`chat_create`, `chat_send` and `run_send` take up to 8 of them next to the text.
+`chat_create`, `chat_send` and `run_send` take up to 8 of them next to the text; with them the text may be empty.
 
 ## In the app
 `apps/desktop/src/attachments.ts` reads what you give it. A picture larger than 1568 px on a side (what

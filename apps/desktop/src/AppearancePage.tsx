@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { LANGUAGE_NAMES, msg, t } from "./i18n.tsx";
 import { TerminalIcon } from "./icons.tsx";
 import { IS_MAC, Keys } from "./keys.tsx";
+import { LookControls } from "./LookPopover.tsx";
 import { combosFor, SHORTCUTS, type ShortcutId, shortcutCapture, takenBy } from "./shortcuts.ts";
 import { useStore } from "./store.tsx";
 
@@ -27,6 +28,7 @@ const ACCENT_LABEL: Record<(typeof ACCENTS)[number], string> = {
 
 const LABELS = {
   theme: { system: msg("Follow the system"), light: msg("Light"), dark: msg("Dark") },
+  /** The light theme's colours; the dark theme wears the look's palette. */
   palette: {
     bone: msg("Vidar: calm neutral greys, the design line's colours"),
     graphite: msg("Graphite: neutral greys"),
@@ -34,7 +36,6 @@ const LABELS = {
     black: msg("Black: true black, green accent"),
     sand: msg("Sand: warm paper with teal"),
   },
-  density: { comfortable: msg("Comfortable"), compact: msg("Compact") },
   lineLength: {
     narrow: msg("Narrow (about 62 characters)"),
     medium: msg("Medium (about 72)"),
@@ -202,7 +203,7 @@ export function AppearancePage() {
     await save(parsed.data, t("Preferences imported."));
   }
 
-  const radios = <K extends "theme" | "palette" | "density" | "lineLength">(key: K, legend: string) => (
+  const radios = <K extends "theme" | "palette" | "lineLength">(key: K, legend: string) => (
     <fieldset className="appearance-group">
       <legend>{legend}</legend>
       {(Object.keys(LABELS[key]) as Preferences[K][]).map((value) => (
@@ -242,7 +243,9 @@ export function AppearancePage() {
         ))}
       </fieldset>
       {radios("theme", t("Theme"))}
-      {radios("palette", t("Colours"))}
+      <h3 className="panel-subtitle">{t("Look")}</h3>
+      <LookControls />
+      {radios("palette", t("Colours in the light theme"))}
       <label className="field">
         <span className="field-label">
           {t("Text size: {percent}%", { percent: Math.round(preferences.textScale * 100) })}
@@ -256,7 +259,6 @@ export function AppearancePage() {
           onChange={(event) => set("textScale", Number(event.target.value))}
         />
       </label>
-      {radios("density", t("Density"))}
       {radios("lineLength", t("Reading width"))}
       <fieldset className="appearance-group">
         <legend>{t("Accent colour")}</legend>

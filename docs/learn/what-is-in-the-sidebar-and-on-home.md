@@ -27,16 +27,21 @@ instead. Ctrl or ⌘ opens a new tab, Shift a pane to the right.
 
 `waitingFor(workspace, update)` collects what waits for you, loudest first: approvals and questions of the
 runs and chats you may answer, bots whose goal is in review, held agent conversations, stopped bots, open
-incidents, boxes with faults, budgets past 80 %, a downloaded update. Each becomes one row with a face, a
-title, one detail line and its own buttons, which send the same requests the conversation would
-(`run_answer`, `chat_answer`, `goal_review`, `talk_resume`, `talk_drop`, `bot_retry`, …). A `jira_comment`
-approval is shown as the comment it would post, with Send and Deny. The sidebar badge, the status bar and the
-window title count the same list (`useWaitingCount`).
+incidents, boxes with faults, budgets past 80 %, a downloaded update. The sidebar badge, the status bar and
+the window title count that list (`useWaitingCount`).
 
-Above the rows, a greeting and the day in one line (`dayLine` in `DayFlow.tsx`): the first line of the day's
-summary, else what `TodayManager` counted. "Today's flow" unfolds `DayFlow`: other days by arrow or date, the
-summary in full with its button and its daily time, and the timeline with a filter per kind. Below the rows,
-the team: each bot's face and state word; a click opens its chat.
+Home draws it as cards in three lanes (`HomeCards`): **Waiting for you** (a conversation's asks gathered on
+one card, then the other kinds, each with its own buttons, which send the same requests the conversation
+would: `run_answer`, `chat_answer`, `goal_review`, `talk_resume`, `talk_drop`, `bot_retry`, …; a
+`jira_comment` approval shows the comment it would post, with Send and Deny), **Working** (the conversations
+whose agent works now) and **Done** (those that answered in the last 12 hours). How a card knows what an
+agent does is in [how-does-home-know-what-an-agent-is-doing.md](how-does-home-know-what-an-agent-is-doing.md).
+The Home page shows them as a board of three columns; the side panel will show the compact cards.
+
+Between the board's head and its lanes, the owner's day in one line (`dayLine` in `DayFlow.tsx`): the first
+line of the day's summary, else what `TodayManager` counted. "Today's flow" unfolds `DayFlow`: other days by
+arrow or date, the summary in full with its button and its daily time, and the timeline with a filter per
+kind.
 
 A fresh workspace starts on Home (`defaultLayout`). A stored layout that names a removed page (Overview,
 Runs, Inbox, Today, Field overview) opens Home there: `PaneView` maps them before it checks the view.

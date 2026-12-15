@@ -180,11 +180,6 @@
   white-space: nowrap;
 }
 
-.composer-chip .face,
-.composer-pop-row .face {
-  zoom: 0.73;
-}
-
 .composer-note {
   padding: 2px 13px 0;
   font-size: calc(12px * var(--text-scale));
@@ -335,7 +330,7 @@
   overflow: auto;
   border: 1px solid var(--edge);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--page) 94%, transparent);
+  background: var(--float);
   box-shadow: 0 14px 36px rgb(0 0 0 / 0.5);
   backdrop-filter: blur(20px);
   font-size: calc(12.75px * var(--text-scale));
@@ -409,6 +404,7 @@
   padding: 6px 8px;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: a menu row's icon is another element than Send's arrow. */
 .composer-pop-row[data-detail] > svg {
   align-self: flex-start;
   margin-top: 1px;

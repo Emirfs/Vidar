@@ -4,13 +4,13 @@
  * current turn, and one line with what happens now, the model, tokens and cost. Built only from the
  * events the thread already has; opened per conversation from the pane header and remembered per device.
  */
-import type { PaneView, RunEvent, RunStatus, TodoItem } from "@vidar/protocol";
+import { type PaneView, type RunEvent, type RunStatus, type TodoItem, toolInputLine } from "@vidar/protocol";
 import { type ReactNode, useMemo, useRef, useSyncExternalStore } from "react";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, t } from "./i18n.tsx";
 import { IconButton } from "./keys.tsx";
 import { useLeaving } from "./motion.ts";
-import { type CardHost, toolInputLine } from "./RunView.tsx";
+import type { CardHost } from "./RunView.tsx";
 import { formatCost, formatTokens, newTokens, StatusMark, useNow } from "./ui.tsx";
 
 type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;

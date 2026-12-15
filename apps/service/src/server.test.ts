@@ -649,7 +649,15 @@ test("a chat answers, continues with its whole history, survives reopening, and 
     model: "fake/echo-1",
   });
   const idle = await client.next("state", (s) => s.state.chats[0]?.status === "idle");
-  expect(idle.state.chats[0]).toMatchObject({ id: chatId, title: "Hello", inputTokens: 10, costUsd: 0.01 });
+  expect(idle.state.chats[0]).toMatchObject({
+    id: chatId,
+    title: "Hello",
+    inputTokens: 10,
+    costUsd: 0.01,
+    lastAnswer: { text: "echo: Hello more (1)" },
+  });
+  // The turn is over: Home shows the answer, not a turn.
+  expect(idle.state.chats[0]?.turn).toBeUndefined();
 
   expect(await client.request({ type: "chat_send", chatId, text: "again" })).toMatchObject({ ok: true });
   // The second call carried the first question, its answer and the new message.
@@ -712,12 +720,32 @@ test("a chat message carries images and text files to the model, and the stored 
     { type: "text", text: '<file name="seri-log.txt">\nI (120) wifi: connected\n</file>' },
   ]);
 
+  // A picture alone needs no words; a message with neither is refused.
+  expect(
+    await client.request({
+      type: "chat_send",
+      chatId,
+      text: "",
+      attachments: [{ kind: "image", name: "router.png", mimeType: "image/png", data: pixel }],
+    }),
+  ).toMatchObject({ ok: true });
+  await client.next("chat_message", (m) => m.message.text.startsWith("echo: [image: router.png]"));
+  expect(calls.at(-1)?.context.messages.at(-1)?.content).toEqual([
+    { type: "text", text: "[image: router.png]" },
+    { type: "image", data: pixel, mimeType: "image/png" },
+  ]);
+  expect(await client.request({ type: "chat_send", chatId, text: " " })).toMatchObject({
+    ok: false,
+    error: "Write a message or attach something.",
+  });
+
   // Reopened, the messages still name what they carried; the content stays with the model's copy.
   client.send({ type: "chat_open", chatId, id: "h" });
   const history = await client.next("chat_history");
   expect(history.messages.filter((m) => m.role === "user").map((m) => m.attachments)).toEqual([
     [{ kind: "image", name: "ekran.png" }],
     [{ kind: "text", name: "seri-log.txt" }],
+    [{ kind: "image", name: "router.png" }],
   ]);
   client.close();
 });

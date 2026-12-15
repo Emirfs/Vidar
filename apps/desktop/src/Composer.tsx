@@ -577,7 +577,9 @@ export function Composer({
     (selectedModel &&
       (!accountId ||
         workspace?.accounts.some((a) => a.id === accountId && a.provider === selectedModel.provider)));
-  const canSend = Boolean(outgoing && validChoice && (!busy || queue) && !send.busy);
+  const canSend = Boolean(
+    (outgoing || attachments.length > 0) && validChoice && (!busy || queue) && !send.busy,
+  );
   /** While busy the message waits: Enter steers the turn, Alt+Enter follows up after it. */
   const submit = (mode: QueueMode = "steer") => {
     // A command typed alone (/compact, /clear, /new) is done here, never sent to the agent as text.
@@ -745,7 +747,7 @@ export function Composer({
       rows.push({
         key: `bot:${bot.id}`,
         group: t("Bots"),
-        icon: <Face hue={face.hue} mood={face.mood} size="small" />,
+        icon: <Face hue={face.hue} mood={face.mood} size="xs" />,
         label: bot.name,
         hint: t(STATE_WORD[bot.state]),
         pick: () => {
@@ -1019,7 +1021,7 @@ export function Composer({
           {chips.map((chip) => (
             <span key={chip.id} className="composer-chip" data-look={chip.look}>
               {chip.face ? (
-                <Face hue={chip.face.hue} mood={chip.face.mood} size="small" />
+                <Face hue={chip.face.hue} mood={chip.face.mood} size="xs" />
               ) : (
                 CHIP_ICON[chip.look as Exclude<Chip["look"], "bot">]
               )}

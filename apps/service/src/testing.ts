@@ -429,15 +429,17 @@ export function voiceStubs(dir: string): NonNullable<ServiceOptions["voice"]> {
   };
 }
 
-/** One answer of a test Vidar's script: text, tool calls, or both. */
+/** One answer of a test Vidar's script: text, tool calls, or both, after what the model thought. */
 interface ScriptEntry {
+  thinking?: string;
   text?: string;
   tools?: { name: string; args: Record<string, unknown> }[];
 }
 
 /**
  * A test Vidar's scripted answers (`VIDAR_FAKE_SCRIPT`, ADR 0042 §3A): a JSON list, one entry per model
- * answer, each `{ "text": "…" }`, `{ "tools": [{ "name": "read", "args": { … } }] }` or both. They answer
+ * answer, each `{ "text": "…" }`, `{ "tools": [{ "name": "read", "args": { … } }] }` or both, with an optional
+ * `"thinking"` that shows as the answer's thoughts. They answer
  * the next model calls in order, so the test Vidar's pages can show tool calls, a plan and an artifact;
  * after the last one the fake model echoes again. No path, no script.
  */
@@ -449,6 +451,7 @@ export function loadFakeScript(path: string | undefined): AssistantMessage[] {
   const run = Date.now().toString(36);
   return entries.map((entry, at) => {
     const blocks = [
+      ...(entry.thinking ? [{ type: "thinking" as const, thinking: entry.thinking }] : []),
       ...(entry.text ? [{ type: "text" as const, text: entry.text }] : []),
       ...(entry.tools ?? []).map((tool, i) =>
         toolCallBlock(tool.name, tool.args as never, { id: `script-${run}-${at}-${i}` }),

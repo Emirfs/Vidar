@@ -1,7 +1,9 @@
 # Design line
 
-The values behind ADR 0043, for the dark theme. Every rule in `apps/desktop/src/styles.css` should paint
-with these tokens, never with a raw colour. Names are the CSS custom properties to use.
+The values behind ADR 0043's opaque sheets, as first set for the dark theme. Since ADR 0046 the dark theme
+wears the glass look over them ("The glass look" at the end); the light theme keeps its palettes on the same
+structure. Every rule in `apps/desktop/src/styles.css` should paint with these tokens, never with a raw
+colour. Names are the CSS custom properties to use.
 
 ## Tones
 
@@ -68,7 +70,8 @@ with these tokens, never with a raw colour. Names are the CSS custom properties 
 | sweep | 1.6 s, `translateX` | Working: the pane header's bottom edge |
 
 Only `transform` and `opacity` animate. Nothing loops unless something works. `prefers-reduced-motion`
-stops all of it. No `backdrop-filter`, no `box-shadow` or `filter` animation, no canvas faster than 14 fps.
+stops all of it. No `backdrop-filter` outside the glass look (ADR 0046), no `box-shadow` or `filter`
+animation, no canvas faster than 14 fps.
 
 ## Characters
 
@@ -92,3 +95,40 @@ stops all of it. No `backdrop-filter`, no `box-shadow` or `filter` animation, no
   the last two wire lines in a dark well, signal, temperature and the last hours.
 - **Git:** Fork's layout; lanes in `--live`, a warm orange and a soft pink, HEAD as a ring, branch labels in
   their lane's colour.
+
+## The glass look (ADR 0046)
+
+In the dark theme `apps/desktop/src/styles/look.css` re-points the tokens above to the look's values. The
+user's look preference sets the palette, the glass (`--look-glass`), the blur (`--look-blur`) and the
+corners (`--pane-radius`).
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--ground` | the palette's ground (Gece `#07080d`) | Under the wallpaper's three lights (`--w1`, `--w2`, `--w3`) |
+| `--page` | `rgb(18 19 26 / glass)` | Panes; solid `#121319` at glass 1 |
+| `--side` | `rgb(12 13 18 / glass × 0.7)` | The sidebar and side columns |
+| `--raised` | `rgb(255 255 255 / 0.055)` | Folded rows, the composer, cards |
+| `--hover` | `rgb(255 255 255 / 0.08)` | Hover |
+| `--chip`, `--active` | `rgb(255 255 255 / 0.12)` | The chosen row or segment |
+| `--line` | `rgb(255 255 255 / 0.07)` | Hairlines |
+| `--edge` | `rgb(255 255 255 / 0.12)` | Pane edges |
+| `--text`, `--text-2`, `--muted`, `--meta` | `#f5f5f7`, `#d6d6dc`, `#a3a3ad`, `#767682` | Text |
+| `--live`, `--attention`, `--done`, `--error` | `#7aa7ff`, `#f5c04e`, `#4ade80`, `#f87171` | States |
+| `--signal` | the palette's accent (Gece `#6b9bff`) unless the user chose an accent | Send, focus, the owner's bubble |
+
+| Palette | w1 | w2 | w3 | Ground | Accent |
+| --- | --- | --- | --- | --- | --- |
+| Gece (night) | `#1b2a5e` | `#3b1f5c` | `#0c3b4a` | `#07080d` | `#6b9bff` |
+| Aurora | `#0d4f4c` | `#2e2a72` | `#123a66` | `#060a0d` | `#4fd1c5` |
+| Gün batımı (sunset) | `#6a2338` | `#7a3e12` | `#2a1f4f` | `#0c0708` | `#ff9f6b` |
+| Orman (forest) | `#123b2a` | `#3a4a14` | `#0f2d3a` | `#060a08` | `#6fd49a` |
+| Lavanta (lavender) | `#3a1f6b` | `#5b1f4f` | `#1b2550` | `#09070d` | `#b49cff` |
+| Grafit (graphite) | `#26262c` | `#1d1d22` | `#2c2c33` | `#0a0a0b` | `#e4e4e7` |
+
+- Panes: `backdrop-filter: blur(--look-blur) saturate(1.5)`, an inset `--edge` and a soft drop shadow. Blur 0
+  or glass 1 drops the filter altogether.
+- The owner's bubble: the accent at 16 % over `--raised`, a 28 % accent edge, corners 14 14 4 14.
+- Spine: a 1.5 px `--edge` line 7 px from the left, 10 px dots; the owner's dot 18 px in the accent, his card
+  with a 3 px accent left edge.
+- Console: Geist Mono at 0.93 em, the owner's lines prefixed `❯` in the accent.
+- Roomy density: conversation at 15.5 px, 34 px between turns, 36 px sidebar rows.
