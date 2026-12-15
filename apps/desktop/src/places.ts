@@ -20,7 +20,7 @@ export interface Place {
 export const PLACE_FAMILIES: readonly (readonly PaneView["page"][])[] = [
   ["jira", "board"],
   ["devices", "bots", "agents", "talk"],
-  ["memory", "notebook", "artifacts"],
+  ["notebook", "artifacts"],
   ["designs", "parts"],
 ];
 

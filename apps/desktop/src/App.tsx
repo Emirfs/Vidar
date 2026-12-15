@@ -89,10 +89,11 @@ import { type Nav, NavContext, type OpenModifiers, type Placement, placementOf }
 import { useNotifications } from "./notify.ts";
 import { PeekLayer } from "./Peek.tsx";
 import { unique } from "./paletteMatch.ts";
+import { paneBacks } from "./paneHistory.ts";
 import { familyOf, PLACES } from "./places.ts";
 import { usePreferences } from "./preferences.ts";
 import { lookSocket } from "./pwa.ts";
-import { HomeBoard, RightPanel, useRightPanel } from "./RightPanel.tsx";
+import { RightPanel, usePanelTabs, useRightPanel } from "./RightPanel.tsx";
 import { ScheduleDialog } from "./ScheduleDialog.tsx";
 import { isSettingsPage, settingsPages, settingsView } from "./Settings.tsx";
 import { markSeen } from "./seen.ts";
@@ -263,13 +264,10 @@ function LanguageScope({ children }: { children: ReactNode }) {
   return <Fragment key={wanted}>{children}</Fragment>;
 }
 
-/** A settings page that is not a place of its own in the sidebar (GitHub and Mail are). */
-const inSettings = (page: PaneView["page"]) => isSettingsPage(page) && page !== "github" && page !== "mail";
-
 /**
  * Where a place sits on the sidebar's rail (ADR 0045, amended): `main` the places at its top (Home, Boxes,
  * Jira, GitHub, Usage), `boxes` an icon under Boxes (Field, once the field has records), `tools` the icons
- * under the divider (Mail, Notebook, Designs), `tabs` a page reached as a tab of its place (and from
+ * under the divider (Mail, Notebook, Memory, Designs), `tabs` a page reached as a tab of its place (and from
  * Ctrl+K), `settings` the gear at the foot.
  */
 type NavSpot = "main" | "boxes" | "tools" | "tabs" | "settings";
@@ -371,8 +369,16 @@ const NAV_ITEMS: {
     label: msg("Notebook"),
     icon: <NotebookIcon />,
     view: () => ({ page: "notebook" }),
-    // Memory and Artifacts are its tabs.
+    // Artifacts is its tab.
     current: (view) => familyOf("notebook")?.includes(view.page) === true,
+  },
+  {
+    id: "memory",
+    spot: "tools",
+    label: msg("Memory"),
+    icon: <DocIcon />,
+    view: () => ({ page: "memory" }),
+    current: (view) => view.page === "memory",
   },
   {
     id: "designs",
@@ -381,14 +387,6 @@ const NAV_ITEMS: {
     icon: <CubeIcon />,
     view: () => ({ page: "designs" }),
     current: (view) => view.page === "designs" || view.page === "design" || view.page === "parts",
-  },
-  {
-    id: "memory",
-    spot: "tabs",
-    label: msg("Memory"),
-    icon: <DocIcon />,
-    view: () => ({ page: "memory" }),
-    current: (view) => view.page === "memory",
   },
   {
     id: "artifacts",
@@ -439,7 +437,7 @@ const NAV_ITEMS: {
     label: msg("Settings"),
     icon: <SettingsIcon />,
     view: settingsView,
-    current: (view) => inSettings(view.page),
+    current: (view) => isSettingsPage(view.page),
   },
 ];
 
@@ -514,7 +512,7 @@ function Shell() {
   /** The filter field above the conversations, opened by the list's search button. */
   const [searchOpen, setSearchOpen] = useState(false);
   const panel = useRightPanel(narrow);
-  const { setBoard } = panel;
+  const panelTabs = usePanelTabs();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newRunFor, setNewRunFor] = useState<{ cwd?: string }>();
   /** The account dialog: `{}` adds an account, `{ relogin }` logs in again to one. */
@@ -527,15 +525,11 @@ function Shell() {
   const [taskDialog, setTaskDialog] = useState<{ task?: Task; status?: Task["status"] }>();
   const [docDialog, setDocDialog] = useState(false);
 
-  const selectTab = useCallback(
-    (tabId: string) => {
-      activeTabStore.setItem(ACTIVE_TAB_KEY, tabId);
-      setActiveTabId(tabId);
-      setMenuOpen(false);
-      setBoard(false);
-    },
-    [setBoard],
-  );
+  const selectTab = useCallback((tabId: string) => {
+    activeTabStore.setItem(ACTIVE_TAB_KEY, tabId);
+    setActiveTabId(tabId);
+    setMenuOpen(false);
+  }, []);
 
   // This window's tabs: a tab torn off into a window of its own shows there and not here (`tabWindows.ts`).
   const connected = workspace !== undefined;
@@ -547,6 +541,17 @@ function Shell() {
   const panes = leaves(activeTab.root);
   const focused = panes.find((leaf) => leaf.id === activeTab.focus) ?? (panes[0] as PaneLeaf);
   const tabIndex = mine.indexOf(activeTab);
+  /** The Home board is on screen: the right panel leaves its Home tab out (and closes with nothing else). */
+  const homeShown = panes.some((leaf) => leaf.view.page === "home");
+  const panelShown = panel.open && (!homeShown || panelTabs.length > 0);
+  /** The strip's toggle and Ctrl+.: what they act on is the panel as seen, not its stored flag. */
+  const { close: closePanel, show: showPanel, tab: panelTab } = panel;
+  const togglePanel = useCallback(
+    () => (panelShown ? closePanel() : showPanel(panelTab)),
+    [panelShown, closePanel, showPanel, panelTab],
+  );
+  /** The Home board, opened where the rail's Home opens it; set once `openFromSidebar` exists below. */
+  const openHomeRef = useRef(() => {});
 
   // The sidebar is the look's (`look.sidebar`): the rail and the list, the rail alone, or nothing. Ctrl+B goes
   // round the three; on a phone it opens and closes the drawer instead.
@@ -719,9 +724,9 @@ function Shell() {
     document.title = waitingCount > 0 ? `(${waitingCount}) Vidar` : "Vidar";
   }, [waitingCount]);
 
-  // Home lives in the right panel: a notification about what waits opens it there.
+  // A notification about what waits opens the Home board where the rail's Home would.
   useNotifications(
-    (target) => (target.page === "home" ? panel.show("home") : openView(target, here)),
+    (target) => (target.page === "home" ? openHomeRef.current() : openView(target, here)),
     WINDOW_LABEL === MAIN_WINDOW,
   );
 
@@ -769,6 +774,7 @@ function Shell() {
       "split-right": () => actions.split(activeTab, focused.id, "row"),
       "split-down": () => actions.split(activeTab, focused.id, "column"),
       zoom: () => actions.zoom(activeTab, focused.id),
+      back: () => paneBacks.get(focused.id)?.(),
       "focus-left": () => moveFocus("left"),
       "focus-right": () => moveFocus("right"),
       "focus-up": () => moveFocus("up"),
@@ -776,7 +782,7 @@ function Shell() {
       "next-tab": () => cycleTab(1),
       "prev-tab": () => cycleTab(-1),
       sidebar: cycleSidebar,
-      "right-panel": panel.toggle,
+      "right-panel": togglePanel,
       "new-run": () => setNewRunFor({}),
     };
     const titles: Partial<Record<ShortcutId, string>> = {
@@ -809,7 +815,7 @@ function Shell() {
     openTab,
     selectTab,
     cycleSidebar,
-    panel.toggle,
+    togglePanel,
     preferences.shortcuts,
   ]);
 
@@ -838,7 +844,7 @@ function Shell() {
     for (const item of NAV_ITEMS.filter(
       (nav) => (owner || !nav.ownerOnly) && (nav.shown?.(workspace) ?? true),
     )) {
-      // Settings opens the section used last; its pages (GitHub and Mail too) are each listed below.
+      // Settings opens the section used last; its pages are each listed below.
       const settings = item.id === "settings";
       if (!settings && isSettingsPage(item.view(owner).page)) continue;
       const label = t(settings ? item.label : (PLACES[item.view(owner).page]?.label ?? item.label));
@@ -1439,7 +1445,6 @@ function Shell() {
     ) => {
       const modified =
         typeof how === "string" || (how !== undefined && (how.ctrlKey || how.metaKey || how.shiftKey));
-      setBoard(false);
       if (modified) {
         openView(view, here, how);
         return;
@@ -1458,22 +1463,15 @@ function Shell() {
       }
       openTab(view);
     },
-    [setBoard, openView, here, layout, update, showTab, focused, mine, activeTab, openTab],
+    [openView, here, layout, update, showTab, focused, mine, activeTab, openTab],
   );
+  const openHome = useCallback(() => openFromSidebar({ page: "home" }), [openFromSidebar]);
+  openHomeRef.current = openHome;
   /** The sidebar's own navigation: the conversation list opens through it. */
   const sidebarNav = useMemo<Nav>(
     () => ({ ...focusedNav, open: (view, how) => openFromSidebar(view, how) }),
     [focusedNav, openFromSidebar],
   );
-
-  const closeBoard = useCallback(() => setBoard(false), [setBoard]);
-  /** Home on the rail: Home lives in the right panel, so it opens the panel there, or closes it. */
-  const toggleHome = useCallback(() => {
-    setMenuOpen(false);
-    if (panel.board) setBoard(false);
-    else if (panel.open && panel.tab === "home") panel.close();
-    else panel.show("home");
-  }, [panel, setBoard]);
 
   const navItems = NAV_ITEMS.filter((nav) => (owner || !nav.ownerOnly) && (nav.shown?.(workspace) ?? true));
   const inSpot = (spot: NavSpot) => navItems.filter((item) => item.spot === spot);
@@ -1481,7 +1479,6 @@ function Shell() {
   const railButton = (item: (typeof NAV_ITEMS)[number]) => {
     const place = PLACES[item.view(owner).page];
     const label = t(item.label);
-    const home = item.id === "home";
     const count = item.badge?.(workspace, waitingCount) ?? 0;
     return (
       <IconButton
@@ -1489,8 +1486,8 @@ function Shell() {
         label={place?.hint ? `${label}: ${t(place.hint)}` : label}
         className="side-place"
         tipSide="right"
-        pressed={home ? panel.open || panel.board : item.current(focused.view)}
-        onClick={(event) => (home ? toggleHome() : openFromSidebar(item.view(owner), event, item.current))}
+        pressed={item.current(focused.view)}
+        onClick={(event) => openFromSidebar(item.view(owner), event, item.current)}
       >
         {item.icon}
         {count > 0 && (
@@ -1618,7 +1615,7 @@ function Shell() {
                 for (const leaf of panes) if (leaf.id !== focused.id) actions.close(activeTab, leaf.id);
             }}
             onSidebar={cycleSidebar}
-            panel={{ open: panel.open, waiting: waitingCount, onToggle: panel.toggle }}
+            panel={{ open: panelShown, waiting: waitingCount, onToggle: togglePanel }}
             onPaneOut={(paneId) => actions.toTab(activeTab, paneId)}
             onPin={(tabId, pinned) => update((current) => pinTab(current, tabId, pinned))}
             onNewWindow={narrow ? undefined : tearOff}
@@ -1628,23 +1625,12 @@ function Shell() {
           />
           <EscalationAlert />
           <div className="workspace-row">
-            {panel.board ? (
-              <NavContext.Provider value={sidebarNav}>
-                <HomeBoard onBack={closeBoard} />
-              </NavContext.Provider>
-            ) : (
-              <>
-                <TabBody tab={activeTab} actions={actions} narrow={narrow} />
-                <NavContext.Provider value={sidebarNav}>
-                  <RightPanel state={panel} />
-                </NavContext.Provider>
-              </>
-            )}
+            <TabBody tab={activeTab} actions={actions} narrow={narrow} />
+            <NavContext.Provider value={sidebarNav}>
+              <RightPanel state={panel} homeShown={homeShown} />
+            </NavContext.Provider>
           </div>
-          <StatusBar
-            onOpenHome={() => panel.show("home")}
-            onOpenSpend={() => openFromSidebar({ page: "spend" })}
-          />
+          <StatusBar onOpenHome={openHome} onOpenSpend={() => openFromSidebar({ page: "spend" })} />
         </main>
 
         {paletteOpen && (

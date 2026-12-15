@@ -107,8 +107,12 @@ One page of the workspace, holding one or more panes. The tab strip at the top n
 _Avoid_: window, workspace
 
 **Right panel**:
-The column at the right of the panes, one per window (`RightPanel.tsx`): Home's compact cards with the usage bars at their foot, ⤢ to widen Home into the board over the panes, ✕ or Ctrl+. to close it. After Home come the focused conversation's tabs, each there only while it has something to show and closable: Changes, Document and Plan. On a phone it is a sheet over the chat.
+The column at the right of the panes, one per window (`RightPanel.tsx`): Home's compact cards with the usage bars at their foot, ⤢ to open the Home board (as the rail's Home does), ✕ or Ctrl+. to close it. After Home come the focused conversation's tabs, each there only while it has something to show and closable: Changes, Document and Plan. While the Home board is on screen the Home tab is left out, and with no other tab the panel stays away until the board goes. On a phone it is a sheet over the chat.
 _Avoid_: side column (the conversation's own column it replaced), inspector, drawer
+
+**Pane back**:
+A pane's way back, like a browser's (`paneHistory.ts`): the ← at the left of its header, Ctrl+[ (the `back` shortcut) or the mouse's back button. It first undoes the page's own step (an open Jira issue closes back to the board), else shows the view the pane showed before, scrolled where it was left. Kept in memory per window, not in the layout.
+_Avoid_: history (the browser's), undo
 
 **Changes tab**:
 The right panel's tab with the files the focused conversation's agent changed and did not undo (`ChangesTab.tsx`): a row per file with its line counts, the open one's diff built from the edit tools' input, and at its foot the project's branch, Undo (back to before the conversation's first kept turn) and Commit (when the folder is in a project). A file chip opens it on that file.
@@ -893,7 +897,7 @@ Places that show each other as tabs at the top of the pane (`PLACE_FAMILIES`): J
 _Avoid_: sub-page, group
 
 **Home**:
-What waits for the owner and what the agents do (`Home.tsx`, ADR 0045): cards in three lanes, Waiting for you (every thing waiting for the owner, with its buttons in place), Working and Done. The right panel shows them compact (`HomeCards` `panel`); widened, and on the Home page (`{page: "home"}`), they are a board of columns (`board`) with the owner's day in one line folded over its flow. Its waiting count is the badge on the rail's Home and on the right panel's toggle, and the status bar's "need you".
+What waits for the owner and what the agents do (`Home.tsx`, ADR 0045): cards in three lanes, Waiting for you (every thing waiting for the owner, with its buttons in place), Working and Done. The right panel shows them compact (`HomeCards` `panel`); the Home page (`{page: "home"}`), which the rail's Home, the panel's ⤢, Ctrl+K, the status bar and a notification open, shows every card as a board of three columns (`board`) with the owner's day in one line folded over its flow. Its waiting count is the badge on the rail's Home and on the right panel's toggle, and the status bar's "need you".
 _Avoid_: dashboard, overview, inbox (the inbox is the service's stored list)
 
 **Live turn**:
@@ -929,7 +933,7 @@ A changed file under an agent turn's answer, from its checkpoint: the name and i
 _Avoid_: attachment, file badge
 
 **Rail**:
-The sidebar's column of icons, always shown unless the sidebar is hidden: Home (opens the right panel), Boxes (and Field once it has records), Jira, GitHub, Usage, then Mail accounts, Notebook (with Memory and Artifacts as its tabs) and Designs, the bots as faces when the list is hidden, and Settings at the foot. The list of conversations sits beside it; Ctrl+B goes round full, rail and hidden (`Preferences.look.sidebar`).
+The sidebar's column of icons, always shown unless the sidebar is hidden: Home (opens the Home board), Boxes (and Field once it has records), Jira, GitHub, Usage, then Mail accounts, Notebook (with Artifacts as its tab), Memory and Designs, the bots as faces when the list is hidden, and Settings at the foot. GitHub and Mail accounts are pages of their own, not Settings pages; Settings › Connections opens them. The list of conversations sits beside it; Ctrl+B goes round full, rail and hidden (`Preferences.look.sidebar`).
 _Avoid_: dock, toolbar, Tools row
 
 **Day flow**:
