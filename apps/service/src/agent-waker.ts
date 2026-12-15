@@ -90,6 +90,11 @@ export interface AgentWakerDeps {
   chatOf(id: string): Promise<string>;
   /** The plan quota the chat spends: its account's, else its provider's freshest. */
   quotaOf(chatId: string): PlanQuota | undefined;
+  /**
+   * Until when the agent rests outside its working hours (epoch ms): its `slow` wakes wait (a goal step) or
+   * drop (a check, which comes again). Undefined: it may work now.
+   */
+  restUntil?(id: string): number | undefined;
   /** How a trigger is named at the head of the wake message ("Board event", "Goal"…). */
   title(trigger: WakeTrigger): string;
   /** Triggers that wait while the plan window is nearly spent, and while the target is unreachable. */
@@ -305,6 +310,12 @@ export class AgentWaker {
       }
       // Its own initiative waits out an error that is being retried: the retry goes on with the goal.
       if (!force && this.#retrying(id)) return;
+      const rest = force ? undefined : this.deps.restUntil?.(id);
+      if (rest !== undefined) {
+        if (trigger === "goal") this.scheduleGoal(id, rest - this.#now());
+        this.deps.changed();
+        return;
+      }
       const until = this.#slowUntil(chatId);
       if (until !== undefined) {
         this.#slowed.set(id, until);

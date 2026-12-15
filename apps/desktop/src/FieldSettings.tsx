@@ -70,7 +70,7 @@ export function useFieldSetup() {
       label: t("The field operations team"),
       state: team.length === 0 ? t("not set up") : t("{on} of {total} bots on", { on, total: team.length }),
       done: team.length > 0 && on === team.length,
-      action: { label: t("Open Bots"), run: () => go({ page: "bots" }) },
+      action: { label: t("Open the crew"), run: () => go({ page: "crew" }) },
     },
     {
       id: "health",
@@ -102,7 +102,7 @@ export function useFieldSetup() {
         ? {
             action: {
               label: t("Open {name}", { name: `@${engineer.handle}` }),
-              run: () => go({ page: "bots", botId: engineer.id }),
+              run: () => go({ page: "crew", botId: engineer.id }),
             },
           }
         : {}),

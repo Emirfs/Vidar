@@ -1363,7 +1363,8 @@ export function startService({
           cad,
           ui,
           vidar,
-          devices: deviceAccess(bot.deviceId),
+          // Asking first (the bot's setting) is read at each call, so the Crew page's switch takes effect at once.
+          devices: { ...deviceAccess(bot.deviceId), ask: () => bots.botOfChat(row.id)?.askFirst === true },
           agents: agents.accessFor(
             bot.deviceId ? { kind: "device", id: bot.deviceId } : { kind: "bot", id: bot.id },
           ),
@@ -1391,7 +1392,12 @@ export function startService({
           noHandover: true,
           ...(jira.connected ? { jira: jira.access(() => undefined, { chatId: row.id }) } : {}),
           ...(bot.mailAccounts?.length
-            ? { mail: mail.access(() => bots.botOfChat(row.id)?.mailAccounts ?? []) }
+            ? {
+                mail: {
+                  ...mail.access(() => bots.botOfChat(row.id)?.mailAccounts ?? []),
+                  ask: () => bots.botOfChat(row.id)?.askFirst === true,
+                },
+              }
             : {}),
           // Vidar's own GitHub App (ADR 0034): only its repositories, asking before posting unless told not to.
           ...(bot.github && github.connected
@@ -3336,8 +3342,12 @@ export function startService({
       case "bot_set": {
         const { type: _type, id: _id, ...params } = request;
         bots.set(params);
-        // Its tools are fixed while its agent lives: changed mail accounts or GitHub work start a new one at rest.
-        if (params.mailAccounts !== undefined || params.github !== undefined) {
+        // Its tools are fixed while its agent lives: changed mail accounts, GitHub work or asking start a new one at rest.
+        if (
+          params.mailAccounts !== undefined ||
+          params.github !== undefined ||
+          params.askFirst !== undefined
+        ) {
           const chatId = bots.view(params.botId).chatId;
           if (chatId) await chats.refreshTools(chatId);
         }

@@ -1,35 +1,28 @@
 /**
- * Bots (ADR 0022): the user's named teammates. One line under the title counts them: how many work on their
- * own, how many are busy now and how many need the user. "At work" (ADR 0037) is every bot on one board, what
- * each does now and how far it is, with its controls (`BotsAtWork.tsx`). "Team" is the list of bots (leads
- * first, their bots under them) beside the chosen bot: on or off, its goal, then three tabs: Live (what it does
- * now and its plan), History (its decision log) and Setup (its job and settings, the cards handed to it, what
- * the user taught it and the recipes it saved); the engineer also has its repository (`BotRepository.tsx`).
- * "Add a bot" opens the one form that makes bots, with the model they start on.
+ * A bot's setup beyond what the Crew page's bot panel shows (ADR 0022), and the form that makes bots. `BotMore`
+ * folds open under the panel: its history (decision log), its setup (job and settings, the cards handed to it,
+ * what the user taught it and the recipes it saved), the engineer's repository (`BotRepository.tsx`), the
+ * tester's soul, setup and findings, and a box bot's notebook and protocols; with buttons to open its device
+ * or conversation and to remove it. `AddBots` makes one bot or a ready-made team, with the model they start on.
  */
 import type { BotRole, BotState, BotView, GithubPost, GithubWake, ModelView } from "@vidar/protocol";
 import { useEffect, useMemo, useState } from "react";
 import { BotRepository } from "./BotRepository.tsx";
-import { BotProgressLines, BotsAtWork, needsYou } from "./BotsAtWork.tsx";
-import { botProgress, distinctModels } from "./botWork.ts";
+import { distinctModels } from "./botWork.ts";
 import { LAST_CHAT_MODEL_KEY } from "./Composer.tsx";
 import {
-  AgentTodo,
   type ConversationRef,
   DecisionLog,
   DeviceNotebook,
-  LiveThinking,
   ProtocolCards,
   useTimeline,
 } from "./DeviceAgentPanel.tsx";
 import { requestOpenDevice } from "./DevicesPage.tsx";
-import { GoalForm, GoalReview, goalLabel } from "./GoalCard.tsx";
-import { locale, msg, plural, t } from "./i18n.tsx";
-import { BotIcon } from "./icons.tsx";
+import { locale, msg, t } from "./i18n.tsx";
 import { useNav } from "./nav.tsx";
 import { useStore } from "./store.tsx";
 import { TesterFindings, TesterSetup, TesterSoul } from "./TesterPanels.tsx";
-import { PRIORITY_LABEL, TASK_STATUS_LABEL, timeAgo, useAction, useNow } from "./ui.tsx";
+import { PRIORITY_LABEL, TASK_STATUS_LABEL, useAction } from "./ui.tsx";
 
 export const ROLE_LABEL: Record<BotRole, string> = {
   lead: msg("Team lead"),
@@ -77,20 +70,6 @@ const GITHUB_WAKES: readonly { wake: GithubWake; label: string }[] = [
   { wake: "issue", label: msg("A new issue") },
 ];
 
-export function BotStateBadge({ bot }: { bot: BotView }) {
-  const until = bot.slowedUntil
-    ? ` · ${t("until {time}", { time: new Date(bot.slowedUntil).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) })}`
-    : "";
-  return (
-    <span className="agent-state" data-state={bot.state}>
-      <span className="agent-state-dot" aria-hidden="true" />
-      {t(STATE_LABEL[bot.state])}
-      {until}
-      {bot.pending > 0 ? ` · ${t("{count} waiting", { count: bot.pending })}` : ""}
-    </span>
-  );
-}
-
 /** The model a new bot or team starts with: the last chat's, else the first offered. */
 function useDefaultModel(models: readonly ModelView[]): string {
   return useMemo(() => {
@@ -129,7 +108,13 @@ function ModelSelect({
 }
 
 /** What "Add a bot" opens: the model new bots start on, the ready-made teams and the form for one new bot. */
-function AddBots({ onCreated, onClose }: { onCreated: (botId: string) => void; onClose?: () => void }) {
+export function AddBots({
+  onCreated,
+  onClose,
+}: {
+  onCreated: (botId: string) => void;
+  onClose?: () => void;
+}) {
   const { request, models, workspace } = useStore();
   const fallback = useDefaultModel(models);
   const [model, setModel] = useState("");
@@ -321,143 +306,7 @@ function AddBots({ onCreated, onClose }: { onCreated: (botId: string) => void; o
   );
 }
 
-/** The team as a list: leads, and the bots they lead under them. */
-function BotList({ bots, selected }: { bots: readonly BotView[]; selected: string | undefined }) {
-  const { go } = useNav();
-  const depth = (bot: BotView) => {
-    let level = 0;
-    for (let at = bot.leadId; at && level < 5; at = bots.find((b) => b.id === at)?.leadId) level++;
-    return level;
-  };
-  return (
-    <ul className="bot-list" aria-label={t("Bots")}>
-      {bots.map((bot) => (
-        <li key={bot.id}>
-          <button
-            type="button"
-            className="bot-list-item"
-            aria-current={bot.id === selected ? "true" : undefined}
-            style={{ paddingLeft: `${10 + depth(bot) * 18}px` }}
-            onClick={() => go({ page: "bots", botId: bot.id })}
-          >
-            <span className="bot-list-icon" aria-hidden="true">
-              <BotIcon />
-            </span>
-            <span className="bot-list-text">
-              <span className="bot-list-name">{bot.name}</span>
-              <span className="muted bot-list-meta">
-                @{bot.handle}
-                {bot.cards > 0 ? ` · ${plural(bot.cards, "{count} card", "{count} cards")}` : ""}
-              </span>
-            </span>
-            <BotStateBadge bot={bot} />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-type BotTab =
-  | "live"
-  | "history"
-  | "setup"
-  | "repository"
-  | "notebook"
-  | "protocols"
-  | "soul"
-  | "tester"
-  | "findings";
-
-function BotControls({ bot }: { bot: BotView }) {
-  const { request } = useStore();
-  const now = useNow(5_000);
-  const set = useAction(
-    (change: {
-      enabled?: boolean;
-      paused?: boolean;
-      goal?: string | null;
-      criteria?: string[];
-      test?: boolean;
-    }) => request({ type: "bot_set", botId: bot.id, ...change }),
-  );
-  const retry = useAction(() => request({ type: "bot_retry", botId: bot.id }));
-  return (
-    <div className="agent-controls">
-      <div className="agent-controls-row">
-        <label className="switch-row">
-          <input
-            type="checkbox"
-            checked={bot.enabled}
-            disabled={set.busy}
-            onChange={(event) => void set.trigger({ enabled: event.target.checked })}
-          />
-          <span>{t("Works on its own")}</span>
-        </label>
-        <BotStateBadge bot={bot} />
-        {bot.enabled && (
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            disabled={set.busy}
-            onClick={() => void set.trigger({ paused: !bot.paused })}
-          >
-            {bot.paused ? t("Resume") : t("Pause")}
-          </button>
-        )}
-        {bot.lastWakeAt && bot.lastTrigger && (
-          <span className="muted">
-            {t("Last woke {ago} for {reason}", {
-              ago: timeAgo(bot.lastWakeAt, now),
-              reason: t(TRIGGER_LABEL[bot.lastTrigger]),
-            })}
-          </span>
-        )}
-      </div>
-      <BotProgressLines progress={botProgress(bot, now)} />
-      {bot.failure && (
-        <div className="row-actions">
-          <button
-            type="button"
-            className="button button-primary button-small"
-            disabled={retry.busy}
-            onClick={() => void retry.trigger()}
-          >
-            {t("Retry now")}
-          </button>
-          {retry.error && <span className="inline-error">{retry.error}</span>}
-        </div>
-      )}
-      {!bot.enabled && (
-        <p className="field-hint">
-          {t("While it is off, cards handed to it wait; messages from you or other agents still reach it.")}
-        </p>
-      )}
-      {bot.goal && (
-        <div className="agent-goal" data-state={bot.goalState}>
-          <span className="agent-goal-label">{goalLabel(bot)}</span>
-          <span className="agent-goal-text">{bot.goal}</span>
-          <button
-            type="button"
-            className="link-button"
-            disabled={set.busy}
-            onClick={() => void set.trigger({ goal: null })}
-          >
-            {t("Clear")}
-          </button>
-          <GoalReview botId={bot.id} goal={bot} />
-        </div>
-      )}
-      <GoalForm
-        busy={set.busy}
-        submitLabel={t("Start")}
-        placeholder={bot.goal ? t("Give it a new goal…") : t("Give it a goal it works on until done")}
-        onStart={(start) => set.trigger(start)}
-      />
-      {set.error && <p className="inline-error">{set.error}</p>}
-    </div>
-  );
-}
+type BotTab = "history" | "setup" | "repository" | "notebook" | "protocols" | "soul" | "tester" | "findings";
 
 /** The bot's job and settings, saved together. */
 function BotJob({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
@@ -853,9 +702,18 @@ function BotSetup({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
   );
 }
 
-function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
+/** Everything about a bot the Crew page's panel leaves out, in tabs; `onRemoved` hears that it went. */
+export function BotMore({
+  bot,
+  bots,
+  onRemoved,
+}: {
+  bot: BotView;
+  bots: readonly BotView[];
+  onRemoved: () => void;
+}) {
   const { request, workspace } = useStore();
-  const { open, go } = useNav();
+  const { open } = useNav();
   // A device bot (ADR 0032) is its device's agent: its notebook and protocol cards are the device's.
   const device = bot.deviceId ? workspace?.devices.list.find((d) => d.id === bot.deviceId) : undefined;
   const target = useMemo<ConversationRef | undefined>(
@@ -863,16 +721,12 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
     [bot.chatId],
   );
   const items = useTimeline(target);
-  const [tab, setTab] = useState<BotTab>("live");
+  const [tab, setTab] = useState<BotTab>("history");
   const [confirming, setConfirming] = useState(false);
-  const remove = useAction(
-    () => request({ type: "bot_remove", botId: bot.id }),
-    () => go({ page: "bots" }),
-  );
+  const remove = useAction(() => request({ type: "bot_remove", botId: bot.id }), onRemoved);
   const lead = bots.find((b) => b.id === bot.leadId);
   const openFindings = (workspace?.findings ?? []).filter((f) => f.state === "open").length;
   const tabs: [BotTab, string][] = [
-    ["live", t("Live")],
     ["history", t("History")],
     ["setup", t("Setup")],
     ...(bot.role === "engineer" ? ([["repository", t("Repository")]] as [BotTab, string][]) : []),
@@ -896,71 +750,62 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       : []),
   ];
   return (
-    <section className="panel bot-detail" aria-label={bot.name}>
-      <header className="bot-detail-head">
-        <span className="bot-detail-icon" aria-hidden="true">
-          <BotIcon />
-        </span>
-        <div>
-          <h2 className="panel-title">{bot.name}</h2>
-          <p className="muted">
-            @{bot.handle} · {t(ROLE_LABEL[bot.role])}
-            {lead ? ` · ${t("reports to {name}", { name: lead.name })}` : ""}
-          </p>
-        </div>
-        <div className="row-actions">
-          {device && (
+    <section className="bot-more" aria-label={t("More about {name}", { name: bot.name })}>
+      <p className="muted">
+        @{bot.handle} · {t(ROLE_LABEL[bot.role])}
+        {lead ? ` · ${t("reports to {name}", { name: lead.name })}` : ""}
+      </p>
+      <div className="row-actions">
+        {device && (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={(event) => {
+              requestOpenDevice(device.id);
+              open({ page: "devices" }, event);
+            }}
+          >
+            {t("Open the device")}
+          </button>
+        )}
+        {bot.chatId && (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={(event) => open({ page: "chat", chatId: bot.chatId as string }, event)}
+          >
+            {t("Open its conversation")}
+          </button>
+        )}
+        {bot.deviceId ? null : confirming ? (
+          <>
+            <button
+              type="button"
+              className="button button-primary button-small"
+              disabled={remove.busy}
+              onClick={() => void remove.trigger()}
+            >
+              {t("Remove {name}", { name: bot.name })}
+            </button>
             <button
               type="button"
               className="button button-secondary button-small"
-              onClick={(event) => {
-                requestOpenDevice(device.id);
-                open({ page: "devices" }, event);
-              }}
+              onClick={() => setConfirming(false)}
             >
-              {t("Open the device")}
+              {t("Keep")}
             </button>
-          )}
-          {bot.chatId && (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={(event) => open({ page: "chat", chatId: bot.chatId as string }, event)}
-            >
-              {t("Open its conversation")}
-            </button>
-          )}
-          {bot.deviceId ? null : confirming ? (
-            <>
-              <button
-                type="button"
-                className="button button-primary button-small"
-                disabled={remove.busy}
-                onClick={() => void remove.trigger()}
-              >
-                {t("Remove {name}", { name: bot.name })}
-              </button>
-              <button
-                type="button"
-                className="button button-secondary button-small"
-                onClick={() => setConfirming(false)}
-              >
-                {t("Keep")}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="button button-secondary button-small"
-              onClick={() => setConfirming(true)}
-            >
-              {t("Remove")}
-            </button>
-          )}
-        </div>
-      </header>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            onClick={() => setConfirming(true)}
+          >
+            {t("Remove")}
+          </button>
+        )}
+      </div>
       {remove.error && <p className="inline-error">{remove.error}</p>}
-      <BotControls bot={bot} />
       <div className="segmented agent-tabs" role="tablist">
         {tabs.map(([id, label]) => (
           <label key={id} className="segment">
@@ -969,13 +814,6 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
           </label>
         ))}
       </div>
-      {tab === "live" && (
-        <>
-          <LiveThinking target={target} />
-          <span className="agent-section-label">{t("Plan")}</span>
-          <AgentTodo items={items} />
-        </>
-      )}
       {tab === "history" && <DecisionLog items={items} />}
       {tab === "setup" && <BotSetup bot={bot} bots={bots} />}
       {tab === "repository" && <BotRepository bot={bot} />}
@@ -985,104 +823,5 @@ function BotDetail({ bot, bots }: { bot: BotView; bots: readonly BotView[] }) {
       {tab === "notebook" && device && <DeviceNotebook device={device} />}
       {tab === "protocols" && device && <ProtocolCards device={device} />}
     </section>
-  );
-}
-
-/** The bots counted on one line: how many work on their own, are busy now, wait for a turn and need the user. */
-function BotsSummary({ bots }: { bots: readonly BotView[] }) {
-  const { workspace } = useStore();
-  const chats = useMemo(
-    () => new Map((workspace?.chats ?? []).map((chat) => [chat.id, chat])),
-    [workspace?.chats],
-  );
-  const busy = bots.filter((bot) => bot.turn).length;
-  const waiting = bots.filter((bot) => bot.state === "queued" || bot.state === "retrying").length;
-  const attention = bots.filter((bot) =>
-    needsYou(bot, bot.chatId ? chats.get(bot.chatId) : undefined),
-  ).length;
-  return (
-    <p className="title-line bots-summary">
-      <span>{plural(bots.length, "{count} bot", "{count} bots")}</span>
-      <span>{t("{n} work on their own", { n: bots.filter((b) => b.enabled).length })}</span>
-      <span>{t("{n} busy now", { n: busy })}</span>
-      {waiting > 0 && <span>{t("{n} waiting for a turn or a retry", { n: waiting })}</span>}
-      <span data-alert={attention > 0 ? "true" : undefined}>{t("{n} need you", { n: attention })}</span>
-    </p>
-  );
-}
-
-export function BotsPage({ botId }: { botId: string | undefined }) {
-  const { workspace, connection } = useStore();
-  const { go } = useNav();
-  const bots = workspace?.bots ?? [];
-  const [adding, setAdding] = useState(false);
-  // No bot chosen: the board of every bot at work; a chosen one: the team beside its page.
-  const selected = botId ? (bots.find((b) => b.id === botId) ?? bots[0]) : undefined;
-  // With no bot yet, the form is the page; once there are bots it opens from "Add a bot".
-  const showAdd = workspace !== undefined && (adding || bots.length === 0);
-  return (
-    <div className="canvas-inner bots-page">
-      <div className="title-row">
-        <div>
-          <h1>{t("Bots")}</h1>
-          {workspace && bots.length > 0 ? (
-            <BotsSummary bots={bots} />
-          ) : (
-            !workspace && (
-              <p className="title-line">
-                {connection.state === "connected"
-                  ? t("Loading bots…")
-                  : t("Connect to the Vidar service to see your bots.")}
-              </p>
-            )
-          )}
-        </div>
-        {bots.length > 0 && (
-          <div className="title-actions">
-            <button
-              type="button"
-              className="button button-secondary"
-              aria-expanded={adding}
-              onClick={() => setAdding((on) => !on)}
-            >
-              {t("Add a bot")}
-            </button>
-          </div>
-        )}
-      </div>
-      {showAdd && (
-        <AddBots
-          onCreated={(id) => {
-            setAdding(false);
-            go({ page: "bots", botId: id });
-          }}
-          {...(bots.length > 0 ? { onClose: () => setAdding(false) } : {})}
-        />
-      )}
-      {bots.length > 0 && (
-        <div className="segmented bots-view" role="radiogroup" aria-label={t("Bots view")}>
-          <label className="segment">
-            <input type="radio" name="bots-view" checked={!selected} onChange={() => go({ page: "bots" })} />
-            {t("At work")}
-          </label>
-          <label className="segment">
-            <input
-              type="radio"
-              name="bots-view"
-              checked={selected !== undefined}
-              onChange={() => go({ page: "bots", botId: (bots[0] as BotView).id })}
-            />
-            {t("Team")}
-          </label>
-        </div>
-      )}
-      {bots.length > 0 && !selected && <BotsAtWork bots={bots} />}
-      {bots.length > 0 && selected && (
-        <div className="bots-layout">
-          <BotList bots={bots} selected={selected.id} />
-          <BotDetail key={selected.id} bot={selected} bots={bots} />
-        </div>
-      )}
-    </div>
   );
 }

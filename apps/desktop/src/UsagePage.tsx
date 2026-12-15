@@ -19,7 +19,7 @@ import type {
   WorkspaceState,
 } from "@vidar/protocol";
 import { type CSSProperties, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import { ROLE_LABEL } from "./BotsPage.tsx";
+import { ROLE_LABEL } from "./BotSetup.tsx";
 import { Budgets, money } from "./Budgets.tsx";
 import { botHue, Face, moodOf } from "./Face.tsx";
 import { locale, msg, percent, t } from "./i18n.tsx";

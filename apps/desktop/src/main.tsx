@@ -14,6 +14,7 @@ import "./styles/jira-writes.css";
 import "./styles/usage-bars.css";
 import "./styles/github.css";
 import "./styles/boxes.css";
+import "./styles/crew.css";
 import "./styles/usage.css";
 import "./styles/look.css";
 import { StrictMode } from "react";

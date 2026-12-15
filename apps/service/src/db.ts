@@ -143,7 +143,7 @@ const addColumns =
   };
 
 /**
- * Schema 62: each call's chat or run and, for a bot's chat, its bot, for the Usage page's "where it went".
+ * Schema 61: each call's chat or run and, for a bot's chat, its bot, for the Usage page's "where it went".
  * Vidar's own records carry the session in their id (`<source>:<session>:<uuid>`); a distillation
  * (`distill:chat:<id>`) counts for what it distilled. Calls read from other engines' logs name none.
  */
@@ -724,7 +724,7 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   // 60: runs and chats from before migration 47 counted their cache reads as new input, so their token totals
   // were many times too large; the ledger kept each call's cache reads apart all along.
   CACHE_READ_REPAIR_MIGRATION,
-  // 62: each call's chat or run and, for a bot's chat, its bot.
+  // 61: each call's chat or run and, for a bot's chat, its bot.
   USAGE_SESSION_MIGRATION,
 ];
 

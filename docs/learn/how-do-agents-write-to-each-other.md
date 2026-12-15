@@ -36,8 +36,8 @@ parts in `apps/service/src/agent-talk.ts`.
    thread is held too, until you press **Let it continue** (the held messages go, in order, and the count
    starts over) or **Drop the held messages**.
 
-The **Agent conversations** page (`apps/desktop/src/TalkPage.tsx`, `state.talk`) lists the threads, newest
-first, with each message's state. There you can also write into a thread as yourself (`talk_send`); the
+The **Crew** page (`apps/desktop/src/CrewPanel.tsx`, `state.talk`) lists the messages by day,
+with each message's state. There you can also write into a thread as yourself (`talk_send`); the
 agent reads `[vidar] The owner says (about your conversation with @beta): …`.
 
 The same messages draw arrows on the **Agents** page. A chat that calls a `device_*` tool gets a dashed

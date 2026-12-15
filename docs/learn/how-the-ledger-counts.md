@@ -26,7 +26,7 @@ The two are always shown side by side, never added together.
 
 ## Reading it back
 `ledger_query` asks for the rows since a moment, grouped hour by hour (UTC) by engine, provider, model,
-account, folder, person, bot and conversation, with the titles of the chats and runs they name. Schema 62
+account, folder, person, bot and conversation, with the titles of the chats and runs they name. Schema 61
 (`USAGE_SESSION_MIGRATION` in `db.ts`) gave the rows from before it their conversation from their id
 (`chat:<chat>:<uuid>`) and their bot from the bots' chats.
 

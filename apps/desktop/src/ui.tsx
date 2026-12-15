@@ -322,6 +322,21 @@ export function stopwatch(ms: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(seconds % 60)}` : `${m}:${pad(seconds % 60)}`;
 }
 
+/** A narrow window, or a phone held sideways (short and touch); the stylesheet's narrow rules ask the same. */
+const NARROW_QUERY = "(max-width: 860px), (pointer: coarse) and (max-height: 600px)";
+
+/** Whether the window is narrow (`NARROW_QUERY`), kept live. */
+export function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
+  useEffect(() => {
+    const list = window.matchMedia(NARROW_QUERY);
+    const onChange = () => setNarrow(list.matches);
+    list.addEventListener("change", onChange);
+    return () => list.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
+
 /** How long an agent's turn has gone on since `since`, ticking every second. */
 export function Elapsed({ since }: { since: string }) {
   const now = useNow(1000);
