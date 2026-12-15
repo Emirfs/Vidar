@@ -129,7 +129,7 @@ export function applyMigration(db: Database, step: string | MigrationStep): void
   else db.run(step);
 }
 
-/** The Today page's tables (migration 52); box events get an index by time for a day's range across boxes. */
+/** The Today page's tables (migration 54); box events get an index by time for a day's range across boxes. */
 export const TODAY_MIGRATION = `CREATE TABLE IF NOT EXISTS day_summaries (
      day TEXT PRIMARY KEY,
      text TEXT NOT NULL,
@@ -139,7 +139,7 @@ export const TODAY_MIGRATION = `CREATE TABLE IF NOT EXISTS day_summaries (
    CREATE TABLE IF NOT EXISTS today_settings (id INTEGER PRIMARY KEY CHECK (id = 1), settings TEXT NOT NULL);
    CREATE INDEX IF NOT EXISTS device_events_by_at ON device_events(at);`;
 
-/** Comments posted and transitions made through Vidar (migration 53): Jira keeps no "what I did today". */
+/** Comments posted and transitions made through Vidar (migration 55): Jira keeps no "what I did today". */
 export const JIRA_ACTIVITY_MIGRATION = `CREATE TABLE IF NOT EXISTS jira_activity (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      at TEXT NOT NULL,

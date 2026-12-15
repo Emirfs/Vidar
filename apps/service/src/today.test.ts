@@ -135,7 +135,6 @@ function seedDay() {
       direction: "out",
       peer: { kind: "bot", id: "b1", title: "@tester" },
       text: "please check the page",
-      hop: 1,
     },
   });
   db.addDeviceEvent({
