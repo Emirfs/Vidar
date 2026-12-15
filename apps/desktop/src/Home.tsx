@@ -33,6 +33,7 @@ import { formatDuration } from "./format.ts";
 import { msg, plural, t } from "./i18n.tsx";
 import { ArrowUpIcon } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
+import { PageBack } from "./PageBack.tsx";
 import { type Request, useStore, useStream } from "./store.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import { UsageBars } from "./UsageBars.tsx";
@@ -899,6 +900,7 @@ export function HomeCards({ variant, children }: { variant: HomeVariant; childre
   return (
     <div className="hc-board">
       <header className="hc-board-head">
+        <PageBack />
         <h1>{t("Home")}</h1>
         <span className="hc-sum">
           {t("{waiting} waiting for you · {working} working", {

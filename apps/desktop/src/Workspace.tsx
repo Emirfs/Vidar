@@ -78,7 +78,14 @@ import { MailPage } from "./MailPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { useEnterOn } from "./motion.ts";
 import { NotesPage } from "./NotesPage.tsx";
-import { type Nav, NavContext, PaneBackContext, PaneFocusContext, type Placement } from "./nav.tsx";
+import {
+  type Nav,
+  NavContext,
+  PaneBackContext,
+  PaneFocusContext,
+  PaneHeadBackContext,
+  type Placement,
+} from "./nav.tsx";
 import { isNotesView } from "./notesStore.ts";
 import { PaneError } from "./PaneError.tsx";
 import { PartsPage } from "./PartsPage.tsx";
@@ -556,6 +563,17 @@ function dropPlacement(event: React.DragEvent<HTMLElement>): Exclude<Placement, 
   return "here";
 }
 
+/**
+ * Pages whose head carries their name and controls, so alone they need no pane header (`data-bare`). Usage
+ * keeps the header for its plan readings' freshness; Jira's family shows its tabs there.
+ */
+const HEADS_ITSELF: Partial<Record<PaneView["page"], true>> = {
+  home: true,
+  github: true,
+  crew: true,
+  devices: true,
+};
+
 function Pane({
   tab,
   leaf,
@@ -599,6 +617,10 @@ function Pane({
   // The Usage page keeps its name in the header, beside how fresh its plan readings are.
   const usage = leaf.view.page === "spend";
   const titled = !namesItself || (!family && !lone) || usage;
+  // A lone page that draws its own head steps out of the pane header, which would only hold ✕ above it: the
+  // notes app (its own cards too, ADR 0048) and the boards below. Its head takes the ← (`PageBack`).
+  const notes = isNotesView(leaf.view);
+  const bare = !lone ? undefined : notes ? "notes" : HEADS_ITSELF[leaf.view.page] ? "page" : undefined;
   // Which run's raw output is open: switching the pane to another run closes it.
   const [rawRunId, setRawRunId] = useState<string>();
   const runId = leaf.view.page === "run" ? leaf.view.runId : undefined;
@@ -691,8 +713,7 @@ function Pane({
       data-focused={focused && !single ? "true" : undefined}
       // A lone pane: with several tabs its name is already on its tab, so the header leaves it out.
       data-alone={lone ? "true" : undefined}
-      // The notes app alone draws its own cards and heads (ADR 0048): the pane around it steps back.
-      data-bare={(lone && isNotesView(leaf.view)) || undefined}
+      data-bare={bare}
       data-dragging={dragging || undefined}
       aria-label={info.title}
       onDragOver={(event) => {
@@ -865,10 +886,12 @@ function Pane({
         <NavContext.Provider value={nav}>
           <PaneFocusContext.Provider value={focused}>
             <PaneBackContext.Provider value={registerBack}>
-              {/* A view that fails shows its error here; the rest of the window keeps working. */}
-              <PaneError key={viewKey}>
-                <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
-              </PaneError>
+              <PaneHeadBackContext.Provider value={bare ? goBack : undefined}>
+                {/* A view that fails shows its error here; the rest of the window keeps working. */}
+                <PaneError key={viewKey}>
+                  <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
+                </PaneError>
+              </PaneHeadBackContext.Provider>
             </PaneBackContext.Provider>
           </PaneFocusContext.Provider>
         </NavContext.Provider>

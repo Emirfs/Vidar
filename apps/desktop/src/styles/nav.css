@@ -43,6 +43,24 @@
   }
 }
 
+/* A lone page that heads itself (`data-bare`, Workspace.tsx) needs no pane header; its head shows ← instead. */
+.pane[data-bare] > .pane-head {
+  display: none;
+}
+
+.page-back {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-left: -4px;
+  color: var(--muted);
+}
+
+.page-back svg {
+  width: 14px;
+  height: 14px;
+}
+
 .pane-head > .pane-back {
   flex: none;
   width: 26px;

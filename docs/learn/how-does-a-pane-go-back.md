@@ -15,7 +15,8 @@ layout, which the service keeps and other windows share, never carries them, so 
 ## Going back
 
 The ← at the left of the pane header, Ctrl+[ (the `back` shortcut, rebindable in Appearance) and the
-mouse's back button all run the pane's `goBack`:
+mouse's back button all run the pane's `goBack`. A lone page that heads itself (Home, GitHub, Crew, Boxes)
+hides the pane header (`data-bare`), so its own head shows the ← instead (`PageBack`):
 
 1. A page with a step of its own registers it with `usePaneBack(back)` (`nav.tsx`). The Jira page does
    this while an issue is open (`DrawerBack` in `JiraPage.tsx`), so Back closes the issue first.
