@@ -45,13 +45,15 @@ devices and Git. This ADR records what was agreed. `docs/design-line.md` holds t
 
 - Geist for everything the app says, at 13.5 px in the chrome and 14 to 14.5 px in a conversation, with a
   12 px floor. Secondary text stays light enough to read without effort.
-- Geist Mono only for code, file names, ids, numbers in columns and the characters of §5.
+- Geist Mono only for code, file names, ids, numbers in columns and the characters of §5. Amended on
+  2026-12-15: raw bytes, the wire and code only (see the amendment at the end).
 - Cinzel only for the wordmark and the start screen's greeting. Page and conversation titles are plain
   Geist in a compact pane header.
 
 ### 4. Layout: never more than two columns of content
 
-- **Sidebar:** conversations grouped by their folder, the places above them, compact 30 px rows.
+- **Sidebar:** conversations grouped by their folder, the places above them, compact 30 px rows. Amended on
+  2026-12-15: the places sit in groups with headings (see the amendment at the end).
 - **Tab shelf:** the window's tabs on one shelf at the top; the selected tab joins the page below it. The
   status sits at the right of the shelf in one pill.
 - **Side column:** one tabbed column at the right of a conversation. The **Flow** tab (the plan and the
@@ -156,3 +158,22 @@ After the owner used the first round: "better, but still flat; the transitions a
 - **Places:** the inbox in two columns with the chosen item beside the list; a page's sections are sheets
   again (in the side tone, not hairlines); tool inputs read as words, never raw JSON.
 - **Files tab** in the side column: the files the agent changed, each peeked at with its last change.
+
+## Amendment (2026-12-15): plainer type and a grouped sidebar
+
+Brought over from a plainer trial (Zuro) after the owner compared the two:
+
+- **Monospace (§3).** Geist Mono is for raw bytes and frames (protocol bytes, frame families, a board's raw
+  replies and events), the wire and serial lines, and code: Markdown code blocks and inline code, code
+  editors and command fields, diffs, source files, a program's output as it came, and the characters of
+  §5. Everything else, a box's notes and journal, ids, file names, paths, keys, versions, costs and numbers
+  in columns included, is Geist; where digits must line up they use `font-variant-numeric: tabular-nums`
+  (`.num`). A bare `<code>` reads in Geist; a `<pre>` keeps the code face.
+- **Sidebar (§4).** Under New chat the places sit in groups with small headings: **Boxes** (All boxes and
+  each ESP box by name), **Work** (Today, Agent conversations, Jira, Field, GitHub, always listed for the
+  owner with their badges), then **More**, one item whose menu holds every other place (Inbox, whose unread
+  count shows on More, Board, Overview, Runs, Memory, Notebook, Artifacts, Designs, Bots, Agent map, Mail
+  accounts, Settings). The conversations follow under **Chats**. The collapsed rail shows the groups as
+  icons; on a phone each group is a row of chips. Ctrl+K still reaches every page.
+- **Names.** The ESP boards' place is **Boxes** (Turkish **Kutular**); "device" stays for a paired phone
+  or computer. Turkish product text uses plain words a non-developer understands (`i18n/TRANSLATING.md`).

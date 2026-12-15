@@ -21,7 +21,7 @@ The menu is the sidebar laid over the whole screen. Top to bottom:
 
 - Vidar's name, search and × to close it;
 - New chat;
-- the places as one row of chips (Tasks, Devices, Memory, and Designs or Field once they hold something);
+- the sidebar's groups, each a row of chips under its heading (Boxes, Work), and More with every other place;
 - the conversations, which take the rest;
 - your profile, with Settings behind it.
 
@@ -30,7 +30,7 @@ its ⋯. Its "Open on the right" button (`chat-open-beside`) is hidden, since on
 
 ## Tabs are still there
 The layout keeps its tabs: a phone only hides the strip. Opening something from the menu replaces what the
-pane shows ("How does the sidebar stay short?"), so tabs do not pile up out of sight. A conversation left
+pane shows ("How is the sidebar grouped?"), so tabs do not pile up out of sight. A conversation left
 in another tab is still in the menu's list.
 
 ## The desktop app in a narrow window

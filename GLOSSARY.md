@@ -474,8 +474,8 @@ Compacting a conversation of 200k tokens or more while it waits, right before it
 ## Devices
 
 **ESP device**:
-An internet-connected board (an ESP32 field device) that Vidar reads and controls through public MQTT brokers with end-to-end encrypted messages (device protocol v1). It has an id, a label and aliases, a 32-byte key kept in the credential store, and is online while it sent anything in the last 150 s. Called just "device" on the Devices page and in the agent's tools.
-_Avoid_: box, board (in UI text), IoT device; "device" alone where it could mean a paired phone
+An internet-connected board (an ESP32 field device) that Vidar reads and controls through public MQTT brokers with end-to-end encrypted messages (device protocol v1). It has an id, a label and aliases, a 32-byte key kept in the credential store, and is online while it sent anything in the last 150 s. Called a **box** in the app (the Boxes place, Turkish "kutu", "Kutular") and "device" in the agent's tools.
+_Avoid_: board (in UI text), IoT device; "device" alone in UI text, where it means a paired phone
 
 **Device protocol v1**:
 How an ESP device and Vidar talk: the device firmware's wire protocol, unchanged (defined by the firmware, not part of this repo).
@@ -857,11 +857,19 @@ A page reached from the sidebar or Ctrl+K (Inbox, Board, Designs, Bots…), with
 _Avoid_: section, screen, module
 
 **Place family**:
-Places that share one sidebar item and show each other as tabs at the top of the pane (`PLACE_FAMILIES`): the inbox and the board (the sidebar's Inbox), the devices, the bots and the agent map, the memory, the notebook and the artifacts, Designs and Parts, the field overview and the field records (the sidebar's Field).
-_Avoid_: sub-page, group
+Places that show each other as tabs at the top of the pane (`PLACE_FAMILIES`): the inbox, the board and Jira, the boxes, the bots and the agent map, the memory, the notebook and the artifacts, Designs and Parts, the field overview and the field records (the sidebar's Field).
+_Avoid_: sub-page, group (a sidebar group is a heading in the sidebar)
+
+**Sidebar group**:
+A small heading in the sidebar over the places it holds (`NAV_GROUPS`, `NAV_ITEMS.group` in `App.tsx`): Boxes (All boxes and each box by name), Work (Today, Agent conversations, Jira, Field, GitHub), then More, and Chats over the conversation list.
+_Avoid_: section, category
+
+**More**:
+The sidebar's last place item: a menu with every place not in a sidebar group (Inbox, Board, Overview, Runs, Memory, Notebook, Artifacts, Designs, Bots, Agent map, Mail accounts, Settings). Inbox's unread count shows on it.
+_Avoid_: overflow, other pages
 
 **Today**:
-The place that shows one local day (`{page: "today"}`, `TodayPage.tsx`): its day summary, the button to prepare it, and the timeline it is written from (prompts and answers, commits, box events, incidents, journals, Jira, the owner's pull requests, agents' messages, reports) with a filter per kind. It holds the sidebar spot; the Overview page stays in Ctrl+K.
+The place that shows one local day (`{page: "today"}`, `TodayPage.tsx`): its day summary, the button to prepare it, and the timeline it is written from (prompts and answers, commits, box events, incidents, journals, Jira, the owner's pull requests, agents' messages, reports) with a filter per kind. It is the first item of the sidebar's Work group; the Overview page sits in More.
 _Avoid_: overview (the Ctrl+K page of what is going on now), dashboard, daily log
 
 **Imported chat**:
