@@ -31,7 +31,7 @@ import { useStore } from "./store.tsx";
 import { TesterFindings, TesterSetup, TesterSoul } from "./TesterPanels.tsx";
 import { PRIORITY_LABEL, TASK_STATUS_LABEL, timeAgo, useAction, useNow } from "./ui.tsx";
 
-const ROLE_LABEL: Record<BotRole, string> = {
+export const ROLE_LABEL: Record<BotRole, string> = {
   lead: msg("Team lead"),
   technician: msg("Field technician"),
   infra: msg("Infrastructure"),

@@ -26,7 +26,7 @@ export interface NotifySettings {
 export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = {
   enabled: true,
   sound: true,
-  events: { waiting: true, finished: true, failed: true },
+  events: { waiting: true, finished: true, failed: true, planHigh: true, planWindow: true, planPace: false },
 };
 
 const SETTINGS_KEY = "vidar.notifications";
@@ -47,6 +47,9 @@ export function loadNotifySettings(): NotifySettings {
       waiting: flag(events.waiting, true),
       finished: flag(events.finished, true),
       failed: flag(events.failed, true),
+      planHigh: flag(events.planHigh, true),
+      planWindow: flag(events.planWindow, true),
+      planPace: flag(events.planPace, false),
     },
   };
 }

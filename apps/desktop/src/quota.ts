@@ -99,6 +99,46 @@ export function forecastWindow(quota: PlanQuota, window: QuotaWindow, now: numbe
   return { ...withReset, projected, fullAt: start + (elapsed * 100) / used, risk: "out" };
 }
 
+const DAY_MS = 86_400_000;
+
+export interface PaceForecast extends WindowForecast {
+  /** Percent the window used in the last 24 hours, when the ledger tells it. */
+  recent?: number;
+  /** Percent per day the forecast carries on at. */
+  perDay?: number;
+}
+
+/**
+ * A window's forecast at the recent pace: the last 24 hours' use carried on to the reset. That use is the
+ * window's use times `recentShare`, the part of the window's calls in the ledger made in those 24 hours.
+ * During the window's first day, or when the ledger cannot tell (`recentShare` undefined), the pace is the
+ * mean since the window opened (`forecastWindow`).
+ */
+export function paceForecast(
+  quota: PlanQuota,
+  window: QuotaWindow,
+  recentShare: number | undefined,
+  now: number,
+): PaceForecast {
+  const mean = forecastWindow(quota, window, now);
+  if (mean.resetAt === undefined || mean.projected === undefined) return mean;
+  const observed = Date.parse(quota.observedAt);
+  const elapsed = observed - (mean.resetAt - window.minutes * 60_000);
+  if (elapsed < DAY_MS || recentShare === undefined)
+    return { ...mean, perDay: (mean.used * DAY_MS) / elapsed };
+  const recent = mean.used * recentShare;
+  const projected = mean.used + (recent * (mean.resetAt - observed)) / DAY_MS;
+  const { fullAt: _, ...rest } = mean;
+  return {
+    ...rest,
+    projected,
+    ...(projected >= 100 ? { fullAt: observed + ((100 - mean.used) * DAY_MS) / recent } : {}),
+    risk: riskOf(projected),
+    recent,
+    perDay: recent,
+  };
+}
+
 /** Every window of an account, shortest first. Empty without a reading. */
 export function forecastAccount(quota: PlanQuota | undefined, now: number): WindowForecast[] {
   if (!quota) return [];

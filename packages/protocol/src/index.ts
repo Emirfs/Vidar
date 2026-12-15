@@ -271,7 +271,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 104;
+export const PROTOCOL_VERSION = 108;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -807,9 +807,8 @@ export const IncidentAck = request("incident_ack", { incidentId: z.string() });
 export const LayoutSet = request("layout_set", { layout: Layout });
 /** Replaces the asker's own preferences; every window and device of theirs gets them back in `state`. */
 export const PreferencesSet = request("preferences_set", { preferences: Preferences });
-const LocalDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-/** Asks for the ledger between two local days (inclusive); answered with `ledger_report` to this client. */
-export const LedgerQuery = request("ledger_query", { from: LocalDay, to: LocalDay });
+/** Asks for the ledger hour by hour since `from`; answered with `ledger_report` to this client. */
+export const LedgerQuery = request("ledger_query", { from: z.iso.datetime() });
 /** Adds a budget, or replaces the one with the same id. */
 export const BudgetSet = request("budget_set", { budget: Budget });
 export const BudgetRemove = request("budget_remove", { budgetId: z.string() });

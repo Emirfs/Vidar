@@ -24,6 +24,7 @@ import {
 } from "@vidar/protocol";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { ApprovalButtons } from "./ApprovalButtons.tsx";
+import { budgetScopeLabel, money } from "./Budgets.tsx";
 import { clockTime, formatSpan } from "./botWork.ts";
 import { DayFlow, dayLine, dayOf } from "./DayFlow.tsx";
 import { faultTitle } from "./DeviceFaults.tsx";
@@ -32,7 +33,6 @@ import { formatDuration } from "./format.ts";
 import { msg, plural, t } from "./i18n.tsx";
 import { ArrowUpIcon } from "./icons.tsx";
 import { useNav } from "./nav.tsx";
-import { budgetScopeLabel, money } from "./SpendPage.tsx";
 import { type Request, useStore, useStream } from "./store.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import { UsageBars } from "./UsageBars.tsx";

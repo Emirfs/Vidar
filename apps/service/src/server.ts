@@ -2980,10 +2980,9 @@ export function startService({
         publishState();
         return undefined;
       case "ledger_query":
-        if (request.from > request.to) throw new RequestError("The first day comes after the last one.");
         send(ws, {
           type: "ledger_report",
-          report: ledger.report(request.from, request.to, actor.role === "owner" ? undefined : actor.userId),
+          report: ledger.report(request.from, actor.role === "owner" ? undefined : actor.userId),
         });
         return undefined;
       case "budget_set":

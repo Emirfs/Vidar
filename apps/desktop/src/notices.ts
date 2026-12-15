@@ -1,7 +1,9 @@
 /**
  * What deserves a desktop notification (`notify.ts`), found by comparing successive `state` snapshots:
  * each change of a conversation's status raises at most one notice, and only for the user's own
- * conversations. Kept free of the browser so it can be tested on its own.
+ * conversations; a plan login's week passing 80%, its 5-hour window about to fill, or its week heading to
+ * run out before the reset raise one each time they come true. Kept free of the browser so it can be
+ * tested on its own.
  */
 import {
   type ChatMessage,
@@ -12,11 +14,24 @@ import {
   type RunSummary,
   type WorkspaceState,
 } from "@vidar/protocol";
-import { t } from "./i18n.tsx";
+import { percent, t } from "./i18n.tsx";
+import { forecastLine, forecastWindow, planLabel, TIGHT_AT } from "./quota.ts";
 
-export type NoticeEvent = "waiting" | "finished" | "failed";
+export type NoticeEvent = "waiting" | "finished" | "failed" | "planHigh" | "planWindow" | "planPace";
 
-export const NOTICE_EVENTS: readonly NoticeEvent[] = ["waiting", "finished", "failed"];
+export const NOTICE_EVENTS: readonly NoticeEvent[] = [
+  "waiting",
+  "finished",
+  "failed",
+  "planHigh",
+  "planWindow",
+  "planPace",
+];
+
+/** A plan's short window this close to filling at its pace raises `planWindow`. */
+const WINDOW_WARNING_MS = 30 * 60_000;
+
+const PLAN_EVENTS = ["planHigh", "planWindow", "planPace"] as const;
 
 export interface Notice {
   event: NoticeEvent;
@@ -27,13 +42,32 @@ export interface Notice {
   view: PaneView;
 }
 
-/** Each conversation's status in a snapshot, keyed `chat:<id>` / `run:<id>`. */
+/**
+ * Each conversation's status in a snapshot, keyed `chat:<id>` / `run:<id>`, and whether each plan event is
+ * true for a plan login, keyed `<event>:<account id>`.
+ */
 export type Statuses = ReadonlyMap<string, string>;
 
-export function statusesOf(workspace: WorkspaceState): Statuses {
+export function statusesOf(workspace: WorkspaceState, now = Date.now()): Statuses {
   const statuses = new Map<string, string>();
   for (const chat of workspace.chats) statuses.set(`chat:${chat.id}`, chat.status);
   for (const run of workspace.runs) statuses.set(`run:${run.id}`, run.status);
+  for (const account of workspace.accounts) {
+    const quota = account.quota;
+    if (account.kind !== "oauth" || !quota) continue;
+    const week = quota.windows.find((w) => w.minutes === 10_080);
+    const short = quota.windows.find((w) => w.minutes < 10_080);
+    if (week) {
+      const f = forecastWindow(quota, week, now);
+      statuses.set(`planHigh:${account.id}`, String(f.risk !== "unknown" && f.used >= TIGHT_AT));
+      statuses.set(`planPace:${account.id}`, String(f.risk === "out" && f.used < 100));
+    }
+    if (short) {
+      const f = forecastWindow(quota, short, now);
+      const soon = f.fullAt !== undefined && f.used < 100 && f.fullAt - now <= WINDOW_WARNING_MS;
+      statuses.set(`planWindow:${account.id}`, String(soon));
+    }
+  }
   return statuses;
 }
 
@@ -79,6 +113,7 @@ export function noticesBetween(
   previous: Statuses | undefined,
   workspace: WorkspaceState,
   chatMessages: ReadonlyMap<string, readonly ChatMessage[]>,
+  now = Date.now(),
 ): Notice[] {
   if (!previous) return [];
   const me = workspace.team.me.userId;
@@ -128,6 +163,34 @@ export function noticesBetween(
       });
     } else if (ended) {
       notices.push({ event: "finished", title: run.title, body: t("Finished its turn."), view });
+    }
+  }
+  // A plan event raises a notice when it comes true; a login seen for the first time only sets its baseline.
+  const current = statusesOf(workspace, now);
+  for (const account of workspace.accounts) {
+    const quota = account.quota;
+    if (!quota) continue;
+    for (const event of PLAN_EVENTS) {
+      const key = `${event}:${account.id}`;
+      if (current.get(key) !== "true" || previous.get(key) !== "false") continue;
+      const name = planLabel(account);
+      const window =
+        event === "planWindow"
+          ? quota.windows.find((w) => w.minutes < 10_080)
+          : quota.windows.find((w) => w.minutes === 10_080);
+      if (!window) continue;
+      notices.push({
+        event,
+        title: name,
+        body:
+          event === "planHigh"
+            ? t("{account} has used {percent} of its week", {
+                account: name,
+                percent: percent(Math.round(window.usedPercent)),
+              })
+            : forecastLine(name, forecastWindow(quota, window, now), now),
+        view: { page: "spend" },
+      });
     }
   }
   return notices;

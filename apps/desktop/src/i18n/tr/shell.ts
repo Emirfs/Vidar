@@ -115,8 +115,6 @@ export const SHELL: Readonly<Record<string, string>> = {
   "Reconnect now": "Şimdi yeniden bağlan",
   Service: "Servis",
   Uptime: "Çalışma süresi",
-  Billed: "Faturalanan",
-  Estimated: "Tahmini",
   Voice: "Ses",
   Allow: "İzin ver",
   Deny: "Reddet",
