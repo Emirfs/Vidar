@@ -91,7 +91,7 @@ const ENGINE_DOCUMENTS: readonly (readonly [table: string, column: string])[] = 
 ];
 
 /**
- * Schema 59: a run's or chat's cache reads, from the ledger. Before schema 47 neither stored them, so the
+ * Schema 60: a run's or chat's cache reads, from the ledger. Before schema 47 neither stored them, so the
  * token totals of the first days counted every cache read as new input. The ledger's records of a run
  * (`vidar:<run>:…`, `cockpit:<run>:…` from before the rename) and of a chat (`chat:<chat>:…`) kept them all
  * along. A total only ever grows to the ledger's sum, and never past the input it is part of.
@@ -695,7 +695,7 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   addColumns("chat_messages", { attachments: "TEXT" }),
   // 58: a chat kept on top of the sidebar's list, under Pinned.
   addColumns("chats", { pinned: "INTEGER NOT NULL DEFAULT 0" }),
-  // 59: runs and chats from before migration 47 counted their cache reads as new input, so their token totals
+  // 60: runs and chats from before migration 47 counted their cache reads as new input, so their token totals
   // were many times too large; the ledger kept each call's cache reads apart all along.
   CACHE_READ_REPAIR_MIGRATION,
 ];
