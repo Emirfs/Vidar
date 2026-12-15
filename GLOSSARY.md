@@ -46,7 +46,7 @@ One time a schedule went off: on time, late (missed while the service was off), 
 _Avoid_: execution, trigger (a trigger is what makes it fire)
 
 **Inbox**:
-The list of things waiting for the user: task results, schedule results, approvals and questions not answered yet, budget alerts. What asks something of the user (waiting, failed, alerts) comes first under "Needs you", results after it; the tester's findings fold into one row that opens the board filtered to them. Each item is unread until opened or marked read, and stays until archived; an answered approval leaves by itself.
+The service's stored list of news for the user (`inbox_items`): task results, schedule results, approvals and questions not answered yet, budget alerts. It feeds the gateways and the phone; no page lists it since ADR 0045 (Home shows what waits). An answered approval leaves by itself.
 _Avoid_: notifications, feed
 
 **Jira task**:
@@ -706,7 +706,7 @@ The morning or weekly account of the field: facts the service counts (incidents,
 _Avoid_: digest (that is what quiet hours send), summary
 
 **Day summary**:
-One local day told in plain Turkish, grouped by folder, box, Jira, GitHub and the agents' messages, shown on top of Today. The lead bot writes it from the day's material (the `report` tool, id `day:<day>`); without a lead, or after 20 minutes without an answer, Vidar keeps a counted list instead. A day with nothing in it gets none. Not a report: a report is about the field and is counted from its facts; the morning report can carry the previous day's summary when the owner switches it on.
+One local day told in plain Turkish, grouped by folder, box, Jira, GitHub and the agents' messages, shown on Home and in its day flow. The lead bot writes it from the day's material (the `report` tool, id `day:<day>`); without a lead, or after 20 minutes without an answer, Vidar keeps a counted list instead. A day with nothing in it gets none. Not a report: a report is about the field and is counted from its facts; the morning report can carry the previous day's summary when the owner switches it on.
 _Avoid_: digest, daily report, recap
 
 **Quiet hours**:
@@ -857,24 +857,28 @@ The language of Vidar's own text, English or Turkish, one of the user's preferen
 _Avoid_: locale (the format for dates and numbers that follows from it), translation
 
 **Place**:
-A page reached from the sidebar or Ctrl+K (Inbox, Board, Designs, Bots…), with a name, a one-line hint and a short description in `places.ts`.
+A page reached from the sidebar (Home, Boxes, Jira, GitHub, Usage, the tools) or as a tab of one (Board, Bots…), with a name, a one-line hint and a short description in `places.ts`.
 _Avoid_: section, screen, module
 
 **Place family**:
-Places that show each other as tabs at the top of the pane (`PLACE_FAMILIES`): the inbox, the board and Jira, the boxes, the bots and the agent map, the memory, the notebook and the artifacts, Designs and Parts, the field overview and the field records (the sidebar's Field).
-_Avoid_: sub-page, group (a sidebar group is a heading in the sidebar)
+Places that show each other as tabs at the top of the pane (`PLACE_FAMILIES`): Jira and the board; the boxes, the bots, the agent map and agent conversations; the memory, the notebook and the artifacts; Designs and Parts.
+_Avoid_: sub-page, group
 
-**Sidebar group**:
-A small heading in the sidebar over the places it holds (`NAV_GROUPS`, `NAV_ITEMS.group` in `App.tsx`): Boxes (All boxes and each box by name), Work (Today, Agent conversations, Jira, Field, GitHub), then More, and Chats over the conversation list.
-_Avoid_: section, category
+**Home**:
+The page the app starts on (`{page: "home"}`, `Home.tsx`, ADR 0045): a greeting, the day in one line with its flow folded under it, every thing waiting for the owner as a row with its buttons in place, and the team as faces. Its count is the sidebar badge and the status bar's "need you".
+_Avoid_: dashboard, overview, inbox (the inbox is the service's stored list)
 
-**More**:
-The sidebar's last place item: a menu with every place not in a sidebar group (Inbox, Board, Overview, Runs, Memory, Notebook, Artifacts, Designs, Bots, Agent map, Mail accounts, Settings). Inbox's unread count shows on it.
-_Avoid_: overflow, other pages
+**Face**:
+How a bot or a box looks in the sidebar and on Home (`Face.tsx`): a soft tile in its colour with two eyes; the eyes show the mood (aside while working, closed while asleep or offline) and a corner dot the state's colour.
+_Avoid_: avatar (a box's monogram on its own pane), icon
 
-**Today**:
-The place that shows one local day (`{page: "today"}`, `TodayPage.tsx`): its day summary, the button to prepare it, and the timeline it is written from (prompts and answers, commits, box events, incidents, journals, Jira, the owner's pull requests, agents' messages, reports) with a filter per kind. It is the first item of the sidebar's Work group; the Overview page sits in More.
-_Avoid_: overview (the Ctrl+K page of what is going on now), dashboard, daily log
+**Tools row**:
+The row of icons at the foot of the sidebar: Mail accounts, Designs, Memory, Notebook, Artifacts.
+_Avoid_: More, other pages
+
+**Day flow**:
+The fold under Home's day line ("Bugünün akışı", `DayFlow.tsx`): other days by arrow or date, the day summary in full with its button and daily time, and the timeline it is written from (prompts and answers, commits, box events, incidents, journals, Jira, the owner's pull requests, agents' messages, reports) with a filter per kind.
+_Avoid_: Today page, daily log
 
 **Imported chat**:
 A chat brought in from Claude's data export (ADR 0025) or from a Claude Code session on this computer (ADR 0029), with its messages at their original dates; it is the importer's own and goes on in Vidar like any chat.

@@ -25,7 +25,7 @@ export interface FolderOption {
 function sourceLabel(source: string): string {
   switch (source) {
     case "Home":
-      return t("Home");
+      return t("Home folder");
     case "Recent":
       return t("Recent");
     case "Projects":
@@ -108,11 +108,11 @@ export function FolderInput({
   );
 }
 
-/** The last part of a folder as typed (`~\GitHub\vidar` → `vidar`); the home folder is "Home". */
-/** The folder's last part ("Home" for the home folder), as a chip shows it. */
+/** The last part of a folder as typed (`~\GitHub\vidar` → `vidar`); the home folder is "Home folder". */
+/** The folder's last part ("Home folder" for the home folder), as a chip shows it. */
 export function shortFolder(folder: string): string {
   const trimmed = folder.trim().replace(/[\\/]+$/, "");
-  if (trimmed === "" || trimmed === "~") return t("Home");
+  if (trimmed === "" || trimmed === "~") return t("Home folder");
   return trimmed.split(/[\\/]/).at(-1) || trimmed;
 }
 
@@ -148,7 +148,7 @@ export function FolderPicker({ value, onChange }: { value: string; onChange: (fo
               return {
                 id: `${option.source}:${option.path}`,
                 value: shown,
-                label: option.name ?? (shown === "~" ? t("Home") : shortFolder(shown)),
+                label: option.name ?? (shown === "~" ? t("Home folder") : shortFolder(shown)),
                 ...(shown === "~" ? {} : { hint: shown }),
                 group: sourceLabel(option.source === "Home" ? "Recent" : option.source),
               };

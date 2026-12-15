@@ -5,84 +5,95 @@
  */
 import { z } from "zod";
 
+/**
+ * Page kinds the simple shell removed (ADR 0045): Home took their place, so a stored layout, a layout
+ * template or an old notification that names one opens Home instead of failing to load.
+ */
+export const REMOVED_PAGES: Readonly<Record<string, true>> = {
+  overview: true,
+  today: true,
+  runs: true,
+  inbox: true,
+  operations: true,
+};
+
 /** What one pane shows. `new` is the start screen of a conversation; the rest are pages. */
-export const PaneView = z.discriminatedUnion("page", [
-  z.object({ page: z.literal("new") }),
-  z.object({ page: z.literal("chat"), chatId: z.string() }),
-  z.object({ page: z.literal("run"), runId: z.string() }),
-  z.object({ page: z.literal("overview") }),
-  /** One local day: its summary and timeline (`day` absent: today). */
-  z.object({
-    page: z.literal("today"),
-    day: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/)
-      .optional(),
-  }),
-  z.object({ page: z.literal("runs") }),
-  z.object({ page: z.literal("projects") }),
-  z.object({ page: z.literal("accounts") }),
-  z.object({ page: z.literal("spend") }),
-  z.object({ page: z.literal("schedules") }),
-  z.object({ page: z.literal("gateways") }),
-  z.object({ page: z.literal("board") }),
-  z.object({ page: z.literal("inbox") }),
-  z.object({ page: z.literal("notebook") }),
-  /** Every artifact the agent made in the user's conversations, like Claude's Artifacts page. */
-  z.object({ page: z.literal("artifacts") }),
-  z.object({ page: z.literal("memory") }),
-  z.object({ page: z.literal("remote") }),
-  z.object({ page: z.literal("team") }),
-  /** The asker's own theme, text, reading width, fonts and shortcuts. */
-  z.object({ page: z.literal("appearance") }),
-  /** Settings › Import: the asker's conversations from Claude brought in (ADR 0025). */
-  z.object({ page: z.literal("import") }),
-  /** Settings › Connections: every connection on one page, those in use first. */
-  z.object({ page: z.literal("connections") }),
-  /** ESP devices (ADR 0017); the owner's. */
-  z.object({ page: z.literal("devices") }),
-  /** One device, watched live: numbers, the wire, its bot's steps, memory and files (ADR 0035 phase 4). */
-  z.object({ page: z.literal("device"), deviceId: z.string().min(1) }),
-  /** One camera of a device, large; -1 is the board's own camera over MQTT (ADR 0035 phase 5). */
-  z.object({
-    page: z.literal("camera"),
-    deviceId: z.string().min(1),
-    camera: z.number().int().min(-1).max(7),
-  }),
-  /** The Agents canvas: every agent at work and what passes between them. */
-  z.object({ page: z.literal("agents") }),
-  /** Conversations between the owner's agents, a thread per pair; `thread` opens one. */
-  z.object({ page: z.literal("talk"), thread: z.string().optional() }),
-  /** The operations board (ADR 0022, phase 7): the field, the team and the reports on one screen; `reportId` opens one. */
-  z.object({ page: z.literal("operations"), reportId: z.string().optional() }),
-  /** The bots (ADR 0022); `botId` opens one of them. */
-  z.object({ page: z.literal("bots"), botId: z.string().optional() }),
-  /** The field (sites, incidents, maintenance); `incidentId` opens one incident, `tab` another of its tabs. */
-  z.object({
-    page: z.literal("field"),
-    incidentId: z.string().optional(),
-    tab: z.enum(["work_orders", "notices", "stock"]).optional(),
-  }),
-  /** The Jira board with Jira's connection settings (ADR 0019); the owner's. */
-  z.object({ page: z.literal("jira") }),
-  /** Settings › Mail accounts (ADR 0033); the owner's. */
-  z.object({ page: z.literal("mail") }),
-  /** The GitHub page: my pull requests and Vidar's GitHub App (ADR 0034); the owner's. */
-  z.object({ page: z.literal("github") }),
-  /** Settings › Workspace: quick actions, layouts, notifications, the status bar command. */
-  z.object({ page: z.literal("workspace") }),
-  z.object({ page: z.literal("task"), taskId: z.string() }),
-  /** A Markdown document from the service's disk, read with `doc_read`. */
-  z.object({ page: z.literal("doc"), path: z.string().min(1) }),
-  /** The Git client of a saved project (owner only). */
-  z.object({ page: z.literal("git"), projectId: z.string().min(1) }),
-  /** Every design the user may open (ADR 0023). */
-  z.object({ page: z.literal("designs") }),
-  /** The parts library circuit boards take real parts from (ADR 0027, phase 5). */
-  z.object({ page: z.literal("parts") }),
-  /** The CAD pane: one design in SolidCraft's editor. */
-  z.object({ page: z.literal("design"), designId: z.string().min(1) }),
-]);
+export const PaneView = z.preprocess(
+  (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    "page" in value &&
+    typeof value.page === "string" &&
+    Object.hasOwn(REMOVED_PAGES, value.page)
+      ? { page: "home" }
+      : value,
+  z.discriminatedUnion("page", [
+    z.object({ page: z.literal("new") }),
+    /** Home: what waits for the owner, the day in one line and the team (ADR 0045). */
+    z.object({ page: z.literal("home") }),
+    z.object({ page: z.literal("chat"), chatId: z.string() }),
+    z.object({ page: z.literal("run"), runId: z.string() }),
+    z.object({ page: z.literal("projects") }),
+    z.object({ page: z.literal("accounts") }),
+    z.object({ page: z.literal("spend") }),
+    z.object({ page: z.literal("schedules") }),
+    z.object({ page: z.literal("gateways") }),
+    z.object({ page: z.literal("board") }),
+    z.object({ page: z.literal("notebook") }),
+    /** Every artifact the agent made in the user's conversations, like Claude's Artifacts page. */
+    z.object({ page: z.literal("artifacts") }),
+    z.object({ page: z.literal("memory") }),
+    z.object({ page: z.literal("remote") }),
+    z.object({ page: z.literal("team") }),
+    /** The asker's own theme, text, reading width, fonts and shortcuts. */
+    z.object({ page: z.literal("appearance") }),
+    /** Settings › Import: the asker's conversations from Claude brought in (ADR 0025). */
+    z.object({ page: z.literal("import") }),
+    /** Settings › Connections: every connection on one page, those in use first. */
+    z.object({ page: z.literal("connections") }),
+    /** ESP devices (ADR 0017); the owner's. */
+    z.object({ page: z.literal("devices") }),
+    /** One device, watched live: numbers, the wire, its bot's steps, memory and files (ADR 0035 phase 4). */
+    z.object({ page: z.literal("device"), deviceId: z.string().min(1) }),
+    /** One camera of a device, large; -1 is the board's own camera over MQTT (ADR 0035 phase 5). */
+    z.object({
+      page: z.literal("camera"),
+      deviceId: z.string().min(1),
+      camera: z.number().int().min(-1).max(7),
+    }),
+    /** The Agents canvas: every agent at work and what passes between them. */
+    z.object({ page: z.literal("agents") }),
+    /** Conversations between the owner's agents, a thread per pair; `thread` opens one. */
+    z.object({ page: z.literal("talk"), thread: z.string().optional() }),
+    /** The bots (ADR 0022); `botId` opens one of them. */
+    z.object({ page: z.literal("bots"), botId: z.string().optional() }),
+    /** The field (sites, incidents, maintenance); `incidentId` opens one incident, `tab` another of its tabs. */
+    z.object({
+      page: z.literal("field"),
+      incidentId: z.string().optional(),
+      tab: z.enum(["work_orders", "notices", "stock"]).optional(),
+    }),
+    /** The Jira board with Jira's connection settings (ADR 0019); the owner's. */
+    z.object({ page: z.literal("jira") }),
+    /** Settings › Mail accounts (ADR 0033); the owner's. */
+    z.object({ page: z.literal("mail") }),
+    /** The GitHub page: my pull requests and Vidar's GitHub App (ADR 0034); the owner's. */
+    z.object({ page: z.literal("github") }),
+    /** Settings › Workspace: quick actions, layouts, notifications, the status bar command. */
+    z.object({ page: z.literal("workspace") }),
+    z.object({ page: z.literal("task"), taskId: z.string() }),
+    /** A Markdown document from the service's disk, read with `doc_read`. */
+    z.object({ page: z.literal("doc"), path: z.string().min(1) }),
+    /** The Git client of a saved project (owner only). */
+    z.object({ page: z.literal("git"), projectId: z.string().min(1) }),
+    /** Every design the user may open (ADR 0023). */
+    z.object({ page: z.literal("designs") }),
+    /** The parts library circuit boards take real parts from (ADR 0027, phase 5). */
+    z.object({ page: z.literal("parts") }),
+    /** The CAD pane: one design in SolidCraft's editor. */
+    z.object({ page: z.literal("design"), designId: z.string().min(1) }),
+  ]),
+);
 export type PaneView = z.infer<typeof PaneView>;
 
 export interface PaneLeaf {

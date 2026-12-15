@@ -1,9 +1,9 @@
-# How is the Today page made?
+# How is the day summary made?
 
 At the end of a day you want to know what happened: which projects you worked on, what the boxes did, what
-moved in Jira. The Today page ("Bugün") shows one day like that: a summary on top, and under it everything
-the summary was written from. The service side is `TodayManager` in `apps/service/src/today.ts`; the page is
-`apps/desktop/src/TodayPage.tsx`.
+moved in Jira. Home shows one day like that: a line from its summary, and folded under it ("Bugünün akışı") everything
+the summary was written from. The service side is `TodayManager` in `apps/service/src/today.ts`; Home shows it through
+`apps/desktop/src/DayFlow.tsx`.
 
 ## 1. Collecting a day
 
@@ -49,9 +49,9 @@ are kept per day in `day_summaries`; making one again replaces the day's.
 
 ## 3. When
 
-- **On demand:** "Prepare the summary" ("Özeti hazırla") on the page sends `today_make`.
+- **On demand:** "Prepare the summary" ("Özeti hazırla") in the fold sends `today_make`.
 - **Every day:** after the set time (18:00 unless you change it), today's summary is made once by itself.
-  `lastAuto` remembers the day, and the switch on the page turns this off.
+  `lastAuto` remembers the day, and the switch in the fold turns this off.
 - **In the morning report:** with "Put the previous day's summary in the morning report" on (off by
   default), `Reach` adds yesterday's summary to its morning report (`morningExtra`).
 

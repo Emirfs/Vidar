@@ -23,12 +23,11 @@ import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
 import { peek } from "./Peek.tsx";
 import { ChatPreview } from "./PreviewPane.tsx";
-import { ApprovalButtons } from "./RunsPage.tsx";
 import { useSideColumn } from "./SideColumn.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { failureReason } from "./threadNoise.ts";
 import { FolderChip } from "./UsageMeter.tsx";
-import { StatusMark, useAction, useNow, WorkingWave } from "./ui.tsx";
+import { ApprovalButtons, StatusMark, useAction, useNow, WorkingWave } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
 import { FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
 
@@ -1849,8 +1848,8 @@ export function RunView({
           {workspace ? t("This run is older than the 50 the service lists.") : t("Connecting…")}
         </p>
         {workspace && (
-          <button type="button" className="button button-secondary" onClick={() => go({ page: "runs" })}>
-            {t("Back to runs")}
+          <button type="button" className="button button-secondary" onClick={() => go({ page: "new" })}>
+            {t("New chat")}
           </button>
         )}
       </div>

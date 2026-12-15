@@ -25,9 +25,16 @@ import { issueApprovals } from "./jiraBoard.ts";
 import { MarkdownText } from "./markdown.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
 import { useNav } from "./nav.tsx";
-import { ApprovalButtons } from "./RunsPage.tsx";
 import { useStore } from "./store.tsx";
-import { ENGINE_LABEL, folderLabel, STATUS_LABEL, TASK_STATUS_LABEL, timeAgo, useAction } from "./ui.tsx";
+import {
+  ApprovalButtons,
+  ENGINE_LABEL,
+  folderLabel,
+  STATUS_LABEL,
+  TASK_STATUS_LABEL,
+  timeAgo,
+  useAction,
+} from "./ui.tsx";
 
 /** The column each Jira status category puts a card in. */
 const JIRA_COLUMN = { new: "todo", indeterminate: "in_progress", done: "done" } as const satisfies Record<

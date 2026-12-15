@@ -8,9 +8,8 @@ import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "r
 import type { CallClient, CallSnapshot } from "./call.ts";
 import { msg, t } from "./i18n.tsx";
 import { PhoneIcon } from "./icons.tsx";
-import { ApprovalButtons } from "./RunsPage.tsx";
 import { useStore } from "./store.tsx";
-import { useAction } from "./ui.tsx";
+import { ApprovalButtons, useAction } from "./ui.tsx";
 
 function statusText(snapshot: CallSnapshot): string {
   if (snapshot.state === "ended") return t("Call ended");

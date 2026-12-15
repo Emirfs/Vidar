@@ -9,7 +9,7 @@ import type {
 } from "@vidar/protocol";
 import { useCallback, useEffect, useId, useState } from "react";
 import { locale, msg, t } from "./i18n.tsx";
-import type { Ack, Request } from "./store.tsx";
+import { type Ack, type Request, useStore } from "./store.tsx";
 
 export const ENGINE_LABEL: Record<EngineId, string> = {
   vidar: "Vidar",
@@ -301,6 +301,46 @@ export function useAction<Args extends unknown[]>(
     [run, onOk],
   );
   return { busy, error, trigger, clear: () => setError(undefined) };
+}
+
+/**
+ * Allow / Deny for one pending approval, answered in place; `answer` builds the run's or chat's request.
+ * `labels` names the two buttons after what they do (Send / Deny for a Jira comment draft).
+ */
+export function ApprovalButtons({
+  answer,
+  labels,
+}: {
+  answer: (allow: boolean) => Request;
+  labels?: { allow: string; deny: string };
+}) {
+  const { request } = useStore();
+  const send = useAction((allow: boolean) => request(answer(allow)));
+  return (
+    <div className="approval-actions">
+      <button
+        type="button"
+        className="button button-primary button-small"
+        disabled={send.busy}
+        onClick={() => send.trigger(true)}
+      >
+        {labels?.allow ?? t("Allow")}
+      </button>
+      <button
+        type="button"
+        className="button button-secondary button-small"
+        disabled={send.busy}
+        onClick={() => send.trigger(false)}
+      >
+        {labels?.deny ?? t("Deny")}
+      </button>
+      {send.error && (
+        <span className="inline-error" role="alert">
+          {send.error}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** Re-renders every `ms` so durations computed from timestamps stay current without asking the service. */

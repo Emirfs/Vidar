@@ -56,7 +56,7 @@ test("closing a pane gives its space to the sibling; closing the last pane close
   expect(firstTab(layout).focus).toBe(tab.focus);
   expect(firstTab(layout).zoomed).toBeUndefined();
 
-  const second = newTab({ page: "runs" });
+  const second = newTab({ page: "devices" });
   layout = closePane(addTab(layout, second, tab.id), tab.id, tab.focus);
   expect(layout.tabs.map((t) => t.id)).toEqual([second.id]);
 
@@ -97,7 +97,7 @@ test("a dragged pane lands beside a target's edge or swaps in its centre", () =>
   // The centre swaps them: B | A.
   const swapped = movePane(layout, tab.id, b, a, "center");
   expect(leaves(firstTab(swapped).root).map((leaf) => leaf.id)).toEqual([b, a]);
-  expect(leaves(firstTab(swapped).root).map((leaf) => leaf.view.page)).toEqual(["board", "new"]);
+  expect(leaves(firstTab(swapped).root).map((leaf) => leaf.view.page)).toEqual(["board", "home"]);
 
   // On itself nothing changes.
   expect(movePane(layout, tab.id, b, b, "left")).toBe(layout);
@@ -155,7 +155,7 @@ test("close other tabs keeps the pinned tabs and the tabs other windows show", (
 });
 
 test("a tab dropped on a pane moves in beside it with its panes, and the tab goes away", () => {
-  const into = newTab({ page: "runs" });
+  const into = newTab({ page: "devices" });
   let from = newTab({ page: "board" });
   const split = splitPane({ tabs: [from] }, from.id, from.focus, "column", { page: "notebook" });
   from = firstTab(split.layout);
@@ -166,12 +166,56 @@ test("a tab dropped on a pane moves in beside it with its panes, and the tab goe
   expect(ids(merged)).toEqual([into.id]);
   const root = firstTab(merged).root;
   expect(root.kind === "split" && root.dir).toBe("row");
-  expect(leaves(root).map((leaf) => leaf.view.page)).toEqual(["board", "notebook", "runs"]);
+  expect(leaves(root).map((leaf) => leaf.view.page)).toEqual(["board", "notebook", "devices"]);
   expect(firstTab(merged).focus).toBe(from.focus);
   expect(Layout.safeParse(merged).success).toBe(true);
 
   // The middle counts as the right edge; a tab dropped on itself changes nothing.
   const centre = firstTab(mergeTab(layout, from.id, into.id, target, "center")).root;
-  expect(leaves(centre).map((leaf) => leaf.view.page)).toEqual(["runs", "board", "notebook"]);
+  expect(leaves(centre).map((leaf) => leaf.view.page)).toEqual(["devices", "board", "notebook"]);
   expect(mergeTab(layout, into.id, into.id, target, "left")).toBe(layout);
+});
+
+test("a stored layout naming a page the simple shell removed opens Home there and keeps the rest", () => {
+  const stored = {
+    tabs: [
+      {
+        id: "t1",
+        focus: "p2",
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.5,
+          a: { kind: "pane", id: "p1", view: { page: "today", day: "2026-12-01" } },
+          b: {
+            kind: "split",
+            dir: "column",
+            ratio: 0.5,
+            a: { kind: "pane", id: "p2", view: { page: "operations", reportId: "r1" } },
+            b: { kind: "pane", id: "p3", view: { page: "chat", chatId: "c1" } },
+          },
+        },
+      },
+      { id: "t2", focus: "p4", root: { kind: "pane", id: "p4", view: { page: "inbox" } } },
+      { id: "t3", focus: "p5", root: { kind: "pane", id: "p5", view: { page: "runs" } } },
+      { id: "t4", focus: "p6", root: { kind: "pane", id: "p6", view: { page: "overview" } } },
+    ],
+  };
+  const parsed = Layout.safeParse(stored);
+  expect(parsed.success).toBe(true);
+  const layout = parsed.data as Layout;
+  expect(layout.tabs.flatMap((tab) => leaves(tab.root).map((leaf) => [leaf.id, leaf.view]))).toEqual([
+    ["p1", { page: "home" }],
+    ["p2", { page: "home" }],
+    ["p3", { page: "chat", chatId: "c1" }],
+    ["p4", { page: "home" }],
+    ["p5", { page: "home" }],
+    ["p6", { page: "home" }],
+  ]);
+  // A page kind nobody ever had is still refused, so a broken layout does not load as Home.
+  expect(
+    Layout.safeParse({
+      tabs: [{ id: "t", focus: "p", root: { kind: "pane", id: "p", view: { page: "nope" } } }],
+    }).success,
+  ).toBe(false);
 });

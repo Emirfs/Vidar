@@ -18,11 +18,10 @@ export interface Place {
  * the others as tabs above it (`PlaceTabs`), so related views do not each need a sidebar item of their own.
  */
 export const PLACE_FAMILIES: readonly (readonly PaneView["page"][])[] = [
-  ["inbox", "board", "jira"],
-  ["devices", "bots", "agents"],
+  ["jira", "board"],
+  ["devices", "bots", "agents", "talk"],
   ["memory", "notebook", "artifacts"],
   ["designs", "parts"],
-  ["operations", "field"],
 ];
 
 /** The family a page belongs to, if any. */
@@ -30,9 +29,9 @@ export const familyOf = (page: PaneView["page"]): readonly PaneView["page"][] | 
   PLACE_FAMILIES.find((family) => family.includes(page));
 
 export const PLACES: Partial<Record<PaneView["page"], Place>> = {
-  inbox: {
-    label: msg("Inbox"),
-    hint: msg("What waits for you: results, approvals, questions"),
+  home: {
+    label: msg("Home"),
+    hint: msg("What waits for you, your day and your team"),
   },
   board: {
     label: msg("Board"),
@@ -73,32 +72,17 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
     label: msg("Boxes"),
     hint: msg("ESP boards: status and controls"),
   },
-  operations: {
-    label: msg("Field overview"),
-    hint: msg("The field at a glance, and reports"),
-  },
   field: {
-    label: msg("Field records"),
+    label: msg("Field"),
     hint: msg("Incidents, sites and maintenance"),
-  },
-  today: {
-    label: msg("Today"),
-    hint: msg("What happened today, and its summary"),
-  },
-  overview: {
-    label: msg("Overview"),
-    hint: msg("Today at a glance"),
-  },
-  runs: {
-    label: msg("Runs"),
   },
   accounts: {
     label: msg("Accounts"),
     hint: msg("Model accounts and logins"),
   },
   spend: {
-    label: msg("Spend"),
-    hint: msg("What agents cost"),
+    label: msg("Usage"),
+    hint: msg("What agents cost, and how much of each plan is left"),
   },
   schedules: {
     label: msg("Schedules"),

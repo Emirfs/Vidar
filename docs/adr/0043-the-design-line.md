@@ -53,7 +53,8 @@ devices and Git. This ADR records what was agreed. `docs/design-line.md` holds t
 ### 4. Layout: never more than two columns of content
 
 - **Sidebar:** conversations grouped by their folder, the places above them, compact 30 px rows. Amended on
-  2026-12-15: the places sit in groups with headings (see the amendment at the end).
+  2026-12-15: the places sit in groups with headings (see the amendment at the end); replaced by ADR 0045:
+  no groups and no More menu, Home first.
 - **Tab shelf:** the window's tabs on one shelf at the top; the selected tab joins the page below it. The
   status sits at the right of the shelf in one pill.
 - **Side column:** one tabbed column at the right of a conversation. The **Flow** tab (the plan and the
@@ -169,7 +170,7 @@ Brought over from a plainer trial (Zuro) after the owner compared the two:
   §5. Everything else, a box's notes and journal, ids, file names, paths, keys, versions, costs and numbers
   in columns included, is Geist; where digits must line up they use `font-variant-numeric: tabular-nums`
   (`.num`). A bare `<code>` reads in Geist; a `<pre>` keeps the code face.
-- **Sidebar (§4).** Under New chat the places sit in groups with small headings: **Boxes** (All boxes and
+- **Sidebar (§4).** (Replaced by ADR 0045.) Under New chat the places sit in groups with small headings: **Boxes** (All boxes and
   each ESP box by name), **Work** (Today, Agent conversations, Jira, Field, GitHub, always listed for the
   owner with their badges), then **More**, one item whose menu holds every other place (Inbox, whose unread
   count shows on More, Board, Overview, Runs, Memory, Notebook, Artifacts, Designs, Bots, Agent map, Mail
