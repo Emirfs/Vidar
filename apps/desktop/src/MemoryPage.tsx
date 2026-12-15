@@ -3,7 +3,13 @@
  * or every card at once as a graph, with the recent changes and their Undo under the list, and the team
  * pool below. The page opens on the list, or on the view this browser last chose (`memoryNav.ts`).
  */
-import type { MemoryDraft, MemoryEntry, MemoryRoute } from "@vidar/protocol";
+import {
+  type MemoryDraft,
+  type MemoryEntry,
+  type MemoryOrigin,
+  type MemoryRoute,
+  memoryOrigin,
+} from "@vidar/protocol";
 import { useEffect, useState } from "react";
 import { msg, t } from "./i18n.tsx";
 import { MemoryChanges } from "./MemoryChanges.tsx";
@@ -28,6 +34,17 @@ const VIEWS: readonly (readonly [MemoryViewMode, string])[] = [
 
 /** The most cards one `memory_list` answers with (`Memories.search` in the service). */
 const LIST_LIMIT = 30;
+
+/** Where a card came from (ADR 0047), as the filter and each card name it. Product names stay as they are. */
+const ORIGINS: readonly (readonly [MemoryOrigin, string])[] = [
+  ["claude-code", "Claude Code"],
+  ["vidar", "Vidar"],
+  ["manual", msg("By hand")],
+];
+const originLabel = (origin: MemoryOrigin) => {
+  const label = ORIGINS.find(([value]) => value === origin)?.[1] ?? "";
+  return origin === "manual" ? t(label) : label;
+};
 
 export function MemoryPage() {
   const { workspace } = useStore();
@@ -78,6 +95,7 @@ function Memory({ writable }: { writable: boolean }) {
   // Read the list again whenever a card changes anywhere: the agent, the distillation, an undo, a clear.
   const stamp = `${cards.length}:${cards[0]?.updatedAt ?? ""}`;
   const [project, setProject] = useState(""),
+    [origin, setOrigin] = useState<MemoryOrigin | "">(""),
     [input, setInput] = useState(""),
     [query, setQuery] = useState("");
   const [entries, setEntries] = useState<MemoryEntry[]>([]),
@@ -109,7 +127,12 @@ function Memory({ writable }: { writable: boolean }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` and `stamp` are refresh triggers; a change means read again.
   useEffect(() => {
     let active = true;
-    void request({ type: "memory_list", query, ...(project ? { projectId: project } : {}) }).then((a) => {
+    void request({
+      type: "memory_list",
+      query,
+      ...(project ? { projectId: project } : {}),
+      ...(origin ? { origin } : {}),
+    }).then((a) => {
       if (active) {
         setEntries(a.memories ?? []);
         setRoute(a.ok ? (a.memoryRoute ?? null) : undefined);
@@ -119,7 +142,7 @@ function Memory({ writable }: { writable: boolean }) {
     return () => {
       active = false;
     };
-  }, [project, query, request, version, stamp]);
+  }, [project, origin, query, request, version, stamp]);
   async function change(action: "save" | "forget", entry: MemoryDraft) {
     setBusy(true);
     const ack = await request(
@@ -163,6 +186,24 @@ function Memory({ writable }: { writable: boolean }) {
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {t("{name} + personal", { name: p.name })}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t("Where from")}{" "}
+          <select
+            disabled={!!draft}
+            value={origin}
+            onChange={(e) => {
+              setOrigin(e.target.value as MemoryOrigin | "");
+              setRemove(undefined);
+            }}
+          >
+            <option value="">{t("Everywhere")}</option>
+            {ORIGINS.map(([value]) => (
+              <option key={value} value={value}>
+                {originLabel(value)}
               </option>
             ))}
           </select>
@@ -291,6 +332,7 @@ function Memory({ writable }: { writable: boolean }) {
                 <p>{e.text}</p>
                 <span className="muted memory-meta">
                   <span className="pill memory-tag">{kindLabel(e.kind)}</span>
+                  <span className="pill memory-tag">{originLabel(memoryOrigin(e.source))}</span>
                   {e.pinned && <span className="pill memory-tag">{t("pinned")}</span>}
                   {e.distilled && <span className="pill memory-tag">{t("distilled")}</span>}
                   {e.tags?.map((tag) => (

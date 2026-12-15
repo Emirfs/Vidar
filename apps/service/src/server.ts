@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Engine, RunStart } from "@vidar/engines";
@@ -67,6 +67,7 @@ import { CallManager } from "./calls.ts";
 import { CameraFeeds } from "./camera-feeds.ts";
 import { ChatImports } from "./chat-imports.ts";
 import { ChatManager } from "./chats.ts";
+import { ClaudeCodeMemory } from "./claude-code-memory.ts";
 import { ClaudeCodeSync } from "./claude-code-sync.ts";
 import { Consultations } from "./consultations.ts";
 import type { ServiceDatabase } from "./db.ts";
@@ -75,7 +76,7 @@ import { DevServers, devScripts } from "./dev-servers.ts";
 import { DeviceAgents } from "./device-agents.ts";
 import { DeviceHomes, openFolder } from "./device-homes.ts";
 import { Devices } from "./devices.ts";
-import { Distiller } from "./distill.ts";
+import { chatTranscript, Distiller } from "./distill.ts";
 import { readDoc, readDocAsset } from "./docs.ts";
 import { EngineeringManager } from "./engineering.ts";
 import { DeviceManager, type DeviceManagerOptions, deviceEventText } from "./esp-devices.ts";
@@ -296,6 +297,9 @@ export function startService({
     for (const user of new Set(users)) roomRevisions.set(user, (roomRevisions.get(user) ?? 0) + 1);
     publishState();
   };
+  /** The registered project a conversation's folder is in: its preferences and distilled cards are that project's (ADR 0047). */
+  const projectOfFolder = (cwd: string | undefined) =>
+    cwd === undefined ? undefined : projectFor(cwd, db.listProjects())?.id;
   let poolRevision = 0;
   const poolChanged = () => {
     poolRevision++;
@@ -632,7 +636,16 @@ export function startService({
   /** The parts library boards use (phase 5): photos and models under `<data>/pcb/parts`. */
   const parts = new Parts({ store: db.parts, dir: join(dataDir, "pcb", "parts"), secrets });
   const boards = new Boards(designs, new WorkerCompiler(), (source) => parts.expand(source));
-  const chatImports = new ChatImports(db, db.imports, publishState);
+  // Claude Code sessions in the temp folder are throwaway work (ADR 0047), unless home itself is in there.
+  const tempDir = realpathSync.native(tmpdir());
+  const homeInTemp = pathKey(realpathSync.native(homeDir)).startsWith(pathKey(tempDir));
+  const chatImports = new ChatImports(
+    db,
+    db.imports,
+    publishState,
+    undefined,
+    homeInTemp ? undefined : tempDir,
+  );
   // Claude Code's folder (ADR 0029); Claude Code honours CLAUDE_CONFIG_DIR in place of ~/.claude.
   const claudeCodeDir = process.env.CLAUDE_CONFIG_DIR || join(homeDir, ".claude");
   const claudeCodeSync = new ClaudeCodeSync(db, chatImports, memories, claudeCodeDir, publishState);
@@ -1324,7 +1337,11 @@ export function startService({
     // Devices, other computers and Jira are the owner's: only the owner's chats get their tools, once set up.
     (row) => {
       const memory = withDesigns(
-        memories.accessFor(() => chats.ownerOf(row.id), `chat:${row.id}`),
+        memories.accessFor(
+          () => chats.ownerOf(row.id),
+          `chat:${row.id}`,
+          () => projectOfFolder(db.getChat(row.id)?.cwd),
+        ),
         () => chats.ownerOf(row.id),
       );
       const cad = cadAccessFor(() => chats.ownerOf(row.id), { kind: "chat", id: row.id });
@@ -1720,16 +1737,14 @@ export function startService({
       // A bot's or a device's chat keeps its own notebook and lessons; it does not fill the user's memory.
       if (!row || bots.botOfChat(id) || (espDevices.count > 0 && espDevices.deviceOfChat(id)))
         return undefined;
+      const projectId = projectOfFolder(row.cwd);
       return {
         ref,
         ownerUserId: row.ownerUserId,
         model: row.model,
         ...(row.accountId ? { accountId: row.accountId } : {}),
-        read: (afterSeq) =>
-          db
-            .listChatMessages(id)
-            .filter((m) => m.seq > afterSeq && (m.role === "user" || m.role === "assistant"))
-            .map((m) => ({ seq: m.seq, text: `### ${m.role === "user" ? "User" : "Assistant"}\n${m.text}` })),
+        ...(projectId === undefined ? {} : { projectId }),
+        read: (afterSeq) => chatTranscript(db, id, afterSeq),
       };
     }
     if (kind === "run") {
@@ -1737,11 +1752,13 @@ export function startService({
       const owner = runs.ownerOf(id);
       if (!row || owner === undefined || row.engine !== "vidar" || row.machineId !== undefined)
         return undefined;
+      const projectId = projectOfFolder(row.cwd);
       return {
         ref,
         ownerUserId: owner,
         model: row.requestedModel ?? row.model ?? "",
         ...(row.accountId ? { accountId: row.accountId } : {}),
+        ...(projectId === undefined ? {} : { projectId }),
         read: (afterSeq) =>
           db.listEvents(id).flatMap((stored) => {
             const text = stored.seq > afterSeq ? runText(stored.event) : undefined;
@@ -1749,8 +1766,14 @@ export function startService({
           }),
       };
     }
+    if (kind === "claude-code") return claudeCodeMemory.source(id);
     return undefined;
   });
+  /** Claude Code's sessions distilled into cards once quiet, and the last 30 days once (ADR 0047). */
+  const claudeCodeMemory = new ClaudeCodeMemory(db, chatImports, distiller);
+  claudeCodeSync.onSession = (sessionId) => claudeCodeMemory.touched(sessionId);
+  claudeCodeSync.onScanned = () =>
+    void claudeCodeMemory.catchUp().catch((error: unknown) => console.warn("Claude Code memory:", error));
 
   /** The field (ADR 0022, phase 2): box history, sites, identity cards, maintenance and incidents. */
   const field: FieldManager = new FieldManager({
@@ -2064,18 +2087,18 @@ export function startService({
    */
   const soulSources = (userId: string): SoulSources => {
     const botChats = new Set(db.listBots().flatMap((row) => (row.chatId ? [row.chatId] : [])));
-    const claudeCode: string[] = [];
-    const own: string[] = [];
-    for (const chat of db.listChats(500, userId)) {
-      if (botChats.has(chat.id)) continue;
-      const imported = chatImports.imported(chat.id)?.source;
-      if (imported !== undefined && imported !== "claude-code") continue;
-      const said = db
-        .listChatMessages(chat.id)
+    const prompts = (chatId: string) =>
+      db
+        .listChatMessages(chatId)
         .filter((message) => message.role === "user" && message.text.trim() !== "")
         .map((message) => message.text)
         .reverse();
-      (imported === "claude-code" ? claudeCode : own).push(...said);
+    // Claude Code's sessions are kept out of the chat list (ADR 0047), so they are read on their own.
+    const claudeCode = chatImports.sessions(userId).flatMap((session) => prompts(session.chatId));
+    const own: string[] = [];
+    for (const chat of db.listChats(500, userId)) {
+      if (botChats.has(chat.id) || chatImports.imported(chat.id) !== undefined) continue;
+      own.push(...prompts(chat.id));
     }
     const memoriesOf = (kind: "preference" | "lesson") =>
       memories.recall(userId, "", 200, { kind }).map((item) => `${item.title ?? ""}: ${item.text}`);
@@ -2195,7 +2218,13 @@ export function startService({
         return undefined;
       case "memory_list":
         return {
-          memories: memories.search(actor.userId, request.query, request.projectId),
+          memories: memories.search(
+            actor.userId,
+            request.query,
+            request.projectId,
+            undefined,
+            request.origin,
+          ),
           memoryRoute: db.memoryRoute(actor.userId),
         };
       case "memory_route_set":
@@ -3751,7 +3780,11 @@ export function startService({
           ? {}
           : {
               memory: withDesigns(
-                memories.accessFor(() => runs.ownerOf(run.runId), `run:${run.runId}`),
+                memories.accessFor(
+                  () => runs.ownerOf(run.runId),
+                  `run:${run.runId}`,
+                  () => projectOfFolder(db.getRun(run.runId)?.cwd),
+                ),
                 () => runs.ownerOf(run.runId),
               ),
               cad: cadAccessFor(() => runs.ownerOf(run.runId), { kind: "run", id: run.runId }),

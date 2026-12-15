@@ -1460,7 +1460,7 @@ test("a Claude export becomes the caller's chats: marked, searchable, recalled a
   client.close();
 });
 
-test("Claude Code's sessions and memory files on this computer become the owner's chats and cards", async () => {
+test("Claude Code's memory files on this computer become the owner's cards; its sessions are found, not listed", async () => {
   const folder = join(dir, ".claude", "projects", "project");
   mkdirSync(join(folder, "memory"), { recursive: true });
   const entry = (uuid: string, parentUuid: string | null, role: "user" | "assistant", text: string) =>
@@ -1497,16 +1497,19 @@ test("Claude Code's sessions and memory files on this computer become the owner'
       memories: true,
     });
     expect(done.claudeCodeImport?.added).toBe(1);
-    const state = await client.next(
-      "state",
-      (m) => m.state.chats.length === 1 && m.state.memories.length === 1,
-    );
-    expect(state.state.chats[0]).toMatchObject({
+    const state = await client.next("state", (m) => m.state.memories.length === 1);
+    expect(state.state.chats).toEqual([]);
+    expect(state.state.memories[0]).toMatchObject({ text: "The relay is on GPIO4.", source: "claude-code" });
+    // The session's text stays searchable, and its chat opens from a hit.
+    const search = await client.request({ type: "chat_search", query: "relay click" });
+    const chatId = search.chatHits?.[0]?.chatId ?? "";
+    client.send({ type: "chat_open", id: "o1", chatId });
+    const history = await client.next("chat_history");
+    expect(history.chat).toMatchObject({
       title: "Why does the relay click?",
       imported: { source: "claude-code" },
       forward: false,
     });
-    expect(state.state.memories[0]).toMatchObject({ text: "The relay is on GPIO4.", source: "claude-code" });
     client.close();
   } finally {
     if (before !== undefined) process.env.CLAUDE_CONFIG_DIR = before;

@@ -12,10 +12,12 @@ Three writers, one store (`Memories`, `apps/service/src/memory.ts`):
 - **The agent**, with its `memory` tool's `retain` (`packages/harness/src/memory.ts`). A card has a title,
   one or two sentences, a kind (fact, decision, preference, lesson, project, task, log), tags, and may be
   `pinned` or `replaces` an older card.
-- **Distillation** (`apps/service/src/distill.ts`). Ten minutes after a chat or a Vidar run goes quiet, one
-  model call reads what was said since the last distillation (user and assistant text, in parts of
-  40 000 characters, oldest first) and the 60 newest cards, and writes at most eight cards, one of them a
-  short log of the session. A mark remembers where it stopped, so nothing is read twice.
+- **Distillation** (`apps/service/src/distill.ts`). Ten minutes after a chat, a Vidar run or a Claude Code
+  session goes quiet, one model call reads what was said since the last distillation (user and assistant
+  text, in parts of 40 000 characters, oldest first), every card of the project it worked in and the 60
+  newest other cards, and writes at most eight cards, one of them a short log of the session. A card belongs
+  to that project unless the model marks it general (ADR 0047). A mark remembers where it stopped, so nothing
+  is read twice.
 - **You**, on the memory page, or by importing Claude Code's memory files.
 
 Every writer goes through the same rules: a card nearly the same as one already kept (90 % of its words)
@@ -39,8 +41,9 @@ The memory page and `/recall` search the same way (`Memories.search`).
 ## 3. What every new conversation knows at once
 
 The **fixed block**: pinned cards first, then preferences, within 2 000 characters (cards past that are
-named by title). It goes into the first message of a new conversation, again after **Clear context**, and
-again inside a compaction's summary message, so it is never summarised away.
+named by title). Only general cards and those of the conversation's own project count, so one repository's
+rules stay out of another's chats. It goes into the first message of a new conversation, again after
+**Clear context**, and again inside a compaction's summary message, so it is never summarised away.
 
 ## 4. Who gets which memory
 
@@ -51,7 +54,8 @@ owner when its member leaves writes into the owner's memory.
 
 ## 5. Your side: the Memory page
 
-Every card in use with its kind, pinned and distilled marks (the **List**; the **Graph** shows the replaced
+Every card in use with its kind, where it came from (Claude Code, Vidar or by hand, also a filter), pinned
+and distilled marks (the **List**; the **Graph** shows the replaced
 ones too), and under the list a timeline of recent changes with **Undo** (`MemoryChanges.tsx`). Settings ›
 Agent › Behaviour › Agent memory only counts the cards and links to both. Deleting or undoing a card that had replaced another brings the older one back. Clearing deletes
 every card, the memory page's ones too, since it is one store.

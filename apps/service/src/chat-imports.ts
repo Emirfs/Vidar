@@ -2,9 +2,10 @@
  * Conversations brought in from Claude (ADR 0025). An export arrives in chunks (`import_upload`), is read by
  * `readClaudeExport` and becomes chats of the importing user: their messages at Claude's times, artifacts as
  * `artifact` events, never forwarded to the gateways. Claude Code's sessions and memory files are read from
- * this computer's `~/.claude` instead (ADR 0029, `readClaudeCode`) and become chats and memory cards the same
- * way. `imports` remembers what came from where, so a newer read only brings what changed; `chat_search`
- * indexes the imported text for search and recall.
+ * this computer's `~/.claude` instead (ADR 0029, `readClaudeCode`): their memory files become memory cards,
+ * and each session is kept as a chat the conversation list leaves out (ADR 0047), for search, recall and the
+ * distillation that turns it into cards. `imports` remembers what came from where, so a newer read only
+ * brings what changed; `chat_search` indexes the imported text for search and recall.
  */
 import type { Database } from "bun:sqlite";
 import {
@@ -18,12 +19,17 @@ import {
   NOTE_TEXT_CHARS,
   NOTE_TITLE_CHARS,
 } from "@vidar/protocol";
-import { type ImportedMemory, type ImportedSession, readClaudeCode } from "./claude-code-import.ts";
+import {
+  type ImportedMemory,
+  type ImportedSession,
+  isScratch,
+  readClaudeCode,
+} from "./claude-code-import.ts";
 import { type ImportedConversation, type ImportedProject, readClaudeExport } from "./claude-export.ts";
 import type { ChatMessageRow, ServiceDatabase } from "./db.ts";
 import { searchQuery } from "./designs.ts";
 import { MEMORY_TEXT_CHARS, type Memories } from "./memory.ts";
-import { resolveFolder } from "./projects.ts";
+import { projectFor, resolveFolder } from "./projects.ts";
 import { RequestError } from "./runs.ts";
 
 /** Schema v36: where imported things came from, and the imported text search reads. */
@@ -59,12 +65,18 @@ export const CLAUDE_CODE_IMPORTS_MIGRATION = `DROP TRIGGER chat_search_gone;
  * (target: a note) and a Claude Code memory file (target: a memory card).
  */
 const CONVERSATION = "claude";
-const SESSION = "claude-code";
+/** Chats of this source are Claude Code sessions, left out of the conversation list (`listChats`). */
+export const SESSION = "claude-code";
 const PROJECT = "claude-project";
 const MEMORY_FILE = "claude-code-memory";
 /** An upload nobody added to for this long is dropped. */
 const UPLOAD_IDLE_MS = 10 * 60_000;
 const MODEL_REF = /^[^/\s]+\/\S+$/;
+/** Set once the Claude Code preference cards imported before ADR 0047 were moved into their projects. */
+const SCOPED_KEY = "claude-code-memories-scoped";
+
+/** The memory store as Claude Code's import uses it. */
+type ImportMemories = Pick<Memories, "retain" | "search" | "save">;
 
 interface ImportRow {
   target_id: string;
@@ -75,6 +87,8 @@ interface ImportRow {
 
 export interface ImportStore {
   find(owner: string, source: string, externalId: string): ImportRow | undefined;
+  /** Every row of one source, newest source change first. */
+  list(owner: string, source: string): (ImportRow & { external_id: string })[];
   put(row: {
     owner: string;
     source: string;
@@ -105,6 +119,9 @@ export function importStore(db: Database): ImportStore {
   const find = db.query<ImportRow, [string, string, string]>(
     "SELECT target_id, source_updated_at, imported_at, imported_seq FROM imports WHERE owner_user_id = ? AND source = ? AND external_id = ?",
   );
+  const list = db.query<ImportRow & { external_id: string }, [string, string]>(
+    "SELECT external_id, target_id, source_updated_at, imported_at, imported_seq FROM imports WHERE owner_user_id = ? AND source = ? ORDER BY source_updated_at DESC",
+  );
   const put = db.query(
     `INSERT INTO imports (owner_user_id, source, external_id, target_id, source_updated_at, imported_at, imported_seq)
      VALUES ($owner, $source, $external, $target, $updated, $imported, $seq)
@@ -129,6 +146,7 @@ export function importStore(db: Database): ImportStore {
   );
   return {
     find: (owner, source, externalId) => find.get(owner, source, externalId) ?? undefined,
+    list: (owner, source) => list.all(owner, source),
     put: (row) =>
       put.run({
         $owner: row.owner,
@@ -171,11 +189,11 @@ export function excerpt(text: string, query: string): string {
   return `${start > 0 ? "…" : ""}${cut}${start + CHAT_HIT_CHARS < flat.length ? "…" : ""}`;
 }
 
-/** The session's folder as a chat keeps it, when it still exists here; else the chat works at home. */
-function folderOf(session: ImportedSession): string | undefined {
-  if (!session.cwd) return undefined;
+/** A folder Claude Code worked in as this computer spells it, when it still exists here. */
+function folderOf(cwd: string | undefined): string | undefined {
+  if (!cwd) return undefined;
   try {
-    return resolveFolder(session.cwd);
+    return resolveFolder(cwd);
   } catch {
     return undefined;
   }
@@ -208,6 +226,8 @@ export class ChatImports {
     /** The chat list changed. */
     private readonly changed: () => void,
     private readonly now: () => Date = () => new Date(),
+    /** Claude Code sessions in here are throwaway work (`isScratch`); none are when it is not given. */
+    private readonly tempDir?: string,
   ) {}
 
   /** Adds one chunk of an export; chunks come in order from offset 0. */
@@ -298,15 +318,16 @@ export class ChatImports {
 
   /**
    * Reads Claude Code's folder `root` on this computer (ADR 0029). A dry run only counts; otherwise each
-   * session becomes (or updates) a chat in the folder it worked in, as `claude` does for an export, and with
-   * `memories` each memory file new or changed since the last read becomes a card; a changed file's card
-   * replaces the one it made before.
+   * session becomes (or updates) a chat in the folder it worked in, as `claude` does for an export, kept out
+   * of the conversation list (ADR 0047), and with `memories` each memory file new or changed since the last
+   * read becomes a card; a changed file's card replaces the one it made before. Throwaway sessions and
+   * folders (`isScratch`) and the sessions of Vidar's own Claude Code runs are left out.
    */
   claudeCode(
     userId: string,
     params: { dryRun: boolean; model: string; memories?: boolean },
     root: string,
-    memories: Pick<Memories, "retain">,
+    memories: ImportMemories,
   ): ClaudeCodeImportReport {
     if (!MODEL_REF.test(params.model.trim()))
       throw new RequestError("Pick a model to go on with the imported chats (provider/model).");
@@ -318,6 +339,9 @@ export class ChatImports {
         `Claude Code's folder could not be read: ${error instanceof Error ? error.message : error}`,
       );
     }
+    const runSessions = this.db.runSessions();
+    data.sessions = data.sessions.filter((session) => !this.#skipped(session, runSessions));
+    data.memories = data.memories.filter((memory) => !isScratch(memory.folder, memory.cwd, this.tempDir));
     const report: ClaudeCodeImportReport = {
       conversations: data.sessions.length,
       added: 0,
@@ -351,20 +375,45 @@ export class ChatImports {
     const importedAt = this.now().toISOString();
     this.store.transaction(() => {
       for (const session of data.sessions)
-        this.#write(userId, SESSION, session, params.model.trim(), importedAt, folderOf(session));
+        this.#write(userId, SESSION, session, params.model.trim(), importedAt, folderOf(session.cwd));
     });
-    const wrote = report.added + report.updated > 0;
-    if (params.memories) this.#memories(userId, changedMemories, memories, importedAt);
-    if (wrote || (params.memories && changedMemories.length > 0)) this.changed();
+    if (params.memories) {
+      this.#memories(userId, changedMemories, memories, importedAt);
+      this.#scopeOld(userId, data.memories, memories);
+    }
     return report;
+  }
+
+  /** Whether a Claude Code session is left out: throwaway work, or a session a Vidar run already shows. */
+  #skipped(session: ImportedSession, runSessions: ReadonlySet<string>): boolean {
+    return runSessions.has(session.externalId) || isScratch(session.folder ?? "", session.cwd, this.tempDir);
+  }
+
+  /** The chat that keeps a Claude Code session, while it exists. */
+  sessionChat(userId: string, sessionId: string): string | undefined {
+    return this.#existing(userId, SESSION, sessionId)?.target_id;
+  }
+
+  /** `userId`'s Claude Code sessions kept as chats, the one Claude Code wrote to last first. */
+  sessions(userId: string): { sessionId: string; chatId: string; updatedAt: string }[] {
+    return this.store
+      .list(userId, SESSION)
+      .filter((row) => this.db.getChat(row.target_id) !== undefined)
+      .map((row) => ({
+        sessionId: row.external_id,
+        chatId: row.target_id,
+        updatedAt: row.source_updated_at,
+      }));
   }
 
   /**
    * One Claude Code session read again while it goes on (ADR 0029). When its chat still holds exactly what
-   * was imported and the session only gained messages at its end, those are appended and shown in open
-   * threads at once; otherwise it is written as an import would. Answers whether anything changed.
+   * was imported and the session only gained messages at its end, those are appended and shown in threads
+   * opened from a search at once; otherwise it is written as an import would. A session `claudeCode` leaves
+   * out stays out. Answers whether anything changed.
    */
   followSession(userId: string, session: ImportedSession, model: string): boolean {
+    if (this.#skipped(session, this.db.runSessions())) return false;
     const before = this.#existing(userId, SESSION, session.externalId);
     if (before && before.source_updated_at >= session.updatedAt) return false;
     const importedAt = this.now().toISOString();
@@ -379,9 +428,8 @@ export class ChatImports {
       });
     if (!before || !extends_) {
       this.store.transaction(() =>
-        this.#write(userId, SESSION, session, model, importedAt, folderOf(session)),
+        this.#write(userId, SESSION, session, model, importedAt, folderOf(session.cwd)),
       );
-      this.changed();
       return true;
     }
     const chatId = before.target_id;
@@ -409,15 +457,50 @@ export class ChatImports {
       });
     });
     for (const row of added) this.onMessage?.(chatId, row as ChatMessage);
-    this.changed();
     return true;
+  }
+
+  /**
+   * Where a Claude Code memory file belongs (ADR 0047): the registered project its folder works in. Claude
+   * Code keeps memory per project, so guidance on how to work (a `feedback` file, a preference) is that
+   * project's; without a registered project it is a lesson, found by recall, not read by every session.
+   */
+  #scope(memory: ImportedMemory): { projectId?: string; kind?: ImportedMemory["kind"] } {
+    const folder = folderOf(memory.cwd);
+    const projectId = folder === undefined ? undefined : projectFor(folder, this.db.listProjects())?.id;
+    if (projectId !== undefined) return { projectId, ...(memory.kind ? { kind: memory.kind } : {}) };
+    return memory.kind === "preference" ? { kind: "lesson" } : memory.kind ? { kind: memory.kind } : {};
+  }
+
+  /**
+   * Preference cards imported from memory files before ADR 0047 were read by every session: once, each one
+   * still as it was imported moves into its project (or becomes a lesson), as a new import would place it.
+   */
+  #scopeOld(userId: string, files: readonly ImportedMemory[], memories: ImportMemories): void {
+    if (this.db.getUiValue(SCOPED_KEY) === true) return;
+    const cards = new Map(
+      memories.search(userId, "", undefined, Number.MAX_SAFE_INTEGER).map((card) => [card.id, card]),
+    );
+    for (const file of files) {
+      const id = this.store.find(userId, MEMORY_FILE, file.externalId)?.target_id;
+      const card = id === undefined ? undefined : cards.get(id);
+      if (card?.source !== "claude-code" || card.kind !== "preference" || card.projectId !== undefined)
+        continue;
+      const { updatedAt: _updatedAt, ...draft } = card;
+      try {
+        memories.save(userId, { ...draft, ...this.#scope(file) });
+      } catch {
+        // Changed meanwhile: left as it is.
+      }
+    }
+    this.db.setUiValue(SCOPED_KEY, true);
   }
 
   /** Memory files new or changed since they were last read, as cards; a changed file's card replaces its old one. */
   #memories(
     userId: string,
     changed: readonly ImportedMemory[],
-    memories: Pick<Memories, "retain">,
+    memories: ImportMemories,
     importedAt: string,
   ): void {
     for (const memory of changed) {
@@ -430,7 +513,7 @@ export class ChatImports {
       try {
         card = memories.retain(userId, text, memory.tags, {
           title: memory.title,
-          ...(memory.kind ? { kind: memory.kind } : {}),
+          ...this.#scope(memory),
           ...(before ? { replaces: before.target_id } : {}),
           source: "claude-code",
         });

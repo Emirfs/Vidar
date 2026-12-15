@@ -7,7 +7,14 @@
  */
 import { randomUUID } from "node:crypto";
 import type { MemoryAccess, MemoryCard, MemoryFilter, MemoryItem } from "@vidar/harness";
-import { type MemoryChange, type MemoryDraft, MemoryEntry, MemoryView } from "@vidar/protocol";
+import {
+  type MemoryChange,
+  type MemoryDraft,
+  MemoryEntry,
+  type MemoryOrigin,
+  MemoryView,
+  memoryOrigin,
+} from "@vidar/protocol";
 import type { ServiceDatabase } from "./db.ts";
 import { RequestError } from "./runs.ts";
 
@@ -138,6 +145,10 @@ const parseEntry = (json: string | undefined): MemoryEntry | undefined => {
 /** Live cards: those no newer card replaced. */
 const live = (entry: MemoryEntry): boolean => entry.supersededBy === undefined;
 
+/** A card a conversation in `projectId` reads: the project's own and the general (unscoped) ones. */
+const inScope = (entry: MemoryEntry, projectId: string | undefined): boolean =>
+  entry.projectId === undefined || entry.projectId === projectId;
+
 export class Memories {
   readonly #db: ServiceDatabase;
   readonly #changed: (userId: string) => void;
@@ -157,9 +168,14 @@ export class Memories {
   /**
    * The memory of whoever owns a session now, looked up on every call: a session handed over to the owner
    * when its user leaves the team must not write the deleted list back. Once the session's chat or run is
-   * gone, every call fails and the model is told why. `source` names the session on the cards it writes.
+   * gone, every call fails and the model is told why. `source` names the session on the cards it writes;
+   * `projectOf` gives the registered project the session works in, whose preferences join the fixed block.
    */
-  accessFor(ownerOf: () => string | undefined, source = "agent"): MemoryAccess {
+  accessFor(
+    ownerOf: () => string | undefined,
+    source = "agent",
+    projectOf: () => string | undefined = () => undefined,
+  ): MemoryAccess {
     const owner = () => {
       const userId = ownerOf();
       if (userId === undefined) throw new Error("This conversation no longer exists.");
@@ -173,7 +189,7 @@ export class Memories {
       },
       all: async () => this.#of(owner()).filter(live).map(toItem),
       get: async (ids) => this.get(owner(), ids),
-      pinned: async () => this.pinned(owner()),
+      pinned: async () => this.pinned(owner(), projectOf()),
     };
   }
 
@@ -217,12 +233,13 @@ export class Memories {
   }
 
   /**
-   * The fixed block: pinned cards first, then preferences, newest first. Whole within `PINNED_CHARS`; the
-   * ones past it come as their title with a pointer to `get`, so none is left out without a word.
+   * The fixed block: pinned cards first, then preferences, newest first; another project's cards stay out
+   * (ADR 0047), so a session reads the general ones and those of `projectId`. Whole within `PINNED_CHARS`;
+   * the ones past it come as their title with a pointer to `get`, so none is left out without a word.
    */
-  pinned(userId: string): MemoryItem[] {
+  pinned(userId: string, projectId?: string): MemoryItem[] {
     const cards = this.#of(userId).filter(
-      (entry) => live(entry) && (entry.pinned || entry.kind === "preference"),
+      (entry) => live(entry) && inScope(entry, projectId) && (entry.pinned || entry.kind === "preference"),
     );
     cards.sort((a, b) => Number(b.pinned ?? false) - Number(a.pinned ?? false));
     const kept: MemoryItem[] = [];
@@ -237,12 +254,15 @@ export class Memories {
     return kept;
   }
 
-  /** Stores a card, or updates the nearly identical one already kept (its tags join the new ones). */
+  /**
+   * Stores a card, or updates the nearly identical one already kept (its tags join the new ones). A card
+   * with `projectId` belongs to that project; a nearly identical general card stays general.
+   */
   retain(
     userId: string,
     text: string,
     tags: readonly string[],
-    card: MemoryCard & { source?: string; distilled?: boolean; confidence?: number } = {},
+    card: MemoryCard & { source?: string; distilled?: boolean; confidence?: number; projectId?: string } = {},
   ): MemoryItem {
     const clean = text.trim().replace(/\s+/g, " ");
     if (clean === "") throw new RequestError("A memory needs some text.");
@@ -269,6 +289,7 @@ export class Memories {
       title: card.title?.trim().slice(0, 120) || titleOf(clean),
       text: clean,
       source: old?.source ?? card.source ?? "agent",
+      ...(old === undefined && card.projectId !== undefined ? { projectId: card.projectId } : {}),
       // The newest tags first; a card keeps at most MEMORY_TAGS.
       tags: cleanTags([...tags, ...(old?.tags ?? [])]).slice(0, MEMORY_TAGS),
       ...((card.kind ?? old?.kind) ? { kind: card.kind ?? old?.kind } : {}),
@@ -315,13 +336,21 @@ export class Memories {
 
   /**
    * The memory page's and `/recall`'s search: live cards (a project's own and the unscoped ones when a
-   * project is given), matched as `recall` matches them, newest first when the query is empty.
+   * project is given; only those from `origin` when one is given), matched as `recall` matches them, newest
+   * first when the query is empty.
    */
-  search(userId: string, query: string, projectId?: string, limit = 30): MemoryEntry[] {
+  search(
+    userId: string,
+    query: string,
+    projectId?: string,
+    limit = 30,
+    origin?: MemoryOrigin,
+  ): MemoryEntry[] {
     const scoped = this.#of(userId).filter(
       (entry) =>
         live(entry) &&
-        (projectId === undefined || entry.projectId === undefined || entry.projectId === projectId),
+        (projectId === undefined || inScope(entry, projectId)) &&
+        (origin === undefined || memoryOrigin(entry.source) === origin),
     );
     const wanted = words(query);
     if (wanted.size === 0) return query.trim() === "" ? scoped.slice(0, limit) : [];

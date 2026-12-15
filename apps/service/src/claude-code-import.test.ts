@@ -237,7 +237,7 @@ test("the folder reads sessions and memory files, not the index or subagents", (
   expect(readClaudeCode(join(root, "missing"))).toMatchObject({ sessions: [], memories: [] });
 });
 
-test("an import makes chats in the session's folder and cards from memory files, once", () => {
+test("an import keeps sessions as unlisted chats in their folder and cards from memory files, once", () => {
   const folder = claudeFolder();
   const claude = join(root, ".claude");
   const counted = imports.claudeCode(OWNER_USER_ID, { dryRun: true, model: MODEL }, claude, memories);
@@ -250,17 +250,20 @@ test("an import makes chats in the session's folder and cards from memory files,
     memories: 2,
     memoriesChanged: 2,
   });
-  expect(db.listChats(10)).toEqual([]);
+  expect(imports.sessions(OWNER_USER_ID)).toEqual([]);
 
   imports.claudeCode(OWNER_USER_ID, { dryRun: false, model: MODEL, memories: true }, claude, memories);
-  const [chat] = db.listChats(10);
+  // Kept for search and memory, not listed with the conversations (ADR 0047).
+  expect(db.listChats(10)).toEqual([]);
+  const chat = db.getChat(imports.sessionChat(OWNER_USER_ID, "s1") ?? "");
   expect(chat).toMatchObject({ title: "Fix the parser", model: MODEL, forward: false });
   expect(chat?.cwd).toBe(realpathSync.native(work));
   expect(imports.imported(chat?.id ?? "")).toMatchObject({ source: "claude-code" });
   expect(imports.search(OWNER_USER_ID, "loop stops", 5)[0]?.chatId).toBe(chat?.id);
   const cards = memories.views(OWNER_USER_ID);
   expect(cards.map((card) => card.source)).toEqual(["claude-code", "claude-code"]);
-  expect(cards.find((card) => card.kind === "preference")?.text).toBe("Always tabs. **Why:** the linter.");
+  // No registered project holds the folder: the guidance is a lesson, not read by every session.
+  expect(cards.find((card) => card.kind === "lesson")?.text).toBe("Always tabs. **Why:** the linter.");
 
   // A second read finds nothing new.
   expect(imports.claudeCode(OWNER_USER_ID, { dryRun: true, model: MODEL }, claude, memories)).toMatchObject({
@@ -299,7 +302,7 @@ test("a session followed live gains only its new messages, shown as they come", 
   const sync = new ClaudeCodeSync(db, imports, memories, claude, () => {});
   sync.set({ on: true, model: MODEL, memories: true });
   sync.scan();
-  const [chat] = db.listChats(10);
+  const chat = db.getChat(imports.sessionChat(OWNER_USER_ID, "s1") ?? "");
   expect(db.listChatMessages(chat?.id ?? "")).toHaveLength(6);
   expect(memories.views(OWNER_USER_ID)).toHaveLength(2);
 
@@ -315,7 +318,7 @@ test("a session followed live gains only its new messages, shown as they come", 
   writeFileSync(path, `${session(work)}\n${more}`);
   sync.fileChanged(`${basename(folder)}/s1.jsonl`);
   expect(shown).toEqual(["7 assistant: The review found nothing."]);
-  expect(db.listChats(10)).toHaveLength(1);
+  expect(imports.sessions(OWNER_USER_ID)).toHaveLength(1);
   expect(db.getChat(chat?.id ?? "")?.updatedAt).toBe("2026-11-20T10:03:00.000Z");
   // Nothing new: nothing written.
   sync.fileChanged(`${basename(folder)}/s1.jsonl`);
@@ -328,7 +331,7 @@ test("the switch is off until the owner turns it on, and refuses a model it cann
   const sync = new ClaudeCodeSync(db, imports, memories, join(root, ".claude"), () => {});
   expect(sync.settings()).toEqual({ on: false, model: "", memories: true });
   sync.scan();
-  expect(db.listChats(10)).toEqual([]);
+  expect(imports.sessions(OWNER_USER_ID)).toEqual([]);
   expect(() => sync.set({ on: true, model: "nonsense", memories: true })).toThrow();
   expect(sync.settings().on).toBe(false);
 });
@@ -338,7 +341,7 @@ test("the watcher reads a session file a moment after Claude Code writes it", as
   const sync = new ClaudeCodeSync(db, imports, memories, join(root, ".claude"), () => {});
   sync.set({ on: true, model: MODEL, memories: false });
   await Bun.sleep(100);
-  expect(db.listChats(10)).toHaveLength(1);
+  expect(imports.sessions(OWNER_USER_ID)).toHaveLength(1);
   const shown: string[] = [];
   imports.onMessage = (_chatId, message) => shown.push(message.text);
   const more = JSON.stringify({

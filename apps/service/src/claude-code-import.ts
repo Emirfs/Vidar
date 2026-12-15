@@ -14,6 +14,8 @@ import type { ImportedConversation, ImportedMessage } from "./claude-export.ts";
 export interface ImportedSession extends ImportedConversation {
   /** The folder Claude Code worked in, when the transcript names it. */
   cwd?: string;
+  /** Its folder under `projects`, named after the path it worked in. */
+  folder?: string;
   toolCalls: number;
 }
 
@@ -27,6 +29,9 @@ export interface ImportedMemory {
   tags: string[];
   /** The file's last change. */
   updatedAt: string;
+  /** Its project's folder under `projects`, and the path that project works in when a session names it. */
+  folder: string;
+  cwd?: string;
 }
 
 export interface ClaudeCodeData {
@@ -126,8 +131,25 @@ function shownBranch(entries: Json[]): Json[] {
   return chain.reverse();
 }
 
+/**
+ * Throwaway work, kept out of the imports and of memory (ADR 0047): a session in the temp folder (Claude
+ * Code's scratchpads, smoke tests), in a scratch, smoke or spike folder, in Vidar's talk test, or in a
+ * worktree (`.claude-worktrees`, `.claude/worktrees`), whose repository's own sessions say what lasts.
+ * `folder` is its folder under `projects`; `tempDir` the temp folder, undefined when nothing counts as temp
+ * (a home inside it, as in a throwaway setup).
+ */
+export function isScratch(folder: string, cwd: string | undefined, tempDir: string | undefined): boolean {
+  const flat = (path: string) => path.replace(/[^A-Za-z0-9]/g, "-").toLowerCase();
+  const names = [folder.toLowerCase(), ...(cwd ? [flat(cwd)] : [])];
+  const throwaway = /(?:^|-)(?:scratch|smoke|spike|vidar-talk-test)|-claude-worktrees(?:-|$)/;
+  if (names.some((name) => throwaway.test(name))) return true;
+  if (tempDir === undefined) return false;
+  const temp = flat(tempDir).replace(/-+$/, "");
+  return names.some((name) => name === temp || name.startsWith(`${temp}-`));
+}
+
 /** One session file as a conversation; undefined when it holds no message. */
-export function readSession(externalId: string, text: string): ImportedSession | undefined {
+export function readSession(externalId: string, text: string, folder?: string): ImportedSession | undefined {
   const entries: Json[] = [];
   let title = "";
   let cwd: string | undefined;
@@ -159,6 +181,7 @@ export function readSession(externalId: string, text: string): ImportedSession |
     missingFiles: 0,
     toolCalls: 0,
     ...(cwd ? { cwd } : {}),
+    ...(folder ? { folder } : {}),
   };
   const push = (message: ImportedMessage) => session.messages.push(message);
   const event = (at: string, e: RunEvent) => push({ at, role: "event", text: "", event: e });
@@ -269,7 +292,7 @@ const KINDS: Record<string, MemoryKind> = {
 };
 
 /** A tag for a project from its folder: its last part, lower case. */
-const folderTag = (folder: string): string =>
+export const folderTag = (folder: string): string =>
   basename(folder.replace(/[\\/]+$/, ""))
     .toLocaleLowerCase("en")
     .replace(/[^\p{L}\p{N}-]+/gu, "-")
@@ -295,6 +318,8 @@ export function readMemory(
     ...(kind ? { kind } : {}),
     tags: ["claude-code", ...(tag ? [tag] : [])],
     updatedAt,
+    folder: externalId.split("/", 1)[0] ?? "",
+    ...(project ? { cwd: project } : {}),
   };
 }
 
@@ -317,7 +342,11 @@ export function readClaudeCode(root: string): ClaudeCodeData {
     for (const file of readdirSync(dir)) {
       if (!file.endsWith(".jsonl")) continue;
       try {
-        const session = readSession(file.slice(0, -".jsonl".length), readFileSync(join(dir, file), "utf8"));
+        const session = readSession(
+          file.slice(0, -".jsonl".length),
+          readFileSync(join(dir, file), "utf8"),
+          folder,
+        );
         if (!session) data.empty++;
         else {
           data.sessions.push(session);

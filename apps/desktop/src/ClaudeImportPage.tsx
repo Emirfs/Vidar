@@ -252,7 +252,8 @@ type CodeStep =
 
 /**
  * Claude Code on this computer (ADR 0029): the service reads `~/.claude` itself, so nothing is picked or
- * sent. Its sessions become chats in the folders they worked in, its memory files memory cards.
+ * sent. Its memory files become memory cards; its sessions are kept for search, out of the conversation
+ * list, and followed ones are distilled into cards (ADR 0047).
  */
 function ClaudeCodeImport({ model, setModel }: { model: string; setModel: (model: string) => void }) {
   const { request, models } = useStore();
@@ -283,7 +284,7 @@ function ClaudeCodeImport({ model, setModel }: { model: string; setModel: (model
       <h3 className="panel-subtitle">{t("Claude Code on this computer")}</h3>
       <p className="muted">
         {t(
-          "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the Vidar service reads the folder itself. Each session becomes a chat in the folder it worked in; reading again later only brings what changed.",
+          "Bring in the sessions Claude Code keeps in your .claude folder and the memories its agent wrote. Nothing needs exporting: the Vidar service reads the folder itself. Sessions do not join your conversations: their text is kept for search and recall, and followed sessions become memory cards. Scratch, test and worktree folders are left out.",
         )}
       </p>
       <FollowLive model={model} />
@@ -371,8 +372,8 @@ function ClaudeCodeImport({ model, setModel }: { model: string; setModel: (model
           <p>
             {plural(
               step.report.added + step.report.updated,
-              "{count} session imported. It is in your conversations, by its date in Claude Code.",
-              "{count} sessions imported. They are in your conversations, by their dates in Claude Code.",
+              "{count} session read. Its text is found by search; it does not show in your conversations.",
+              "{count} sessions read. Their text is found by search; they do not show in your conversations.",
             )}
             {step.memories && step.report.memoriesChanged > 0
               ? ` ${plural(
@@ -390,8 +391,8 @@ function ClaudeCodeImport({ model, setModel }: { model: string; setModel: (model
 }
 
 /**
- * The owner's switch for following Claude Code live (ADR 0029 §4): the service watches the folder, so new
- * sessions appear in the list and an open one shows Claude Code's messages as they are written.
+ * The owner's switch for following Claude Code (ADR 0029 §4, ADR 0047): the service watches the folder, and
+ * a session that has gone quiet becomes memory cards; the last 30 days are read once.
  */
 function FollowLive({ model }: { model: string }) {
   const { request, workspace } = useStore();
@@ -416,11 +417,14 @@ function FollowLive({ model }: { model: string }) {
           checked={sync?.on ?? false}
           onChange={(event) => void set(event.target.checked)}
         />
-        {t("Follow Claude Code live: new sessions, messages and memories come in by themselves")}
+        {t("Follow Claude Code: each finished session becomes memory cards by itself")}
       </label>
       {sync?.on && (
         <p className="muted">
-          {t("Followed live. Chats from Claude Code go on here with {model}.", { model: sync.model })}
+          {t(
+            "Followed. A session quiet for ten minutes becomes memory cards; the last 30 days are read once. They are distilled with {model} unless memory has its own model.",
+            { model: sync.model },
+          )}
         </p>
       )}
       {error && (
