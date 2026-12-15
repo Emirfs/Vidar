@@ -1,4 +1,5 @@
 import {
+  type AttachmentRef,
   type BuildMode,
   type ChatSummary,
   classifyFailure,
@@ -15,19 +16,20 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import { ArtifactCard, type ArtifactEvent, collectArtifacts } from "./Artifacts.tsx";
+import { clockTime } from "./botWork.ts";
 import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, plural, t } from "./i18n.tsx";
-import { ChevronIcon, CodeIcon, DocIcon, EditIcon, SearchIcon, TerminalIcon } from "./icons.tsx";
+import { ChevronIcon, ImageIcon, NoteIcon } from "./icons.tsx";
 import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
-import { peek } from "./Peek.tsx";
 import { ChatPreview } from "./PreviewPane.tsx";
 import { useSideColumn } from "./SideColumn.tsx";
 import { type Request, useStore } from "./store.tsx";
-import { failureReason } from "./threadNoise.ts";
+import { AgentTurn, LiveThinking, TurnFiles } from "./Turns.tsx";
+import { foldTurn, type TurnRow, toolResults } from "./turnFold.ts";
 import { FolderChip } from "./UsageMeter.tsx";
 import { StatusMark, useAction, useNow, WorkingWave } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
@@ -41,10 +43,11 @@ type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;
  */
 export type CardHost = { kind: "run"; run: RunSummary } | { kind: "chat"; chat: ChatSummary };
 
-const summaryOf = (host: CardHost): RunSummary | ChatSummary => (host.kind === "run" ? host.run : host.chat);
+export const summaryOf = (host: CardHost): RunSummary | ChatSummary =>
+  host.kind === "run" ? host.run : host.chat;
 
 /** The agent's turn is over (an approval or a question still open counts as part of it). */
-const atRest = (host: CardHost): boolean =>
+export const atRest = (host: CardHost): boolean =>
   host.kind === "run" ? !isBusy(host.run.status) : host.chat.status === "idle";
 
 /** Why an expired card shows no buttons, in its tooltip. */
@@ -78,7 +81,7 @@ export function editedFiles(index: EventIndex): EditedFile[] {
   return [...files.values()].reverse();
 }
 
-/** What a tool does, by its name, for the row's icon: Claude Code's names and Vidar's own alike. */
+/** What a tool does, by its name, for the step's verb: Claude Code's names and Vidar's own alike. */
 export type ToolKind = "shell" | "search" | "read" | "edit" | "other";
 
 const TOOL_KINDS: Record<string, ToolKind> = {
@@ -111,73 +114,6 @@ const TOOL_KINDS: Record<string, ToolKind> = {
 /** An MCP tool (`mcp__server__name`) counts by its own name. */
 export const toolKind = (name: string): ToolKind =>
   TOOL_KINDS[name.toLowerCase().replace(/^mcp__.*__/, "")] ?? "other";
-
-const TOOL_ICON: Record<ToolKind, () => ReactNode> = {
-  shell: TerminalIcon,
-  search: SearchIcon,
-  read: DocIcon,
-  edit: EditIcon,
-  other: CodeIcon,
-};
-
-/**
- * A tool call as one quiet row (icon, name, its main argument, how it went) that opens to show the output.
- * Rows that follow each other stack into one run of work (styles.css, "The agent's work").
- */
-function ToolCall({ call, result }: { call: Of<"tool_call">; result?: Of<"tool_result"> }) {
-  const kind = toolKind(call.name);
-  const KindIcon = TOOL_ICON[kind];
-  const state = result ? (result.ok ? "done" : "failed") : "running";
-  const input = toolInputLine(call.input);
-  // A failed call says why on its row, when its output says it; the output itself opens below.
-  const reason = result && !result.ok ? failureReason(result.output) : undefined;
-  return (
-    <details className="tool" data-kind={kind} data-state={state}>
-      <summary title={input}>
-        <span className="tool-icon" aria-hidden="true">
-          <KindIcon />
-        </span>
-        {call.agent && <span className="agent-tag">{call.agent}</span>}
-        <span className="tool-name">{call.name}</span>
-        <code className="tool-input">{input}</code>
-        <span className="tool-state" data-ok={result ? result.ok : undefined}>
-          {state === "running" && <StatusMark status="working" />}
-          <span className={state === "failed" ? undefined : "sr-only"}>
-            {state === "done" ? t("done") : state === "failed" ? t("failed") : t("running")}
-          </span>
-        </span>
-        {result && (kind === "read" || kind === "edit") && (
-          <button
-            type="button"
-            className="tool-peek"
-            title={t("Take a quick look")}
-            onClick={(event) => {
-              // A look over the page; the row stays as it was.
-              event.preventDefault();
-              event.stopPropagation();
-              peek({
-                title: input || call.name,
-                kind: call.name,
-                body: <pre className="peek-pre">{result.output || t("No output yet.")}</pre>,
-              });
-            }}
-          >
-            {t("Peek")}
-          </button>
-        )}
-        <span className="tool-chevron" aria-hidden="true">
-          <ChevronIcon />
-        </span>
-        {reason && (
-          <span className="tool-reason" title={reason}>
-            {reason}
-          </span>
-        )}
-      </summary>
-      <pre className="tool-output">{result?.output || t("No output yet.")}</pre>
-    </details>
-  );
-}
 
 /**
  * An approval or a question nobody answered whose agent was released (a service restart, say): it blocks
@@ -795,126 +731,6 @@ function QuestionCard({
   );
 }
 
-const CHANGE_LABEL: Record<Of<"checkpoint">["files"][number]["change"], string> = {
-  added: msg("added"),
-  modified: msg("changed"),
-  deleted: msg("deleted"),
-};
-
-/** How many changed files a turn's card lists before "show more": a long list would bury the answer above it. */
-const CHECKPOINT_SHOWN = 6;
-
-/** The files one turn changed, with the way back: undo puts them as they were before the turn. */
-function CheckpointCard({
-  host,
-  checkpoint,
-  undone,
-  laterKept,
-}: {
-  host: CardHost;
-  checkpoint: Of<"checkpoint">;
-  undone: boolean;
-  /** Later checkpoints that are not undone yet: undoing this one undoes them too. */
-  laterKept: number;
-}) {
-  const { request } = useStore();
-  const [confirming, setConfirming] = useState(false);
-  const [showAll, setShowAll] = useState(false);
-  const { checkpointId } = checkpoint;
-  const undo = useAction(
-    () =>
-      request(
-        host.kind === "run"
-          ? { type: "run_undo", runId: host.run.id, checkpointId }
-          : { type: "chat_undo", chatId: host.chat.id, checkpointId },
-      ),
-    () => setConfirming(false),
-  );
-  // The agent keeps its checkpoints in memory: those of an agent that was released or restarted are gone.
-  const undoable = summaryOf(host).undoable.includes(checkpointId);
-  const idle = atRest(host);
-  const count = checkpoint.files.length;
-  const label =
-    laterKept > 0 ? t("Undo changes of this turn and later ones") : t("Undo changes of this turn");
-  return (
-    <div className="checkpoint-card" data-undone={undone ? "true" : undefined}>
-      <div className="checkpoint-head">
-        <strong>
-          {undone ? t("Undone: ") : ""}
-          {plural(count, "{count} file changed in this turn", "{count} files changed in this turn")}
-        </strong>
-        {!undone && undoable && !confirming && (
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            disabled={!idle}
-            title={idle ? undefined : t("Possible once the agent finishes its turn")}
-            onClick={() => setConfirming(true)}
-          >
-            {label}
-          </button>
-        )}
-      </div>
-      <ul className="checkpoint-files">
-        {(showAll ? checkpoint.files : checkpoint.files.slice(0, CHECKPOINT_SHOWN)).map((file) => (
-          <li key={file.path}>
-            <span className="checkpoint-change" data-change={file.change}>
-              {t(CHANGE_LABEL[file.change])}
-            </span>
-            <code className="checkpoint-path">{file.path}</code>
-          </li>
-        ))}
-        {!showAll && count > CHECKPOINT_SHOWN && (
-          <li>
-            <button type="button" className="link-button" onClick={() => setShowAll(true)}>
-              {plural(count - CHECKPOINT_SHOWN, "Show {count} more file", "Show {count} more files")}
-            </button>
-          </li>
-        )}
-      </ul>
-      {confirming && !undone && (
-        <div className="approval-actions">
-          <span>
-            {laterKept > 0
-              ? t(
-                  "Put these and the later turns' files back as they were before this turn? Edits made since are lost.",
-                )
-              : count === 1
-                ? t("Put this file back as it was before this turn? Edits made since are lost.")
-                : t("Put these files back as they were before this turn? Edits made since are lost.")}
-          </span>
-          <button
-            type="button"
-            className="button button-primary button-small"
-            disabled={undo.busy || !idle}
-            onClick={() => undo.trigger()}
-          >
-            {t("Undo")}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary button-small"
-            disabled={undo.busy}
-            onClick={() => setConfirming(false)}
-          >
-            {t("Cancel")}
-          </button>
-        </div>
-      )}
-      {!undone && !undoable && (
-        <span className="muted">
-          {t("These changes can no longer be undone: the agent has restarted since.")}
-        </span>
-      )}
-      {undo.error && (
-        <span className="inline-error" role="alert">
-          {undo.error}
-        </span>
-      )}
-    </div>
-  );
-}
-
 /** What later events say about earlier ones: tool results, answers and undos. */
 export interface EventIndex {
   helpers: ReadonlyMap<string, ReadonlyMap<string, HelperActivity>>;
@@ -1241,11 +1057,14 @@ function AdviceCard({ advice, call }: { advice: Of<"advice">; call?: Of<"tool_ca
 /**
  * Whether an event gets a row in the thread: one of the `CARD_EVENTS`, less the calls another card already
  * shows. With the plan shown (`planShown`: pinned above the thread, in the workflow panel or a device pane's
- * header), the `todo` tool's call is that plan as JSON: its row goes, unless it failed. The workflow panel
- * still lists every call.
+ * header), the `todo` tool's call is that plan as JSON: its row goes, unless it failed. An answered approval
+ * of a call the thread lists goes too: the call's step says how it went. The workflow panel still lists every
+ * call.
  */
 export function showsCard(event: RunEvent, index: EventIndex, planShown = false): boolean {
   if (!CARD_EVENTS[event.kind]) return false;
+  if (event.kind === "approval")
+    return !(index.resolutions.has(event.approvalId) && index.calls.has(event.approvalId));
   if (event.kind !== "tool_call") return true;
   if (event.name === "artifact") return false;
   const ok = index.results.get(event.callId)?.ok;
@@ -1255,27 +1074,14 @@ export function showsCard(event: RunEvent, index: EventIndex, planShown = false)
   return true;
 }
 
-/** The card of one of the `CARD_EVENTS`, the same in a run's thread and a chat's. */
+/**
+ * The card of one of the `CARD_EVENTS`, the same in a run's thread and a chat's. Thoughts and tool calls show
+ * in their turn's folds (`AgentTurn`), not as cards.
+ */
 export function EventCard({ host, event, index }: { host: CardHost; event: RunEvent; index: EventIndex }) {
   switch (event.kind) {
     case "helper_batch":
       return <HelperGraph batch={event} activity={index.helpers.get(event.batchId)} atRest={atRest(host)} />;
-    case "tool_call":
-      // An artifact shows as its own card below; its call would only repeat it.
-      if (event.name === "artifact") return null;
-      // The question card shows what was asked; the call only shows when it failed.
-      if (event.name === "ask" && index.results.get(event.callId)?.ok !== false) return null;
-      return <ToolCall call={event} result={index.results.get(event.callId)} />;
-    case "thinking":
-      return (
-        <details className="thread-thinking">
-          <summary>
-            {t("Thought")}
-            {event.agent ? ` (${event.agent})` : ""}
-          </summary>
-          <p>{event.text}</p>
-        </details>
-      );
     case "wake":
       return (
         <div className="thread-wake" data-trigger={event.trigger}>
@@ -1341,17 +1147,8 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
       if (set[0] !== event) return null;
       return <QuestionCard host={host} questions={set} index={index} />;
     }
-    case "checkpoint": {
-      const later = index.checkpointIds.slice(index.checkpointIds.indexOf(event.checkpointId) + 1);
-      return (
-        <CheckpointCard
-          host={host}
-          checkpoint={event}
-          undone={index.undone.has(event.checkpointId)}
-          laterKept={later.filter((id) => !index.undone.has(id)).length}
-        />
-      );
-    }
+    case "checkpoint":
+      return <TurnFiles host={host} checkpoint={event} index={index} />;
     case "compacted":
       return (
         <div className="timeline-divider">
@@ -1385,11 +1182,38 @@ export function EventCard({ host, event, index }: { host: CardHost; event: RunEv
   }
 }
 
-/** The user's words as typed, in a bubble on the right. */
-export function UserMessage({ text }: { text: string }) {
+/** The user's words as typed, in a bubble on the right, under who sent them and when, with what they attached. */
+export function UserMessage({
+  text,
+  at,
+  attachments,
+}: {
+  text: string;
+  at?: string | undefined;
+  attachments?: readonly AttachmentRef[] | undefined;
+}) {
   return (
-    <li className="chat-msg chat-msg-user">
-      <div className="chat-bubble">{text}</div>
+    <li className="chat-msg chat-msg-user turn turn-user">
+      <div className="chat-bubble">
+        {at && <span className="chat-when">{t("You · {time}", { time: clockTime(at) })}</span>}
+        {text}
+      </div>
+      {/* What the message carried, by name; the model got the pictures and files themselves. */}
+      {attachments && attachments.length > 0 && (
+        <ul className="chat-attachments" aria-label={t("Attached")}>
+          {attachments.map((attachment, index) => (
+            <li
+              // biome-ignore lint/suspicious/noArrayIndexKey: two attachments may share a name.
+              key={index}
+              className="composer-chip"
+              data-look={attachment.kind === "image" ? "image" : "note"}
+            >
+              {attachment.kind === "image" ? <ImageIcon /> : <NoteIcon />}
+              <span className="composer-chip-name">{attachment.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -1533,6 +1357,32 @@ export function ThreadScroll({
   );
 }
 
+/** How a run's event reads as a thread row for `foldTurn`. */
+const runRow = ({ at, event }: StoredRunEvent): TurnRow =>
+  event.kind === "message"
+    ? { role: event.role, at, text: event.text }
+    : { role: event.kind === "error" ? "error" : "event", at, event };
+
+/** Whether a run's event shows in its thread: a card, a message with text, an error, a note worth telling. */
+function shownInThread(event: RunEvent, index: EventIndex, planShown: boolean): boolean {
+  if (CARD_EVENTS[event.kind]) return showsCard(event, index, planShown);
+  switch (event.kind) {
+    case "message":
+      return event.role === "user" || event.text !== "";
+    case "error":
+      return true;
+    case "model":
+      return event.reason !== undefined;
+    case "status":
+      // `working` with a detail is an automatic retry after a temporary failure.
+      return (
+        event.detail !== undefined && ["failed", "interrupted", "cancelled", "working"].includes(event.status)
+      );
+    default:
+      return false;
+  }
+}
+
 function RunThread({
   run,
   events,
@@ -1546,54 +1396,74 @@ function RunThread({
   planShown: boolean;
 }) {
   const host: CardHost = { kind: "run", run };
-  const index = indexEvents(events.map((stored) => stored.event));
+  const busy = isBusy(run.status);
+  const index = useMemo(() => indexEvents(events.map((stored) => stored.event)), [events]);
+  const turns = useMemo(
+    () =>
+      foldTurn(
+        events.filter(({ event }) => shownInThread(event, index, planShown)),
+        runRow,
+        toolResults(events),
+        busy,
+      ),
+    [events, index, planShown, busy],
+  );
   // The first model event names what the run uses; later ones are switches (fallback, account limit).
   const firstModelSeq = events.find((e) => e.event.kind === "model")?.seq;
+  const row = ({ seq, at, event }: StoredRunEvent): ReactNode => {
+    switch (event.kind) {
+      case "message":
+        return event.role === "user" ? (
+          <UserMessage key={seq} text={event.text} at={at} attachments={event.attachments} />
+        ) : (
+          <AgentMessage key={seq} id={String(seq)} text={event.text} speaker={speaker} />
+        );
+      case "error":
+        return (
+          <li key={seq} className="timeline-error" role="alert">
+            {event.message}
+          </li>
+        );
+      case "model":
+        return (
+          <li key={seq} className="timeline-note">
+            {seq === firstModelSeq
+              ? t("Using {model}", { model: event.model })
+              : t("Switched to {model}", { model: event.model })}{" "}
+            · {event.reason}
+          </li>
+        );
+      case "status":
+        return (
+          <li key={seq} className="timeline-note">
+            {event.detail}
+          </li>
+        );
+      default:
+        return (
+          <li key={seq} className="chat-event" data-seq={seq}>
+            <EventCard host={host} event={event} index={index} />
+          </li>
+        );
+    }
+  };
 
   return (
     <ol className="chat-thread">
-      {events.map(({ seq, event }) => {
-        if (CARD_EVENTS[event.kind]) {
-          return showsCard(event, index, planShown) ? (
-            <li key={seq} className="chat-event" data-seq={seq}>
-              <EventCard host={host} event={event} index={index} />
-            </li>
-          ) : null;
-        }
-        switch (event.kind) {
-          case "message":
-            return event.role === "user" ? (
-              <UserMessage key={seq} text={event.text} />
-            ) : event.text === "" ? null : (
-              <AgentMessage key={seq} id={String(seq)} text={event.text} speaker={speaker} />
-            );
-          case "error":
-            return (
-              <li key={seq} className="timeline-error" role="alert">
-                {event.message}
-              </li>
-            );
-          case "model":
-            return event.reason ? (
-              <li key={seq} className="timeline-note">
-                {seq === firstModelSeq
-                  ? t("Using {model}", { model: event.model })
-                  : t("Switched to {model}", { model: event.model })}{" "}
-                · {event.reason}
-              </li>
-            ) : null;
-          case "status":
-            // `working` with a detail is an automatic retry after a temporary failure.
-            return event.detail &&
-              ["failed", "interrupted", "cancelled", "working"].includes(event.status) ? (
-              <li key={seq} className="timeline-note">
-                {event.detail}
-              </li>
-            ) : null;
-          default:
-            return null;
-        }
-      })}
+      {turns.map((item) =>
+        item.kind === "item" ? (
+          row(item.item)
+        ) : (
+          <AgentTurn
+            key={`turn:${item.turn.first.seq}`}
+            turn={item.turn}
+            host={host}
+            index={index}
+            renderItem={row}
+          />
+        ),
+      )}
+      {busy && <LiveThinking host={host} />}
       {speaker.error && (
         <li className="timeline-error" role="alert">
           {speaker.error}
@@ -1885,12 +1755,15 @@ export function RunView({
                   )}
                 </TurnStatus>
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
-                {/* The plan right above the composer while the side column is closed (ADR 0043). */}
-                {!side.open && planShown && <Plan items={plan.items} compact />}
                 {side.strip}
                 <Composer
                   key={run.id}
                   conversation={`run:${run.id}`}
+                  // The plan is the composer's top line while the side column is closed (ADR 0043).
+                  {...(!side.open && planShown ? { plan: <Plan items={plan.items} compact /> } : {})}
+                  cwd={run.cwd}
+                  // Only Vidar's own agent takes pictures and files.
+                  attach={run.engine === "vidar"}
                   // Vidar's own agent can go on with any provider's model from the next message.
                   withModel={controlled}
                   initialModel={controlled ? (run.modelRef ?? runModel?.ref ?? "") : ""}
@@ -1911,10 +1784,11 @@ export function RunView({
                     drop: (queuedId) => ({ type: "run_unqueue", runId: run.id, queuedId }),
                   }}
                   placeholder={t("Message the agent…")}
-                  onSend={(text, model, accountId, controls, mode) => ({
+                  onSend={(text, model, accountId, controls, mode, attachments) => ({
                     type: "run_send",
                     runId: run.id,
                     text,
+                    ...(attachments.length > 0 ? { attachments } : {}),
                     ...(controlled
                       ? { controls }
                       : approvable

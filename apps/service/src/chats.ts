@@ -13,6 +13,9 @@ import {
 import type { Llm } from "@vidar/llm";
 import {
   type ApprovalDecision,
+  type Attachment,
+  type AttachmentRef,
+  attachmentRefs,
   type ChatControls,
   type ChatImported,
   type ChatMessage,
@@ -111,7 +114,12 @@ interface ChatSession {
   /** Helper agents the chat's agent started with its `task` tool. */
   helpers: HelperTracker;
   /** Messages sent while a turn worked; the agent holds them and reports when each reaches the model. */
-  queue: QueuedMessage[];
+  queue: QueuedChatMessage[];
+}
+
+/** A queued message and what it carries to the model; `attachments` (the refs) is what the queue shows. */
+interface QueuedChatMessage extends QueuedMessage {
+  files?: readonly Attachment[];
 }
 
 /** Events that change what the chat list shows (pending approvals and questions, undoable checkpoints). */
@@ -186,6 +194,7 @@ export class ChatManager {
     title?: string;
     context?: string;
     linked?: (chatId: string) => void;
+    attachments?: readonly Attachment[];
   }): string {
     const model = params.model.trim();
     checkModel(model);
@@ -193,7 +202,9 @@ export class ChatManager {
     const now = new Date().toISOString();
     const row: ChatRow = {
       id: crypto.randomUUID(),
-      title: params.title ?? (params.text?.trim().split("\n")[0]?.slice(0, 120) || "New chat"),
+      title:
+        params.title ??
+        (params.text?.trim().split("\n")[0]?.slice(0, 120) || params.attachments?.[0]?.name || "New chat"),
       ownerUserId: params.ownerUserId ?? OWNER_USER_ID,
       model,
       ...(params.accountId ? { accountId: params.accountId } : {}),
@@ -208,7 +219,8 @@ export class ChatManager {
     };
     this.db.insertChat(row);
     params.linked?.(row.id);
-    if (params.text) this.#ask(this.#start(row, params.context), params.text, params.controls);
+    if (params.text || params.attachments?.length)
+      this.#ask(this.#start(row, params.context), params.text ?? "", params.controls, params.attachments);
     else this.listener.changed();
     return row.id;
   }
@@ -235,6 +247,7 @@ export class ChatManager {
     controls?: ChatControls;
     mode?: QueueMode;
     reached?: (reached: boolean) => void;
+    attachments?: readonly Attachment[];
   }): Promise<void> {
     // The profile is looked up first: the checks below must hold when the message is sent.
     const stored = this.#row(params.chatId);
@@ -261,21 +274,24 @@ export class ChatManager {
       }
     }
     if (session) session.handle.setModel(row.model, row.accountId);
+    const files = params.attachments?.length ? params.attachments : undefined;
     if (session && busy) {
-      const message: QueuedMessage = {
+      const refs = attachmentRefs(files);
+      const message: QueuedChatMessage = {
         id: crypto.randomUUID(),
         text: params.text,
         mode: params.mode ?? "steer",
+        ...(files && refs ? { files, attachments: refs } : {}),
       };
       session.queue.push(message);
       if (params.reached) this.#tracked.set(message.id, params.reached);
-      session.handle.send(message.text, controls, { id: message.id, mode: message.mode });
+      session.handle.send(message.text, controls, { id: message.id, mode: message.mode }, files);
       this.listener.changed();
       return;
     }
     const target = session ?? this.#start(row);
     params.reached?.(true);
-    this.#ask(target, params.text, controls);
+    this.#ask(target, params.text, controls, files);
   }
 
   /** Tells a queued message's sender whether it reached the model. */
@@ -640,7 +656,14 @@ export class ChatManager {
       pendingQuestions: session ? [...session.questions.values()] : [],
       undoable: session ? [...session.undoable] : [],
       helpers: session ? session.helpers.list() : [],
-      queued: session ? [...session.queue] : [],
+      queued: session
+        ? session.queue.map(({ id, text, mode, attachments }) => ({
+            id,
+            text,
+            mode,
+            ...(attachments ? { attachments } : {}),
+          }))
+        : [],
       ...(turn ? { turn } : {}),
       ...(lastAnswer ? { lastAnswer } : {}),
     };
@@ -789,10 +812,11 @@ export class ChatManager {
     return session;
   }
 
-  #ask(session: ChatSession, text: string, controls?: TurnControls): void {
-    const message = this.#append(session, "user", text);
+  #ask(session: ChatSession, text: string, controls?: TurnControls, files?: readonly Attachment[]): void {
+    const attachments = attachmentRefs(files);
+    const message = this.#append(session, "user", text, attachments ? { attachments } : {});
     session.lastUser = { seq: message.seq, text };
-    session.handle.send(text, controls);
+    session.handle.send(text, controls, undefined, files);
   }
 
   /** A queued message reached the model: stored now, so the chat shows it where the agent read it. */
@@ -801,7 +825,12 @@ export class ChatManager {
     const [queued] = index === -1 ? [] : session.queue.splice(index, 1);
     if (!queued) return;
     this.#tellQueued(id, true);
-    const message = this.#append(session, "user", queued.text);
+    const message = this.#append(
+      session,
+      "user",
+      queued.text,
+      queued.attachments ? { attachments: queued.attachments } : {},
+    );
     session.lastUser = { seq: message.seq, text: queued.text };
     this.listener.changed();
   }
@@ -810,11 +839,12 @@ export class ChatManager {
     session: ChatSession,
     role: ChatMessageRow["role"],
     text: string,
-    extra: { model?: string; payload?: unknown; event?: RunEvent } = {},
+    extra: { model?: string; payload?: unknown; event?: RunEvent; attachments?: AttachmentRef[] } = {},
   ): ChatMessageRow {
     const { row } = session;
     const message: ChatMessageRow = { seq: ++session.seq, at: new Date().toISOString(), role, text };
     if (extra.model !== undefined) message.model = extra.model;
+    if (extra.attachments !== undefined) message.attachments = extra.attachments;
     if (extra.event !== undefined) message.event = extra.event;
     this.db.appendChatMessage(row.id, { ...message, payload: extra.payload });
     row.updatedAt = message.at;

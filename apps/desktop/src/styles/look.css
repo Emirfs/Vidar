@@ -151,15 +151,16 @@
 
 /* ---------- Chat layouts ---------- */
 /* Reader: the owner's words in an accent-tinted bubble on the right. */
-:root[data-look][data-theme="dark"][data-chat-style="reader"] .chat-msg-user .chat-bubble {
+:root[data-look][data-theme="dark"][data-chat-style="reader"] .turn-user .chat-bubble {
   border: 1px solid color-mix(in srgb, var(--signal) 28%, transparent);
   border-radius: 14px 14px 4px 14px;
   background: color-mix(in srgb, var(--signal) 16%, var(--raised));
   color: var(--text);
 }
 
-/* Spine: one line joins the thread; each part sits on it with a dot, the owner's messages with a large accent
- * dot and a card of their own, so they are never lost among the agent's work. */
+/* Spine: one line joins the thread; each part (the owner's message, an agent turn, a note) sits on it with a
+ * dot, the owner's messages with a large accent dot and a card of their own, so they are never lost among the
+ * agent's work. */
 :root[data-chat-style="spine"] .chat-thread > li {
   position: relative;
   padding-left: 28px;
@@ -196,11 +197,11 @@
   content: "";
 }
 
-:root[data-chat-style="spine"] .chat-msg-user {
+:root[data-chat-style="spine"] .turn-user {
   justify-content: flex-start;
 }
 
-:root[data-chat-style="spine"] .chat-thread > .chat-msg-user::after {
+:root[data-chat-style="spine"] .chat-thread > .turn-user::after {
   top: 3px;
   left: -1px;
   width: 18px;
@@ -209,7 +210,7 @@
   background: var(--signal);
 }
 
-:root[data-chat-style="spine"] .chat-msg-user .chat-bubble {
+:root[data-chat-style="spine"] .turn-user .chat-bubble {
   width: 100%;
   max-width: none;
   padding: 7px 12px;
@@ -220,12 +221,17 @@
   color: var(--text);
 }
 
+:root[data-chat-style="spine"] .turn-user .chat-when {
+  color: color-mix(in srgb, var(--signal) 70%, var(--text));
+  font-weight: 500;
+}
+
 :root[data-chat-style="spine"] .chat-thread > li:has(.approval-card[data-pending])::after {
   border-color: var(--attention);
   background: var(--attention);
 }
 
-:root[data-chat-style="spine"] .chat-thread > li[aria-live]::after {
+:root[data-chat-style="spine"] .chat-thread > :is(li[aria-live], .turn-agent[data-live])::after {
   border-color: var(--live);
   background: var(--live);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--live) 25%, transparent);
@@ -239,11 +245,15 @@
   font-size: 0.93em;
 }
 
-:root[data-chat-style="console"] .chat-msg-user {
+:root[data-chat-style="console"] .turn-user {
   justify-content: flex-start;
 }
 
-:root[data-chat-style="console"] .chat-msg-user .chat-bubble {
+:root[data-chat-style="console"] .turn-user .chat-when {
+  display: none;
+}
+
+:root[data-chat-style="console"] .turn-user .chat-bubble {
   max-width: none;
   padding: 0;
   border: 0;
@@ -253,34 +263,13 @@
   font-weight: 600;
 }
 
-:root[data-chat-style="console"] .chat-msg-user .chat-bubble::before {
+:root[data-chat-style="console"] .turn-user .chat-bubble::before {
   color: var(--signal);
   content: "❯ ";
 }
 
-/* ---------- Thinking: folded (the default), open, or hidden ----------
- * Keyed on the thinking card `RunView.tsx` draws (`details.thread-thinking`); when the thread's markup changes
- * (the per-turn fold), move these rules to the new card. */
-:root[data-thinking="hidden"] .chat-thread > li:has(> .thread-thinking),
-:root[data-thinking="hidden"] .thread-thinking {
-  display: none;
-}
-
-:root[data-thinking="open"] .thread-thinking::details-content {
-  display: block;
-  content-visibility: visible;
-}
-
-.chat-thread .thread-thinking p {
-  margin-left: 10px;
-  padding: 2px 0 2px 13px;
-  border: 0;
-  border-left: 2px solid var(--edge);
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font-style: italic;
-}
+/* Thinking (folded, open or hidden) needs no CSS: `useThinkingMode` (`Turns.tsx`) reads `data-thinking`, drops
+ * the thinking folds when hidden and starts them open when open, chevron turned. */
 
 /* ---------- Density: roomy, beside comfortable and compact ---------- */
 :root[data-density="roomy"] {

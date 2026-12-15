@@ -107,6 +107,8 @@ export class ClaudeTranslator {
         for (const block of message.message.content) {
           if (block.type === "text" && block.text.trim() !== "") {
             events.push({ kind: "message", role: "assistant", text: block.text });
+          } else if (block.type === "thinking" && block.thinking.trim() !== "") {
+            events.push({ kind: "thinking", text: block.thinking.trim() });
           } else if (block.type === "tool_use") {
             events.push({ kind: "tool_call", callId: block.id, name: block.name, input: block.input });
           }

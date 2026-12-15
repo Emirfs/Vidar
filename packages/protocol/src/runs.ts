@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import { ARTIFACT_CHARS, ArtifactId, ArtifactType } from "./artifacts.ts";
+import { AttachmentRef } from "./attachments.ts";
 
 export const EngineId = z.enum(["vidar", "claude", "omp"]);
 export type EngineId = z.infer<typeof EngineId>;
@@ -95,6 +96,9 @@ export type QuestionSet = z.infer<typeof QuestionSet>;
 export const CheckpointFile = z.object({
   path: z.string(),
   change: z.enum(["added", "modified", "deleted"]),
+  /** Lines the turn added and removed in the file; absent for binary files and engines that don't count. */
+  added: z.number().int().nonnegative().optional(),
+  removed: z.number().int().nonnegative().optional(),
 });
 export type CheckpointFile = z.infer<typeof CheckpointFile>;
 
@@ -138,8 +142,13 @@ export const RunEvent = z.discriminatedUnion("kind", [
     name: z.string(),
     state: z.enum(["working", "done", "failed", "blocked"]),
   }),
-  /** A complete message. `user` messages are the prompts the user sent. */
-  z.object({ kind: z.literal("message"), role: z.enum(["user", "assistant"]), text: z.string() }),
+  /** A complete message. `user` messages are the prompts the user sent, with what they attached. */
+  z.object({
+    kind: z.literal("message"),
+    role: z.enum(["user", "assistant"]),
+    text: z.string(),
+    attachments: z.array(AttachmentRef).optional(),
+  }),
   /** `step`: the plan item (`todo`) that was in progress when the call started, if any. */
   z.object({
     kind: z.literal("tool_call"),
@@ -303,8 +312,9 @@ export const RunEvent = z.discriminatedUnion("kind", [
   /**
    * What the model thought before one of its answers or tool calls, as the provider streamed it (some
    * models send a summary, some nothing). Stored once the call ends; `agent_stream` shows it live.
+   * `ms`: how long the model call took, when the engine measures it.
    */
-  z.object({ kind: z.literal("thinking"), text: z.string(), agent }),
+  z.object({ kind: z.literal("thinking"), text: z.string(), ms: z.number().nonnegative().optional(), agent }),
   /**
    * A device agent or a bot woke up on its own: why (`WakeTrigger`) and what it was told. Each one starts
    * an entry of its decision log.
@@ -358,7 +368,12 @@ export const QueueMode = z.enum(["steer", "follow_up"]);
 export type QueueMode = z.infer<typeof QueueMode>;
 
 /** A message waiting for the agent, as summaries list it; `run_unqueue`/`chat_unqueue` drop it by its `id`. */
-export const QueuedMessage = z.object({ id: z.string(), text: z.string(), mode: QueueMode });
+export const QueuedMessage = z.object({
+  id: z.string(),
+  text: z.string(),
+  mode: QueueMode,
+  attachments: z.array(AttachmentRef).optional(),
+});
 export type QueuedMessage = z.infer<typeof QueuedMessage>;
 
 /** The longest line a tool's input gets on its row; the whole input is one click away. */

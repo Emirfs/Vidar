@@ -161,6 +161,14 @@ _Avoid_: auto mode, trust mode
 The messages a user sent to a chat or run while its turn was working, shown above the message box until the agent reads them. Each is a steer or a follow-up; Stop empties it and puts the texts back in the box.
 _Avoid_: backlog, buffer
 
+**Attachment**:
+A picture or a text file a message carries to the model next to its text (the composer's + menu, a pasted screenshot, a box's serial log). The stored message keeps only its kind and name. Only Vidar's own agent takes them.
+_Avoid_: upload, file (for a mention)
+
+**Mention**:
+A chip picked from the composer's @ list (a file, a bot, a box) that goes out as `@name` in front of the text; unlike an attachment it carries no content.
+_Avoid_: tag, reference
+
 **Steer**:
 A queued message that reaches the agent as soon as its running tool call finishes, in the same turn; the calls the agent had planned after that one are skipped. Enter while the agent works.
 _Avoid_: interrupt (Stop ends the turn), inject
@@ -448,7 +456,7 @@ Something the agent asks the user mid-run, with options to click; the run waits 
 Several questions the agent asks in one `ask` call. They show as one card with a separate answer for each, sent together; the agent goes on once every one is answered. Gateways and calls ask them one by one, numbered ("question 2 of 3").
 
 **Checkpoint**:
-The files one turn changed, with their content from before, so the turn can be undone.
+The files one turn changed, with their content from before and the lines added and removed in each, so the turn can be undone.
 _Avoid_: snapshot, backup
 
 **Helper agent**:
@@ -887,6 +895,22 @@ _Avoid_: chat theme, view mode
 **Face**:
 How a bot, a box or a chat looks (`Face.tsx`, `styles/faces.css`): a soft tile in its colour with two eyes; the eyes show the mood (glancing aside while working, up at the question while waiting, lines while asleep or offline, arcs for a few seconds after the work finished) and a corner dot the state's colour. Each face blinks on its own beat. A chat wears its bot's or its box's face, else the plain grey one (`chatFace`).
 _Avoid_: avatar (a box's monogram on its own pane), icon
+
+**Agent turn**:
+What the agent did between two things that start a turn (the user's message, a wake), shown as one block in the thread (`AgentTurn`, `Turns.tsx`): the thinking fold, the tool fold, its answer and cards, then a file chip per changed file. Its folds open while it is live or when it failed.
+_Avoid_: response, reply block
+
+**Thinking fold**:
+The line "12 sn düşündü" at the top of an agent turn: the main agent's thinking time summed over its model calls, opening to its thoughts in italics. While the agent thinks it reads "Düşünüyor… 0:08" with the thoughts streaming (`LiveThinking`). `data-thinking` on the page (fold, open, hidden) decides how it starts.
+_Avoid_: reasoning panel, thought card
+
+**Tool fold**:
+The line "N araç çağrısı · 1 dk 12 sn" under the thinking fold: one row per step with a verb (Okudu, Aradı, Düzenledi, Çalıştırdı), its input and its time; an edit is a card with a short diff from the call's input.
+_Avoid_: step fold, tool log
+
+**File chip**:
+A changed file under an agent turn's answer, from its checkpoint: the name and its line counts (`mqtt_link.c +9 −3`). A click shows the file as it is now in peek.
+_Avoid_: attachment, file badge
 
 **Tools row**:
 The row of icons at the foot of the sidebar: Mail accounts, Designs, Memory, Notebook, Artifacts.

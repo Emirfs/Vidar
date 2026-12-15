@@ -282,6 +282,7 @@ const NEEDS: Record<ClientRequest["type"], Need> = {
   worker_leave: "owner",
   // A path can name any file the service can read.
   doc_read: "owner",
+  files_suggest: "owner",
   doc_asset: "owner",
   // Lists tools, devices and folders of the service computer.
   test_hosts: "owner",

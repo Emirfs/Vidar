@@ -1,0 +1,502 @@
+/* ==========================================================================================================
+ * The composer (Composer.tsx): one calm row under the text — + , the folder, the approval mode, the model
+ * with its thinking level, then the context ring, the microphone and Send — with the plan's line and the
+ * chips above the text, the queue as one line on top of the box, and small menus that open upward inside
+ * it (+, mode, model, and the @ and / lists while typing).
+ * ======================================================================================================== */
+
+.chat-composer.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+}
+
+.chat-composer.composer textarea {
+  min-height: 40px;
+  padding: 11px 13px 4px;
+}
+
+/* The plan's line at the top of the box: its bar first, then "Plan 3 of 5 done · the step now". */
+.composer-plan .plan {
+  width: auto;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 14px 14px 0 0;
+  background: none;
+}
+
+.composer-plan .plan summary {
+  gap: 8px;
+  padding: 7px 12px;
+  color: var(--meta);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.composer-plan .plan summary > strong {
+  font-weight: 500;
+}
+
+.composer-plan .plan-chevron {
+  display: none;
+}
+
+.composer-plan .plan-progress {
+  order: -1;
+  flex: none;
+  width: 46px;
+  margin-left: 0;
+}
+
+.composer-plan .plan-current {
+  color: var(--muted);
+}
+
+.composer-plan .plan[open] > .plan-list {
+  max-height: min(150px, 22vh);
+  padding: 0 12px 6px;
+  overflow: auto;
+  font-size: calc(12px * var(--text-scale));
+}
+
+/* Messages waiting for the agent: one line sitting on the box, the next message and its ✕. */
+.composer-queue-line {
+  position: absolute;
+  right: 12px;
+  bottom: 100%;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 5px 4px 10px;
+  border: 1px solid var(--edge);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: color-mix(in srgb, var(--text) 4%, var(--page));
+  color: var(--meta);
+  font-size: calc(12px * var(--text-scale));
+  white-space: nowrap;
+}
+
+.composer-queue-line svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.composer-queue-line b {
+  flex: none;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.composer-queue-line .composer-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--meta);
+  cursor: pointer;
+}
+
+.composer-x svg {
+  width: 10px;
+  height: 10px;
+}
+
+.composer-x:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* Chips above the text: attachments and mentions. The same chips name a sent message's attachments. */
+.composer-chips,
+.chat-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.composer-chips {
+  padding: 9px 10px 0;
+}
+
+.chat-msg-user:has(> .chat-attachments) {
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.chat-attachments {
+  justify-content: flex-end;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 3px 0 6px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: calc(11.5px * var(--text-scale));
+}
+
+.chat-attachments .composer-chip {
+  padding-right: 8px;
+}
+
+.composer-chip svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+
+.composer-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-note {
+  padding: 2px 13px 0;
+  font-size: calc(12px * var(--text-scale));
+}
+
+/* The row. */
+.composer-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 8px 8px;
+  color: var(--meta);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.composer-row-gap {
+  flex: 1;
+  min-width: 4px;
+}
+
+.composer-o {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--meta);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.composer-o:hover,
+.composer-o[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.composer-o svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.composer-o.composer-icon {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+}
+
+.composer-o.composer-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.composer-model {
+  flex: 0 1 auto;
+}
+
+.composer-model .composer-o-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A stricter mode than the default (YOLO) keeps a quiet accent, so it is never a surprise. */
+.composer-o[data-mode="plan"],
+.composer-o[data-mode="always-ask"] {
+  color: var(--text-2);
+}
+
+.composer-row .folder-chip,
+.composer-row .chip {
+  height: 24px;
+  font-size: calc(12px * var(--text-scale));
+}
+
+.context-ring {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--meta);
+  cursor: pointer;
+}
+
+.context-ring:hover,
+.context-ring[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.composer-row .mic-button {
+  width: 28px;
+  height: 28px;
+  margin-left: 0;
+  color: var(--meta);
+}
+
+.composer-row .mic-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.chat-composer.composer .send-button {
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+  border-radius: 9px;
+}
+
+.chat-composer.composer .send-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.chat-composer.composer .composer-stop::after {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--ground);
+  content: "";
+}
+
+/* The menus and the @ and / lists: small sheets that open upward inside the box. */
+.composer-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 6px;
+  z-index: 30;
+  min-width: 210px;
+  max-width: min(420px, calc(100% - 12px));
+  max-height: min(420px, 60vh);
+  padding: 5px;
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--float);
+  box-shadow: 0 14px 36px rgb(0 0 0 / 0.5);
+  backdrop-filter: blur(20px);
+  font-size: calc(12.75px * var(--text-scale));
+}
+
+.composer-pop-wide {
+  width: 320px;
+  min-width: 250px;
+}
+
+.composer-pop.composer-at {
+  left: 6px;
+  min-width: 300px;
+}
+
+.composer-pop-group {
+  padding: 6px 8px 3px;
+  color: var(--meta);
+  font-size: calc(11px * var(--text-scale));
+}
+
+.composer-pop-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.composer-pop-row:hover:not(:disabled),
+.composer-pop-row[data-selected] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.composer-pop-row[data-on] {
+  color: var(--text);
+}
+
+.composer-pop-row:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: the row's icons are other elements than the box's. */
+.composer-pop-row > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.composer-pop-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-pop-row[data-detail] {
+  height: auto;
+  padding: 6px 8px;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: a menu row's icon is another element than Send's arrow. */
+.composer-pop-row[data-detail] > svg {
+  align-self: flex-start;
+  margin-top: 1px;
+}
+
+.composer-pop-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  white-space: normal;
+}
+
+.composer-pop-detail {
+  color: var(--meta);
+  font-size: calc(11.5px * var(--text-scale));
+  line-height: 1.35;
+}
+
+.composer-pop-label.mono {
+  font-family: var(--font-mono);
+  font-size: calc(12px * var(--text-scale));
+}
+
+.composer-pop-hint {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+  margin-left: auto;
+  padding-left: 16px;
+  overflow: hidden;
+  color: var(--meta);
+  font-size: calc(11.5px * var(--text-scale));
+  text-overflow: ellipsis;
+}
+
+/* biome-ignore lint/style/noDescendingSpecificity: the hint's check is another element than Send's arrow. */
+.composer-pop-hint svg {
+  width: 13px;
+  height: 13px;
+}
+
+.composer-pop-search {
+  width: 100%;
+  height: 28px;
+  margin-bottom: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: none;
+  font-size: inherit;
+}
+
+.composer-pop-empty {
+  margin: 6px 8px;
+  color: var(--meta);
+}
+
+.composer-levels {
+  display: flex;
+  gap: 2px;
+  padding: 2px 4px 4px;
+}
+
+.composer-levels button {
+  flex: 1;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--meta);
+  font: inherit;
+  font-size: calc(12px * var(--text-scale));
+  cursor: pointer;
+}
+
+.composer-levels button:hover {
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.composer-levels button[data-on] {
+  background: var(--active);
+  color: var(--text);
+}
+
+/* A narrow box (a split pane, a phone) keeps the mode's icon and the model's name. */
+@container composer (max-width: 520px) {
+  .composer-o[data-mode] .composer-o-value,
+  .composer-o .composer-o-extra {
+    display: none;
+  }
+}

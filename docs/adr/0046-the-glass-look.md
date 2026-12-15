@@ -62,8 +62,8 @@ users see no change. The chat layouts, thinking modes, density and corners apply
 ### 5. Thinking
 
 Folded (a "Thought" row that opens on a click), open (the thoughts shown in a quiet italic voice), or hidden.
-Done in CSS on the thinking card (`details.thread-thinking`; open uses `::details-content`), so the per-turn
-thread can replace the card and carry the same three modes.
+The per-turn thread (`Turns.tsx`) reads `data-thinking` in `useThinkingMode`: hidden drops each turn's thinking
+fold, open starts it open, fold leaves it folded until clicked.
 
 ### 6. The Look panel
 

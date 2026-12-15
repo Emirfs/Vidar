@@ -674,7 +674,9 @@ export const MIGRATIONS: readonly (string | MigrationStep)[] = [
   JIRA_ACTIVITY_MIGRATION,
   // 56: search over each note's title and whole text, folded like memory's words (`note-search.ts`).
   NOTE_SEARCH_MIGRATION,
-  // 57: a chat kept on top of the sidebar's list, under Pinned.
+  // 57: what a user's chat message carried (images, text files), by kind and name (JSON).
+  addColumns("chat_messages", { attachments: "TEXT" }),
+  // 58: a chat kept on top of the sidebar's list, under Pinned.
   addColumns("chats", { pinned: "INTEGER NOT NULL DEFAULT 0" }),
 ];
 
@@ -1489,8 +1491,8 @@ export function openDatabase(path: string): ServiceDatabase {
   const undoMemoryChange = db.query("UPDATE memory_changes SET undone = 1 WHERE user_id = ? AND id = ?");
   const clearMemoryChanges = db.query("DELETE FROM memory_changes WHERE user_id = ?");
   const appendChatMessage = db.query(
-    `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload, event)
-     VALUES ($chatId, $seq, $at, $role, $text, $model, $payload, $event)`,
+    `INSERT INTO chat_messages (chat_id, seq, at, role, text, model, payload, event, attachments)
+     VALUES ($chatId, $seq, $at, $role, $text, $model, $payload, $event, $attachments)`,
   );
   const setChatMessagePayload = db.query(
     "UPDATE chat_messages SET payload = $payload WHERE chat_id = $chatId AND seq = $seq",
@@ -1514,9 +1516,12 @@ export function openDatabase(path: string): ServiceDatabase {
       model: string | null;
       payload: string | null;
       event: string | null;
+      attachments: string | null;
     },
     [string]
-  >("SELECT seq, at, role, text, model, payload, event FROM chat_messages WHERE chat_id = ? ORDER BY seq");
+  >(
+    "SELECT seq, at, role, text, model, payload, event, attachments FROM chat_messages WHERE chat_id = ? ORDER BY seq",
+  );
   const listChatMessagesTail = db.query<
     {
       seq: number;
@@ -1526,10 +1531,11 @@ export function openDatabase(path: string): ServiceDatabase {
       model: string | null;
       payload: string | null;
       event: string | null;
+      attachments: string | null;
     },
     [string, number]
   >(
-    "SELECT seq, at, role, text, model, payload, event FROM chat_messages WHERE chat_id = ? ORDER BY seq DESC LIMIT ?",
+    "SELECT seq, at, role, text, model, payload, event, attachments FROM chat_messages WHERE chat_id = ? ORDER BY seq DESC LIMIT ?",
   );
   const chatMessageOf = (row: {
     seq: number;
@@ -1539,6 +1545,7 @@ export function openDatabase(path: string): ServiceDatabase {
     model: string | null;
     payload: string | null;
     event: string | null;
+    attachments: string | null;
   }): ChatMessageRow[] => {
     const payload: unknown = row.payload === null ? undefined : JSON.parse(row.payload);
     if (row.role === "context") {
@@ -1551,6 +1558,7 @@ export function openDatabase(path: string): ServiceDatabase {
       text: row.text,
       ...(row.model === null ? {} : { model: row.model }),
       ...(row.event === null ? {} : { event: JSON.parse(row.event) }),
+      ...(row.attachments === null ? {} : { attachments: JSON.parse(row.attachments) }),
     });
     if (!parsed.success) return [];
     return [payload === undefined ? parsed.data : { ...parsed.data, payload }];
@@ -2449,6 +2457,7 @@ export function openDatabase(path: string): ServiceDatabase {
         model: message.model ?? null,
         payload: payload === undefined ? null : JSON.stringify(payload),
         event: message.event === undefined ? null : JSON.stringify(message.event),
+        attachments: message.attachments === undefined ? null : JSON.stringify(message.attachments),
       }),
     setChatMessagePayload: (chatId, seq, payload) =>
       setChatMessagePayload.run({ chatId, seq, payload: JSON.stringify(payload) }),

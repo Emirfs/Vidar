@@ -28,6 +28,55 @@ export interface Checkpoint {
   state: "kept" | "undone" | "dropped";
 }
 
+/** Past this many cells (old × new changed lines) the line count stops looking for common lines. */
+const COUNT_CELLS = 4_000_000;
+
+function linesOf(bytes: Uint8Array): string[] {
+  const text = new TextDecoder().decode(bytes);
+  if (text === "") return [];
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
+/**
+ * Lines added and removed between two versions of a text file, as a line diff counts them; undefined for
+ * binary content (a NUL byte). A very large changed region counts every line in it as changed.
+ */
+export function lineCounts(
+  before: Uint8Array,
+  after: Uint8Array,
+): { added: number; removed: number } | undefined {
+  if (before.includes(0) || after.includes(0)) return undefined;
+  const old = linesOf(before);
+  const now = linesOf(after);
+  let start = 0;
+  while (start < old.length && start < now.length && old[start] === now[start]) start++;
+  let oldEnd = old.length;
+  let nowEnd = now.length;
+  while (oldEnd > start && nowEnd > start && old[oldEnd - 1] === now[nowEnd - 1]) {
+    oldEnd--;
+    nowEnd--;
+  }
+  const removed = oldEnd - start;
+  const added = nowEnd - start;
+  if (removed === 0 || added === 0 || removed * added > COUNT_CELLS) return { added, removed };
+  // Longest common subsequence of the changed region, one row at a time.
+  let previous = new Uint32Array(added + 1);
+  let row = new Uint32Array(added + 1);
+  for (let i = start; i < oldEnd; i++) {
+    for (let j = 1; j <= added; j++) {
+      row[j] =
+        old[i] === now[start + j - 1]
+          ? (previous[j - 1] ?? 0) + 1
+          : Math.max(previous[j] ?? 0, row[j - 1] ?? 0);
+    }
+    [previous, row] = [row, previous];
+  }
+  const common = previous[added] ?? 0;
+  return { added: added - common, removed: removed - common };
+}
+
 async function contentOf(path: string): Promise<Before> {
   try {
     return new Uint8Array(await readFile(path));
@@ -70,10 +119,13 @@ export class Checkpoints {
       const now = await contentOf(absolute).catch(() => undefined);
       if (now === undefined) continue;
       const path = displayPath(this.root, absolute);
+      const empty = new Uint8Array();
       if (before === null) {
-        if (now !== null) files.push({ path, change: "added", absolute, before });
-      } else if (now === null) files.push({ path, change: "deleted", absolute, before });
-      else if (Buffer.compare(before, now) !== 0) files.push({ path, change: "modified", absolute, before });
+        if (now !== null) files.push({ path, change: "added", ...lineCounts(empty, now), absolute, before });
+      } else if (now === null)
+        files.push({ path, change: "deleted", ...lineCounts(before, empty), absolute, before });
+      else if (Buffer.compare(before, now) !== 0)
+        files.push({ path, change: "modified", ...lineCounts(before, now), absolute, before });
     }
     if (files.length === 0) return undefined;
     files.sort((a, b) => a.path.localeCompare(b.path));

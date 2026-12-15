@@ -242,6 +242,100 @@ export const StopIcon = () => (
   </Icon>
 );
 
+/** The composer's icons, drawn on a 24px grid and scaled to 16 with the same 1.5px stroke. */
+function Icon24({ children }: { children: ReactNode }) {
+  return (
+    <Icon>
+      <g transform="scale(0.6667)" strokeWidth="2.25">
+        {children}
+      </g>
+    </Icon>
+  );
+}
+
+/** Attach a file: a paper clip. */
+export const ClipIcon = () => (
+  <Icon24>
+    <path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7" />
+  </Icon24>
+);
+
+/** A picture. */
+export const ImageIcon = () => (
+  <Icon24>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="10" r="1.6" />
+    <path d="m21 16-5-5-9 9" />
+  </Icon24>
+);
+
+/** A screenshot: the four corners of a capture. */
+export const ScreenIcon = () => (
+  <Icon24>
+    <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
+  </Icon24>
+);
+
+/** A box (a device). */
+export const BoxIcon = () => (
+  <Icon24>
+    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <path d="M8 10h.01M16 10h.01M9 15c1.5 1 4.5 1 6 0" />
+  </Icon24>
+);
+
+/** A text file. */
+export const NoteIcon = () => (
+  <Icon24>
+    <path d="M6 3h9l4 4v14H6z" />
+    <path d="M14 3v5h5M9 13h7M9 17h5" />
+  </Icon24>
+);
+
+/** A queued message: a clock. */
+export const ClockIcon = () => (
+  <Icon24>
+    <circle cx="12" cy="12" r="8" />
+    <path d="M12 8v4l3 2" />
+  </Icon24>
+);
+
+/** Plan first: a list. */
+export const ListIcon = () => (
+  <Icon24>
+    <path d="M10 6h10M10 12h10M10 18h10M5 6h.01M5 12h.01M5 18h.01" />
+  </Icon24>
+);
+
+/** Write: a pen. */
+export const PenIcon = () => (
+  <Icon24>
+    <path d="M4 20h4L19 9l-4-4L4 16z" />
+  </Icon24>
+);
+
+/** Always ask: a question mark in a circle. */
+export const AskIcon = () => (
+  <Icon24>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 16.5h.01" />
+  </Icon24>
+);
+
+/** Without asking: a bolt. */
+export const BoltIcon = () => (
+  <Icon24>
+    <path d="M13 3 5 14h6l-1 7 8-11h-6z" />
+  </Icon24>
+);
+
+/** A slash command. */
+export const SlashIcon = () => (
+  <Icon24>
+    <path d="M15 4 9 20" />
+  </Icon24>
+);
+
 export const PhoneIcon = () => (
   <Icon>
     <path d="M3.5 2h2.5l1.25 3-1.5 1a7.5 7.5 0 0 0 3.75 3.75l1-1.5 3 1.25V12a1.5 1.5 0 0 1-1.5 1.5A10.5 10.5 0 0 1 2 3.5 1.5 1.5 0 0 1 3.5 2z" />
