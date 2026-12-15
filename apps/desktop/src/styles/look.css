@@ -117,12 +117,12 @@
 }
 
 /* The chrome floats on the wallpaper: the sidebar a quieter glass, the tab bar and status bar clear. */
-:root[data-look][data-theme="dark"] .sidebar {
+:root[data-look][data-theme="dark"] .side {
   background: var(--side);
   border-right: 1px solid var(--line);
 }
 
-:root[data-look][data-theme="dark"][data-blur="on"]:not([data-glass="solid"]) .sidebar {
+:root[data-look][data-theme="dark"][data-blur="on"]:not([data-glass="solid"]) .side {
   backdrop-filter: blur(var(--look-blur)) saturate(1.3);
 }
 

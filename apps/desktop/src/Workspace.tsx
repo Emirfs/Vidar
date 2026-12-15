@@ -34,7 +34,6 @@ import {
   AppearanceIcon,
   ArtifactIcon,
   AutopilotIcon,
-  BackIcon,
   BoardIcon,
   BotIcon,
   BranchIcon,
@@ -100,8 +99,8 @@ import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import {
-  ENGINE_LABEL,
   Elapsed,
+  ENGINE_LABEL,
   folderLabel,
   formatCost,
   formatTokens,
@@ -533,8 +532,6 @@ export interface PaneActions {
   move(tab: LayoutTab, paneId: string, targetId: string, edge: DropEdge): void;
   /** Moves a whole tab dragged from the tab bar beside a pane of this tab (the middle counts as right). */
   mergeTab(tab: LayoutTab, fromTabId: string, targetId: string, edge: DropEdge): void;
-  /** Opens the menu of places and conversations: a phone's way back from a pane, which has no tab bar. */
-  openMenu(): void;
 }
 
 /**
@@ -774,10 +771,6 @@ function Pane({
           if (multiple && !(event.target as HTMLElement).closest("button")) actions.zoom(tab, leaf.id);
         }}
       >
-        {/* A phone has no tab bar or top bar: this arrow goes back to the places and conversations. */}
-        <IconButton label={t("Places and conversations")} className="pane-menu" onClick={actions.openMenu}>
-          <BackIcon />
-        </IconButton>
         {info.face ? (
           <Face {...info.face} size="small" />
         ) : (

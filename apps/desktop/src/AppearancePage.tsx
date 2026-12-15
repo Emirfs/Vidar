@@ -156,7 +156,9 @@ export function AppearancePage() {
       if (!combo) return;
       const valid = KeyCombo.safeParse(combo);
       if (!valid.success) {
-        setNotice(t("Use at least Ctrl, Alt or ⌘ with a letter, digit, arrow, Enter, Tab, \\, [, ] or a period."));
+        setNotice(
+          t("Use at least Ctrl, Alt or ⌘ with a letter, digit, arrow, Enter, Tab, \\, [, ] or a period."),
+        );
         return;
       }
       const taken = takenBy(combo, preferences.shortcuts, capturing);

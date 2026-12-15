@@ -57,8 +57,8 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "System monospace": "Sistem sabit aralıklı",
   "Not saved.": "Kaydedilmedi.",
   "Shortcut unchanged.": "Kısayol değişmedi.",
-  "Use at least Ctrl, Alt or ⌘ with a letter, digit, arrow, Enter, Tab, \\, [ or ].":
-    "Ctrl, Alt veya ⌘ tuşunu bir harf, rakam, ok, Enter, Tab, \\, [ veya ] ile birlikte kullanın.",
+  "Use at least Ctrl, Alt or ⌘ with a letter, digit, arrow, Enter, Tab, \\, [, ] or a period.":
+    "Ctrl, Alt veya ⌘ tuşunu bir harf, rakam, ok, Enter, Tab, \\, [, ] ya da nokta ile birlikte kullanın.",
   "That combo already runs “{command}”. Shortcut unchanged.":
     "Bu tuş birleşimi zaten “{command}” komutunu çalıştırıyor. Kısayol değişmedi.",
   "Shortcut saved.": "Kısayol kaydedildi.",

@@ -143,7 +143,11 @@ export function RightPanel({ state }: { state: RightPanelState }) {
           ))}
         </div>
         {shown === HOME && (
-          <IconButton label={t("Widen into the board")} className="right-panel-wide" onClick={() => state.setBoard(true)}>
+          <IconButton
+            label={t("Widen into the board")}
+            className="right-panel-wide"
+            onClick={() => state.setBoard(true)}
+          >
             <ZoomIcon />
           </IconButton>
         )}
@@ -173,7 +177,7 @@ export function HomeBoard({ onBack }: { onBack: () => void }) {
           <button type="button" className="button home-board-back" onClick={onBack}>
             <ZoomIcon />
             {t("Back to the chat")}
-            <kbd>Esc</kbd>
+            <span className="home-board-key">Esc</span>
           </button>
         }
       />

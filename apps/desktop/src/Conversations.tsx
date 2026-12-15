@@ -60,8 +60,8 @@ import { AgentTurn, LiveThinking } from "./Turns.tsx";
 import { foldNews, type NewsRun, type NewsState, type ThreadItem } from "./threadNoise.ts";
 import { foldTurn, type TurnRow, toolResults } from "./turnFold.ts";
 import {
-  ENGINE_LABEL,
   Elapsed,
+  ENGINE_LABEL,
   FORWARD_LABEL,
   folderLabel,
   gatewayPaired,
@@ -183,7 +183,13 @@ function RowLine({
         {title}
       </span>
       <span className="chat-item-when" data-state={bar}>
-        {bar === "wait" ? t("question") : bar === "work" && item.turn ? <Elapsed since={item.turn.startedAt} /> : when}
+        {bar === "wait" ? (
+          t("question")
+        ) : bar === "work" && item.turn ? (
+          <Elapsed since={item.turn.startedAt} />
+        ) : (
+          when
+        )}
       </span>
     </>
   );
@@ -826,9 +832,9 @@ export function ConversationList({
       ? buckets("r", [[t("Chats"), shown]])
       : groupBy === "status"
         ? buckets(
-          "s",
-          ([t("Working"), t("Waiting for you"), t("New"), t("Idle")] as const).map((label, i) => [
-            label,
+            "s",
+            ([t("Working"), t("Waiting for you"), t("New"), t("Idle")] as const).map((label, i) => [
+              label,
               own.filter((session) => lane(session) === i),
             ]),
           )

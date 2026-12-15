@@ -676,7 +676,6 @@ function Shell() {
         update((current) => mergeTab(current, fromTabId, tab.id, targetId, edge));
         selectTab(tab.id);
       },
-      openMenu: () => setMenuOpen(true),
     }),
     [navFor, update, selectTab],
   );
@@ -1426,9 +1425,10 @@ function Shell() {
   }, []);
 
   /**
-   * What a click in the sidebar (or on a Home card) opens: a page or conversation already open anywhere is
-   * shown where it is (in another window too); else it gets a tab of its own, one chat per tab as the strip
-   * shows them, unless the focused pane is an empty new chat, whose place it takes. Ctrl/⌘ with the click
+   * What a click in the sidebar (or on a Home card) opens. The focused pane, when it is an empty new chat
+   * (a fresh tab, the second pane of the 1/2 toggle), takes it, moving it there if it is open elsewhere.
+   * Otherwise a page or conversation already open anywhere is shown where it is (in another window too), and
+   * anything else gets a tab of its own, one chat per tab as the strip shows them. Ctrl/⌘ with the click
    * opens a new tab and Shift a pane to the right, as everywhere else.
    */
   const openFromSidebar = useCallback(
@@ -1445,15 +1445,15 @@ function Shell() {
         return;
       }
       setMenuOpen(false);
+      // A tab another window holds is not this window's to change.
+      if (mine.includes(activeTab) && focused.view.page === "new") {
+        openView(view, here, "here");
+        return;
+      }
       const existing = findView(layout, matches);
       if (existing) {
         update((current) => focusPane(current, existing.tabId, existing.paneId));
         showTab(existing.tabId);
-        return;
-      }
-      // A tab another window holds is not this window's to change.
-      if (mine.includes(activeTab) && focused.view.page === "new") {
-        update((current) => setView(current, activeTab.id, focused.id, view));
         return;
       }
       openTab(view);
@@ -1641,7 +1641,10 @@ function Shell() {
               </>
             )}
           </div>
-          <StatusBar onOpenHome={() => panel.show("home")} onOpenSpend={() => openFromSidebar({ page: "spend" })} />
+          <StatusBar
+            onOpenHome={() => panel.show("home")}
+            onOpenSpend={() => openFromSidebar({ page: "spend" })}
+          />
         </main>
 
         {paletteOpen && (

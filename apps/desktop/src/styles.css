@@ -58,8 +58,6 @@
   --radius-card: 8px;
   --radius-control: 6px;
   --radius-pane: 10px;
-  --sidebar-width: 272px;
-  --rail-width: 56px;
   --gap: 12px;
   --pad: 24px;
   --card-pad: 20px;
@@ -484,30 +482,13 @@ pre {
   color: var(--muted);
 }
 
-/* Shell: a rail of conversations on the left, the workspace (tabs, panes, status bar) beside it. */
+/* Shell: the sidebar on the left (styles/shell.css), the workspace (tabs, panes, status bar) beside it. */
 
 .shell {
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
-}
-
-.shell[data-sidebar="closed"] {
-  grid-template-columns: 0 minmax(0, 1fr);
-}
-
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-height: 0;
-  padding: var(--space-3) var(--space-2) var(--space-2) var(--space-3);
-  overflow: hidden;
-}
-
-.shell[data-sidebar="closed"] .sidebar {
-  visibility: hidden;
-  padding: 0;
 }
 
 .product {
@@ -528,56 +509,12 @@ pre {
   font-size: var(--fs-small);
 }
 
-.palette-trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: var(--control-height);
-  margin: 0 0 12px;
-  padding: 0 8px 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
-  background: var(--raised);
-  color: var(--muted);
-  cursor: pointer;
-  text-align: left;
-  white-space: nowrap;
-  transition:
-    background 120ms var(--ease),
-    color 120ms var(--ease);
-}
-
-.palette-trigger:hover {
-  background: var(--active);
-  color: var(--text);
-}
-
 kbd {
   font: 500 calc(11px * var(--text-scale)) / 1 var(--font);
   color: var(--muted);
   padding: 3px 5px;
   border-radius: 4px;
   background: var(--raised);
-}
-
-.palette-trigger kbd {
-  background: var(--surface);
-}
-
-/* At large text sizes the sidebar keeps its width: labels shorten with an ellipsis and keys stay whole. */
-.new-button > span:not(.keys),
-.palette-trigger > span:not(.keys) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.new-button > span:not(.keys) {
-  flex: 1;
-}
-.new-button .keys,
-.palette-trigger .keys {
-  flex: none;
 }
 
 .nav-group-label {
@@ -588,43 +525,6 @@ kbd {
   color: var(--muted);
   font-size: var(--fs-small);
   font-weight: 500;
-}
-
-.nav-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: var(--nav-row);
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: none;
-  color: var(--muted);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background 120ms var(--ease),
-    color 120ms var(--ease);
-}
-
-.nav-item:hover:not(:disabled) {
-  background: var(--raised);
-  color: var(--text);
-}
-
-.nav-item[aria-current="page"] {
-  background: var(--active);
-  color: var(--text);
-  font-weight: 500;
-}
-
-.nav-item:disabled {
-  cursor: default;
-  opacity: 0.55;
-}
-
-.nav-item svg {
-  flex: none;
 }
 
 /* Pages (Overview, Runs, Board, Inbox, every settings section) inside a pane. */
@@ -2543,8 +2443,7 @@ h1 {
 /* Buttons at the right edge open their tooltip leftwards so it stays on screen. */
 .tabbar-actions .icon-button .tip,
 .pane-actions .icon-button .tip,
-.chat-item-actions .icon-button .tip,
-.sidebar-pages .icon-button .tip {
+.chat-item-actions .icon-button .tip {
   left: auto;
   right: 0;
   transform: none;
@@ -2553,58 +2452,6 @@ h1 {
 .chat-item-actions .icon-button {
   width: 24px;
   height: 24px;
-}
-
-.sidebar-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 2px 10px 4px;
-}
-
-.sidebar-hide {
-  margin-left: auto;
-}
-
-.sidebar-head .icon-button .tip {
-  left: auto;
-  right: 0;
-  transform: none;
-}
-
-/* The one action of the sidebar: a sheet on the ground, not a black slab. */
-.new-button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 6px 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 500;
-  cursor: pointer;
-  box-shadow: 0 1px 2px rgb(16 16 20 / 0.04);
-  transition:
-    border-color 120ms var(--ease),
-    background 120ms var(--ease);
-}
-
-.new-button:hover {
-  border-color: var(--control);
-}
-
-.new-button:active {
-  background: var(--raised);
-}
-
-.new-button .keys {
-  margin-left: auto;
-}
-
-.sidebar .palette-trigger {
-  margin: 0 0 var(--space-2);
 }
 
 .tabbar {
@@ -2867,13 +2714,6 @@ h1 {
   font-size: calc(12px * var(--text-scale));
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* A lone pane while several tabs show: its tab already names it. A phone's tabs are too narrow to. */
-@media (min-width: 861px) {
-  .tabbar:not([data-single]) + .tab-body .pane[data-alone] > .pane-head > :is(.pane-icon, .pane-title) {
-    display: none;
-  }
 }
 
 .pane-actions {
@@ -3166,10 +3006,8 @@ h1 {
 }
 
 @media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
-  .tabbar-actions,
   .status-hints,
-  .statusbar .status-spacer + .status-item,
-  .sidebar-head {
+  .statusbar .status-spacer + .status-item {
     display: none;
   }
   .tab-body {
@@ -3178,42 +3016,12 @@ h1 {
   .pane-page {
     padding: 16px;
   }
-  .shell[data-sidebar] .sidebar[data-open="true"] {
-    visibility: visible;
-    padding: 12px 10px;
-  }
-}
-
-/* Phone and narrow windows: the sidebar folds into a 48px top bar. A phone held sideways is wider than
-   860px but only a few hundred pixels tall, so a touch screen that short counts as narrow too (ADR 0039);
-   `useNarrow` in App.tsx asks the same question. */
-
-.topbar {
-  display: none;
 }
 
 @media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
   .shell {
     grid-template-columns: 1fr;
     grid-template-rows: 48px minmax(0, 1fr);
-  }
-  .sidebar {
-    display: none;
-  }
-  .sidebar[data-open="true"] {
-    display: flex;
-    position: fixed;
-    inset: 48px 0 0;
-    z-index: 10;
-    background: var(--ground);
-    border-right: 0;
-  }
-  .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 16px;
-    border-bottom: 1px solid var(--rule);
   }
   .canvas {
     padding: 20px 16px 40px;
@@ -4565,11 +4373,6 @@ h1 {
   width: auto;
   height: var(--control-height);
   padding: 0 8px;
-}
-
-.nav-badge-quiet {
-  background: var(--pill-neutral-bg);
-  color: var(--pill-neutral-ink);
 }
 
 .board-page {
@@ -7823,43 +7626,6 @@ h1 {
   }
 }
 
-/*
- * Claude-like shell. A warm sidebar on the ground, the conversation on a lighter sheet, and a collapsed
- * sidebar that keeps an icon rail instead of disappearing. One tab hides the tab strip; the pane header
- * names the conversation. Later rules here win over the shell rules above at equal specificity.
- */
-
-.shell[data-sidebar="closed"] {
-  grid-template-columns: var(--rail-width) minmax(0, 1fr);
-}
-
-.sidebar,
-.shell[data-sidebar="closed"] .sidebar {
-  visibility: visible;
-  gap: 2px;
-  padding: 10px 8px 8px;
-}
-
-.sidebar-head {
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 0 6px;
-}
-
-.sidebar-head .sidebar-hide {
-  order: -1;
-  margin: 0;
-  width: 32px;
-  height: 32px;
-}
-
-.sidebar .icon-button .tip {
-  left: calc(100% + 6px);
-  right: auto;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
 .product-name svg {
   display: block;
   transition:
@@ -7876,143 +7642,12 @@ h1 {
   letter-spacing: -0.01em;
 }
 
-/* New chat: Claude's row with a filled round plus in the accent. */
-.new-button {
-  gap: 10px;
-  height: 36px;
-  padding: 0 8px 0 6px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  box-shadow: none;
-  color: var(--text);
-  text-align: left;
-}
-
-.new-button:hover {
-  background: var(--raised);
-}
-
-.new-button:active {
-  background: var(--active);
-}
-
-.new-button > span.new-plus {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--clay);
-  color: var(--on-primary);
-  transition: transform 160ms var(--ease);
-}
-
-.new-button:hover .new-plus {
-  transform: rotate(90deg);
-}
-
-.sidebar > .nav-item,
-.sidebar-pages .nav-item {
-  gap: 10px;
-  height: 34px;
-  padding: 0 8px 0 10px;
-  border-radius: 8px;
-  color: var(--text);
-  font-weight: 400;
-}
-
-.sidebar > .nav-item svg,
-.sidebar-pages .nav-item svg {
-  color: var(--muted);
-}
-
-.sidebar > .nav-item .keys {
-  margin-left: auto;
-  opacity: 0;
-  transition: opacity 120ms var(--ease);
-}
-
-.sidebar > .nav-item:hover .keys,
-.sidebar > .nav-item:focus-visible .keys {
-  opacity: 1;
-}
-
-.sidebar-pages {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 1px;
-  padding: 0;
-}
-
-.sidebar-pages .nav-item[aria-current="page"] {
-  background: var(--active);
-  font-weight: 500;
-}
-
-.sidebar-pages .nav-badge {
-  margin-left: auto;
-}
-
-.sidebar-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Recents: the conversation list, scrolling between the pages above and the profile below. */
-.sidebar-recents {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  margin-top: 14px;
-}
-
-.sidebar-recents > .nav-group-label {
-  padding: 4px 10px 6px;
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-
 .chat-item {
   border-radius: 8px;
 }
 
 .chat-item[aria-current="page"] {
   background: var(--active);
-}
-
-/* The footer: who is signed in, and a menu with settings and the theme. */
-.profile-button {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 10px;
-  margin-top: 6px;
-  padding: 8px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  transition: background 120ms var(--ease);
-}
-
-.profile-button:hover,
-.profile-button[aria-current="page"] {
-  background: var(--raised);
-}
-
-.profile-button > svg {
-  flex: none;
-  margin-left: auto;
-  color: var(--muted);
-  transform: rotate(-90deg);
 }
 
 .avatar {
@@ -8029,81 +7664,8 @@ h1 {
   letter-spacing: 0.02em;
 }
 
-.profile-text {
-  display: grid;
-  min-width: 0;
-  line-height: 1.25;
-}
-
-.profile-name {
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.profile-role {
-  color: var(--muted);
-  font-size: var(--fs-small);
-}
-
-/* Collapsed: an icon rail. Labels, keys and the list step aside; a badge becomes a dot. */
-@media (min-width: 861px) and (not ((pointer: coarse) and (max-height: 600px))) {
-  .shell[data-sidebar="closed"] .sidebar {
-    align-items: center;
-    padding: 10px 0 8px;
-  }
-
-  .shell[data-sidebar="closed"] .sidebar-label,
-  .shell[data-sidebar="closed"] .sidebar .keys,
-  .shell[data-sidebar="closed"] .sidebar-recents,
-  .shell[data-sidebar="closed"] .profile-button > svg {
-    display: none;
-  }
-
-  .shell[data-sidebar="closed"] .new-button,
-  .shell[data-sidebar="closed"] .sidebar > .nav-item,
-  .shell[data-sidebar="closed"] .sidebar-pages .nav-item {
-    position: relative;
-    justify-content: center;
-    width: 40px;
-    padding: 0;
-  }
-
-  .shell[data-sidebar="closed"] .sidebar-pages {
-    align-items: center;
-  }
-
-  .shell[data-sidebar="closed"] .sidebar-pages .nav-badge {
-    position: absolute;
-    top: 5px;
-    right: 6px;
-    min-width: 8px;
-    width: 8px;
-    height: 8px;
-    padding: 0;
-    border-radius: 50%;
-    background: var(--clay);
-    font-size: 0;
-  }
-
-  .shell[data-sidebar="closed"] .profile-button {
-    margin-top: auto;
-    padding: 5px;
-  }
-}
-
-/* One tab: no strip, as in Claude. Several: the strip comes back. */
-.tabbar[data-single] {
-  display: none;
-}
-
 .tab-body {
   padding: 8px 8px 0 0;
-}
-
-.tabbar:not([data-single]) + .tab-body {
-  padding-top: 0;
 }
 
 .pane {
@@ -10101,8 +9663,7 @@ fieldset.segmented {
 }
 
 /* The status bar and sidebar labels read clearly on the darker ground. */
-.statusbar,
-.sidebar {
+.statusbar {
   color: color-mix(in srgb, var(--muted) 85%, var(--text));
 }
 
@@ -10144,33 +9705,9 @@ body,
 }
 
 /* Sidebar and status bar float on the field, with glass pills for what is chosen. */
-.sidebar,
 .statusbar,
 .tabbar {
   background: transparent;
-}
-
-.sidebar .nav-item,
-.sidebar .new-button {
-  border-radius: 10px;
-}
-
-.sidebar .nav-item:hover,
-.sidebar .new-button:hover {
-  background: var(--glass-hover);
-}
-
-.sidebar .nav-item[aria-current="page"] {
-  background: var(--glass-strong);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    0 1px 3px rgb(0 0 0 / 0.12);
-  color: var(--text);
-}
-
-.new-button > span.new-plus {
-  background: linear-gradient(135deg, var(--signal), color-mix(in srgb, var(--signal) 55%, #a855f7));
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--signal) 45%, transparent);
 }
 
 /* Tabs: glass pills. */
@@ -10383,16 +9920,6 @@ body,
   user-select: none;
 }
 
-.tabbar[data-window] + .tab-body {
-  padding-top: 0;
-}
-
-/* With one tab the strip is only a title bar: no tab pill, the pane's header names the conversation. */
-.tabbar[data-window][data-single] .tabs {
-  flex: 1;
-  visibility: hidden;
-}
-
 .tabbar[data-window] .tabs {
   flex: 0 1 auto;
 }
@@ -10444,11 +9971,6 @@ body,
   outline-offset: -2px;
 }
 
-.sidebar-head {
-  -webkit-user-select: none;
-  user-select: none;
-}
-
 /*
  * Everything that floats over content, or sticks over it while it scrolls, is made of --float with its
  * blur: menus, pickers, popovers, dialogs, the command palette, the drop notice, the update prompt, a run's plan, Git's sticky
@@ -10464,7 +9986,6 @@ body,
 .plan,
 .git-diff-nav,
 .git-graph-note,
-.topbar,
 :root[data-theme="dark"] .popover {
   background: var(--float);
 }
@@ -14937,131 +14458,6 @@ select option {
   --sidebar-panel-width: 272px;
 }
 
-/* Rail and panel side by side. Tooltips of the rail may reach over the panel and the workspace. */
-.shell[data-sidebar] .sidebar,
-.shell[data-sidebar] .sidebar[data-open="true"] {
-  position: relative;
-  z-index: 5;
-  flex-direction: row;
-  align-items: stretch;
-  gap: 0;
-  padding: 0;
-  overflow: visible;
-}
-
-@media (min-width: 861px) and (not ((pointer: coarse) and (max-height: 600px))) {
-  .shell[data-sidebar="open"] {
-    grid-template-columns: calc(var(--rail-width) + var(--sidebar-panel-width)) minmax(0, 1fr);
-  }
-
-  /* Collapsed: the rail alone, with New chat on it since the panel's button is gone. */
-  .shell[data-sidebar="closed"] .sidebar-panel {
-    display: none;
-  }
-}
-
-.shell[data-sidebar="open"] .rail-new {
-  display: none;
-}
-
-.sidebar-rail {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: var(--rail-width);
-  min-height: 0;
-  padding: 10px 0 8px;
-}
-
-.sidebar-rail > .icon-button,
-.sidebar-rail .nav-item {
-  position: relative;
-  flex: none;
-  justify-content: center;
-  width: 40px;
-  height: 36px;
-  padding: 0;
-  border-radius: 10px;
-}
-
-.sidebar-rail > .rail-toggle {
-  margin-bottom: 4px;
-}
-
-/* The pages scroll on their own when the window is short; the profile stays at the bottom. */
-.sidebar-rail .sidebar-pages {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: 100%;
-  min-height: 0;
-  padding: 6px 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.sidebar-rail .sidebar-label {
-  display: none;
-}
-
-/* A page's count on the rail is a dot; the tooltip says the rest. */
-.sidebar-rail .nav-badge {
-  position: absolute;
-  top: 6px;
-  right: 7px;
-  min-width: 8px;
-  width: 8px;
-  height: 8px;
-  margin: 0;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--clay);
-  font-size: 0;
-}
-
-.sidebar-rail .profile-button {
-  flex: none;
-  margin-top: 6px;
-  padding: 5px;
-}
-
-.sidebar-rail .profile-text,
-.sidebar-rail .profile-button > svg {
-  display: none;
-}
-
-.sidebar-panel {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  min-height: 0;
-  padding: 10px 8px 8px 2px;
-}
-
-.sidebar-panel-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  min-height: 36px;
-  padding: 0 8px;
-}
-
-.sidebar-panel .new-button {
-  flex: none;
-}
-
-.sidebar-panel .conversation-list {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
 /* The list's tabs: Vidar's own conversations, and each source they were imported from. */
 .list-tabs {
   display: flex;
@@ -15167,26 +14563,9 @@ select option {
   padding: 6px 8px;
 }
 
-.chat-item-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
 .chat-item-title {
   color: var(--text);
   line-height: 1.3;
-}
-
-.chat-item-meta {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: calc(11.5px * var(--text-scale));
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ==========================================================================================================
@@ -15223,7 +14602,6 @@ select option {
 }
 
 /* The glass section paints a few things with a fixed violet; in Bone they are bone and night. */
-:root[data-palette="bone"] .new-button > span.new-plus,
 :root[data-palette="bone"] .send-button,
 :root[data-palette="bone"] .send-button:hover:not(:disabled) {
   background: var(--primary);
@@ -15901,284 +15279,8 @@ select option {
   --sidebar-panel-width: 248px;
 }
 
-@media (min-width: 861px) and (not ((pointer: coarse) and (max-height: 600px))) {
-  .shell[data-sidebar="open"] {
-    grid-template-columns: var(--sidebar-panel-width) minmax(0, 1fr);
-  }
-
-  .shell[data-sidebar="open"] .sidebar-rail {
-    display: none;
-  }
-}
-
 /* Narrow windows: the drawer is the open column (the rail would only repeat it), over the page on frosted
    glass. The rail layout's `position: relative` must not keep it in the flow, where it had no height. */
-@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
-  .sidebar-rail {
-    display: none;
-  }
-
-  .shell[data-sidebar] .sidebar[data-open="true"] {
-    position: fixed;
-    inset: 48px 0 0;
-    z-index: 20;
-    padding: 0;
-    background: var(--float);
-  }
-
-  .sidebar-panel {
-    width: 100%;
-  }
-
-  /* The top bar already shows the name and opens or closes the drawer. */
-  .sidebar-panel-head > :first-child,
-  .sidebar-panel-head .panel-collapse {
-    display: none;
-  }
-
-  .sidebar-panel-head {
-    justify-content: flex-end;
-  }
-}
-
-.sidebar-panel {
-  gap: 4px;
-  padding: 8px 8px 8px 10px;
-}
-
-.sidebar-panel-head {
-  gap: 2px;
-  min-height: 34px;
-  padding: 0 0 0 8px;
-}
-
-.sidebar-panel-head > :first-child {
-  margin-right: auto;
-}
-
-.sidebar-panel-head .icon-button {
-  width: 30px;
-  height: 30px;
-}
-
-.sidebar-panel .new-button {
-  margin-bottom: 4px;
-}
-
-/* The places: one line each, an icon and a name; the current one a step up. */
-.sidebar-places {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 1px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--glass-line);
-}
-
-.sidebar-places .nav-item {
-  gap: 10px;
-  height: 30px;
-  padding: 0 8px 0 9px;
-  border-radius: 8px;
-  color: color-mix(in srgb, var(--text) 86%, transparent);
-  font-size: var(--fs-body);
-  font-weight: 400;
-}
-
-.sidebar-places .nav-item svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  color: var(--muted);
-}
-
-.sidebar-places .nav-item[aria-current="page"] {
-  background: var(--active);
-  color: var(--text);
-  font-weight: 500;
-}
-
-.sidebar-places .nav-item[aria-current="page"] svg {
-  color: var(--text);
-}
-
-.sidebar-places .nav-badge {
-  margin-left: auto;
-}
-
-.sidebar-group-head {
-  display: flex;
-  align-items: center;
-  height: 24px;
-  margin: 4px 0 0;
-  padding: 0 9px;
-  color: var(--meta);
-  font: inherit;
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-
-/* Each box under Boxes, like a teammate: its face, its name and its state in a word (ADR 0045). */
-.nav-boxes {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.sidebar-places .nav-boxes {
-  margin: 1px 0 3px 10px;
-}
-
-.sidebar-places .nav-item.nav-box {
-  height: 36px;
-  padding-left: 6px;
-}
-
-.nav-box-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  line-height: 1.2;
-}
-
-.nav-box-name,
-.nav-box-state {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nav-box-state {
-  color: var(--meta);
-  font-size: var(--fs-small);
-}
-
-.nav-box-state[data-mood="busy"] {
-  color: var(--live);
-}
-
-.nav-box-state[data-mood="waiting"] {
-  color: var(--attention);
-}
-
-.sidebar-rail .nav-boxes {
-  align-items: center;
-  width: 100%;
-}
-
-/* The foot of the open sidebar: the tools as one row of icons, then Settings. */
-.sidebar-foot {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 1px;
-  padding-top: 6px;
-  border-top: 1px solid var(--glass-line);
-}
-
-.sidebar-foot .nav-item {
-  gap: 10px;
-  height: 30px;
-  padding: 0 8px 0 9px;
-  border-radius: 8px;
-  color: color-mix(in srgb, var(--text) 86%, transparent);
-  font-size: var(--fs-body);
-}
-
-.sidebar-foot .nav-item svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  color: var(--muted);
-}
-
-.sidebar-foot .nav-item[aria-current="page"] {
-  background: var(--active);
-  color: var(--text);
-  font-weight: 500;
-}
-
-.sidebar-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 4px 2px 9px;
-}
-
-.sidebar-tools-label {
-  margin-right: auto;
-  color: var(--meta);
-  font-size: var(--fs-small);
-}
-
-.sidebar-tools .tool-button {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  color: var(--muted);
-}
-
-.sidebar-tools .tool-button svg {
-  width: 15px;
-  height: 15px;
-}
-
-.sidebar-tools .tool-button[aria-current="page"] {
-  background: var(--active);
-  color: var(--text);
-}
-
-/* On the rail the tools stand in a quiet column above Settings. */
-.sidebar-rail .sidebar-tools {
-  flex: none;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 0 4px;
-  border-top: 1px solid var(--glass-line);
-}
-
-.sidebar-rail .sidebar-tools .tool-button {
-  width: 40px;
-  height: 32px;
-  border-radius: 10px;
-}
-
-.sidebar-rail .sidebar-tools .tip {
-  top: 50%;
-  bottom: auto;
-  left: calc(100% + 8px);
-  transform: translateY(-50%);
-}
-
-.sidebar-chats-head {
-  flex: none;
-  margin-top: 2px;
-}
-
-/* The conversations take what is left; you sit at the bottom. Long titles end in an ellipsis, never a
-   sideways scroll. */
-.sidebar-panel .conversation-list {
-  margin-top: 4px;
-  overflow-x: hidden;
-}
-
-/* Tooltips open to the right only on the rail; in the open column they drop below their button, flush with
-   its right edge, so a hidden one never widens the list into a sideways scroll. */
-.sidebar-panel .icon-button .tip {
-  top: calc(100% + 6px);
-  right: 0;
-  left: auto;
-  transform: none;
-}
-
-.sidebar-panel .chat-groups {
-  overflow-x: hidden;
-}
-
-.sidebar-panel > .profile-button {
-  margin-top: 2px;
-  padding: 6px 8px;
-}
 
 /* The pages of one place (`PlaceTabs`): a quiet strip of tabs at the top of the pane, above the page. */
 .place-tabs {
@@ -16490,7 +15592,6 @@ button.connection-row:hover {
   --read-line: 1.55;
 }
 
-:root[data-density="compact"] .sidebar-places .nav-item,
 :root[data-density="compact"] .settings-item {
   height: 26px;
 }
@@ -16498,10 +15599,6 @@ button.connection-row:hover {
 :root[data-density="compact"] .chat-item-main {
   min-height: 0;
   padding: 4px 8px;
-}
-
-:root[data-density="compact"] .new-button {
-  min-height: 30px;
 }
 
 :root[data-density="compact"] .pane-head {
@@ -16565,7 +15662,6 @@ button.connection-row:hover {
 .git-author,
 .git-date,
 .git-sha,
-.profile-name,
 .artifact-card-text strong,
 .artifact-heading strong,
 .artifact-tile-from,
@@ -16587,7 +15683,6 @@ button.connection-row:hover {
 .preview-pin-meta code,
 .preview-draft-text,
 .preview-agent-label,
-.chat-item-meta,
 .settings-item-label {
   min-width: 0;
   max-width: 100%;
@@ -18643,67 +17738,12 @@ button.connection-row:hover {
 }
 
 /* ==========================================================================================================
- * A phone: no top bar and no tab bar, so the pane fills the screen under its own header, whose ← opens the
- * menu. The menu covers the screen with its own name and close button, the places sit in one row above the
- * conversations, and a conversation row keeps only its ⋯ (a phone has no room to open one beside another).
- * Layered last.
+ * A phone: a conversation row keeps only its ⋯ (a phone has no room to open one beside another). Layered
+ * last.
  * ======================================================================================================== */
-.pane-menu {
-  display: none;
-}
-
 @media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
-  .shell {
-    grid-template-rows: minmax(0, 1fr);
-  }
-
-  /* In the desktop app the tab bar is the window's title bar with its buttons, so a narrow window keeps it. */
-  .topbar,
-  .tabbar:not([data-window]) {
-    display: none;
-  }
-
-  .pane-head > .pane-menu {
-    display: inline-grid;
-    margin-left: -8px;
-  }
-
   .pane-head > .pane-icon {
     display: none;
-  }
-
-  .shell[data-sidebar] .sidebar[data-open="true"] {
-    inset: 0;
-    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
-  }
-
-  .shell:has(.tabbar[data-window]) .sidebar[data-open="true"] {
-    top: 40px;
-  }
-
-  .sidebar-panel-head {
-    justify-content: flex-start;
-  }
-
-  .sidebar-panel-head > :first-child {
-    display: block;
-  }
-
-  .sidebar-panel-head .panel-collapse {
-    display: inline-grid;
-  }
-
-  /* Each group is a row of chips under its heading; More ends the last row. */
-  .sidebar-places {
-    gap: 2px;
-  }
-
-  .sidebar-places .nav-item {
-    flex: none;
-    width: auto;
-    padding: 0 12px 0 10px;
-    border-radius: 999px;
-    background: var(--raised);
   }
 
   .chat-open-beside {
@@ -19145,7 +18185,6 @@ body,
 .plan,
 .git-diff-nav,
 .git-graph-note,
-.topbar,
 :root[data-theme="dark"] .popover {
   border: 0;
   background: var(--float);
@@ -19171,11 +18210,6 @@ body,
 .tab[aria-selected="true"] {
   background: var(--page);
   box-shadow: inset 0 0 0 1px var(--edge);
-}
-
-.sidebar .nav-item[aria-current="page"] {
-  background: var(--hover);
-  box-shadow: none;
 }
 
 /* The message box: one tone above the page, an inset edge that firms up while you type. */
@@ -19218,13 +18252,6 @@ body,
   background: color-mix(in srgb, var(--text) 86%, var(--page));
 }
 
-.new-button > span.new-plus,
-:root[data-palette="bone"] .new-button > span.new-plus {
-  background: var(--text);
-  box-shadow: none;
-  color: var(--ground);
-}
-
 /* The owner's words: a soft bubble in the hover tone, no tint and no border. */
 .chat-msg-user .chat-bubble,
 :root[data-palette="bone"] .chat-msg-user .chat-bubble {
@@ -19263,35 +18290,6 @@ body,
   border-radius: 9px;
   background: transparent;
   box-shadow: none;
-}
-
-.tabbar:not([data-single]) .tab[aria-selected="true"] {
-  position: relative;
-  align-self: flex-end;
-  height: 36px;
-  border-radius: 10px 10px 0 0;
-  background: var(--page);
-  box-shadow: none;
-}
-
-.tabbar:not([data-single]) .tab[aria-selected="true"]::before,
-.tabbar:not([data-single]) .tab[aria-selected="true"]::after {
-  position: absolute;
-  bottom: 0;
-  width: 10px;
-  height: 10px;
-  content: "";
-  pointer-events: none;
-}
-
-.tabbar:not([data-single]) .tab[aria-selected="true"]::before {
-  left: -10px;
-  background: radial-gradient(circle at 0 0, transparent 9.5px, var(--page) 10px);
-}
-
-.tabbar:not([data-single]) .tab[aria-selected="true"]::after {
-  right: -10px;
-  background: radial-gradient(circle at 100% 0, transparent 9.5px, var(--page) 10px);
 }
 
 .statusbar {
@@ -20365,7 +19363,6 @@ body,
 /* Rows and fields change tone softly, never at once. */
 .chat-item,
 .chat-item-main,
-.nav-item,
 .tab,
 .esp-row,
 .git-ref-open,
@@ -22080,8 +21077,3 @@ a.today-item-title {
 
 /* A sidebar collapsed on a wide window keeps its rail there; a narrow window (the phone) never keeps the
    rail's column, whatever was stored. */
-@media (max-width: 860px), (pointer: coarse) and (max-height: 600px) {
-  .shell[data-sidebar="closed"] {
-    grid-template-columns: 1fr;
-  }
-}

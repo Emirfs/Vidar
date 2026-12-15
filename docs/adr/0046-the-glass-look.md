@@ -68,8 +68,8 @@ fold, open starts it open, fold leaves it folded until clicked.
 ### 6. The Look panel
 
 `LookPopover.tsx` floats the controls over the app; `LookControls` is the same set in Settings → Appearance.
-A slider previews at once and saves when it rests. Until the new shell's tab strip exists, the status bar's
-**Look** button opens the panel.
+A slider previews at once and saves when it rests. The tab strip's **Görünüm** button opens the panel
+(ADR 0045, amendment of 2026-12-15).
 
 ## Consequences
 

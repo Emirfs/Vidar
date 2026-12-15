@@ -18,7 +18,8 @@ export interface SeenState {
 function load(): SeenState {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "null");
-    if (stored && typeof stored === "object" && "since" in stored && "at" in stored) return stored as SeenState;
+    if (stored && typeof stored === "object" && "since" in stored && "at" in stored)
+      return stored as SeenState;
   } catch {}
   const fresh: SeenState = { since: new Date().toISOString(), at: {} };
   localStorage.setItem(SEEN_KEY, JSON.stringify(fresh));
