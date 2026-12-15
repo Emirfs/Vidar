@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.8.0](https://github.com/Emirfs/Vidar/compare/v0.7.0...v0.8.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* Claude Code sessions become memory cards instead of chats ([#102](https://github.com/Emirfs/Vidar/issues/102))
+* real plan limits from the usage endpoint, readable usage bars, early token totals repaired (protocol 102, schema 60) ([#101](https://github.com/Emirfs/Vidar/issues/101))
+* agents write to Jira without asking, each write logged with an undo ([#99](https://github.com/Emirfs/Vidar/issues/99))
+
+### Features
+
+* agents write to Jira without asking, each write logged with an undo ([#99](https://github.com/Emirfs/Vidar/issues/99)) ([ed910a1](https://github.com/Emirfs/Vidar/commit/ed910a1460a358f0c1f7f72a615ec7adff6c18cd))
+* Claude Code sessions become memory cards instead of chats ([#102](https://github.com/Emirfs/Vidar/issues/102)) ([4a5f8ac](https://github.com/Emirfs/Vidar/commit/4a5f8acd351112855c6d2006010ae77f2f5c8a5f))
+
+
+### Fixes
+
+* **desktop:** Home opens its board, Memory and GitHub are places again, and a pane goes back ([#98](https://github.com/Emirfs/Vidar/issues/98)) ([b919195](https://github.com/Emirfs/Vidar/commit/b919195d4d296199f350bc759c67aafa01bee8fc))
+* real plan limits from the usage endpoint, readable usage bars, early token totals repaired (protocol 102, schema 60) ([#101](https://github.com/Emirfs/Vidar/issues/101)) ([efe7af1](https://github.com/Emirfs/Vidar/commit/efe7af1b76ebb194c6c35e603fb8a937655dc585))
+
 ## [0.7.0](https://github.com/Emirfs/Vidar/compare/v0.6.0...v0.7.0) (2026-12-15)
 
 
