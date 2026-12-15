@@ -63,6 +63,8 @@ export interface DeviceRelease {
 /** What the service offers a session: the user's devices and a way to ask them something. */
 export interface DeviceAccess {
   list(): DeviceListing[];
+  /** Every command that changes something waits for the user while this says so (a bot that asks first). */
+  ask?(): boolean;
   /** Resolves with the board's reply data; rejects with a message for the model (offline, no broker). */
   request(deviceId: string, message: DeviceMessage, timeoutMs?: number): Promise<Record<string, unknown>>;
   /** Takes a photo with the arm box's camera and saves it as a JPEG file. */

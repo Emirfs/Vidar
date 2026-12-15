@@ -493,7 +493,7 @@ export function pushMessageOfItem(item: InboxItem): PushMessage {
       : item.taskId
         ? { page: "task", taskId: item.taskId }
         : item.thread
-          ? { page: "talk", thread: item.thread }
+          ? { page: "crew", thread: item.thread }
           : { page: "home" };
   return {
     topic,

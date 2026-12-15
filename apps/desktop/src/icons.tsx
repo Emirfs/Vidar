@@ -488,6 +488,46 @@ export const BotIcon = () => (
   </Icon>
 );
 
+/** Two faces side by side: the crew (the Crew page). */
+export const CrewIcon = () => (
+  <Icon>
+    <rect x="1.75" y="6" width="6" height="6" rx="1.9" />
+    <rect x="8.25" y="4" width="6" height="6" rx="1.9" />
+    <path d="M3.75 8.6v.7M5.75 8.6v.7M10.25 6.6v.7M12.25 6.6v.7" />
+  </Icon>
+);
+
+/** A target: a bot's goal. */
+export const TargetIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="5.5" />
+    <circle cx="8" cy="8" r="2.75" />
+    <circle cx="8" cy="8" r="0.4" />
+  </Icon>
+);
+
+/** A crescent moon: put a bot to sleep. */
+export const MoonIcon = () => (
+  <Icon>
+    <path d="M13.5 9.75A5.5 5.5 0 0 1 6.25 2.5a5.5 5.5 0 1 0 7.25 7.25z" />
+  </Icon>
+);
+
+/** A sun: wake a bot. */
+export const SunIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="2.75" />
+    <path d="M8 1.5v1.25M8 13.25v1.25M1.5 8h1.25M13.25 8h1.25M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9" />
+  </Icon>
+);
+
+/** Two bars: held, waiting for the owner. */
+export const PauseIcon = () => (
+  <Icon>
+    <path d="M6 4v8M10 4v8" />
+  </Icon>
+);
+
 /** Two speech bubbles: agents talking to each other (the Conversations page). */
 export const TalkIcon = () => (
   <Icon>

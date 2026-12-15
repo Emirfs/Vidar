@@ -17,15 +17,28 @@ export const REMOVED_PAGES: Readonly<Record<string, true>> = {
   operations: true,
 };
 
+/**
+ * The pages the Crew page took over: the bots, the agent map and the agents' conversations. A view that names
+ * one opens the Crew page on the same bot or thread.
+ */
+function crewView(value: { page: string; botId?: unknown; thread?: unknown }): unknown {
+  if (value.page === "bots")
+    return typeof value.botId === "string" ? { page: "crew", botId: value.botId } : { page: "crew" };
+  if (value.page === "talk")
+    return typeof value.thread === "string" ? { page: "crew", thread: value.thread } : { page: "crew" };
+  return { page: "crew" };
+}
+const CREW_PAGES: Readonly<Record<string, true>> = { bots: true, agents: true, talk: true };
+
 /** What one pane shows. `new` is the start screen of a conversation; the rest are pages. */
 export const PaneView = z.preprocess(
   (value) =>
-    typeof value === "object" &&
-    value !== null &&
-    "page" in value &&
-    typeof value.page === "string" &&
-    Object.hasOwn(REMOVED_PAGES, value.page)
-      ? { page: "home" }
+    typeof value === "object" && value !== null && "page" in value && typeof value.page === "string"
+      ? Object.hasOwn(REMOVED_PAGES, value.page)
+        ? { page: "home" }
+        : Object.hasOwn(CREW_PAGES, value.page)
+          ? crewView(value as { page: string })
+          : value
       : value,
   z.discriminatedUnion("page", [
     z.object({ page: z.literal("new") }),
@@ -61,12 +74,11 @@ export const PaneView = z.preprocess(
       deviceId: z.string().min(1),
       camera: z.number().int().min(-1).max(7),
     }),
-    /** The Agents canvas: every agent at work and what passes between them. */
-    z.object({ page: z.literal("agents") }),
-    /** Conversations between the owner's agents, a thread per pair; `thread` opens one. */
-    z.object({ page: z.literal("talk"), thread: z.string().optional() }),
-    /** The bots (ADR 0022); `botId` opens one of them. */
-    z.object({ page: z.literal("bots"), botId: z.string().optional() }),
+    /**
+     * The crew (Ekip): the owner's bots on a map of who wrote to whom today, their conversation and their
+     * goals board; `botId` opens one bot, `thread` one pair's conversation.
+     */
+    z.object({ page: z.literal("crew"), botId: z.string().optional(), thread: z.string().optional() }),
     /** The field (sites, incidents, maintenance); `incidentId` opens one incident, `tab` another of its tabs. */
     z.object({
       page: z.literal("field"),

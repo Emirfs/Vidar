@@ -25,6 +25,7 @@ import { AccountDialog } from "./AccountDialog.tsx";
 import { AsciiIntro } from "./AsciiIntro.tsx";
 import { type Command, CommandPalette } from "./CommandPalette.tsx";
 import { ConversationList } from "./Conversations.tsx";
+import { crewWaiting } from "./crewMap.ts";
 import { requestAddDevice, requestOpenDevice, showDeviceError } from "./DevicesPage.tsx";
 import { OpenDocDialog, reloadDocs } from "./DocView.tsx";
 import { onOpenFiles } from "./desktop.ts";
@@ -34,13 +35,12 @@ import { FileDrop } from "./FileDrop.tsx";
 import { useWaitingCount } from "./Home.tsx";
 import { language, msg, plural, setLanguage, t } from "./i18n.tsx";
 import {
-  AgentIcon,
   ArtifactIcon,
   BoardIcon,
-  BotIcon,
   BranchIcon,
   ChipIcon,
   CloseIcon,
+  CrewIcon,
   CubeIcon,
   DocIcon,
   FieldIcon,
@@ -54,7 +54,6 @@ import {
   SettingsIcon,
   SidebarIcon,
   SpendIcon,
-  TalkIcon,
   Wordmark,
 } from "./icons.tsx";
 import { IconButton, keyLabel, matchesCombo } from "./keys.tsx";
@@ -113,7 +112,7 @@ import {
   WINDOW_LABEL,
 } from "./tabWindows.ts";
 import { UpdatePrompt } from "./UpdatePrompt.tsx";
-import { folderLabel, gatewayPaired, TASK_STATUS_LABEL, timeAgo, toggleForward } from "./ui.tsx";
+import { folderLabel, gatewayPaired, TASK_STATUS_LABEL, timeAgo, toggleForward, useNarrow } from "./ui.tsx";
 import { startUpdateChecks } from "./updater.ts";
 import { describeView, type PaneActions, StatusBar, TabBar, TabBody } from "./Workspace.tsx";
 
@@ -124,21 +123,6 @@ import { describeView, type PaneActions, StatusBar, TabBar, TabBody } from "./Wo
 const activeTabStore: Pick<Storage, "getItem" | "setItem"> =
   WINDOW_LABEL === MAIN_WINDOW ? localStorage : sessionStorage;
 const ACTIVE_TAB_KEY = "vidar.activeTab";
-
-/** A narrow window, or a phone held sideways (short and touch); the stylesheet's narrow rules ask the same. */
-export const NARROW_QUERY = "(max-width: 860px), (pointer: coarse) and (max-height: 600px)";
-
-function useNarrow(): boolean {
-  const query = NARROW_QUERY;
-  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const list = window.matchMedia(query);
-    const onChange = () => setNarrow(list.matches);
-    list.addEventListener("change", onChange);
-    return () => list.removeEventListener("change", onChange);
-  }, []);
-  return narrow;
-}
 
 /**
  * The layout lives in the service, like Tern's daemon-owned sessions: every window shows the same tabs
@@ -302,13 +286,24 @@ const NAV_ITEMS: {
     badgeLabel: msg("waiting for you"),
   },
   {
+    id: "crew",
+    spot: "main",
+    label: msg("Crew"),
+    icon: <CrewIcon />,
+    view: () => ({ page: "crew" }),
+    current: (view) => view.page === "crew",
+    badge: (workspace) => (workspace ? crewWaiting(workspace) : 0),
+    badgeLabel: msg("waiting for you"),
+    ownerOnly: true,
+  },
+  {
     id: "devices",
     spot: "main",
     label: msg("Boxes"),
     icon: <ChipIcon />,
     view: () => ({ page: "devices" }),
     // A box's own pane lights its row below this one.
-    current: (view) => view.page === "camera" || familyOf("devices")?.includes(view.page) === true,
+    current: (view) => view.page === "devices" || view.page === "camera",
     ownerOnly: true,
   },
   {
@@ -403,33 +398,6 @@ const NAV_ITEMS: {
     icon: <BoardIcon />,
     view: () => ({ page: "board" }),
     current: (view) => view.page === "board",
-  },
-  {
-    id: "bots",
-    spot: "tabs",
-    label: msg("Bots"),
-    icon: <BotIcon />,
-    view: () => ({ page: "bots" }),
-    current: (view) => view.page === "bots",
-    ownerOnly: true,
-  },
-  {
-    id: "agents",
-    spot: "tabs",
-    label: msg("Agent map"),
-    icon: <AgentIcon />,
-    view: () => ({ page: "agents" }),
-    current: (view) => view.page === "agents",
-    ownerOnly: true,
-  },
-  {
-    id: "talk",
-    spot: "tabs",
-    label: msg("Agent conversations"),
-    icon: <TalkIcon />,
-    view: () => ({ page: "talk" }),
-    current: (view) => view.page === "talk",
-    ownerOnly: true,
   },
   {
     id: "settings",
@@ -1509,7 +1477,7 @@ function Shell() {
             chat && workspace
               ? chatFace(chat, workspace)
               : { hue: botHue(bot, devices), mood: moodOf(bot.state), seed: bot.id };
-          const view: PaneView = chat ? { page: "chat", chatId: chat.id } : { page: "bots", botId: bot.id };
+          const view: PaneView = chat ? { page: "chat", chatId: chat.id } : { page: "crew", botId: bot.id };
           return (
             <IconButton
               key={bot.id}

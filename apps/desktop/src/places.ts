@@ -19,7 +19,6 @@ export interface Place {
  */
 export const PLACE_FAMILIES: readonly (readonly PaneView["page"][])[] = [
   ["jira", "board"],
-  ["devices", "bots", "agents", "talk"],
   ["notebook", "artifacts"],
   ["designs", "parts"],
 ];
@@ -57,16 +56,9 @@ export const PLACES: Partial<Record<PaneView["page"], Place>> = {
     label: msg("Memory"),
     hint: msg("What agents remember about you"),
   },
-  bots: {
-    label: msg("Bots"),
-    hint: msg("Named teammates that work for you"),
-  },
-  agents: {
-    label: msg("Agent map"),
-    hint: msg("Every agent at work, live"),
-  },
-  talk: {
-    label: msg("Agent conversations"),
+  crew: {
+    label: msg("Crew"),
+    hint: msg("Your bots, who writes to whom and their goals"),
   },
   devices: {
     label: msg("Boxes"),

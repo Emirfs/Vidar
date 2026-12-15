@@ -267,6 +267,9 @@ export function vidarControl({ self, state, handle }: VidarControlOptions): Vida
     if (type === "bot_set" && request.mailAccounts !== undefined) return { kind: "ask" };
     // Where a bot may act on GitHub in Vidar's name, and whether it asks first, is the user's call (ADR 0034).
     if (type === "bot_set" && request.github !== undefined) return { kind: "ask" };
+    // Whether a bot asks before box commands and mail changes, and when it works, is the user's call too.
+    if (type === "bot_set" && (request.askFirst !== undefined || request.hours !== undefined))
+      return { kind: "ask" };
     return { kind: "change" };
   };
 

@@ -791,7 +791,7 @@ export function DeviceAgentPanel({ device, compact = false }: { device: DeviceSu
           <button
             type="button"
             className="link-button agent-open-chat"
-            onClick={(event) => open({ page: "bots", botId: device.agent.botId as string }, event)}
+            onClick={(event) => open({ page: "crew", botId: device.agent.botId as string }, event)}
           >
             {t("Its job, lessons and recipes on the Bots page")}
           </button>

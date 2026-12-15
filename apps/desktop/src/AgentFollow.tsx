@@ -12,7 +12,7 @@
  */
 import type { PaneView, RunEvent, WorkspaceState } from "@vidar/protocol";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BotProgressLines } from "./BotsAtWork.tsx";
+import { BotProgressLines } from "./BotProgressLines.tsx";
 import { botProgress, clockTime, threadProgress } from "./botWork.ts";
 import { type ConversationRef, type TimelineItem, timelineOf } from "./DeviceAgentPanel.tsx";
 import {
@@ -212,7 +212,7 @@ function viewOf(entry: FollowNode, conversation: ConversationRef | undefined): P
     return conversation.kind === "chat"
       ? { page: "chat", chatId: conversation.id }
       : { page: "run", runId: conversation.id };
-  return entry.kind === "bot" ? { page: "bots", botId: entry.id } : { page: "devices" };
+  return entry.kind === "bot" ? { page: "crew", botId: entry.id } : { page: "devices" };
 }
 
 /** The threads the panel follows, read from the store and kept live (each is opened once). */
@@ -800,10 +800,10 @@ export function ChatAgents({
               <button
                 type="button"
                 className="link-button"
-                title={t("Open the Agents page beside this conversation")}
-                onClick={() => open({ page: "agents" }, "right")}
+                title={t("Open the crew beside this conversation")}
+                onClick={() => open({ page: "crew" }, "right")}
               >
-                {t("All agents")}
+                {t("Crew")}
               </button>
               <button
                 type="button"
