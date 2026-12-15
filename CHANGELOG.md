@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.7.0](https://github.com/Emirfs/Vidar/compare/v0.6.0...v0.7.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **desktop:** a rail and list sidebar, a tab strip of chats and a right panel with Home ([#96](https://github.com/Emirfs/Vidar/issues/96))
+* **desktop:** one-row composer with attachments, @ and / lists ([#95](https://github.com/Emirfs/Vidar/issues/95))
+* fold each agent turn in the thread, with thinking time and line counts ([#94](https://github.com/Emirfs/Vidar/issues/94))
+* Home cards in three lanes with each conversation's live turn ([#93](https://github.com/Emirfs/Vidar/issues/93))
+* **desktop:** the glass look with a Look panel ([#92](https://github.com/Emirfs/Vidar/issues/92))
+
+### Features
+
+* **desktop:** a rail and list sidebar, a tab strip of chats and a right panel with Home ([#96](https://github.com/Emirfs/Vidar/issues/96)) ([00ce62d](https://github.com/Emirfs/Vidar/commit/00ce62d7b009ff3634f18c6f8f86fa04eec8e151))
+* **desktop:** faces that blink, glance and smile ([#90](https://github.com/Emirfs/Vidar/issues/90)) ([d2338cb](https://github.com/Emirfs/Vidar/commit/d2338cbf87576ea2bfa612798bdb446a53f0148d))
+* **desktop:** one-row composer with attachments, @ and / lists ([#95](https://github.com/Emirfs/Vidar/issues/95)) ([8b19534](https://github.com/Emirfs/Vidar/commit/8b19534db077cae5ecee9d53206b1dfa5087e12a))
+* **desktop:** the focused chat's changes, document and plan as tabs in the right panel ([#97](https://github.com/Emirfs/Vidar/issues/97)) ([f03b2f4](https://github.com/Emirfs/Vidar/commit/f03b2f46989ad0d9d4336253a8b41976b0bfa1e5))
+* **desktop:** the glass look with a Look panel ([#92](https://github.com/Emirfs/Vidar/issues/92)) ([8b5c02d](https://github.com/Emirfs/Vidar/commit/8b5c02dfc4950e5e60a1bad8ebf05c7ba0f6d6de))
+* fold each agent turn in the thread, with thinking time and line counts ([#94](https://github.com/Emirfs/Vidar/issues/94)) ([7522907](https://github.com/Emirfs/Vidar/commit/7522907d341997283cba49c6533b1961ace5cdbf))
+* Home cards in three lanes with each conversation's live turn ([#93](https://github.com/Emirfs/Vidar/issues/93)) ([4e43818](https://github.com/Emirfs/Vidar/commit/4e43818cc657f77673362a8c96627f5d96a74445))
+
 ## [0.6.0](https://github.com/Emirfs/Vidar/compare/v0.5.0...v0.6.0) (2026-12-15)
 
 
