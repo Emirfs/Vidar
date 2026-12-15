@@ -881,7 +881,7 @@ How a conversation's thread is drawn, a look choice: reader (the owner's bubbles
 _Avoid_: chat theme, view mode
 
 **Face**:
-How a bot or a box looks in the sidebar and on Home (`Face.tsx`): a soft tile in its colour with two eyes; the eyes show the mood (aside while working, closed while asleep or offline) and a corner dot the state's colour.
+How a bot, a box or a chat looks (`Face.tsx`, `styles/faces.css`): a soft tile in its colour with two eyes; the eyes show the mood (glancing aside while working, up at the question while waiting, lines while asleep or offline, arcs for a few seconds after the work finished) and a corner dot the state's colour. Each face blinks on its own beat. A chat wears its bot's or its box's face, else the plain grey one (`chatFace`).
 _Avoid_: avatar (a box's monogram on its own pane), icon
 
 **Tools row**:
