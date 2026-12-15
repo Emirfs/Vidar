@@ -869,8 +869,12 @@ Places that show each other as tabs at the top of the pane (`PLACE_FAMILIES`): J
 _Avoid_: sub-page, group
 
 **Home**:
-The page the app starts on (`{page: "home"}`, `Home.tsx`, ADR 0045): a greeting, the day in one line with its flow folded under it, every thing waiting for the owner as a row with its buttons in place, and the team as faces. Its count is the sidebar badge and the status bar's "need you".
+The page the app starts on (`{page: "home"}`, `Home.tsx`, ADR 0045): cards in three lanes, Waiting for you (every thing waiting for the owner, with its buttons in place), Working and Done, as a board of columns (`HomeCards` `board`), with the owner's day in one line folded over its flow. The side panel shows the same cards compact (`panel`). Its waiting count is the sidebar badge and the status bar's "need you".
 _Avoid_: dashboard, overview, inbox (the inbox is the service's stored list)
+
+**Live turn**:
+What a chat's or run's agent does in its turn right now, on its summary (`turn`, `TurnTracker`): when it began, what it runs, its plan's progress and its last three tool calls with their outcome and time. Gone once the turn ends; the summary's `lastAnswer` keeps the start of its last answer. Home's cards are drawn from both.
+_Avoid_: activity, progress (a bot's `BotTurn` is the same idea with what woke it)
 
 **Face**:
 How a bot or a box looks in the sidebar and on Home (`Face.tsx`): a soft tile in its colour with two eyes; the eyes show the mood (aside while working, closed while asleep or offline) and a corner dot the state's colour.
