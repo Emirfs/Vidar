@@ -10,14 +10,16 @@ The **rail** is the narrow column of icons, always there unless the sidebar is h
 every place once, with its `spot`:
 
 - **main**: Home, Boxes, Jira, GitHub, Usage, at the rail's top. Home's badge is the number of things
-  waiting, and Home does not open a page: it opens or closes the right panel (`toggleHome`).
+  waiting; Home opens the Home page, the board.
 - **boxes**: Field, an icon under Boxes once the field has sites, incidents, maintenance or work orders
   (`shown`).
-- **tools**: Mail accounts, Notebook and Designs, under the divider. Memory and Artifacts are tabs of the
+- **tools**: Mail accounts, Notebook, Memory and Designs, under the divider. Artifacts is a tab of the
   Notebook (`PLACE_FAMILIES` in `places.ts`, drawn by `PlaceTabs`).
-- **tabs**: Board, Bots, Agent map, Agent conversations, Memory, Artifacts. They have no icon: they are tabs
-  of their place, and Ctrl+K lists them.
-- **settings**: the gear at the rail's foot.
+- **tabs**: Board, Bots, Agent map, Agent conversations, Artifacts. They have no icon: they are tabs of
+  their place, and Ctrl+K lists them.
+- **settings**: the gear at the rail's foot. GitHub and Mail accounts are places, not Settings pages
+  (`SETTINGS_PAGES` in `Settings.tsx` leaves them out), so they open without the Settings frame;
+  Settings › Connections lists them and opens them as pages.
 
 With the list hidden (`look.sidebar` is `rail`) the bots stand on the rail as their faces; a click opens
 the bot's chat.
@@ -59,15 +61,20 @@ would: `run_answer`, `chat_answer`, `goal_review`, `talk_resume`, `talk_drop`, `
 whose agent works now) and **Done** (those that answered in the last 12 hours). How a card knows what an
 agent does is in [how-does-home-know-what-an-agent-is-doing.md](how-does-home-know-what-an-agent-is-doing.md).
 
-Home lives in the **right panel** (`RightPanel.tsx`), beside the panes of every window: the compact cards
-with the usage bars at their foot. Whether the panel is open and which tab it shows are kept per window in
-localStorage (`useRightPanel`); Ctrl+. and its ✕ close it. ⤢ widens Home into the board over the panes
-(`HomeBoard`, three columns of full cards); "Back to the chat" or Esc narrows it again. On a phone the panel
-is a sheet over the chat. More tabs join Home in the panel through `publishPanelTabs`: the focused
-conversation's Changes, Document and Plan (see
+The **Home page** (`{page: "home"}`) is the board: three columns of full cards, every card in view, with
+the owner's day in one line (`dayLine` in `DayFlow.tsx`) and "Today's flow" folded under it. The rail's
+Home, the right panel's ⤢, the status bar's count and a notification about what waits open it through
+`openFromSidebar` (`openHome` in `App.tsx`); Ctrl+K opens it in the focused pane, like any place.
+
+Home is also the first tab of the **right panel** (`RightPanel.tsx`), beside the panes of every window: the
+compact cards with the usage bars at their foot. Whether the panel is open and which tab it shows are kept
+per window in localStorage (`useRightPanel`); Ctrl+. and its ✕ close it. While the Home page is on screen
+the panel leaves its Home tab out (`homeShown`), so the cards never show twice; with no other tab the
+panel stays away, its open flag kept, and the strip's toggle shows the waiting count until the page goes.
+On a phone the panel is a sheet over the chat. More tabs join Home in the panel through
+`publishPanelTabs`: the focused conversation's Changes, Document and Plan (see
 [how-does-the-right-panel-show-what-a-chat-changed.md](how-does-the-right-panel-show-what-a-chat-changed.md)).
 
-The Home page (`{page: "home"}`, reached from Ctrl+K) shows the same board with the owner's day in one line
-(`dayLine` in `DayFlow.tsx`) and "Today's flow" folded under it. A stored layout that names a removed page
-(Overview, Runs, Inbox, Today, Field overview) opens that page there: `PaneView` maps them before it checks
-the view. A fresh workspace starts on a new chat, with Home in the panel beside it (`defaultLayout`).
+A stored layout that names a removed page (Overview, Runs, Inbox, Today, Field overview) opens Home there:
+`PaneView` maps them before it checks the view. A fresh workspace starts on a new chat, with Home in the
+panel beside it (`defaultLayout`).

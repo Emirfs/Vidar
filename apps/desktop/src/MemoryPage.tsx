@@ -39,18 +39,22 @@ export function MemoryPage() {
   const writable = workspace?.team.me.role !== "viewer";
   return workspace ? (
     <>
-      <div className="memory-page-bar">
-        <div className="segmented" role="radiogroup" aria-label={t("Memory view")}>
-          {VIEWS.map(([value, text]) => (
-            <label key={value} className="segment">
-              <input type="radio" checked={mode === value} onChange={() => setMode(value)} />
-              {t(text)}
-            </label>
-          ))}
+      {/* Memory is a place of its own on the rail: the page names itself, like GitHub. */}
+      <div className="title-row">
+        <h1>{t("Memory")}</h1>
+        <div className="memory-page-bar">
+          <span className="muted">
+            {workspace.memories.length === 0 ? t("No cards yet") : cardCount(workspace.memories)}
+          </span>
+          <div className="segmented" role="radiogroup" aria-label={t("Memory view")}>
+            {VIEWS.map(([value, text]) => (
+              <label key={value} className="segment">
+                <input type="radio" checked={mode === value} onChange={() => setMode(value)} />
+                {t(text)}
+              </label>
+            ))}
+          </div>
         </div>
-        <span className="muted">
-          {workspace.memories.length === 0 ? t("No cards yet") : cardCount(workspace.memories)}
-        </span>
       </div>
       {mode === "graph" ? (
         <section className="panel" aria-label={t("Memory graph")}>
