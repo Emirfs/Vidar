@@ -6,6 +6,7 @@
  */
 import { CAD } from "./tr/cad.ts";
 import { CONVERSATION } from "./tr/conversation.ts";
+import { CREW } from "./tr/crew.ts";
 import { DEVICES } from "./tr/devices.ts";
 import { FIELD } from "./tr/field.ts";
 import { GITHUB } from "./tr/github.ts";
@@ -16,7 +17,6 @@ import { PLACES } from "./tr/places.ts";
 import { PREVIEW } from "./tr/preview.ts";
 import { SETTINGS } from "./tr/settings.ts";
 import { SHELL } from "./tr/shell.ts";
-import { TALK } from "./tr/talk.ts";
 import { TODAY } from "./tr/today.ts";
 import { WORK } from "./tr/work.ts";
 
@@ -33,7 +33,7 @@ export const TR: Readonly<Record<string, string>> = {
   ...CAD,
   ...PCB,
   ...PREVIEW,
-  ...TALK,
+  ...CREW,
   ...TODAY,
   ...PLACES,
 };

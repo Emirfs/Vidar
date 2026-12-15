@@ -27,7 +27,7 @@ import {
   PartSources,
   SimulationResult,
 } from "./boards.ts";
-import { Bot, BotDraft, BotView, GoalCriteria, GoalTemplate } from "./bots.ts";
+import { Bot, BotDraft, BotHours, BotView, GoalCriteria, GoalTemplate } from "./bots.ts";
 import { AgentGraph, AgentStreamMessage } from "./canvas.ts";
 import {
   BuildMode,
@@ -272,7 +272,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 106;
+export const PROTOCOL_VERSION = 107;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -661,6 +661,10 @@ export const BotSet = request("bot_set", {
   mailAccounts: z.array(z.string()).max(50).optional(),
   /** Its GitHub work (ADR 0034); null takes the GitHub tools away. */
   github: BotGithub.nullable().optional(),
+  /** When it works on its own initiative. */
+  hours: BotHours.optional(),
+  /** Whether its box commands and mail changes wait for the owner's approval. */
+  askFirst: z.boolean().optional(),
   goal: z.string().trim().min(1).max(4_000).nullable().optional(),
   /** With a new goal: what it must reach (ADR 0038). */
   criteria: GoalCriteria.optional(),

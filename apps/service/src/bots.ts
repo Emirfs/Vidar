@@ -26,11 +26,13 @@ import {
   type Bot,
   type BotDraft,
   type BotGithub,
+  type BotHours,
   type BotLesson,
   type BotRole,
   type BotSkill,
   type BotState,
   type BotView,
+  botRestsUntil,
   type ChatMessage,
   type GoalProof,
   GoalTemplate,
@@ -205,6 +207,8 @@ export class BotManager {
         return deps.tester.takeRound(trigger === "interval").ok;
       },
       quotaOf: deps.quotaOf,
+      // Its own initiative keeps to its working hours; messages reach it at any time.
+      restUntil: (id) => botRestsUntil(this.#rows.get(id)?.bot.hours, new Date(this.#now())),
       title: (trigger) => TRIGGER_TITLE[trigger] ?? trigger,
       slow: SLOW_TRIGGERS,
       goalReminder: (goal, id) => goalReminder(goal, this.#rows.get(id)?.bot.goalCriteria),
@@ -615,6 +619,8 @@ export class BotManager {
     intervalMinutes?: number | null;
     mailAccounts?: string[];
     github?: BotGithub | null;
+    hours?: BotHours;
+    askFirst?: boolean;
     goal?: string | null;
     criteria?: string[];
     test?: boolean;
@@ -641,6 +647,10 @@ export class BotManager {
       if (params.accountId) bot.accountId = params.accountId;
       else delete bot.accountId;
     }
+    if (params.hours === "always") delete bot.hours;
+    else if (params.hours !== undefined) bot.hours = params.hours;
+    if (params.askFirst === false) delete bot.askFirst;
+    else if (params.askFirst) bot.askFirst = true;
     if (params.intervalMinutes === null) delete bot.intervalMinutes;
     else if (params.intervalMinutes !== undefined) bot.intervalMinutes = params.intervalMinutes;
     if (params.mailAccounts !== undefined) {
@@ -1248,6 +1258,9 @@ export class BotManager {
             "",
             `On GitHub you work as Vidar's own app (the github tools), never as the user, on: ${bot.github.repositories.join(", ") || "no repository yet (the user adds them on your page)"}. ${bot.github.post === "ask" ? "Comments, reviews, labels, issues, pushes and pull requests wait for the user's approval." : "You post there on your own; approving a pull request still waits for the user."}`,
           ]
+        : []),
+      ...(bot.askFirst
+        ? ["", "Box commands and mail changes wait for the user's approval: say what you want to do and why."]
         : []),
       ...(lead
         ? [

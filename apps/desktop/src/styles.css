@@ -8295,454 +8295,6 @@ h1 {
   }
 }
 
-/* Agent conversations: the threads beside the open one, like the notebook. Colour only for state. */
-
-.talk-frame {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  container: pane / inline-size;
-}
-
-.talk {
-  display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
-  flex: 1;
-  min-height: 0;
-}
-
-.talk-side {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow-y: auto;
-  border-right: 1px solid var(--rule);
-  background: var(--side);
-}
-
-.talk-side-head {
-  padding: 14px 16px 6px;
-}
-
-.talk-side-head h1 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: var(--fs-section);
-  font-weight: 500;
-}
-
-.talk-list {
-  margin: 0;
-  padding: 0 6px;
-  list-style: none;
-}
-
-.talk-empty-line {
-  margin: 4px 16px 8px;
-  font-size: var(--fs-small);
-}
-
-.talk-thread {
-  display: grid;
-  gap: 3px;
-  width: 100%;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.talk-thread:hover,
-.talk-agent:hover {
-  background: var(--raised);
-}
-
-.talk-thread[aria-current="true"] {
-  background: var(--hover);
-}
-
-.talk-thread-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.talk-pair {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.talk-pair-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.talk-arrow {
-  flex: none;
-  color: var(--meta);
-  font-size: var(--fs-small);
-}
-
-.talk-when,
-.talk-thread-engines {
-  color: var(--meta);
-  font-size: var(--fs-small);
-  white-space: nowrap;
-}
-
-.talk-thread-last {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--fs-small);
-  line-height: 1.4;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.talk-thread-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.talk-agents h2 {
-  margin: 14px 16px 4px;
-  color: var(--meta);
-  font-size: var(--fs-small);
-  font-weight: 500;
-}
-
-.talk-agent {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  width: 100%;
-  min-height: 30px;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.talk-agent-handle {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.talk-agent-meta {
-  flex: none;
-  margin-left: auto;
-  color: var(--meta);
-  font-size: var(--fs-small);
-}
-
-.talk-limits {
-  margin: auto 0 0;
-  padding: 12px 16px 14px;
-  border-top: 1px solid var(--rule);
-  font-size: var(--fs-small);
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-
-.talk-view {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.talk-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  min-height: 44px;
-  padding: 6px 16px;
-  border-bottom: 1px solid var(--rule);
-}
-
-.talk-back {
-  display: none;
-}
-
-.talk-head-member {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-}
-
-.talk-head-name {
-  font-weight: 500;
-}
-
-.talk-engine {
-  color: var(--meta);
-  font-size: var(--fs-small);
-}
-
-.talk-head-count {
-  margin-left: auto;
-  color: var(--meta);
-  font-size: var(--fs-small);
-}
-
-.talk-held {
-  display: grid;
-  gap: 8px;
-  margin: 10px 16px 0;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--attention) 40%, var(--line));
-  border-radius: 10px;
-  background: var(--pill-warning-bg);
-}
-
-.talk-held p {
-  margin: 0;
-  line-height: 1.5;
-}
-
-.talk-held-title {
-  color: var(--attention);
-  font-weight: 500;
-}
-
-.talk-held-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.talk-messages {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 0;
-  margin: 0;
-  padding: 16px;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.talk-message {
-  display: grid;
-  gap: 4px;
-  max-width: min(640px, 86%);
-}
-
-.talk-message[data-side="a"] {
-  align-self: flex-start;
-}
-
-.talk-message[data-side="b"] {
-  align-self: flex-end;
-}
-
-.talk-message[data-side="owner"] {
-  align-self: center;
-  max-width: min(560px, 92%);
-}
-
-.talk-message-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  color: var(--meta);
-  font-size: var(--fs-small);
-}
-
-.talk-message[data-side="b"] .talk-message-meta {
-  justify-content: flex-end;
-}
-
-.talk-from {
-  color: var(--text);
-  font-weight: 500;
-}
-
-.talk-message-meta time {
-  font-variant-numeric: tabular-nums;
-}
-
-.talk-message-text {
-  min-width: 0;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--raised);
-  overflow-wrap: anywhere;
-}
-
-.talk-message[data-side="b"] .talk-message-text {
-  background: var(--hover);
-}
-
-.talk-message[data-side="owner"] .talk-message-text {
-  border: 1px dashed var(--line);
-  background: none;
-}
-
-.talk-message[data-state="held"] .talk-message-text,
-.talk-message[data-state="dropped"] .talk-message-text {
-  opacity: 0.6;
-}
-
-.talk-message-text .markdown > :first-child {
-  margin-top: 0;
-}
-
-.talk-message-text .markdown > :last-child {
-  margin-bottom: 0;
-}
-
-.talk-state {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--chip);
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.talk-state[data-state="pending"] {
-  color: var(--live);
-}
-
-.talk-state[data-state="delivered"] {
-  color: var(--done);
-}
-
-.talk-state[data-state="held"] {
-  background: var(--pill-warning-bg);
-  color: var(--attention);
-}
-
-.talk-state[data-state="dropped"] {
-  color: var(--error);
-}
-
-.talk-notice {
-  align-self: center;
-  max-width: 80%;
-  color: var(--meta);
-  font-size: var(--fs-small);
-  line-height: 1.5;
-  text-align: center;
-}
-
-.talk-notice time {
-  margin-left: 4px;
-  font-variant-numeric: tabular-nums;
-}
-
-.talk-compose {
-  display: grid;
-  gap: 8px;
-  padding: 10px 16px 14px;
-  border-top: 1px solid var(--rule);
-}
-
-.talk-compose-to {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  color: var(--meta);
-  font-size: var(--fs-small);
-}
-
-.talk-to-pick {
-  max-width: 100%;
-  padding: 2px 10px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: none;
-  color: var(--muted);
-  font-size: var(--fs-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.talk-to-pick[aria-pressed="true"] {
-  border-color: var(--hover);
-  background: var(--hover);
-  color: var(--text);
-}
-
-.talk-compose-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.talk-compose-text {
-  flex: 1;
-  min-height: 44px;
-  max-height: 200px;
-}
-
-.talk-blank {
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  padding: 24px;
-  color: var(--muted);
-  text-align: center;
-}
-
-.talk-blank p {
-  max-width: 44ch;
-  margin: 0;
-  line-height: 1.6;
-}
-
-.talk-blank-title {
-  color: var(--text);
-  font-weight: 500;
-}
-
-/* A narrow pane shows the list or one thread; the thread's header gets a way back. */
-@container pane (max-width: 720px) {
-  .talk {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .talk[data-view="list"] .talk-view,
-  .talk[data-view="thread"] .talk-side {
-    display: none;
-  }
-
-  .talk-back {
-    display: inline-flex;
-  }
-
-  .talk-message {
-    max-width: 94%;
-  }
-}
-
 fieldset.segmented {
   margin: 0;
   border: 0;
@@ -9959,199 +9511,6 @@ select option {
   background: color-mix(in srgb, var(--signal) 12%, transparent);
 }
 
-/*
- * Agents (ADR 0021): the canvas of cards and arrows, its inspector, a device agent's panel, the decision
- * log and the protocol cards. Only material tokens (Materials above), so they follow every palette.
- */
-.agent-canvas-page {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
-.agent-canvas-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  min-height: 0;
-  padding: 20px 24px;
-  overflow: auto;
-}
-
-.agent-canvas-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.agent-canvas-head h1 {
-  margin: 0 0 4px;
-  font-size: calc(22px * var(--text-scale));
-}
-
-.agent-canvas-head p {
-  margin: 0;
-}
-
-.agent-canvas-zoom {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-}
-
-.agent-canvas-scroll {
-  overflow: auto;
-  border: 1px solid var(--glass-line);
-  border-radius: 14px;
-  background:
-    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 12%, transparent) 1px, transparent 0) 0
-    0 / 22px 22px,
-    var(--ground);
-}
-
-.agent-canvas {
-  position: relative;
-}
-
-.agent-canvas-layer {
-  position: relative;
-}
-
-.agent-edges {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.agent-edges marker path {
-  fill: color-mix(in srgb, var(--text) 40%, transparent);
-}
-
-.agent-edge {
-  fill: none;
-  stroke: color-mix(in srgb, var(--text) 28%, transparent);
-  stroke-width: 1.6;
-}
-
-.agent-edge[data-kind="device"] {
-  stroke-dasharray: 5 4;
-}
-
-.agent-edge[data-kind="helper"],
-.agent-edge[data-kind="team"] {
-  stroke: color-mix(in srgb, var(--text) 18%, transparent);
-  stroke-width: 1.2;
-}
-
-.agent-edge[data-fresh] {
-  stroke: var(--signal);
-  stroke-width: 2.2;
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--signal) 60%, transparent));
-}
-
-.agent-pulse {
-  fill: var(--signal);
-  filter: drop-shadow(0 0 6px var(--signal));
-}
-
-.agent-card {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--glass-edge);
-  border-radius: 14px;
-  background: var(--float);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    0 6px 18px rgb(0 0 0 / 0.16);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    transform 140ms var(--ease),
-    box-shadow 140ms var(--ease),
-    border-color 140ms var(--ease);
-}
-
-.agent-card:hover {
-  transform: translateY(-1px);
-}
-
-.agent-card[aria-pressed="true"] {
-  border-color: var(--signal);
-  box-shadow:
-    inset 0 1px 0 var(--glass-edge),
-    0 0 0 3px color-mix(in srgb, var(--signal) 22%, transparent),
-    0 10px 26px rgb(0 0 0 / 0.22);
-}
-
-.agent-card[data-kind="helper"] {
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: calc(12px * var(--text-scale));
-}
-
-.agent-card[data-kind="device"] .agent-card-icon {
-  background: color-mix(in srgb, #14b8a6 22%, transparent);
-  color: color-mix(in srgb, #14b8a6 70%, var(--text));
-}
-
-.agent-card-icon {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--signal) 16%, transparent);
-  color: var(--signal);
-}
-
-.agent-card[data-kind="helper"] .agent-card-icon {
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-}
-
-.agent-card[data-kind="helper"] .agent-card-icon svg {
-  width: 12px;
-  height: 12px;
-}
-
-.agent-card-text {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.agent-card-title {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-card-detail {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: calc(12px * var(--text-scale));
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-card-dot,
 .agent-state-dot {
   flex: none;
   width: 8px;
@@ -10160,143 +9519,26 @@ select option {
   background: color-mix(in srgb, var(--text) 30%, transparent);
 }
 
-.agent-card[data-status="listening"] .agent-card-dot,
 .agent-state[data-state="listening"] .agent-state-dot {
   background: #22c55e;
 }
 
-.agent-card[data-busy] .agent-card-dot,
 .agent-state[data-state="thinking"] .agent-state-dot,
 .agent-state[data-state="acting"] .agent-state-dot {
   background: var(--signal);
   animation: agent-breathe 1.2s ease-in-out infinite;
 }
 
-.agent-card[data-status="waiting"] .agent-card-dot,
 .agent-state[data-state="waiting"] .agent-state-dot,
 .agent-state[data-state="slowed"] .agent-state-dot,
 .agent-state[data-state="offline"] .agent-state-dot {
   background: #f59e0b;
 }
 
-.agent-card[data-status="failed"] .agent-card-dot {
-  background: #ef4444;
-}
-
-/* A card that thinks pulses: a ring in the signal colour fades in and out. The ring is drawn once; only its
- * opacity moves, so it is not repainted every frame. */
-.agent-card[data-busy]::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--signal) 35%, transparent);
-  opacity: 0;
-  animation: agent-ring 1.8s ease-out infinite;
-  pointer-events: none;
-}
-
-@keyframes agent-ring {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
 @keyframes agent-breathe {
   50% {
     opacity: 0.35;
   }
-}
-
-.agent-canvas-empty {
-  display: grid;
-  place-items: center;
-  gap: 10px;
-  padding: 60px 20px;
-  border: 1px dashed var(--glass-line);
-  border-radius: 14px;
-  color: var(--muted);
-  text-align: center;
-}
-
-.agent-canvas-empty svg {
-  width: 32px;
-  height: 32px;
-  color: var(--signal);
-}
-
-.agent-canvas-empty p {
-  max-width: 460px;
-  margin: 0;
-}
-
-.agent-activity ol {
-  display: grid;
-  gap: 2px;
-  margin: 6px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.agent-activity li {
-  display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: calc(12.5px * var(--text-scale));
-}
-
-.agent-activity li:hover {
-  background: var(--raised);
-}
-
-.agent-activity-who {
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.agent-activity-text {
-  overflow: hidden;
-  color: var(--muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-inspector {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  width: min(420px, 45%);
-  min-height: 0;
-  border-left: 1px solid var(--glass-line);
-  background: var(--surface);
-}
-
-.agent-inspector-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 12px 12px 16px;
-  border-bottom: 1px solid var(--glass-line);
-}
-
-.agent-inspector-head strong {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-inspector-body {
-  display: grid;
-  align-content: start;
-  gap: 12px;
-  padding: 14px 16px 24px;
-  overflow: auto;
 }
 
 /* A device's agent: controls, then live, log, notebook and protocols. */
@@ -10789,15 +10031,7 @@ select option {
   font-size: calc(12px * var(--text-scale));
 }
 
-@container pane (max-width: 640px) {
-  .agent-inspector {
-    width: 100%;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .agent-card[data-busy]::after,
-  .agent-card-dot,
   .agent-state-dot {
     animation: none;
   }
@@ -10842,12 +10076,6 @@ select option {
   font-weight: 600;
 }
 
-/* The inspector never scrolls sideways: long calls and paths wrap or cut inside its width. */
-.agent-inspector-body {
-  overflow-x: hidden;
-}
-
-.agent-inspector-body > *,
 .device-agent > *,
 .decision-log,
 .log-entry,
@@ -11083,86 +10311,20 @@ select option {
   min-width: 0;
 }
 
-/* Bots (ADR 0022): the team on the left, the chosen bot on the right. */
-.bots-page .bots-add {
+/* Bots (ADR 0022): the form that adds them (on the Crew page) and a bot's setup; the field page borrows the list. */
+.bots-add {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 12px;
 }
 
-.bots-page .bots-add > .field {
+.bots-add > .field {
   min-width: min(100%, 240px);
-}
-
-.bots-page .bots-add {
-  margin-bottom: 12px;
 }
 
 .bots-add-teams {
   flex: 1 1 100%;
-}
-
-/* The bots counted on one line under the title; what needs the user stands out. */
-.bots-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-}
-
-.bots-summary [data-alert] {
-  color: var(--negative);
-  font-weight: 600;
-}
-
-/* Bots that are off fold into one short list at the end of the board, one line each. */
-.bot-off {
-  border-top: 1px solid var(--rule);
-  padding-top: 10px;
-}
-
-.bot-off > summary {
-  width: fit-content;
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.bot-off > summary:hover {
-  color: var(--text);
-}
-
-.bot-off-list {
-  display: flex;
-  flex-direction: column;
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.bot-off-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.bot-off-row:last-child {
-  border-bottom: 0;
-}
-
-.bot-off-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  min-width: 0;
-}
-
-.bot-off-line .bot-work-name {
-  flex: 1 1 160px;
 }
 
 /* A bot's Setup tab: its job form, then its cards, lessons and recipes as sections. */
@@ -11183,93 +10345,6 @@ select option {
   font-weight: 600;
 }
 
-/* Bots at work (ADR 0037): every bot on one board. */
-.bots-view {
-  align-self: flex-start;
-  margin-bottom: 12px;
-}
-
-.bots-at-work {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.bots-at-work-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
-.bots-at-work-empty {
-  margin: 8px 0;
-}
-
-.bot-work-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  align-items: start;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.bot-work-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--rule);
-  border-radius: 14px;
-  background: var(--surface);
-}
-
-.bot-work-card[data-tone="busy"] {
-  border-color: color-mix(in srgb, var(--signal) 35%, var(--rule));
-}
-
-.bot-work-card[data-tone="error"] {
-  border-color: color-mix(in srgb, var(--negative) 40%, var(--rule));
-}
-
-.bot-work-card[data-tone="off"] {
-  opacity: 0.85;
-}
-
-.bot-work-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.bot-work-icon {
-  display: inline-flex;
-  flex: none;
-  color: var(--muted);
-}
-
-.bot-work-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bot-work-head .agent-state {
-  flex: none;
-  font-size: var(--fs-small);
-}
-
-.bot-work-why,
-.bot-work-goal,
 .bot-work-step,
 .bot-work-doing,
 .bot-work-line,
@@ -11325,58 +10400,6 @@ select option {
   border-radius: 2px;
   background: var(--signal);
   transition: width 0.4s var(--ease);
-}
-
-.bot-work-ask {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--paper-pill-warning-bg);
-  color: var(--pill-warning-ink);
-  font-size: var(--fs-small);
-}
-
-.bot-work-ask p {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  margin: 0;
-}
-
-.bot-work-ask-text {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.bot-work-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.bot-work-send {
-  display: flex;
-  gap: 6px;
-}
-
-.bot-work-send {
-  flex-wrap: wrap;
-}
-
-.bot-work-send input {
-  flex: 1 1 160px;
-  min-width: 0;
-}
-
-.bot-work-send-error {
-  flex: 1 1 100%;
-  margin: 0;
 }
 
 .agent-state[data-state="queued"] .agent-state-dot {
@@ -11446,12 +10469,6 @@ select option {
   font-size: var(--fs-small);
 }
 
-.bot-list-icon {
-  grid-row: span 2;
-  display: inline-flex;
-  color: var(--muted);
-}
-
 .bot-list-text {
   display: flex;
   flex-direction: column;
@@ -11467,52 +10484,6 @@ select option {
 
 .bot-list-meta {
   font-size: var(--fs-small);
-}
-
-.bot-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
-/* Many tabs (a device bot, the tester): whole tabs move to a second row; a label never breaks. */
-.bot-detail .agent-tabs {
-  flex-wrap: wrap;
-  max-width: 100%;
-}
-
-.bot-detail .agent-tabs .segment {
-  white-space: nowrap;
-}
-
-.bot-detail-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.bot-detail-head > div:nth-child(2) {
-  flex: 1 1 200px;
-  min-width: 0;
-}
-
-.bot-detail-head p {
-  margin: 2px 0 0;
-}
-
-.bot-detail-icon {
-  display: inline-flex;
-  padding: 8px;
-  border-radius: 12px;
-  background: var(--raised);
-  color: var(--accent, var(--text));
-}
-
-.bot-detail-icon svg {
-  width: 22px;
-  height: 22px;
 }
 
 .bots-form {
@@ -15476,9 +14447,6 @@ button.connection-row:hover {
   padding: 7px 8px 6px 12px;
 }
 
-/* A line cut short with "…" only works if it may shrink: as a flex or grid item it otherwise keeps its full
-   length and widens the page past the window (a device's goal did). Every one-line, ellipsis-ending element
-   in this file may shrink to its container and never grow past it. */
 .run-title,
 .run-meta,
 .account-meta,
@@ -15504,9 +14472,6 @@ button.connection-row:hover {
 .note-item-excerpt,
 .folder-chip > span,
 .usage-breakdown li > span:first-child,
-.agent-card-title,
-.agent-card-detail,
-.agent-activity-text,
 .log-what,
 .log-line summary,
 .bot-list-name,
@@ -17517,15 +16482,6 @@ button.connection-row:hover {
   font-size: 0.85rem;
 }
 
-/* Buttons on the tester's tabs keep their label on one line; the row wraps instead. */
-.bot-detail .bots-form .row-actions {
-  flex-wrap: wrap;
-}
-
-.bot-detail .bots-form .row-actions .button {
-  white-space: nowrap;
-}
-
 .tester-soul-state,
 .tester-env-state {
   margin: 0;
@@ -17689,12 +16645,6 @@ button.connection-row:hover {
   margin-top: var(--space-3);
 }
 
-/* The map's zoom reset is as tall as the buttons beside it, so it is as easy to hit. */
-.agent-canvas-zoom .link-button {
-  min-height: 28px;
-  padding: 0 6px;
-}
-
 /* --- Narrow panes (three or four side by side on a wide window) -------------------------------------- */
 /* What a narrow window does by @media, a narrow pane does by its own width too: the layout follows the
    pane a page is in, not the window around it. */
@@ -17722,39 +16672,6 @@ button.connection-row:hover {
 
 /* The agent map in a narrow pane (it sits in the pane body, `sheet`): its heading takes the whole width, the
    zoom goes under it, and its gutters step down. */
-@container sheet (max-width: 480px) {
-  .agent-canvas-main {
-    padding-inline: 10px;
-  }
-
-  .agent-canvas-head {
-    flex-wrap: wrap;
-  }
-
-  .agent-canvas-head > div:first-child {
-    flex: 1 1 100%;
-  }
-
-  /* A narrower card: the name may take two lines rather than be cut, beside a smaller icon. */
-  .agent-card:not([data-kind="helper"]) {
-    gap: 8px;
-    padding: 8px 10px;
-  }
-
-  .agent-card:not([data-kind="helper"]) .agent-card-icon {
-    width: 26px;
-    height: 26px;
-  }
-
-  .agent-card:not([data-kind="helper"]) .agent-card-title {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-height: 1.2;
-    white-space: normal;
-    overflow-wrap: break-word;
-  }
-}
 
 /* ==========================================================================================================
  * Sections, not cards. A pane is already a sheet, so a page's panels are sections of it: a hairline above
@@ -17810,7 +16727,6 @@ button.connection-row:hover {
 
 .title-row h1:not(.task-title),
 .page-hero h1,
-.agent-canvas-head h1,
 .notes-list-head h1 {
   font-family: var(--font);
   font-size: var(--fs-title);
@@ -18143,7 +17059,6 @@ body,
 }
 
 .chat-draft > :last-child::after,
-.agent-card[data-busy] .agent-card-dot,
 .agent-state[data-state="thinking"] .agent-state-dot,
 .agent-state[data-state="acting"] .agent-state-dot,
 .cad-steps-live::before,
@@ -18161,17 +17076,10 @@ body,
   animation: none;
 }
 
-.agent-card[data-busy]::after,
-.agent-card[data-thinking]::after {
-  animation: none;
-  opacity: 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .working-wave > span,
   .status-mark::before,
   .chat-draft > :last-child::after,
-  .agent-card[data-busy] .agent-card-dot,
   .agent-state-dot,
   .cad-steps-live::before,
   .cad-step-mark,

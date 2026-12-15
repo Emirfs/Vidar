@@ -19,7 +19,7 @@ import type {
 } from "@vidar/protocol";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApprovalButtons } from "./ApprovalButtons.tsx";
-import { STATE_LABEL } from "./BotsPage.tsx";
+import { STATE_LABEL } from "./BotSetup.tsx";
 import { FolderInput } from "./FolderInput.tsx";
 import { locale, msg, t } from "./i18n.tsx";
 import { BotIcon, ChatIcon, ChevronIcon } from "./icons.tsx";
@@ -365,7 +365,7 @@ export function JiraAssignmentPanel({ view }: { view: TaskView }) {
               onClick={() =>
                 open(
                   agent.kind === "bot"
-                    ? { page: "bots", botId: agent.id }
+                    ? { page: "crew", botId: agent.id }
                     : { page: "chat", chatId: agent.id },
                   "right",
                 )

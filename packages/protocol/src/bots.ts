@@ -60,6 +60,42 @@ export const GoalTemplate = z.object({
 });
 export type GoalTemplate = z.infer<typeof GoalTemplate>;
 
+/**
+ * When a bot works on its own initiative (its checks and goal steps): always, office hours (weekdays
+ * `OFFICE_HOURS`) or at night (`NIGHT_HOURS`). Messages from the owner and other agents reach it at any time.
+ */
+export const BotHours = z.enum(["always", "office", "night"]);
+export type BotHours = z.infer<typeof BotHours>;
+
+/** Office hours: Monday to Friday, from the first hour up to the second. */
+export const OFFICE_HOURS = { from: 9, to: 18 } as const;
+/** Night: from the first hour over midnight up to the second. */
+export const NIGHT_HOURS = { from: 22, to: 7 } as const;
+
+/**
+ * Until when a bot with these hours rests at `now` (local time), as epoch ms: the start of its next working
+ * hours. Undefined while it may work.
+ */
+export function botRestsUntil(hours: BotHours | undefined, now: Date): number | undefined {
+  if (hours === undefined || hours === "always") return undefined;
+  const hour = now.getHours();
+  const at = (days: number, h: number) => {
+    const next = new Date(now);
+    next.setDate(next.getDate() + days);
+    next.setHours(h, 0, 0, 0);
+    return next.getTime();
+  };
+  if (hours === "night")
+    return hour >= NIGHT_HOURS.to && hour < NIGHT_HOURS.from ? at(0, NIGHT_HOURS.from) : undefined;
+  const day = now.getDay();
+  const weekday = day >= 1 && day <= 5;
+  if (weekday && hour >= OFFICE_HOURS.from && hour < OFFICE_HOURS.to) return undefined;
+  // The next weekday morning: today if it is a weekday before opening, else the next Monday to Friday.
+  let days = weekday && hour < OFFICE_HOURS.from ? 0 : 1;
+  while (((day + days) % 7 === 0 || (day + days) % 7 === 6) && days < 7) days += 1;
+  return at(days, OFFICE_HOURS.from);
+}
+
 /** A bot as the user set it up; the service keeps it as it is. */
 export const Bot = z.object({
   id: z.string(),
@@ -105,6 +141,10 @@ export const Bot = z.object({
   mailAccounts: z.array(z.string()).optional(),
   /** Its GitHub work as Vidar's app (ADR 0034); none when omitted. */
   github: BotGithub.optional(),
+  /** When it works on its own initiative; always when omitted. */
+  hours: BotHours.optional(),
+  /** Its box commands and mail changes wait for the owner's approval; they go unasked when omitted. */
+  askFirst: z.boolean().optional(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

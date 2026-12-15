@@ -6,15 +6,15 @@ import type { LayoutTab, PaneLeaf, PaneNode, PaneView, RunStatus, WorkspaceState
 import { isBusy } from "@vidar/protocol";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccountsPage } from "./AccountsPage.tsx";
-import { AgentCanvas } from "./AgentCanvas.tsx";
 import { ArtifactsPage } from "./Artifacts.tsx";
 import { BoardPage } from "./BoardPage.tsx";
-import { BotsPage } from "./BotsPage.tsx";
 import { DeviceFace } from "./BoxFace.tsx";
 import { DesignPane } from "./CadPanel.tsx";
 import { ClaudeImportPage } from "./ClaudeImportPage.tsx";
 import { ConnectionsPage } from "./ConnectionsPage.tsx";
 import { ChatPane, ForwardButton, NewConversation } from "./Conversations.tsx";
+import { CrewPage } from "./CrewPage.tsx";
+import { crewWaiting } from "./crewMap.ts";
 import { DesignsPage } from "./DesignsPage.tsx";
 import { CameraPane } from "./DeviceCameras.tsx";
 import { DevicePane } from "./DevicePane.tsx";
@@ -30,18 +30,17 @@ import { GithubPage } from "./GithubPage.tsx";
 import { HomePage, useWaitingCount } from "./Home.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import {
-  AgentIcon,
   AppearanceIcon,
   ArtifactIcon,
   AutopilotIcon,
   BackIcon,
   BoardIcon,
-  BotIcon,
   BranchIcon,
   ChatIcon,
   ChipIcon,
   CloseIcon,
   CodeIcon,
+  CrewIcon,
   CubeIcon,
   DocIcon,
   FieldIcon,
@@ -65,7 +64,6 @@ import {
   SpendIcon,
   SplitDownIcon,
   SplitRightIcon,
-  TalkIcon,
   TeamIcon,
   TerminalIcon,
   ZoomIcon,
@@ -96,7 +94,6 @@ import { money, SpendPage } from "./SpendPage.tsx";
 import { isUnseen, type SeenState, useSeen } from "./seen.ts";
 import { IN_TAURI, useShortcut } from "./shortcuts.ts";
 import { type Connection, useStore } from "./store.tsx";
-import { TalkPage } from "./TalkPage.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TeamPage } from "./TeamPage.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
@@ -132,9 +129,9 @@ export interface ViewInfo {
 
 export function describeView(view: PaneView, workspace: WorkspaceState | undefined): ViewInfo {
   const info = viewInfo(view, workspace);
-  // A page's own name comes from PLACES, in the user's language; a chosen bot keeps its name.
+  // A page's own name comes from PLACES, in the user's language.
   const place = PLACES[view.page];
-  return place && !(view.page === "bots" && view.botId) ? { ...info, title: t(place.label) } : info;
+  return place ? { ...info, title: t(place.label) } : info;
 }
 
 function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewInfo {
@@ -226,21 +223,13 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
         icon: device ? <DeviceFace device={device} size="xs" /> : <ChipIcon />,
       };
     }
-    case "agents":
-      return { title: "Agent map", icon: <AgentIcon /> };
-    case "talk": {
-      const held = workspace?.talk.threads.filter((thread) => thread.held).length ?? 0;
+    case "crew": {
+      const waiting = workspace ? crewWaiting(workspace) : 0;
       return {
-        title: "Agent conversations",
-        icon: <TalkIcon />,
-        ...(held > 0 ? { meta: plural(held, "{count} held", "{count} held") } : {}),
+        title: "Crew",
+        icon: <CrewIcon />,
+        ...(waiting > 0 ? { meta: plural(waiting, "{count} waits for you", "{count} wait for you") } : {}),
       };
-    }
-    case "bots": {
-      const bot = view.botId ? workspace?.bots.find((b) => b.id === view.botId) : undefined;
-      return bot
-        ? { title: bot.name, icon: <BotIcon />, meta: `@${bot.handle} · ${bot.state}` }
-        : { title: "Bots", icon: <BotIcon /> };
     }
     case "field": {
       const open = workspace?.field.incidents.filter((i) => i.status !== "resolved").length ?? 0;
@@ -454,18 +443,9 @@ function PaneBody({
     case "notebook":
       // A full-height app of its own, like the Git client: its list and editor scroll by themselves.
       return <NotebookPage />;
-    case "agents":
-      // A full-height canvas with its own inspector, like the notebook.
-      return <AgentCanvas />;
-    case "talk":
-      // A full-height list and thread, like the notebook.
-      return <TalkPage thread={view.thread} />;
-    case "bots":
-      return (
-        <Page>
-          <BotsPage botId={view.botId} />
-        </Page>
-      );
+    case "crew":
+      // A full-height map and goals board (and, on a phone, the conversation), like the notebook.
+      return <CrewPage botId={view.botId} thread={view.thread} />;
     case "field":
       return (
         <Page>
@@ -617,7 +597,7 @@ function Pane({
   // instead of the name, and a lone pane leaves the name to the page (a pane beside others keeps it, so it
   // still reads once the page scrolls). A chosen bot keeps its own name.
   const family = familyOf(leaf.view.page);
-  const namesItself = PLACES[leaf.view.page] !== undefined && !(leaf.view.page === "bots" && leaf.view.botId);
+  const namesItself = PLACES[leaf.view.page] !== undefined;
   const titled = !namesItself || (!family && !lone);
   // Which run's raw output is open: switching the pane to another run closes it.
   const [rawRunId, setRawRunId] = useState<string>();

@@ -101,6 +101,8 @@ export interface MailOutgoing {
 /** What the service offers a session: only the accounts it may use; an account is its id, name or address. */
 export interface MailAccess {
   accounts(): MailAccountInfo[];
+  /** Every change waits for the user while this says so (a bot that asks first); sending always does. */
+  ask?(): boolean;
   folders(account: string): Promise<MailFolderInfo[]>;
   list(account: string, query: MailQuery): Promise<{ messages: MailHeaderInfo[]; next?: string }>;
   read(account: string, id: string): Promise<MailMessageInfo>;
