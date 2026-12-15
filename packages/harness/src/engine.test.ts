@@ -1101,11 +1101,18 @@ describe("message queue and parallel reads", () => {
           summary: `Issue ${key}`,
           status: "To Do",
           issueType: "Task",
+          labels: [],
           description: "",
           comments: [],
+          transitions: [],
         };
       },
+      ask: () => false,
+      transitions: async () => [],
       comment: async () => "",
+      transition: async () => "",
+      assign: async () => "",
+      edit: async () => "",
     };
   }
 

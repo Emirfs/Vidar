@@ -43,6 +43,8 @@ export interface ToolContext {
    * so the run can keep the old content for undo (checkpoints).
    */
   beforeWrite(path: string): Promise<void>;
+  /** The id of the call being prepared, as its `tool_call` event carries it: ties what a tool did to the call. */
+  callId?: string;
 }
 
 export interface ToolOutcome {
@@ -60,7 +62,8 @@ export type ToolTier = "read" | "write" | "exec";
 
 /**
  * omp's approval modes: always-ask runs only reads unasked, write adds file changes, yolo runs everything
- * but the calls that say `PreparedCall.alwaysAsk`, which the loop asks about in every mode. Plan mode refuses
+ * but the calls that say `PreparedCall.alwaysAsk`, which the loop asks about in every mode (and those that say
+ * `PreparedCall.unasked`, which it never asks about). Plan mode refuses
  * changes before this is asked (`engine.ts`); where it does not apply (a bot), it asks like always-ask.
  */
 export function needsApproval(tier: ToolTier, mode: ApprovalMode): boolean {
@@ -76,10 +79,15 @@ export interface PreparedCall {
   tier?: ToolTier;
   /**
    * Waits for the user in every approval mode, yolo included: for a call made in the user's name towards
-   * other people (a Jira comment). Device calls do not set it: an agent in yolo is meant to work on a
+   * other people (sending mail, approving a pull request). Device calls do not set it: an agent in yolo is meant to work on a
    * board by itself, firmware updates included.
    */
   alwaysAsk?: boolean;
+  /**
+   * Runs without asking in every approval mode: for a call the user chose to let through, logged where they
+   * can undo it (an agent's Jira writes). Plan mode still refuses it and the advisor's blocker still asks.
+   */
+  unasked?: boolean;
   run(): Promise<ToolOutcome>;
 }
 

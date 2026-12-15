@@ -82,6 +82,20 @@ const NEVER: ReadonlyMap<string, string> = new Map([
   ].map(
     (type) => [type, "Approvals and decisions are the user's: an agent never answers one for them."] as const,
   ),
+  ...["jira_comment", "jira_transition", "jira_move"].map(
+    (type) =>
+      [
+        type,
+        "An agent writes to Jira with its jira tools (jira_comment, jira_transition, jira_assign, jira_edit), which show each write in the chat with its undo; never through the app's own requests.",
+      ] as const,
+  ),
+  ...["jira_set_ask", "jira_undo"].map(
+    (type) =>
+      [
+        type,
+        "Whether agents ask before writing to Jira, and taking a Jira write back, are the user's in the app (the Jira page, the chat, the issue's panel).",
+      ] as const,
+  ),
   [
     "talk_send",
     "talk_send writes as the user; an agent writes to another agent with agent_send, in its own name.",
@@ -192,7 +206,7 @@ const READS: ReadonlySet<string> = new Set([
 ]);
 
 /** Changes that wait for the user in every approval mode: to other people, or not to be undone. */
-const OUTWARD: ReadonlySet<string> = new Set(["jira_comment", "room_send", "room_retract", "pool_propose"]);
+const OUTWARD: ReadonlySet<string> = new Set(["room_send", "room_retract", "pool_propose"]);
 const DESTRUCTIVE = /_(delete|remove|clear|forget)(_many)?$/;
 
 /** Requests about one conversation, by the field that names it. */

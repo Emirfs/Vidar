@@ -230,6 +230,7 @@ function SyncSection({ jira }: { jira: JiraView }) {
   const valid = Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440;
   const sync = useAction(() => request({ type: "jira_sync" }));
   const save = useAction(() => request({ type: "jira_set_interval", intervalMinutes: minutes }));
+  const setAsk = useAction((ask: boolean) => request({ type: "jira_set_ask", ask }));
 
   return (
     <section className="panel" aria-labelledby="jira-sync-title">
@@ -287,7 +288,25 @@ function SyncSection({ jira }: { jira: JiraView }) {
           {t("Save")}
         </button>
       </form>
-      <ErrorLine error={sync.error ?? save.error} />
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={jira.ask}
+          disabled={setAsk.busy}
+          onChange={(event) => void setAsk.trigger(event.target.checked)}
+        />
+        {t("Ask before writing to Jira")}
+      </label>
+      <p className="field-hint">
+        {jira.ask
+          ? t(
+              "Agents' comments, transitions, assignments and edits wait for your approval, with exactly what changes.",
+            )
+          : t(
+              "Agents comment, move, assign and edit your issues without asking. Each write shows in their chat and on the issue, where you can take it back. Nothing deletes or archives an issue.",
+            )}
+      </p>
+      <ErrorLine error={sync.error ?? save.error ?? setAsk.error} />
     </section>
   );
 }

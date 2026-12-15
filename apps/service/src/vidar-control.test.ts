@@ -22,7 +22,9 @@ test("each request type is read, change, ask or never", () => {
   expect(control.kindOf({ type: "schedule_set" }).kind).toBe("change");
   expect(control.kindOf({ type: "run_start" }).kind).toBe("change");
   expect(control.kindOf({ type: "chat_delete", chatId: "other" }).kind).toBe("ask");
-  expect(control.kindOf({ type: "jira_comment" }).kind).toBe("ask");
+  // Agents write to Jira through their jira tools, which log each write with its undo; the setting is the user's.
+  for (const type of ["jira_comment", "jira_transition", "jira_move", "jira_set_ask", "jira_undo"])
+    expect(control.kindOf({ type }).kind).toBe("never");
   // Assigning a Jira issue stays inside Vidar (never written to Jira): a change like any other.
   for (const type of ["jira_assign", "jira_hand", "jira_unhand"])
     expect(control.kindOf({ type }).kind).toBe("change");

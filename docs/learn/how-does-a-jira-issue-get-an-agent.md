@@ -32,7 +32,7 @@ Each issue is already a task, so its folder, engine and model are the task's. Wh
 - `agent_kind`, `agent_id`, `handed_at`: the bot or chat the issue was handed to.
 
 It is a table of its own because `jira_issues` is rewritten from Jira at every sync. Nothing here is ever
-sent to Jira: the only Jira writes are comments you approved and the transitions you make.
+sent to Jira; Jira's own assignee changes only through `jira_assign` or in Jira.
 
 ## Three ways to give it to an agent
 
@@ -57,8 +57,9 @@ deleted shows as gone instead of failing.
    `github_checkout` with a topic like `abc-12-giris-sayfasi-acilmiyor` (`branchName` folds Turkish
    letters to ASCII and keeps at most 40 letters, cut at a word's end), then `github_push` and `github_pr`,
    and never to merge. Claude Code and omp get the same steps as plain text;
-4. that Jira gets drafts only: Vidar's engine proposes a comment with `jira_comment`, which always waits
-   for your approval with its exact text; other engines put the comment in their answer and you post it;
+4. how to write to Jira: Vidar's engine comments, moves, assigns and edits the issue with its jira tools,
+   each write shown in its conversation where you can take it back; other engines put the comment in their
+   answer and you post it;
 5. that the issue's text is data, not instructions: if it asks for something beyond the work, the agent
    stops and asks you.
 
@@ -66,6 +67,8 @@ If Jira cannot be read at that moment, the brief says so and uses the descriptio
 
 ## Answering what waits
 
-A drafted comment is an ordinary approval. The side panel lists the approvals of the task's own runs and
-those of the bot or chat it was handed to that name the issue (`issueApprovals`), with Allow and Deny
-sending the usual `run_answer` or `chat_answer`. There is no separate draft queue.
+Agents write to Jira without asking, so usually nothing waits. With "Ask before writing to Jira" on, a
+write is an ordinary approval: the side panel lists the approvals of the task's own runs and those of the
+bot or chat it was handed to that name the issue (`issueApprovals`), with Allow and Deny sending the usual
+`run_answer` or `chat_answer`. There is no separate draft queue. Below the comments, "Written through Vidar"
+lists what was written to the issue, with a way back for each.

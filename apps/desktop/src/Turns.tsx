@@ -1,8 +1,9 @@
 /**
  * An agent's turn as the thread shows it (`foldTurn` in `turnFold.ts`): one fold for its thoughts with how long
  * it thought, one fold for its tool calls with a verb, an input and a time per step (edits as a card with a
- * short diff), what it answered, and chips for the files it changed (a click opens the file's diff in the
- * right panel's Changes tab). The same in a chat's thread and a run's. Styled in `styles/thread.css`.
+ * short diff), what it answered, a line for each write to Jira with its way back, and chips for the files it
+ * changed (a click opens the file's diff in the right panel's Changes tab). The same in a chat's thread and a
+ * run's. Styled in `styles/thread.css` and `styles/jira-writes.css`.
  */
 import { type RunEvent, toolInputLine } from "@vidar/protocol";
 import { type ReactNode, useRef, useState, useSyncExternalStore } from "react";
@@ -10,6 +11,7 @@ import { relativeTo } from "./changes.ts";
 import { chatFace, Face } from "./Face.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import { ChevronIcon, DocIcon } from "./icons.tsx";
+import { JIRA_WRITE_TOOLS } from "./jira.tsx";
 import { MarkdownText } from "./markdown.tsx";
 import { openConversationTab } from "./panelTabs.ts";
 import { atRest, type CardHost, type EventIndex, summaryOf } from "./RunView.tsx";
@@ -300,6 +302,91 @@ function TurnFace({ host, live }: { host: CardHost; live: boolean }) {
   );
 }
 
+/** The Jira tool a call ran and its arguments, through `call_tool` too (a mounted tool group). */
+function jiraWriteOf(call: Of<"tool_call">): { tool: string; args: Record<string, unknown> } | undefined {
+  const input: Record<string, unknown> =
+    typeof call.input === "object" && call.input !== null ? { ...call.input } : {};
+  if (JIRA_WRITE_TOOLS.has(call.name)) return { tool: call.name, args: input };
+  const args = input.arguments;
+  return call.name === "call_tool" && typeof input.tool === "string" && JIRA_WRITE_TOOLS.has(input.tool)
+    ? { tool: input.tool, args: typeof args === "object" && args !== null ? { ...args } : {} }
+    : undefined;
+}
+
+const JIRA_UNDO_LABEL: Record<string, string> = {
+  jira_comment: msg("Delete comment"),
+  jira_transition: msg("Move back"),
+  jira_assign: msg("Assign back"),
+  jira_edit: msg("Put back"),
+};
+
+/**
+ * A write the agent made to Jira, in the user's name and without asking: what it did, kept in sight under
+ * the turn's fold, with its way back (the service finds it by the call).
+ */
+function JiraWrite({ host, call, output }: { host: CardHost; call: Of<"tool_call">; output: string }) {
+  const { request } = useStore();
+  const [undone, setUndone] = useState(false);
+  const undo = useAction(
+    () =>
+      request({
+        type: "jira_undo",
+        callId: call.callId,
+        ...(host.kind === "run" ? { runId: host.run.id } : { chatId: host.chat.id }),
+      }),
+    () => setUndone(true),
+  );
+  const write = jiraWriteOf(call);
+  if (!write) return null;
+  // The issue: the one the call named, else the one its output names (the run's linked issue).
+  const key =
+    (typeof write.args.key === "string" ? write.args.key.toUpperCase() : undefined) ??
+    /\b[A-Z][A-Z0-9_]*-\d+\b/.exec(output)?.[0] ??
+    "";
+  const who = typeof write.args.assignee === "string" ? write.args.assignee : "";
+  const line =
+    write.tool === "jira_comment"
+      ? t("Commented on {key} in Jira", { key })
+      : write.tool === "jira_transition"
+        ? t("Moved {key} to {to} in Jira", { key, to: String(write.args.to ?? "") })
+        : write.tool === "jira_assign"
+          ? who.toLowerCase() === "nobody"
+            ? t("Left {key} unassigned in Jira", { key })
+            : who.toLowerCase() === "me"
+              ? t("Assigned {key} to you in Jira", { key })
+              : t("Assigned {key} to {who} in Jira", { key, who })
+          : t("Edited {key} in Jira", { key });
+  const comment = write.tool === "jira_comment" && typeof write.args.text === "string" ? write.args.text : "";
+  return (
+    <div className="turn-jira" data-undone={undone || undefined}>
+      <div className="turn-jira-head">
+        <span className="log-trigger" data-trigger="jira">
+          {t("Jira")}
+        </span>
+        <span className="turn-jira-line">{line}</span>
+        {undone ? (
+          <span className="task-label">{t("taken back")}</span>
+        ) : (
+          <button
+            type="button"
+            className="button button-secondary button-small"
+            disabled={undo.busy}
+            onClick={() => void undo.trigger()}
+          >
+            {t(JIRA_UNDO_LABEL[write.tool] ?? msg("Undo"))}
+          </button>
+        )}
+      </div>
+      {comment && <MarkdownText text={comment} className="turn-jira-comment" />}
+      {undo.error && (
+        <span className="inline-error" role="alert">
+          {undo.error}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /**
  * One agent turn. Its folds open while it is live or when it failed; the conversation's face heads its first
  * fold. `renderItem` draws what shows as it is (answers, cards, notes, errors), each with its key.
@@ -328,6 +415,11 @@ export function AgentTurn<T>({
       )}
       {turn.steps.length > 0 && (
         <ToolFold turn={turn} open={open} face={thinks ? null : slot} onFile={onFile} />
+      )}
+      {turn.steps.map((step) =>
+        step.kind === "call" && step.result?.ok && jiraWriteOf(step.call) ? (
+          <JiraWrite key={step.call.callId} host={host} call={step.call} output={step.result.output} />
+        ) : null,
       )}
       {turn.rest.length > 0 && <ol className="turn-rest">{turn.rest.map(renderItem)}</ol>}
       {turn.checkpoints.map((checkpoint) => (

@@ -1,11 +1,13 @@
 /**
  * A Jira task's own parts of the task page and the Jira board's side panel: its one status control (Jira's
- * transitions, plus the columns Vidar keeps for itself), links to Jira and the AI comment draft, the issue as
- * Jira has it now (description and comments, read on open) with a comment composer, the approvals waiting on
- * it, and its assignment (folder, repository, and the agent working on it). Jira owns the issue; the
- * assignment is Vidar's and never reaches Jira.
+ * transitions, plus the columns Vidar keeps for itself), links to Jira and the AI comment, the issue as Jira
+ * has it now (description and comments, read on open) with a comment composer, what was written to it
+ * through Vidar with a way back, the approvals waiting on it (with "Ask before writing to Jira" on), and its
+ * assignment (folder, repository, and the agent working on it). Jira owns the issue; the assignment is
+ * Vidar's and never reaches Jira.
  */
 import type {
+  JiraAction,
   JiraHandoff,
   JiraIssueDetail,
   JiraStatusCategory,
@@ -19,9 +21,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApprovalButtons } from "./ApprovalButtons.tsx";
 import { STATE_LABEL } from "./BotsPage.tsx";
 import { FolderInput } from "./FolderInput.tsx";
-import { locale, t } from "./i18n.tsx";
+import { locale, msg, t } from "./i18n.tsx";
 import { BotIcon, ChatIcon, ChevronIcon } from "./icons.tsx";
-import { pointBelow, useJiraMove, useTransitionEntries } from "./jira.tsx";
+import { JIRA_WRITE_TOOLS, pointBelow, useJiraMove, useTransitionEntries } from "./jira.tsx";
 import { issueApprovals } from "./jiraBoard.ts";
 import { MarkdownText } from "./markdown.tsx";
 import { type MenuEntry, useMenu } from "./menu.tsx";
@@ -50,7 +52,7 @@ export function JiraTaskActions({
   column: TaskStatus;
   onError: (error: string | undefined) => void;
 }) {
-  const { request } = useStore();
+  const { request, workspace } = useStore();
   const { open } = useNav();
   const menu = useMenu();
   const entries = useTransitionEntries();
@@ -109,9 +111,10 @@ export function JiraTaskActions({
     setBusy("draft");
     const ack = await request({ type: "jira_draft_comment", taskId });
     setBusy(undefined);
-    if (!ack.ok) onError(ack.error ?? t("The comment draft could not start."));
+    if (!ack.ok) onError(ack.error ?? t("The AI comment could not start."));
     else if (ack.createdId) open({ page: "run", runId: ack.createdId }, "right");
   };
+  const asks = workspace?.jira.ask === true;
 
   return (
     <>
@@ -147,12 +150,16 @@ export function JiraTaskActions({
         type="button"
         className="button button-secondary"
         disabled={busy === "draft"}
-        title={t(
-          "An agent reads the issue and the folder, then drafts a progress comment for you to approve",
-        )}
+        title={
+          asks
+            ? t("An agent reads the issue and the folder, then drafts a progress comment for you to approve")
+            : t(
+                "An agent reads the issue and the folder, then posts a short progress comment; you can take it back on the issue",
+              )
+        }
         onClick={() => void draft()}
       >
-        {busy === "draft" ? t("Starting…") : t("Draft a comment with AI")}
+        {busy === "draft" ? t("Starting…") : t("Comment with AI")}
       </button>
     </>
   );
@@ -462,10 +469,10 @@ export function JiraAssignmentPanel({ view }: { view: TaskView }) {
 }
 
 /**
- * How many `jira_comment` calls of these runs went through, from the runs' events: rises when an agent's
- * approved comment was posted. Live runs are loaded so their events arrive here.
+ * How many Jira writes of these runs went through, from the runs' events: rises when an agent commented,
+ * moved, assigned or edited the issue. Live runs are loaded so their events arrive here.
  */
-function usePostedAgentComments(runs: readonly TaskRun[]): number {
+function useAgentJiraWrites(runs: readonly TaskRun[]): number {
   const { events, openRun } = useStore();
   useEffect(() => {
     for (const run of runs) if (["starting", "working", "waiting"].includes(run.status)) openRun(run.runId);
@@ -475,7 +482,7 @@ function usePostedAgentComments(runs: readonly TaskRun[]): number {
     const stored: readonly StoredRunEvent[] = events.get(run.runId) ?? [];
     const calls = new Set(
       stored.flatMap(({ event }) =>
-        event.kind === "tool_call" && event.name === "jira_comment" ? [event.callId] : [],
+        event.kind === "tool_call" && JIRA_WRITE_TOOLS.has(event.name) ? [event.callId] : [],
       ),
     );
     for (const { event } of stored)
@@ -487,10 +494,119 @@ function usePostedAgentComments(runs: readonly TaskRun[]): number {
 /** An issue without a task has no runs. */
 const NO_RUNS: readonly TaskRun[] = [];
 
+/** What each kind of write says in the issue's log. */
+const ACTION_LABEL: Record<JiraAction["kind"], string> = {
+  comment: msg("Commented"),
+  move: msg("Moved to {text}"),
+  assign: msg("Assigned to {text}"),
+  edit: msg("Changed {text}"),
+};
+
+/** The fields an edit names, in the user's words. */
+const FIELD_LABEL: Record<string, string> = {
+  summary: msg("summary"),
+  description: msg("description"),
+  priority: msg("priority"),
+  labels: msg("labels"),
+};
+
+/** What taking each kind of write back does, as its button says. */
+const UNDO_LABEL: Record<JiraAction["kind"], string> = {
+  comment: msg("Delete comment"),
+  move: msg("Move back"),
+  assign: msg("Assign back"),
+  edit: msg("Put back"),
+};
+
+/**
+ * What was written to the issue through Vidar, by you or an agent, newest first: each with its way back
+ * where Jira allows one (a comment deleted, a transition reversed, the assignee or old values put back).
+ */
+function JiraActions({ actions, onUndone }: { actions: readonly JiraAction[]; onUndone: () => void }) {
+  const { request } = useStore();
+  const { open } = useNav();
+  const undo = useAction((actionId: number) => request({ type: "jira_undo", actionId }), onUndone);
+  return (
+    <section className="panel" aria-labelledby="jira-actions-title">
+      <div className="panel-head">
+        <h2 className="panel-title" id="jira-actions-title">
+          {t("Written through Vidar")}
+        </h2>
+        {actions.length > 0 && <span className="num muted">{actions.length}</span>}
+      </div>
+      {actions.length === 0 ? (
+        <p className="muted empty-line">{t("Nothing written to this issue through Vidar yet.")}</p>
+      ) : (
+        <ul className="jira-actions">
+          {actions.map(({ runId, chatId, ...action }) => (
+            <li key={action.id} className="jira-action" data-undone={action.undoneAt ? "true" : undefined}>
+              <p className="jira-action-head">
+                <strong>{action.by === "agent" ? t("An agent") : t("You")}</strong>
+                <span>
+                  {t(ACTION_LABEL[action.kind], {
+                    text:
+                      action.kind === "edit"
+                        ? action.text
+                            .split(", ")
+                            .map((field) => (FIELD_LABEL[field] ? t(FIELD_LABEL[field]) : field))
+                            .join(", ")
+                        : action.text,
+                  })}
+                </span>
+                <span className="muted" title={new Date(action.at).toLocaleString(locale())}>
+                  {timeAgo(action.at)}
+                </span>
+                {runId !== undefined && (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => open({ page: "run", runId }, "right")}
+                  >
+                    {t("Open the run")}
+                  </button>
+                )}
+                {chatId !== undefined && (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => open({ page: "chat", chatId }, "right")}
+                  >
+                    {t("Open the chat")}
+                  </button>
+                )}
+                {action.undoneAt ? (
+                  <span className="task-label">{t("taken back")}</span>
+                ) : (
+                  action.undoable && (
+                    <button
+                      type="button"
+                      className="button button-secondary button-small"
+                      disabled={undo.busy}
+                      onClick={() => void undo.trigger(action.id)}
+                    >
+                      {t(UNDO_LABEL[action.kind])}
+                    </button>
+                  )
+                )}
+              </p>
+              {action.kind === "comment" && <MarkdownText text={action.text} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      {undo.error && (
+        <p className="inline-error" role="alert">
+          {undo.error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 /**
  * The issue as Jira has it now: read on open, again when a sync sees it change, after posting, and when an
- * agent's approved comment was posted by one of the task's runs. Without `taskId` (a board issue that has
- * no task) it is named by its key.
+ * agent of one of the task's runs wrote to it. Without `taskId` (a board issue that has no task) it is named
+ * by its key.
  */
 export function JiraIssuePanel({
   taskId,
@@ -500,7 +616,7 @@ export function JiraIssuePanel({
 }: {
   taskId?: string;
   jira: Pick<TaskJira, "key" | "updated" | "issueType" | "priority" | "assignee">;
-  /** The task's runs: a comment drafted by one of them is read back once it is posted. */
+  /** The task's runs: what one of them writes to the issue is read back once it is written. */
   runs?: readonly TaskRun[];
   /** The description from the last sync, shown until Jira answers. */
   fallback?: string;
@@ -510,8 +626,8 @@ export function JiraIssuePanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [text, setText] = useState("");
-  const agentComments = usePostedAgentComments(runs);
-  const seenAgentComments = useRef(agentComments);
+  const agentWrites = useAgentJiraWrites(runs);
+  const seenAgentWrites = useRef(agentWrites);
 
   const key = jira.key;
   const load = useCallback(async () => {
@@ -529,11 +645,11 @@ export function JiraIssuePanel({
     void load();
   }, [load, jira.updated]);
 
-  // Only a rise: events of a run loaded later count comments that were already read.
+  // Only a rise: events of a run loaded later count writes that were already read.
   useEffect(() => {
-    if (agentComments > seenAgentComments.current) void load();
-    seenAgentComments.current = agentComments;
-  }, [agentComments, load]);
+    if (agentWrites > seenAgentWrites.current) void load();
+    seenAgentWrites.current = agentWrites;
+  }, [agentWrites, load]);
 
   const post = useAction(
     () => request({ type: "jira_comment", ...(taskId ? { taskId } : { key }), text: text.trim() }),
@@ -642,6 +758,8 @@ export function JiraIssuePanel({
           </div>
         </form>
       </section>
+
+      {issue && <JiraActions actions={issue.actions} onUndone={() => void load()} />}
     </>
   );
 }
