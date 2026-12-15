@@ -2,14 +2,12 @@
  * The Flow panel: what the agent is doing in a conversation, live. The plan's steps with the tool calls
  * made during each (a `tool_call`'s `step` names the plan item that was in progress), the helpers of the
  * current turn, and one line with what happens now, the model, tokens and cost. Built only from the
- * events the thread already has; opened per conversation from the pane header and remembered per device.
+ * events the thread already has; the right panel's Plan tab while the agent keeps a plan.
  */
-import { type PaneView, type RunEvent, type RunStatus, type TodoItem, toolInputLine } from "@vidar/protocol";
-import { type ReactNode, useMemo, useRef, useSyncExternalStore } from "react";
+import { type RunEvent, type RunStatus, type TodoItem, toolInputLine } from "@vidar/protocol";
+import { useMemo, useRef } from "react";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, t } from "./i18n.tsx";
-import { IconButton } from "./keys.tsx";
-import { useLeaving } from "./motion.ts";
 import type { CardHost } from "./RunView.tsx";
 import { formatCost, formatTokens, newTokens, StatusMark, useNow } from "./ui.tsx";
 
@@ -20,120 +18,6 @@ export interface FlowEntry {
   seq: number;
   at: string;
   event: RunEvent;
-}
-
-// --- Open or closed, per conversation, in this device's localStorage -------------------------------
-
-const FLOW_KEY = "vidar.flowOpen";
-const listeners = new Set<() => void>();
-let cachedRaw: string | null = null;
-let cachedOpen: ReadonlySet<string> = new Set();
-
-function openSet(): ReadonlySet<string> {
-  const raw = localStorage.getItem(FLOW_KEY);
-  if (raw !== cachedRaw) {
-    cachedRaw = raw;
-    try {
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      cachedOpen = new Set(Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : []);
-    } catch {
-      cachedOpen = new Set();
-    }
-  }
-  return cachedOpen;
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  // Another window of the app on this device toggled it.
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === FLOW_KEY) listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-function setFlowOpen(key: string, open: boolean): void {
-  const next = new Set(openSet());
-  if (open) next.add(key);
-  else next.delete(key);
-  localStorage.setItem(FLOW_KEY, JSON.stringify([...next]));
-  for (const listener of listeners) listener();
-}
-
-/** The conversation a pane shows, as the panel's storage key; other pages have no flow. */
-function flowKey(view: PaneView): string | undefined {
-  if (view.page === "chat") return `chat:${view.chatId}`;
-  if (view.page === "run") return `run:${view.runId}`;
-  return undefined;
-}
-
-export function useFlowOpen(key: string): [boolean, (open: boolean) => void] {
-  const open = useSyncExternalStore(subscribe, openSet).has(key);
-  return [open, (next) => setFlowOpen(key, next)];
-}
-
-const FlowIcon = () => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <circle cx="3.5" cy="3.5" r="1.5" />
-    <circle cx="3.5" cy="12.5" r="1.5" />
-    <path d="M3.5 5v6M7 3.5h6.5M7 8h6.5M9 12.5h4.5M3.5 8H5" />
-  </svg>
-);
-
-/** The pane header's switch for a chat's or run's Flow panel. */
-export function FlowButton({ view }: { view: PaneView }) {
-  const key = flowKey(view);
-  const [open, setOpen] = useFlowOpen(key ?? "");
-  if (key === undefined) return null;
-  return (
-    <IconButton
-      label={open ? t("Hide the agent's flow") : t("Show the agent's flow")}
-      pressed={open}
-      onClick={() => setOpen(!open)}
-    >
-      <FlowIcon />
-    </IconButton>
-  );
-}
-
-/**
- * A conversation with its Flow panel: beside the thread when the pane is wide, above it when narrow (the
- * `flow` container query). The thread stays mounted whether the panel is open or not.
- */
-export function FlowLayout({
-  panel,
-  children,
-  focus = false,
-}: {
-  panel: ReactNode;
-  children: ReactNode;
-  /** An artifact has the main stage: the thread is a narrow column beside it (ADR 0043). */
-  focus?: boolean;
-}) {
-  // A panel that closes slides out before it goes (ADR 0043).
-  const shown = useLeaving(panel);
-  return (
-    <div className="flow-host" data-focus={focus ? "true" : undefined}>
-      <div className="flow-split">
-        {shown}
-        <div className="flow-main">{children}</div>
-      </div>
-    </div>
-  );
 }
 
 // --- What the timeline says -------------------------------------------------------------------------
@@ -390,15 +274,7 @@ function jumpTo(from: HTMLElement | null, seq: number): void {
  * The panel itself. `entries` is the conversation's timeline (a run's events, a chat's event rows plus its
  * user messages); `host` gives its status, model, spend and helpers.
  */
-export function WorkflowPanel({
-  host,
-  entries,
-  onClose,
-}: {
-  host: CardHost;
-  entries: readonly FlowEntry[];
-  onClose: () => void;
-}) {
+export function WorkflowPanel({ host, entries }: { host: CardHost; entries: readonly FlowEntry[] }) {
   const panel = useRef<HTMLElement>(null);
   const flow = useMemo(() => buildFlow(entries), [entries]);
   const summary = host.kind === "run" ? host.run : host.chat;
@@ -510,20 +386,6 @@ export function WorkflowPanel({
           <StatusMark status={status} />
           <strong>{now}</strong>
         </p>
-        <IconButton label={t("Hide the agent's flow")} onClick={onClose}>
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
-        </IconButton>
         <p className="flow-meta">
           {model && <span className="flow-model">{model}</span>}
           <span>{t("{count} tokens", { count: formatTokens(tokens) })}</span>

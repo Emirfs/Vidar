@@ -43,6 +43,9 @@ export interface Nav {
 
 export const NavContext = createContext<Nav | undefined>(undefined);
 
+/** Whether the pane around a view is the focused one: its conversation feeds the right panel's tabs. */
+export const PaneFocusContext = createContext(false);
+
 export function useNav(): Nav {
   const nav = useContext(NavContext);
   if (!nav) throw new Error("useNav outside <NavContext>");

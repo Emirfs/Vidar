@@ -107,8 +107,16 @@ One page of the workspace, holding one or more panes. The tab strip at the top n
 _Avoid_: window, workspace
 
 **Right panel**:
-The column at the right of the panes, one per window (`RightPanel.tsx`): Home's compact cards with the usage bars at their foot, ⤢ to widen Home into the board over the panes, ✕ or Ctrl+. to close it. Later tabs (a conversation's changes, its document) join Home there. On a phone it is a sheet over the chat.
-_Avoid_: side column (a conversation's own column), inspector, drawer
+The column at the right of the panes, one per window (`RightPanel.tsx`): Home's compact cards with the usage bars at their foot, ⤢ to widen Home into the board over the panes, ✕ or Ctrl+. to close it. After Home come the focused conversation's tabs, each there only while it has something to show and closable: Changes, Document and Plan. On a phone it is a sheet over the chat.
+_Avoid_: side column (the conversation's own column it replaced), inspector, drawer
+
+**Changes tab**:
+The right panel's tab with the files the focused conversation's agent changed and did not undo (`ChangesTab.tsx`): a row per file with its line counts, the open one's diff built from the edit tools' input, and at its foot the project's branch, Undo (back to before the conversation's first kept turn) and Commit (when the folder is in a project). A file chip opens it on that file.
+_Avoid_: diff view, Files tab
+
+**Document tab**:
+The right panel's tab with the focused conversation's artifacts (`ArtifactPanel`): the one picked, or the latest made, with its versions as v1 v2 v3. An artifact card in the thread opens it on that version; a new artifact opens it on itself.
+_Avoid_: artifact panel, side column
 
 **Pinned chat**:
 A chat kept on top of the sidebar's list under Pinned (`ChatSummary.pinned`, `chat_pin`), from its row's menu. Stored with the chat, so every window and device shows it there.
@@ -454,7 +462,7 @@ Something the agent made for the user to look at beside the conversation, as in 
 _Avoid_: attachment, output, file (a file is on disk; an artifact lives in the conversation)
 
 **Flow panel**:
-The Flow tab of the side column beside (or above) a chat's or run's thread: the agent's workflow live, the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. Opened per conversation from the pane header, and by itself when a plan first appears.
+The right panel's Plan tab while the focused conversation's agent keeps a plan: the agent's workflow live, the plan's steps, the tool calls made during each step, the turn's helpers, and what the agent is doing now. The plan itself stays the composer's top line.
 _Avoid_: timeline (the thread is the timeline), activity log
 
 **Question**:
@@ -917,7 +925,7 @@ The line "N araç çağrısı · 1 dk 12 sn" under the thinking fold: one row pe
 _Avoid_: step fold, tool log
 
 **File chip**:
-A changed file under an agent turn's answer, from its checkpoint: the name and its line counts (`mqtt_link.c +9 −3`). A click shows the file as it is now in peek.
+A changed file under an agent turn's answer, from its checkpoint: the name and its line counts (`mqtt_link.c +9 −3`). A click opens the Changes tab on its diff.
 _Avoid_: attachment, file badge
 
 **Rail**:
@@ -935,18 +943,6 @@ _Avoid_: archive, synced chat, Claude chat (a chat with a Claude model made in V
 **Claude export**:
 The zip claude.ai e-mails from Settings › Privacy › Export data: `conversations.json`, `projects.json`, `users.json`. The only source of Claude Desktop's history, which lives on Anthropic's servers.
 _Avoid_: backup, dump
-
-**Side column**:
-The one tabbed column at the right of a conversation (ADR 0043, `SideColumn.tsx`): the Flow tab first, then a tab for each artifact the agent made. A new artifact opens a closed column on itself and waits behind a dot in an open one; it never takes the focus, and the column never becomes a pane of its own.
-_Avoid_: panel (a panel is a card inside a page), drawer (the raw drawer shows process output), sidebar (the app's left column), inspector
-
-**Flow strip**:
-The plan in one line above the composer while another tab of the side column is open: done steps with ✓, the current one in bold, a meter. A click opens the Flow tab.
-_Avoid_: progress bar, breadcrumb
-
-**Focus**:
-An artifact given the main stage with Enlarge: the conversation becomes a narrow column beside it until Shrink.
-_Avoid_: full screen, zoom, maximise
 
 **Peek**:
 A quick look at something named in a conversation (today a file a tool read or edited; `Peek.tsx`), opened over the page from the right without moving anything and closed with Esc or a click outside. For looking, not for working.

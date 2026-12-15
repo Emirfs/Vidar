@@ -11,12 +11,12 @@ colour. Names are the CSS custom properties to use.
 | --- | --- | --- |
 | `--ground` | `#111113` | Behind everything: the sidebar, the tab shelf, the gaps between sheets |
 | `--page` | `#18181b` | The sheet a tab shows; the selected tab joins it |
-| `--side` | `#161618` | The side column and the Git tree, one step quieter than the page |
+| `--side` | `#161618` | The sidebar and the Git tree, one step quieter than the page |
 | `--raised` | `#1d1d21` | Rows that stand out, folded tool calls, cards on the page |
 | `--control` | `#202024` | The composer and inputs |
-| `--hover` | `#26262b` | Hover, the selected row, the selected tab in a side column |
+| `--hover` | `#26262b` | Hover, the selected row |
 | `--chip` | `#2a2a2f` | Chips and pills on a raised surface |
-| `--line` | `#222226` | A hairline where tone is not enough (pane header, side column edge) |
+| `--line` | `#222226` | A hairline where tone is not enough (pane header, the right panel's file rows) |
 | `--edge` | `rgb(255 255 255 / 0.05)` | Inset edge of sheets and the composer |
 
 | Token | Value | Use |
@@ -48,12 +48,12 @@ colour. Names are the CSS custom properties to use.
 
 | What | Value |
 | --- | --- |
-| Rows, buttons, side column tabs | radius 8 px, sidebar rows 30 px high |
+| Rows, buttons, right panel tabs | radius 8 px, sidebar rows 30 px high |
 | Folded tool calls, list cards | radius 10 to 12 px |
 | The page sheet, the composer | radius 14 px; the selected tab's top corners 10 px and the sheet's top left 0 |
 | Chips, main buttons, badges | radius 999 px |
 | Tab shelf | 44 px high; pane headers 40 to 46 px |
-| Sidebar | 224 px; side column 320 px, 440 px with an artifact; focus column 380 px |
+| Sidebar | 224 px; right panel 360 px with Home, 470 px with a conversation's tab |
 | Spacing | the 4 px scale |
 
 ## Motion
@@ -63,7 +63,7 @@ colour. Names are the CSS custom properties to use.
 | `--ease` | `cubic-bezier(0.2, 0.8, 0.2, 1)` | Everything |
 | `--fast` | 120 ms | Hover, press |
 | `--base` | 180 ms | Menus, tabs, list changes |
-| `--panel` | 240 to 300 ms | Side column width, peek, focus |
+| `--panel` | 240 to 300 ms | Peek |
 | enter | 260 ms, `translateY(6px)` and opacity | New messages, cards, tabs |
 | done | 320 ms scale pop | A step turning into ✓ |
 | wave | 1.2 s per character, 0.12 s apart | Working: `. : - = + *` |
@@ -85,11 +85,11 @@ animation, no canvas faster than 14 fps.
 
 - **Conversation:** a compact pane header (title, branch chip, model, ⋯); the owner's message in a
   `--hover` bubble at the right; a turn's tool calls folded into one `--raised` row ("3 steps · files and
-  the log read"); the answer as plain text; changed files as chips with +/− (a click peeks); the working
-  wave; an ask card with an amber edge and its buttons.
-- **Side column:** tabs in a 44 px header; Flow first (a meter, the steps, the current one with its
-  description); new tabs arrive with a dot and never take the focus; Enlarge on an artifact tab.
-- **Flow strip:** one 34 px row above the composer while another tab is open.
+  the log read"); the answer as plain text; changed files as chips with +/− (a click opens the Changes
+  tab); the working wave; an ask card with an amber edge and its buttons.
+- **Right panel tabs:** Changes as 36 px file rows in mono with +/− and the open one's diff (removed lines
+  in `--error`, added in `--done`, each at 9 % behind), Undo and Commit at the foot; Document with its
+  versions as 24 px v1 v2 v3 chips, the chosen one in the accent; Plan as the Flow panel.
 - **Peek:** 460 px wide, over the page from the right, `--shadow` only here, closes with Esc or outside.
 - **Device card:** name and last heard, the goal, the current step with the wave (or the question in amber),
   the last two wire lines in a dark well, signal, temperature and the last hours.
@@ -106,7 +106,7 @@ corners (`--pane-radius`).
 | --- | --- | --- |
 | `--ground` | the palette's ground (Gece `#07080d`) | Under the wallpaper's three lights (`--w1`, `--w2`, `--w3`) |
 | `--page` | `rgb(18 19 26 / glass)` | Panes; solid `#121319` at glass 1 |
-| `--side` | `rgb(12 13 18 / glass × 0.7)` | The sidebar and side columns |
+| `--side` | `rgb(12 13 18 / glass × 0.7)` | The sidebar |
 | `--raised` | `rgb(255 255 255 / 0.055)` | Folded rows, the composer, cards |
 | `--hover` | `rgb(255 255 255 / 0.08)` | Hover |
 | `--chip`, `--active` | `rgb(255 255 255 / 0.12)` | The chosen row or segment |

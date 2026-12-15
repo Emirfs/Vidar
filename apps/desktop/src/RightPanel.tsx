@@ -4,8 +4,10 @@
  * the panes, ✕ (or Ctrl+.) closes the panel. Whether it is open and which tab it shows are kept per window
  * in localStorage. On a phone it is a sheet over the chat, closed until asked for.
  *
- * Other tabs (a conversation's changes, its document) come from whoever owns them: `publishPanelTabs` adds
- * them while their owner is on screen. Styled under `.right-panel` in `styles/shell.css`.
+ * Other tabs (the focused conversation's changes, document and plan, `ConversationPanel.tsx`) come from
+ * whoever owns them: `publishPanelTabs` adds them while their owner is on screen, and `showPanelTab` opens
+ * the panel on one from anywhere in the window. Styled under `.right-panel` in `styles/shell.css`, the
+ * conversation's tabs in `styles/panel.css`.
  */
 import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { HomeCards } from "./Home.tsx";
@@ -35,6 +37,13 @@ const listeners = new Set<() => void>();
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+const showers = new Set<(tab: string) => void>();
+
+/** Opens the panel on a tab: a file chip opens Changes, an artifact card the document. */
+export function showPanelTab(tab: string): void {
+  for (const show of showers) show(tab);
 }
 
 /** Shows `tabs` in the panel after Home until the returned function takes them away again. */
@@ -92,6 +101,12 @@ export function useRightPanel(narrow: boolean): RightPanelState {
     },
     [setOpen],
   );
+  useEffect(() => {
+    showers.add(show);
+    return () => {
+      showers.delete(show);
+    };
+  }, [show]);
   const toggle = useCallback(() => setOpen(!open), [setOpen, open]);
   const close = useCallback(() => setOpen(false), [setOpen]);
   return { open, tab, board, toggle, close, show, setBoard };

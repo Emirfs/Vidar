@@ -505,6 +505,7 @@
 .right-panel-tab-group {
   display: inline-flex;
   align-items: center;
+  border-radius: 8px;
 }
 
 .right-panel-tab {
@@ -537,12 +538,21 @@
   color: var(--text);
 }
 
+/* A closable tab's ✕ sits inside its pill. */
+.right-panel-tab-group:has(> .right-panel-tab[aria-selected="true"]) {
+  background: var(--active);
+}
+
+.right-panel-tab-group > .right-panel-tab[aria-selected="true"] {
+  background: none;
+}
+
 .right-panel-tab-close {
   display: grid;
   place-items: center;
   width: 16px;
   height: 16px;
-  margin-left: -6px;
+  margin: 0 6px 0 -4px;
   padding: 0;
   border: 0;
   border-radius: 5px;

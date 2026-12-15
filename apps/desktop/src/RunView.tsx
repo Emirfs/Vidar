@@ -15,10 +15,11 @@ import {
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { ApprovalButtons } from "./ApprovalButtons.tsx";
-import { ArtifactCard, type ArtifactEvent, collectArtifacts } from "./Artifacts.tsx";
+import { ArtifactCard, type ArtifactEvent } from "./Artifacts.tsx";
 import { clockTime } from "./botWork.ts";
 import { ChatDrawing, DesignCard } from "./CadPanel.tsx";
 import { Composer, composerFor, rememberedApprovals } from "./Composer.tsx";
+import { useConversationPanel } from "./ConversationPanel.tsx";
 import { type HelperActivity, HelperGraph } from "./HelperGraph.tsx";
 import { msg, plural, t } from "./i18n.tsx";
 import { ChevronIcon, ImageIcon, NoteIcon } from "./icons.tsx";
@@ -26,14 +27,13 @@ import { MarkdownText, printMarkdown } from "./markdown.tsx";
 import { useNav } from "./nav.tsx";
 import { startLike } from "./newStart.ts";
 import { ChatPreview } from "./PreviewPane.tsx";
-import { useSideColumn } from "./SideColumn.tsx";
 import { type Request, useStore } from "./store.tsx";
 import { AgentTurn, LiveThinking, TurnFiles } from "./Turns.tsx";
 import { foldTurn, type TurnRow, toolResults } from "./turnFold.ts";
 import { FolderChip } from "./UsageMeter.tsx";
 import { StatusMark, useAction, useNow, WorkingWave } from "./ui.tsx";
 import { type Speaker, useSpeaker } from "./voice.ts";
-import { FlowLayout, useFlowOpen, WorkflowPanel } from "./WorkflowPanel.tsx";
+import type { FlowEntry } from "./WorkflowPanel.tsx";
 
 type Of<K extends RunEvent["kind"]> = Extract<RunEvent, { kind: K }>;
 
@@ -50,70 +50,13 @@ export const summaryOf = (host: CardHost): RunSummary | ChatSummary =>
 export const atRest = (host: CardHost): boolean =>
   host.kind === "run" ? !isBusy(host.run.status) : host.chat.status === "idle";
 
+/** A run whose events have not arrived yet. */
+const NO_EVENTS: readonly FlowEntry[] = [];
+
 /** Why an expired card shows no buttons, in its tooltip. */
 const EXPIRED_TITLE = msg(
   "The agent was restarted before this was answered, so it no longer waits for it. Send a message to go on.",
 );
-
-/** A file the agent changed in a conversation, for the side column's Files tab. */
-export interface EditedFile {
-  path: string;
-  /** How many calls changed it. */
-  edits: number;
-  /** The last change's output (its diff or note), for peek. */
-  output: string;
-  /** Whether the last change went through. */
-  ok: boolean;
-}
-
-/** The files a conversation's edit tools changed, the last changed first. */
-export function editedFiles(index: EventIndex): EditedFile[] {
-  const files = new Map<string, EditedFile>();
-  for (const call of index.calls.values()) {
-    if (toolKind(call.name) !== "edit") continue;
-    const path = toolInputLine(call.input);
-    const result = index.results.get(call.callId);
-    if (!path || !result) continue;
-    const before = files.get(path);
-    files.delete(path);
-    files.set(path, { path, edits: (before?.edits ?? 0) + 1, output: result.output, ok: result.ok });
-  }
-  return [...files.values()].reverse();
-}
-
-/** What a tool does, by its name, for the step's verb: Claude Code's names and Vidar's own alike. */
-export type ToolKind = "shell" | "search" | "read" | "edit" | "other";
-
-const TOOL_KINDS: Record<string, ToolKind> = {
-  bash: "shell",
-  shell: "shell",
-  powershell: "shell",
-  command: "shell",
-  bashoutput: "shell",
-  grep: "search",
-  glob: "search",
-  find: "search",
-  search: "search",
-  web_search: "search",
-  websearch: "search",
-  toolsearch: "search",
-  lsp: "search",
-  read: "read",
-  read_file: "read",
-  ls: "read",
-  fetch: "read",
-  webfetch: "read",
-  notebookread: "read",
-  edit: "edit",
-  multiedit: "edit",
-  write: "edit",
-  notebookedit: "edit",
-  apply_patch: "edit",
-};
-
-/** An MCP tool (`mcp__server__name`) counts by its own name. */
-export const toolKind = (name: string): ToolKind =>
-  TOOL_KINDS[name.toLowerCase().replace(/^mcp__.*__/, "")] ?? "other";
 
 /**
  * An approval or a question nobody answered whose agent was released (a service restart, say): it blocks
@@ -1666,27 +1609,18 @@ export function RunView({
   const runEvents = events.get(runId);
   const plan = runEvents?.findLast((stored) => stored.event.kind === "todo")?.event;
   const speaker = useSpeaker();
-  const [flowOpen, setFlowOpen] = useFlowOpen(`run:${runId}`);
-  // The plan shows above the thread, or in the workflow panel while that is open.
+  // The plan is the composer's top line; the right panel's Plan tab has it with its steps' calls.
   const planShown = plan?.kind === "todo" && plan.items.length > 0;
-  const artifacts = useMemo(() => collectArtifacts((runEvents ?? []).map(({ event }) => event)), [runEvents]);
   const plainEvents = useMemo(() => (runEvents ?? []).map(({ event }) => event), [runEvents]);
-  const files = useMemo(() => editedFiles(indexEvents(plainEvents)), [plainEvents]);
-  const side = useSideColumn({
+  const index = useMemo(() => indexEvents(plainEvents), [plainEvents]);
+  const host = useMemo<CardHost | undefined>(() => run && { kind: "run", run }, [run]);
+  useConversationPanel({
     conversation: `run:${runId}`,
-    artifacts,
-    files,
+    host,
+    entries: runEvents ?? NO_EVENTS,
+    index,
     plan: plan?.kind === "todo" ? plan.items : undefined,
     loaded: runEvents !== undefined,
-    flowOpen,
-    setFlowOpen,
-    flow: run && (
-      <WorkflowPanel
-        host={{ kind: "run", run }}
-        entries={runEvents ?? []}
-        onClose={() => setFlowOpen(false)}
-      />
-    ),
   });
 
   useEffect(() => {
@@ -1724,7 +1658,7 @@ export function RunView({
     <ChatPreview conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
       <ChatDrawing conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
         <ChatAgents conversation={`run:${run.id}`} events={plainEvents} loaded={runEvents !== undefined}>
-          <FlowLayout panel={side.panel} focus={side.focus}>
+          <div className="conversation">
             <div className="run-layout" data-raw={rawOpen ? "true" : undefined}>
               <div className="run-convo">
                 <ThreadScroll
@@ -1755,12 +1689,11 @@ export function RunView({
                   )}
                 </TurnStatus>
                 {run.failure && <FailureBanner failure={run.failure} retrying={busy} />}
-                {side.strip}
                 <Composer
                   key={run.id}
                   conversation={`run:${run.id}`}
-                  // The plan is the composer's top line while the side column is closed (ADR 0043).
-                  {...(!side.open && planShown ? { plan: <Plan items={plan.items} compact /> } : {})}
+                  // The plan is the composer's top line (ADR 0043).
+                  {...(planShown ? { plan: <Plan items={plan.items} compact /> } : {})}
                   cwd={run.cwd}
                   // Only Vidar's own agent takes pictures and files.
                   attach={run.engine === "vidar"}
@@ -1819,7 +1752,7 @@ export function RunView({
               </div>
               {rawOpen && <RawDrawer runId={runId} onClose={onToggleRaw} />}
             </div>
-          </FlowLayout>
+          </div>
         </ChatAgents>
       </ChatDrawing>
     </ChatPreview>

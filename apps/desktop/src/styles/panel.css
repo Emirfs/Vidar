@@ -1,0 +1,212 @@
+/* ==========================================================================================================
+ * The focused conversation's tabs in the right panel (`ConversationPanel.tsx`), after the approved Birleşik
+ * design: Changes (`ChangesTab.tsx`: a row per file, the open one's diff, Undo and Commit at the foot),
+ * Document (`Artifacts.tsx` `ArtifactPanel`, with its v1 v2 v3 switch) and Plan (`WorkflowPanel.tsx`).
+ * Imported after shell.css and before look.css, so the glass look still re-points the tokens used here.
+ * ======================================================================================================== */
+
+/* A conversation's tab gets more room than Home's cards. */
+.pane.right-panel:not([data-tab="home"]) {
+  flex-basis: 470px;
+}
+
+.right-panel-body > :is(.changes, .artifact-panel, .flow-panel) {
+  flex: 1;
+  min-height: 0;
+}
+
+/* --- Changes ------------------------------------------------------------------------------------------ */
+
+.changes {
+  display: flex;
+  flex-direction: column;
+}
+
+.changes-files {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.changes-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text);
+  font: calc(12px * var(--text-scale)) var(--font-mono);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.changes-row:hover {
+  background: var(--hover);
+}
+
+.changes-dir {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--meta);
+  text-overflow: ellipsis;
+}
+
+.changes-name {
+  flex: none;
+}
+
+.changes-counts {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.changes-code {
+  padding: 6px 0 14px;
+  overflow-x: auto;
+  color: var(--muted);
+  font: calc(11.75px * var(--text-scale)) / 1.75 var(--font-mono);
+  white-space: pre;
+}
+
+.changes-hunk-head,
+.changes-line {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 14px;
+}
+
+.changes-hunk-head {
+  margin: 8px 0 2px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+  color: var(--meta);
+}
+
+.changes-hunk:first-child .changes-hunk-head {
+  margin-top: 0;
+}
+
+.changes-line[data-sign="-"] {
+  background: color-mix(in srgb, var(--error) 9%, transparent);
+  color: color-mix(in srgb, var(--error) 70%, var(--text));
+}
+
+.changes-line[data-sign="+"] {
+  background: color-mix(in srgb, var(--done) 9%, transparent);
+  color: color-mix(in srgb, var(--done) 70%, var(--text));
+}
+
+.changes-note {
+  margin: 0;
+  padding: 12px 14px;
+  font-size: var(--fs-small);
+}
+
+.changes-confirm,
+.changes-commit,
+.changes-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.changes-confirm {
+  flex-wrap: wrap;
+  font-size: var(--fs-small);
+}
+
+.changes-confirm > span {
+  flex: 1 1 100%;
+}
+
+.changes-commit .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.changes-error {
+  margin: 0;
+  padding: 0 14px 8px;
+}
+
+.changes-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  color: var(--meta);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes-where svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+/* --- Document ----------------------------------------------------------------------------------------- */
+
+.artifact-panel {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  min-width: 0;
+}
+
+.artifact-versions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px 0;
+  border: 0;
+}
+
+.artifact-version {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--meta);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.artifact-version:hover {
+  color: var(--text);
+}
+
+.artifact-version[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--signal) 45%, transparent);
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  color: var(--text);
+}
+
+.right-panel-body .artifact-body {
+  background: transparent;
+}
+
+/* --- Plan --------------------------------------------------------------------------------------------- */
+
+.right-panel-body .flow-body {
+  min-width: 0;
+  overflow-x: clip;
+}

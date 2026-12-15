@@ -78,7 +78,7 @@ import { MemoryPage } from "./MemoryPage.tsx";
 import { carriesView, droppedView, type MenuEntry, useMenu } from "./menu.tsx";
 import { useEnterOn } from "./motion.ts";
 import { NotebookPage } from "./NotebookPage.tsx";
-import { type Nav, NavContext, type Placement } from "./nav.tsx";
+import { type Nav, NavContext, PaneFocusContext, type Placement } from "./nav.tsx";
 import { PaneError } from "./PaneError.tsx";
 import { PartsPage } from "./PartsPage.tsx";
 import { PlaceTabs } from "./PlaceTabs.tsx";
@@ -112,7 +112,6 @@ import {
 } from "./ui.tsx";
 import { checkForUpdate, UPDATES_ENABLED, type UpdateState, useAppVersion, useUpdate } from "./updater.ts";
 import { WindowControls } from "./WindowControls.tsx";
-import { FlowButton } from "./WorkflowPanel.tsx";
 import { AppearanceSettings, WorkspaceSettings } from "./WorkspaceSettings.tsx";
 
 /** How a pane presents itself in its header and in the tab bar. */
@@ -810,7 +809,6 @@ function Pane({
               <TerminalIcon />
             </IconButton>
           )}
-          <FlowButton view={leaf.view} />
           <PreviewButton view={leaf.view} />
           <ForwardButton view={leaf.view} />
           {/* Splitting lives once in the tab bar, the header's right-click menu and its keys. */}
@@ -831,10 +829,12 @@ function Pane({
       </header>
       <div className="pane-body" ref={bodyRef}>
         <NavContext.Provider value={nav}>
-          {/* A view that fails shows its error here; the rest of the window keeps working. */}
-          <PaneError key={viewKey}>
-            <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
-          </PaneError>
+          <PaneFocusContext.Provider value={focused}>
+            {/* A view that fails shows its error here; the rest of the window keeps working. */}
+            <PaneError key={viewKey}>
+              <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />
+            </PaneError>
+          </PaneFocusContext.Provider>
         </NavContext.Provider>
       </div>
       {drop && <div className="drop-zone" data-place={drop} aria-hidden="true" />}
