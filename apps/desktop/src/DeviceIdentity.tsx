@@ -6,6 +6,7 @@
  */
 import type { DeviceSummary } from "@vidar/protocol";
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
+import { deviceHue } from "./Face.tsx";
 import { useField } from "./fieldData.ts";
 import { locale, t } from "./i18n.tsx";
 import { useStore } from "./store.tsx";
@@ -117,27 +118,6 @@ export function DeviceIdentityForm({ device }: { device: DeviceSummary }) {
       </div>
     </form>
   );
-}
-
-/**
- * Hues far apart on the colour wheel, in the order devices get them: the first ten devices never share one.
- * Past ten, the golden angle keeps each new hue away from its neighbours.
- */
-const HUES = [24, 212, 140, 300, 62, 178, 340, 252, 100, 4];
-
-/**
- * A device's colour: its place among the devices by when they were added, so it stays the same on every
- * screen and never changes while the device lives. The wall, its pane, its tab and its wire all wear it.
- */
-export function deviceHue(devices: readonly DeviceSummary[], deviceId: string): number {
-  const order = [...devices].sort(
-    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
-  );
-  const at = Math.max(
-    0,
-    order.findIndex((d) => d.id === deviceId),
-  );
-  return HUES[at] ?? Math.round((at * 137.508) % 360);
 }
 
 /** Two letters for the avatar: the initials of a two-word name, else its first two letters. */
