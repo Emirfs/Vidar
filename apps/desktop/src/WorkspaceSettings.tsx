@@ -28,9 +28,6 @@ export function WorkspaceSettings() {
       <div className="title-row">
         <div>
           <h1>{t("Agent behaviour")}</h1>
-          <p className="title-line">
-            {t("How agents plan and remember, the profiles they start with, and the prompts you save.")}
-          </p>
         </div>
       </div>
       {/* How every conversation's agent is held to its plan: the owner's to choose. */}

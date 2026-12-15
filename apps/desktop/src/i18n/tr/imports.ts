@@ -1,8 +1,6 @@
 /** Turkish for bringing Claude conversations in (`ClaudeImportPage.tsx`, imported chats, ADR 0025). */
 export const IMPORTS: Readonly<Record<string, string>> = {
   "Bring your Claude conversations in": "Claude sohbetlerinizi içe aktarın",
-  "Bring the conversations you had in Claude into Vidar, with their dates, artifacts and attached documents. They stay yours and can go on here with any model.":
-    "Claude'da yaptığınız sohbetleri tarihleri, çıktıları ve ekli belgeleriyle Vidar'a taşıyın. Sohbetler yalnızca sizin olur ve burada istediğiniz modelle sürebilir.",
   "Import from Claude": "Claude'dan içe aktar",
   "Bring the conversations you had in Claude (claude.ai or Claude Desktop) into Vidar. In Claude, open Settings › Privacy › Export data; Claude e-mails you a link to a .zip. Pick that file here or drop it on the window.":
     "Claude'da (claude.ai ya da Claude Desktop) yaptığınız sohbetleri Vidar'a taşıyın. Claude'da Ayarlar › Gizlilik › Verileri dışa aktar'ı açın; Claude size bir .zip bağlantısı e-postayla gönderir. O dosyayı burada seçin ya da pencereye bırakın.",

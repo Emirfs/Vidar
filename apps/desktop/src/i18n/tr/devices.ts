@@ -110,6 +110,8 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "{name}'s agent and files": "{name} ajanı ve dosyaları",
   "This device has no home folder yet.": "Bu kutunun henüz klasörü yok.",
   online: "çevrimiçi",
+  "{online}/{total} online · {connected}/{brokers} brokers":
+    "{online}/{total} çevrimiçi · {connected}/{brokers} sunucu",
   offline: "çevrimdışı",
   "USB serial port": "USB seri portu",
   closed: "kapalı",
@@ -141,10 +143,6 @@ export const DEVICES: Readonly<Record<string, string>> = {
   "Removing deletes its key from the credential store. Its Telegram topic and chat stay.":
     "Kaldırınca anahtarı parola kasasından silinir. Telegram konusu ve sohbeti kalır.",
   "Recent events of {name}": "{name} kutusunun son olayları",
-  "ESP boards that Vidar's agent can read and control from anywhere.":
-    "Vidar ajanının her yerden okuyup yönetebildiği ESP kartları.",
-  "{online} of {total} online · {connected} of {brokers} brokers connected.":
-    "{total} kutudan {online} tanesi çevrimiçi · {brokers} bağlantı sunucusundan {connected} tanesi bağlı.",
   "Import devices.json": "devices.json içe aktar",
   "Generate a key": "Anahtar üret",
   "Add devices": "Kutu ekle",

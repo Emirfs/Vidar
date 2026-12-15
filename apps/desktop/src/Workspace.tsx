@@ -80,9 +80,9 @@ import { NotebookPage } from "./NotebookPage.tsx";
 import { type Nav, NavContext, type Placement } from "./nav.tsx";
 import { OperationsPage } from "./OperationsPage.tsx";
 import { Overview, updateLine } from "./Overview.tsx";
-import { IntroButton, PageIntro, PlaceTabs } from "./PageIntro.tsx";
 import { PaneError } from "./PaneError.tsx";
 import { PartsPage } from "./PartsPage.tsx";
+import { PlaceTabs } from "./PlaceTabs.tsx";
 import { PreviewButton } from "./PreviewPane.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
 import { familyOf, PLACES } from "./places.ts";
@@ -807,7 +807,6 @@ function Pane({
               <TerminalIcon />
             </IconButton>
           )}
-          <IntroButton page={leaf.view.page} />
           <FlowButton view={leaf.view} />
           <PreviewButton view={leaf.view} />
           <ForwardButton view={leaf.view} />
@@ -829,7 +828,6 @@ function Pane({
       </header>
       <div className="pane-body" ref={bodyRef}>
         <NavContext.Provider value={nav}>
-          <PageIntro page={leaf.view.page} />
           {/* A view that fails shows its error here; the rest of the window keeps working. */}
           <PaneError key={viewKey}>
             <PaneBody view={leaf.view} rawOpen={rawOpen} onToggleRaw={toggleRaw} />

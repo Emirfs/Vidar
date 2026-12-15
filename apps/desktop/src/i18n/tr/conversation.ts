@@ -92,8 +92,6 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Shown beside the chat": "Sohbetin yanında gösteriliyor",
   "Click to open": "Açmak için tıklayın",
   "Could not list the artifacts.": "Çıktılar listelenemedi.",
-  "Pages, images, documents and files the agent made in your conversations.":
-    "Ajanın sohbetlerinizde hazırladığı sayfalar, görseller, belgeler ve dosyalar.",
   "Search artifacts": "Çıktılarda ara",
   Type: "Tür",
   "All types": "Tüm türler",
@@ -161,8 +159,6 @@ export const CONVERSATION: Readonly<Record<string, string>> = {
   "Decision log": "Karar günlüğü",
   "Open the conversation": "Sohbeti aç",
   Agents: "Ajanlar",
-  "Every agent at work and what passes between them. Device agents work on their own; turn one on from its card.":
-    "Çalışan her ajan ve aralarında geçenler. Cihaz ajanları kendi başına çalışır; birini kartından açın.",
   "No agent is at work. Add an ESP device and turn its agent on, or ask a chat to work with another agent: they appear here as they work.":
     "Çalışan ajan yok. Bir ESP cihazı ekleyip ajanını açın ya da bir sohbetten başka bir ajanla çalışmasını isteyin: çalıştıkça burada görünürler.",
   "Zoom out": "Uzaklaştır",

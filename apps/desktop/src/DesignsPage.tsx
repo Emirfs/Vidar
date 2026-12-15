@@ -97,11 +97,6 @@ export function DesignsPage() {
       <header className="page-hero designs-head">
         <div>
           <h1>{t("Designs")}</h1>
-          <p className="muted" data-about="">
-            {t(
-              "3D parts made in the CAD pane with SolidCraft and circuit boards made in the board pane, by you or the agent. Each keeps every saved revision.",
-            )}
-          </p>
         </div>
         {!viewer && (
           <button

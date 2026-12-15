@@ -98,8 +98,6 @@ export const SHELL: Readonly<Record<string, string>> = {
   Archive: "Arşivle",
   Inbox: "Gelen kutusu",
   "{count} unread.": "{count} okunmamış.",
-  "Task results, schedule results, approvals waiting and budget alerts land here.":
-    "Görev sonuçları, zamanlanmış iş sonuçları, bekleyen onaylar ve bütçe uyarıları burada görünür.",
   Archived: "Arşivlenen",
   "Mark all read": "Tümünü okundu işaretle",
   "Archive read": "Okunanları arşivle",

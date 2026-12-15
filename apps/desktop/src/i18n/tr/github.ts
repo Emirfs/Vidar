@@ -4,10 +4,6 @@ export const GITHUB: Readonly<Record<string, string>> = {
   "Vidar's own app: reviews, triage and pull requests, never in your name":
     "Vidar'ın kendi uygulaması: inceleme, triyaj ve pull request'ler, asla sizin adınıza değil",
   "Vidar's own identity on GitHub": "Vidar'ın GitHub'daki kendi kimliği",
-  "Make Vidar's GitHub App and install it on your repositories, so bots review pull requests, triage issues and contribute as the app, never in your name. Each bot works only on the repositories you give it.":
-    "Vidar'ın GitHub uygulamasını oluşturup depolarınıza kurun; botlar pull request'leri incelesin, issue'ları ayıklasın ve katkıyı uygulama olarak yapsın, asla sizin adınıza değil. Her bot yalnızca ona verdiğiniz depolarda çalışır.",
-  "Vidar's own identity on GitHub: bots review pull requests, triage issues and open pull requests as the app, never in your name. Each bot works only on the repositories you give it on its page.":
-    "Vidar'ın GitHub'daki kendi kimliği: botlar pull request'leri inceler, issue'ları ayıklar ve pull request'leri uygulama olarak açar, asla sizin adınıza değil. Her bot yalnızca sayfasında ona verdiğiniz depolarda çalışır.",
   "Make Vidar's GitHub App": "Vidar'ın GitHub uygulamasını oluştur",
   "Vidar's GitHub App": "Vidar'ın GitHub uygulaması",
   "Your browser opens GitHub with the app filled in: it may read and write code, issues and pull requests, and read checks. Pick a name GitHub accepts (app names are unique on GitHub), create it, then install it on the repositories Vidar may work on.":

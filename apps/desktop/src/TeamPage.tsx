@@ -549,9 +549,6 @@ export function TeamPage() {
       <div className="title-row">
         <div>
           <h1>{t("Team")}</h1>
-          <p className="title-line">
-            {t("Who uses this Vidar, what each may do, and the PCs that work for it.")}
-          </p>
         </div>
       </div>
       {owner && servedRemotely && (

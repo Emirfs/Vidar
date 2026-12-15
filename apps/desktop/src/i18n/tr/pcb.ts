@@ -150,8 +150,6 @@ export const PCB: Readonly<Record<string, string>> = {
   "Remove for good?": "Kalıcı olarak kaldırılsın mı?",
   "The search failed.": "Arama başarısız oldu.",
   "The part could not be brought in.": "Parça içeri alınamadı.",
-  "Real parts for circuit boards: their footprint, pin names, photo and 3D model. A board uses a part from here, so a better footprint or model reaches every board that has it.":
-    "Devre kartları için gerçek parçalar: footprint'leri, bacak adları, fotoğrafları ve 3B modelleri. Kartlar parçayı buradan kullanır; daha iyi bir footprint ya da model, o parçayı kullanan her karta ulaşır.",
   "Where to search": "Nerede aransın",
   "no key": "anahtar yok",
   "Search parts": "Parça ara",

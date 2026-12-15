@@ -2,8 +2,6 @@
 export const MAIL: Readonly<Record<string, string>> = {
   "Gmail and other mailboxes your agents may read and organise":
     "Ajanlarınızın okuyup düzenleyebileceği Gmail ve diğer posta kutuları",
-  "Mailboxes your agents may read and organise. Bots use only the accounts you tick on their page; sending always waits for your approval.":
-    "Ajanlarınızın okuyup düzenleyebileceği posta kutuları. Botlar yalnızca kendi sayfalarında işaretlediğiniz hesapları kullanır; gönderme her zaman onayınızı bekler.",
   "Sign in again": "Yeniden giriş yap",
   "Last use failed": "Son kullanım başarısız",
   "Gmail (Google sign-in)": "Gmail (Google ile giriş)",

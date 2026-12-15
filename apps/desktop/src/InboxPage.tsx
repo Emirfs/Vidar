@@ -393,11 +393,7 @@ export function InboxPage() {
       <div className="title-row">
         <div>
           <h1>{t("Inbox")}</h1>
-          <p className="title-line" data-about={unread > 0 ? undefined : ""}>
-            {unread > 0
-              ? t("{count} unread.", { count: unread })
-              : t("Task results, schedule results, approvals waiting and budget alerts land here.")}
-          </p>
+          {unread > 0 && <p className="title-line">{t("{count} unread.", { count: unread })}</p>}
         </div>
         <div className="title-actions">
           <div className="segmented">

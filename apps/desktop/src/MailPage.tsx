@@ -516,11 +516,6 @@ export function MailPage() {
       <div className="title-row">
         <div>
           <h1>{t("Mail accounts")}</h1>
-          <p className="title-line">
-            {t(
-              "Mailboxes your agents may read and organise. Bots use only the accounts you tick on their page; sending always waits for your approval.",
-            )}
-          </p>
         </div>
       </div>
       <GoogleClientSection mail={mail} />

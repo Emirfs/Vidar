@@ -27,7 +27,7 @@ owner's) is left out. A new place is one entry in `NAV_ITEMS` with its group; no
 **Families give tabs.** Some pages are views of one thing: the board and Jira beside the inbox, the bots and
 the agent map beside the boxes, the notebook and the artifacts beside the memory, the parts library beside the
 designs, the field records beside the field overview. `PLACE_FAMILIES` in `places.ts` groups them, and each
-page in a family shows its siblings as tabs in the pane header (`PlaceTabs` in `PageIntro.tsx`). A sidebar
+page in a family shows its siblings as tabs in the pane header (`PlaceTabs` in `PlaceTabs.tsx`). A sidebar
 item stays lit while its page is open (`current` in `NAV_ITEMS`); More stays lit while one of its places is.
 
 **Ctrl+K still reaches every page.** The palette lists every place under Places before you type (`commands`
@@ -38,6 +38,6 @@ link in a browser (`openFromSidebar`). A page or conversation already open somew
 or ⌘ with a sidebar click opens a new tab and Shift a pane to the right, as everywhere else. A tab another
 window holds is left alone and the place opens in a tab of its own.
 
-**Each place says what it is for.** `places.ts` gives every place a name, a one-line hint (the item's tooltip)
-and a few sentences for the page's intro. Settings sections work the same way: they sit under five headings
-(`SETTINGS_GROUPS` in `Settings.tsx`), one line each, with their purpose as the tooltip.
+**Each place has a name.** `places.ts` gives every place its name and, where the name alone does not say it,
+a one-line hint for the item's tooltip. Pages carry no explanatory paragraph. Settings sections sit under five
+headings (`SETTINGS_GROUPS` in `Settings.tsx`), one line each, with their purpose as the tooltip.

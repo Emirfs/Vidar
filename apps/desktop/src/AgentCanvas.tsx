@@ -371,11 +371,6 @@ export function AgentCanvas() {
         <header className="agent-canvas-head">
           <div>
             <h1>{t("Agents")}</h1>
-            <p className="muted" data-about="">
-              {t(
-                "Every agent at work and what passes between them. Device agents work on their own; turn one on from its card.",
-              )}
-            </p>
           </div>
           <div className="agent-canvas-zoom">
             <IconButton label={t("Zoom out")} onClick={() => setZoom((z) => Math.max(0.5, z - 0.1))}>

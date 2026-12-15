@@ -331,8 +331,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Play a sample": "Örnek çal",
   "Both run on this computer for free: whisper.cpp hears, Windows speaks, ffmpeg converts between formats. Whatever is missing is downloaded into Vidar's data folder the first time it is needed.":
     "İkisi de bu bilgisayarda ücretsiz çalışır: whisper.cpp duyar, Windows konuşur, ffmpeg biçimler arasında dönüştürür. Eksik olan her şey ilk gerektiğinde Vidar'ın veri klasörüne indirilir.",
-  "Reach Vidar from your phone and by voice: approvals, results and questions.":
-    "Vidar'a telefonunuzdan ve sesle ulaşın: onaylar, sonuçlar ve sorular.",
   "Not connected": "Bağlı değil",
   "Syncing…": "Eşitleniyor…",
   "Sync failed": "Eşitleme başarısız",
@@ -420,8 +418,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Adres tünel her başladığında değişir: yeniden başlatmadan sonra tekrar eşleştirin.",
   "Not installed. Install cloudflared (for example {command}), then come back here.":
     "Kurulu değil. cloudflared'ı kurun (örneğin {command}), sonra buraya dönün.",
-  "Vidar on your phone: chats, inbox, approvals and calls, from anywhere, for paired devices only.":
-    "Telefonunuzda Vidar: sohbetler, gelen kutusu, onaylar ve aramalar, her yerden, yalnızca eşleşmiş cihazlar için.",
   "You are on a paired device. Remote access is changed only on the computer Vidar runs on.":
     "Eşleşmiş bir cihazdasınız. Uzaktan erişim yalnızca Vidar'ın çalıştığı bilgisayarda değiştirilir.",
   "their own chats, runs and tasks, the shared board, and approvals of their own runs":
@@ -476,8 +472,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "The main computer has not opened any project for consultation from here.":
     "Ana bilgisayar buradan danışılmak üzere hiçbir proje açmadı.",
   "Stop being a second PC": "İkinci bilgisayar olmayı bırak",
-  "Who uses this Vidar, what each may do, and the PCs that work for it.":
-    "Bu Vidar'ı kimlerin kullandığı, her birinin neler yapabileceği ve onun için çalışan bilgisayarlar.",
   "You are on a paired device. The team and second PCs are changed only on the computer Vidar runs on.":
     "Eşleşmiş bir cihazdasınız. Ekip ve ikinci bilgisayarlar yalnızca Vidar'ın çalıştığı bilgisayarda değiştirilir.",
   "{count} project": "{count} proje",
@@ -528,8 +522,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
     "Git istemcisini aç (Ctrl+tık: yeni sekme, Shift+tık: yanında)",
   Inspect: "İncele",
   Add: "Ekle",
-  "Folders runs can work in. Each run works inside one project.":
-    "Çalıştırmaların üzerinde çalışabileceği klasörler. Her çalıştırma tek bir proje içinde çalışır.",
   "Your projects": "Projeleriniz",
   "No projects yet. Add a folder below or pick one of the suggestions.":
     "Henüz proje yok. Aşağıdan bir klasör ekleyin veya önerilerden birini seçin.",
@@ -664,8 +656,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "Your conversations from Claude and Claude Code, brought into Vidar":
     "Claude ve Claude Code sohbetleriniz, Vidar'a getirilir",
   "Claude Code kept in sync": "Claude Code eşitleniyor",
-  "Everything Vidar can connect to. Each one is optional; Vidar works with none of them.":
-    "Vidar'ın bağlanabildiği her şey. Hepsi isteğe bağlı; Vidar hiçbiri olmadan da çalışır.",
   "None set up yet": "Henüz hiçbiri kurulmadı",
   "{count} mailbox": "{count} posta kutusu",
   "{count} mailboxes": "{count} posta kutusu",
@@ -673,14 +663,7 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   "{count} installations": "{count} kurulum",
   "Agent behaviour": "Ajan davranışı",
   "How agents plan, remember and start": "Ajanlar nasıl plan yapar, hatırlar ve başlar",
-  "How agents work for you: plan reminders, agent profiles, what they remember, and the prompts you save as quick actions.":
-    "Ajanların sizin için nasıl çalıştığı: plan hatırlatmaları, ajan profilleri, hatırladıkları ve hızlı eylem olarak kaydettiğiniz istemler.",
-  "Everything Vidar connects to": "Vidar'ın bağlandığı her şey",
-  "Everything Vidar can connect to, on one page: those in use first, the rest one line each with a button to add it. Every one is optional.":
-    "Vidar'ın bağlanabildiği her şey tek sayfada: kullanılanlar üstte, diğerleri ekleme düğmesiyle birer satır. Hepsi isteğe bağlı.",
   "Language, theme, layouts and notifications": "Dil, tema, yerleşimler ve bildirimler",
-  "Language, theme, colours, text size and keyboard shortcuts follow you to every device. Below them: saved layouts, the status bar and notifications.":
-    "Dil, tema, renkler, yazı boyutu ve klavye kısayolları her cihazda sizinle gelir. Altlarında: kayıtlı yerleşimler, durum çubuğu ve bildirimler.",
   "Language, theme, text size, shortcuts, layouts, the status bar and notifications":
     "Dil, tema, yazı boyutu, kısayollar, yerleşimler, durum çubuğu ve bildirimler",
   "Model accounts, how agents plan and remember, and work that starts on a timer":
@@ -688,8 +671,6 @@ export const SETTINGS: Readonly<Record<string, string>> = {
   Behaviour: "Davranış",
   "Telegram, WhatsApp, Jira, mail, GitHub, remote access and imports, on one page":
     "Telegram, WhatsApp, Jira, posta, GitHub, uzaktan erişim ve içe aktarma, tek sayfada",
-  "How agents plan and remember, the profiles they start with, and the prompts you save.":
-    "Ajanların nasıl plan yapıp hatırladığı, başladıkları profiller ve kaydettiğiniz istemler.",
   // Gates (ADR 0041).
   Gates: "Kapılar",
   "{on} of {total} on": "{total} kapıdan {on} açık",
