@@ -7,7 +7,6 @@ import type {
   RunSummary,
   WorkspaceState,
 } from "@vidar/protocol";
-import { isBusy } from "@vidar/protocol";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatAgents } from "./AgentFollow.tsx";
 import { AsciiField, AsciiIntro } from "./AsciiIntro.tsx";
@@ -16,6 +15,7 @@ import { ChatDrawing } from "./CadPanel.tsx";
 import { CallView } from "./CallView.tsx";
 import { Composer, LAST_CHAT_MODEL_KEY, rememberedControls } from "./Composer.tsx";
 import { CallClient } from "./call.ts";
+import { chatFace, Face } from "./Face.tsx";
 import { FolderPicker } from "./FolderInput.tsx";
 import { locale, msg, plural, t } from "./i18n.tsx";
 import {
@@ -25,6 +25,7 @@ import {
   FolderIcon,
   MoreIcon,
   NewTabIcon,
+  PinIcon,
   SendIcon,
   SplitDownIcon,
   SplitRightIcon,
@@ -53,10 +54,12 @@ import {
   UserMessage,
 } from "./RunView.tsx";
 import { useSideColumn } from "./SideColumn.tsx";
+import { isUnseen as movedSince, useSeen } from "./seen.ts";
 import { type Ack, type Request, useDraft, useStore } from "./store.tsx";
 import { foldNews, type NewsRun, type NewsState, type ThreadItem } from "./threadNoise.ts";
 import {
   ENGINE_LABEL,
+  Elapsed,
   FORWARD_LABEL,
   folderLabel,
   gatewayPaired,
@@ -151,10 +154,51 @@ export function ForwardButton({ view }: { view: PaneView }) {
   );
 }
 
+/**
+ * A row's one line, after Atölye's list: the conversation's face, its title (bold while it has news), and at
+ * the right how long its agent works, "question" while it waits on you, else when it last moved. A thin bar
+ * at its left edge says working or waiting from afar.
+ */
+function RowLine({
+  session,
+  title,
+  when,
+  unseen,
+}: {
+  session: Session;
+  title: string;
+  /** When it last moved ("Live" for a Claude Code session being written). */
+  when: string;
+  unseen: boolean;
+}) {
+  const { workspace } = useStore();
+  const { item } = session;
+  const bar = rowBar(session);
+  return (
+    <>
+      {workspace && <Face {...chatFace(item, workspace)} size="xs" />}
+      <span className="chat-item-title" data-unseen={unseen || undefined}>
+        {title}
+      </span>
+      <span className="chat-item-when" data-state={bar}>
+        {bar === "wait" ? t("question") : bar === "work" && item.turn ? <Elapsed since={item.turn.startedAt} /> : when}
+      </span>
+    </>
+  );
+}
+
+/** The bar a row wears at its left edge: working, or waiting on you. */
+const rowBar = ({ item }: Session): "work" | "wait" | undefined =>
+  item.status === "waiting" || item.pendingApprovals.length > 0 || item.pendingQuestions.length > 0
+    ? "wait"
+    : item.status === "working" || item.status === "starting"
+      ? "work"
+      : undefined;
+
 function ChatListItem({
   chat,
-  meta,
-  live,
+  when,
+  place,
   active,
   unseen,
   renaming,
@@ -164,10 +208,10 @@ function ChatListItem({
   chat: ChatSummary;
   /** The topics of its folder, for "Move to topic". */
   topics: readonly string[];
-  /** The second line: where it works and when it last moved. */
-  meta: string;
-  /** A Claude Code session being written right now. */
-  live: boolean;
+  /** When it last moved. */
+  when: string;
+  /** Where it works, in its tooltip. */
+  place: string;
   active: boolean;
   unseen: boolean;
   renaming: boolean;
@@ -177,9 +221,21 @@ function ChatListItem({
   const { view, go, open, renameChat } = useNav();
   const menu = useMenu();
   const target: PaneView = { page: "chat", chatId: chat.id };
+  const session: Session = { kind: "chat", item: chat };
   const entries: MenuEntry[] = [
     ...openEntries(target, open),
     null,
+    chat.pinned
+      ? {
+          label: t("Unpin"),
+          icon: <PinIcon />,
+          run: () => void request({ type: "chat_pin", chatId: chat.id, pinned: false }),
+        }
+      : {
+          label: t("Pin"),
+          icon: <PinIcon />,
+          run: () => void request({ type: "chat_pin", chatId: chat.id, pinned: true }),
+        },
     { label: t("Rename"), icon: <EditIcon />, run: () => renameChat(chat.id) },
     { label: t("Move to topic…"), icon: <FolderIcon />, run: () => setPicking(true) },
     ...forwardEntries({ kind: "chat", item: chat }, workspace, request),
@@ -225,21 +281,16 @@ function ChatListItem({
   }
 
   return (
-    <div className="chat-item" aria-current={active ? "page" : undefined}>
+    <div className="chat-item" data-bar={rowBar(session)} aria-current={active ? "page" : undefined}>
       <button
         type="button"
         className="chat-item-main"
-        title={chat.title}
+        title={place ? `${chat.title}\n${place}` : chat.title}
         onClick={(event) => open(target, event)}
         onContextMenu={menu.onContextMenu(entries)}
         {...dragViewProps(target)}
       >
-        {chat.status !== "idle" ? <StatusMark status={chat.status} /> : live && <span className="live-dot" />}
-        <span className="chat-item-text">
-          <span className="chat-item-title">{chat.title}</span>
-          <span className="chat-item-meta">{meta}</span>
-        </span>
-        {unseen && <span className="unseen-dot" title={t("New since you last looked")} />}
+        <RowLine session={session} title={chat.title} when={when} unseen={unseen} />
       </button>
       {confirming ? (
         <div className="chat-item-actions chat-item-confirm">
@@ -377,12 +428,12 @@ function HelperList({ helpers }: { helpers: readonly HelperView[] }) {
 /** An agent run in the list: its status, title and where it works. */
 function RunListItem({
   run,
-  meta,
+  when,
   active,
   unseen,
 }: {
   run: RunSummary;
-  meta: string;
+  when: string;
   active: boolean;
   unseen: boolean;
 }) {
@@ -396,7 +447,11 @@ function RunListItem({
     ...(forward.length > 0 ? [null, ...forward] : []),
   ];
   return (
-    <div className="chat-item" aria-current={active ? "page" : undefined}>
+    <div
+      className="chat-item"
+      data-bar={rowBar({ kind: "run", item: run })}
+      aria-current={active ? "page" : undefined}
+    >
       <button
         type="button"
         className="chat-item-main"
@@ -405,12 +460,7 @@ function RunListItem({
         onContextMenu={menu.onContextMenu(entries)}
         {...dragViewProps(target)}
       >
-        <StatusMark status={run.status} />
-        <span className="chat-item-text">
-          <span className="chat-item-title">{run.title}</span>
-          <span className="chat-item-meta">{meta}</span>
-        </span>
-        {unseen && <span className="unseen-dot" title={t("New since you last looked")} />}
+        <RowLine session={{ kind: "run", item: run }} title={run.title} when={when} unseen={unseen} />
       </button>
       <RowButtons view={target} entries={entries} />
       <HelperList helpers={run.helpers} />
@@ -443,17 +493,19 @@ function isLive(session: Session, now: number): boolean {
   );
 }
 
-/** When a row last moved: the time today, the day before that. */
+/** When a row last moved: the time today, Yesterday, the weekday within the week, else the date. */
 function rowTime(iso: string, now: Date): string {
   const at = new Date(iso);
-  const today = at.toDateString() === now.toDateString();
-  return today
-    ? at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" })
-    : at.toLocaleDateString(locale(), {
-        day: "numeric",
-        month: "short",
-        ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-      });
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const time = at.getTime();
+  if (time >= dayStart) return at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+  if (time >= dayStart - DAY_MS) return t("Yesterday");
+  if (time >= dayStart - 6 * DAY_MS) return at.toLocaleDateString(locale(), { weekday: "short" });
+  return at.toLocaleDateString(locale(), {
+    day: "numeric",
+    month: "short",
+    ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
 }
 
 /** The last part of a folder, for a row's second line: `~/GitHub/vidar` reads as `vidar`. */
@@ -470,27 +522,28 @@ interface Section {
   items: Session[];
   topics: { key: string; name: string; items: Session[] }[];
   waiting?: true;
-  /** Not a folder: its rows say their place (status and date buckets, bots). */
-  placed?: true;
+  /** Not a folder, a plain heading: Pinned, Chats, the status and date buckets, Bots. */
+  plain?: true;
 }
 
-type GroupBy = "project" | "status" | "date";
+type GroupBy = "recent" | "project" | "status" | "date";
 const GROUP_BY_KEY = "vidar.sidebar.groupBy";
 const GROUP_BY_LABEL: Record<GroupBy, string> = {
+  recent: msg("Recent"),
   project: msg("Project"),
   status: msg("Status"),
   date: msg("Date"),
 };
 const DAY_MS = 86_400_000;
 
-/** How the list groups, kept on this device: by project (the default), by status or by date. */
+/** How the list groups, kept on this device: newest first in one list (the default), by project, status or date. */
 function useGroupBy(): [GroupBy, (next: GroupBy) => void] {
   const [groupBy, setGroupBy] = useState<GroupBy>(() => {
     try {
       const saved = localStorage.getItem(GROUP_BY_KEY);
-      return saved === "status" || saved === "date" ? saved : "project";
+      return saved === "project" || saved === "status" || saved === "date" ? saved : "recent";
     } catch {
-      return "project";
+      return "recent";
     }
   });
   const choose = useCallback((next: GroupBy) => {
@@ -602,14 +655,15 @@ function Fold({ open, children }: { open: boolean; children: ReactNode }) {
 /**
  * The conversations, newest activity first, in tabs: those started here (chats and agent runs side by side,
  * the way herdr lists its agents) and those imported from Claude Code or Claude, so dozens of imported
- * sessions never bury the work of the day. A run waiting for an answer is pinned on top with its amber mark;
- * anything that moved while it was not on screen gets a dot until it is looked at.
+ * sessions never bury the work of the day. Pinned chats stay on top; the rest follow under Chats, or grouped
+ * by project, status or date. Anything that moved while it was not on screen is bold until it is looked at.
  */
 export function ConversationList({
   visibleIds,
   focusedId: activeId,
   renamingId,
   onRenameDone,
+  searching,
 }: {
   /** Conversations shown in a pane of the active tab right now: they count as seen. */
   visibleIds: ReadonlySet<string>;
@@ -617,9 +671,11 @@ export function ConversationList({
   focusedId?: string;
   renamingId?: string;
   onRenameDone: () => void;
+  /** The filter field and the grouping are shown (the list head's search button). */
+  searching: boolean;
 }) {
   const { workspace, request } = useStore();
-  const { seen, markSeen } = useSeen();
+  const seen = useSeen();
   const [folded, toggleFold] = useFolded();
   const [groupBy, setGroupBy] = useGroupBy();
   const menu = useMenu();
@@ -657,16 +713,7 @@ export function ConversationList({
     [workspace, scope, me],
   );
 
-  // What is on screen is seen, including what arrives while it is open.
-  useEffect(() => {
-    for (const { item } of sessions) if (visibleIds.has(item.id)) markSeen(item.id, item.updatedAt);
-  }, [sessions, visibleIds, markSeen]);
-
-  const isUnseen = ({ kind, item }: Session) => {
-    // Work in progress is not news yet, and a run waiting on you already shows its amber mark.
-    const busy = kind === "run" ? isBusy(item.status) : item.status === "working";
-    return !busy && !visibleIds.has(item.id) && item.updatedAt > (seen.at[item.id] ?? seen.since);
-  };
+  const isUnseen = ({ kind, item }: Session) => !visibleIds.has(item.id) && movedSince(seen, kind, item);
 
   const now = new Date();
   const needle = query.trim().toLocaleLowerCase();
@@ -707,10 +754,12 @@ export function ConversationList({
   const waitingCount = sessions.filter((s) => s.kind === "run" && needsYou(s.item)).length;
   const liveTabs = new Set(sessions.filter((s) => isLive(s, now.getTime())).map(tabOf));
 
-  // Runs waiting on an approval or an answer are pinned on top, with their count: what used to be the
-  // badge on Runs. The rest is grouped by the folder it works in (ADR 0043), the folder that moved last
-  // first, so a project's conversations stay together.
-  const shown = found.filter((session) => tabOf(session) === tab);
+  // Pinned chats come first. By project, runs waiting on an approval or an answer follow with their count
+  // (what used to be the badge on Runs), then the rest by the folder it works in (ADR 0043), the folder that
+  // moved last first, so a project's conversations stay together.
+  const inThisTab = found.filter((session) => tabOf(session) === tab);
+  const pinned = inThisTab.filter((session) => session.kind === "chat" && session.item.pinned);
+  const shown = inThisTab.filter((session) => !(session.kind === "chat" && session.item.pinned));
   const botItems = shown.filter(isBotChat);
   const own = shown.filter((session) => !isBotChat(session));
   const waiting: Session[] = [];
@@ -723,7 +772,7 @@ export function ConversationList({
     const label = folderGroup(placeOf(session));
     groups.set(label, [...(groups.get(label) ?? []), session]);
   }
-  /** Sessions in named buckets, in the order given, empty ones left out; their rows say their place. */
+  /** Sessions in named buckets, in the order given, empty ones left out. */
   const buckets = (prefix: string, named: readonly [string, Session[]][]): Section[] =>
     named
       .filter(([, items]) => items.length > 0)
@@ -732,7 +781,7 @@ export function ConversationList({
         label,
         items,
         topics: [],
-        placed: true as const,
+        plain: true as const,
       }));
   const lane = ({ kind, item }: Session): number =>
     item.status === "working" || item.status === "starting"
@@ -769,47 +818,42 @@ export function ConversationList({
     }),
   ];
   const sections: Section[] = [
-    ...(groupBy === "status"
-      ? buckets(
+    ...buckets("p", [[t("Pinned"), pinned]]),
+    // Newest first in one list, the bots' and boxes' chats among the others with their faces.
+    ...(groupBy === "recent"
+      ? buckets("r", [[t("Chats"), shown]])
+      : groupBy === "status"
+        ? buckets(
           "s",
           ([t("Working"), t("Waiting for you"), t("New"), t("Idle")] as const).map((label, i) => [
             label,
-            own.filter((session) => lane(session) === i),
-          ]),
-        )
-      : groupBy === "date"
-        ? buckets(
-            "d",
-            ([t("Today"), t("Yesterday"), t("Previous 7 days"), t("Older")] as const).map((label, i) => [
-              label,
-              own.filter((session) => age(session.item.updatedAt) === i),
+              own.filter((session) => lane(session) === i),
             ]),
           )
-        : byProject()),
-    // The bots' and devices' chats last, in a section of their own (ADR 0043, after Hermes 1.0).
-    ...(botItems.length > 0
-      ? [{ key: "bots", label: t("Bots"), items: botItems, topics: [], placed: true as const }]
-      : []),
+        : groupBy === "date"
+          ? buckets(
+              "d",
+              ([t("Today"), t("Yesterday"), t("Previous 7 days"), t("Older")] as const).map((label, i) => [
+                label,
+                own.filter((session) => age(session.item.updatedAt) === i),
+              ]),
+            )
+          : byProject()),
+    // Grouped, the bots' and devices' chats come last in a section of their own (ADR 0043, after Hermes 1.0).
+    ...(groupBy === "recent" ? [] : buckets("b", [[t("Bots"), botItems]])),
   ];
   const inTab = sessions.some((s) => tabOf(s) === tab);
   // While filtering, every group is open: what matches must show.
   const isFolded = (key: string) => !needle && folded.has(key);
 
-  const row = (session: Session, pinned: boolean, topics: readonly string[]) => {
-    const live = isLive(session, now.getTime());
-    // The group names the folder, so a row says only when it last moved; a waiting run, pinned above its
-    // folder's group, keeps its folder.
-    const place = botNames.get(session.item.id) ?? placeOf(session);
-    const when = live ? t("Live") : rowTime(session.item.updatedAt, now);
-    // A bot's or device's chat is usually named after it ("📟 Bench board A"): the name once is enough.
-    const named = session.item.title.includes(place);
-    const meta = pinned && place !== "~" && !named ? `${place} · ${when}` : when;
+  const row = (session: Session, topics: readonly string[]) => {
+    const when = isLive(session, now.getTime()) ? t("Live") : rowTime(session.item.updatedAt, now);
     return session.kind === "chat" ? (
       <ChatListItem
         key={session.item.id}
         chat={session.item}
-        meta={meta}
-        live={live}
+        when={when}
+        place={folderGroup(botNames.get(session.item.id) ?? placeOf(session))}
         active={session.item.id === activeId}
         unseen={isUnseen(session)}
         renaming={session.item.id === renamingId}
@@ -820,7 +864,7 @@ export function ConversationList({
       <RunListItem
         key={session.item.id}
         run={session.item}
-        meta={meta}
+        when={when}
         active={session.item.id === activeId}
         unseen={isUnseen(session)}
       />
@@ -836,13 +880,15 @@ export function ConversationList({
 
   return (
     <div className="conversation-list">
-      <div className="chat-search-row">
+      <div className="chat-search-row" hidden={!searching && !needle}>
         <input
           type="search"
           className="chat-search"
           value={query}
           placeholder={t("Filter conversations")}
           aria-label={t("Search conversations")}
+          // biome-ignore lint/a11y/noAutofocus: the search button was just pressed to type here.
+          autoFocus
           onChange={(event) => setQuery(event.target.value)}
         />
         <button
@@ -853,7 +899,7 @@ export function ConversationList({
           onClick={(event) =>
             menu.below(
               event,
-              (["project", "status", "date"] as const).map((how) => ({
+              (["recent", "project", "status", "date"] as const).map((how) => ({
                 label: `${how === groupBy ? "✓ " : "   "}${t(GROUP_BY_LABEL[how])}`,
                 run: () => setGroupBy(how),
               })),
@@ -912,7 +958,9 @@ export function ConversationList({
           const open = !isFolded(section.key);
           return (
             <section key={section.key} className="chat-group" data-waiting={section.waiting}>
-              {section.waiting ? (
+              {section.plain ? (
+                <h2 className="chat-group-plain">{section.label}</h2>
+              ) : section.waiting ? (
                 <h2 className="nav-group-label">
                   {section.label}
                   <span
@@ -956,16 +1004,12 @@ export function ConversationList({
                       onToggle={() => toggleFold(topic.key)}
                       onDropChat={(chatId) => void request({ type: "chat_topic", chatId, topic: topic.name })}
                     />
-                    <Fold open={topicOpen}>
-                      {topic.items.map((session) => row(session, false, folderTopics))}
-                    </Fold>
+                    <Fold open={topicOpen}>{topic.items.map((session) => row(session, folderTopics))}</Fold>
                   </div>
                 );
               })}
-              <Fold open={open || Boolean(section.waiting)}>
-                {section.items.map((session) =>
-                  row(session, Boolean(section.waiting || section.placed), folderTopics),
-                )}
+              <Fold open={open || Boolean(section.waiting || section.plain)}>
+                {section.items.map((session) => row(session, folderTopics))}
               </Fold>
             </section>
           );
@@ -1640,36 +1684,6 @@ export function NewConversation() {
       {models.length > 0 && <LeftOff />}
     </div>
   );
-}
-
-const SEEN_KEY = "vidar.seen";
-/** When each conversation was last looked at; activity after that shows a dot (herdr's done vs idle). */
-interface SeenState {
-  /** Anything not looked at since before this client first ran counts as seen. */
-  since: string;
-  at: Record<string, string>;
-}
-
-function useSeen() {
-  const [seen, setSeen] = useState<SeenState>(() => {
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "null");
-      if (stored && typeof stored === "object" && "since" in stored && "at" in stored)
-        return stored as SeenState;
-    } catch {}
-    const fresh: SeenState = { since: new Date().toISOString(), at: {} };
-    localStorage.setItem(SEEN_KEY, JSON.stringify(fresh));
-    return fresh;
-  });
-  const markSeen = useCallback((id: string, updatedAt: string) => {
-    setSeen((current) => {
-      if ((current.at[id] ?? current.since) >= updatedAt) return current;
-      const next = { ...current, at: { ...current.at, [id]: updatedAt } };
-      localStorage.setItem(SEEN_KEY, JSON.stringify(next));
-      return next;
-    });
-  }, []);
-  return { seen, markSeen };
 }
 
 /** A chat in a pane; a chat that is gone (deleted, or past the list's limit) says so. */

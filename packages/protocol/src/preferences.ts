@@ -61,7 +61,7 @@ export const TEXT_SCALE_MAX = 1.5;
  */
 export const KeyCombo = z
   .string()
-  .regex(/^(?:(?:mod|ctrl|alt|shift)\+){1,3}(?:[a-z0-9\\[\]]|enter|tab|arrow(?:left|right|up|down))$/)
+  .regex(/^(?:(?:mod|ctrl|alt|shift)\+){1,3}(?:[a-z0-9\\[\].]|enter|tab|arrow(?:left|right|up|down))$/)
   .refine((combo) => !/^shift\+[^+]+$/.test(combo), "Shift alone types characters; add Ctrl, Alt or mod.");
 
 export const Preferences = z.object({

@@ -544,6 +544,16 @@ export class ChatManager {
     this.listener.changed();
   }
 
+  /** Keeps the chat on top of the sidebar's list, or puts it back among the others. */
+  setPinned(chatId: string, pinned: boolean): void {
+    const row = this.#row(chatId);
+    if ((row.pinned ?? false) === pinned) return;
+    if (pinned) row.pinned = true;
+    else delete row.pinned;
+    this.db.updateChat(row);
+    this.listener.changed();
+  }
+
   setForward(chatId: string, forward: boolean): void {
     const row = this.#row(chatId);
     row.forward = forward;

@@ -25,7 +25,8 @@ export const SHORTCUTS = [
   { id: "focus-down", title: msg("Focus pane below"), combos: ["alt+arrowdown"] },
   { id: "next-tab", title: msg("Next tab"), combos: ["ctrl+tab", "alt+]"] },
   { id: "prev-tab", title: msg("Previous tab"), combos: ["ctrl+shift+tab", "alt+["] },
-  { id: "sidebar", title: msg("Show or hide sidebar"), combos: ["mod+b"] },
+  { id: "sidebar", title: msg("Sidebar: full, icons only or hidden"), combos: ["mod+b"] },
+  { id: "right-panel", title: msg("Show or hide the right panel"), combos: ["mod+."] },
   { id: "new-run", title: msg("New run…"), combos: ["mod+n", "alt+n"] },
 ] as const satisfies readonly { id: string; title: string; combos: readonly string[] }[];
 

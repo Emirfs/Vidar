@@ -62,6 +62,7 @@ function comboOf(event: KeyboardEvent): string | undefined {
             Backslash: "\\",
             BracketLeft: "[",
             BracketRight: "]",
+            Period: ".",
             Enter: "enter",
             Tab: "tab",
             ArrowLeft: "arrowleft",
@@ -155,7 +156,7 @@ export function AppearancePage() {
       if (!combo) return;
       const valid = KeyCombo.safeParse(combo);
       if (!valid.success) {
-        setNotice(t("Use at least Ctrl, Alt or ⌘ with a letter, digit, arrow, Enter, Tab, \\, [ or ]."));
+        setNotice(t("Use at least Ctrl, Alt or ⌘ with a letter, digit, arrow, Enter, Tab, \\, [, ] or a period."));
         return;
       }
       const taken = takenBy(combo, preferences.shortcuts, capturing);

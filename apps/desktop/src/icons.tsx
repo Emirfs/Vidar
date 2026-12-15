@@ -144,6 +144,14 @@ export const SidebarIcon = () => (
   </Icon>
 );
 
+/** The right panel: a window with its right part set apart. */
+export const RightPanelIcon = () => (
+  <Icon>
+    <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+    <path d="M10 2.5v11" />
+  </Icon>
+);
+
 export const SparkIcon = () => (
   <Icon>
     <path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l1.8 1.8M10.2 10.2L12 12M12 4l-1.8 1.8M5.8 10.2L4 12" />

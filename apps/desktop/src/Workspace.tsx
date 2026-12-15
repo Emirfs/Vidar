@@ -21,6 +21,7 @@ import { DevicePane } from "./DevicePane.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { DocPane } from "./DocView.tsx";
 import { docFolder, docName } from "./docPath.ts";
+import { chatFace, Face, type FaceLook } from "./Face.tsx";
 import { FieldPage } from "./FieldPage.tsx";
 import { formatClock } from "./format.ts";
 import { GatewaysPage } from "./GatewaysPage.tsx";
@@ -57,7 +58,9 @@ import {
   PlusIcon,
   PullIcon,
   RemoteIcon,
+  RightPanelIcon,
   RunsIcon,
+  SidebarIcon,
   SparkIcon,
   SpendIcon,
   SplitDownIcon,
@@ -89,6 +92,7 @@ import { RunView } from "./RunView.tsx";
 import { SchedulesPage } from "./SchedulesPage.tsx";
 import { SettingsFrame, type SettingsPage } from "./Settings.tsx";
 import { money, SpendPage } from "./SpendPage.tsx";
+import { isUnseen, type SeenState, useSeen } from "./seen.ts";
 import { IN_TAURI, useShortcut } from "./shortcuts.ts";
 import { type Connection, useStore } from "./store.tsx";
 import { TalkPage } from "./TalkPage.tsx";
@@ -97,6 +101,7 @@ import { TeamPage } from "./TeamPage.tsx";
 import { useRestartToUpdate } from "./UpdatePrompt.tsx";
 import {
   ENGINE_LABEL,
+  Elapsed,
   folderLabel,
   formatCost,
   formatTokens,
@@ -119,6 +124,10 @@ export interface ViewInfo {
   meta?: string;
   /** The header line's tooltip, when `meta` is the short form of something longer. */
   metaTitle?: string;
+  /** A conversation's face, in place of the icon in its pane's header. */
+  face?: FaceLook;
+  /** When its agent's turn began, while it works: the header's pill counts from it. */
+  since?: string;
 }
 
 export function describeView(view: PaneView, workspace: WorkspaceState | undefined): ViewInfo {
@@ -136,10 +145,12 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
       return { title: "Home", icon: <HomeIcon /> };
     case "chat": {
       const chat = workspace?.chats.find((c) => c.id === view.chatId);
-      if (!chat) return { title: t("Chat"), icon: <ChatIcon /> };
+      if (!chat || !workspace) return { title: t("Chat"), icon: <ChatIcon /> };
       return {
         title: chat.title,
         icon: <ChatIcon />,
+        face: chatFace(chat, workspace),
+        ...(chat.turn ? { since: chat.turn.startedAt } : {}),
         status: chat.status === "idle" ? undefined : chat.status,
         // The project's name only; the folder, model, tokens and cost on hover.
         meta: chat.topic
@@ -150,10 +161,12 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
     }
     case "run": {
       const run = workspace?.runs.find((r) => r.id === view.runId);
-      if (!run) return { title: t("Run"), icon: <RunsIcon /> };
+      if (!run || !workspace) return { title: t("Run"), icon: <RunsIcon /> };
       return {
         title: run.title,
         icon: <RunsIcon />,
+        face: chatFace(run, workspace),
+        ...(run.turn ? { since: run.turn.startedAt } : {}),
         status: run.status,
         meta: run.machineId === undefined ? projectName(run.cwd, workspace) : runPlace(run, workspace),
         metaTitle: `${runPlace(run, workspace)} · ${ENGINE_LABEL[run.engine]}${run.model ? ` · ${run.model}` : ""} · ${t("{count} tokens", { count: formatTokens(run.inputTokens + run.outputTokens) })} · ${formatCost(run)}`,
@@ -284,15 +297,41 @@ function viewInfo(view: PaneView, workspace: WorkspaceState | undefined): ViewIn
   }
 }
 
-/** The loudest state among a tab's panes: one waiting on you beats one working. */
-function tabStatus(tab: LayoutTab, workspace: WorkspaceState | undefined): RunStatus | undefined {
-  let status: RunStatus | undefined;
+type TabState = "working" | "waiting" | "done";
+
+/**
+ * The loudest state among a tab's panes: one waiting on you beats one working, and that beats a
+ * conversation that finished while you were not looking.
+ */
+function tabState(
+  tab: LayoutTab,
+  workspace: WorkspaceState | undefined,
+  seen: SeenState,
+): TabState | undefined {
+  let state: TabState | undefined;
   for (const leaf of leaves(tab.root)) {
     const own = describeView(leaf.view, workspace).status;
     if (own === "waiting") return "waiting";
-    if (own === "working" || own === "starting") status = "working";
+    if (own === "working" || own === "starting") state = "working";
+    else if (state === undefined && workspace) {
+      const { view } = leaf;
+      const chat = view.page === "chat" ? workspace.chats.find((c) => c.id === view.chatId) : undefined;
+      const run = view.page === "run" ? workspace.runs.find((r) => r.id === view.runId) : undefined;
+      if ((chat && isUnseen(seen, "chat", chat)) || (run && isUnseen(seen, "run", run))) state = "done";
+    }
   }
-  return status;
+  return state;
+}
+
+/** A tab's state in one glyph: a spinner while it works, an amber dot when it asks, ✓ when it finished unseen. */
+function StateGlyph({ state }: { state: TabState }) {
+  return state === "done" ? (
+    <span className="state-glyph" data-state="done" aria-hidden="true">
+      ✓
+    </span>
+  ) : (
+    <span className="state-glyph" data-state={state} aria-hidden="true" />
+  );
 }
 
 /** A run fills its pane like a chat; its thread scrolls by itself, so the pane does not. */
@@ -739,22 +778,33 @@ function Pane({
         <IconButton label={t("Places and conversations")} className="pane-menu" onClick={actions.openMenu}>
           <BackIcon />
         </IconButton>
-        {(titled || family) && <span className="pane-icon">{info.icon}</span>}
+        {info.face ? (
+          <Face {...info.face} size="small" />
+        ) : (
+          (titled || family) && <span className="pane-icon">{info.icon}</span>
+        )}
         {titled && <span className="pane-title">{info.title}</span>}
         {family && (
           <NavContext.Provider value={nav}>
             <PlaceTabs page={leaf.view.page} />
           </NavContext.Provider>
         )}
+        {info.meta && (
+          <span className="pane-meta" title={info.metaTitle}>
+            {info.face && <FolderIcon />}
+            {info.meta}
+          </span>
+        )}
         {info.status && (
           <span className="pane-status" data-status={info.status}>
             <StatusMark status={info.status} />
-            {t(STATUS_LABEL[info.status])}
-          </span>
-        )}
-        {info.meta && (
-          <span className="pane-meta" title={info.metaTitle}>
-            {info.meta}
+            {(info.status === "working" || info.status === "starting") && info.since ? (
+              <Elapsed since={info.since} />
+            ) : info.status === "waiting" ? (
+              t("question")
+            ) : (
+              t(STATUS_LABEL[info.status])
+            )}
           </span>
         )}
         <div className="pane-actions">
@@ -967,7 +1017,10 @@ export function TabBar({
   onCloseOthers,
   onNew,
   onMove,
-  onSplit,
+  panes,
+  onPanes,
+  onSidebar,
+  panel,
   onPaneOut,
   onPin,
   onNewWindow,
@@ -990,7 +1043,13 @@ export function TabBar({
    * another window of the app; it then moves into this one.
    */
   onMove: (tabId: string, target?: { tabId: string; side: "before" | "after" }) => void;
-  onSplit: (dir: "row" | "column") => void;
+  /** How many panes the active tab shows; the 1/2 toggle splits the focused pane or closes the other. */
+  panes: number;
+  onPanes: (count: 1 | 2) => void;
+  /** Cycles the sidebar (full, icons only, hidden); on a phone it opens the drawer. */
+  onSidebar: () => void;
+  /** The right panel: whether it is open, the count waiting for you on its toggle, and the toggle. */
+  panel: { open: boolean; waiting: number; onToggle: () => void };
   onPin: (tabId: string, pinned: boolean) => void;
   /** Tears a tab off into a window of its own, near a screen point; absent where there is no such window. */
   onNewWindow?: (tabId: string, at?: { x: number; y: number }) => void;
@@ -1004,22 +1063,22 @@ export function TabBar({
   onDragOut?: (tabId: string, at: { x: number; y: number }, outside: boolean) => void;
 }) {
   const { workspace } = useStore();
+  const seen = useSeen();
   const menu = useMenu();
   const [dropping, setDropping] = useState(false);
   /** Where a dragged tab would land: before or after a tab, by the half of it under the pointer. */
   const [dropOn, setDropOn] = useState<{ tabId: string; side: "before" | "after" }>();
+  const [lookOpen, setLookOpen] = useState(false);
+  const closeLook = useCallback(() => setLookOpen(false), []);
   const newTabKeys = useShortcut("new-tab");
-  const splitRightKeys = useShortcut("split-right");
-  const splitDownKeys = useShortcut("split-down");
+  const sidebarKeys = useShortcut("sidebar");
+  const panelKeys = useShortcut("right-panel");
   // A window's only tab stays: tearing it off would leave an empty window behind.
   const tearOff = tabs.length > 1 ? onNewWindow : undefined;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: dropping a conversation here and double-clicking are mouse shortcuts for "New tab".
     <div
       className="tabbar"
-      // One tab reads like Claude's window: no tab strip, the pane's own header names the conversation.
-      // The desktop window keeps the strip, which is its title bar.
-      data-single={tabs.length === 1 ? "true" : undefined}
       data-window={IN_TAURI ? "true" : undefined}
       data-dropping={dropping ? "true" : undefined}
       // Empty space drags the window, and a double click there maximizes it (Tauri handles both).
@@ -1068,11 +1127,14 @@ export function TabBar({
         onNew(view);
       }}
     >
+      <IconButton label={t("Sidebar")} combo={sidebarKeys} className="tabbar-sidebar" onClick={onSidebar}>
+        <SidebarIcon />
+      </IconButton>
       <div className="tabs" role="tablist" aria-label={t("Tabs")} data-tauri-drag-region>
         {tabs.map((tab) => {
           const focused = leaves(tab.root).find((leaf) => leaf.id === tab.focus) ?? leaves(tab.root)[0];
           const info = focused ? describeView(focused.view, workspace) : { title: t("Tab"), icon: null };
-          const status = tabStatus(tab, workspace);
+          const state = tabState(tab, workspace, seen);
           const count = leaves(tab.root).length;
           const active = tab.id === activeId;
           const pinned = tab.pinned === true;
@@ -1154,7 +1216,7 @@ export function TabBar({
                 if (event.key === "Enter" || event.key === " ") onSelect(tab.id);
               }}
             >
-              <span className="tab-icon">{status ? <StatusMark status={status} /> : info.icon}</span>
+              <span className="tab-icon">{state ? <StateGlyph state={state} /> : info.icon}</span>
               {!pinned && <span className="tab-title">{info.title}</span>}
               {count > 1 && !pinned && <span className="tab-count">{count}</span>}
               {!pinned && (
@@ -1174,17 +1236,48 @@ export function TabBar({
           );
         })}
       </div>
-      <IconButton label={t("New tab")} combo={newTabKeys} onClick={() => onNew()}>
+      <IconButton label={t("New tab")} combo={newTabKeys} className="tabbar-new" onClick={() => onNew()}>
         <PlusIcon />
       </IconButton>
       <div className="tabbar-actions">
-        <IconButton label={t("Split right")} combo={splitRightKeys} onClick={() => onSplit("row")}>
-          <SplitRightIcon />
-        </IconButton>
-        <IconButton label={t("Split down")} combo={splitDownKeys} onClick={() => onSplit("column")}>
-          <SplitDownIcon />
+        <fieldset className="pane-count" aria-label={t("Panes")}>
+          <button
+            type="button"
+            aria-pressed={panes === 1}
+            title={t("One chat")}
+            aria-label={t("One chat")}
+            onClick={() => onPanes(1)}
+          >
+            <i />
+          </button>
+          <button
+            type="button"
+            aria-pressed={panes > 1}
+            title={t("Two chats")}
+            aria-label={t("Two chats")}
+            onClick={() => onPanes(2)}
+          >
+            <i />
+            <i />
+          </button>
+        </fieldset>
+        <span className="tabbar-look" data-look-trigger>
+          <IconButton label={t("Look")} pressed={lookOpen} onClick={() => setLookOpen((open) => !open)}>
+            <AppearanceIcon />
+          </IconButton>
+        </span>
+        <IconButton
+          label={t("Right panel")}
+          combo={panelKeys}
+          pressed={panel.open}
+          className="tabbar-panel"
+          onClick={panel.onToggle}
+        >
+          <RightPanelIcon />
+          {!panel.open && panel.waiting > 0 && <span className="tabbar-badge num">{panel.waiting}</span>}
         </IconButton>
       </div>
+      {lookOpen && <LookPopover onClose={closeLook} />}
       <WindowControls />
     </div>
   );
@@ -1226,8 +1319,6 @@ export function StatusBar({ onOpenHome, onOpenSpend }: { onOpenHome: () => void;
   // Before the first run "…"; a failed run keeps the last good line beside its error.
   const widgetText =
     widget && (widget.text === undefined ? (widget.error ? undefined : "…") : widget.text || t("No output"));
-  const [lookOpen, setLookOpen] = useState(false);
-  const closeLook = useCallback(() => setLookOpen(false), []);
   return (
     <footer className="statusbar">
       <span
@@ -1294,17 +1385,6 @@ export function StatusBar({ onOpenHome, onOpenSpend }: { onOpenHome: () => void;
         </span>
       )}
       <span className="status-spacer" />
-      {/* The look's panel lives here until the new shell's tab strip gets its button. */}
-      <button
-        type="button"
-        className="status-item status-button"
-        data-look-trigger
-        aria-expanded={lookOpen}
-        onClick={() => setLookOpen((open) => !open)}
-      >
-        <AppearanceIcon /> {t("Look")}
-      </button>
-      {lookOpen && <LookPopover onClose={closeLook} />}
       {appVersion && (
         <button
           type="button"

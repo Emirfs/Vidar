@@ -79,7 +79,6 @@ export function applyLook(look: Look, theme: "light" | "dark"): void {
   root.dataset.blur = look.blur > 0 ? "on" : "off";
   root.dataset.chatStyle = look.chatStyle;
   root.dataset.thinking = look.thinking;
-  root.dataset.sidebarMode = look.sidebar;
   const style = root.style;
   style.setProperty("--w1", colours.w1);
   style.setProperty("--w2", colours.w2);

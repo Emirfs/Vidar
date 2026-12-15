@@ -267,7 +267,7 @@ export * from "./today.ts";
 export * from "./updates.ts";
 
 /** Bumped on any breaking change to the messages below. */
-export const PROTOCOL_VERSION = 97;
+export const PROTOCOL_VERSION = 99;
 
 /** Default address of the local service. */
 export const DEFAULT_SERVICE_PORT = 7420;
@@ -536,6 +536,8 @@ export const ChatTopic = request("chat_topic", {
   chatId: z.string(),
   topic: z.string().trim().min(1).max(40).nullable(),
 });
+/** Keeps a chat on top of the sidebar's list, under Pinned, or puts it back among the others. */
+export const ChatPin = request("chat_pin", { chatId: z.string(), pinned: z.boolean() });
 export const ChatDelete = request("chat_delete", { chatId: z.string() });
 /** Sends the chat's answers to the paired Telegram and WhatsApp chats, or stops doing so, like `run_forward`. */
 export const ChatForward = request("chat_forward", { chatId: z.string(), forward: z.boolean() });
@@ -1108,6 +1110,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   ChatOpen,
   ChatRename,
   ChatTopic,
+  ChatPin,
   ChatDelete,
   ChatForward,
   ChatKeepWarm,
